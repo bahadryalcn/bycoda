@@ -9,6 +9,7 @@ import { Select } from "../../../../../shared/ui/Select";
 import { Switch } from "../../../../../shared/ui/Switch";
 import { TextareaField } from "../../../../../shared/ui/TextareaField";
 import type { StudioKind } from "../../../model/aiStudio";
+import { useInstalledFonts } from "../../../model/installedFonts";
 import { randomThemePrompt } from "../../../model/themePromptIdeas";
 import {
   isActiveJob,
@@ -57,6 +58,7 @@ function copy(kind: StudioKind) {
 export function GenerationComposer({ kind, project }: { kind: StudioKind; project?: string }) {
   const [prompt, setPrompt] = useGeneratorState("prompt", "");
   const [choice] = useThemeGeneratorModel();
+  const fonts = useInstalledFonts();
   const [imageProvider, setImageProvider] = useGeneratorState<BackgroundImageProvider>(
     "imageProvider",
     "codex",
@@ -98,6 +100,9 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
         providerAccountId: choice.providerAccountId,
         ...(kind === "image" ? { imageProvider } : {}),
         ...(kind !== "image" ? { currentLook: currentAppearanceForModel() } : {}),
+        ...(kind === "themes"
+          ? { installedFonts: { all: fonts.all, monospace: fonts.monospace } }
+          : {}),
         ...(revising ? { previousSource } : {}),
       },
       { project },

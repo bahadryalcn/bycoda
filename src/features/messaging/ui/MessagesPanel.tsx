@@ -13,7 +13,8 @@ import { InlineMessage } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Sash } from "../../../shared/ui/Sash";
 import { SearchInput, SearchInputGroup } from "../../../shared/ui/SearchInput";
-import { ChevronLeft, RefreshCw, Search } from "../../../shared/ui/icons";
+import { Select } from "../../../shared/ui/Select";
+import { ChevronLeft, RefreshCw, Search, Settings } from "../../../shared/ui/icons";
 import { useMessageThreads } from "../hooks/useMessageThreads";
 import { useWindowActive } from "../hooks/useWindowActive";
 import {
@@ -36,6 +37,7 @@ import type {
 import { MessageThreadList } from "./MessageThreadList";
 import { MessageThreadView } from "./MessageThreadView";
 import { MessagesFilterMenu } from "./MessagesFilterMenu";
+import { MailComposeAction } from "./MailComposeAction";
 
 const MIN_WIDTH = 240;
 const MAX_WIDTH = 420;
@@ -44,7 +46,7 @@ let rememberedWidth = DEFAULT_WIDTH;
 
 /**
  * One messaging source of the Inbox (Mail, Slack): the conversations of that service's
- * accounts with a reading pane. Search, filter and selection are kept per service. Reuses the
+ * accounts with a reading pane. Search, filter and selection are kept per mailbox scope. Reuses the
  * Inbox list/detail layout classes, so a narrow Inbox shows the list or the conversation with
  * a Back button. Switching services keeps this panel mounted, so the source tabs keep focus.
  */
@@ -65,15 +67,25 @@ export function MessagesPanel({
     () => allAccounts.filter((account) => account.provider === provider),
     [allAccounts, provider],
   );
-  const stateKey = `inbox:messages:${provider}`;
+  const serviceKey = `inbox:messages:${provider}`;
+  const [mailboxId, setMailboxId] = useRetainedState<string | null>(
+    "inbox:messages:email:mailbox",
+    null,
+    "view",
+  );
+  const mailbox =
+    provider === "email" ? accounts.find((account) => account.id === mailboxId) : undefined;
+  const selectedMailboxId = mailbox?.id ?? null;
+  const shownAccounts = mailbox ? [mailbox] : accounts;
+  const stateKey = mailbox ? `${serviceKey}:mailbox:${mailbox.id}` : serviceKey;
   const openSettings = () => openMessagingSettings(provider);
   const { threads, failures, loading, loaded, refresh, refreshAccounts, patchThread } =
-    useMessageThreads(allAccounts, provider, active);
+    useMessageThreads(allAccounts, provider, active, selectedMailboxId);
   const [search, setSearch] = useRetainedState(`${stateKey}:search`, "");
-  // Deferred with its service, so a switch never filters by the other service's search.
-  const query = useMemo(() => ({ provider, search }), [provider, search]);
+  // Deferred with its scope so a switch never applies another mailbox's search.
+  const query = useMemo(() => ({ stateKey, search }), [stateKey, search]);
   const deferredQuery = useDeferredValue(query);
-  const listSearch = deferredQuery.provider === provider ? deferredQuery.search : search;
+  const listSearch = deferredQuery.stateKey === stateKey ? deferredQuery.search : search;
   const [savedFilters, setFilters] = useRetainedState<MessageFilters>(
     `${stateKey}:filters`,
     DEFAULT_MESSAGE_FILTERS,
@@ -86,9 +98,9 @@ export function MessagesPanel({
     `${stateKey}:selected`,
     null,
   );
-  // The service whose conversation fills a narrow Inbox; another service starts at its list.
-  const [detailProvider, setDetailProvider] = useState<MessagingProvider | null>(null);
-  const detailOpen = detailProvider === provider;
+  // The scope whose conversation fills a narrow Inbox; another scope starts at its list.
+  const [detailScope, setDetailScope] = useState<string | null>(null);
+  const detailOpen = detailScope === stateKey;
   const [filterOpen, setFilterOpen] = useState(false);
   const filterRef = useRef<HTMLButtonElement>(null);
   const { setPaneRef, sashProps } = useDragResize({
@@ -109,19 +121,16 @@ export function MessagesPanel({
   const narrowed = filterCount > 0 || search.trim().length > 0;
   const selected =
     threads.find((thread) => threadKey(thread) === selectedKey) ??
-    (selectedKey ? null : (visible[0] ?? null));
+    (selectedKey && !loaded ? null : (visible[0] ?? null));
   const selectedAccount = selected
     ? accounts.find((account) => account.id === selected.accountId)
     : undefined;
-  const accountLabels = useMemo(
-    () =>
-      accounts.length > 1
-        ? new Map(accounts.map((account) => [account.id, account.label || account.identity]))
-        : null,
-    [accounts],
-  );
-  const disconnected = accounts.filter((account) => !account.connected);
-  const connectedCount = accounts.length - disconnected.length;
+  const accountLabels =
+    !selectedMailboxId && accounts.length > 1
+      ? new Map(accounts.map((account) => [account.id, account.label || account.identity]))
+      : null;
+  const disconnected = shownAccounts.filter((account) => !account.connected);
+  const connectedCount = shownAccounts.length - disconnected.length;
   const allFailed = connectedCount > 0 && failures.length === connectedCount;
   // One Retry reloads only the failed accounts; healthy accounts keep their threads.
   const retryFailed = () => refreshAccounts(failures.map(({ account }) => account.id));
@@ -131,11 +140,12 @@ export function MessagesPanel({
           p0: failures[0].account.label || failures[0].account.identity,
         })
       : t("Could not refresh {p0} accounts.", { p0: String(failures.length) });
+  const showFilter = provider !== "email" || (!selectedMailboxId && accounts.length > 1);
 
   const selectThread = useStableCallback((thread: MessageThread) => {
     markThreadSeen(thread);
     setSelectedKey(threadKey(thread));
-    setDetailProvider(provider);
+    setDetailScope(stateKey);
   });
   const onSent = (thread: MessageThread, message: ThreadMessage) => {
     const patch = { preview: message.body, updatedAt: message.at || Date.now(), unread: false };
@@ -153,9 +163,11 @@ export function MessagesPanel({
         context="panel"
         illustration="connect-computer"
         title={
-          provider === "email"
-            ? t("No mail account connected")
-            : t("No {p0} account connected", { p0: messagingSourceLabel(provider) })
+          mailbox
+            ? t("{p0} is not connected.", { p0: mailbox.label || mailbox.identity })
+            : provider === "email"
+              ? t("No mail account connected")
+              : t("No {p0} account connected", { p0: messagingSourceLabel(provider) })
         }
         description={t("Reconnect a messaging account to read its conversations.")}
         action={{ label: t("Open settings"), onClick: openSettings }}
@@ -208,6 +220,38 @@ export function MessagesPanel({
         )}
       >
         {sourceRow}
+        {provider === "email" && accounts.length > 0 ? (
+          <div className="flex shrink-0 items-center gap-1 px-2 pt-1">
+            <div className="min-w-0 flex-1">
+              <Select
+                label={t("Account")}
+                hideLabel
+                controlWidth="fill"
+                value={selectedMailboxId ?? ""}
+                options={[
+                  { value: "", label: t("All mail accounts") },
+                  ...accounts.map((account) => ({
+                    value: account.id,
+                    label:
+                      account.label && account.identity && account.label !== account.identity
+                        ? t("{p0} · {p1}", { p0: account.label, p1: account.identity })
+                        : account.label || account.identity,
+                  })),
+                ]}
+                onValueChange={(id) => setMailboxId(id || null)}
+              />
+            </div>
+            <Button
+              iconOnly
+              variant="ghost"
+              label={t("Manage messaging accounts")}
+              onClick={openSettings}
+            >
+              <Settings className="icon-sm" strokeWidth={1.75} />
+            </Button>
+            <MailComposeAction accounts={accounts} preferredAccountId={selectedMailboxId} />
+          </div>
+        ) : null}
         <div className="flex h-9 shrink-0 items-center gap-1 px-2">
           <SearchInputGroup appearance="field" className="min-w-0 flex-1">
             <Search className="pointer-events-none icon-xs shrink-0" tone="secondary" />
@@ -221,16 +265,18 @@ export function MessagesPanel({
               autoComplete="off"
             />
           </SearchInputGroup>
-          <FilterTrigger
-            ref={filterRef}
-            label={filterCount > 0 ? t("Filter messages (filters active)") : t("Filter messages")}
-            activeCount={filterCount}
-            onReset={() => setFilters(DEFAULT_MESSAGE_FILTERS)}
-            resetLabel={t("Clear filters")}
-            aria-haspopup="menu"
-            aria-expanded={filterOpen}
-            onClick={() => setFilterOpen((open) => !open)}
-          />
+          {showFilter ? (
+            <FilterTrigger
+              ref={filterRef}
+              label={filterCount > 0 ? t("Filter messages (filters active)") : t("Filter messages")}
+              activeCount={filterCount}
+              onReset={() => setFilters(DEFAULT_MESSAGE_FILTERS)}
+              resetLabel={t("Clear filters")}
+              aria-haspopup="menu"
+              aria-expanded={filterOpen}
+              onClick={() => setFilterOpen((open) => !open)}
+            />
+          ) : null}
           <Button
             iconOnly
             label={t("Refresh messages")}
@@ -291,7 +337,7 @@ export function MessagesPanel({
             "inbox-detail-back shrink-0 px-2 py-1",
           )}
         >
-          <Button variant="ghost" onClick={() => setDetailProvider(null)}>
+          <Button variant="ghost" onClick={() => setDetailScope(null)}>
             <ChevronLeft className="icon-sm" aria-hidden="true" />
             {t("Back")}
           </Button>
@@ -316,10 +362,10 @@ export function MessagesPanel({
           )}
         </div>
       </div>
-      {filterOpen ? (
+      {showFilter && filterOpen ? (
         <MessagesFilterMenu
           anchor={filterRef}
-          accounts={accounts}
+          accounts={shownAccounts}
           filters={filters}
           onChange={setFilters}
           onManageAccounts={openSettings}

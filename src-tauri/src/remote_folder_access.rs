@@ -1,5 +1,8 @@
 //! Ephemeral read-only native folder access over the existing paired-host RPC.
-use super::{read, rpc, store_path, RemoteConnections, StoredMachine};
+use super::{
+    read, rpc, store_path, stream_authenticated_get, HostStreamError, RemoteConnections,
+    StoredMachine,
+};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::net::TcpListener;
@@ -15,6 +18,8 @@ use tauri::{AppHandle, Manager};
 mod os_adapter;
 #[path = "remote_folder_access/protocol.rs"]
 mod protocol;
+#[path = "remote_folder_access/transcript_images.rs"]
+mod transcript_images;
 
 const IDLE: Duration = Duration::from_secs(15 * 60);
 /// A player lease keeps its gateway alive; a lease whose window never released it (reload, crash)
@@ -57,6 +62,112 @@ impl Reader for Access {
             "workspace.run",
             json!({"command":command,"args":args}),
         )
+    }
+}
+
+impl Access {
+    fn connect(app: &AppHandle, machine_id: &str, environment_id: &str) -> Result<Self, String> {
+        let state = app.state::<RemoteConnections>();
+        let store = store_path(app)?;
+        let machine = {
+            let _guard = state
+                .store
+                .lock()
+                .map_err(|_| "Connection store is locked")?;
+            read(&store)?
+                .into_iter()
+                .find(|machine| {
+                    machine.id == machine_id && machine.environment_id == environment_id
+                })
+                .ok_or("The owning computer is not connected")?
+        };
+        let endpoint = match &machine.ssh {
+            Some(target) => {
+                state
+                    .tunnels
+                    .endpoint(&machine.id, &machine.environment_id, target, true)?
+                    .endpoint
+            }
+            None => machine.endpoint.clone(),
+        };
+        Ok(Self {
+            machine,
+            endpoint,
+            store,
+        })
+    }
+
+    fn read_transcript_image(&self, args: Value) -> Result<Value, String> {
+        if !self.current() {
+            return Err("The owning computer is disconnected.".into());
+        }
+        rpc(
+            &self.endpoint,
+            &self.machine.token,
+            Some(&self.machine.environment_id),
+            "attachments.read",
+            args,
+        )
+    }
+}
+
+impl transcript_images::ImageSource for Access {
+    fn current(&self) -> bool {
+        Reader::current(self)
+    }
+
+    fn open_binary_stream(
+        &self,
+        stream_path: &str,
+    ) -> Result<transcript_images::BinaryStream, transcript_images::StreamFailure> {
+        if !Reader::current(self) {
+            return Err(transcript_images::StreamFailure::Unavailable);
+        }
+        let response = stream_authenticated_get(
+            &self.endpoint,
+            &self.machine.token,
+            Some(&self.machine.environment_id),
+            stream_path,
+            Duration::from_secs(30),
+        )
+        .map_err(|error| match error {
+            HostStreamError::Status(404) => transcript_images::StreamFailure::NotFound,
+            HostStreamError::Status(409) => transcript_images::StreamFailure::Conflict,
+            HostStreamError::Status(_) | HostStreamError::Unavailable => {
+                transcript_images::StreamFailure::Unavailable
+            }
+        })?;
+        let content_type = response
+            .header("Content-Type")
+            .ok_or(transcript_images::StreamFailure::Unavailable)?
+            .to_owned();
+        let content_length = response
+            .header("Content-Length")
+            .and_then(|value| value.parse::<u64>().ok())
+            .ok_or(transcript_images::StreamFailure::Unavailable)?;
+        Ok(transcript_images::BinaryStream {
+            content_type,
+            content_length,
+            reader: Box::new(response.into_reader()),
+        })
+    }
+
+    fn read_rpc_chunk(
+        &self,
+        session_id: &str,
+        path: &str,
+        version: &str,
+        offset: u64,
+        length: u64,
+    ) -> Result<Value, String> {
+        self.read_transcript_image(json!({
+            "sessionId": session_id,
+            "path": path,
+            "imagePreview": true,
+            "version": version,
+            "offset": offset,
+            "length": length,
+        }))
     }
 }
 
@@ -224,6 +335,7 @@ fn listen(
 }
 
 pub(super) fn shutdown() {
+    transcript_images::shutdown();
     if let Some(gateways) = GATEWAYS.get() {
         let values = gateways
             .lock()
@@ -236,10 +348,12 @@ pub(super) fn shutdown() {
 }
 
 pub(super) fn stop_machine(machine_id: &str) {
+    transcript_images::stop_machine(machine_id);
     stop_matching(|gate| gate.machine_id == machine_id);
 }
 
 pub(super) fn stop_environment(environment_id: &str) {
+    transcript_images::stop_environment(environment_id);
     stop_matching(|gate| gate.environment_id == environment_id);
 }
 
@@ -300,37 +414,10 @@ fn acquire_gateway(
     file: Option<&str>,
 ) -> Result<(Arc<Gateway>, bool), String> {
     {
-        let state = app.state::<RemoteConnections>();
         if path.len() > 4096 || path.chars().any(|ch| ch.is_control()) {
             return Err("Invalid connected folder path".into());
         }
-        let store = store_path(app)?;
-        let machine = {
-            let _guard = state
-                .store
-                .lock()
-                .map_err(|_| "Connection store is locked")?;
-            read(&store)?
-                .into_iter()
-                .find(|machine| {
-                    machine.id == machine_id && machine.environment_id == environment_id
-                })
-                .ok_or("The owning computer is not connected")?
-        };
-        let endpoint = match &machine.ssh {
-            Some(target) => {
-                state
-                    .tunnels
-                    .endpoint(&machine.id, &machine.environment_id, target, true)?
-                    .endpoint
-            }
-            None => machine.endpoint.clone(),
-        };
-        let access = Arc::new(Access {
-            machine,
-            endpoint,
-            store,
-        });
+        let access = Arc::new(Access::connect(app, machine_id, environment_id)?);
         // The host checks the selected root itself, not merely the project containing it.
         let entry = access
             .call(
@@ -452,9 +539,74 @@ pub async fn remote_media_url(
     .await
 }
 
+/// An exact-file URL over the paired Host's transcript read authority, served by the single
+/// shared loopback image proxy (streaming binary HTTP from the Host when supported).
+#[tauri::command]
+pub async fn remote_transcript_image_url(
+    app: AppHandle,
+    machine_id: String,
+    environment_id: String,
+    session_id: String,
+    path: String,
+) -> Result<RemoteMediaUrl, String> {
+    crate::harness::run_blocking("remote_transcript_image_url", move || {
+        let (_, name) = media_target(&path)?;
+        let access = Access::connect(&app, &machine_id, &environment_id)?;
+        let info = access.read_transcript_image(json!({
+            "sessionId": session_id, "path": path, "offset": 0, "imagePreview": true,
+        }))?;
+        let size = info["size"]
+            .as_u64()
+            .filter(|size| (1..=20 * 1024 * 1024).contains(size))
+            .ok_or("Invalid transcript image size")?;
+        let version = info["version"]
+            .as_str()
+            .filter(|version| !version.is_empty() && version.len() <= 256)
+            .ok_or("The connected Host does not support transcript image URLs")?
+            .to_owned();
+        let mime = info["mimeType"]
+            .as_str()
+            .filter(|mime| {
+                matches!(
+                    *mime,
+                    "image/png"
+                        | "image/jpeg"
+                        | "image/gif"
+                        | "image/webp"
+                        | "image/avif"
+                        | "image/bmp"
+                        | "image/x-icon"
+                        | "image/svg+xml"
+                )
+            })
+            .ok_or("Invalid transcript image type")?
+            .to_owned();
+        let stream_path = info["streamPath"]
+            .as_str()
+            .filter(|value| transcript_images::valid_stream_path(value))
+            .map(str::to_owned);
+        transcript_images::register(transcript_images::TranscriptImageSpec {
+            machine_id,
+            environment_id,
+            session_id,
+            path,
+            file_name: name,
+            version,
+            mime,
+            size,
+            stream_path,
+            source: Arc::new(access),
+        })
+    })
+    .await
+}
+
 /// Releases a player lease; the gateway then expires after the normal idle period.
 #[tauri::command]
 pub fn remote_media_release(lease: String) {
+    if transcript_images::release(&lease) {
+        return;
+    }
     let gateways = GATEWAYS
         .get()
         .and_then(|all| all.lock().ok())

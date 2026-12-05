@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { observeResize } from "../lib/observeResize";
 import { useT } from "../i18n";
 import { StatusDot } from "./StatusDot";
 import { MiddleTruncate } from "./MiddleTruncate";
@@ -52,20 +53,15 @@ export function TabLabel({
   const middle = truncate === "middle";
   const full = title === true ? children : title || undefined;
 
-  const measure = useCallback(() => {
-    const label = ref.current;
-    if (!label || middle) return;
-    setOverflow(label.clientWidth > 0 && label.scrollWidth > label.clientWidth);
-  }, [middle]);
-  useLayoutEffect(measure, [children, measure]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Measure overflow after layout; a rename needs a fresh first observation even if the tab width stays fixed.
   useLayoutEffect(() => {
     const label = ref.current;
     if (!label || middle) return;
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(label);
-    return () => observer.disconnect();
-  }, [measure, middle]);
+    return observeResize(label, () => {
+      const width = label.clientWidth;
+      setOverflow(width > 0 && label.scrollWidth > width);
+    });
+  }, [children, middle]);
 
   if (middle)
     return (

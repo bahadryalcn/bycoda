@@ -58,7 +58,10 @@ export function useSessionListMotion(
       motion.seen.clear();
     }
     for (const session of listedSessions) motion.seen.add(session.id);
-    while (motion.seen.size > 2048) {
+    // Room for every listed row: a smaller cap evicts listed ids and re-adds them on each
+    // refresh, which costs the whole list each time and lets an old row slide in as new.
+    const limit = Math.max(2048, listedSessions.length * 2);
+    while (motion.seen.size > limit) {
       const oldest = motion.seen.values().next().value;
       if (oldest === undefined) break;
       motion.seen.delete(oldest);

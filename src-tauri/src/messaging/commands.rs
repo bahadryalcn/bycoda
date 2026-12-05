@@ -1,11 +1,12 @@
 use super::oauth::{self, BrowserPoll, BrowserStart};
 use super::store::{valid_id, Store, STORE_LOCK};
 use super::types::{
-    now_ms, Account, AccountView, DevicePoll, DeviceStart, Message, MessagePage, Provider,
-    SaveAccountInput, Secret, Thread,
+    now_ms, Account, AccountView, DevicePoll, DeviceStart, MailDraft, Message, MessagePage,
+    Provider, SaveAccountInput, Secret, Thread,
 };
 use super::{discord, email, microsoft, slack, teams};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
@@ -17,8 +18,13 @@ const MAX_REPLY_CHARS: usize = 20_000;
 const MAX_CURSOR_BYTES: usize = 2048;
 const REPLY_DEDUPE_WINDOW: Duration = Duration::from_secs(600);
 
-/// Recent replies by requestId so a retried click never sends twice.
-static RECENT_REPLIES: Mutex<Vec<(String, Instant, Message)>> = Mutex::new(Vec::new());
+#[derive(Default)]
+struct Sends {
+    in_flight: HashSet<String>,
+    recent: Vec<(String, Instant, Message)>,
+}
+
+static SENDS: std::sync::LazyLock<Mutex<Sends>> = std::sync::LazyLock::new(Default::default);
 
 fn store(app: &AppHandle) -> Result<Store, String> {
     let root = app
@@ -57,6 +63,13 @@ fn verify(provider: Provider, config: &Value, secret: &mut Secret) -> Result<Str
         Provider::Discord => discord::verify(config, secret),
         Provider::Teams => teams::verify(config, secret),
     }
+}
+
+fn same_mailbox(left: &Account, right: &Account) -> bool {
+    left.provider == Provider::Email
+        && right.provider == Provider::Email
+        && left.identity.eq_ignore_ascii_case(&right.identity)
+        && left.config.get("imapHost") == right.config.get("imapHost")
 }
 
 async fn blocking<T: Send + 'static>(
@@ -121,6 +134,28 @@ fn with_stored_account<T>(
 #[cfg(test)]
 mod linked_message_tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_mailboxes_by_address_and_server() {
+        let first = Account {
+            id: "one".into(),
+            provider: Provider::Email,
+            label: "Work".into(),
+            identity: "one@example.test".into(),
+            config: serde_json::json!({"imapHost": "imap.example.test"}),
+            created_at: 1,
+            updated_at: 1,
+        };
+        let mut second = first.clone();
+        second.id = "two".into();
+        second.identity = "ONE@example.test".into();
+        assert!(same_mailbox(&first, &second));
+        second.identity = "two@example.test".into();
+        assert!(!same_mailbox(&first, &second));
+        second.identity.clone_from(&first.identity);
+        second.config = serde_json::json!({"imapHost": "mail.example.test"});
+        assert!(!same_mailbox(&first, &second));
+    }
 
     #[test]
     fn linked_reads_reject_a_changed_account_before_and_after_provider_work() {
@@ -241,6 +276,16 @@ pub async fn messaging_save_account(
         if existing.is_some() && !accounts.iter().any(|stored| stored.id == account.id) {
             return Err("This account was removed while saving.".into());
         }
+        if account.provider == Provider::Email
+            && !existing
+                .as_ref()
+                .is_some_and(|saved| same_mailbox(saved, &account))
+            && accounts
+                .iter()
+                .any(|saved| saved.id != account.id && same_mailbox(saved, &account))
+        {
+            return Err("This mailbox is already connected. Edit its existing account.".into());
+        }
         // Before the first write, so previews are gone even if a later write fails.
         email::forget_previews(Some(&account.id));
         store.write_secret(&account.id, &secret)?;
@@ -357,47 +402,106 @@ pub async fn messaging_reply(
     thread_id: String,
     body: String,
     request_id: String,
+    mail: Option<MailDraft>,
 ) -> Result<Message, String> {
     blocking(move || {
-        let body = body.trim().to_string();
-        if body.is_empty() {
-            return Err("Write a reply before sending.".into());
-        }
-        if body.chars().count() > MAX_REPLY_CHARS {
-            return Err("This reply is too long.".into());
-        }
-        let key = format!("{account_id}\u{0}{thread_id}\u{0}{request_id}");
-        if let Some(sent) = recent_reply(&key) {
-            return Ok(sent);
-        }
-        let sent = with_account(&app, &account_id, None, |account, secret| {
-            match account.provider {
-                Provider::Email => email::reply(account, secret, &thread_id, &body),
-                Provider::Slack => slack::reply(account, secret, &thread_id, &body),
-                Provider::Discord => discord::reply(account, secret, &thread_id, &body),
-                Provider::Teams => teams::reply(account, secret, &thread_id, &body),
-            }
-        })?;
-        remember_reply(key, sent.clone());
-        Ok(sent)
+        let body = validate_body(&body, mail.as_ref())?;
+        let key = format!("reply\u{0}{account_id}\u{0}{thread_id}\u{0}{request_id}");
+        with_account(&app, &account_id, None, |account, secret| {
+            send_once(key, &request_id, || {
+                if mail.is_some() && account.provider != Provider::Email {
+                    return Err("Choose an email account for this message.".into());
+                }
+                match account.provider {
+                    Provider::Email => email::send(
+                        account,
+                        secret,
+                        Some(&thread_id),
+                        body,
+                        &mail.unwrap_or_default(),
+                    ),
+                    Provider::Slack => slack::reply(account, secret, &thread_id, body),
+                    Provider::Discord => discord::reply(account, secret, &thread_id, body),
+                    Provider::Teams => teams::reply(account, secret, &thread_id, body),
+                }
+            })
+        })
     })
     .await
 }
 
-fn recent_reply(key: &str) -> Option<Message> {
-    let mut recent = RECENT_REPLIES.lock().ok()?;
-    recent.retain(|(_, at, _)| at.elapsed() < REPLY_DEDUPE_WINDOW);
-    recent
-        .iter()
-        .find(|(stored, _, _)| stored == key)
-        .map(|(_, _, message)| message.clone())
+#[tauri::command]
+pub async fn messaging_send_mail(
+    app: AppHandle,
+    account_id: String,
+    body: String,
+    request_id: String,
+    mail: MailDraft,
+) -> Result<Message, String> {
+    blocking(move || {
+        let body = validate_body(&body, Some(&mail))?;
+        let key = format!("mail\u{0}{account_id}\u{0}{request_id}");
+        with_account(&app, &account_id, None, |account, secret| {
+            send_once(key, &request_id, || {
+                if account.provider != Provider::Email {
+                    return Err("Choose an email account for this message.".into());
+                }
+                email::send(account, secret, None, body, &mail)
+            })
+        })
+    })
+    .await
 }
 
-fn remember_reply(key: String, message: Message) {
-    if let Ok(mut recent) = RECENT_REPLIES.lock() {
-        recent.retain(|(_, at, _)| at.elapsed() < REPLY_DEDUPE_WINDOW);
-        recent.push((key, Instant::now(), message));
+fn validate_body<'a>(body: &'a str, mail: Option<&MailDraft>) -> Result<&'a str, String> {
+    let body = body.trim();
+    if body.is_empty() && mail.is_none_or(|mail| mail.attachments.is_empty()) {
+        return Err("Write a message before sending.".into());
     }
+    if body.chars().count() > MAX_REPLY_CHARS {
+        return Err("This message is too long.".into());
+    }
+    Ok(body)
+}
+
+struct InFlightSend(String);
+
+impl Drop for InFlightSend {
+    fn drop(&mut self) {
+        if let Ok(mut sends) = SENDS.lock() {
+            sends.in_flight.remove(&self.0);
+        }
+    }
+}
+
+fn send_once(
+    key: String,
+    request_id: &str,
+    send: impl FnOnce() -> Result<Message, String>,
+) -> Result<Message, String> {
+    if request_id.is_empty() || request_id.len() > 128 || request_id.chars().any(char::is_control) {
+        return Err("Invalid message request.".into());
+    }
+    let pending = {
+        let mut sends = SENDS.lock().map_err(|_| "Messaging is busy.")?;
+        sends
+            .recent
+            .retain(|(_, at, _)| at.elapsed() < REPLY_DEDUPE_WINDOW);
+        if let Some((_, _, message)) = sends.recent.iter().find(|(stored, _, _)| stored == &key) {
+            return Ok(message.clone());
+        }
+        if !sends.in_flight.insert(key.clone()) {
+            return Err("This message is already being sent.".into());
+        }
+        InFlightSend(key)
+    };
+    let message = send()?;
+    if let Ok(mut sends) = SENDS.lock() {
+        sends
+            .recent
+            .push((pending.0.clone(), Instant::now(), message.clone()));
+    }
+    Ok(message)
 }
 
 #[tauri::command]
@@ -451,6 +555,45 @@ mod tests {
 
     fn secret(value: Value) -> Secret {
         value.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn send_request_rejects_concurrent_duplicates_and_reuses_the_success() {
+        let key = "test-send-once".to_string();
+        let message = Message {
+            id: "message".into(),
+            thread_id: "thread".into(),
+            author: "Sender".into(),
+            author_address: None,
+            body: "Sent".into(),
+            email_content: None,
+            at: 0,
+            outbound: true,
+            attachments: Vec::new(),
+        };
+        let sent = send_once(key.clone(), "id", || {
+            let duplicate = send_once(key.clone(), "id", || unreachable!());
+            assert_eq!(
+                duplicate.unwrap_err(),
+                "This message is already being sent."
+            );
+            Ok(message.clone())
+        });
+        assert_eq!(sent.unwrap(), message);
+        assert_eq!(send_once(key, "id", || unreachable!()).unwrap(), message);
+    }
+
+    #[test]
+    fn send_request_can_retry_after_validation_or_transport_failure() {
+        let key = "test-send-retry".to_string();
+        assert_eq!(
+            send_once(key.clone(), "id", || Err("First failure.".into())).unwrap_err(),
+            "First failure."
+        );
+        assert_eq!(
+            send_once(key, "id", || Err("Retry ran.".into())).unwrap_err(),
+            "Retry ran."
+        );
     }
 
     #[test]

@@ -85,7 +85,7 @@ export const presentedRecordSpecs = [
       type: "Timeline",
       label: "Run history",
       events: [
-        { at: "2026-11-24T09:00:00Z", title: "started the build", actor: "Arif" },
+        { at: "2026-11-24T09:00:00Z", title: "started the build", actor: "Emir" },
         { at: "2026-11-24T09:04:00Z", title: "build passed", tone: "success", detail: "42 tests" },
       ],
     },

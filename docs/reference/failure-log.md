@@ -103,6 +103,13 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## Tests
 
+### A transcript image test waits for images outside the viewport
+
+- **What happened:** A browser fixture counted decoded images before their lazy loaders ran.
+  Jumping to the last image left an intermediate placeholder outside the loading margin.
+- **Rule:** Scroll each media frame into view and wait for its decoded image before taking
+  a full-page capture or checking gallery navigation.
+
 ### A write made without waiting broke exact write and order assertions
 
 - **What happened:** Authentication stopped waiting for the device presence
@@ -123,6 +130,19 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 - **Rule:** When a control, label or rendering schedule changes, search
   `tests/browser/` for its old name and run the owning suites, including
   `render-budget`. Add the version's changelog section in the bump commit.
+
+### Work left uncommitted across sessions broke every repository gate
+
+- **What happened:** Several sessions finished on the shared checkout and left
+  their changes uncommitted, so ratchet regressions (compiler skips, test types,
+  missing locale sources, UI drift, a stale Host contract manifest) piled up
+  unseen until release. An ACP test also mocked `save`, which the install path
+  no longer called, so the injected failure never happened.
+- **Rule:** Before a session reports done, run the repository gates on its own
+  change (`pnpm check:rules`, `check:types:tests`, `check:locales`,
+  `check:host-contracts`) and regenerate the contract manifest with
+  `check:host-contracts:write`. Inject failures at an I/O boundary
+  (`writeFileAtomic`), never by mocking a method of the unit under test.
 
 ### A browser assertion expected icon metadata on a glyph
 

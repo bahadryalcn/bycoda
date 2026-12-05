@@ -38,7 +38,7 @@ automatic stdio launches are session-local.
 
 ## Chat tool cards (2026-12-03)
 
-> böyle bir kart çıkarttı mesela another coding tool […] tıklayınca böyle mesaj çıkarttı bunları bizimde yapabilmemiz gerekiyor.
+The owner asked for interactive tool cards that open a message when clicked.
 
 Render the Hub tool's MCP App in desktop chat when it declares a self-contained
 view. A proposed message needs confirmation in the owning conversation. Dismissing

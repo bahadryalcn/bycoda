@@ -4,12 +4,16 @@ mod flat;
 mod imap;
 mod mime;
 mod net;
+mod outgoing;
 mod previews;
 mod repair;
 mod smtp;
 mod threads;
 
-use super::types::{now_ms, Account, Attachment, Message, MessagePage, Provider, Secret, Thread};
+use super::types::{
+    now_ms, Account, Attachment, EmailContent, MailDraft, Message, MessagePage, Provider, Secret,
+    Thread,
+};
 use config::{Credential, EmailConfig};
 use imap::{parse_internal_date, Fetched, Imap};
 use mail_parser::PartType;
@@ -42,6 +46,8 @@ const PREVIEW_CHARS: usize = 320;
 const MAX_BODY_CHARS: usize = 200_000;
 /// Most attachments listed for one mail.
 const MAX_ATTACHMENTS: usize = 200;
+/// Bound the HTML and embedded image content sent to the renderer per page.
+const EMAIL_CONTENT_PAGE_BYTES: usize = 2 * 1024 * 1024;
 
 pub(crate) fn normalize_config(config: &Value) -> Result<Value, String> {
     Ok(EmailConfig::parse(config)?.to_value())
@@ -187,16 +193,21 @@ pub(crate) fn forget_previews(account_id: Option<&str>) {
     previews::cache().forget(account_id);
 }
 
-pub(crate) fn reply(
+pub(crate) fn send(
     account: &Account,
     secret: &mut Secret,
-    thread_id: &str,
+    thread_id: Option<&str>,
     body: &str,
+    draft: &MailDraft,
 ) -> Result<Message, String> {
+    let mut mail = outgoing::OutgoingMail::validate(draft)?;
+    if thread_id.is_none() && mail.addresses().is_empty() {
+        return Err("Enter at least one recipient.".into());
+    }
     let config = EmailConfig::parse(&account.config)?;
     let credential = Credential::load(&config, secret)?;
     let deadline = Instant::now() + OPERATION_DEADLINE;
-    let parent = {
+    let parent = if let Some(thread_id) = thread_id {
         let mut imap = Imap::connect(&config, deadline).map_err(incoming)?;
         let result = (|| {
             imap.login(&credential, config.sign_in_hint())?;
@@ -213,47 +224,81 @@ pub(crate) fn reply(
             parent.ok_or_else(gone)
         })();
         imap.logout();
-        result.map_err(incoming)?
+        Some(result.map_err(incoming)?)
+    } else {
+        None
     };
-    let recipients = reply_recipients(&parent)?;
+    if let Some(parent) = parent.as_ref().filter(|_| draft.to.is_none()) {
+        mail.to = reply_recipients(parent)?;
+    }
+    let addresses = mail.addresses();
+    if addresses.is_empty() || addresses.len() > 50 {
+        return Err("Use between 1 and 50 recipients.".into());
+    }
     let from = Mailbox {
         name: Some(config.display_name.clone()).filter(|name| !name.is_empty()),
         address: config.address.clone(),
     };
     let domain = config.address.rsplit('@').next().unwrap_or("localhost");
     let message_id = format!("{}@{domain}", uuid::Uuid::new_v4().simple());
-    let references = mime::reply_references(&parent.references, parent.message_id.as_deref());
+    let in_reply_to = parent
+        .as_ref()
+        .and_then(|parent| parent.message_id.as_deref());
+    let references = parent
+        .as_ref()
+        .map(|parent| mime::reply_references(&parent.references, in_reply_to))
+        .unwrap_or_default();
+    let default_subject = parent
+        .as_ref()
+        .map(|parent| mime::reply_subject(&parent.subject))
+        .unwrap_or_default();
     let now = now_ms();
     let date = mime::rfc5322_date((now / 1000) as i64);
     let data = mime::build_reply(&mime::Reply {
         from: &from,
-        to: &recipients,
-        subject: &mime::reply_subject(&parent.subject),
-        in_reply_to: parent.message_id.as_deref(),
+        to: &mail.to,
+        cc: &mail.cc,
+        subject: mail.subject.unwrap_or(&default_subject),
+        in_reply_to,
         references: &references,
         message_id: &message_id,
         date: &date,
         body,
+        html: mail.html,
+        attachments: &mail.attachments,
     });
-    let addresses: Vec<String> = recipients
-        .iter()
-        .map(|mailbox| mailbox.address.clone())
-        .collect();
     let mut smtp = Smtp::connect(&config, deadline).map_err(outgoing)?;
     smtp.login(&credential, config.sign_in_hint())
         .map_err(outgoing)?;
     smtp.send(&config.address, &addresses, &data)
         .map_err(outgoing)?;
     smtp.quit();
+    let id = threads::message_key(Some(&message_id), 0);
+    let email_content = if mail.html.is_some() && data.len() as u64 <= MAX_MESSAGE_BYTES {
+        let raw = repair::repair(&data, false);
+        let mut remaining = EMAIL_CONTENT_PAGE_BYTES;
+        raw.parse()
+            .and_then(|parsed| mime::email_content(&parsed, &mut remaining))
+    } else {
+        None
+    };
     Ok(Message {
-        id: threads::message_key(Some(&message_id), 0),
-        thread_id: thread_id.to_string(),
+        thread_id: thread_id.unwrap_or(&id).to_string(),
+        id,
         author: from.label(),
         author_address: Some(config.address.clone()),
         body: body.to_string(),
+        email_content,
         at: now,
         outbound: true,
-        attachments: Vec::new(),
+        attachments: mail
+            .attachments
+            .into_iter()
+            .map(|file| Attachment {
+                name: file.filename,
+                size: Some(file.bytes.len() as u64),
+            })
+            .collect(),
     })
 }
 
@@ -481,17 +526,19 @@ fn full_messages(
 ) -> Vec<Message> {
     mails.sort_by_key(|(_, fetched)| fetched.section("BODY[]").map_or(0, <[u8]>::len));
     let started = Instant::now();
+    let mut formatted_budget = EMAIL_CONTENT_PAGE_BYTES;
     let mut messages: Vec<(u32, Message)> = mails
         .into_iter()
         .map(|(summary, fetched)| {
-            let (body, attachments) = if started.elapsed() < time {
-                content(summary, fetched)
+            let (body, attachments, email_content) = if started.elapsed() < time {
+                content(summary, fetched, &mut formatted_budget)
             } else {
                 let note =
                     "[This message is not shown because this conversation takes too long to read.]";
-                (note.to_string(), Vec::new())
+                (note.to_string(), Vec::new(), None)
             };
-            let message = full_message(config, thread_id, summary, body, attachments);
+            let message =
+                full_message(config, thread_id, summary, body, attachments, email_content);
             (summary.uid, message)
         })
         .collect();
@@ -499,8 +546,12 @@ fn full_messages(
     messages.into_iter().map(|(_, message)| message).collect()
 }
 
-/// The readable text and the attachments of a mail.
-fn content(summary: &Summary, fetched: &Fetched) -> (String, Vec<Attachment>) {
+/// The readable text, attachments and optional rich MIME alternative.
+fn content(
+    summary: &Summary,
+    fetched: &Fetched,
+    formatted_budget: &mut usize,
+) -> (String, Vec<Attachment>, Option<EmailContent>) {
     let raw = fetched.section("BODY[]").unwrap_or_default();
     let complete = fetched
         .size
@@ -520,11 +571,19 @@ fn content(summary: &Summary, fetched: &Fetched) -> (String, Vec<Attachment>) {
     if long {
         body = body.chars().take(MAX_BODY_CHARS).collect::<String>() + "\n…";
     }
-    if raw.cut || raw.ignored || long || attachments.len() > MAX_ATTACHMENTS {
+    let incomplete = raw.cut || raw.ignored || long || attachments.len() > MAX_ATTACHMENTS;
+    if incomplete {
         body.push_str("\n\n[Only part of this message is shown.]");
     }
     attachments.truncate(MAX_ATTACHMENTS);
-    (body, attachments)
+    let email_content = if incomplete {
+        None
+    } else {
+        parsed
+            .as_ref()
+            .and_then(|parsed| mime::email_content(parsed, formatted_budget))
+    };
+    (body, attachments, email_content)
 }
 
 fn full_message(
@@ -533,6 +592,7 @@ fn full_message(
     summary: &Summary,
     body: String,
     attachments: Vec<Attachment>,
+    email_content: Option<EmailContent>,
 ) -> Message {
     Message {
         id: threads::message_key(summary.message_id.as_deref(), summary.uid),
@@ -544,6 +604,7 @@ fn full_message(
             .unwrap_or_else(|| "Unknown sender".into()),
         author_address: summary.from.as_ref().map(|from| from.address.clone()),
         body,
+        email_content,
         at: summary.at,
         outbound: is_own(config, summary.from.as_ref()),
         attachments,

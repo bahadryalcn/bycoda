@@ -34,4 +34,15 @@ describe("sessionRowStatusKind", () => {
       expect(kind({ busy: true, wait: { kind: own, count: 4 } })).toBe("working");
     expect(kind({ wait: { kind: "pull-request", count: 1 } })).toBe("waiting");
   });
+
+  it("never shows Stopped while the session is busy, waiting, needs approval, or opening", () => {
+    expect(kind({ issue: "stopped" })).toBe("stopped");
+    expect(kind({ issue: "stopped", busy: true })).toBe("working");
+    expect(kind({ issue: "stopped", busy: true, wait: { kind: "commands", count: 2 } })).toBe(
+      "working",
+    );
+    expect(kind({ issue: "stopped", wait })).toBe("waiting");
+    expect(kind({ issue: "stopped", needsApproval: true })).toBe("input");
+    expect(kind({ issue: "stopped", opening: true })).toBe("opening");
+  });
 });

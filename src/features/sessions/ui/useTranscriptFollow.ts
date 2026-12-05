@@ -117,10 +117,10 @@ export function useTranscriptFollow({
   // distance gate. It must not follow geometry: the composer resizing because of
   // it would otherwise move the scroll distance and toggle it back.
   const publishReading = useCallback(
-    (el: HTMLElement) => {
+    (el: HTMLElement, distance = el.scrollHeight - el.scrollTop - el.clientHeight) => {
       const next = nextReadingHistory(readingRef.current, {
         following: stickToBottom.current,
-        distance: el.scrollHeight - el.scrollTop - el.clientHeight,
+        distance,
       });
       if (next === readingRef.current) return;
       readingRef.current = next;
@@ -131,19 +131,17 @@ export function useTranscriptFollow({
 
   const rememberScroll = useCallback(
     (el: HTMLElement) => {
-      publishReading(el);
+      const topOffset = el.scrollTop;
+      const height = el.scrollHeight;
+      const viewport = el.clientHeight;
+      publishReading(el, height - topOffset - viewport);
       questionTop.current = questionOffset(el);
-      scrollGeometry.current = {
-        el,
-        top: el.scrollTop,
-        height: el.scrollHeight,
-        viewport: el.clientHeight,
-      };
-      if (!retention || restoringCheckpoint.current || !el.isConnected || !el.clientHeight) return;
+      scrollGeometry.current = { el, top: topOffset, height, viewport };
+      if (!retention || restoringCheckpoint.current || !el.isConnected || !viewport) return;
       // Following the end restores by pinning to the bottom; skip the per-turn
       // layout reads on every streamed resize while that is all a restore needs.
       if (stickToBottom.current) {
-        retention.update({ scrollTop: el.scrollTop, bottomFollow: true });
+        retention.update({ scrollTop: topOffset, bottomFollow: true });
         return;
       }
       const top = el.getBoundingClientRect().top;
@@ -164,7 +162,7 @@ export function useTranscriptFollow({
         virtualAnchorOffset: row ? row.getBoundingClientRect().top - top : undefined,
         anchorId: anchor?.dataset.transcriptTurn,
         anchorOffset: anchor ? anchor.getBoundingClientRect().top - top : 0,
-        scrollTop: el.scrollTop,
+        scrollTop: topOffset,
         bottomFollow: stickToBottom.current,
       });
     },

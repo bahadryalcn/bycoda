@@ -3,11 +3,12 @@ import {
   assistantAddressesOwner,
   assistantOwnerInstructions,
   assistantStyleInstructions,
+  mentionsAssistantIdentity,
 } from "./assistant-style";
 import { AssistantProfilePatchSchema } from "../../../src/shared/model/host-contracts/assistant";
 import { assistantProfileDefaults } from "../profile-defaults";
 
-const base = { addressAs: "Bahadır" };
+const base = { addressAs: "Barış" };
 
 describe("assistantStyleInstructions", () => {
   it("forbids the owner's name when addressFrequency is never", () => {
@@ -16,7 +17,7 @@ describe("assistantStyleInstructions", () => {
       addressFrequency: "never",
     });
     expect(text).toContain("Never use the owner's name.");
-    expect(text).not.toContain("Bahadır");
+    expect(text).not.toContain("Barış");
   });
 
   it("limits the name to a greeting or closing when addressFrequency is sometimes", () => {
@@ -25,7 +26,7 @@ describe("assistantStyleInstructions", () => {
       addressFrequency: "sometimes",
     });
     expect(text).toContain("at most once, in a greeting or closing");
-    expect(text).toContain(JSON.stringify("Bahadır"));
+    expect(text).toContain(JSON.stringify("Barış"));
   });
 
   it("allows natural use of the name when addressFrequency is always", () => {
@@ -34,7 +35,7 @@ describe("assistantStyleInstructions", () => {
       addressFrequency: "always",
     });
     expect(text).toContain("You may use the owner's name naturally");
-    expect(text).toContain(JSON.stringify("Bahadır"));
+    expect(text).toContain(JSON.stringify("Barış"));
   });
 
   it("omits name instructions when no name is set", () => {
@@ -82,14 +83,14 @@ describe("assistantOwnerInstructions", () => {
       {
         ...base,
         addressFrequency: "never",
-        name: "Arif",
+        name: "Emir",
         language: "auto",
       },
       ["rule"],
       ["fact"],
     );
-    expect(text).not.toContain("Bahadır");
-    expect(text).toContain('"name":"Arif"');
+    expect(text).not.toContain("Barış");
+    expect(text).toContain('"name":"Emir"');
     expect(text).toContain('"rules":["rule"]');
   });
 
@@ -101,7 +102,7 @@ describe("assistantOwnerInstructions", () => {
         tone: "casual",
         allowProfanity: true,
         persona: "Talk like a pirate.",
-        name: "Arif",
+        name: "Emir",
         language: "tr",
       },
       ["rule"],
@@ -110,11 +111,40 @@ describe("assistantOwnerInstructions", () => {
     );
     expect(text).not.toContain("Style:");
     expect(text).not.toContain("pirate");
-    expect(text).not.toContain("Bahadır");
-    expect(text).not.toContain("Arif");
+    expect(text).not.toContain("Barış");
+    expect(text).not.toContain("Emir");
     expect(text).toContain('"language":"tr"');
     expect(text).toContain('"rules":["rule"]');
     expect(text).toContain('"context":["fact"]');
+  });
+
+  it("returns empty string for coding sessions when no language, rules or context apply", () => {
+    expect(
+      assistantOwnerInstructions({ ...base, name: "Helper", language: "auto" }, [], [], {
+        persona: false,
+      }),
+    ).toBe("");
+  });
+
+  it("detects personal assistant and owner names with word boundaries", () => {
+    expect(
+      mentionsAssistantIdentity("Helper should wait for wake word", {
+        name: "Helper",
+        addressAs: "Alex",
+      }),
+    ).toBe(true);
+    expect(
+      mentionsAssistantIdentity("Alex dislikes filler closings", {
+        name: "Helper",
+        addressAs: "Alex",
+      }),
+    ).toBe(true);
+    expect(
+      mentionsAssistantIdentity("Always write concise TypeScript", {
+        name: "Helper",
+        addressAs: "Alex",
+      }),
+    ).toBe(false);
   });
 });
 

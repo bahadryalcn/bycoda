@@ -202,7 +202,7 @@ it.each(["en", "reprompt"] as const)(
 
 it("stops spinning and shows not-supported when routing picks a provider without text prompt support", async () => {
   routing.resolve.mockResolvedValue({ harness: "hermes", model: "hermes-1" } as any);
-  vi.mocked(canTranslate).mockImplementation((ctx) => ctx.harness !== "hermes");
+  vi.mocked(canTranslate).mockImplementation((ctx) => ctx?.harness !== "hermes");
   try {
     await open("en");
     expect(translateSelection).not.toHaveBeenCalled();

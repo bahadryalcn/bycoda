@@ -675,6 +675,62 @@ fn rpc_timeout(method: &str, params: &Value) -> std::time::Duration {
     }
 }
 
+pub(crate) enum HostStreamError {
+    Status(u16),
+    Unavailable,
+}
+
+/// Opens an authenticated binary HTTP GET stream to a paired Host (for example `/transcript-image/<grant>`).
+/// Preserves account-route checks, tunnel identity verification, Bearer auth and DPoP proof.
+pub(crate) fn stream_authenticated_get(
+    endpoint: &str,
+    token: &str,
+    environment_id: Option<&str>,
+    path: &str,
+    timeout: std::time::Duration,
+) -> Result<ureq::Response, HostStreamError> {
+    if !path.starts_with('/')
+        || path.starts_with("//")
+        || path.contains(['?', '#', '\r', '\n', ' '])
+        || path.len() > 256
+    {
+        return Err(HostStreamError::Unavailable);
+    }
+    let started = std::time::Instant::now();
+    let mut verified = None;
+    if let Some(environment_id) = environment_id {
+        account_routes::require_environment_enabled(environment_id)
+            .map_err(|_| HostStreamError::Unavailable)?;
+        if crate::remote_routes::account_tunnel(endpoint).is_some() {
+            crate::remote_routes::verify_account_endpoint(endpoint, environment_id, token, timeout)
+                .map_err(|_| HostStreamError::Unavailable)?;
+            verified = Some(environment_id);
+        }
+    }
+    let remaining = timeout
+        .checked_sub(started.elapsed())
+        .filter(|left| !left.is_zero())
+        .ok_or(HostStreamError::Unavailable)?;
+    let mut request = rpc_agent()
+        .get(&format!("{endpoint}{path}"))
+        .timeout(remaining)
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("Accept-Encoding", "identity");
+    if let Some(proof) = device_proof::header_for(token, "GET", path) {
+        request = request.set(device_proof::HEADER, &proof);
+    }
+    match request.call() {
+        Ok(response) => Ok(response),
+        Err(ureq::Error::Status(status, _)) => Err(HostStreamError::Status(status)),
+        Err(ureq::Error::Transport(_)) => {
+            if let Some(environment_id) = verified {
+                crate::remote_routes::forget_account_identity(environment_id, endpoint);
+            }
+            Err(HostStreamError::Unavailable)
+        }
+    }
+}
+
 fn rpc(
     endpoint: &str,
     token: &str,

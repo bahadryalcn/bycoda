@@ -226,3 +226,44 @@ it("shows one service and keeps the other one loaded for the switch", async () =
     vi.unstubAllGlobals();
   }
 });
+
+it("limits manual refresh and failures to the selected mailbox", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const accounts: MessagingAccount[] = ["mail-personal", "mail-work"].map((id) => ({
+    id,
+    provider: "email",
+    label: id,
+    identity: id,
+    config: {},
+    connected: true,
+    createdAt: 1,
+    updatedAt: 1,
+  }));
+  list.mockReset();
+  list.mockImplementation(async (id: string) => {
+    if (id === "mail-work") throw new Error("offline");
+    return [];
+  });
+  let result!: ReturnType<typeof useMessageThreads>;
+  function Probe({ scope }: { scope: string | null }) {
+    result = useMessageThreads(accounts, "email", false, scope);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  const show = (scope: string | null) =>
+    act(async () => root.render(createElement(Probe, { scope })));
+  try {
+    await show("mail-personal");
+    expect(result.failures).toEqual([]);
+    expect(list.mock.calls.map(([id]) => id)).toEqual(["mail-personal", "mail-work"]);
+    list.mockClear();
+    await act(async () => result.refresh());
+    expect(list).toHaveBeenCalledExactlyOnceWith("mail-personal");
+    await show(null);
+    expect(result.failures.map(({ account }) => account.id)).toEqual(["mail-work"]);
+    expect(list).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

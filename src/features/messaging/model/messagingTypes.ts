@@ -63,6 +63,28 @@ export type MessageThread = {
 
 export type MessageAttachment = { name: string; size?: number };
 
+export type MailAttachmentInput = {
+  filename: string;
+  contentType: string;
+  base64: string;
+  contentId?: string;
+};
+
+export type MailSendContent = {
+  to?: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject?: string;
+  html?: string;
+  attachments?: MailAttachmentInput[];
+};
+
+export type EmailContent = {
+  /** Untrusted MIME alternative. Render through the mail content allowlist. */
+  html: string;
+  inlineImages: { contentId: string; dataUrl: string }[];
+};
+
 export type ThreadMessage = {
   id: string;
   threadId: string;
@@ -70,6 +92,7 @@ export type ThreadMessage = {
   authorAddress?: string;
   /** Plain text. */
   body: string;
+  emailContent?: EmailContent;
   at: number;
   outbound: boolean;
   attachments: MessageAttachment[];

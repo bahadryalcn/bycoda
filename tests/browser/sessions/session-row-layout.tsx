@@ -279,7 +279,7 @@ const initial: SessionSummary[] = [
     cwd,
     harness: "codex",
     model: "gpt-6.1",
-    title: "Arif: 7/24 Sesli Asistan ve İş Takibi",
+    title: "Emir: 7/24 Sesli Asistan ve İş Takibi",
     managedBy: params.has("managed")
       ? { assistant: true as const, jobId: "fixture-job", managedAt: now }
       : undefined,

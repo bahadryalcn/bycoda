@@ -4,7 +4,7 @@ import { pastDragThreshold, startsHeaderDrag } from "./voicePanelDrag";
 
 function header() {
   const root = document.createElement("header");
-  root.innerHTML = `<button data-drag-handle><svg id="grip"></svg></button><h2 id="title">Arif</h2>
+  root.innerHTML = `<button data-drag-handle><svg id="grip"></svg></button><h2 id="title">Emir</h2>
     <button id="settings"><svg id="icon"></svg></button><a id="link" href="#">x</a>`;
   return root;
 }

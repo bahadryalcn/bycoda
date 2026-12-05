@@ -8,8 +8,8 @@ function note(id: string, title: string, updatedAt: number, tags: string[] = [])
 
 describe("assistant note display", () => {
   it("recognises only assistant-tagged daily notes", () => {
-    expect(dailyNoteDay({ title: "Arif · 2026-11-07", tags: ["assistant"] })).toBe("2026-11-07");
-    expect(dailyNoteDay({ title: "Arif · 2026-11-07", tags: [] })).toBeUndefined();
+    expect(dailyNoteDay({ title: "Emir · 2026-11-07", tags: ["assistant"] })).toBe("2026-11-07");
+    expect(dailyNoteDay({ title: "Emir · 2026-11-07", tags: [] })).toBeUndefined();
     expect(dailyNoteDay({ title: "Plan 2026-11-07", tags: ["assistant"] })).toBeUndefined();
   });
 
@@ -33,9 +33,9 @@ describe("assistant note display", () => {
 
   it("orders daily notes newest day first and other notes by update time", () => {
     const notes = [
-      note("old-day", "Arif · 2026-11-06", 1_793_930_000_000, ["assistant"]),
+      note("old-day", "Emir · 2026-11-06", 1_793_930_000_000, ["assistant"]),
       note("manual", "Manual", 1_794_045_600_000),
-      note("new-day", "Arif · 2026-11-07", 1_794_010_000_000, ["assistant"]),
+      note("new-day", "Emir · 2026-11-07", 1_794_010_000_000, ["assistant"]),
     ];
     expect(sortNotesForDisplay(notes).map((item) => item.id)).toEqual([
       "new-day",

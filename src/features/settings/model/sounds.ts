@@ -5,7 +5,7 @@ import {
   allowsProjectNotification,
   type NotificationSubject,
 } from "../../notifications/model/notificationPreferences";
-import { inboxNotificationProject } from "../../notifications/model/notificationProjects";
+import { inboxNotificationProjectId } from "../../notifications/model/notificationProjects";
 
 const KEY = "bycoda.sounds";
 const ENABLED_AT_KEY = "bycoda.soundsEnabledAt";
@@ -112,7 +112,7 @@ export function announceLinkedActivity(
   if (announcedLinkedActivities.has(key)) return;
   announcedLinkedActivities.add(key);
   playCue("linkedActivity", {
-    projectId: inboxNotificationProject({ ...card, provider: "github" }).id,
+    projectId: inboxNotificationProjectId({ ...card, provider: "github" }),
     category: card.kind === "pr" ? "pullRequests" : "issues",
     occurredAt: card.updatedAt,
   });

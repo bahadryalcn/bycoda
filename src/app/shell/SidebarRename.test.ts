@@ -3527,7 +3527,7 @@ it("moves a settled Last sessions row to the Settled shelf instead of dropping i
   try {
     await act(async () => render());
     const row = container.querySelector('[data-session-card="foreign-loose"]')!;
-    expect(container.querySelector("[data-global-project-group]")).not.toBeNull();
+    expect(container.querySelector("[data-global-project-group]")).toBeNull();
     act(() =>
       row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
     );

@@ -32,7 +32,7 @@ import {
 } from "./assistantClient";
 
 it.each([
-  ["Arif", "Arif'in"],
+  ["Emir", "Emir'in"],
   ["Ayşe", "Ayşe'nin"],
   ["Mert", "Mert'in"],
   ["Umut", "Umut'un"],
@@ -90,18 +90,18 @@ it("uses setup navigation until a name exists, and keeps the chosen name unchang
     setupComplete: false,
   });
   const profile = {
-    name: "Arif",
+    name: "Emir",
     showTitle: true,
     setupComplete: true,
     voiceSetupComplete: false,
   } as any;
   expect(assistantIdentity(profile, "en")).toMatchObject({
-    title: "Assistant Arif",
-    room: "Room · Arif",
+    title: "Assistant Emir",
+    room: "Room · Emir",
   });
   expect(assistantIdentity({ ...profile, showTitle: false }, "tr")).toMatchObject({
-    title: "Arif",
-    room: "Arif'in room",
+    title: "Emir",
+    room: "Emir'in room",
   });
   expect(assistantIdentity({ ...profile, name: "X" }, "tr").room).toBe("Room · X");
 });
@@ -120,10 +120,10 @@ it("does not re-notify consumers for an unchanged 15 s poll, and notifies once f
   }
   const snapshot = (name: string) => ({ snapshot: { profile: { name } } });
   try {
-    vi.mocked(hostToolRequest).mockResolvedValue(snapshot("Arif") as never);
+    vi.mocked(hostToolRequest).mockResolvedValue(snapshot("Emir") as never);
     await act(async () => root.render(createElement(Consumer)));
     await act(() => refreshAssistant());
-    expect(latest?.snapshot?.profile?.name).toBe("Arif");
+    expect(latest?.snapshot?.profile?.name).toBe("Emir");
     const rendersAfterLoad = renders;
     const calls = vi.mocked(hostToolRequest).mock.calls.length;
 

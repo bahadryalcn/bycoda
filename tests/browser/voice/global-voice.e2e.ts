@@ -16,7 +16,7 @@ for (const theme of ["light", "dark"])
       await page.goto(
         `/tests/browser/voice/voice-visual-styles.html?global=1&no-active=1&theme=${theme}`,
       );
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       await panel.locator('header button[aria-haspopup="dialog"]').first().click();
       const scope = page

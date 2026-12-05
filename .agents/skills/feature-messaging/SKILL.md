@@ -5,12 +5,9 @@ description: "Use when changing email, Slack, Discord and Teams accounts and mes
 
 # Messaging integrations
 
-Messaging lets a user connect several messaging accounts, read their recent
-conversations in the Inbox, where each service is its own source (Mail, Slack), and reply. Native code in
-`src-tauri/src/messaging/` owns credentials, provider protocols and sending; the UI in
-`src/features/messaging/` owns the Messages view; Settings > Integrations
-(`src/features/settings/ui/integrations/`) owns account setup. Host and mobile have no
-messaging surface yet.
+Inbox gives Mail and Slack separate sources. Native code owns credentials, provider
+protocols and sending. The Messaging feature owns the reader and composer. Settings
+owns account setup.
 
 ## Source starts
 
@@ -35,14 +32,14 @@ messaging surface yet.
 
 1. Change a shape in `types.rs` and `messagingTypes.ts` together; both are the contract.
 2. Add provider behaviour behind the five provider functions (`normalize_config`,
-   `verify`, `list_threads`, `thread_messages`, `reply`); keep pure mapping functions
+   `verify`, `list_threads`, `thread_messages`, and `reply` or email `send`); keep pure mapping functions
    separate from HTTP or socket I/O so tests stay offline.
 3. Run the focused checks below; live provider behaviour needs a real test account.
 
 ## Preserve
 
 - Secrets (passwords, bot tokens, OAuth tokens) stay native. The UI sees account views,
-  threads and plain-text messages only; errors never echo a secret.
+  threads and bounded message content. Errors never echo a secret.
 - Saving validates before writing. A failed save keeps the previous account, secret
   and the user's draft; an empty secret field on edit keeps the stored value.
 - Sign-in tokens (Microsoft device flow, browser sign-in) are read, not consumed, until an
@@ -50,9 +47,11 @@ messaging surface yet.
   opens the browser sign-in URL with `openExternal` and cancels a pending handle on
   cancel or unmount.
 - Reading never changes server state: IMAP uses EXAMINE and BODY.PEEK; no read markers.
-- Replies are explicit user actions. One `requestId` per draft dedupes retries natively.
-- Message bodies are plain text; HTML is converted natively and never rendered. Content is
-  decoded in the native parsers, never cleaned up in the UI: `email/repair.rs` makes cut or
+- Sends and replies are explicit user actions. One `requestId` per draft dedupes retries
+  natively. Email validates recipients and attachments before using SMTP. Bcc is envelope-only.
+- Native parsers decode MIME and supply both readable text and bounded email HTML. The UI
+  projects approved HTML elements and attributes, keeps remote content blocked, and retains a
+  plain-text disclosure. `email/repair.rs` makes cut or
   malformed mail decodable, and `slack/text.rs` renders blocks, mrkdwn, emoji and names.
 - Parse mail bodies only through `repair` and its `Flat` result (`email/flat.rs`): it keeps
   nested messages closed and limits the parser's total work, or one mail can end the app.

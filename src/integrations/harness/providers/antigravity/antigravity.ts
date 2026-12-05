@@ -51,6 +51,7 @@ import { AcpSubagents } from "../../core/acpSubagents";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpClient, type AcpHandlers } from "../../core/acp";
 import { ACP_PROMPT_TIMEOUT_MS } from "../../core/acpPromptDeadline";
+import { isLeadingSlashCommand, wrapPromptWithInstructions } from "../../core/runtimeContext";
 import {
   providerExitError,
   pushExitStderrTail,
@@ -109,6 +110,9 @@ type Live = {
   agyCli: boolean;
   /** Spawned with `--dangerously-skip-permissions`; a turn that wants otherwise recycles. */
   skipPermissions: boolean;
+  /** True when the ACP server accepted `_meta.antigravity.systemPrompt.append` at session setup. */
+  nativeSystemPrompt: boolean;
+  launchInstructions?: string;
   muteUpdates: boolean;
   cancelled: boolean;
   /** Server state is unknowable after a mid-prompt cancel; recycle before reuse. */
@@ -697,8 +701,9 @@ async function startLive(
       input.nativeControlTurn,
       input.operationContext,
     );
+    let initResult: unknown;
     try {
-      await startupAcp.request(
+      initResult = await startupAcp.request(
         "initialize",
         {
           protocolVersion: 1,
@@ -711,6 +716,12 @@ async function startLive(
       throw antigravityError(error);
     }
 
+    const supportsSystemPromptAppend = antigravityAppendsSystemPrompt(initResult);
+    const systemPromptMeta =
+      supportsSystemPromptAppend && input.launchInstructions?.trim()
+        ? { _meta: { antigravity: { systemPrompt: { append: input.launchInstructions.trim() } } } }
+        : {};
+
     let setup: SessionSetupResult | undefined;
     let acpSessionId: string | undefined;
     let didLoad = false;
@@ -719,7 +730,7 @@ async function startLive(
       try {
         setup = await startupAcp.request<SessionSetupResult>(
           "session/resume",
-          { sessionId: resume.acpSessionId, cwd: input.cwd, mcpServers: [] },
+          { sessionId: resume.acpSessionId, cwd: input.cwd, mcpServers: [], ...systemPromptMeta },
           SESSION_TIMEOUT_MS,
         );
         acpSessionId = sessionIdFromResult(setup) ?? resume.acpSessionId;
@@ -739,6 +750,7 @@ async function startLive(
               sessionId: resume.acpSessionId,
               cwd: input.cwd,
               mcpServers: [],
+              ...systemPromptMeta,
             },
             SESSION_TIMEOUT_MS,
           );
@@ -759,7 +771,7 @@ async function startLive(
       const droppedBinding = canLoad && resume != null;
       setup = await startupAcp.request<SessionSetupResult>(
         "session/new",
-        { cwd: input.cwd, mcpServers: [] },
+        { cwd: input.cwd, mcpServers: [], ...systemPromptMeta },
         SESSION_TIMEOUT_MS,
       );
       acpSessionId = sessionIdFromResult(setup);
@@ -790,6 +802,8 @@ async function startLive(
       modeIds: offeredModeIds(setup),
       agyCli,
       skipPermissions,
+      nativeSystemPrompt: Boolean(supportsSystemPromptAppend && input.launchInstructions?.trim()),
+      launchInstructions: input.launchInstructions,
       muteUpdates: didLoad,
       cancelled: false,
       stale: false,
@@ -889,6 +903,16 @@ async function setConfigOption(
     return;
   }
   const boolValue = value === true || value === "true";
+  if (
+    !isBool &&
+    current.values &&
+    current.values.length > 0 &&
+    !current.values.includes(String(value))
+  ) {
+    // Switching models can carry a previous model's reasoning level (e.g. xhigh
+    // onto a model that only offers low/medium/high); leave the server default.
+    return;
+  }
   const already = isBool
     ? current.currentValue === boolValue
     : String(current.currentValue ?? "") === String(value);
@@ -911,6 +935,14 @@ async function setConfigOption(
   }
 }
 
+function antigravityAppendsSystemPrompt(initializeResult: unknown): boolean {
+  const caps = asRecord(asRecord(initializeResult)?.agentCapabilities);
+  const meta = asRecord(caps?._meta);
+  const agy = asRecord(meta?.antigravity);
+  const systemPrompt = asRecord(agy?.systemPrompt);
+  return systemPrompt?.append === true;
+}
+
 /** Keeps the latest response's native-output origin on the live turn, for prompts and steers alike. */
 function consumeResponse(live: Live) {
   return (value: unknown, work: NativeOutputWork | null) => {
@@ -928,7 +960,18 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
     nativeOutputSink(responseScope.work, () => live.onEvent(event))();
   try {
     try {
-      const blocks = antigravityPromptBlocks(input.text, input.attachments);
+      const needsPromptInstructions =
+        Boolean(input.launchInstructions?.trim()) &&
+        input.launchInstructionsPending !== false &&
+        (!live.nativeSystemPrompt || input.launchInstructions !== live.launchInstructions) &&
+        !isLeadingSlashCommand(input.text);
+      const promptText = needsPromptInstructions
+        ? wrapPromptWithInstructions(input.launchInstructions!, input.text)
+        : input.text;
+      if (needsPromptInstructions) {
+        live.launchInstructions = input.launchInstructions;
+      }
+      const blocks = antigravityPromptBlocks(promptText, input.attachments);
       if (blocks.length === 0) return;
       live.promptInFlight = true;
       nativeOutputSink(responseScope.work, noteActivity)(live);

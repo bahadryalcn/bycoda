@@ -34,6 +34,7 @@ import { continueAfterFailure } from "../../../../shared/lib/promiseQueue";
 import { TurnLatch } from "../../../../shared/lib/turnLatch";
 import { TurnNotReadyError } from "../../core/types";
 import { leanContext } from "../../core/nativeToolLimits";
+import { isLeadingSlashCommand, wrapPromptWithInstructions } from "../../core/runtimeContext";
 import { nativeSessionCapability } from "../../core/controlTurn";
 import {
   compactedText,
@@ -313,8 +314,15 @@ export async function sendOpenCodeTurn(input: SendTurnInput): Promise<void> {
           ? undefined
           : await socialAcpProgram(input);
         if (program) {
-          if (input.launchInstructionsPending !== false && input.launchInstructions)
-            input = { ...input, text: `${input.launchInstructions}\n\n${input.text}` };
+          if (
+            input.launchInstructionsPending !== false &&
+            input.launchInstructions &&
+            !isLeadingSlashCommand(input.text)
+          )
+            input = {
+              ...input,
+              text: wrapPromptWithInstructions(input.launchInstructions, input.text),
+            };
           const previous = liveByThread.get(input.sessionId);
           if (previous) await stopOpenCodeSession(input.sessionId, previous);
           const required = socialAcpSessions.get(input.sessionId)?.requiredResume;
@@ -1184,8 +1192,11 @@ async function runTurn(live: Live, input: SendTurnInput, client = live.client): 
   }
   const v2 = client.generation === "v2";
   const text =
-    v2 && input.launchInstructionsPending !== false && input.launchInstructions
-      ? `${input.launchInstructions}\n\n${input.text}`
+    v2 &&
+    input.launchInstructionsPending !== false &&
+    input.launchInstructions &&
+    !isLeadingSlashCommand(input.text)
+      ? wrapPromptWithInstructions(input.launchInstructions, input.text)
       : input.text;
   const parts = toOpenCodePromptParts(text, input.attachments);
   if (parts.length === 0) return;

@@ -20,7 +20,7 @@ vi.mock("../../features/connections/model/sshRunbookQueue", () => ({
   useSshRunbookQueue: () => ssh,
 }));
 vi.mock("../../features/assistant/model/assistantClient", () => ({
-  useAssistantIdentity: () => ({ name: "Arif", room: "Arif's Room", setupComplete: true }),
+  useAssistantIdentity: () => ({ name: "Emir", room: "Emir's Room", setupComplete: true }),
 }));
 
 vi.mock("../model/windowNavigation", () => ({
@@ -319,7 +319,7 @@ it("lists workspace tools without a standalone Terminal in a grouped window", as
   const { container, onSelect } = await mount(true, true, "inbox", true, true);
   expect(container.querySelectorAll('[role="tab"]')).toHaveLength(7);
   expect(container.textContent).not.toContain("Terminal");
-  for (const label of ["Servers", "Conversation tools", "Arif's Room"]) {
+  for (const label of ["Servers", "Conversation tools", "Emir's Room"]) {
     // Tabs are named by their visible label; the hint rides in the shared tooltip.
     const tab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((item) =>
       [...item.querySelectorAll("span")].some((span) => span.textContent === label),

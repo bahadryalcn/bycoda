@@ -246,6 +246,7 @@ export async function createHostServer(
       lifecycle: () => lifecycle,
       controls: () => controls,
       bulkHandler: () => subscriptionsRuntime.bulkHandler,
+      transcriptImageHandler: () => subscriptionsRuntime.transcriptImageHandler,
       mobilePairing: () => mobileRuntime.mobilePairing,
       httpTokenHashes: () => subscriptionsRuntime.httpTokenHashes,
       nativeDevicesOwner: () => nativeRuntime.nativeDevicesOwner,
@@ -299,6 +300,7 @@ export async function createHostServer(
       deviceProofGate: () => mobileRuntime.deviceProofGate,
       subscriptionHub: () => subscriptionsRuntime.subscriptionHub,
       bulkTransfers: () => subscriptionsRuntime.bulkTransfers,
+      transcriptImageGrants: () => subscriptionsRuntime.transcriptImageGrants,
       closing: () => httpRuntime.closing,
       websocket: () => websocketRuntime.websocket,
       unsubscribeChanges: () => () => {

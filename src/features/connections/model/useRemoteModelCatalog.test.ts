@@ -388,6 +388,39 @@ describe("useRemoteModelCatalog", () => {
     expect(ids(latest.catalog)).toEqual(["from-a"]);
   });
 
+  it("restores models without announcing a previous provider failure as current", async () => {
+    const failed = { ...catalog("cached"), errors: { claude: "probe failed" } };
+    await render({
+      scope: scopeA,
+      enabled: true,
+      request: asRequest(vi.fn().mockResolvedValue(failed)),
+    });
+    expect(latest.providerErrors).toEqual(failed.errors);
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    forgetRemoteModelCatalogMemoryForTests();
+    const check = Promise.withResolvers<HostModelCatalog>();
+    await render({ scope: scopeA, enabled: true, request: asRequest(vi.fn(() => check.promise)) });
+    expect(ids(latest.catalog)).toEqual(["cached"]);
+    expect(latest.loading).toBe(true);
+    expect(latest.providerErrors).toBeUndefined();
+    await act(async () => check.resolve(catalog("current")));
+    expect(latest.providerErrors).toEqual({});
+  });
+
+  it("recovers a failed non-Codex provider on a polling Host", async () => {
+    vi.useFakeTimers();
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce({ models: {}, errors: { claude: "probe failed" } })
+      .mockResolvedValueOnce(catalog("current"));
+    await render({ scope: scopeA, enabled: true, request: asRequest(request) });
+    expect(latest.providerErrors?.claude).toBe("probe failed");
+    await advance(1000);
+    expect(latest.providerErrors).toEqual({});
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it("a new hook instance starts from the cached catalog of its scope", async () => {
     const first = vi.fn(async () => catalog("cached"));
     await render({ scope: scopeA, enabled: true, request: asRequest(first) });

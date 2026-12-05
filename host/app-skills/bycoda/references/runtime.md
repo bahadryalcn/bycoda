@@ -4,7 +4,7 @@
 
 - Dev servers are the project's development processes (Vite, Next, Metro...). They
   show in the Servers tool tab.
-- `devServers.list` / `devServers.details`.
+- `devServers.list` (pass `allProjects: true` to see running dev servers and active session background commands across all visible projects, including ports and cwds) / `devServers.details`. Always check `devServers.list` before starting a server so you do not start duplicate servers on extra ports.
 - `devServers.start` takes `command` and an optional `expectedPort`, and runs in the
   project folder. Use `stop` and `restart` to manage it.
 - `devServers.logs` reads managed server output. `openExternal` opens an exact port

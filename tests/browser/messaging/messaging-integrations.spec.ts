@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 
 const captures = "temp/verification/2026-11-07-integrations-messaging";
+const composeCaptures = "temp/verification/mail-compose-expanded";
 const fixture = "/tests/browser/messaging/messaging-integrations.html";
 const themes = ["light", "dark"] as const;
 const widths = [1280, 800] as const;
@@ -35,6 +36,24 @@ test.beforeEach(async ({ page }) => {
   // afternoon so they always split into "Yesterday" and "Today", whatever time CI runs;
   // timers keep running.
   await page.clock.setFixedTime(new Date(2026, 10, 16, 15, 0, 0));
+});
+
+test("adds another Gmail mailbox without replacing saved accounts", async ({ page }) => {
+  await page.goto(`${fixture}?view=settings&tab=email&state=account-setup`);
+  const panel = page.getByRole("region", { name: "Connection" });
+  await panel.getByRole("button", { name: "Add account" }).click();
+  const address = panel.getByLabel("Email address");
+  await address.fill("another@gmail.com");
+  await panel.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect(panel.getByText(/Google signed in as me@example.org/)).toBeVisible();
+  await expect(address).toHaveValue("another@gmail.com");
+  await expect(panel.getByRole("button", { name: "Save and test connection" })).toBeDisabled();
+  await panel.getByRole("button", { name: "Sign in with Google" }).click();
+  await expect(panel.getByText("Signed in as another@gmail.com")).toBeVisible();
+  await panel.getByRole("button", { name: "Save and test connection" }).click();
+  await expect(panel.getByText("another@gmail.com · Gmail")).toBeVisible();
+  await expect(panel.getByText("me@example.org · Gmail")).toBeVisible();
+  await expect(panel.getByText("work@example.com · Outlook")).toBeVisible();
 });
 
 for (const theme of themes) {
@@ -113,6 +132,48 @@ for (const theme of themes) {
       await expect(design).toHaveCount(0);
     });
 
+    test(`mailbox scope keeps lists and search separate (${suffix})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${fixture}?view=messages&theme=${theme}`);
+      const picker = page.getByRole("button", { name: /^Account:/ });
+      const list = page.getByRole("list", { name: "Conversations" });
+      const work = list.getByRole("button", { name: /Q4 roadmap review/ });
+      const personal = list.getByRole("button", { name: /Your order has shipped/ });
+      const search = page.getByRole("textbox", { name: "Filter conversations" });
+      const tabs = page.getByRole("tablist", { name: "Inbox source" });
+      const clippedLabels = await tabs
+        .getByRole("tab")
+        .evaluateAll((items) => items.some((item) => item.scrollWidth > item.clientWidth));
+      expect(clippedLabels).toBe(false);
+      const choose = async (name: string) => {
+        await picker.click();
+        await page.getByRole("option", { name, exact: true }).click();
+      };
+
+      await expect(picker).toHaveAccessibleName("Account: All mail accounts");
+      await expect(work).toBeVisible();
+      await expect(personal).toBeVisible();
+      await choose("Work · work@example.com");
+      await expect(work).toBeVisible();
+      await expect(personal).toHaveCount(0);
+      await expect(page.getByText(/Could not refresh Archive/)).toHaveCount(0);
+      await search.fill("roadmap");
+      await capture(page, `mailbox-work-${suffix}`, false);
+
+      await choose("me@example.org");
+      await expect(search).toHaveValue("");
+      await expect(personal).toBeVisible();
+      await expect(work).toHaveCount(0);
+      await choose("Work · work@example.com");
+      await expect(search).toHaveValue("roadmap");
+      await expect(work).toBeVisible();
+
+      await choose("All mail accounts");
+      await expect(search).toHaveValue("");
+      await expect(work).toBeVisible();
+      await expect(personal).toBeVisible();
+    });
+
     for (const [source, row, text] of [
       ["email", /Your order has shipped/, "Siparişiniz hazır 🎉"],
       ["slack", /#design-reviews/, "🟢 Build passed"],
@@ -128,6 +189,42 @@ for (const theme of themes) {
         await capture(page, `j-content-${source}-${suffix}`, false);
       });
     }
+
+    test(`newsletter layout and inline images stay readable (${suffix})`, async ({ page }) => {
+      const requestedTracking: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes("mail-tracking.example")) requestedTracking.push(request.url());
+      });
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${fixture}?view=messages&source=email&theme=${theme}&htmlReader=true`);
+      await page.getByRole("button", { name: "Account: All mail accounts" }).click();
+      await page.getByRole("option", { name: "me@example.org", exact: true }).click();
+      await page
+        .getByRole("list", { name: "Conversations" })
+        .getByRole("button", { name: /Your order has shipped/ })
+        .click();
+
+      await expect(
+        page.getByRole("heading", { name: "Your delivery is on its way" }),
+      ).toBeVisible();
+      await expect(page.getByRole("button", { name: "Track package" })).toBeVisible();
+      const logo = page.getByRole("img", { name: "Store logo" });
+      await expect(logo).toBeVisible();
+      await expect
+        .poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth))
+        .toBe(32);
+      expect(requestedTracking).toEqual([]);
+      await capture(page, `reader-newsletter-${suffix}`, false);
+
+      const plain = page.locator("details").filter({ hasText: "Plain text" });
+      await expect(
+        plain.getByRole("button", { name: /https:\/\/shop\.example\.com/ }),
+      ).toBeHidden();
+      await plain.locator("summary").click();
+      await expect(
+        plain.getByRole("button", { name: /https:\/\/shop\.example\.com/ }),
+      ).toBeVisible();
+    });
 
     for (const [source, name] of [
       ["email", "mail"],
@@ -163,7 +260,7 @@ for (const theme of themes) {
       const items = thread.getByRole("list", { name: "Messages" }).locator(":scope > li");
       await expect(items.filter({ has: page.locator('div[dir="auto"]') })).toHaveCount(5);
       await expect(items).toHaveCount(7);
-      await expect(page.getByRole("textbox", { name: "Reply" })).toHaveValue(/timeline works/);
+      await expect(page.getByRole("textbox", { name: "Reply" })).toContainText("timeline works");
       const bubbles = thread.locator('li > div[dir="auto"]');
       await expect(bubbles).toHaveCount(5);
       // Both directions wear the shared transcript bubble skin; ownership is alignment.
@@ -204,6 +301,150 @@ for (const theme of themes) {
         width === 800 ? `g-messages-detail-${suffix}` : `f-messages-${suffix}`,
         false,
       );
+    });
+  }
+}
+
+for (const theme of themes) {
+  for (const width of widths) {
+    test(`mail composer supports rich drafts and retry (${theme}-${width})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${fixture}?view=messages&theme=${theme}&state=mail-composer`);
+      await page.getByRole("button", { name: "New message" }).click();
+      const dialog = page.getByRole("dialog", { name: "New message" });
+      await dialog.getByRole("button", { name: "From" }).click();
+      await page.getByRole("option", { name: /me@example\.org/ }).click();
+      await dialog.getByRole("textbox", { name: "To", exact: true }).fill("person@example.com");
+      await dialog.getByRole("textbox", { name: "Subject" }).fill("December update");
+      await dialog.getByRole("button", { name: "Cc · Bcc" }).click();
+      await dialog.getByRole("textbox", { name: "Bcc" }).fill("private@example.net");
+      const editor = dialog.getByRole("textbox", { name: "Message" });
+      expect((await dialog.boundingBox())?.width).toBeGreaterThan(740);
+      expect((await editor.boundingBox())?.height).toBeGreaterThan(180);
+      await editor.fill("Formatting sample");
+      await editor.press("Control+a");
+      await dialog.getByRole("button", { name: "Heading", exact: true }).click();
+      await expect(editor.locator("h2")).toHaveText("Formatting sample");
+      await dialog.getByRole("button", { name: "Quote", exact: true }).click();
+      await expect(editor.locator("blockquote")).toHaveText("Formatting sample");
+      await editor.press("Control+a");
+      await dialog.getByRole("button", { name: "Strikethrough", exact: true }).click();
+      await expect(editor.locator("s, strike")).toHaveText("Formatting sample");
+      for (let action = 0; action < 3; action += 1) {
+        await dialog.getByRole("button", { name: "Undo", exact: true }).click();
+      }
+      await expect(editor.locator("h2, blockquote, s, strike")).toHaveCount(0);
+      await editor.fill("Read the update");
+      await editor.press("Control+a");
+      await dialog.getByRole("button", { name: "Bold" }).click();
+      await expect(editor.locator("b, strong")).toHaveText("Read the update");
+      await editor.press("Control+a");
+      await dialog.getByRole("button", { name: "Underline" }).click();
+      await expect(editor.locator("u")).toHaveText("Read the update");
+      await dialog.getByRole("button", { name: "Undo", exact: true }).click();
+      await expect(editor.locator("u")).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Redo", exact: true }).click();
+      await expect(editor.locator("u")).toHaveText("Read the update");
+      await editor.press("Control+a");
+      await dialog.getByRole("button", { name: "Link", exact: true }).click();
+      await dialog
+        .getByRole("textbox", { name: "Link address" })
+        .fill("https://example.org/update");
+      await dialog.getByRole("button", { name: "Insert", exact: true }).click();
+      await expect(editor.getByRole("link", { name: "Read the update" })).toHaveAttribute(
+        "href",
+        "https://example.org/update",
+      );
+      await editor.press("End");
+      await editor.press("Enter");
+      await dialog.locator('input[type="file"][accept]').setInputFiles({
+        name: "bycoda.png",
+        mimeType: "image/png",
+        buffer: await readFile(
+          theme === "dark"
+            ? "public/brand/bycoda/logo-horizontal-tea-red-dark.png"
+            : "public/brand/bycoda/logo-horizontal-tea-red.png",
+        ),
+      });
+      await dialog.locator('input[type="file"]:not([accept])').setInputFiles({
+        name: "report.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("Prepared attachment"),
+      });
+      await expect(editor.getByRole("img", { name: "bycoda.png" })).toBeVisible();
+      await dialog.getByRole("button", { name: "Close" }).click();
+      await page.getByRole("button", { name: "New message" }).click();
+      await expect(dialog.getByRole("textbox", { name: "Bcc" })).toHaveValue("private@example.net");
+      await expect(editor.locator("b, strong").first()).toContainText("Read the update");
+      await expect(editor.getByRole("img", { name: "bycoda.png" })).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Remove report.txt" })).toBeVisible();
+      await page.mouse.move(0, 0);
+      await page.screenshot({
+        path: `${composeCaptures}/new-${theme}-${width}.png`,
+        animations: "disabled",
+      });
+      await dialog.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(dialog.getByText("The email was not sent.")).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "Remove report.txt" })).toBeVisible();
+      await editor.press("Control+Enter");
+      await expect(dialog).toHaveCount(0);
+
+      const list = page.getByRole("list", { name: "Conversations" });
+      await list.getByRole("button", { name: /Q4 roadmap review/ }).click();
+      const reply = page.getByRole("textbox", { name: "Reply" });
+      await expect(reply).toContainText("timeline works");
+      await expect(
+        page
+          .getByRole("list", { name: "Messages" })
+          .getByText("Attached the final deck. Can you confirm the timeline before Friday?", {
+            exact: true,
+          }),
+      ).toBeInViewport({ ratio: 1 });
+      await page.mouse.move(0, 0);
+      await page.screenshot({
+        path: `${composeCaptures}/reply-${theme}-${width}.png`,
+        animations: "disabled",
+      });
+      await reply.fill("The reply can use the original recipient.");
+      await reply.press("Control+Enter");
+      await expect(
+        page
+          .getByRole("list", { name: "Messages" })
+          .getByText("The reply can use the original recipient.", { exact: true }),
+      ).toBeVisible();
+
+      const attempts = await page.evaluate(() =>
+        JSON.parse(sessionStorage.getItem("fixture-mail-attempts") ?? "[]"),
+      );
+      expect(attempts).toHaveLength(3);
+      expect(attempts[1]).toEqual(attempts[0]);
+      expect(attempts[0]).toMatchObject({
+        command: "messaging_send_mail",
+        accountId: "email-me",
+        body: "Read the update",
+        mail: {
+          to: ["person@example.com"],
+          bcc: ["private@example.net"],
+          subject: "December update",
+          html: expect.stringContaining("cid:"),
+          attachments: [
+            { filename: "bycoda.png", contentType: "image/png", contentId: expect.any(String) },
+            {
+              filename: "report.txt",
+              contentType: "text/plain",
+              base64: Buffer.from("Prepared attachment").toString("base64"),
+            },
+          ],
+        },
+      });
+      expect(attempts[0].mail.html).toContain("<u>");
+      expect(attempts[0].mail.html).toContain('href="https://example.org/update"');
+      expect(attempts[2]).toMatchObject({
+        command: "messaging_reply",
+        accountId: "email-work",
+        threadId: "roadmap",
+      });
+      expect(attempts[2].mail.to).toBeUndefined();
     });
   }
 }

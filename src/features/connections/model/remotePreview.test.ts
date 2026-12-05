@@ -34,13 +34,44 @@ const wire = (block: Block, revision = 3) => previewBlock(block, revision);
 describe("the host's shrunk form of a block", () => {
   it("is what the projection really makes of an attachment message", () => {
     const shrunk = wire(message());
-    expect(shrunk.remoteContent).toBeDefined();
+    expect(shrunk.remoteContent).toBeUndefined();
     expect(shrunk.attachments?.map((item) => item.path)).toEqual([undefined, undefined]);
   });
 
   it("is the same message as the full block, whatever revision it was stamped with", () => {
     expect(sameRemoteBlock(message(), wire(message(), 3))).toBe(true);
-    expect(sameRemoteBlock(wire(message(), 3), wire(message(), 9))).toBe(true);
+    const big = bigOutput("line\n".repeat(60_000));
+    expect(sameRemoteBlock(wire(big, 3), wire(big, 9))).toBe(true);
+  });
+
+  it("recognizes generated-image and pathological >1 MiB message projections", () => {
+    const generated: Block = {
+      id: "img1",
+      role: "image",
+      text: "",
+      image: {
+        path: "C:/out.png",
+        name: "out.png",
+        mimeType: "image/png",
+        size: 3,
+        data: "AAAA",
+      },
+    };
+    const wireImage = wire(generated);
+    expect(wireImage.remoteContent).toBeUndefined();
+    expect(wireImage.image?.data).toBeUndefined();
+    expect(sameRemoteBlock(generated, wireImage)).toBe(true);
+    expect(keepFullContent(generated, wireImage)).toBe(generated);
+
+    const huge: Block = {
+      id: "huge-msg",
+      role: "assistant",
+      text: "x".repeat(1_200_000),
+    };
+    const wireHuge = wire(huge);
+    expect(wireHuge.remoteContent).toBeDefined();
+    expect(sameRemoteBlock(huge, wireHuge)).toBe(true);
+    expect(keepFullContent(huge, wireHuge)).toBe(huge);
   });
 
   it("is the same tool row when its output was clipped", () => {
@@ -123,8 +154,9 @@ describe("keeping the full content the desktop already has", () => {
   });
 
   it("takes the host block when it is already a shrunk copy here, or not shrunk at all", () => {
-    const stored = wire(message(), 2);
-    expect(keepFullContent(stored, wire(message(), 5)).remoteContent?.revision).toBe(5);
+    const big = bigOutput("x".repeat(200_000));
+    const stored = wire(big, 2);
+    expect(keepFullContent(stored, wire(big, 5)).remoteContent?.revision).toBe(5);
     const whole = { id: "u9", role: "user", text: "hi" } as Block;
     expect(keepFullContent(message(), whole)).toBe(whole);
   });
@@ -147,10 +179,15 @@ describe("what the shrunk form may hide", () => {
     expect(taken.attachments?.[0]?.path).toBe("C:/Users/me/a.mkv");
   });
 
-  it("is not the same string when the clipped one is as long as the local value", () => {
-    const local = message({ text: "see [file1]" });
+  it("is not the same string when the clipped one is as long as the local value or unmarked", () => {
+    const local = message({ text: "see [file1] and more" });
     const edited = { ...wire(message({ text: "see [file1]" })), text: "see [file1]…" } as Block;
     expect(sameRemoteBlock(local, edited)).toBe(false);
+    const markedSameLength = {
+      ...wire(bigOutput("x".repeat(200_000))),
+      text: "Shell…",
+    } as Block;
+    expect(sameRemoteBlock(bigOutput("x".repeat(200_000)), markedSameLength)).toBe(false);
   });
 
   it("is still the same block when only dropped fields and clipped output differ", () => {

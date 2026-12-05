@@ -623,7 +623,7 @@ it("offers every service tier with its own name", async () => {
   }
 });
 
-it("uses a select when the tiers do not fit one segmented row", () => {
+it("offers every tier in the shared speed choice, each with its icon", () => {
   const view = mount({
     extras: tiers(
       ["default", "Standard"],
@@ -634,13 +634,20 @@ it("uses a select when the tiers do not fit one segmented row", () => {
   });
   try {
     expect(view.radios()).toEqual([]);
-    const trigger = view.container.querySelector<HTMLButtonElement>(
-      '[aria-label^="Codex default Service tier"]',
-    )!;
+    const trigger = selectTrigger(view.container, "Service tier");
     act(() => trigger.click());
+    const options = [...document.querySelectorAll('[role="option"]')];
+    expect(options.map((node) => node.textContent?.trim())).toEqual([
+      "Standard",
+      "Flex",
+      "Fast",
+      "Ultrafast",
+    ]);
     expect(
-      [...document.querySelectorAll('[role="option"]')].map((node) => node.textContent?.trim()),
-    ).toEqual(["Standard", "Flex", "Fast", "Ultrafast"]);
+      options.map((node) =>
+        node.querySelector("[data-speed-tier]")?.getAttribute("data-speed-tier"),
+      ),
+    ).toEqual(["standard", "slow", "fast", "ultrafast"]);
   } finally {
     view.done();
   }

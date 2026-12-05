@@ -57,6 +57,25 @@ describe("thread messages", () => {
     expect(refreshed.earlier).toBe("before-a");
   });
 
+  it("refreshes formatted content and inline images without rebuilding identical rows", () => {
+    const emailContent = {
+      html: '<img src="cid:logo" alt="Logo">',
+      inlineImages: [{ contentId: "logo", dataUrl: "data:image/png;base64,YQ==" }],
+    };
+    const original = message("email", 1, { emailContent });
+    const loaded = { messages: [original], earlier: null };
+    const duplicate = message("email", 1, { emailContent: structuredClone(emailContent) });
+    expect(refreshThreadPage(loaded, { messages: [duplicate] }).messages[0]).toBe(original);
+
+    const changed = message("email", 1, {
+      emailContent: {
+        ...emailContent,
+        inlineImages: [{ contentId: "logo", dataUrl: "data:image/png;base64,Yg==" }],
+      },
+    });
+    expect(refreshThreadPage(loaded, { messages: [changed] }).messages[0]).toBe(changed);
+  });
+
   it("takes the page cursor when the refresh reaches the oldest loaded message", () => {
     const loaded = { messages: [message("c", 3), message("d", 4)], earlier: "before-c" };
     const refreshed = refreshThreadPage(loaded, {

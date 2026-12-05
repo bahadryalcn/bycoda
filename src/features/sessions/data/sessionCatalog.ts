@@ -12,8 +12,14 @@ import {
 import type { SessionSummary } from "./sessionStore";
 
 export const CATALOG_PAGE_SIZE = 30;
+/** Initial rows shown on the Settled shelf before the owner asks for more. */
+export const SETTLED_INITIAL_COUNT = 10;
+/** Rows added each time the owner expands the Settled shelf. */
+export const SETTLED_LOAD_MORE_COUNT = 25;
 const DEBOUNCE_MS = 500;
 const PINNED = "pinned";
+const FLAT = "flat";
+const SETTLED = "settled";
 
 /** `project:<projectKey(cwd)>` is one project group; "flat" is everything unpinned and unsettled. */
 export type CatalogSegmentKey = "flat" | "settled" | `project:${string}`;
@@ -88,7 +94,7 @@ function sameSnapshot(a: CatalogSnapshot, b: CatalogSnapshot): boolean {
     const other = b.segments.get(key);
     if (!other || other.status !== state.status || other.loaded !== state.loaded) return false;
   }
-  return sameSummaryRows(a.stored, b.stored);
+  return a.stored === b.stored;
 }
 
 type Listeners = {
@@ -105,7 +111,11 @@ export class SessionCatalog {
   private query: CatalogQuery;
   private marks: SettledMark[];
   private marksKey: string;
-  private readonly segments = new Map<string, Segment>([[PINNED, newSegment(true)]]);
+  private readonly segments = new Map<string, Segment>([
+    [PINNED, newSegment(true)],
+    [FLAT, newSegment(true)],
+    [SETTLED, newSegment(true)],
+  ]);
   private groups: CatalogGroup[] = [];
   private settledCount = 0;
   private countsReady = false;
@@ -160,11 +170,16 @@ export class SessionCatalog {
       return;
     this.query = query;
     if (!this.started) return;
-    for (const key of this.segments.keys()) if (key !== PINNED) this.segments.delete(key);
-    const pinned = this.segments.get(PINNED)!;
-    pinned.rows = [];
-    pinned.cursor = null;
-    pinned.version++;
+    for (const key of this.segments.keys())
+      if (key !== PINNED && key !== FLAT && key !== SETTLED) this.segments.delete(key);
+    for (const key of [PINNED, FLAT, SETTLED]) {
+      const segment = this.segments.get(key)!;
+      segment.rows = [];
+      segment.cursor = null;
+      segment.status = "idle";
+      segment.started = true;
+      segment.version++;
+    }
     this.countsReady = false;
     this.loading = true;
     this.publish(true);
@@ -187,6 +202,15 @@ export class SessionCatalog {
 
   loadMore(key: CatalogSegmentKey): void {
     if (!this.started) return;
+    if (key.startsWith("project:remote://")) {
+      let segment = this.segments.get(key);
+      if (!segment) this.segments.set(key, (segment = newSegment(false)));
+      if (segment.status !== "done") {
+        segment.status = "done";
+        this.publish();
+      }
+      return;
+    }
     let segment = this.segments.get(key);
     if (!segment) this.segments.set(key, (segment = newSegment(false)));
     if (segment.status === "loading" || segment.status === "done") return;
@@ -203,10 +227,12 @@ export class SessionCatalog {
     const gen = this.gen;
     const version = target.version;
     const alive = () => gen === this.gen && version === target.version;
-    void this.fetchRows(key, target.cursor, CATALOG_PAGE_SIZE, alive)
+    const pageSize = key === SETTLED ? SETTLED_LOAD_MORE_COUNT : CATALOG_PAGE_SIZE;
+    void this.fetchRows(key, target.cursor, pageSize, alive)
       .then((page) => {
         if (!page) return;
-        target.rows = [...target.rows, ...page.rows.filter((row) => !hasRow(target.rows, row))];
+        const loadedIds = new Set(target.rows.map((row) => row.id));
+        target.rows = [...target.rows, ...page.rows.filter((row) => !loadedIds.has(row.id))];
         target.cursor = page.cursor;
         target.status = page.cursor ? "idle" : "done";
         this.failed = false;
@@ -300,7 +326,12 @@ export class SessionCatalog {
         if (!segment.started) return;
         const version = segment.version;
         const segmentAlive = () => alive() && version === segment.version;
-        const want = key === PINNED ? Infinity : Math.max(segment.rows.length, CATALOG_PAGE_SIZE);
+        const want =
+          key === PINNED || key === FLAT
+            ? Infinity
+            : key === SETTLED
+              ? Math.max(segment.rows.length, SETTLED_INITIAL_COUNT)
+              : Math.max(segment.rows.length, CATALOG_PAGE_SIZE);
         try {
           const page = await this.fetchRows(key, null, want, segmentAlive);
           if (!page || !segmentAlive()) return;
@@ -334,18 +365,23 @@ export class SessionCatalog {
     if (key.startsWith("project:") && !this.projectCwds(key).length)
       return { rows: [], cursor: null };
     const rows: SessionSummary[] = [];
-    const seen = new Set<string>();
+    const rowIds = new Set<string>();
+    const seenCursors = new Set<string>();
     let cursor = start;
     for (;;) {
       const limit = Math.min(SESSION_LIST_MAX_LIMIT, Math.max(1, want - rows.length));
       const page = await listSessionPage(this.listQuery(key, limit), cursor);
       if (!alive()) return null;
-      for (const row of page.rows) if (!hasRow(rows, row)) rows.push(row);
+      for (const row of page.rows) {
+        if (rowIds.has(row.id)) continue;
+        rowIds.add(row.id);
+        rows.push(row);
+      }
       cursor = page.nextCursor;
       if (!cursor || rows.length >= want) return { rows, cursor };
       const id = `${cursor.activityAt}:${cursor.id}`;
-      if (seen.has(id)) throw new Error("Session-list cursor did not advance.");
-      seen.add(id);
+      if (seenCursors.has(id)) throw new Error("Session-list cursor did not advance.");
+      seenCursors.add(id);
     }
   }
 
@@ -402,8 +438,4 @@ export class SessionCatalog {
 
 function newSegment(started: boolean): Segment {
   return { rows: [], cursor: null, status: "idle", started, version: 0 };
-}
-
-function hasRow(rows: readonly SessionSummary[], row: SessionSummary): boolean {
-  return rows.some((entry) => entry.id === row.id);
 }

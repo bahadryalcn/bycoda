@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
 import { Gauge, Zap } from "../../../shared/ui/icons";
@@ -11,8 +12,8 @@ export type ModelTriggerBadgeData = {
   effort?: string;
   /** `on`/`off` for a model with Fast; absent when the model has no Fast, so no badge shows. */
   fast?: "on" | "off";
-  /** Settings that differ from the model's default, e.g. a 1M context window. */
-  extras?: { name: string; label: string }[];
+  /** Settings that differ from the model's default, e.g. a 1M context window or a speed tier. */
+  extras?: { name: string; label: string; icon?: ReactNode }[];
 };
 
 /**
@@ -77,6 +78,7 @@ export function ModelTriggerBadges({ account, effort, fast, extras = [] }: Model
           role="img"
           aria-label={t("{p0}: {p1}", { p0: extra.name, p1: extra.label })}
           className="min-w-0 max-w-24 @max-[30rem]/model-trigger:hidden"
+          icon={extra.icon}
         >
           {extra.label}
         </Badge>

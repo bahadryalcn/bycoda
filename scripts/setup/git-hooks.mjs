@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const args = process.argv.slice(2);
 if (args.length === 0 || (args.length === 1 && args[0] === "--plan")) {
   console.log(
-    "Opt-in plan: set repository-local core.hooksPath to scripts/setup/hooks (shared by linked worktrees). Run with --install to apply. No files are staged, formatted or tested now.",
+    "Opt-in plan: set repository-local core.hooksPath to scripts/setup/hooks (shared by linked worktrees): pre-commit runs staged checks and pre-push runs check:preflight for main/tag pushes while preserving any local .git/hooks/pre-push. Run with --install to apply. No files are staged, formatted or tested now.",
   );
 } else if (args.length === 1 && args[0] === "--install") {
   let existing = "";
@@ -20,10 +20,15 @@ if (args.length === 0 || (args.length === 1 && args[0] === "--plan")) {
   } catch {}
   if (existing && existing !== "scripts/setup/hooks")
     throw new Error(`Existing hooksPath is preserved (${existing}); configure the hook manually`);
-  if (process.platform !== "win32") chmodSync(join(root, "scripts/setup/hooks/pre-commit"), 0o755);
+  if (process.platform !== "win32") {
+    chmodSync(join(root, "scripts/setup/hooks/pre-commit"), 0o755);
+    chmodSync(join(root, "scripts/setup/hooks/pre-push"), 0o755);
+  }
   execFileSync("git", ["config", "--local", "core.hooksPath", "scripts/setup/hooks"], {
     cwd: root,
     windowsHide: true,
   });
-  console.log("Enabled local staged-source checks. Other hooks/configuration were not replaced.");
+  console.log(
+    "Enabled local pre-commit staged checks and main/tag pre-push preflight gate. Local .git/hooks/pre-push is preserved.",
+  );
 } else throw new Error("Usage: node scripts/setup/git-hooks.mjs [--plan|--install]");

@@ -9,6 +9,7 @@ import { InfoTooltip } from "../../../../../shared/ui/InfoPopover";
 import { StatusText } from "../../../../../shared/ui/StatusText";
 import { SettingsFeedback } from "../../../../../shared/ui/settings";
 import type { ThemeSuggestion } from "../../../model/themeSuggestions";
+import { useInstalledFonts } from "../../../model/installedFonts";
 import { startAppearanceJob, type AppearanceJobView } from "../../../runtime/appearanceJobs";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { ThemeReviewPreview } from "./ThemeReviewPreview";
@@ -34,6 +35,7 @@ export function ThemeReview({
   onApply: () => void;
 }) {
   const [choice] = useThemeGeneratorModel();
+  const fonts = useInstalledFonts();
   const [feedback, setFeedback] = useGeneratorState("reviewFeedback", "");
   const [captureError, setCaptureError] = useGeneratorState("reviewCaptureError", false);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -64,6 +66,7 @@ export function ThemeReview({
         modelSettings: choice.modelSettings,
         providerAccountId: choice.providerAccountId,
         currentLook: currentAppearanceForModel(),
+        installedFonts: { all: fonts.all, monospace: fonts.monospace },
         review: { candidate: look, ...(preview ? { preview } : {}), feedback: feedback.trim() },
       },
       { revisionOf: { batch } },

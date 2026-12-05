@@ -213,7 +213,7 @@ function snapshot() {
   return {
     profile: {
       version: 3,
-      name: "Arif",
+      name: "Emir",
       setupComplete: true,
       ...(mock.full
         ? assistantAccessPatch(

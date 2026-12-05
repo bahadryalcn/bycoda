@@ -70,7 +70,7 @@ export function EmptySession({
       className="bycoda-empty relative flex h-full min-h-0 overflow-y-auto overscroll-none"
     >
       {composer ? (
-        // Same box as the docked composer (max-w-4xl, p-1.5), so the input
+        // Same box as the docked composer (max-w-3xl, p-1.5), so the input
         // keeps its width when the first message docks it.
         // z-10: in-pane stacking above sibling layers; no in-pane layer scale exists, so the literal stays.
         <div

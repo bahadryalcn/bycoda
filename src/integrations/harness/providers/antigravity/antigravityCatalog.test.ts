@@ -94,7 +94,7 @@ describe("antigravity catalog on the stream-json transport", () => {
     expect(mock.setModels).toHaveBeenLastCalledWith(
       "antigravity",
       [
-        ...families.map((family) => ({
+        ...["neon", "carbon", "hydrogen", "argon"].map((family) => ({
           id: `antigravity:gemini-4-${family}`,
           harness: "antigravity",
           nativeId: `gemini-4-${family}`,

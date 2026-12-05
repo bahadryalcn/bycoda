@@ -184,7 +184,7 @@ describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, mode
           settings: [
             {
               id: "effort",
-              label: "Effort",
+              label: "Reasoning",
               kind: "select",
               value: "high",
               options: levels.map((value) => ({ value, label: value })),
@@ -194,6 +194,193 @@ describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, mode
       ]);
     },
   );
+
+  it("maps per-model thought_level options and orders Gemini 4 before Orchestrators and Claude", () => {
+    const raw = {
+      sessionId: "s1",
+      configOptions: [
+        {
+          id: "model",
+          category: "model",
+          currentValue: "gemini-pro-orchestrator-neon",
+          options: [
+            { value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
+            { value: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)" },
+            { value: "gemini-pro-orchestrator-argon", name: "Orchestrator (Argon)" },
+            { value: "claude-opus-5-5", name: "Claude Opus 5.5" },
+            { value: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+            { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+            { value: "gemini-4-carbon", name: "Gemini 4 Carbon" },
+            { value: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen" },
+          ],
+        },
+      ],
+    };
+    const perModel = new Map<string, unknown>([
+      ["gemini-pro-orchestrator-neon", raw.configOptions],
+      ["gemini-pro-orchestrator", raw.configOptions],
+      ["gemini-pro-orchestrator-argon", raw.configOptions],
+      [
+        "gemini-4-neon",
+        [
+          ...raw.configOptions,
+          {
+            id: "thought_level",
+            category: "thought_level",
+            currentValue: "high",
+            options: [
+              { value: "low", name: "Low" },
+              { value: "medium", name: "Medium" },
+              { value: "high", name: "High" },
+              { value: "xhigh", name: "Extra High" },
+            ],
+          },
+        ],
+      ],
+      [
+        "gemini-4-carbon",
+        [
+          ...raw.configOptions,
+          {
+            id: "thought_level",
+            category: "thought_level",
+            currentValue: "high",
+            options: [
+              { value: "low", name: "Low" },
+              { value: "medium", name: "Medium" },
+              { value: "high", name: "High" },
+            ],
+          },
+        ],
+      ],
+      [
+        "gemini-4-hydrogen",
+        [
+          ...raw.configOptions,
+          {
+            id: "thought_level",
+            category: "thought_level",
+            currentValue: "high",
+            options: [
+              { value: "low", name: "Low" },
+              { value: "medium", name: "Medium" },
+              { value: "high", name: "High" },
+              { value: "xhigh", name: "Extra High" },
+            ],
+          },
+        ],
+      ],
+      [
+        "claude-opus-5-5",
+        [
+          ...raw.configOptions,
+          {
+            id: "thought_level",
+            category: "thought_level",
+            currentValue: "medium",
+            options: [
+              { value: "low", name: "Low" },
+              { value: "medium", name: "Medium" },
+              { value: "high", name: "High" },
+            ],
+          },
+        ],
+      ],
+      [
+        "claude-sonnet-5-5",
+        [
+          ...raw.configOptions,
+          {
+            id: "thought_level",
+            category: "thought_level",
+            currentValue: "medium",
+            options: [
+              { value: "low", name: "Low" },
+              { value: "medium", name: "Medium" },
+              { value: "high", name: "High" },
+            ],
+          },
+        ],
+      ],
+    ]);
+
+    const models = protocol.modelsFromSessionNew(raw, perModel);
+    expect(models.map((model) => model.nativeId)).toEqual([
+      "gemini-4-neon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-pro-orchestrator-neon",
+      "gemini-pro-orchestrator",
+      "gemini-pro-orchestrator-argon",
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+    ]);
+    expect(
+      models
+        .find((m) => m.nativeId === "gemini-4-neon")
+        ?.settings?.[0]?.options.map((o) => o.value),
+    ).toEqual(["low", "medium", "high", "xhigh"]);
+    expect(
+      models
+        .find((m) => m.nativeId === "gemini-4-carbon")
+        ?.settings?.[0]?.options.map((o) => o.value),
+    ).toEqual(["low", "medium", "high"]);
+    expect(models.find((m) => m.nativeId === "claude-opus-5-5")?.settings?.[0]?.value).toBe(
+      "medium",
+    );
+    expect(
+      models.find((m) => m.nativeId === "gemini-pro-orchestrator-neon")?.settings,
+    ).toBeUndefined();
+    expect(models.find((m) => m.nativeId === "gemini-pro-orchestrator")?.settings).toBeUndefined();
+    expect(
+      models.find((m) => m.nativeId === "gemini-pro-orchestrator-argon")?.settings,
+    ).toBeUndefined();
+  });
+
+  it("does not copy the initial model's thought_level onto other models when currentValue is known", () => {
+    const models = protocol.modelsFromSessionNew({
+      configOptions: [
+        {
+          id: "model",
+          category: "model",
+          currentValue: "gemini-4-neon",
+          options: [
+            { value: "gemini-4-neon", name: "Gemini 4 Neon" },
+            { value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
+          ],
+        },
+        {
+          id: "thought_level",
+          category: "thought_level",
+          currentValue: "high",
+          options: [
+            { value: "low", name: "Low" },
+            { value: "high", name: "High" },
+          ],
+        },
+      ],
+    });
+    expect(models.find((m) => m.nativeId === "gemini-4-neon")?.settings).toHaveLength(1);
+    expect(
+      models.find((m) => m.nativeId === "gemini-pro-orchestrator-neon")?.settings,
+    ).toBeUndefined();
+  });
+
+  it("records allowed option values in readConfigOptions", () => {
+    const options = protocol.readConfigOptions([
+      {
+        id: "thought_level",
+        category: "thought_level",
+        currentValue: "high",
+        options: [
+          { value: "low", name: "Low" },
+          { value: "medium", name: "Medium" },
+          { value: "high", name: "High" },
+        ],
+      },
+    ]);
+    expect(options[0]?.values).toEqual(["low", "medium", "high"]);
+  });
 
   it("uses opaque permission IDs by semantic kind and never fabricates an ID", () => {
     const request = protocol.permissionRequestFromAcp({

@@ -315,7 +315,8 @@ pub(super) fn members_of(summaries: &[Summary], thread_id_value: &str) -> Vec<us
 /// Whitespace-collapsed, length-capped preview text without quotes, divider lines, links and
 /// invisible filler.
 pub(super) fn preview_text(body: &str, max_chars: usize) -> String {
-    let meaningful = body
+    let without_targets = without_angle_targets(body);
+    let meaningful = without_targets
         .lines()
         .map(str::trim)
         .filter(|line| !line.starts_with('>') && !is_divider(line))
@@ -331,6 +332,30 @@ pub(super) fn preview_text(body: &str, max_chars: usize) -> String {
     if collapsed.chars().count() > max_chars {
         out.push('…');
     }
+    out
+}
+
+/// Plain alternatives often encode named links as `label<url>`; the URL may
+/// wrap within the brackets. Keep the label in the snippet.
+fn without_angle_targets(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(open) = rest.find('<') {
+        out.push_str(&rest[..open]);
+        rest = &rest[open + 1..];
+        let target = rest.trim_start();
+        if let Some(end) = (target.starts_with("https://") || target.starts_with("http://"))
+            .then(|| rest.find(['<', '>']))
+            .flatten()
+            .filter(|end| rest.as_bytes()[*end] == b'>')
+        {
+            out.push(' ');
+            rest = &rest[end + 1..];
+        } else {
+            out.push('<');
+        }
+    }
+    out.push_str(rest);
     out
 }
 

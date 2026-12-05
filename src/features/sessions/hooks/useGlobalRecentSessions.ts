@@ -26,6 +26,7 @@ const NO_ROWS: SessionSummary[] = [];
 const NO_PROJECTS: readonly string[] = [];
 const NO_QUERY: CatalogQuery = {};
 const IDLE_SEGMENT: CatalogSegmentState = { status: "idle", loaded: 0 };
+const DONE_SEGMENT: CatalogSegmentState = { status: "done", loaded: 0 };
 
 /** `cwd` is one stored path of the project, for its name and icon before any row loads. */
 export type CatalogProject = { key: string; cwd: string; count: number; latestActivityAt: number };
@@ -56,6 +57,7 @@ export function useGlobalRecentSessions(
   const [failure, setFailure] = useState<{ cause: unknown } | null>(null);
   const [query, setQueryState] = useState<CatalogQuery>(NO_QUERY);
   const engine = useRef<SessionCatalog | null>(null);
+  const pendingLoads = useRef<Set<CatalogSegmentKey>>(new Set());
   const { views } = useSessionLifecycleSnapshot(enabled);
   // The Host's settled records are the native list's settle state; only a change of them matters.
   const { marks, marksKey } = useMemo(() => {
@@ -83,7 +85,11 @@ export function useGlobalRecentSessions(
           },
     );
   }, []);
-  const loadMore = useCallback((key: CatalogSegmentKey) => engine.current?.loadMore(key), []);
+  const loadMore = useCallback((key: CatalogSegmentKey) => {
+    if (key.startsWith("project:remote://")) return;
+    if (engine.current) engine.current.loadMore(key);
+    else pendingLoads.current.add(key);
+  }, []);
   const latest = useStableCallback(() => ({ query, marks, marksKey }));
   const freshKeys = useMemo(() => new Set(freshRemoteProjects.map(pathKey)), [freshRemoteProjects]);
   // Only the open panel reads the rows, so a closed one builds nothing: tool starts and status
@@ -138,9 +144,13 @@ export function useGlobalRecentSessions(
     );
     engine.current = catalog;
     catalog.start();
+    const loads = pendingLoads.current;
+    for (const key of loads) catalog.loadMore(key);
+    loads.clear();
     return () => {
       catalog.stop();
       engine.current = null;
+      loads.clear();
       setView(EMPTY_CATALOG);
       setFailure(null);
     };
@@ -159,6 +169,8 @@ export function useGlobalRecentSessions(
   );
   const { visibleError, pending } = useGracedFailure({
     error: enabled ? failure?.cause : undefined,
+    backgroundRead: true,
+    loading: enabled && view.loading,
     retry: refresh,
   });
   const visibleLoading = enabled && (view.loading || pending);
@@ -176,7 +188,10 @@ export function useGlobalRecentSessions(
     return {
       projects: [...byProject.values()].sort((a, b) => b.latestActivityAt - a.latestActivityAt),
       settledCount: enabled ? view.settledCount : 0,
-      segment: (key: CatalogSegmentKey) => view.segments.get(key) ?? IDLE_SEGMENT,
+      segment: (key: CatalogSegmentKey) =>
+        key.startsWith("project:remote://")
+          ? DONE_SEGMENT
+          : (view.segments.get(key) ?? IDLE_SEGMENT),
       loadMore,
     };
   }, [enabled, view, allowedProjectKeys, loadMore]);

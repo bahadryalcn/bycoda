@@ -22,7 +22,7 @@ import {
 const ready: AssistantPresenceView = {
   revision: 1,
   sourceToken: "captured",
-  status: { state: "present", setupComplete: true, assistantName: "Arif" },
+  status: { state: "present", setupComplete: true, assistantName: "Emir" },
   pending: false,
   statusError: false,
   writeError: false,

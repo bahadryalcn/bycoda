@@ -15,7 +15,13 @@ import {
   spawnChild,
   watchChild,
 } from "../../core/child";
-import { antigravitySpawnCwd, modelsFromSessionNew } from "./antigravityProtocol";
+import {
+  antigravitySpawnCwd,
+  asRecord,
+  modelsFromSessionNew,
+  sessionIdFromResult,
+  sessionModelConfig,
+} from "./antigravityProtocol";
 import { parseAntigravityModels } from "./antigravityStreamProtocol";
 
 const retirements = createProviderRetirementLedger("antigravity.catalog", killChild);
@@ -96,7 +102,36 @@ export async function discoverAntigravityModels(workingDirectory?: string): Prom
       );
       // Authentication stays in the provider's Terminal UI; never start OAuth here.
       const created = await acp.request("session/new", { cwd, mcpServers: [] }, REQUEST_TIMEOUT_MS);
-      return modelsFromSessionNew(created);
+      const sessionId = sessionIdFromResult(created);
+      const { configId, currentValue, choices } = sessionModelConfig(created);
+      if (!sessionId || choices.length === 0) return modelsFromSessionNew(created);
+
+      // ACP reports `thought_level` only for the currently active model; probe each
+      // listed model on this session so every model gets its exact reasoning options.
+      const perModelConfigOptions = new Map<string, unknown>();
+      const initialConfigOptions = asRecord(created)?.configOptions;
+      if (currentValue && Array.isArray(initialConfigOptions)) {
+        perModelConfigOptions.set(currentValue, initialConfigOptions);
+      }
+      const seen = new Set<string>(currentValue ? [currentValue] : []);
+      for (const choice of choices) {
+        if (seen.has(choice.value)) continue;
+        seen.add(choice.value);
+        try {
+          const updated = await acp.request(
+            "session/set_config_option",
+            { sessionId, configId, value: choice.value },
+            REQUEST_TIMEOUT_MS,
+          );
+          const nextOptions = asRecord(updated)?.configOptions;
+          if (Array.isArray(nextOptions)) {
+            perModelConfigOptions.set(choice.value, nextOptions);
+          }
+        } catch {
+          // A single rejected model switch must not discard the rest of the catalog.
+        }
+      }
+      return modelsFromSessionNew(created, perModelConfigOptions);
     },
     async () => {
       acp.close();

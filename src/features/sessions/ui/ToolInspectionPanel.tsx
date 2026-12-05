@@ -1,5 +1,7 @@
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
+import { InlineError } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Text } from "../../../shared/ui/Text";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
@@ -22,6 +24,7 @@ import { diffLineCount, resolveDiffLayout, type DiffLayoutChoice } from "../mode
 import { JsonViewer } from "../../../shared/ui/JsonViewer";
 import { AnsiText } from "../../../shared/ui/AnsiText";
 import { stripAnsi } from "../../../shared/lib/ansi";
+import { useRemoteBlockLoad, type RemoteBlockLoader } from "./useRemoteBlockLoad";
 import "./chat-controls.css";
 
 /** Only complete saved JSON objects/arrays qualify. Plain text and diffs stay intact. */
@@ -73,7 +76,8 @@ export function hasToolInspection(block: Block): boolean {
     tool?.detail ||
     tool?.output ||
     tool?.preview?.output ||
-    tool?.outputTruncated
+    tool?.outputTruncated ||
+    block.remoteContent
   );
 }
 
@@ -149,8 +153,23 @@ export function approvalHasInspection(block: Block, detail: string): boolean {
 }
 
 /** Mounted only after an explicit disclosure; never reads today's file as historical output. */
-export function ToolInspectionPanel({ block }: { block: Block }) {
+export function ToolInspectionPanel({
+  block,
+  active = true,
+  onLoadRemoteBlock,
+}: {
+  block: Block;
+  /** False while a closing disclosure lingers for its collapse animation; skips starting a new remote load. */
+  active?: boolean;
+  onLoadRemoteBlock?: RemoteBlockLoader;
+}) {
   const t = useT();
+  const {
+    remote,
+    status: remoteStatus,
+    canLoad: canLoadRemote,
+    retry: retryRemote,
+  } = useRemoteBlockLoad(block, { active, onLoadRemoteBlock });
   const sections = useMemo(() => toolInspectionSections(block), [block]);
   // Copy states its own scope: shortened or summary-only text carries a notice so
   // the clipboard never presents an incomplete body as the full result.
@@ -345,7 +364,7 @@ export function ToolInspectionPanel({ block }: { block: Block }) {
                 )}
               </OutputBlock>
             )}
-            {(section.truncated && section.text) || section.legacy ? (
+            {(section.truncated && section.text && !remote) || section.legacy ? (
               <Text as="p" size="caption" tone="secondary" className="px-3 pt-1">
                 {section.legacy
                   ? t("Only a shortened preview was saved for this older tool call.")
@@ -355,10 +374,33 @@ export function ToolInspectionPanel({ block }: { block: Block }) {
           </section>
         );
       })}
-      {!sections.length && block.tool?.outputTruncated ? (
+      {!sections.length && block.tool?.outputTruncated && !remote ? (
         <Text as="p" size="caption" tone="secondary" className="px-3 pt-2">
           {t("Output left out to keep this run small.")}
         </Text>
+      ) : null}
+      {remote ? (
+        remoteStatus === "pending" ? (
+          <div className="px-3 pt-1">
+            <LoadingText delay={false}>{t("Loading full output…")}</LoadingText>
+          </div>
+        ) : remoteStatus === "failed" ? (
+          <div className="px-3 pt-1">
+            <InlineError
+              retry={
+                canLoadRemote
+                  ? { onRetry: retryRemote, label: t("Retry"), pending: false }
+                  : undefined
+              }
+            >
+              {t("Could not load the full output.")}
+            </InlineError>
+          </div>
+        ) : !canLoadRemote ? (
+          <Text as="p" size="caption" tone="secondary" className="px-3 pt-1">
+            {t("Only a summary of this output is kept here.")}
+          </Text>
+        ) : null
       ) : null}
     </Surface>
   );

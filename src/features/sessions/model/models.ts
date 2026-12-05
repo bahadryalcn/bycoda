@@ -199,10 +199,10 @@ export const MODELS: AgentModel[] = [
     nativeId: "",
   },
   {
-    id: "antigravity:gemini-3.8-flash",
+    id: "antigravity:gemini-4-neon",
     harness: "antigravity",
-    name: "Gemini 3.8 Flash",
-    nativeId: "gemini-3.8-flash",
+    name: "Gemini 4 Neon",
+    nativeId: "gemini-4-neon",
     settings: [
       {
         id: "effort",
@@ -213,6 +213,7 @@ export const MODELS: AgentModel[] = [
           { value: "low", label: "Low" },
           { value: "medium", label: "Medium" },
           { value: "high", label: "High" },
+          { value: "xhigh", label: "Extra High" },
         ],
       },
     ],
@@ -229,7 +230,7 @@ export const DEFAULT_MODEL_ID: Record<HarnessId, string> = {
   omp: "omp:default",
   fx: "fx:zai/glm-5.2-fast",
   hermes: "hermes:default",
-  antigravity: "antigravity:gemini-3.8-flash",
+  antigravity: "antigravity:gemini-4-neon",
   acp: "",
 };
 
@@ -1298,6 +1299,24 @@ function pickDefaultId(harness: HarnessId, models: AgentModel[]): string {
       models.find((model) => model.id === DEFAULT_MODEL_ID.fx)?.id ??
       models[0]?.id ??
       DEFAULT_MODEL_ID.fx
+    );
+  }
+  if (harness === "antigravity") {
+    const preferred = [
+      "gemini-4-neon",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+      "gemini-3.8-flash",
+      "gemini-3.8-flash-high",
+    ];
+    for (const nativeId of preferred) {
+      const hit = models.find((model) => model.nativeId === nativeId);
+      if (hit) return hit.id;
+    }
+    return (
+      models.find((model) => model.id === DEFAULT_MODEL_ID.antigravity)?.id ??
+      models[0]?.id ??
+      DEFAULT_MODEL_ID.antigravity
     );
   }
   return (

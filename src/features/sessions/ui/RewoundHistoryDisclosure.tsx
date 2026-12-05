@@ -29,7 +29,7 @@ export function RewoundHistoryDisclosure({
       summaryLabel={summary}
       {...surfaceAttributes(
         { frame: "card", radius: "control" },
-        "mx-auto my-2 w-[calc(100%-1.5rem)] max-w-4xl shrink-0 px-3 py-1",
+        "mx-auto my-2 w-[calc(100%-1.5rem)] max-w-3xl shrink-0 px-3 py-1",
       )}
     >
       {truncated ? (

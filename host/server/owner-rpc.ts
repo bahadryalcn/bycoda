@@ -305,6 +305,7 @@ type Dependencies = Pick<
   | "hostRuns"
   | "sessionQueueService"
   | "attachmentOwnership"
+  | "transcriptImageGrants"
   | "readSessionView"
   | "bindQuestionUpload"
   | "workspacePolicy"

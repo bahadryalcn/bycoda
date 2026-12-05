@@ -284,6 +284,8 @@ export type SessionPaneProps = {
   onSaveDraft: (sessionId: string, text: string, attachments: Attachment[]) => boolean | void;
   onRemoveDraft: (sessionId: string, draftBlockId: string) => boolean | void;
   onStop: (sessionId: string) => void;
+  /** Stop one background item (by tool call id) or all background work (omitted) on the owning Host. */
+  onStopBackground?: (callId?: string) => Promise<void>;
   onCompactContext: (sessionId: string) => boolean | Promise<boolean>;
   onNewSession?: (sessionId: string, options?: NewSessionOptions) => void;
   /** Open the picker of conversations Claude Code stored for this project. */
@@ -592,6 +594,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   onRemoveDraft: onRemoveDraftProp,
   onSubmit: onSubmitProp,
   onStop,
+  onStopBackground,
   onCompactContext: onCompactContextProp,
   onNewSession: onNewSessionProp,
   onPlaceSessionInFolder: onPlaceSessionInFolderProp,
@@ -1115,7 +1118,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
   // Claude can end one task on its own; the others only end the whole turn.
   const perItemStop = canStopHarnessBackgroundWork(session.harness);
   const stopBackground = useStableCallback((callId?: string) =>
-    stopHarnessBackgroundWork(session.harness, session.id, callId),
+    onStopBackground
+      ? onStopBackground(callId)
+      : stopHarnessBackgroundWork(session.harness, session.id, callId),
   );
   // Only one sheet over the pane at a time: a side question takes over.
   // Cross-provider children are sessions of their own: dock rows, a panel and Stop.
@@ -2553,7 +2558,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
             ref={composerDockedRef}
             data-session-composer
             inert={btw.open}
-            className="mx-auto max-h-full min-h-0 w-full max-w-4xl shrink-0 overflow-y-auto"
+            className="mx-auto max-h-full min-h-0 w-full max-w-3xl shrink-0 overflow-y-auto"
             {...composerEngagement.handlers}
           >
             {composer}

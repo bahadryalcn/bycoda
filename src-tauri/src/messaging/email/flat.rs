@@ -66,6 +66,7 @@ impl<'a> Flat<'a> {
             .header_content_type(HeaderName::ContentType)
             .header_content_type(HeaderName::ContentDisposition)
             .header_raw(HeaderName::ContentTransferEncoding)
+            .header_raw(HeaderName::ContentId)
             .default_header_ignore()
             .parse(self.raw())
     }

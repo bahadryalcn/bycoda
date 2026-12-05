@@ -52,10 +52,7 @@ import {
   resolveMissingTransitions,
   type InboxTransition,
 } from "../model/inboxTransitions";
-import {
-  inboxNotificationProject,
-  rememberNotificationProjects,
-} from "../../notifications/model/notificationProjects";
+import { rememberInboxNotificationProjects } from "../../notifications/model/notificationProjects";
 import {
   allowsProjectNotificationIndicator,
   loadNotificationPreferences,
@@ -264,7 +261,7 @@ export function useInboxActivity(
         const listed = await listInboxItems(projects, query, { force, maxAgeMs: POLL_MS });
         if (cancelled) return;
         const visible = applyInboxFilters(listed.items, filters, "");
-        rememberNotificationProjects(listed.items.map(inboxNotificationProject));
+        rememberInboxNotificationProjects(listed.items);
         const scope = inboxListCacheKey(projects, query);
         const failedProviders = Object.keys(listed.errors) as InboxProvider[];
         const observed = notifications.current.observe(listed.items, scope, failedProviders);

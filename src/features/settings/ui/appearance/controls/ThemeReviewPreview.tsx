@@ -13,12 +13,7 @@ import {
   APPEARANCE_DEFAULTS,
   type AppearancePreferences,
 } from "../../../model/appearancePreferences";
-import {
-  CODE_FONT_CATALOG,
-  INTERFACE_FONT_CATALOG,
-  fontFamilyValue,
-} from "../../../model/fontCatalog";
-import { registerBundledFont } from "../../../model/fontFaceLoader";
+import { resolveFontFamily } from "../../../model/fontPreference";
 import { interactionStepPercent, loadInteractionTint } from "../../../model/interactionTint";
 import {
   ensureAccentContrast,
@@ -36,10 +31,9 @@ function previewFonts(look: ThemeSuggestion, prefs: Readonly<AppearancePreferenc
   const source =
     terminal?.terminalFontSource ?? (terminal?.terminalFont ? "custom" : prefs.terminalFontSource);
   return {
-    regular: fontFamilyValue(INTERFACE_FONT_CATALOG, look.interfaceFont ?? prefs.interfaceFont),
-    code: fontFamilyValue(CODE_FONT_CATALOG, codeId),
-    terminal: fontFamilyValue(
-      CODE_FONT_CATALOG,
+    regular: resolveFontFamily(look.interfaceFont ?? prefs.interfaceFont),
+    code: resolveFontFamily(codeId),
+    terminal: resolveFontFamily(
       source === "custom" ? terminal?.terminalFont || prefs.terminalFont || codeId : codeId,
     ),
     terminalWeight: terminal?.terminalWeight ?? prefs.terminalWeight,
@@ -281,7 +275,6 @@ export function ThemeReviewPreview({
     ];
     const pending = faces.flatMap(({ family, weight }) => {
       if (!family || !document.fonts) return [];
-      registerBundledFont(family);
       return [document.fonts.load(`${weight} 14px ${JSON.stringify(family)}`)];
     });
     void Promise.allSettled(pending)

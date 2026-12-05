@@ -568,7 +568,7 @@ companion to the app.
 “Open a session and write this there” opens a regular coding session in the
 project workspace and leaves the text as a draft. If asked which project, say
 its name to continue the same request. Ask to send the prompt or start the
-work to submit it. Ask for Arif’s right panel to see a session beside the call.
+work to submit it. Ask for the assistant’s right panel to see a session beside the call.
 Closing the panel preserves its draft and running work. Conversation Tools can
 open beside the call or in the project workspace.
 

@@ -7,6 +7,29 @@ import { expect, it, vi } from "vitest";
 import { Button, type ButtonProps } from "./Button";
 import { ButtonGroup, ButtonGroupSelection } from "./ButtonGroup";
 
+it("does not force a layout while mounting a reserved label", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+  try {
+    await act(async () =>
+      root.render(
+        createElement(Button, { loading: false, loadingLabel: "Loading…", motion: "none" }, "Load"),
+      ),
+    );
+    // The shared resize observer reports the first size after layout; a mount-time read
+    // forces one layout per button while a whole transcript commits.
+    expect(rect).not.toHaveBeenCalled();
+  } finally {
+    rect.mockRestore();
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("swaps confirmed success in place, gives pending priority and resets when edited", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");

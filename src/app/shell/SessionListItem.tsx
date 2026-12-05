@@ -26,7 +26,7 @@ export function SessionListItem({
   virtual?: SessionListVirtualProps;
   depth?: number;
   folderId?: string;
-  groupSection?: "pinned" | "reminders" | "settled";
+  groupSection?: "pinned" | "working" | "reminders" | "settled";
 }) {
   useLocale();
   const ref = useRef<HTMLLIElement>(null);

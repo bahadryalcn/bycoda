@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as fontFaceLoader from "./fontFaceLoader";
 import {
   APPEARANCE_DEFAULTS,
   APPEARANCE_PREFERENCES_EVENT,
@@ -243,7 +242,7 @@ describe("appearance preferences", () => {
     localStorage.setItem(
       "bycoda.appearancePreferences.v1",
       JSON.stringify({
-        interfaceFont: "untrusted font",
+        interfaceFont: '"; color: red',
         codeSize: 99,
         contrast: -1,
         chatWidth: "invalid",
@@ -357,10 +356,10 @@ describe("appearance preferences", () => {
       codeLigatures: false,
     });
     expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe(
-      '"Inter Variable", sans-serif',
+      '"Inter", sans-serif',
     );
     expect(document.documentElement.style.getPropertyValue("--font-mono")).toBe(
-      '"JetBrains Mono Variable", monospace',
+      '"JetBrains Mono", monospace',
     );
     expect(document.documentElement.dataset.codeLigatures).toBe("off");
     applyAppearancePreferences({ ...legacy, interfaceFont: "System", codeFont: "System" });
@@ -368,17 +367,19 @@ describe("appearance preferences", () => {
     expect(document.documentElement.dataset.codeLigatures).toBe("on");
   });
 
-  it("preloads the resolved bundled family for a terminal-only font on startup", () => {
-    const preload = vi.spyOn(fontFaceLoader, "preloadBundledFont");
-    try {
-      applyAppearancePreferences({
-        ...APPEARANCE_DEFAULTS,
-        terminalFontSource: "custom",
-        terminalFont: "Roboto Mono",
-      });
-      expect(preload).toHaveBeenCalledWith("Roboto Mono Variable");
-    } finally {
-      preload.mockRestore();
-    }
+  it("persists and applies custom locally installed interface and code fonts safely", () => {
+    const prefs = normalizeAppearancePreferences({
+      interfaceFont: "  SF Pro Display  ",
+      codeFont: "Berkeley Mono",
+    });
+    expect(prefs.interfaceFont).toBe("SF Pro Display");
+    expect(prefs.codeFont).toBe("Berkeley Mono");
+    applyAppearancePreferences(prefs);
+    expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe(
+      '"SF Pro Display", sans-serif',
+    );
+    expect(document.documentElement.style.getPropertyValue("--font-mono")).toBe(
+      '"Berkeley Mono", monospace',
+    );
   });
 });

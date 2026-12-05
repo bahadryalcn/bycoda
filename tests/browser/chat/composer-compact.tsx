@@ -253,7 +253,7 @@ function seedComposer() {
         id: "pdf",
         kind: "file",
         mimeType: "application/pdf",
-        name: "Bahadir-Halay.pdf",
+        name: "Sample-Report.pdf",
         size: 98 * 1024,
       },
       {

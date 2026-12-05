@@ -52,7 +52,7 @@ The global Room reads and changes files only inside owner-added folders (reads u
 
 Computer use needs no prepared app list. A tool call naming an app the owner has not approved asks once in the native dialog; approval adds the app to the owner's approved apps and the call continues. Ask mode still asks before every action; Auto launches and acts on approved apps without a dialog and still asks for the clipboard and physical input; Full access covers every app and asks nothing. Only the owner removes approved apps or changes the mode.
 
-2026-11-25, owner chat after a spoken "Ufak bi Pac-Man oyunu yaptır Arif." became a planned Epic that produced nothing:
+2026-11-25, owner chat after a spoken "Ufak bi Pac-Man oyunu yaptır Emir." became a planned Epic that produced nothing:
 
 > Yeni bir iş verdiğimde, nasıl çalışması gerektiğine, en efektif ve optimum şekilde nasıl çalışacağına kendi karar verebilmesi gerekiyor. Benim yeni bir session açıp “yaptır” dememe gerek kalmaması lazım.
 

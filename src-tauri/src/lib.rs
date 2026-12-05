@@ -121,6 +121,7 @@ mod ssh_sftp;
 mod ssh_shell_integration;
 mod ssh_terminal;
 mod ssh_window_lifecycle;
+mod system_fonts;
 mod system_permissions;
 mod terminal_completion;
 mod terminal_profiles;
@@ -676,6 +677,7 @@ pub fn run() {
             remote::host_connection_bulk,
             remote::folder_access::remote_open_live_folder,
             remote::folder_access::remote_media_url,
+            remote::folder_access::remote_transcript_image_url,
             remote::folder_access::remote_media_release,
             remote_files::begin_remote_file_copy,
             remote_files::cached_remote_file_copy,
@@ -824,6 +826,7 @@ pub fn run() {
             messaging::commands::messaging_list_threads,
             messaging::commands::messaging_thread_messages,
             messaging::commands::messaging_reply,
+            messaging::commands::messaging_send_mail,
             messaging::commands::messaging_microsoft_device_start,
             messaging::commands::messaging_microsoft_device_poll,
             messaging::commands::messaging_browser_sign_in_start,
@@ -852,6 +855,7 @@ pub fn run() {
             jira::board::mobile_board::jira_mobile_board_commit,
             jira::board::mobile_board::jira_mobile_board_discard_approval,
             link_preview::fetch_link_preview,
+            link_preview::fetch_remote_image,
             fs::git_branches,
             fs::git_checkout,
             fs::git_create_branch,
@@ -1010,6 +1014,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             menu::keybindings_set_overrides,
             native_language::native_language_set,
+            system_fonts::system_fonts_list,
             desktop_shortcut::desktop_shortcut_configure,
             desktop_talk_shortcut::desktop_talk_shortcut_configure,
             dictation_key::dictation_key_watch,

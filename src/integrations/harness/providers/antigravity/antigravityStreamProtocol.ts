@@ -106,6 +106,7 @@ import type {
 } from "../../../../features/sessions/model/session";
 import { agentToolTitle, extractToolPreview, titleFromToolInput } from "../../core/preview";
 import type { HarnessEvent } from "../../core/types";
+import { orderAntigravityModels } from "./antigravityProtocol";
 
 /** Longest tool output forwarded to the transcript. */
 const MAX_TOOL_DETAIL = 50_000;
@@ -217,7 +218,7 @@ export function parseAntigravityModels(stdout: string): AgentModel[] {
     if (listed.has(nativeId)) continue;
     listed.set(nativeId, rest.join("\t").trim() || nativeId);
   }
-  return groupEffortLevels([...listed]);
+  return orderAntigravityModels(groupEffortLevels([...listed]));
 }
 
 const EFFORT_SUFFIX = /^(.+)-(minimal|low|medium|high|xhigh|max)$/;

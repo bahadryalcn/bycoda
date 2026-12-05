@@ -51,6 +51,26 @@ pub struct SaveAccountInput {
     pub auth_handle: Option<String>,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MailDraft {
+    pub to: Option<Vec<String>>,
+    pub cc: Vec<String>,
+    pub bcc: Vec<String>,
+    pub subject: Option<String>,
+    pub html: Option<String>,
+    pub attachments: Vec<MailAttachment>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MailAttachment {
+    pub filename: String,
+    pub content_type: String,
+    pub base64: String,
+    pub content_id: Option<String>,
+}
+
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
@@ -77,14 +97,31 @@ pub struct Attachment {
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct EmailInlineImage {
+    pub content_id: String,
+    pub data_url: String,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailContent {
+    /// Untrusted MIME alternative. The renderer projects only approved elements and attributes.
+    pub html: String,
+    pub inline_images: Vec<EmailInlineImage>,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Message {
     pub id: String,
     pub thread_id: String,
     pub author: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author_address: Option<String>,
-    /// Plain text only; HTML bodies are converted before they leave the provider.
+    /// Readable native extraction, also used as the plain-text fallback for email.
     pub body: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email_content: Option<EmailContent>,
     /// Milliseconds since the Unix epoch.
     pub at: u64,
     pub outbound: bool,

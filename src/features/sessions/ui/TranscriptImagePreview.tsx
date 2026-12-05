@@ -10,13 +10,13 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { lazySurface } from "../../../shared/ui/lazySurface";
 import { copyText } from "../../../platform/tauri/clipboard";
-import { basename, readBinaryFile, revealPath } from "../../../platform/tauri/fs";
+import { basename, revealPath } from "../../../platform/tauri/fs";
 import { useLocalExplorerPath } from "../../../shared/hooks/useLocalExplorerPath";
 import { REMOTE_PATH_PREFIX } from "../../../shared/lib/remotePaths";
 import { resolveFileOpenRequest } from "../../files/public/fileIndex";
-import { sniffDocumentImageMime } from "../../files/public/filePreviewMetadata";
 import { mediaKind } from "../../files/public/mediaPreview";
 import { IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
+import { openTranscriptImage } from "../model/transcriptImageBytes";
 
 /** Image formats a transcript file click previews in a dialog before any tab opens. */
 const PREVIEW_IMAGE = /\.(?:png|jpe?g|gif|webp|svg|avif|bmp)$/i;
@@ -81,8 +81,10 @@ export function messageMediaList(from: Element | null, target: string): Transcri
 export function useTranscriptImageOpen(
   cwd: string | undefined,
   onOpenFile: ((path: string) => void) | undefined,
+  sessionId?: string,
 ) {
-  const [list, setList] = useState<TranscriptMediaList | null>(null);
+  const [opened, setOpened] = useState<(TranscriptMediaList & { sessionId?: string }) | null>(null);
+  const list = opened?.sessionId === sessionId ? opened : null;
   const directUntil = useRef(0);
   const clicked = useRef<Element | null>(null);
   const openTarget = useStableCallback((target: string, ...rest: unknown[]) => {
@@ -91,7 +93,7 @@ export function useTranscriptImageOpen(
       (onOpenFile as (...args: unknown[]) => void)(target, ...rest);
       return;
     }
-    setList(messageMediaList(clicked.current, target));
+    setOpened({ ...messageMediaList(clicked.current, target), sessionId });
   });
   const open = onOpenFile ? openTarget : undefined;
   const noteClick = useStableCallback(
@@ -105,18 +107,20 @@ export function useTranscriptImageOpen(
   const preview: ReactNode =
     list && path !== undefined && onOpenFile ? (
       <TranscriptImagePreview
+        key={sessionId}
         path={path}
         cwd={cwd}
+        sessionId={sessionId}
         navigation={
           list.items.length > 1
             ? {
                 index: list.index,
                 count: list.items.length,
-                onNavigate: (index) => setList({ ...list, index }),
+                onNavigate: (index) => setOpened({ ...list, index }),
               }
             : undefined
         }
-        onClose={() => setList(null)}
+        onClose={() => setOpened(null)}
         onOpenTab={() => onOpenFile(path)}
       />
     ) : null;
@@ -129,7 +133,7 @@ type LoadState =
   | { status: "ready"; url: string }
   | { status: "error"; detail?: string; file: string };
 
-type ImageLoad = { cancelled: boolean; created?: string };
+type ImageLoad = { signal: AbortSignal; release?: () => void };
 
 /**
  * Resolves the file and, for an image, reads and decodes it; a video or audio file is
@@ -140,6 +144,7 @@ async function loadTranscriptImage(
   load: ImageLoad,
   path: string,
   cwd: string | undefined,
+  sessionId: string | undefined,
   player: boolean,
   setResolved: (file: string) => void,
   setState: (state: LoadState) => void,
@@ -147,23 +152,25 @@ async function loadTranscriptImage(
   let file = path;
   try {
     file = cwd ? await resolveFileOpenRequest(cwd, path) : path;
-    if (load.cancelled) return;
+    if (load.signal.aborted) return;
     setResolved(file);
     if (player) {
       setState({ status: "ready", url: file });
       return;
     }
-    const bytes = await readBinaryFile(file);
-    if (load.cancelled) return;
-    const mime = sniffDocumentImageMime(file, bytes);
-    if (!mime) {
+    const image = await openTranscriptImage(file, cwd, sessionId, load.signal);
+    if (load.signal.aborted) {
+      image?.release();
+      return;
+    }
+    if (!image) {
       setState({ status: "error", file });
       return;
     }
-    load.created = URL.createObjectURL(new Blob([bytes], { type: mime }));
-    setState({ status: "ready", url: load.created });
+    load.release = image.release;
+    setState({ status: "ready", url: image.url });
   } catch (reason) {
-    if (load.cancelled) return;
+    if (load.signal.aborted) return;
     const detail = errorText(reason);
     setState({ status: "error", file, detail });
   }
@@ -177,12 +184,14 @@ async function loadTranscriptImage(
 export function TranscriptImagePreview({
   path,
   cwd,
+  sessionId,
   navigation,
   onClose,
   onOpenTab,
 }: {
   path: string;
   cwd: string | undefined;
+  sessionId?: string;
   navigation?: { index: number; count: number; onNavigate: (index: number) => void };
   onClose: () => void;
   onOpenTab: () => void;
@@ -203,14 +212,15 @@ export function TranscriptImagePreview({
   const copied = useCopyFeedback({ resetKeys: [path] });
 
   useEffect(() => {
-    // Loads the shown file; the cleanup drops a late reply and the image's blob.
-    const load: ImageLoad = { cancelled: false };
-    void loadTranscriptImage(load, path, cwd, player, setResolved, setState);
+    // Loads the shown file and releases its URL when the preview changes or closes.
+    const controller = new AbortController();
+    const load: ImageLoad = { signal: controller.signal };
+    void loadTranscriptImage(load, path, cwd, sessionId, player, setResolved, setState);
     return () => {
-      load.cancelled = true;
-      if (load.created) URL.revokeObjectURL(load.created);
+      controller.abort();
+      load.release?.();
     };
-  }, [cwd, path, player, attempt]);
+  }, [cwd, path, sessionId, player, attempt]);
 
   const remote = resolved.startsWith(REMOTE_PATH_PREFIX) || !!cwd?.startsWith(REMOTE_PATH_PREFIX);
   const localRevealPath = useLocalExplorerPath(resolved);

@@ -1,4 +1,5 @@
 import { getGroupLockView, subscribeGroupLock } from "../../group-lock/public/projectLock";
+import { dropMailDraftsForAccount } from "./mailDrafts";
 import { forgetMessagePreviews } from "./messagingApi";
 import { dropAllMessagingCaches, subscribeMessagingCaches } from "./messagingCache";
 
@@ -25,4 +26,7 @@ subscribeGroupLock(() => {
   forgetMessagePreviews();
 });
 // Also covers accounts that were removed, disconnected or signed in again.
-subscribeMessagingCaches((accountId) => forgetMessagePreviews(accountId));
+subscribeMessagingCaches((accountId) => {
+  dropMailDraftsForAccount(accountId);
+  forgetMessagePreviews(accountId);
+});

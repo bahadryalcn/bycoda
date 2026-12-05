@@ -110,7 +110,7 @@ it("draws a broken ring without turning arcs on error and shows the avatar initi
       createElement(VoiceCore, {
         state: "error",
         level: { current: 0 },
-        name: "Arif",
+        name: "Emir",
         avatar: undefined,
       }),
     ),
@@ -141,7 +141,7 @@ it("shrinks the stage orb to the small size while it yields room to an error", (
     audioLevel: { current: 0 },
     statusText: "Ready to connect",
     sessionStatusText: "",
-    name: "Arif",
+    name: "Emir",
     avatar: undefined,
     caption: "",
     onStopWork: () => {},

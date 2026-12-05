@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Tab } from "../../../app/shell/TitleBar";
 import {
   addTabToGroup,
@@ -319,6 +319,25 @@ const CORTEX = "/Users/me/cortex/agentbase";
 describe("project appearance keys", () => {
   beforeEach(() => {
     mockLocalStorage({ "bycoda:tab-group:key-version": "2" });
+  });
+
+  it("does not reparse unchanged labels and picks up external edits and removal", () => {
+    const key = "bycoda:tab-group:labels";
+    localStorage.setItem(key, JSON.stringify({ [FINANCE]: "Accounts" }));
+    loadTabGroupLabels();
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      const labels = loadTabGroupLabels();
+      expect(parse).not.toHaveBeenCalled();
+      labels[FINANCE] = "temporary";
+      expect(loadTabGroupLabels()[FINANCE]).toBe("Accounts");
+      localStorage.setItem(key, JSON.stringify({ [FINANCE]: "Finance" }));
+      expect(loadTabGroupLabels()[FINANCE]).toBe("Finance");
+      localStorage.removeItem(key);
+      expect(loadTabGroupLabels()[FINANCE]).toBeUndefined();
+    } finally {
+      parse.mockRestore();
+    }
   });
 
   it("keeps same-named projects in different folders apart", () => {

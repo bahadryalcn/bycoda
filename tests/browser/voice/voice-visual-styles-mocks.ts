@@ -227,10 +227,10 @@ export async function converseWithAssistant(input: {
     return { action: "reply", reply: "The usage report is ready." };
   }
   if (
-    input.transcript === "Open the second project's session beside Arif." ||
+    input.transcript === "Open the second project's session beside Emir." ||
     input.transcript === "Open the second project's session in the project workspace."
   ) {
-    const surface = input.transcript.endsWith("beside Arif.") ? "voice" : "project";
+    const surface = input.transcript.endsWith("beside Emir.") ? "voice" : "project";
     const result = await input.execute("app_tool_call", {
       family: "workspace",
       action: "workspace.sessions.open",
@@ -591,7 +591,7 @@ export const localVoiceBackend = {
 
 export const fixtureAssistant = {
   profile: {
-    name: "Arif",
+    name: "Emir",
     showTitle: true,
     setupComplete: true,
     voiceSetupComplete: true,
@@ -620,8 +620,8 @@ export const useAssistantSnapshot = () => ({
   refresh: async () => {},
 });
 export const assistantIdentity = () => ({
-  title: "Assistant Arif",
-  name: "Arif",
+  title: "Assistant Emir",
+  name: "Emir",
   setupComplete: true,
   voiceSetupComplete: true,
 });

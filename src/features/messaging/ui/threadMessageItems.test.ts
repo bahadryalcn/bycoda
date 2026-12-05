@@ -1,7 +1,8 @@
-// @vitest-environment happy-dom
-import type { ReactNode } from "react";
+// @vitest-environment jsdom
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { MessageTimelineItem } from "../../../shared/ui/MessageTimeline";
 import type { ThreadMessage } from "../model/messagingTypes";
 import {
@@ -35,6 +36,55 @@ function content(node: ReactNode): HTMLElement {
 
 const linkCount = (item: MessageTimelineItem) =>
   content(item.body).querySelectorAll("button").length;
+
+it("renders newsletter structure and removes sender-controlled resource URLs", () => {
+  const email: ThreadMessage = {
+    ...message("newsletter", "Get started <https://example.com/track>"),
+    emailContent: {
+      html: `<table style="background:url(https://example.com/pixel)">
+        <tr><td><h2>Product news</h2><a href="https://example.com/track" ping="https://example.com/pixel">Get started</a></td></tr>
+        </table><img src="https://example.com/pixel" alt="Product logo" srcset="https://example.com/pixel 1x">
+        <a href="javascript:alert(1)">Unsafe destination</a><script>unsafe code</script>`,
+      inlineImages: [],
+    },
+  };
+  const [item] = createThreadMessageProjection()([email], open, "en");
+  const element = content(item.body);
+  expect(element.querySelector("table h2")?.textContent).toBe("Product news");
+  expect(element.querySelector("table button")?.textContent).toBe("Get started");
+  expect(element.querySelectorAll("img,script,[ping],[srcset],[href],table[style]")).toHaveLength(
+    0,
+  );
+  expect(element.textContent).toContain("Product logo");
+  expect(element.textContent).toContain("Unsafe destination");
+  expect(element.querySelector("details")?.textContent).toContain(email.body);
+});
+
+it("sends an activated email link through the shared opener", async () => {
+  const target = "https://example.com/track?id=1";
+  const email: ThreadMessage = {
+    ...message("newsletter", "Get started"),
+    emailContent: {
+      html: `<a href="${target}">Get started</a>`,
+      inlineImages: [],
+    },
+  };
+  const openLink = vi.fn();
+  const [item] = createThreadMessageProjection()([email], openLink, "en");
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    await act(async () => root.render(item.body));
+    const link = container.querySelector("button");
+    expect(link?.textContent).toBe("Get started");
+    await act(async () => link?.click());
+    expect(openLink).toHaveBeenCalledExactlyOnceWith(target);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
 
 it("limits the links of one message without losing text", () => {
   const body = links(2_000);

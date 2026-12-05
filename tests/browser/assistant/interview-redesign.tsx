@@ -12,7 +12,7 @@ registerBuiltinHarnesses();
 createRoot(document.getElementById("root")!).render(
   <AssistantBuilderDialog
     current={{
-      name: "Arif",
+      name: "Emir",
       language: "Turkish",
       tone: "friendly",
       persona: "Keep spoken replies brief.",

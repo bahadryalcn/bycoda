@@ -152,8 +152,8 @@ describe("optional Appearance fields", () => {
       scheme: "sepia",
       darkLightness: "dim",
       gradient: { stops: ["red"] },
-      interfaceFont: "Comic Sans",
-      codeFont: "Inter",
+      interfaceFont: 'Evil"; color: red',
+      codeFont: 42,
       density: "huge",
       imagePrompt: "   ",
     });

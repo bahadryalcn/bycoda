@@ -19,6 +19,8 @@ it.each([
   "Host rejected request: [RPC_WS_RETRYABLE] Retry this read",
   "Host database is closing.",
   "Host database is closed.",
+  "SSH_CONNECTING: a connection attempt is in progress",
+  "Claude Code catalog probe timed out",
   "ETIMEDOUT: Command timed out before launch",
   new Error("Command timed out before launch"),
   new DOMException("The view changed", "AbortError"),
@@ -151,6 +153,34 @@ it("shows a permanent failure immediately and retires timers when the scope chan
     act(() => root.render(createElement(Probe, { scope: "b", error: "Permission denied" })));
     expect(container.textContent).toBe("Permission denied");
     await advance(8_000);
+    expect(retry).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+it("waits for a background read to settle without retrying an unclassified failure", async () => {
+  const { container, root } = rootForTest();
+  const retry = vi.fn();
+  function Probe({ error, scope }: { error: string; scope: string }) {
+    return useGracedFailure({ error, scope, backgroundRead: true, retry }).visibleError ?? "";
+  }
+  const render = (error: string, scope = "a") =>
+    act(() => root.render(createElement(Probe, { error, scope })));
+  try {
+    render("Model probe failed");
+    await advance(2_999);
+    expect(container.textContent).toBe("");
+    render("Another probe failed", "b");
+    await advance(1);
+    expect(container.textContent).toBe("");
+    await advance(2_999);
+    expect(container.textContent).toBe("Another probe failed");
+    render("", "b");
+    expect(container.textContent).toBe("");
+    render("Codex CLI is not authenticated");
+    expect(container.textContent).toBe("Codex CLI is not authenticated");
     expect(retry).not.toHaveBeenCalled();
   } finally {
     act(() => root.unmount());

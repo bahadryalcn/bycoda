@@ -3,8 +3,10 @@ import type { SessionSummary } from "../data/sessionStore";
 import {
   buildGlobalSessionSections,
   DEFAULT_GLOBAL_SESSION_LIST_PREFS,
+  filterSessionsByProjectScope,
   globalSessionQuerySince,
   parseGlobalSessionListPrefs,
+  PROJECTLESS_GROUP_KEY,
   visibleGlobalSections,
 } from "./globalSessionSections";
 
@@ -80,6 +82,71 @@ describe("buildGlobalSessionSections", () => {
     expect(shown(false)).toEqual(["b1", "scratch"]);
     expect(shown(true)).toHaveLength(sessions.length);
   });
+
+  it("splits Working and Snoozed shelves in Inbox mode and keeps Working inside projects when project-grouped", () => {
+    const mixed = [
+      row("pin", "G:/a", 10, { pinned: true }),
+      row("active-idle", "G:/a", 9),
+      row("working-bg", "G:/b", 8),
+      row("snoozed-later", "G:/a", 7),
+      row("active-urgent", "G:/b", 6),
+      row("settled-old", "G:/a", 5),
+    ];
+    const options = {
+      isWorking: (session: SessionSummary) => session.id === "working-bg",
+      isSnoozed: (session: SessionSummary) => session.id === "snoozed-later",
+      sortActive: (a: SessionSummary, b: SessionSummary) =>
+        (a.id === "active-urgent" ? 0 : 1) - (b.id === "active-urgent" ? 0 : 1),
+    };
+    expect(
+      shape(
+        buildGlobalSessionSections(
+          mixed,
+          { groupBy: "none", sort: "newest" },
+          () => "idle",
+          settled,
+          undefined,
+          options,
+        ),
+      ),
+    ).toEqual([
+      ["pinned", ["pin"]],
+      ["", ["active-urgent", "active-idle"]],
+      ["working", ["working-bg"]],
+      ["reminders", ["snoozed-later"]],
+      ["settled", ["settled-old"]],
+    ]);
+
+    expect(
+      shape(
+        buildGlobalSessionSections(
+          mixed,
+          { groupBy: "project", sort: "newest" },
+          () => "idle",
+          settled,
+          undefined,
+          options,
+        ),
+      ),
+    ).toEqual([
+      ["pinned", ["pin"]],
+      ["g:/a", ["active-idle"]],
+      ["g:/b", ["working-bg", "active-urgent"]],
+      ["reminders", ["snoozed-later"]],
+      ["settled", ["settled-old"]],
+    ]);
+  });
+
+  it("filters rows by project scope and keeps everything when scope is empty", () => {
+    expect(filterSessionsByProjectScope(sessions, new Set()).map((s) => s.id)).toEqual(
+      sessions.map((s) => s.id),
+    );
+    expect(
+      filterSessionsByProjectScope(sessions, new Set(["g:/b", PROJECTLESS_GROUP_KEY])).map(
+        (s) => s.id,
+      ),
+    ).toEqual(["scratch", "pinned-old", "b1"]);
+  });
 });
 
 describe("catalog totals", () => {
@@ -124,12 +191,25 @@ describe("globalSessionQuerySince", () => {
 });
 
 describe("parseGlobalSessionListPrefs", () => {
-  it("defaults to project grouping and drops unknown values", () => {
+  it("defaults to Inbox (no grouping) and drops unknown values", () => {
     expect(parseGlobalSessionListPrefs("null")).toEqual(DEFAULT_GLOBAL_SESSION_LIST_PREFS);
+    expect(DEFAULT_GLOBAL_SESSION_LIST_PREFS).toEqual({
+      view: { groupBy: "none", sort: "newest" },
+      collapsed: [],
+      scopedProjects: [],
+    });
     expect(
       parseGlobalSessionListPrefs(
-        JSON.stringify({ view: { groupBy: "state", sort: "oldest" }, collapsed: ["pinned", 3] }),
+        JSON.stringify({
+          view: { groupBy: "state", sort: "oldest" },
+          collapsed: ["pinned", 3],
+          scopedProjects: ["g:/a", "g:/a", 42],
+        }),
       ),
-    ).toEqual({ view: { groupBy: "state", sort: "oldest" }, collapsed: ["pinned"] });
+    ).toEqual({
+      view: { groupBy: "state", sort: "oldest" },
+      collapsed: ["pinned"],
+      scopedProjects: ["g:/a"],
+    });
   });
 });

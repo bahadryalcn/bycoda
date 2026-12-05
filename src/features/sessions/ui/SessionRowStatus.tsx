@@ -36,7 +36,12 @@ export type SessionRowStatusInput = {
  * wait, or the turn's own background work) > waiting > opening > done > draft > idle.
  */
 export function sessionRowStatusKind(input: SessionRowStatusInput): SessionRowStatusKind {
-  if (input.issue) return input.issue;
+  if (
+    input.issue &&
+    (input.issue !== "stopped" ||
+      (!input.busy && !input.wait && !input.needsApproval && !input.opening))
+  )
+    return input.issue;
   if (input.interrupted && !input.busy && !input.needsApproval && !input.opening)
     return "interrupted";
   if (input.needsApproval) return "input";

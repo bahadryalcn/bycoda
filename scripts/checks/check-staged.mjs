@@ -1,6 +1,6 @@
 /** Optional index-only format/lint check. Never edits or stages owner files. */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
@@ -8,8 +8,10 @@ import { checkUiDrift, formatRegressions, scopeOf } from "./check-ui-drift.mjs";
 import { lint as lintConfig } from "./lint-config.mjs";
 
 const defaultRoot = fileURLToPath(new URL("../../", import.meta.url));
-const supported = /\.(?:[cm]?[jt]sx?|jsonc?|ya?ml|md|css|html|toml)$/;
+const supported = /\.(?:[cm]?[jt]sx?|jsonc?|ya?ml|md|css|html|toml|rs)$/;
 const code = /\.[cm]?[jt]sx?$/;
+const localeInput =
+  /^(?:src\/shared\/i18n\/locales\/.*\.json|src\/.*\.tsx?|src-tauri\/src\/menu\.rs)$/;
 export function stagedBlobs(root = defaultRoot) {
   const git = (...args) =>
     execFileSync("git", args, { cwd: root, windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
@@ -74,17 +76,50 @@ export function checkStaged({ root = defaultRoot, runTool, checkDrift = checkUiD
           })),
         }),
       );
-      execute = (name, args, input) =>
-        spawnSync(process.execPath, [...(name === "oxfmt" ? [vp, "fmt"] : [oxlint]), ...args], {
-          cwd: name === "oxfmt" ? root : snapshot,
-          input,
-          encoding: "utf8",
-          windowsHide: true,
-          timeout: 30_000,
-          maxBuffer: 4 * 1024 * 1024,
-        });
+      execute = (name, args, input) => {
+        if (name === "rustfmt") {
+          return spawnSync("rustfmt", args, {
+            cwd: root,
+            input,
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 30_000,
+            maxBuffer: 4 * 1024 * 1024,
+          });
+        }
+        if (name === "locales") {
+          return spawnSync(process.execPath, args, {
+            cwd: root,
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 60_000,
+            maxBuffer: 4 * 1024 * 1024,
+          });
+        }
+        return spawnSync(
+          process.execPath,
+          [...(name === "oxfmt" ? [vp, "fmt"] : [oxlint]), ...args],
+          {
+            cwd: name === "oxfmt" ? root : snapshot,
+            input,
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 30_000,
+            maxBuffer: 4 * 1024 * 1024,
+          },
+        );
+      };
     }
     for (const { file, text } of blobs) {
+      if (file.endsWith(".rs")) {
+        const format = execute("rustfmt", ["--edition", "2021", "--check"], text);
+        if (format.error || format.status !== 0)
+          throw new Error(
+            `Staged Rust formatting failed: ${file}: ${format.error?.message || format.stderr || format.stdout || "run cargo fmt"}`,
+          );
+        checked.push(file);
+        continue;
+      }
       const format = execute("oxfmt", ["--stdin-filepath", file], text);
       if (format.error || format.status !== 0)
         throw new Error(
@@ -126,6 +161,16 @@ export function checkStaged({ root = defaultRoot, runTool, checkDrift = checkUiD
       if (!drift.success)
         throw new Error(
           `Staged UI drift (above the baseline):${formatRegressions(drift.regressions)}`,
+        );
+    }
+    if (
+      blobs.some(({ file }) => localeInput.test(file)) &&
+      existsSync(join(root, "scripts/i18n/check-locales.mjs"))
+    ) {
+      const locales = execute("locales", [join(root, "scripts/i18n/check-locales.mjs")]);
+      if (locales.error || locales.status !== 0)
+        throw new Error(
+          `Staged locales check failed: ${locales.error?.message || locales.stderr || locales.stdout || "locale error"}`,
         );
     }
     return {

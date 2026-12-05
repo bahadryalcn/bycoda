@@ -1,25 +1,3 @@
-[data-appearance-topic="typography"] {
-  container: typography-pane / inline-size;
-}
-
-/* The shared tile owns the frame and selection ring; keep the nine pairs in balanced rows. */
-.font-pairings {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-@container typography-pane (width < 29rem) {
-  .font-pairings {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-.font-pairing {
-  display: grid;
-  gap: var(--ui-space-1);
-  padding: var(--ui-space-2) var(--ui-space-3);
-}
-.font-pairing-family {
-  font-family: var(--font-pairing-family);
-}
-
 /* Pane width decides whether each specimen appears beside its settings or underneath. */
 .typography-detail {
   display: grid;

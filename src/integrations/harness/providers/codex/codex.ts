@@ -52,6 +52,8 @@ import {
   parseCodexRateLimits,
 } from "../../../../features/providers/model/rateLimits";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
+import { COMPACTION_STATUS_KEY } from "../../../../shared/model/compactionStatus";
+import { DELEGATION_PARENT_KEY } from "../../../../shared/model/host-contracts/delegation";
 import {
   questionPromptTitle,
   type UserQuestionReply,
@@ -152,6 +154,10 @@ const exitedConstructions = new WeakSet<ChildProcessHandle>();
 
 type Live = {
   launchInstructions?: string;
+  /** True after compaction so the next turn re-sends launchInstructions via additionalContext. */
+  compacted: boolean;
+  /** Latest untrusted ownerPreferences sent on this thread, for turn/steer deduplication. */
+  sentOwnerInstructions?: string;
   operation?: object;
   handle: ChildProcessHandle;
   sessionId: string;
@@ -551,10 +557,15 @@ export async function steerCodexTurn(input: SteerTurnInput): Promise<void> {
     return;
   }
 
+  const unsentOwner =
+    input.ownerInstructions?.trim() && input.ownerInstructions.trim() !== live.sentOwnerInstructions
+      ? input.ownerInstructions.trim()
+      : undefined;
   const params = buildTurnSteerParams({
     threadId: live.threadId,
     expectedTurnId: turnId!,
     prompt: input.text.trim() || undefined,
+    ownerInstructions: unsentOwner,
     attachments: input.attachments,
     skills: live.skills,
     skillText: input.skillText,
@@ -564,6 +575,7 @@ export async function steerCodexTurn(input: SteerTurnInput): Promise<void> {
   }
 
   await rpc.requestWithNativeOutput("turn/steer", params, (result, work) => {
+    if (unsentOwner) live.sentOwnerInstructions = unsentOwner;
     nativeOutputSink(work, () => live.onEvent({ type: "turn.started", providerTurnId: turnId! }))();
     return result;
   });
@@ -1235,6 +1247,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
         ...(input.launchInstructions ? { developerInstructions: input.launchInstructions } : {}),
         ...(privateDelegateHistory ? { ephemeral: true } : {}),
         ...(threadConfig ? { config: threadConfig } : {}),
+        threadSource: input.modelSettings?.[DELEGATION_PARENT_KEY] ? "subagent" : "user",
         ...buildThreadStartParams({
           cwd: input.cwd,
           ...codexMode(input),
@@ -1255,6 +1268,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       throw new Error("Provider startup cancelled");
     const live: Live = {
       launchInstructions: input.launchInstructions,
+      compacted: false,
       operation: input.operationContext?.operation,
       handle,
       sessionId: input.sessionId,
@@ -1460,22 +1474,23 @@ async function startParentTurn(
   const serviceTier = input.modelSettings?.serviceTier;
   const replay = live.privateDelegateReplayPending ? input.privateDelegateReplay : undefined;
 
+  const guidance =
+    input.launchInstructions &&
+    (live.compacted ||
+      (input.launchInstructionsPending !== false &&
+        input.launchInstructions !== live.launchInstructions))
+      ? input.launchInstructions
+      : undefined;
+  const ownerInstructions = input.ownerInstructions?.trim() || undefined;
   const params = buildTurnStartParams({
     threadId: live.threadId,
+    cwd: live.cwd,
     ...codexMode(input),
     prompt:
-      [
-        input.launchInstructionsPending !== false &&
-        input.launchInstructions !== live.launchInstructions
-          ? input.launchInstructions
-          : undefined,
-        input.runtimeInstructions,
-        replay,
-        input.text,
-      ]
-        .filter(Boolean)
-        .join("\n\n")
-        .trim() || undefined,
+      [input.runtimeInstructions, replay, input.text].filter(Boolean).join("\n\n").trim() ||
+      undefined,
+    guidance,
+    ownerInstructions,
     attachments: input.attachments,
     skills: live.skills,
     skillText: input.skillText,
@@ -1485,6 +1500,13 @@ async function startParentTurn(
     intent: input.intent,
     additionalDirs: additionalDirsFor(input.sessionId),
   });
+  if (guidance) {
+    live.launchInstructions = input.launchInstructions;
+    live.compacted = false;
+  }
+  if (ownerInstructions) {
+    live.sentOwnerInstructions = ownerInstructions;
+  }
 
   if (Array.isArray(params.input) && params.input.length === 0) {
     if (!live.openAgentRows.size) TurnLatch.finish(live);
@@ -1693,6 +1715,15 @@ function handleNotification(
     if (event.type === "reasoning.delta") {
       publishCodexText(live, "reasoning", event.text, snapshot, itemId);
       continue;
+    }
+    if (
+      event.type === "context.compacted" ||
+      (event.type === "status" &&
+        event.key === COMPACTION_STATUS_KEY &&
+        event.running === false &&
+        event.text)
+    ) {
+      live.compacted = true;
     }
     live.onEvent(event);
   }

@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  BackgroundOwnerSchema,
+  DelegationParentSchema,
   BACKGROUND_OWNER_KEY,
   CROSS_ADVISOR_KEY,
   CROSS_SUBAGENTS_KEY,
@@ -286,6 +288,22 @@ describe("background sessions", () => {
     expect(
       sessionBackgroundOwner({ modelSettings: { [BACKGROUND_OWNER_KEY]: '{"kind":"x"}' } }),
     ).toBeUndefined();
+  });
+
+  it("lists a plain session without validating fields it does not have", () => {
+    // Sidebars run this for every listed session on each refresh; a failed parse is costly.
+    const parent = vi.spyOn(DelegationParentSchema, "safeParse");
+    const background = vi.spyOn(BackgroundOwnerSchema, "safeParse");
+    try {
+      expect(isListedConversation({ id: "plain" })).toBe(true);
+      expect(isListedConversation({ id: "nulls", delegationParent: null })).toBe(true);
+      expect(isListedConversation({ id: "local", modelSettings: { effort: "high" } })).toBe(true);
+      expect(parent).not.toHaveBeenCalled();
+      expect(background).not.toHaveBeenCalled();
+    } finally {
+      parent.mockRestore();
+      background.mockRestore();
+    }
   });
 
   it("hides owned sessions unless pinned, shown, or from before the field existed", () => {

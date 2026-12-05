@@ -1,6 +1,5 @@
 import { t, useLocale } from "../../../../../shared/i18n";
 import { NumberField } from "../../../../../shared/ui/NumberField";
-import { CODE_FONT_CATALOG } from "../../../model/fontCatalog";
 import { APPEARANCE_DEFAULTS } from "../../../model/appearancePreferences";
 import { Group, Row, Segmented, Toggle } from "../../../../../shared/ui/settings";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
@@ -24,7 +23,6 @@ export function CodeFontGroup({ appearance: a }: { appearance: AppearanceSetting
       <Row label={t("Font")}>
         <FontPicker
           label={t("Code font")}
-          catalog={CODE_FONT_CATALOG}
           value={p.codeFont}
           monospace
           onChange={(codeFont) => a.onPreferences({ ...p, codeFont })}

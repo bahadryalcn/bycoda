@@ -89,9 +89,9 @@ for (const [theme, width] of [
     await expect(wake).toBeVisible();
     await expect(wakeField).not.toBeVisible();
     await wake.check();
-    await wakeField.fill("Hey Arif");
+    await wakeField.fill("Hey Emir");
     await wakeField.press("Enter");
-    await expect(wakeField).toHaveValue("Hey Arif");
+    await expect(wakeField).toHaveValue("Hey Emir");
     await wakeField.scrollIntoViewIfNeeded();
     await capture("wake-phrase");
     await wake.uncheck();

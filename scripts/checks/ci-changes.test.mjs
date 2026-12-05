@@ -8,6 +8,14 @@ import { classifyChanges, detectChanges, gates, optionsFromArguments } from "./c
 import { localOptions, localPlan, localSourceIdentity, scriptTestFiles } from "./check-local.mjs";
 import { inventoryRepository } from "./repository-graph.mjs";
 
+/** A hook's GIT_DIR would point these fixture commands at the real repository. */
+const fixtureGitEnv = () =>
+  Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|PREFIX)$/i.test(key),
+    ),
+  );
+
 test("docs are inert; shared application/native/fixture inputs keep their real dependents", () => {
   assert(gates.every((gate) => !classifyChanges(["docs/guides/chat.md"]).gates[gate]));
   for (const file of [
@@ -86,7 +94,12 @@ test("Git detection includes renamed old/new paths, deleted files, staged and un
   const root = mkdtempSync(path.join(tmpdir(), "bycoda-ci-diff-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) =>
-    execFileSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true });
+    execFileSync("git", args, {
+      cwd: root,
+      encoding: "utf8",
+      windowsHide: true,
+      env: fixtureGitEnv(),
+    });
   git("init", "-q");
   git("config", "user.name", "Fixture");
   git("config", "user.email", "fixture@example.test");

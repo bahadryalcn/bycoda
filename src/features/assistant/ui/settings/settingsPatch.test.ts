@@ -14,7 +14,7 @@ it("saves every new personality and job-confirmation field from the settings dra
     confirmJobs: true,
     voiceNarration: true,
     notificationDnd: "none",
-    name: "Arif",
+    name: "Emir",
     version: 9,
   } as never);
   expect(patch).toMatchObject({
@@ -25,7 +25,7 @@ it("saves every new personality and job-confirmation field from the settings dra
     confirmJobs: true,
     voiceNarration: true,
     notificationDnd: "none",
-    name: "Arif",
+    name: "Emir",
   });
   expect(Object.keys(patch)).not.toContain("version");
 });

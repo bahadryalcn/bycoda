@@ -77,20 +77,20 @@ describe("nextVoiceChatTurns", () => {
     let seen = { transcript: "", message: "", visible: true, ownerTurn: 0 };
     let turns: ReturnType<typeof nextVoiceChatTurns> = [];
     for (const now of [
-      { ...seen, transcript: "Selam Arif.", ownerTurn: 1 },
-      { ...seen, transcript: "Selam Arif.", ownerTurn: 1, message: "Selam Bahadır! Nasılsın?" },
+      { ...seen, transcript: "Selam Emir.", ownerTurn: 1 },
+      { ...seen, transcript: "Selam Emir.", ownerTurn: 1, message: "Selam Barış! Nasılsın?" },
       // Same text, so only the turn counter tells the two utterances apart.
-      { ...seen, transcript: "Selam Arif.", ownerTurn: 2, message: "Selam Bahadır! Nasılsın?" },
-      { ...seen, transcript: "Selam Arif.", ownerTurn: 2, message: "Selam Bahadır! Buradayım." },
+      { ...seen, transcript: "Selam Emir.", ownerTurn: 2, message: "Selam Barış! Nasılsın?" },
+      { ...seen, transcript: "Selam Emir.", ownerTurn: 2, message: "Selam Barış! Buradayım." },
     ]) {
       turns = nextVoiceChatTurns(turns, seen, now);
       seen = now;
     }
     expect(lines(turns)).toEqual([
-      ["owner", "Selam Arif."],
-      ["assistant", "Selam Bahadır! Nasılsın?"],
-      ["owner", "Selam Arif."],
-      ["assistant", "Selam Bahadır! Buradayım."],
+      ["owner", "Selam Emir."],
+      ["assistant", "Selam Barış! Nasılsın?"],
+      ["owner", "Selam Emir."],
+      ["assistant", "Selam Barış! Buradayım."],
     ]);
   });
 

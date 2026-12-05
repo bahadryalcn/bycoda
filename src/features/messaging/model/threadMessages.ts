@@ -28,6 +28,14 @@ function sameMessage(a: ThreadMessage, b: ThreadMessage): boolean {
     a.author === b.author &&
     a.authorAddress === b.authorAddress &&
     a.body === b.body &&
+    a.emailContent?.html === b.emailContent?.html &&
+    (a.emailContent?.inlineImages.length ?? 0) === (b.emailContent?.inlineImages.length ?? 0) &&
+    (a.emailContent?.inlineImages.every(
+      (image, index) =>
+        image.contentId === b.emailContent?.inlineImages[index]?.contentId &&
+        image.dataUrl === b.emailContent?.inlineImages[index]?.dataUrl,
+    ) ??
+      true) &&
     a.at === b.at &&
     a.outbound === b.outbound &&
     a.attachments.length === b.attachments.length &&

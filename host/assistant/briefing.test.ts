@@ -56,9 +56,9 @@ it("keeps only the greeting when every count is zero", () => {
       done: 0,
       updates: 0,
       hour: 20,
-      addressAs: "Bahadır",
+      addressAs: "Barış",
     }),
-  ).toBe("Tekrar hoş geldin, Bahadır.");
+  ).toBe("Tekrar hoş geldin, Barış.");
 });
 it("does not print a zero count anywhere in the summary", () => {
   const text = assistantBriefingText("en-US", {

@@ -21,7 +21,7 @@ for (const theme of ["light", "dark"])
       await page.waitForLoadState("networkidle");
       const room = page.getByRole("main");
       const threads = room.getByRole("complementary", { name: "Conversations" });
-      const draft = room.getByPlaceholder("Message Arif", { exact: true });
+      const draft = room.getByPlaceholder("Message Emir", { exact: true });
       await expect(room.getByText(globalMessage, { exact: true })).toBeVisible();
       await expect(room.getByText(projectMessage, { exact: true })).toHaveCount(0);
       await draft.fill("Global unsent management draft");

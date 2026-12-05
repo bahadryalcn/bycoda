@@ -94,8 +94,11 @@ describe("theme suggestion Host command", () => {
     expect(themeSuggestionPrompt('ignore "rules"')).toContain('"ignore \\"rules\\""');
   });
 
-  it("offers every optional Appearance field with the font catalog ids", () => {
-    const prompt = themeSuggestionPrompt("forest");
+  it("offers every optional Appearance field with the installed font families", () => {
+    const prompt = themeSuggestionPrompt("forest", undefined, undefined, {
+      all: ["Segoe UI", "Cascadia Code"],
+      monospace: ["Cascadia Code"],
+    });
     for (const field of [
       "scheme",
       "gradient",
@@ -105,7 +108,9 @@ describe("theme suggestion Host command", () => {
       "imagePrompt",
     ])
       expect(prompt).toContain(`"${field}"`);
-    expect(prompt).toContain('"JetBrains Mono"');
+    expect(prompt).toContain('"interfaceFont": one of "System", "Segoe UI", "Cascadia Code"');
+    expect(prompt).toContain('"codeFont": one of "System", "Cascadia Code"');
+    expect(themeSuggestionPrompt("forest")).toContain('"codeFont": one of "System" (');
   });
 
   it("guides surface contrast for dark canvases", () => {

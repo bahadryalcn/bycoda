@@ -35,9 +35,9 @@ export const SUBAGENT_TIER_PATTERNS: Record<HarnessId, readonly [SubagentTier, R
   ],
   cursor: FAMILY_PATTERNS,
   antigravity: [
-    ["light", /flash-lite/i],
-    ["medium", /flash/i],
-    ["strong", /gemini.*pro/i],
+    ["light", /flash-lite|hydrogen/i],
+    ["medium", /flash|sonnet/i],
+    ["strong", /gemini-4-(?:neon|carbon)|opus|gemini(?!-pro-orchestrator).*pro/i],
   ],
   opencode: FAMILY_PATTERNS,
   pi: FAMILY_PATTERNS,

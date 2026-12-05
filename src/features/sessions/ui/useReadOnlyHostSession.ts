@@ -99,7 +99,10 @@ function startReadOnlyReader({
       return { ...previous, key, privacy, ...patch };
     });
   };
-  const unavailable = () => new Error(t("This local conversation is unavailable or inaccessible."));
+  const unavailable = () =>
+    Object.assign(new Error(t("This local conversation is unavailable or inaccessible.")), {
+      code: "RPC_NOT_FOUND",
+    });
   publish({
     snapshot,
     loading: !snapshot,
@@ -290,6 +293,8 @@ export function useReadOnlyHostSession(shell: Session, visible: boolean) {
   const readError = visible && valid ? state.error : undefined;
   const { visibleError, pending } = useGracedFailure({
     error: readError,
+    backgroundRead: true,
+    loading: visible && valid && state.loading,
     retry: retrySession,
     scope: key,
   });
@@ -297,6 +302,7 @@ export function useReadOnlyHostSession(shell: Session, visible: boolean) {
     error:
       visible && valid && snapshot?.history?.before !== undefined ? state.historyError : undefined,
     retry: retryHistory,
+    loading: visible && valid && state.historyLoading,
     scope: key,
   });
   useReloadOnMachineReconnect(binding?.environmentId, retrySession, {

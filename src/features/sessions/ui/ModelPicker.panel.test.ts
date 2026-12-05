@@ -76,6 +76,7 @@ import { renameProviderAccount, saveProviderAccount } from "../../providers/mode
 import { resetDisabledModels, resetHarnessModelOverlays, setHarnessModels } from "../model/models";
 import { KEYBINDINGS, saveKeybindingOverride } from "../../settings/model/settings";
 import { ModelSettingHelp, ModelSettingsColumn } from "./ModelSettingsColumn";
+import { LOCAL_MODEL_SOURCE, ModelSourceContext, type ModelSource } from "./modelSource";
 import type { AgentModel, ModelSetting } from "../model/models";
 import { delegationNextValue } from "../model/crossDelegation";
 import { encodeAdvisor } from "../../../shared/model/host-contracts/delegation";
@@ -481,9 +482,9 @@ describe("model panel", () => {
     expect(
       frame.querySelectorAll('[role="tablist"][aria-label="Providers"] [role="tab"]'),
     ).toHaveLength(4);
-    expect(frame.style.getPropertyValue("--layout-height")).toBe("460px");
+    expect(frame.style.getPropertyValue("--layout-height")).toBe("480px");
     expect(frame.className).toContain("[height:var(--layout-height)]");
-    expect(frame.dataset.maxHeight).toBe("460");
+    expect(frame.dataset.maxHeight).toBe("480");
     expect(frame.dataset.side).toBe("top");
     expect(frame.querySelector("[data-model-settings]")).not.toBeNull();
     expect(frame.querySelector("[data-model-setting-help]")).not.toBeNull();
@@ -790,6 +791,9 @@ describe("model panel settings column", () => {
       )!,
     );
     const add = container.querySelector<HTMLButtonElement>("[data-model-setting-add]")!;
+    // Add stays in the heading, outside the scrolling list, so a long list never hides it.
+    expect(add.textContent).toBe("Add model");
+    expect(add.closest('[role="group"][aria-label="Subagents"]')).toBeNull();
     await act(async () => add.focus());
     await click(add);
     expect(picker()).not.toBeNull();
@@ -887,6 +891,12 @@ describe("model panel settings column", () => {
     const choices = await openSelect(field);
     expect(choices.map((node) => node.textContent)).toEqual(["Standard", "Fast"]);
     const [standard, fast] = choices;
+    // Every tier carries its own icon, so the rows line up and read apart.
+    expect(
+      choices.map((node) =>
+        node.querySelector("[data-speed-tier]")?.getAttribute("data-speed-tier"),
+      ),
+    ).toEqual(["standard", "fast"]);
     expect(standard!.getAttribute("aria-selected")).toBe("true");
     await click(fast!);
     expect(onSettingsChange).toHaveBeenCalledWith({ fast: "true" });
@@ -1380,5 +1390,40 @@ describe("model panel accounts", () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith("codex", "codex:gpt-6", "account-team");
     // Picking a model keeps the panel open for its settings.
     expect(panel()).not.toBeNull();
+  });
+
+  it("shows the remote host source badge and refresh button in the bottom bar", async () => {
+    const refresh = vi.fn();
+    const remoteSource: ModelSource = {
+      ...LOCAL_MODEL_SOURCE,
+      id: "remote:env-prod",
+      label: "prod-vps",
+      accounts: {},
+      refresh,
+    };
+    await act(async () =>
+      root.render(
+        createElement(
+          ModelSourceContext.Provider,
+          { value: remoteSource },
+          createElement(ModelPicker, {
+            harness: "codex",
+            model: "gpt-5",
+            values: {},
+            onChange: vi.fn(),
+            onSettingsChange: vi.fn(),
+          }),
+        ),
+      ),
+    );
+    await openPanel();
+    const footer = container.querySelector("[data-model-setting-help]")!;
+    const badge = footer.querySelector("[data-model-source='remote']")!;
+    expect(badge.textContent).toBe("prod-vps");
+    refresh.mockClear();
+    const refreshBtn = footer.querySelector<HTMLButtonElement>("[data-model-refresh]")!;
+    expect(refreshBtn).not.toBeNull();
+    await click(refreshBtn);
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

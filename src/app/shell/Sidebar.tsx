@@ -274,13 +274,26 @@ import {
   globalSectionNavigationKeys,
   type GlobalSessionPaging,
 } from "./GlobalSessionListWindow";
+import { GlobalProjectScopeBar, type GlobalScopeProject } from "./GlobalProjectScopeBar";
+import { useSessionJumpHints } from "./useSessionJumpHints";
 import {
   buildGlobalSessionSections,
+  filterSessionsByProjectScope,
   globalSessionListPrefs,
   globalSessionQuerySince,
+  PROJECTLESS_GROUP_KEY,
+  visibleGlobalSections,
   type GlobalSessionCatalogTotals,
   type GlobalSessionListPrefs,
 } from "../../features/sessions/model/globalSessionSections";
+import { sessionStatusOrder } from "../../features/sessions/model/sessionStatusOrder";
+import { projectKey } from "../../shared/lib/paths";
+import {
+  projectDisplayNameFrom,
+  useProjectLabels,
+} from "../../features/projects/model/projectNames";
+import { ShortcutKbd } from "../../shared/ui/ShortcutKbd";
+import { useLocalLifecycleMachine } from "../../features/sessions/hooks/useLocalLifecycleMachine";
 import { CollectionFooter } from "../../shared/ui/ContinuousList";
 import {
   filterSessionsByHarness,
@@ -361,6 +374,7 @@ import { SessionFiltersMenu, SessionViewMenu } from "../../features/sessions/ui/
 import {
   SessionSettleAction,
   SessionSettleButton,
+  toggleLocalSessionSettle,
   useSessionSettleCommand,
   type SessionSettleCommand,
 } from "../../features/sessions/ui/SessionSettleAction";
@@ -594,7 +608,7 @@ function railProjectKeys(recents: RecentProject[], cwd: string): string[] {
   if (cwd && looksLikeProject(cwd)) keys.add(pathKey(normalizeProjectPath(cwd)));
   return [...keys];
 }
-const GLOBAL_SESSION_FILTERS = { ...DEFAULT_SESSION_SIDEBAR_FILTERS, time: "7d" } as const;
+const GLOBAL_SESSION_FILTERS = { ...DEFAULT_SESSION_SIDEBAR_FILTERS, time: "all" } as const;
 
 function SidebarComponent({
   lastSessionsOpen = false,
@@ -714,6 +728,11 @@ function SidebarComponent({
   const t = useT();
   const format = useFormat();
   const remoteProject = isRemoteProjectPath(cwd);
+  // The full rail gets every project (it keeps their order and pins and hides
+  // locked groups itself); the pickers, scope filter and menus get only what is unlocked.
+  const visibleRecents = useVisibleProjects(recents, recentPath);
+  const projectLabels = useProjectLabels();
+  const localLifecycleMachine = useLocalLifecycleMachine();
   // One repository on several machines lists every copy's sessions in this project's list.
   const projectLinks = useProjectLinks(recents);
   const projectCopies = useSidebarProjectCopies(projectLinks, cwd, !lastSessionsOpen);
@@ -1486,6 +1505,8 @@ function SidebarComponent({
   };
   const setGlobalListView = (view: GlobalSessionListView) =>
     updateGlobalListPrefs({ ...globalListPrefs, view });
+  const setGlobalScopedProjects = (scopedProjects: string[]) =>
+    updateGlobalListPrefs({ ...globalListPrefs, scopedProjects });
   const [filterMenu, setFilterMenu] = useState<{
     x: number;
     y: number;
@@ -1549,7 +1570,8 @@ function SidebarComponent({
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const now = useMinuteNow(
     tab === "sessions" &&
-      (lastSessionsOpen ? globalSessionFilters.time : sessionFilters.time) !== "all",
+      ((lastSessionsOpen ? globalSessionFilters.time : sessionFilters.time) !== "all" ||
+        (lastSessionsOpen && reminders.length > 0)),
   );
   const { listedSessions, visibleSessions, reminderIds, sessionRows, onCrewManagedChange } =
     useSidebarSessionList({
@@ -1579,15 +1601,90 @@ function SidebarComponent({
     });
   const filtersActive = hasActiveSessionFilters(
     lastSessionsOpen ? globalSessionFilters : sessionFilters,
-    lastSessionsOpen ? "7d" : "all",
+    "all",
   );
+  // Group unlocked projects by linked identity so multi-computer copies appear once in the scope picker.
+  const globalScopeEntries = (() => {
+    const byRow = new Map<string, { project: GlobalScopeProject; copies: string[] }>();
+    for (const recent of visibleRecents) {
+      const rowKey = projectKey(projectLinks.rowOf(recent.path));
+      const existing = byRow.get(rowKey);
+      const copyKey = projectKey(recent.path);
+      if (!existing) {
+        byRow.set(rowKey, {
+          project: {
+            key: rowKey,
+            cwd: recent.path,
+            label: projectDisplayNameFrom(recent.path, projectLabels),
+          },
+          copies: [copyKey],
+        });
+      } else {
+        if (!existing.copies.includes(copyKey)) existing.copies.push(copyKey);
+        if (isRemoteProjectPath(existing.project.cwd) && !isRemoteProjectPath(recent.path)) {
+          existing.project = {
+            ...existing.project,
+            cwd: recent.path,
+            label: projectDisplayNameFrom(recent.path, projectLabels),
+          };
+        }
+      }
+    }
+    return byRow;
+  })();
+  const globalScopeProjects = [...globalScopeEntries.values()].map((entry) => entry.project);
+  const activeScopedKeys = globalListPrefs.scopedProjects.filter(
+    (key) => key === PROJECTLESS_GROUP_KEY || globalScopeEntries.has(key),
+  );
+  const expandedGlobalScopeKeys = (() => {
+    const keys = new Set<string>();
+    for (const key of activeScopedKeys) {
+      if (key === PROJECTLESS_GROUP_KEY) {
+        keys.add(PROJECTLESS_GROUP_KEY);
+        continue;
+      }
+      const entry = globalScopeEntries.get(key);
+      if (!entry) continue;
+      keys.add(key);
+      for (const copy of entry.copies) keys.add(copy);
+    }
+    return keys;
+  })();
+  const singleScopedProject =
+    activeScopedKeys.length === 1 && activeScopedKeys[0] !== PROJECTLESS_GROUP_KEY
+      ? (globalScopeEntries.get(activeScopedKeys[0])?.project ?? null)
+      : null;
+  const onGlobalActionFailure = (error: unknown) => {
+    void reportFailure(error, { toast }).catch(() => {});
+  };
+  const crewManagedIndex = useCrewManagedIndex();
   const [newSessionProjectOpen, setNewSessionProjectOpen] = useState(false);
-  const chooseNewSessionProject = onNewListedSession && (() => setNewSessionProjectOpen(true));
-  const [handledNewSessionRequest, setHandledNewSessionRequest] = useState(newListedSessionRequest);
-  if (newListedSessionRequest !== handledNewSessionRequest) {
-    setHandledNewSessionRequest(newListedSessionRequest);
-    if (newListedSessionRequest > 0) setNewSessionProjectOpen(true);
-  }
+  const startGlobalNewSession = async () => {
+    if (!onNewListedSession) return;
+    if (
+      singleScopedProject &&
+      !isProjectLocked(singleScopedProject.cwd) &&
+      !isProjectPasswordLocked(singleScopedProject.cwd)
+    ) {
+      await Promise.resolve(onNewListedSession(singleScopedProject.cwd)).catch(
+        onGlobalActionFailure,
+      );
+      return;
+    }
+    setNewSessionProjectOpen(true);
+  };
+  const chooseNewSessionProject =
+    onNewListedSession && (() => void startGlobalNewSession().catch(() => {}));
+  const handledNewSessionRequestRef = useRef(newListedSessionRequest);
+  const latestStartGlobalNewSession = useStableCallback(() => {
+    void startGlobalNewSession().catch(() => {});
+  });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- routes external New-session requests to the single scoped project or project picker once per request token
+  useEffect(() => {
+    if (newListedSessionRequest === handledNewSessionRequestRef.current) return;
+    handledNewSessionRequestRef.current = newListedSessionRequest;
+    if (newListedSessionRequest > 0) latestStartGlobalNewSession();
+  }, [newListedSessionRequest, latestStartGlobalNewSession]);
   const [opening, setOpening] = useState<{ id: string } | null>(null);
   const [slowOpening, setSlowOpening] = useState<typeof opening>(null);
   if (opening && opening.id === activeListedSessionId) setOpening(null);
@@ -1629,7 +1726,7 @@ function SidebarComponent({
     ready: tab === "sessions",
   });
   const globalRank = useSessionRankSignals(
-    lastSessionsOpen && globalListView.groupBy === "state" ? (lastSessionsData?.rows ?? []) : [],
+    lastSessionsOpen ? (lastSessionsData?.rows ?? []) : [],
     unseenFinishedIds,
     null,
   );
@@ -1646,7 +1743,7 @@ function SidebarComponent({
   useEffect(() => {
     onSessionNavigationOrder?.(sessionNavigationItems);
   }, [onSessionNavigationOrder, sessionOrderKey]);
-  const globalVisibleSessions = lastSessionsOpen
+  const globalUnscopedSessions = lastSessionsOpen
     ? filterSessionsByQuery(
         filterSessionsByStatus(
           filterSessionsByTime(
@@ -1676,10 +1773,30 @@ function SidebarComponent({
         deferredSearchQuery,
       )
     : EMPTY_SESSIONS;
+  const globalVisibleSessions = lastSessionsOpen
+    ? filterSessionsByProjectScope(globalUnscopedSessions, expandedGlobalScopeKeys)
+    : EMPTY_SESSIONS;
+  const globalHasProjectless =
+    lastSessionsOpen && (lastSessionsData?.rows ?? []).some((row) => isProjectlessCwd(row.cwd));
   const isGlobalSessionActive = (session: SessionSummary) =>
     sameProjectPath(session.cwd, cwd) &&
     (session.id === activeSessionId ||
       (isRemoteProjectPath(session.cwd) && session.id === activeRemoteId));
+  const hiddenActiveProject = (() => {
+    if (!lastSessionsOpen || !activeScopedKeys.length || !activeSessionId) return null;
+    const activeRow = (lastSessionsData?.rows ?? []).find(isGlobalSessionActive);
+    const activeCwd = activeRow?.cwd ?? cwd;
+    if (!activeCwd) return null;
+    if (isProjectlessCwd(activeCwd)) {
+      return activeScopedKeys.includes(PROJECTLESS_GROUP_KEY)
+        ? null
+        : { key: PROJECTLESS_GROUP_KEY, label: t("No project") };
+    }
+    const rowKey = projectKey(projectLinks.rowOf(activeCwd));
+    if (activeScopedKeys.includes(rowKey)) return null;
+    const entry = globalScopeEntries.get(rowKey);
+    return entry ? { key: entry.project.key, label: entry.project.label } : null;
+  })();
   const globalStateOf = (session: SessionSummary) =>
     sessionRowStatusKind({
       issue: session.issue,
@@ -1694,33 +1811,68 @@ function SidebarComponent({
         (!isGlobalSessionActive(session) &&
           (!!session.unsentDraft || globalRank.draftIds.has(session.id))),
     });
+  const activeSnoozedIds = new Set(
+    reminders
+      .filter((reminder) => reminder.firedAt === null && reminder.dueAt > now)
+      .map((reminder) => reminder.sessionId),
+  );
+  const isGlobalSessionSnoozed = (session: SessionSummary) =>
+    !isRemoteProjectPath(session.cwd) &&
+    activeSnoozedIds.has(session.id) &&
+    !busySessionIds.has(session.id) &&
+    !approvalSessionIds.has(session.id) &&
+    session.issue !== "failed" &&
+    session.issue !== "usage-limited" &&
+    !session.interrupted;
+  const isGlobalSessionWorking = (session: SessionSummary) =>
+    (busySessionIds.has(session.id) || Boolean(sessionWaits?.has(session.id))) &&
+    !approvalSessionIds.has(session.id) &&
+    session.issue !== "failed" &&
+    session.issue !== "usage-limited" &&
+    !session.interrupted;
+  const compareGlobalActive = sessionStatusOrder(approvalSessionIds, busySessionIds, {
+    doneIds: unseenFinishedIds,
+    draftIds: globalRank.draftIds,
+    waitingIds: new Set(sessionWaits?.keys()),
+    now,
+  });
   const narrowedByClientFilters =
+    activeScopedKeys.length > 0 ||
     globalSessionFilters.hiddenHarnesses.length > 0 ||
     globalSessionFilters.assistantManaged ||
     globalSessionFilters.showBackground ||
     globalSessionFilters.showSettled ||
     Object.values(globalSessionFilters.status).some(Boolean);
+  const scopedCatalogTotals = (() => {
+    if (!lastSessionsData?.catalog) return undefined;
+    const projects = lastSessionsData.catalog.projects.filter(
+      (project) => !expandedGlobalScopeKeys.size || expandedGlobalScopeKeys.has(project.key),
+    );
+    return narrowedByClientFilters
+      ? {
+          projects: projects.map((project) => ({ ...project, count: 0 })),
+          settledCount: 0,
+        }
+      : { ...lastSessionsData.catalog, projects };
+  })();
   const globalSections = buildGlobalSessionSections(
     globalVisibleSessions,
     globalListView,
     globalStateOf,
     globalSessionFilters.showSettled ? undefined : isGlobalSessionSettled,
     // Filters the catalog cannot apply natively keep its project headers but count loaded rows.
-    lastSessionsData?.catalog && narrowedByClientFilters
-      ? {
-          projects: lastSessionsData.catalog.projects.map((project) => ({ ...project, count: 0 })),
-          settledCount: 0,
-        }
-      : lastSessionsData?.catalog,
+    scopedCatalogTotals,
+    {
+      isWorking: isGlobalSessionWorking,
+      isSnoozed: isGlobalSessionSnoozed,
+      sortActive: compareGlobalActive,
+    },
   );
   const globalPaging = lastSessionsData?.catalog;
-  const globalSegment = globalSessionFilters.showSettled ? "settled" : "flat";
   const globalHasMore =
-    (globalSessionFilters.showSettled || globalListView.groupBy !== "project") &&
-    globalPaging?.segment(globalSegment).status !== "done" &&
-    Boolean(
-      globalSessionFilters.showSettled ? globalPaging?.settledCount : globalPaging?.projects.length,
-    );
+    globalSessionFilters.showSettled &&
+    globalPaging?.segment("settled").status !== "done" &&
+    Boolean(globalPaging?.settledCount);
   const lastSessionsSetQuery = lastSessionsData?.setQuery;
   const lastSessionsArchived = globalSessionFilters.showArchived;
   const lastSessionsQuerySince = globalSessionQuerySince(globalSessionFilters.time, now);
@@ -1757,11 +1909,61 @@ function SidebarComponent({
     isGlobalSectionCollapsed,
     searchNarrowed,
   );
-  const selectionNavigationIds = lastSessionsOpen ? globalNavigationIds : sessionNavigationIds;
-  const onGlobalActionFailure = (error: unknown) => {
-    void reportFailure(error, { toast }).catch(() => {});
+  const visibleGlobalJumpSessions = lastSessionsOpen
+    ? visibleGlobalSections(
+        globalSections,
+        globalListView,
+        isGlobalSectionCollapsed,
+        searchNarrowed,
+      ).flatMap(({ shown }) => shown)
+    : EMPTY_SESSIONS;
+  const jumpHintsVisible = useSessionJumpHints(lastSessionsOpen && tab === "sessions", (index) => {
+    const target = visibleGlobalJumpSessions[index];
+    if (target) onSelectListedSession?.(target.id, target.cwd, { keepOpen: true });
+  });
+  const quickSettleGlobalSession = (session: SessionSummary) => {
+    if (session.draft || session.archived || crewManagedIndex.has(session.id)) return;
+    if (isProjectPasswordLocked(session.cwd)) return;
+    if (isRemoteProjectPath(session.cwd)) {
+      let remoteTarget: ReturnType<typeof onResolveGlobalRemoteTarget>;
+      try {
+        remoteTarget = onResolveGlobalRemoteTarget(session);
+      } catch (error) {
+        toast.show({
+          tone: "warning",
+          message: t("Could not complete this action."),
+          detail: errorText(error),
+        });
+        return;
+      }
+      const { target, listed, available } = remoteTarget;
+      const view = globalRemoteView(session);
+      const undo = view?.state === "settling" || isSettledSession(view, session.lastActivityAt);
+      void remoteLifecycle
+        .change(
+          target.machineId,
+          listed.id,
+          undo,
+          listed.status === "running" || !!listed.needsInput,
+          () => {
+            if (!available())
+              throw new Error(t("Connect this project’s machine to load its sessions."));
+          },
+        )
+        .catch((cause: unknown) => reportFailure(cause, { toast }).catch(() => {}));
+      return;
+    }
+    const settled = isGlobalSessionSettled(session);
+    const running = busySessionIds.has(session.id) || approvalSessionIds.has(session.id);
+    void toggleLocalSessionSettle({
+      session,
+      running,
+      settled,
+      machineId: localLifecycleMachine,
+      t,
+    }).catch(() => {});
   };
-  const crewManagedIndex = useCrewManagedIndex();
+  const selectionNavigationIds = lastSessionsOpen ? globalNavigationIds : sessionNavigationIds;
   const runGlobalDelete = useSingleFlight(onGlobalActionFailure);
   function deleteGlobalSelection(keys: readonly string[]) {
     const selected = globalVisibleSessions.filter((session) =>
@@ -1856,15 +2058,12 @@ function SidebarComponent({
   const sessionHarnesses = harnessesInSessions(
     lastSessionsOpen ? (lastSessionsData?.rows ?? []) : projectSessions,
   );
-  const narrowedByUser = searchNarrowed || filtersActive;
+  const narrowedByUser = searchNarrowed || filtersActive || activeScopedKeys.length > 0;
   const sessionFoldersRef = useRef(sessionFolders);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Native pointer listeners read the latest committed folders during a drag.
   useLayoutEffect(() => {
     sessionFoldersRef.current = sessionFolders;
   }, [sessionFolders]);
-  // The full rail gets every project (it keeps their order and pins and hides
-  // locked groups itself); the pickers and menus get only what is unlocked.
-  const visibleRecents = useVisibleProjects(recents, recentPath);
   const showProjectRail = Boolean(onSelectProject && onOpenProject);
   // Settings own the full window and provide their own workspace back button.
   const railVisible = showProjectRail && projectRailOpen && !settingsOpen;
@@ -3749,6 +3948,15 @@ function SidebarComponent({
             />
           ) : null
         ) : null}
+        {lastSessionsOpen && tab === "sessions" ? (
+          <GlobalProjectScopeBar
+            projects={globalScopeProjects}
+            hasProjectless={globalHasProjectless}
+            scopedProjects={activeScopedKeys}
+            hiddenActiveProject={hiddenActiveProject}
+            onChange={setGlobalScopedProjects}
+          />
+        ) : null}
         <layoutMotion.div
           layoutScroll
           ref={(el) => {
@@ -3796,14 +4004,33 @@ function SidebarComponent({
                       stateOf={globalStateOf}
                       paging={globalPaging}
                       onlySettled={globalSessionFilters.showSettled}
+                      settledCount={scopedCatalogTotals?.settledCount}
+                      jumpHintsVisible={jumpHintsVisible}
+                      onNewProjectSession={
+                        onNewListedSession
+                          ? (projectPath) => {
+                              void Promise.resolve(onNewListedSession(projectPath)).catch(
+                                onGlobalActionFailure,
+                              );
+                            }
+                          : undefined
+                      }
                       onArchiveSettled={(settled) => archiveGlobalSessions(settled, true)}
                       onDeleteSettled={(settled) =>
                         deleteGlobalSelection(settled.map(globalSessionKey))
                       }
-                      renderSession={(session, active, inPinnedSection, projectGrouped) => (
+                      renderSession={(
+                        session,
+                        active,
+                        inPinnedSection,
+                        projectGrouped,
+                        jumpHint,
+                      ) => (
                         <SessionCard
                           session={session}
                           inPinnedSection={inPinnedSection}
+                          jumpHint={jumpHint}
+                          onMiddleClick={() => quickSettleGlobalSession(session)}
                           renameEditor={
                             renamingGlobalKey === globalSessionKey(session) ? (
                               <SessionRenameRow
@@ -5304,6 +5531,8 @@ const SessionCard = memo(function SessionCard({
   onDelete,
   renameEditor,
   titleFeedback,
+  jumpHint,
+  onMiddleClick,
 }: {
   remoteMachineName?: string;
   /** The machine of a session that belongs to another copy of this project: icon and tooltip only. */
@@ -5361,6 +5590,10 @@ const SessionCard = memo(function SessionCard({
   onDelete?: (sessionId: string) => void;
   renameEditor?: ReactNode;
   titleFeedback?: ReactNode;
+  /** `1`–`9` keyboard jump hint shown while Alt is held in All sessions. */
+  jumpHint?: number;
+  /** Middle-click quick action (Settle / Un-settle in All sessions). */
+  onMiddleClick?: () => void;
 }) {
   const t = useT();
   const projectless = !!projectlessMachineSession(session.cwd);
@@ -6264,6 +6497,10 @@ const SessionCard = memo(function SessionCard({
               }}
               onBlur={hideDetail}
               onMouseDown={(event) => {
+                if (event.button === 1 && onMiddleClick) {
+                  event.preventDefault();
+                  return;
+                }
                 if (event.button !== 0) return;
                 // Shift-click can trigger :focus-visible. Mouse selection should
                 // only highlight the card; Tab can still focus this button.
@@ -6272,11 +6509,22 @@ const SessionCard = memo(function SessionCard({
                 const focused = event.currentTarget.ownerDocument.activeElement;
                 if (focused instanceof HTMLElement) focused.blur();
               }}
+              onAuxClick={(event) => {
+                if (event.button !== 1 || !onMiddleClick) return;
+                event.preventDefault();
+                event.stopPropagation();
+                onMiddleClick();
+              }}
               {...surfaceAttributes(
                 { frame: "none", radius: "sm" },
                 "flex min-w-0 flex-1 items-center gap-1.5",
               )}
             >
+              {jumpHint !== undefined ? (
+                <ShortcutKbd data-session-jump-hint={jumpHint} className="shrink-0">
+                  {jumpHint}
+                </ShortcutKbd>
+              ) : null}
               {selectionMode ? (
                 <CheckboxMark
                   checked={isSelected}

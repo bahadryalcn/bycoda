@@ -27,7 +27,7 @@ const params = new URLSearchParams(location.search);
 document.documentElement.classList.toggle("theme-light", params.get("theme") === "light");
 const cwd = remotePath("fixture-env", "/Users/demo/project");
 const offline = "RPC_CONNECTION_INTERRUPTED: Host connection interrupted";
-type Mode = "connected" | "offline" | "auth";
+type Mode = "connected" | "offline" | "auth" | "stale";
 const initialMode = (params.get("state") ?? "offline") as Mode;
 window.fixtureConnectionDown = initialMode === "offline" || initialMode === "auth";
 
@@ -52,7 +52,10 @@ function Fixture() {
   }, [error]);
   const dataState = error
     ? { phase: "error" as const, error, updatedAt: 1793720000000 }
-    : { phase: "ready" as const, updatedAt: 1793720000000 };
+    : {
+        phase: mode === "stale" ? ("stale" as const) : ("ready" as const),
+        updatedAt: 1793720000000,
+      };
   const panelError = error ? (
     <RemoteLoadError cwd={cwd} failure={classifyRemoteError(error)} stale />
   ) : null;
@@ -71,6 +74,9 @@ function Fixture() {
           </Button>
           <Button size="sm" variant="secondary" onClick={() => setMode("offline")}>
             Kesinti
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setMode("stale")}>
+            Kayıtlı önizleme
           </Button>
           <Button size="sm" variant="secondary" onClick={() => setMode("auth")}>
             Yetki hatası

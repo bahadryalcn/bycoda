@@ -50,6 +50,8 @@ import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { INTERRUPT_MESSAGE, isTurnInterruptMessage } from "../model/inFlight";
 import { isOwnerStopNotice } from "../model/turnInterruption";
+import { AUTO_LOAD_BLOCK_BYTES, queueRemoteBlockLoad } from "../model/remoteBlockQueue";
+import { RemoteBlockLoaderContext } from "./useRemoteBlockLoad";
 import { isSessionErrorBlock } from "../model/sessionIssue";
 import { filterDisplayedBlocks, type DisplayFilterFrame } from "../model/transcriptDisplayFilter";
 import {
@@ -178,6 +180,7 @@ import { useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import { useTranscriptSelection } from "../hooks/useTranscriptSelection";
 import type { TranscriptLayout } from "../../settings";
 import { AgentMarkdown } from "./AgentMarkdown";
+import { ReplySectionNav } from "./ReplySectionNav";
 import { TranscriptSelectionMenu } from "./TranscriptSelectionMenu";
 import { parseUserMessageLink } from "../model/linkPreview";
 import { UserLinkPreview } from "./UserLinkPreview";
@@ -631,7 +634,7 @@ function AgentTranscriptComponent({
   const stableSendDraft = useStableCallback(onSendDraft);
   const stableEditDraft = useStableCallback(onEditDraft);
   const stableRemoveDraft = useStableCallback(onRemoveDraft);
-  const imageOpen = useTranscriptImageOpen(cwd, onOpenFile);
+  const imageOpen = useTranscriptImageOpen(cwd, onOpenFile, sessionId);
   const stableOpenFile = imageOpen.open;
   const stableOpenDiff = useStableCallback(onOpenDiff);
   const stableOpenPlan = useStableCallback(onOpenPlan);
@@ -689,332 +692,336 @@ function AgentTranscriptComponent({
   }, [retention, scroller, scrollerEl, visible]);
   useTranscriptCheckpointRestore(follow, visible, lastUserId);
   return (
-    <PerformanceTraceContext.Provider value={performanceTraceId}>
-      <div
-        ref={setScroller}
-        data-chat-citation-session={sessionId}
-        tabIndex={-1}
-        onScroll={(event) => {
-          onHistoryScroll(
-            event.currentTarget.scrollTop,
-            false,
-            visible && !remoteHistoryError && follow.hasReaderInput(),
-          );
-        }}
-        onWheel={(event) => {
-          if (
-            visible &&
-            !remoteHistoryError &&
-            event.deltaY < 0 &&
-            !event.ctrlKey &&
-            !event.shiftKey &&
-            !innerScrollerTakes(event.currentTarget, event.nativeEvent)
-          )
-            onHistoryScroll(event.currentTarget.scrollTop, true);
-        }}
-        onClickCapture={(event) => {
-          imageOpen.noteClick(event);
-          captureCodeDisclosure(event.target, retention);
-        }}
-        onPointerDown={(event) => {
-          const id = (event.target as HTMLElement)
-            .closest("[data-selectable-agent-response]")
-            ?.getAttribute("data-selectable-agent-response");
-          if (id && translations[id]) setActiveTranslation(id);
-        }}
-        onKeyDown={(event) => {
-          const target = event.target as HTMLElement;
-          if (
-            target === event.currentTarget &&
-            visible &&
-            !remoteHistoryError &&
-            !activeVersionValid &&
-            ["ArrowUp", "PageUp", "Home"].includes(event.key)
-          )
-            onHistoryScroll(event.currentTarget.scrollTop, true);
-          if (
-            !activeVersionValid ||
-            event.shiftKey ||
-            event.ctrlKey ||
-            event.altKey ||
-            event.metaKey ||
-            target.closest('input, textarea, [contenteditable="true"], [role="dialog"]')
-          )
-            return;
-          if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-            event.preventDefault();
-            showTranslation(event.key === "ArrowDown");
-          }
-        }}
-        className="agent-transcript h-full overflow-y-auto overscroll-none [overflow-anchor:none] font-mono text-ui-secondary leading-5"
-      >
-        {activeVersionValid ? (
-          <div className="pointer-events-none sticky inset-bs-0 z-(--layer-pane-sheet) h-0">
-            <div
-              {...surfaceAttributes(
-                { variant: "floating", frame: "card", radius: "card", elevation: "floating" },
-                "pointer-events-auto absolute inset-bs-2 inset-ie-3 flex flex-wrap items-center justify-end gap-1 p-1 font-sans text-ui-caption text-(--transcript-ink-chrome)",
-              )}
-            >
-              <span className="px-1">{t("After applying: ↑ original, ↓ translation.")}</span>
-              <Select
-                hideLabel
-                fieldSize="sm"
-                label={t("Translation view")}
-                value={activeVersion.translatedVisible ? "translation" : "original"}
-                onValueChange={(next) => showTranslation(next === "translation")}
-                options={[
-                  { value: "original", label: t("Original text") },
-                  { value: "translation", label: t("Translation") },
-                ]}
-              />
-              <CopyButton
-                motion="none"
-                size="sm"
-                variant="ghost"
-                iconOnly
-                label={t("Copy")}
-                resetKeys={[activeTranslation, activeVersion.translatedVisible]}
-                errorDetail
-                onCopy={() =>
-                  copyMessage(
-                    activeVersion.translatedVisible
-                      ? activeVersion.translated
-                      : activeVersion.original,
-                  )
-                }
-              />
-              <Button
-                motion="none"
-                size="sm"
-                variant="ghost"
-                iconOnly
-                label={t("Close translation")}
-                onClick={() => setActiveTranslation(null)}
+    <RemoteBlockLoaderContext.Provider
+      value={onLoadRemoteBlock ? stableLoadRemoteBlock : undefined}
+    >
+      <PerformanceTraceContext.Provider value={performanceTraceId}>
+        <div
+          ref={setScroller}
+          data-chat-citation-session={sessionId}
+          tabIndex={-1}
+          onScroll={(event) => {
+            onHistoryScroll(
+              event.currentTarget.scrollTop,
+              false,
+              visible && !remoteHistoryError && follow.hasReaderInput(),
+            );
+          }}
+          onWheel={(event) => {
+            if (
+              visible &&
+              !remoteHistoryError &&
+              event.deltaY < 0 &&
+              !event.ctrlKey &&
+              !event.shiftKey &&
+              !innerScrollerTakes(event.currentTarget, event.nativeEvent)
+            )
+              onHistoryScroll(event.currentTarget.scrollTop, true);
+          }}
+          onClickCapture={(event) => {
+            imageOpen.noteClick(event);
+            captureCodeDisclosure(event.target, retention);
+          }}
+          onPointerDown={(event) => {
+            const id = (event.target as HTMLElement)
+              .closest("[data-selectable-agent-response]")
+              ?.getAttribute("data-selectable-agent-response");
+            if (id && translations[id]) setActiveTranslation(id);
+          }}
+          onKeyDown={(event) => {
+            const target = event.target as HTMLElement;
+            if (
+              target === event.currentTarget &&
+              visible &&
+              !remoteHistoryError &&
+              !activeVersionValid &&
+              ["ArrowUp", "PageUp", "Home"].includes(event.key)
+            )
+              onHistoryScroll(event.currentTarget.scrollTop, true);
+            if (
+              !activeVersionValid ||
+              event.shiftKey ||
+              event.ctrlKey ||
+              event.altKey ||
+              event.metaKey ||
+              target.closest('input, textarea, [contenteditable="true"], [role="dialog"]')
+            )
+              return;
+            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+              event.preventDefault();
+              showTranslation(event.key === "ArrowDown");
+            }
+          }}
+          className="agent-transcript h-full overflow-y-auto overscroll-none [overflow-anchor:none] font-mono text-ui-secondary leading-5"
+        >
+          {activeVersionValid ? (
+            <div className="pointer-events-none sticky inset-bs-0 z-(--layer-pane-sheet) h-0">
+              <div
+                {...surfaceAttributes(
+                  { variant: "floating", frame: "card", radius: "card", elevation: "floating" },
+                  "pointer-events-auto absolute inset-bs-2 inset-ie-3 flex flex-wrap items-center justify-end gap-1 p-1 font-sans text-ui-caption text-(--transcript-ink-chrome)",
+                )}
               >
-                <X />
+                <span className="px-1">{t("After applying: ↑ original, ↓ translation.")}</span>
+                <Select
+                  hideLabel
+                  fieldSize="sm"
+                  label={t("Translation view")}
+                  value={activeVersion.translatedVisible ? "translation" : "original"}
+                  onValueChange={(next) => showTranslation(next === "translation")}
+                  options={[
+                    { value: "original", label: t("Original text") },
+                    { value: "translation", label: t("Translation") },
+                  ]}
+                />
+                <CopyButton
+                  motion="none"
+                  size="sm"
+                  variant="ghost"
+                  iconOnly
+                  label={t("Copy")}
+                  resetKeys={[activeTranslation, activeVersion.translatedVisible]}
+                  errorDetail
+                  onCopy={() =>
+                    copyMessage(
+                      activeVersion.translatedVisible
+                        ? activeVersion.translated
+                        : activeVersion.original,
+                    )
+                  }
+                />
+                <Button
+                  motion="none"
+                  size="sm"
+                  variant="ghost"
+                  iconOnly
+                  label={t("Close translation")}
+                  onClick={() => setActiveTranslation(null)}
+                >
+                  <X />
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          {(remoteHistoryLoading || pagingLoading) &&
+          !remoteHistoryError &&
+          !pagingError &&
+          blocks.length > 0 ? (
+            <div className="pointer-events-none sticky inset-bs-0 z-(--layer-pane-sheet) flex h-0 justify-center">
+              <Spinner
+                size="md"
+                tone="muted"
+                label={t("Loading earlier messages…")}
+                className="mt-3"
+              />
+            </div>
+          ) : null}
+          <div
+            data-transcript-content
+            className="transcript-content mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 pb-8"
+          >
+            <TranscriptHistoryNotice
+              initial={blocks.length === 0}
+              loading={
+                historyLoading || (blocks.length === 0 && (remoteHistoryLoading || pagingLoading))
+              }
+              loadFailed={!!historyLoadError}
+              pageError={
+                remoteHistoryError ||
+                (pagingError
+                  ? t("Couldn’t load earlier messages: {p0}", { p0: pagingError })
+                  : undefined)
+              }
+              onRetryLoad={onRetryHistory}
+              onRetryPage={
+                remoteHistoryHasMore && onLoadRemoteHistory ? () => void loadEarlier() : undefined
+              }
+            />
+            {renderedTurns.map(({ turn, index }, turnIndex) => {
+              const turnNumber = index + 1;
+              const isLastTurn = turnNumber === turns.length;
+              const settled = !(busy && index >= runStart);
+              const live = visible && !settled && !preparingHandoff;
+              // One turn shows the run's status: the run's first, where its clock already is, or
+              // the last while the dock owns the clock.
+              const showsStatus = live && index === (liveStatusInDock ? latestIndex : runStart);
+              const turnId = turn[0].id;
+              // A failed handoff stands alone before the prompt it failed to start. That prompt's
+              // error notice (with Retry) already says so, so the divider would only repeat it.
+              if (
+                turn.length === 1 &&
+                turn[0].handoff?.status === "failed" &&
+                turns[index + 1]?.some(isSessionErrorBlock)
+              )
+                return null;
+              const runHarness = turnHarnesses?.[turnIndex] ?? harness;
+              const activity =
+                live && isLastTurn
+                  ? deriveTurnActivity({
+                      t,
+                      turn,
+                      responded:
+                        !!runOwner?.continuationOf ||
+                        (runOwner?.startedAt != null && runOwner.durationMs == null),
+                      provider: runHarness ? HARNESS_TITLE[runHarness] : undefined,
+                      retryMessage,
+                      preparing: preparingTurn,
+                      waiting: waitingForApproval || pendingQuestion || !!backgroundTasks?.length,
+                    })
+                  : null;
+              const activityOwnsClock = !!activity && !activity.afterSilence && liveStatusInDock;
+              return (
+                <Turn
+                  key={turnId}
+                  turn={turn}
+                  seenOutput={seenOutput}
+                  allowMountReveal={
+                    isLastTurn &&
+                    visible &&
+                    wasVisible.current &&
+                    !historyLoading &&
+                    !remoteHistoryLoading
+                  }
+                  managed={managed}
+                  settled={settled}
+                  showStoppedStatus={turnCache.showsStoppedStatus(turn[0].id)}
+                  live={live}
+                  activeTurnVisible={visible && !settled}
+                  workMovedOn={!settled && turns.slice(index + 1).some(hasTurnOutput)}
+                  isLastTurn={isLastTurn}
+                  runId={!settled && index > runStart ? runId : undefined}
+                  turnHarness={turnHarnesses?.[turnIndex]}
+                  clockStart={
+                    showsStatus
+                      ? scanCache.clockStart(blocks, turnUserBlock(turn, managed))
+                      : undefined
+                  }
+                  currentModelName={live ? currentModelName : undefined}
+                  waitingForApproval={showsStatus && waitingForApproval}
+                  pendingQuestion={showsStatus && blockingQuestion}
+                  statusElsewhere={live && (liveStatusInDock || !showsStatus)}
+                  backgroundTasks={showsStatus ? backgroundTasks : undefined}
+                  backgroundAgents={showsStatus ? backgroundAgents : undefined}
+                  activityPhase={activity?.phase}
+                  activityLabel={activity?.label}
+                  activityAfterSilence={activity?.afterSilence}
+                  activityOwner={activityOwnsClock ? runOwner : undefined}
+                  activitySessionId={activityOwnsClock ? sessionId : undefined}
+                  anchorPrompt={anchorTurn && isLastTurn}
+                  latestTurnAccessory={isLastTurn && !parked ? latestTurnAccessory : undefined}
+                  questionCard={isLastTurn && !parked ? questionCard : undefined}
+                  hideChangedFiles={isLastTurn && !parked && latestTurnReviewsChanges}
+                  workOpen={
+                    (openWork[turnId] ?? false) || (waitingForApproval && hasPendingApproval(turn))
+                  }
+                  searchCurrent={
+                    searchCurrent && turn.some((block) => block.id === searchCurrent)
+                      ? searchCurrent
+                      : null
+                  }
+                  transcriptLayout={transcriptLayout}
+                  editableUserBlockId={editableUserBlockId}
+                  editingLastTurn={editingLastTurn}
+                  busy={!!busy}
+                  planHarness={planBuildTargets ? harness : undefined}
+                  planModel={model}
+                  planModelSettings={modelSettings}
+                  cwd={cwd}
+                  toggleWork={toggleWork}
+                  onApproval={stableApproval}
+                  onSaveNote={stableSaveNote}
+                  onSendDraft={stableSendDraft}
+                  onEditDraft={stableEditDraft}
+                  onRemoveDraft={stableRemoveDraft}
+                  onOpenFile={stableOpenFile}
+                  onOpenDiff={stableOpenDiff}
+                  onOpenPlan={stableOpenPlan}
+                  onBuildPlan={stableBuildPlan}
+                  onLoadRemoteBlock={stableLoadRemoteBlock}
+                  onSecondOpinion={stableSecondOpinion}
+                  onHandoff={stableHandoff}
+                  onEditLastTurn={stableEditLastTurn}
+                  canRewindMessage={canRewindMessage}
+                  onRewindMessage={stableRewindMessage}
+                />
+              );
+            })}
+          </div>
+          {lastVisibleTurn < turns.length ? (
+            <div className="flex justify-center gap-2 px-4 py-3">
+              {hasHiddenNewerTurns ? (
+                <Button motion="none" variant="ghost" type="button" onClick={loadNewer}>
+                  {t("Load newer messages")}
+                </Button>
+              ) : null}
+              <Button motion="none" variant="ghost" type="button" onClick={jumpToLatest}>
+                {t("Jump to latest")}
               </Button>
             </div>
-          </div>
-        ) : null}
-        {(remoteHistoryLoading || pagingLoading) &&
-        !remoteHistoryError &&
-        !pagingError &&
-        blocks.length > 0 ? (
-          <div className="pointer-events-none sticky inset-bs-0 z-(--layer-pane-sheet) flex h-0 justify-center">
-            <Spinner
-              size="md"
-              tone="muted"
-              label={t("Loading earlier messages…")}
-              className="mt-3"
+          ) : null}
+          {onAddToChat || onSaveSelectionNote || canOfferTranslation(translationContext) ? (
+            <TranscriptSelectionActions
+              root={scrollerEl}
+              enabled={visible}
+              sessionId={sessionId}
+              blocks={persistedBlocks}
+              onAddToChat={stableAddToChat}
+              onAddToNotes={stableSaveSelectionNote}
+              onTranslate={translateSelection}
             />
-          </div>
-        ) : null}
-        <div
-          data-transcript-content
-          className="transcript-content mx-auto flex w-full min-w-0 max-w-4xl flex-col gap-1 pb-8"
-        >
-          <TranscriptHistoryNotice
-            initial={blocks.length === 0}
-            loading={
-              historyLoading || (blocks.length === 0 && (remoteHistoryLoading || pagingLoading))
-            }
-            loadFailed={!!historyLoadError}
-            pageError={
-              remoteHistoryError ||
-              (pagingError
-                ? t("Couldn’t load earlier messages: {p0}", { p0: pagingError })
-                : undefined)
-            }
-            onRetryLoad={onRetryHistory}
-            onRetryPage={
-              remoteHistoryHasMore && onLoadRemoteHistory ? () => void loadEarlier() : undefined
-            }
-          />
-          {renderedTurns.map(({ turn, index }, turnIndex) => {
-            const turnNumber = index + 1;
-            const isLastTurn = turnNumber === turns.length;
-            const settled = !(busy && index >= runStart);
-            const live = visible && !settled && !preparingHandoff;
-            // One turn shows the run's status: the run's first, where its clock already is, or
-            // the last while the dock owns the clock.
-            const showsStatus = live && index === (liveStatusInDock ? latestIndex : runStart);
-            const turnId = turn[0].id;
-            // A failed handoff stands alone before the prompt it failed to start. That prompt's
-            // error notice (with Retry) already says so, so the divider would only repeat it.
-            if (
-              turn.length === 1 &&
-              turn[0].handoff?.status === "failed" &&
-              turns[index + 1]?.some(isSessionErrorBlock)
-            )
-              return null;
-            const runHarness = turnHarnesses?.[turnIndex] ?? harness;
-            const activity =
-              live && isLastTurn
-                ? deriveTurnActivity({
-                    t,
-                    turn,
-                    responded:
-                      !!runOwner?.continuationOf ||
-                      (runOwner?.startedAt != null && runOwner.durationMs == null),
-                    provider: runHarness ? HARNESS_TITLE[runHarness] : undefined,
-                    retryMessage,
-                    preparing: preparingTurn,
-                    waiting: waitingForApproval || pendingQuestion || !!backgroundTasks?.length,
-                  })
-                : null;
-            const activityOwnsClock = !!activity && !activity.afterSilence && liveStatusInDock;
-            return (
-              <Turn
-                key={turnId}
-                turn={turn}
-                seenOutput={seenOutput}
-                allowMountReveal={
-                  isLastTurn &&
-                  visible &&
-                  wasVisible.current &&
-                  !historyLoading &&
-                  !remoteHistoryLoading
-                }
-                managed={managed}
-                settled={settled}
-                showStoppedStatus={turnCache.showsStoppedStatus(turn[0].id)}
-                live={live}
-                activeTurnVisible={visible && !settled}
-                workMovedOn={!settled && turns.slice(index + 1).some(hasTurnOutput)}
-                isLastTurn={isLastTurn}
-                runId={!settled && index > runStart ? runId : undefined}
-                turnHarness={turnHarnesses?.[turnIndex]}
-                clockStart={
-                  showsStatus
-                    ? scanCache.clockStart(blocks, turnUserBlock(turn, managed))
-                    : undefined
-                }
-                currentModelName={live ? currentModelName : undefined}
-                waitingForApproval={showsStatus && waitingForApproval}
-                pendingQuestion={showsStatus && blockingQuestion}
-                statusElsewhere={live && (liveStatusInDock || !showsStatus)}
-                backgroundTasks={showsStatus ? backgroundTasks : undefined}
-                backgroundAgents={showsStatus ? backgroundAgents : undefined}
-                activityPhase={activity?.phase}
-                activityLabel={activity?.label}
-                activityAfterSilence={activity?.afterSilence}
-                activityOwner={activityOwnsClock ? runOwner : undefined}
-                activitySessionId={activityOwnsClock ? sessionId : undefined}
-                anchorPrompt={anchorTurn && isLastTurn}
-                latestTurnAccessory={isLastTurn && !parked ? latestTurnAccessory : undefined}
-                questionCard={isLastTurn && !parked ? questionCard : undefined}
-                hideChangedFiles={isLastTurn && !parked && latestTurnReviewsChanges}
-                workOpen={
-                  (openWork[turnId] ?? false) || (waitingForApproval && hasPendingApproval(turn))
-                }
-                searchCurrent={
-                  searchCurrent && turn.some((block) => block.id === searchCurrent)
-                    ? searchCurrent
-                    : null
-                }
-                transcriptLayout={transcriptLayout}
-                editableUserBlockId={editableUserBlockId}
-                editingLastTurn={editingLastTurn}
-                busy={!!busy}
-                planHarness={planBuildTargets ? harness : undefined}
-                planModel={model}
-                planModelSettings={modelSettings}
-                cwd={cwd}
-                toggleWork={toggleWork}
-                onApproval={stableApproval}
-                onSaveNote={stableSaveNote}
-                onSendDraft={stableSendDraft}
-                onEditDraft={stableEditDraft}
-                onRemoveDraft={stableRemoveDraft}
-                onOpenFile={stableOpenFile}
-                onOpenDiff={stableOpenDiff}
-                onOpenPlan={stableOpenPlan}
-                onBuildPlan={stableBuildPlan}
-                onLoadRemoteBlock={stableLoadRemoteBlock}
-                onSecondOpinion={stableSecondOpinion}
-                onHandoff={stableHandoff}
-                onEditLastTurn={stableEditLastTurn}
-                canRewindMessage={canRewindMessage}
-                onRewindMessage={stableRewindMessage}
-              />
-            );
-          })}
+          ) : null}
+          {imageOpen.preview}
+          {translationRequest && translationContext ? (
+            <TranslationResultDialog
+              text={translationRequest.selection.text}
+              surroundingText={(() => {
+                const { displayed, selection } = translationRequest;
+                const start = selectedTextOffset(displayed, selection.text, selection.occurrence);
+                return start < 0
+                  ? undefined
+                  : repromptReference(displayed, start, start + selection.text.length);
+              })()}
+              target={translationRequest.target}
+              context={translationContext}
+              onClose={() => setTranslationRequest(null)}
+              onApply={(translation) => {
+                const { selection, source, displayed } = translationRequest;
+                const id = selection.responseId;
+                const start = selectedTextOffset(displayed, selection.text, selection.occurrence);
+                if (
+                  !id ||
+                  start < 0 ||
+                  (displayed.trim() !== selection.responseText?.trim() &&
+                    displayed.indexOf(
+                      selection.text,
+                      displayed.indexOf(selection.text) + selection.text.length,
+                    ) >= 0) ||
+                  persistedBlocks.find((block) => block.id === id)?.text !== source
+                )
+                  throw new Error("Message changed or selection ambiguous");
+                const history = translatedSelection(
+                  displayed,
+                  start,
+                  start + selection.text.length,
+                  translation,
+                );
+                setTranslations((current) => ({
+                  ...current,
+                  [id]: {
+                    ...history,
+                    original: current[id]?.source === source ? current[id].original : displayed,
+                    source,
+                    translatedVisible: true,
+                  },
+                }));
+                setActiveTranslation(id);
+                requestAnimationFrame(() => scroller.current?.focus({ preventScroll: true }));
+              }}
+            />
+          ) : null}
         </div>
-        {lastVisibleTurn < turns.length ? (
-          <div className="flex justify-center gap-2 px-4 py-3">
-            {hasHiddenNewerTurns ? (
-              <Button motion="none" variant="ghost" type="button" onClick={loadNewer}>
-                {t("Load newer messages")}
-              </Button>
-            ) : null}
-            <Button motion="none" variant="ghost" type="button" onClick={jumpToLatest}>
-              {t("Jump to latest")}
-            </Button>
-          </div>
-        ) : null}
-        {onAddToChat || onSaveSelectionNote || canOfferTranslation(translationContext) ? (
-          <TranscriptSelectionActions
-            root={scrollerEl}
-            enabled={visible}
-            sessionId={sessionId}
-            blocks={persistedBlocks}
-            onAddToChat={stableAddToChat}
-            onAddToNotes={stableSaveSelectionNote}
-            onTranslate={translateSelection}
-          />
-        ) : null}
-        {imageOpen.preview}
-        {translationRequest && translationContext ? (
-          <TranslationResultDialog
-            text={translationRequest.selection.text}
-            surroundingText={(() => {
-              const { displayed, selection } = translationRequest;
-              const start = selectedTextOffset(displayed, selection.text, selection.occurrence);
-              return start < 0
-                ? undefined
-                : repromptReference(displayed, start, start + selection.text.length);
-            })()}
-            target={translationRequest.target}
-            context={translationContext}
-            onClose={() => setTranslationRequest(null)}
-            onApply={(translation) => {
-              const { selection, source, displayed } = translationRequest;
-              const id = selection.responseId;
-              const start = selectedTextOffset(displayed, selection.text, selection.occurrence);
-              if (
-                !id ||
-                start < 0 ||
-                (displayed.trim() !== selection.responseText?.trim() &&
-                  displayed.indexOf(
-                    selection.text,
-                    displayed.indexOf(selection.text) + selection.text.length,
-                  ) >= 0) ||
-                persistedBlocks.find((block) => block.id === id)?.text !== source
-              )
-                throw new Error("Message changed or selection ambiguous");
-              const history = translatedSelection(
-                displayed,
-                start,
-                start + selection.text.length,
-                translation,
-              );
-              setTranslations((current) => ({
-                ...current,
-                [id]: {
-                  ...history,
-                  original: current[id]?.source === source ? current[id].original : displayed,
-                  source,
-                  translatedVisible: true,
-                },
-              }));
-              setActiveTranslation(id);
-              requestAnimationFrame(() => scroller.current?.focus({ preventScroll: true }));
-            }}
-          />
-        ) : null}
-      </div>
-    </PerformanceTraceContext.Provider>
+      </PerformanceTraceContext.Provider>
+    </RemoteBlockLoaderContext.Provider>
   );
 }
 function VirtualizedTranscriptComponent(props: Props) {
@@ -1349,7 +1356,7 @@ const Turn = memo(function Turn({
       )
     ) : (
       <div key={item.block.id}>
-        {item.block.remoteContent && onLoadRemoteBlock ? (
+        {item.block.remoteContent && onLoadRemoteBlock && !isExpandableToolBlock(item.block) ? (
           <RemoteBlockLoad
             // A new revision is a different block body: start from idle.
             key={item.block.remoteContent.revision}
@@ -1406,8 +1413,9 @@ const Turn = memo(function Turn({
         />
       </div>
     );
-  // Assistant messages and delegated runs stay visible even when the work
-  // around them folds. A new update must never hide an earlier reply.
+  // Delegated runs stay visible even when the work around them folds. Intermediate
+  // narration stays visible while the turn is live so progress reads in place, then
+  // folds into the completed "worked for" trail once the final answer settles.
   const foldEntries = fold
     ? items.slice(fold.start, fold.end + 1).map((entry, offset) => ({
         entry,
@@ -1415,7 +1423,7 @@ const Turn = memo(function Turn({
       }))
     : [];
   const staysVisible = ({ entry }: (typeof foldEntries)[number]) =>
-    entry.type === "subagents" || (entry.type === "block" && isProseBlock(entry.block));
+    entry.type === "subagents" || (!settled && entry.type === "block" && isProseBlock(entry.block));
   const foldVisible = foldEntries.filter(staysVisible);
   const foldWork = foldEntries.filter((entry) => !staysVisible(entry));
   const foldLineRow = (
@@ -1729,6 +1737,14 @@ function LiveFoldTitle({
  */
 type RemoteLoadState = "idle" | "pending" | "failed";
 
+/** Tool and approval blocks load their full output when their disclosure opens, not via a separate row button. */
+function isExpandableToolBlock(block: Block): boolean {
+  return (
+    (block.role === "tool" && !block.inlineVisual && !isAdvisorBlock(block)) ||
+    block.role === "approval"
+  );
+}
+
 /** The load itself, outside the component: the compiler cannot lower try/finally. */
 async function loadRemoteBlock({
   owner,
@@ -1761,7 +1777,10 @@ async function loadRemoteBlock({
   }
 }
 
-/** Explicit "load full output" control with pending, failure and retry states. */
+/**
+ * Loads a block the Host sent in part as soon as its row mounts: rows mount from the bottom
+ * up as the owner scrolls. A failed load waits for Retry; a very large block for a click.
+ */
 function RemoteBlockLoad({
   blockId,
   revision,
@@ -1787,6 +1806,16 @@ function RemoteBlockLoad({
       mounted.current = false;
     };
   }, [owner, key]);
+  const automatic = bytes <= AUTO_LOAD_BLOCK_BYTES;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- queues the Host read for this mounted row and cancels it when the row is culled first
+  useEffect(() => {
+    if (!automatic || (owner?.remoteLoads.get(key) ?? "idle") !== "idle") return;
+    return queueRemoteBlockLoad(async () => {
+      if (!mounted.current || (owner?.remoteLoads.get(key) ?? "idle") !== "idle") return;
+      setState("pending");
+      await loadRemoteBlock({ owner, key, blockId, revision, onLoad, mounted, setState });
+    });
+  }, [automatic, owner, key, blockId, revision, onLoad]);
   const load = async () => {
     if (state === "pending") return;
     setState("pending");
@@ -2294,6 +2323,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
   editing?: boolean;
 }) {
   const t = useT();
+  const replyRef = useRef<HTMLDivElement | null>(null);
   if (block.role === "user") {
     if (block.author?.kind === "delegation") return <DelegationNoticeRow block={block} />;
     if (block.author?.kind === "subagent") return <SubagentMessageRow block={block} />;
@@ -2476,17 +2506,19 @@ const TranscriptBlock = memo(function TranscriptBlock({
 
   if (!block.text && block.streaming) return null;
 
+  const replyText = searchSources?.length
+    ? linkSearchCitations(dropRepeatedSourcesList(block.text, searchSources), searchSources)
+    : block.text;
+
   return (
     <div
+      ref={replyRef}
       data-selectable-agent-response={block.streaming ? undefined : block.id}
       className={`min-w-0 pb-1 text-(--transcript-ink-body) ${embedded ? "" : "px-4"} ${underLine ? "pt-1" : "pt-3"}`}
     >
+      {!block.streaming ? <ReplySectionNav text={replyText} containerRef={replyRef} /> : null}
       <AgentMarkdown
-        text={
-          searchSources?.length
-            ? linkSearchCitations(dropRepeatedSourcesList(block.text, searchSources), searchSources)
-            : block.text
-        }
+        text={replyText}
         streaming={block.streaming}
         revealOnMount={revealOnMount}
         localMedia

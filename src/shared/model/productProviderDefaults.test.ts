@@ -48,6 +48,15 @@ describe("product provider defaults", () => {
     expect(result.extras?.crossSubagents).toBe("auto");
   });
 
+  it("prefers Gemini 4 Neon over Orchestrators in Antigravity catalogs", () => {
+    const result = productProviderDefaults("antigravity", [
+      { harness: "antigravity", id: "antigravity:gemini-pro-orchestrator-neon" },
+      { harness: "antigravity", id: "antigravity:gemini-4-neon" },
+      { harness: "antigravity", id: "antigravity:gemini-4-carbon" },
+    ]);
+    expect(result.model).toBe("antigravity:gemini-4-neon");
+  });
+
   it("retains empty and other-provider catalog behavior", () => {
     expect(productProviderDefaults("claude", [])).toEqual({});
     const result = productProviderDefaults("codex", [

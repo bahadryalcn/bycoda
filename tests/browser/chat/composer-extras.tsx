@@ -268,7 +268,7 @@ if (accountPicker) {
   const extra = worstModelData
     ? [
         "Jo",
-        "Bahadır · Kişisel geliştirme ve araştırma",
+        "Barış · Kişisel geliştirme ve araştırma",
         "Northwind Industries Holdings Research",
         "Équipe de développement international",
         "東京研究開発チーム",

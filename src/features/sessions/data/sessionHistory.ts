@@ -1,5 +1,5 @@
 import { isHiddenDiscussion } from "../model/discussionVisibility";
-import { sessionTurnStatus } from "../model/sessionIssue";
+import { sessionTurnStatus, shouldInheritStoredIssue } from "../model/sessionIssue";
 import {
   sessionBackgroundOwner,
   sessionDelegationParent,
@@ -217,7 +217,7 @@ export function historyWithLiveSessions(
           : wasTurnInterrupted(session);
       const issue =
         sessionTurnStatus(session) ??
-        (session.historyPartial || session.historyLoading ? stored.issue : undefined);
+        (shouldInheritStoredIssue(session) ? stored.issue : undefined);
       if (
         (stored.lastActivityAt ?? stored.updatedAt) !== lastActivityAt ||
         stored.issue !== issue ||

@@ -2,6 +2,10 @@ import { createHash } from "node:crypto";
 import { WS_LIMITS, type JsonValue } from "../../src/shared/model/host-contracts";
 import { normalizeJsonWire, readNormalizedJsonWire } from "../transport/normalized-wire";
 import {
+  TranscriptImageGrants,
+  createTranscriptImageHandler,
+} from "../attachments/transcript-image-http";
+import {
   HostBulkTransfers,
   automationBulkDeleteKeys,
   createHostBulkHandler,
@@ -58,6 +62,7 @@ export function createSubscriptionsRuntime(
   const bulkTransfers = new HostBulkTransfers({
     environmentId: dependencies.engine.store.environmentId,
   });
+  const transcriptImageGrants = new TranscriptImageGrants();
   const previousTaskDelete = dependencies.tasks.onDelete;
   const taskDeleted: NonNullable<typeof dependencies.tasks.onDelete> = (task) => {
     for (const key of taskBulkDeleteKeys(task)) bulkTransfers.invalidate(key);
@@ -112,6 +117,16 @@ export function createSubscriptionsRuntime(
   const bulkHandler = createHostBulkHandler({
     transfers: bulkTransfers,
     authenticate: authenticateDevice,
+    proof: (request, token) => dependencies.deviceProofGate(request, token),
+  });
+  const transcriptImageHandler = createTranscriptImageHandler({
+    grants: transcriptImageGrants,
+    authenticate: authenticateDevice,
+    sessionFor: (sessionId, principalId, authorized) =>
+      dependencies.sessionService.attachmentView(sessionId, {
+        principalId,
+        authorized,
+      }),
     proof: (request, token) => dependencies.deviceProofGate(request, token),
   });
   // Sender state of tail streams (newest page first, compact deltas), per principal and session.
@@ -451,6 +466,7 @@ export function createSubscriptionsRuntime(
   const unsubscribeAuthority = dependencies.engine.store.subscribeAuthorityChanges((change) => {
     dependencies.invalidateSessionSource(change.sessionId);
     bulkTransfers.invalidate(`session:${change.sessionId}`);
+    transcriptImageGrants.invalidateSession(change.sessionId);
     dependencies.transfers.forget(change.sessionId);
     subscriptionHub.resnapshot({ kind: "session", sessionId: change.sessionId });
     subscriptionHub.resnapshot({ kind: "delegationMessages", sessionId: change.sessionId });
@@ -490,12 +506,14 @@ export function createSubscriptionsRuntime(
     subscriptionHub.forget({ kind: "session", sessionId });
     subscriptionHub.forget({ kind: "delegationMessages", sessionId });
     bulkTransfers.invalidate(`session:${sessionId}`);
+    transcriptImageGrants.invalidateSession(sessionId);
     dependencies.transfers.forget(sessionId);
     bulkTransfers.invalidate(`project:${projectId}`);
     subscriptionHub.resnapshot({ kind: "project", projectId });
   };
   return {
     bulkTransfers,
+    transcriptImageGrants,
     previousTaskDelete,
     taskDeleted,
     previousEpicDelete,
@@ -512,6 +530,7 @@ export function createSubscriptionsRuntime(
     crewRunDeleted,
     authenticateDevice,
     bulkHandler,
+    transcriptImageHandler,
     subscriptionHub,
     streamProjects,
     streamProjectVersions,

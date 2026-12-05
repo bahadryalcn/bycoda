@@ -60,8 +60,10 @@ describe.each([
       policy,
     );
     expect(input.text.startsWith("/compact")).toBe(true);
-    if (harness === "codex") expect(input.runtimeInstructions).toContain("same-name copies");
-    else expect(input.text).toBe("/compact");
+    if (harness === "codex") {
+      expect(input.runtimeInstructions).toContain("same-name copies");
+      expect(input.runtimeInstructions).not.toContain("Disabled skill paths:");
+    } else expect(input.text).toBe("/compact");
     expect(input.skillPolicy).toEqual(policy);
     const enabled = withSkillPolicy(
       harness,

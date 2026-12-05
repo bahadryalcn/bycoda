@@ -28,6 +28,12 @@ const candidates: Partial<Record<HarnessId, { main: string[] }>> = {
   },
   antigravity: {
     main: [
+      "antigravity:gemini-4-neon",
+      "gemini-4-neon",
+      "antigravity:gemini-4-carbon",
+      "gemini-4-carbon",
+      "antigravity:gemini-4-hydrogen",
+      "gemini-4-hydrogen",
       "antigravity:gemini-3.8-flash",
       "gemini-3.8-flash",
       "antigravity:gemini-3.8-flash-high",

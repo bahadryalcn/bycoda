@@ -290,8 +290,8 @@ export const CommandDispatchParamsSchema = z.discriminatedUnion("type", [
     ...queued,
     type: z.literal("stopItem"),
     runId: IdentifierSchema,
-    blockId: IdentifierSchema,
-    callId: IdentifierSchema,
+    blockId: IdentifierSchema.optional(),
+    callId: IdentifierSchema.optional(),
   }),
   z.strictObject({
     ...commandBase,

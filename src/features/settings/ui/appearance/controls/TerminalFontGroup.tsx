@@ -1,6 +1,6 @@
 import { t, useLocale } from "../../../../../shared/i18n";
 import { NumberField } from "../../../../../shared/ui/NumberField";
-import { CODE_FONT_CATALOG, fontFamilyValue } from "../../../model/fontCatalog";
+import { SYSTEM_FONT, resolveFontFamily } from "../../../model/fontPreference";
 import { APPEARANCE_DEFAULTS } from "../../../model/appearancePreferences";
 import { Group, Row, Segmented } from "../../../../../shared/ui/settings";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
@@ -8,8 +8,6 @@ import { FontPicker } from "./FontPicker";
 import { useNumberDraft } from "./useNumberDraft";
 
 const SAME_AS_CODE = "__same-as-code";
-/** The terminal-only list: "System" is the same-as-code choice, so it is not offered twice. */
-const TERMINAL_FONT_CATALOG = CODE_FONT_CATALOG.filter((font) => font.id !== "System");
 
 /** Terminal weights offered as Light / Regular / Bold; saved values snap to the nearest one. */
 function terminalWeightChoice(weight: number): "300" | "400" | "700" {
@@ -27,7 +25,7 @@ export function TerminalFontGroup({ appearance: a }: { appearance: AppearanceSet
     a.onPreferences({ ...p, terminalSize: size }),
   );
   const same =
-    p.terminalFontSource !== "custom" || !p.terminalFont.trim() || p.terminalFont === "System";
+    p.terminalFontSource !== "custom" || !p.terminalFont.trim() || p.terminalFont === SYSTEM_FONT;
   const modified =
     p.terminalFontSource !== d.terminalFontSource ||
     p.terminalFont !== d.terminalFont ||
@@ -66,13 +64,12 @@ export function TerminalFontGroup({ appearance: a }: { appearance: AppearanceSet
       >
         <FontPicker
           label={t("Terminal font")}
-          catalog={TERMINAL_FONT_CATALOG}
           value={same ? SAME_AS_CODE : p.terminalFont}
           monospace
           leading={{
             value: SAME_AS_CODE,
             label: t("Same as code font"),
-            family: fontFamilyValue(CODE_FONT_CATALOG, p.codeFont),
+            family: resolveFontFamily(p.codeFont),
           }}
           onChange={(choice) =>
             a.onPreferences(

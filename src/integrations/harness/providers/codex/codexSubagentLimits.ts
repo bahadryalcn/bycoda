@@ -2,11 +2,19 @@ import { leanContext } from "../../core/nativeToolLimits";
 import { codexAutoCompactConfig } from "./codexCompaction";
 
 /** Keys present in codex-cli 0.169 (`memories.*`, `features.memories`, `skills.include_instructions`). */
-const CODEX_LEAN_CONFIG = {
+const CODEX_MEMORIES_OFF = {
   "features.memories": false,
   "memories.use_memories": false,
   "memories.generate_memories": false,
+};
+
+const CODEX_SKILLS_OFF = {
   "skills.include_instructions": false,
+};
+
+const CODEX_LEAN_CONFIG = {
+  ...CODEX_MEMORIES_OFF,
+  ...CODEX_SKILLS_OFF,
 };
 
 /**
@@ -23,13 +31,18 @@ export function codexThreadConfig(
   const policy = modelSettings?.nativeSubagents;
   // A chat-only child needs neither provider memory nor the skill listing.
   const lean = leanContext(modelSettings) ? CODEX_LEAN_CONFIG : undefined;
+  const memoriesOff =
+    !lean && modelSettings?.codexMemories === "off" ? CODEX_MEMORIES_OFF : undefined;
+  const skillsOff =
+    !lean && modelSettings?.codexSkillInstructions === "off" ? CODEX_SKILLS_OFF : undefined;
   const compact = codexAutoCompactConfig(modelSettings);
-  if (policy !== "off" && policy !== "on")
-    return compact || lean ? { ...base, ...compact, ...lean } : base;
+  const overrides =
+    compact || lean || memoriesOff || skillsOff
+      ? { ...base, ...compact, ...lean, ...memoriesOff, ...skillsOff }
+      : base;
+  if (policy !== "off" && policy !== "on") return overrides;
   return {
-    ...base,
-    ...compact,
-    ...lean,
+    ...overrides,
     "agents.enabled": policy === "on",
     "features.multi_agent": policy === "on",
     // Off by default in Codex: "on" restores the default tools, it never opts into v2.

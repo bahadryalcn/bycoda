@@ -277,7 +277,7 @@ function ViewFixture() {
         working={false}
         audioLevel={{ current: 0.3 }}
         title="Voice companion"
-        name="Arif"
+        name="Emir"
         avatar={undefined}
         scopeTitle="Synthetic dictation session"
         targetTitle="Synthetic dictation session"

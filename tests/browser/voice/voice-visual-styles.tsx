@@ -491,7 +491,7 @@ createRoot(document.getElementById("root")!).render(
     <VoiceLauncher
       ref={null}
       visual="mark"
-      name="Arif"
+      name="Emir"
       avatar={undefined}
       state="connecting"
       onOpen={() => {}}

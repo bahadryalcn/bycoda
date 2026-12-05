@@ -14,7 +14,7 @@ import type { VoiceSettings } from "../model/voiceSettings";
 
 type Hook = Parameters<typeof useVoiceReturnCall>[0];
 const profile = {
-  name: "Arif",
+  name: "Emir",
   language: "en",
   quietStart: 0,
   quietEnd: 0,
@@ -92,7 +92,7 @@ it("speaks, opens capture, then shows a notice and notifies when nobody answers"
   expect(stopToReady).toHaveBeenCalledOnce();
   expect(result.notice).toBe("I called you but you didn't answer.");
   expect(notify).toHaveBeenCalledWith(
-    expect.objectContaining({ body: "I called you but you didn't answer.", title: "Arif" }),
+    expect.objectContaining({ body: "I called you but you didn't answer.", title: "Emir" }),
   );
 });
 

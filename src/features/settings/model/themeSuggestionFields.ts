@@ -1,4 +1,4 @@
-import { CODE_FONT_CATALOG, findFont } from "./fontCatalog";
+import { sanitizeCustomFontName } from "./fontPreference";
 import { FILE_REF_TONES } from "../../../shared/lib/fileReferenceKind";
 import { APPEARANCE_CHOICES as CHOICES, APPEARANCE_RANGES as RANGES } from "./themeRanges";
 
@@ -185,7 +185,7 @@ function sanitizeField(spec: FieldSpec, value: unknown): string | number | boole
     case "flag":
       return typeof value === "boolean" ? value : undefined;
     case "font":
-      return typeof value === "string" && findFont(CODE_FONT_CATALOG, value) ? value : undefined;
+      return sanitizeCustomFontName(value) || undefined;
     case "color":
       return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)
         ? value.toLowerCase()
@@ -219,7 +219,7 @@ function describeSpec(spec: FieldSpec): string {
     case "flag":
       return "true|false";
     case "font":
-      return "a codeFont id";
+      return "a codeFont value";
     case "color":
       return '"#rrggbb"';
   }

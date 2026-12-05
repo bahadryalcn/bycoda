@@ -3,7 +3,7 @@ import { UsageMeter } from "../../shared/ui/UsageMeter";
 import { useShowRemainingUsage } from "../../features/settings/model/displayPrefs";
 import {
   clampUsedPercent,
-  formatUsagePercent,
+  formatUsagePercentWith,
   formatWindowLabel,
   rateLimitWindowTooltipWith,
   type RateLimitWindow,
@@ -24,7 +24,7 @@ export function UsageWindowStat({ window, now }: { window: RateLimitWindow; now:
       showLegend={false}
       showRemaining={showRemaining}
       label={label}
-      inlineValue={formatUsagePercent(shown)}
+      inlineValue={formatUsagePercentWith(shown, format)}
       valueText={valueText}
       className="w-12 shrink-0"
       segments={[{ id: "used", label: t("used"), value: pct }]}

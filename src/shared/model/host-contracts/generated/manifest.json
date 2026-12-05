@@ -664,6 +664,23 @@
             "type": "string"
           },
           "imageProvider": { "enum": ["codex", "gemini"], "type": "string" },
+          "installedFonts": {
+            "additionalProperties": false,
+            "properties": {
+              "all": {
+                "items": { "maxLength": 100, "type": "string" },
+                "maxItems": 5000,
+                "type": "array"
+              },
+              "monospace": {
+                "items": { "maxLength": 100, "type": "string" },
+                "maxItems": 5000,
+                "type": "array"
+              }
+            },
+            "required": ["all", "monospace"],
+            "type": "object"
+          },
           "jobId": {
             "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}(?![\\s\\S])",
             "type": "string"
@@ -11535,7 +11552,7 @@
               },
               "type": { "const": "stopItem", "type": "string" }
             },
-            "required": ["commandId", "sessionId", "type", "runId", "blockId", "callId"],
+            "required": ["commandId", "sessionId", "type", "runId"],
             "type": "object"
           },
           {
@@ -77128,7 +77145,7 @@
             },
             "type": { "const": "stopItem", "type": "string" }
           },
-          "required": ["commandId", "sessionId", "type", "runId", "blockId", "callId"],
+          "required": ["commandId", "sessionId", "type", "runId"],
           "type": "object"
         },
         {
@@ -83892,6 +83909,23 @@
                   "type": "string"
                 },
                 "imageProvider": { "enum": ["codex", "gemini"], "type": "string" },
+                "installedFonts": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "all": {
+                      "items": { "maxLength": 100, "type": "string" },
+                      "maxItems": 5000,
+                      "type": "array"
+                    },
+                    "monospace": {
+                      "items": { "maxLength": 100, "type": "string" },
+                      "maxItems": 5000,
+                      "type": "array"
+                    }
+                  },
+                  "required": ["all", "monospace"],
+                  "type": "object"
+                },
                 "jobId": {
                   "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}(?![\\s\\S])",
                   "type": "string"
@@ -101509,7 +101543,7 @@
                     },
                     "type": { "const": "stopItem", "type": "string" }
                   },
-                  "required": ["commandId", "sessionId", "type", "runId", "blockId", "callId"],
+                  "required": ["commandId", "sessionId", "type", "runId"],
                   "type": "object"
                 },
                 {
@@ -102861,5 +102895,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "634211e7da2dfbc917057bbc7682646b8a2ba94ad692731fb2e6f2a2573df74e"
+  "schemaHash": "6f91098fa9fbe48037c54808bc99c01938b3dee6f56df0b6c39afe92c926841c"
 }

@@ -5,7 +5,7 @@ import {
   sanitizeBackgroundGradient,
   type BackgroundGradientSuggestion,
 } from "./backgroundGradient";
-import { CODE_FONT_CATALOG, INTERFACE_FONT_CATALOG, findFont } from "./fontCatalog";
+import { sanitizeCustomFontName } from "./fontPreference";
 import {
   THEME_FIELD_GROUPS,
   sanitizeThemeGroup,
@@ -87,13 +87,10 @@ function optionalThemeFields(value: Record<string, unknown>): Partial<ThemeSugge
     );
   const gradient = value.gradient === undefined ? null : sanitizeBackgroundGradient(value.gradient);
   if (gradient) fields.gradient = gradient;
-  if (
-    typeof value.interfaceFont === "string" &&
-    findFont(INTERFACE_FONT_CATALOG, value.interfaceFont)
-  )
-    fields.interfaceFont = value.interfaceFont;
-  if (typeof value.codeFont === "string" && findFont(CODE_FONT_CATALOG, value.codeFont))
-    fields.codeFont = value.codeFont;
+  const interfaceFont = sanitizeCustomFontName(value.interfaceFont);
+  if (interfaceFont) fields.interfaceFont = interfaceFont;
+  const codeFont = sanitizeCustomFontName(value.codeFont);
+  if (codeFont) fields.codeFont = codeFont;
   for (const group of THEME_FIELD_GROUPS) {
     const kept = sanitizeThemeGroup(group, value[group]);
     if (kept) Object.assign(fields, { [group]: kept });

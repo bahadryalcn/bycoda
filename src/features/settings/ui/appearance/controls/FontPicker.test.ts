@@ -3,20 +3,34 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { FontPicker } from "./FontPicker";
-import type { FontEntry } from "../../../model/fontCatalog";
-import { preloadBundledFont } from "../../../model/fontFaceLoader";
 
 const state = vi.hoisted(() => ({ locale: "en" }));
 vi.mock("../../../../../shared/i18n", () => ({
   useLocale: () => state.locale,
   t: (key: string) => `${state.locale}:${key}`,
+  useT: () => (key: string) => `${state.locale}:${key}`,
+}));
+vi.mock("../../../model/installedFonts", () => ({
+  useInstalledFonts: () => ({
+    status: "ready",
+    all: ["Cascadia Code", "Segoe UI"],
+    monospace: ["Cascadia Code"],
+  }),
 }));
 vi.mock("../../../../../shared/ui/SearchableSelect", () => ({
   SearchableSelect: ({
     options,
+    footer,
   }: {
-    options: { label: string; group?: string; meta?: string }[];
-  }) => createElement("div", null, JSON.stringify(options)),
+    options: { value: string; label: string; group?: string }[];
+    footer?: (menu: { close: () => void }) => unknown;
+  }) =>
+    createElement(
+      "div",
+      null,
+      JSON.stringify(options),
+      typeof footer === "function" ? (footer({ close: vi.fn() }) as React.ReactNode) : null,
+    ),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -25,68 +39,59 @@ const root = createRoot(host);
 afterEach(() => {
   act(() => root.render(null));
   state.locale = "en";
-  vi.unstubAllGlobals();
-  Reflect.deleteProperty(document, "fonts");
 });
 
-it("registers previews on demand and preloads the existing faces when the font is applied", () => {
-  const add = vi.fn();
-  const remove = vi.fn();
-  Object.defineProperty(document, "fonts", { configurable: true, value: { add, delete: remove } });
-  const load = vi.fn();
-  vi.stubGlobal(
-    "FontFace",
-    class {
-      status = "unloaded";
-      load() {
-        this.status = "loading";
-        load();
-        return Promise.resolve(this);
-      }
-    },
-  );
-  act(() =>
-    root.render(
-      createElement(FontPicker, {
-        label: "Interface font",
-        value: "System",
-        onChange: vi.fn(),
-        catalog: [{ id: "Inter", family: "Inter Variable", category: "modern", bundled: true }],
-      }),
-    ),
-  );
-  expect(add).toHaveBeenCalledTimes(2);
-  expect(load).not.toHaveBeenCalled();
-  preloadBundledFont("Inter Variable");
-  preloadBundledFont("Inter Variable");
-  expect(add).toHaveBeenCalledTimes(2);
-  expect(load).toHaveBeenCalledTimes(2);
-  const failedFace = add.mock.calls[0][0];
-  failedFace.status = "error";
-  preloadBundledFont("Inter Variable");
-  expect(remove).toHaveBeenCalledExactlyOnceWith(failedFace);
-  expect(add).toHaveBeenCalledTimes(3);
-  expect(load).toHaveBeenCalledTimes(3);
-});
+const rows = () =>
+  JSON.parse(host.firstElementChild!.firstChild!.textContent!) as {
+    value: string;
+    group?: string;
+  }[];
 
-it("updates font names, categories and tags when language changes without changing the catalog", () => {
-  const catalog: FontEntry[] = [
-    { id: "System", category: "system", tag: "accessible", bundled: false },
-  ];
+it("offers the system default, then installed fonts, in the current language", () => {
   const render = () =>
     root.render(
-      createElement(FontPicker, {
-        label: "Interface font",
-        catalog,
-        value: "System",
-        onChange: vi.fn(),
-      }),
+      createElement(FontPicker, { label: "Interface font", value: "System", onChange: vi.fn() }),
     );
   act(render);
+  expect(rows().map((row) => row.value)).toEqual(["System", "Cascadia Code", "Segoe UI"]);
   expect(host.textContent).toContain("en:System default");
   state.locale = "tr";
   act(render);
   expect(host.textContent).toContain("tr:System default");
-  expect(host.textContent).toContain("tr:System");
-  expect(host.textContent).toContain("tr:Accessible");
+  expect(host.textContent).toContain("tr:Installed");
+});
+
+it("lists only fixed-pitch fonts for code and keeps a saved font that is not installed", () => {
+  act(() =>
+    root.render(
+      createElement(FontPicker, {
+        label: "Code font",
+        value: "Berkeley Mono",
+        monospace: true,
+        onChange: vi.fn(),
+      }),
+    ),
+  );
+  expect(rows()).toEqual([
+    expect.objectContaining({ value: "System" }),
+    expect.objectContaining({ value: "Cascadia Code", group: "en:Installed" }),
+    expect.objectContaining({ value: "Berkeley Mono", group: "en:Custom" }),
+  ]);
+  // Disabled with a reason: it stays focusable so keyboard users reach the explanation.
+  expect(host.querySelector("button")!.getAttribute("aria-disabled")).toBe("true");
+});
+
+it("replaces the system default with the leading choice", () => {
+  act(() =>
+    root.render(
+      createElement(FontPicker, {
+        label: "Terminal font",
+        value: "__same",
+        monospace: true,
+        leading: { value: "__same", label: "Same as code font" },
+        onChange: vi.fn(),
+      }),
+    ),
+  );
+  expect(rows().map((row) => row.value)).toEqual(["__same", "Cascadia Code"]);
 });

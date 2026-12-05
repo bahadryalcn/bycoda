@@ -9,12 +9,10 @@ import {
   type AccentReadability,
 } from "./accentContrast";
 import {
-  CODE_FONT_CATALOG,
-  INTERFACE_FONT_CATALOG,
-  fontFamilyValue,
-  normalizeFontId,
-} from "./fontCatalog";
-import { preloadBundledFont } from "./fontFaceLoader";
+  normalizeFontPreference,
+  resolveFontFamily,
+  sanitizeCustomFontName,
+} from "./fontPreference";
 import {
   FILE_REF_KINDS,
   FILE_REF_TONES,
@@ -26,8 +24,6 @@ import { APPEARANCE_CHOICES, APPEARANCE_RANGES } from "./themeRanges";
 
 export const APPEARANCE_PREFERENCES_EVENT = "bycoda.appearancePreferencesChanged";
 const KEY = "bycoda.appearancePreferences.v1";
-export const INTERFACE_FONTS = INTERFACE_FONT_CATALOG.map((font) => font.id);
-export const CODE_FONTS = CODE_FONT_CATALOG.map((font) => font.id);
 /** Terminal text uses the code font unless the owner picks a separate one. */
 export const TERMINAL_FONT_SOURCES = ["code", "custom"] as const;
 export type TerminalFontSource = (typeof TERMINAL_FONT_SOURCES)[number];
@@ -185,8 +181,8 @@ export function normalizeAppearancePreferences(
 ): AppearancePreferences {
   const value = { ...input, ...transcriptFieldsFromLegacy(input) };
   return {
-    interfaceFont: normalizeFontId(INTERFACE_FONT_CATALOG, value.interfaceFont),
-    codeFont: normalizeFontId(CODE_FONT_CATALOG, value.codeFont),
+    interfaceFont: normalizeFontPreference(value.interfaceFont),
+    codeFont: normalizeFontPreference(value.codeFont),
     codeSize: bounded(
       value.codeSize,
       13,
@@ -195,18 +191,7 @@ export function normalizeAppearancePreferences(
     ),
     codeTheme: value.codeTheme === "dracula" ? "dracula" : "github",
     codeLigatures: value.codeLigatures !== false,
-    terminalFont:
-      typeof value.terminalFont === "string"
-        ? Array.from(value.terminalFont)
-            .filter(
-              (char) =>
-                char.charCodeAt(0) >= 32 &&
-                char.charCodeAt(0) !== 127 &&
-                ![34, 39, 92].includes(char.charCodeAt(0)),
-            )
-            .join("")
-            .slice(0, 100)
-        : "",
+    terminalFont: sanitizeCustomFontName(value.terminalFont),
     // Records saved before the source choice existed keep a custom terminal font when one was set.
     terminalFontSource:
       value.terminalFontSource === "custom" ||
@@ -323,9 +308,7 @@ export function terminalFontFamily(
   value: Pick<AppearancePreferences, "terminalFontSource" | "terminalFont">,
 ): string {
   if (value.terminalFontSource !== "custom") return "";
-  const font = value.terminalFont.trim();
-  if (!font || font === "System") return "";
-  return fontFamilyValue(CODE_FONT_CATALOG, font) ?? font;
+  return resolveFontFamily(value.terminalFont) ?? "";
 }
 
 export function applyAppearancePreferences(value: AppearancePreferences) {
@@ -359,20 +342,15 @@ export function applyAppearancePreferences(value: AppearancePreferences) {
   root.style.setProperty("--appearance-contrast-scale", String(value.contrast / 100));
   // The chosen tone; appearance.ts resolves the effective `data-canvas-background` from it.
   root.dataset.canvasBackgroundPreference = value.canvasBackground;
-  const terminalFont = terminalFontFamily(value);
-  for (const [property, catalog, font, fallback] of [
-    ["--font-sans", INTERFACE_FONT_CATALOG, value.interfaceFont, "sans-serif"],
-    ["--font-mono", CODE_FONT_CATALOG, value.codeFont, "monospace"],
+  for (const [property, font, fallback] of [
+    ["--font-sans", value.interfaceFont, "sans-serif"],
+    ["--font-mono", value.codeFont, "monospace"],
   ] as const) {
-    const family = fontFamilyValue(catalog, font);
+    const family = resolveFontFamily(font);
     if (family === undefined) root.style.removeProperty(property);
     else root.style.setProperty(property, `"${family}", ${fallback}`);
   }
   root.dataset.codeLigatures = value.codeLigatures ? "on" : "off";
-  // Bundled faces register on demand; the platform fallback shows until they load.
-  preloadBundledFont(fontFamilyValue(INTERFACE_FONT_CATALOG, value.interfaceFont));
-  preloadBundledFont(fontFamilyValue(CODE_FONT_CATALOG, value.codeFont));
-  preloadBundledFont(terminalFont);
   root.style.setProperty("--appearance-code-size", `${value.codeSize}px`);
   root.style.setProperty("--appearance-stroke-strength", `${(7 * value.contrast) / 100}%`);
   root.style.setProperty(

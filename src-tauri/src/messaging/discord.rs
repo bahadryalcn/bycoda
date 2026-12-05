@@ -671,6 +671,7 @@ pub(super) fn map_message(raw: &Value, thread_id: &str, bot_id: &str) -> Option<
             .unwrap_or_else(|| "Discord".into()),
         author_address: None,
         body: message_body(raw),
+        email_content: None,
         outbound: !bot_id.is_empty() && author_id == bot_id,
         attachments,
     })

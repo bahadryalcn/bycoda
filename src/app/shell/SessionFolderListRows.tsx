@@ -10,6 +10,7 @@ import styles from "./Sidebar.module.css";
 import { useT } from "../../shared/i18n";
 import { ContextMenu, type ContextMenuItem } from "../../shared/ui/ContextMenu";
 import { CheckCheck, Clock, Pin } from "../../shared/ui/icons";
+import { WorkingIndicator } from "../../shared/ui/WorkingIndicator";
 import { FolderRow, FolderRenameRow } from "./SessionFolderRows";
 import type { FolderEntry, SessionListVirtualProps } from "./sessionListWindow";
 import { surfaceAttributes } from "../../shared/ui/Surface";
@@ -110,8 +111,8 @@ export function SessionFolderListHeader({
 }
 
 /**
- * The header of a built-in group: Reminders, Pinned or the Settled shelf. The Settled shelf gets a
- * menu that archives or deletes the sessions it lists; deletion confirms in its own owner.
+ * The header of a built-in group: Reminders/Snoozed, Pinned, Working or the Settled shelf.
+ * The Settled shelf gets a menu that archives or deletes the sessions it lists; deletion confirms in its own owner.
  */
 export function SessionGroupListRow({
   entry,
@@ -122,12 +123,17 @@ export function SessionGroupListRow({
   approvalIds,
   reminderColor,
   renderName,
+  label,
   total,
   onToggle,
   onArchiveAll,
   onDeleteAll,
 }: {
-  entry: Extract<SessionListEntry, { kind: "pinned" | "reminders" | "settled" }>;
+  entry:
+    | Extract<SessionListEntry, { kind: "pinned" | "reminders" | "settled" }>
+    | { kind: "working"; collapsed: boolean; sessions: SessionSummary[] };
+  /** Optional display label override (e.g. "Snoozed" in All sessions). */
+  label?: string;
   /** The group's full size when only part of it is loaded. */
   total?: number;
   virtual: SessionListVirtualProps;
@@ -147,7 +153,16 @@ export function SessionGroupListRow({
   const t = useT();
   const [menu, setMenu] = useState<{ x: number; y: number } | HTMLElement | null>(null);
   const reminders = entry.kind === "reminders";
-  const name = reminders ? t("Reminders") : entry.kind === "settled" ? t("Settled") : t("Pinned");
+  const working = entry.kind === "working";
+  const name =
+    label ??
+    (reminders
+      ? t("Reminders")
+      : working
+        ? t("Working")
+        : entry.kind === "settled"
+          ? t("Settled")
+          : t("Pinned"));
   const sessions: SessionSummary[] =
     entry.kind === "pinned"
       ? [...entry.folders.flatMap((folder) => folder.allSessions), ...entry.sessions]
@@ -175,6 +190,7 @@ export function SessionGroupListRow({
       {...virtual}
       key={`${entry.kind}-sessions`}
       data-pinned-sessions={entry.kind === "pinned" ? "" : undefined}
+      data-working-sessions={working ? "" : undefined}
       data-reminder-sessions={reminders ? "" : undefined}
       data-settled-sessions={entry.kind === "settled" ? "" : undefined}
       data-section-divided=""
@@ -189,12 +205,14 @@ export function SessionGroupListRow({
           sessions={sessions}
           total={total}
           expanded={expanded}
-          busy={sessions.some((session) => busyIds.has(session.id))}
+          busy={!working && sessions.some((session) => busyIds.has(session.id))}
           done={sessions.some((session) => doneIds.has(session.id))}
           needsApproval={sessions.some((session) => approvalIds.has(session.id))}
           groupIcon={
             reminders ? (
               <Clock className="icon-sm" strokeWidth={1.75} />
+            ) : working ? (
+              <WorkingIndicator size="sm" />
             ) : entry.kind === "settled" ? (
               <CheckCheck className="icon-sm" strokeWidth={1.75} />
             ) : (

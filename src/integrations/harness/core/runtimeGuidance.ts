@@ -7,6 +7,7 @@ import { bycodaToolGuidance } from "../../../shared/model/bycoda-tool-guidance";
 import { delegationGuidance } from "./delegationGuidance";
 import type { HarnessEvent } from "./types";
 import { COMPACTION_STATUS_KEY } from "../../../shared/model/compactionStatus";
+import { isLeadingSlashCommand, wrapPromptWithInstructions } from "./runtimeContext";
 import {
   CROSS_ADVISOR_KEY,
   CROSS_SUBAGENTS_KEY,
@@ -15,19 +16,12 @@ import {
 } from "../../../shared/model/host-contracts/delegation";
 
 /**
- * Runtimes that parse a leading /command: Claude Code and OMP. Keep in sync with
- * `providerCommand` and SLASH_HARNESSES (`cliCommandCatalog.ts`).
- */
-const LEADING_SLASH_HARNESSES = new Set<HarnessId>(["claude", "omp"]);
-
-/**
  * Prefix runtime hints for providers without a separate instruction channel.
- * A leading native command must stay first or the runtime treats it as chat.
+ * Leading native `/commands` must stay first so no harness treats them as plain chat.
  */
-export function withRuntimeHint(harness: HarnessId, text: string, hint: string): string {
-  if (!hint || (LEADING_SLASH_HARNESSES.has(harness) && /^\s*\/[^\s/\\]+(?=\s|$)/.test(text)))
-    return text;
-  return `${hint}\n\n${text}`;
+export function withRuntimeHint(_harness: HarnessId, text: string, hint: string): string {
+  if (!hint || isLeadingSlashCommand(text)) return text;
+  return wrapPromptWithInstructions(hint, text);
 }
 
 /** Whether the hint reaches the model on this turn, so it may count as delivered. */
@@ -38,7 +32,7 @@ export function turnCarriesRuntimeHint(
   hint: string,
 ): boolean {
   if (!hint) return false;
-  // Codex carries it in runtimeInstructions; /goal control turns may never start a model turn.
+  // Codex carries it in developerInstructions/additionalContext; /goal control turns may never start a model turn.
   if (harness === "codex") return !/^\s*\/goal(?=\s|$)/.test(text);
   return sentText !== text;
 }
@@ -53,7 +47,8 @@ export function prepareRuntimeHint(
   const prefixed = harness === "codex" ? text : withRuntimeHint(harness, text, pending);
   const delivers = turnCarriesRuntimeHint(harness, text, prefixed, pending);
   const launchInstructions =
-    (delivers || !pending) && ["codex", "claude", "pi", "omp", "opencode"].includes(harness)
+    (delivers || !pending) &&
+    ["codex", "claude", "pi", "omp", "opencode", "antigravity"].includes(harness)
       ? harness === "claude"
         ? current
         : current || undefined
@@ -212,6 +207,7 @@ export function markRuntimeHintDelivered(
 
 export function forgetRuntimeHint(sessionId: string) {
   delivered.delete(sessionId);
+  delivered.delete(`${sessionId}\0owner`);
   for (const available of [true, false])
     for (const delegated of [true, false])
       emptyHints.delete(JSON.stringify([sessionId, available, delegated]));

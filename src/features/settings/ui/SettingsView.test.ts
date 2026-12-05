@@ -117,6 +117,9 @@ vi.mock("../../../platform/tauri/hostCommand", () => ({
   hasHostCommand: () => true,
   configureHostCommand: vi.fn(),
 }));
+vi.mock("../model/installedFonts", () => ({
+  useInstalledFonts: () => ({ status: "ready", all: ["Verdana"], monospace: [] }),
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => undefined),
   convertFileSrc: (path: string) => path,

@@ -9,6 +9,7 @@ import { MessagesPanel, messagingSources } from "../../../src/features/messaging
 import type {
   MessageThread,
   MessagingAccount,
+  SaveMessagingAccountInput,
   ThreadMessage,
 } from "../../../src/features/messaging/model/messagingTypes";
 import {
@@ -16,6 +17,7 @@ import {
   writeReplyDraftBody,
 } from "../../../src/features/messaging/model/replyDrafts";
 import { languageReady } from "../../../src/shared/i18n";
+import shippingLogo from "../../../src-tauri/icons/32x32.png?inline";
 import "../../../src/features/inbox/ui/InboxView.css";
 import "../../../src/styles/index.css";
 
@@ -31,6 +33,8 @@ const params = new URLSearchParams(location.search);
 const view = params.get("view") === "messages" ? "messages" : "settings";
 const tab = params.get("tab") ?? "email";
 const state = params.get("state");
+const accountSetup = state === "account-setup";
+let googleAttempt = 0;
 applyThemePreference(params.get("theme") === "light" ? "light" : "dark");
 
 const now = Date.now();
@@ -264,6 +268,23 @@ const decodedBodies: Record<string, string> = {
     "🟢 Build passed\n@Marco Rossi, see the notes <https://example.com/notes> in #shop\nRun `shop_build` first:\n```a = 1\nb = 2```\nBranch: main",
 };
 
+const shippingEmail: ThreadMessage["emailContent"] = {
+  html: `<style>div { background: url(https://mail-tracking.example/pixel) }</style>
+    <table width="900" role="presentation"><tr><td>
+      <h2>Your delivery is on its way</h2>
+      <p>Shipping update for your order.</p>
+      <img src="cid:brand" alt="Store logo">
+      <img src="https://mail-tracking.example/pixel" alt="">
+      <p><a href="https://shop.example.com/kargo?id=48213" ping="https://mail-tracking.example/pixel">Track package</a></p>
+    </td></tr></table>`,
+  inlineImages: [
+    {
+      contentId: "brand",
+      dataUrl: shippingLogo,
+    },
+  ],
+};
+
 function threadMessages(accountId: string, threadId: string): ThreadMessage[] {
   if (threadId === "roadmap") return roadmapMessages;
   const source = threads.find((item) => item.accountId === accountId && item.id === threadId);
@@ -273,6 +294,8 @@ function threadMessages(accountId: string, threadId: string): ThreadMessage[] {
       threadId,
       author: source?.participants[0] ?? "Someone",
       body: decodedBodies[threadId] ?? source?.preview ?? "",
+      emailContent:
+        threadId === "shipped" && params.get("htmlReader") === "true" ? shippingEmail : undefined,
       at: source?.updatedAt ?? now,
       outbound: false,
       attachments: [],
@@ -281,10 +304,12 @@ function threadMessages(accountId: string, threadId: string): ThreadMessage[] {
 }
 
 mockWindows("main");
+let composeSends = 0;
 mockIPC(
   (command, payload) => {
     const args = (payload ?? {}) as Record<string, unknown>;
     if (command.startsWith("plugin:event|")) return null;
+    if (accountSetup && command === "plugin:opener|open_url") return null;
     switch (command) {
       case "messaging_list_accounts":
         return view === "messages" ? messagingAccounts : settingsAccounts;
@@ -308,8 +333,56 @@ mockIPC(
         };
       case "messaging_microsoft_device_poll":
         return { status: "pending" };
-      case "messaging_save_account":
-      case "messaging_reply":
+      case "messaging_browser_sign_in_start":
+        if (!accountSetup || args.purpose !== "google") break;
+        googleAttempt++;
+        return {
+          handle: `fixture-google-${googleAttempt}`,
+          authorizeUrl: "https://accounts.example.test/",
+          expiresIn: 60,
+        };
+      case "messaging_browser_sign_in_poll":
+        if (!accountSetup) break;
+        return {
+          status: "done",
+          identity: args.handle === "fixture-google-1" ? "me@example.org" : "another@gmail.com",
+        };
+      case "messaging_browser_sign_in_cancel":
+        return null;
+      case "messaging_save_account": {
+        const input = args.input as SaveMessagingAccountInput;
+        if (!accountSetup || input.provider !== "email" || input.authHandle !== "fixture-google-2")
+          break;
+        const added = account(
+          "email-added",
+          "email",
+          String(input.label),
+          String(input.config.address),
+          input.config,
+        );
+        settingsAccounts.push(added);
+        return added;
+      }
+      case "messaging_send_mail":
+      case "messaging_reply": {
+        if (state !== "mail-composer") throw new Error("Unavailable in the messaging fixture.");
+        const attempts = JSON.parse(sessionStorage.getItem("fixture-mail-attempts") ?? "[]");
+        sessionStorage.setItem(
+          "fixture-mail-attempts",
+          JSON.stringify([...attempts, { command, ...args }]),
+        );
+        if (command === "messaging_send_mail" && ++composeSends === 1)
+          throw new Error("Fixture send failed.");
+        return {
+          id: "fixture-sent",
+          threadId: String(args.threadId ?? "fixture-composed"),
+          author: "Work",
+          body: String(args.body),
+          at: Date.now(),
+          outbound: true,
+          attachments: [],
+        };
+      }
       case "messaging_remove_account":
         throw new Error("Unavailable in the messaging fixture.");
       case "git_github_status":
@@ -330,8 +403,9 @@ mockIPC(
       case "linear_list_teams":
         return [];
       default:
-        throw new Error(`Unavailable in messaging fixture: ${command}`);
+        break;
     }
+    throw new Error(`Unavailable in messaging fixture: ${command}`);
   },
   { shouldMockEvents: true },
 );

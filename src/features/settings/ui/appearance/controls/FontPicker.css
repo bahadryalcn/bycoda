@@ -3,3 +3,11 @@
   inline-size: 15rem;
   max-inline-size: 100%;
 }
+
+.font-picker-custom {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: 100%;
+}

@@ -312,26 +312,37 @@ async function runAcpText(
       30_000,
     );
     if (!setup.sessionId) throw new Error("Antigravity returned no session ID");
-    const options = readConfigOptions(setup.configOptions);
+    let options = readConfigOptions(setup.configOptions);
     await writer.request(
       "session/set_mode",
       { sessionId: setup.sessionId, modeId: "default" },
       20_000,
     );
-    if (input.model)
-      await writer.request(
+    if (input.model) {
+      const modelConfigId = extractModelConfigId(options);
+      const modelResult = await writer.request<{ configOptions?: unknown }>(
         "session/set_config_option",
-        { sessionId: setup.sessionId, configId: extractModelConfigId(options), value: input.model },
+        { sessionId: setup.sessionId, configId: modelConfigId, value: input.model },
         20_000,
       );
+      if (Array.isArray(modelResult?.configOptions)) {
+        options = readConfigOptions(modelResult.configOptions);
+      }
+    }
+    const activeModelConfigId = extractModelConfigId(options);
     for (const [key, value] of Object.entries(input.modelSettings ?? {})) {
       const configId = resolveSettingConfigId(options, key);
-      if (configId && configId !== "provider" && configId !== extractModelConfigId(options))
-        await writer.request(
-          "session/set_config_option",
-          { sessionId: setup.sessionId, configId, value },
-          20_000,
-        );
+      if (!configId || configId === "provider" || configId === activeModelConfigId) continue;
+      const option = options.find((item) => item.id === configId);
+      if (!option) continue;
+      if (option.values && option.values.length > 0 && !option.values.includes(String(value))) {
+        continue;
+      }
+      await writer.request(
+        "session/set_config_option",
+        { sessionId: setup.sessionId, configId, value },
+        20_000,
+      );
     }
     input.signal?.throwIfAborted();
     const result = await writer.request<{ stopReason?: string }>(

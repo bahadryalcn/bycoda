@@ -6,6 +6,7 @@ import { Button } from "../../../shared/ui/Button";
 import { Alert } from "../../../shared/ui/Alert";
 import { ErrorDetails, fitsOneLine } from "../../../shared/ui/ErrorDetails";
 import { useDelayedVisible } from "../../../shared/hooks/useDelayedVisible";
+import { FAILURE_GRACE_MS } from "../../../shared/ui/reportFailure";
 import { t, useLocale, formatDate } from "../../../shared/i18n";
 import { isoTimestamp } from "../../../shared/lib/time/timestamps";
 import { Spinner } from "../../../shared/ui/Spinner";
@@ -65,7 +66,8 @@ export function RemoteDataStatus({
   useLocale();
   // A first load that ends quickly never shows its indicator; a background refresh only spins
   // inside the refresh button.
-  const loadingShown = useDelayedVisible(state.phase === "loading");
+  const preview = state.phase === "stale" && !state.error;
+  const previewNotice = useDelayedVisible(preview, { delay: FAILURE_GRACE_MS, minVisible: 0 });
   // The notice the owner closed; a different phase, error or verification time shows again.
   const [dismissed, setDismissed] = useState("");
   const failure = state.error ? classifyRemoteError(state.error) : undefined;
@@ -76,11 +78,15 @@ export function RemoteDataStatus({
     error: state.error,
     retry: disabled || !autoRetry ? undefined : onRefresh,
     loading: state.phase === "loading" || state.phase === "refreshing",
+    backgroundRead: true,
     scope: cwd,
   });
   const refreshing = state.phase === "loading" || state.phase === "refreshing";
+  const busy = pending || refreshing;
+  const loadingShown = useDelayedVisible(busy, { minVisible: 0 });
   const phase = presented && refreshing ? "error" : state.phase;
-  const needsAttention = !pending && (phase === "error" || phase === "stale");
+  const needsAttention =
+    !pending && (!preview || previewNotice) && (phase === "error" || phase === "stale");
   // A healthy streamed update has no notice to render or format.
   if (presentation === "notice" && !needsAttention) return null;
   if (phase === "loading" && !loadingShown && !machineName) return null;
@@ -98,7 +104,6 @@ export function RemoteDataStatus({
   // The classified, localized reason; the raw transport text stays behind Details.
   const replacedError = !!state.error && isTransientTransportError(state.error);
   const errorView = state.error ? describeRemoteError(state.error) : undefined;
-  const busy = pending || refreshing;
   const message =
     machineName &&
     (connectionIssueHandled || sharedConnectionIssue) &&
@@ -108,7 +113,9 @@ export function RemoteDataStatus({
         ? t("Showing last loaded data. Updates have not been verified.")
         : t("Couldn’t refresh {p0}. Data has not been verified.", { p0: dataLabel })
       : pending
-        ? t("The machine is busy. Retrying…")
+        ? replacedError
+          ? t("The machine is busy. Retrying…")
+          : t("Loading {p0}…", { p0: dataLabel })
         : phase === "loading"
           ? t("Loading {p0}…", { p0: dataLabel })
           : phase === "refreshing"
@@ -132,12 +139,11 @@ export function RemoteDataStatus({
       : undefined;
   if (!needsAttention || (presentation === "indicator" && machineName)) {
     const detail = `${machineName ? `${machineName} · ` : ""}${message}${verified ? ` · ${verified}` : ""}`;
-    const spinning =
-      pending ||
-      (state.phase === "loading" && loadingShown) ||
-      (state.phase === "refreshing" && onRefresh !== undefined);
+    const spinning = busy && loadingShown;
     const restIcon = machineName ? (
       <Server aria-hidden className="icon-sm" />
+    ) : busy || preview ? (
+      <RefreshCw aria-hidden className="icon-sm" />
     ) : (
       <Check aria-hidden className="icon-sm" />
     );
@@ -150,7 +156,8 @@ export function RemoteDataStatus({
         aria-busy={busy}
       >
         {(!machineName || (!connectionIssueHandled && !sharedConnectionIssue)) &&
-        (state.phase !== "loading" || loadingShown) ? (
+        (!busy || loadingShown) &&
+        (!preview || previewNotice) ? (
           <span role="status" className="sr-only">
             {detail}
           </span>

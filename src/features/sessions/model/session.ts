@@ -398,6 +398,7 @@ export type TurnModel = {
 export type TurnMetrics = {
   inputTokens?: number;
   outputTokens?: number;
+  reasoningTokens?: number;
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   /** Provider-normalized share of input served from cache, as a percentage. */

@@ -1,9 +1,11 @@
 import type { CSSProperties } from "react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
+import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
-import { Settings } from "../../../shared/ui/icons";
+import { RefreshCw, Settings } from "../../../shared/ui/icons";
 import { Popover } from "../../../shared/ui/Popover";
+import { Text } from "../../../shared/ui/Text";
 import {
   providerAccountLabel,
   providerAccounts,
@@ -38,9 +40,9 @@ import type { AccountModelChoice } from "../model/accountModelChoices";
 import { useModelSource } from "./modelSource";
 import { accountSwitcherKind } from "../model/modelPanelData";
 
-const PANEL_WIDTH = 600;
-const MODEL_LIST_WIDTH = 420;
-const PANEL_HEIGHT = 460;
+const PANEL_WIDTH = 648;
+const MODEL_LIST_WIDTH = 440;
+const PANEL_HEIGHT = 480;
 
 export type ModelPanelSettings = {
   current: AgentModel;
@@ -94,6 +96,8 @@ export function ModelPanel({
   onDismiss: (reason: "outside" | "escape") => void;
 }) {
   const t = useT();
+  const source = useModelSource();
+  const isRemoteSource = Boolean(source.id);
   const [explained, setExplained] = useState<ModelSetting | null>(null);
   const [editingSubagents, setEditingSubagents] = useState(false);
   const content = useRef<HTMLDivElement>(null);
@@ -190,15 +194,24 @@ export function ModelPanel({
             }
             header={
               <>
-                {showAccountMenu ? (
-                  <div className="flex shrink-0 justify-end px-3 py-1">
-                    <ModelAccountControl
-                      accounts={shownAccounts}
-                      accountId={accountId}
-                      defaultAccountId={defaultAccountId}
-                      listOpen={listOpen}
-                      onToggleList={() => onAccountListOpen(!listOpen)}
-                    />
+                {browser.tab !== "favorites" || showAccountMenu ? (
+                  <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-1.5 pb-1">
+                    {browser.tab !== "favorites" ? (
+                      <Text as="span" size="caption" weight="medium" tone="secondary" truncate>
+                        {HARNESS_TITLE[browser.tab]}
+                      </Text>
+                    ) : (
+                      <span />
+                    )}
+                    {showAccountMenu ? (
+                      <ModelAccountControl
+                        accounts={shownAccounts}
+                        accountId={accountId}
+                        defaultAccountId={defaultAccountId}
+                        listOpen={listOpen}
+                        onToggleList={() => onAccountListOpen(!listOpen)}
+                      />
+                    ) : null}
                   </div>
                 ) : null}
                 {inlineAccounts ? accountList : null}
@@ -219,27 +232,59 @@ export function ModelPanel({
           ) : null}
         </div>
       </div>
-      {settings ? (
+      {settings || isRemoteSource ? (
         <ModelSettingHelp
           setting={explained}
-          settings={settings.settings}
-          trailing={
-            showProviderSettings ? (
-              <Button
-                iconOnly
-                variant="ghost"
-                size="sm"
-                type="button"
-                label={t("Provider settings")}
-                data-model-provider-settings
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  onDismiss("outside");
-                  openProviderSettings();
-                }}
+          settings={settings?.settings ?? []}
+          leading={
+            isRemoteSource ? (
+              <Badge
+                size="xs"
+                variant="dot"
+                tone="info"
+                truncate
+                className="max-w-44 shrink-0"
+                data-model-source="remote"
               >
-                <Settings className="icon-sm" strokeWidth={1.75} />
-              </Button>
+                {source.label ?? t("Remote host")}
+              </Badge>
+            ) : undefined
+          }
+          trailing={
+            isRemoteSource || showProviderSettings ? (
+              <span className="flex shrink-0 items-center gap-0.5">
+                {isRemoteSource ? (
+                  <Button
+                    iconOnly
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    label={t("Refresh")}
+                    data-model-refresh
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => source.refresh(browser.harnesses)}
+                  >
+                    <RefreshCw className="icon-sm" strokeWidth={1.75} />
+                  </Button>
+                ) : null}
+                {showProviderSettings ? (
+                  <Button
+                    iconOnly
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    label={t("Provider settings")}
+                    data-model-provider-settings
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      onDismiss("outside");
+                      openProviderSettings();
+                    }}
+                  >
+                    <Settings className="icon-sm" strokeWidth={1.75} />
+                  </Button>
+                ) : null}
+              </span>
             ) : undefined
           }
         />

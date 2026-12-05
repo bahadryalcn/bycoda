@@ -1,12 +1,12 @@
 import type { InboxItem, InboxProvider } from "./githubTasks";
-import { inboxNotificationProject } from "../../notifications/model/notificationProjects";
+import { inboxNotificationProjectId } from "../../notifications/model/notificationProjects";
 import type { NotificationSubject } from "../../notifications/model/notificationPreferences";
 
 export function inboxNotificationSubject(
-  item: Parameters<typeof inboxNotificationProject>[0] & Pick<InboxItem, "kind" | "updatedAt">,
+  item: Parameters<typeof inboxNotificationProjectId>[0] & Pick<InboxItem, "kind" | "updatedAt">,
 ): NotificationSubject {
   return {
-    projectId: inboxNotificationProject(item).id,
+    projectId: inboxNotificationProjectId(item),
     category: item.kind === "pr" ? "pullRequests" : "issues",
     occurredAt: Date.parse(item.updatedAt),
   };
@@ -36,7 +36,7 @@ export class InboxNotificationTracker {
     for (const item of items) {
       if (failed.has(item.provider)) continue;
       const key = JSON.stringify([
-        inboxNotificationProject(item).id,
+        inboxNotificationProjectId(item),
         item.kind,
         item.id || item.number,
       ]);

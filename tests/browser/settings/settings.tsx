@@ -473,6 +473,8 @@ mockIPC(
         return entry;
       }
     }
+    // Installed font families the Appearance pickers list; the browser's own fonts render them.
+    if (command === "system_fonts_list") return ["Cascadia Code", "JetBrains Mono", "Segoe UI"];
     if (browserProfileFixture) {
       const machine = {
         id: "fixture-browser-local",
@@ -1198,7 +1200,7 @@ mockIPC(
                     },
                     {
                       id: "d-pixel",
-                      name: "Bahadır'ın Pixel 9 Pro",
+                      name: "Barış'ın Pixel 9 Pro",
                       isCurrent: false,
                       kind: "phone",
                       canManageDevices: true,
@@ -1232,7 +1234,7 @@ mockIPC(
                     },
                     {
                       id: "r-pixel",
-                      name: "Bahadır'ın Pixel 9 Pro",
+                      name: "Barış'ın Pixel 9 Pro",
                       isCurrent: false,
                       kind: "phone",
                       canManageDevices: false,

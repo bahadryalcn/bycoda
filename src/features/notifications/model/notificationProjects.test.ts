@@ -4,6 +4,8 @@ import { projectKey } from "../../../shared/lib/paths";
 import { saveTabGroupLabel } from "../../workspace/model/tabGroups";
 import {
   inboxNotificationProject,
+  inboxNotificationProjectId,
+  rememberInboxNotificationProjects,
   knownNotificationProject,
   knownNotificationProjectSelection,
   loadNotificationProjects,
@@ -16,6 +18,26 @@ import {
 } from "./notificationProjects";
 
 beforeEach(() => localStorage.clear());
+
+it("reads labels once per inbox batch and never for local notification IDs", () => {
+  const item = { provider: "github", repo: "acme/app", url: "", projectPath: "/work/app" } as const;
+  saveTabGroupLabel(item.projectPath, "My app");
+  const storage = localStorage;
+  const get = vi.fn((key: string) => storage.getItem(key));
+  vi.stubGlobal("localStorage", { getItem: get, setItem: storage.setItem.bind(storage) });
+  const labelReads = () => get.mock.calls.filter(([key]) => key === "bycoda:tab-group:labels");
+  try {
+    inboxNotificationProject(item);
+    get.mockClear();
+    expect(inboxNotificationProjectId(item)).toBe("local:/work/app");
+    expect(labelReads()).toHaveLength(0);
+    rememberInboxNotificationProjects(Array(100).fill(item));
+    expect(labelReads()).toHaveLength(1);
+    expect(loadNotificationProjects()).toContainEqual(expect.objectContaining({ name: "My app" }));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 it("prefers current rail labels over cached folder and repository names", () => {
   const path = "G:/Projects/upstream";

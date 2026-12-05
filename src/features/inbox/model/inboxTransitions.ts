@@ -1,5 +1,5 @@
 import type { GithubWorkItem, InboxItem, InboxProvider } from "./githubTasks";
-import { inboxNotificationProject } from "../../notifications/model/notificationProjects";
+import { inboxNotificationProjectId } from "../../notifications/model/notificationProjects";
 
 export type InboxTransitionKind = "reopened" | "closed" | "merged" | "ready_for_review" | "labeled";
 
@@ -26,7 +26,7 @@ function tracked(item: InboxItem): boolean {
 }
 
 function snapshotKey(item: InboxItem): string {
-  return JSON.stringify([inboxNotificationProject(item).id, item.kind, item.number]);
+  return JSON.stringify([inboxNotificationProjectId(item), item.kind, item.number]);
 }
 
 function stateOf(item: InboxItem): string {

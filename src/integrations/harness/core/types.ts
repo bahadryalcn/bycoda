@@ -302,6 +302,8 @@ export type SendTurnInput = HarnessSessionInput & {
   privateDelegateReplay?: string;
   /** Trusted runtime guidance kept separate from native command text until a model turn starts. */
   runtimeInstructions?: string;
+  /** Quoted, untrusted owner preferences (never placed in developer instructions on Codex). */
+  ownerInstructions?: string;
   /** Whether a retained runtime needs the latest guidance via turn-level fallback. */
   launchInstructionsPending?: boolean;
   attachments?: Attachment[];
@@ -331,6 +333,8 @@ export type SteerTurnInput = {
   model: string;
   modelSettings?: Record<string, string>;
   text: string;
+  /** Quoted, untrusted owner preferences for steer when not yet sent on the thread. */
+  ownerInstructions?: string;
   attachments?: Attachment[];
   /** See `SendTurnInput.skillText`. */
   skillText?: string;

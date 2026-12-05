@@ -291,12 +291,15 @@ export function EmailAccountForm({ account, onSaved, onCancel, onSavingChange }:
                 : undefined
             }
             onSignedIn={(handle, identity) => {
+              const expected = draft.address.trim();
+              if (expected && identity && identity.toLowerCase() !== expected.toLowerCase()) {
+                return t("Google signed in as {p0}. Choose {p1} to connect that mailbox.", {
+                  p0: identity,
+                  p1: expected,
+                });
+              }
               setAuthHandle(handle);
-              setDraft((current) =>
-                identity && identity.toLowerCase() !== current.address.trim().toLowerCase()
-                  ? { ...current, address: identity }
-                  : current,
-              );
+              if (!expected && identity) set("address", identity);
             }}
           />
         </Row>

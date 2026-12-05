@@ -48,7 +48,7 @@ historical behavior provenance, not permission to install or publish an update.
 
 ## Transcript conversation layout
 
-Owner decision, 2026-11-05, confirming the 2026-11-04 Arif chat direction. Recorded decision: agent and coding sessions use the transcript layout. It has a full-width reading column, user prompts as distinct blocks, and tool and command steps as single-line summaries with details on demand. Active work and approvals stay visible. It has no bubbles and no alternating alignment. The messaging layout is recorded in feature-assistant decisions.
+Owner decision, 2026-11-05, confirming the 2026-11-04 Emir chat direction. Recorded decision: agent and coding sessions use the transcript layout. It has a full-width reading column, user prompts as distinct blocks, and tool and command steps as single-line summaries with details on demand. Active work and approvals stay visible. It has no bubbles and no alternating alignment. The messaging layout is recorded in feature-assistant decisions.
 
 Superseded in part by the shared UI standard, owner decision 2026-11-15. The user prompt
 is a borderless, quiet, right-aligned bubble (`--ui-message-bubble`,
@@ -134,3 +134,11 @@ Owner decision, 2026-12-03, on provider marks in session lists:
 
 Use the provider artwork itself for the active mark. Mute earlier marks and
 leave the surfaces behind all marks transparent.
+
+## All sessions inbox lifecycle and project scope
+
+Owner decision, 2026-12-04, superseding the 2026-11-28 seven-day project-grouped default and per-project scroll loaders:
+
+The owner asked for a flat All sessions view with optional project and status grouping, reviewed the plan, and approved it.
+
+All sessions defaults to the flat Inbox (`groupBy: "none"`) across all time (`time: "all"`), ordering Pinned, Active (actionable status first), Working (background-running or waiting conversations; returns to Active on approval/failure/interruption), Snoozed (upcoming reminders) and Settled. Project (`groupBy: "project"`, where working conversations stay inside their own project and project headers offer `+` New session) and Status grouping remain available in View. Active conversations load without per-project scroll spinners; only the Settled shelf pages on demand with an initial 10-row tail and explicit Show more / Show less controls whose expansion persists across project scope changes. A compact project-scope filter narrows All sessions to one or more projects (single-project scope makes New session start directly in that project), middle-click toggles settle/un-settle on settleable rows, and holding Alt reveals `1`–`9` jump hints (`Alt+1`–`Alt+9`) without conflicting with `Cmd/Ctrl+1`–`9` tab switching.

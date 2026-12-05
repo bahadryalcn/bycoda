@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, useRef, type RefObject } from "react";
+import { act, createElement, createRef, useRef, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -130,46 +130,94 @@ it("keeps global history bounded and scrollable while retaining exact active row
   expect(viewport.scrollTop).toBe(25_000);
 });
 
-it("loads a project's next page when its loader row mounts and stops once done", async () => {
-  const status = new Map<string, "idle" | "loading" | "done" | "error">([
-    ["project:/workspace/one", "idle"],
-  ]);
-  const loadMore = vi.fn((key: string) => status.set(key, "loading"));
-  const props = {
-    sessions: sessions.slice(0, 3),
-    view: { groupBy: "project", sort: "newest" } as const,
-    catalog: {
+it("renders no per-project spinners, expands Settled via Show more/Show less, and starts new project sessions from headers", async () => {
+  const settledRows = Array.from({ length: 14 }, (_, index) => ({
+    id: `settled-${index}`,
+    cwd: "/workspace/one",
+    title: `Settled ${index}`,
+    harness: "codex" as const,
+    model: "gpt-5.4",
+    runtimeMode: "supervised" as const,
+    createdAt: 100 - index,
+    updatedAt: 100 - index,
+  }));
+  const loadMore = vi.fn();
+  const onNewProjectSession = vi.fn();
+  const sections = buildGlobalSessionSections(
+    [...sessions.slice(0, 3), ...settledRows],
+    { groupBy: "project", sort: "newest" },
+    () => "idle",
+    (session) => session.id.startsWith("settled-"),
+    {
       projects: [
-        { key: "/workspace/one", cwd: "/workspace/one", count: 90, latestActivityAt: 1000 },
-        // Counted but not loaded yet: its header shows before any row.
-        { key: "/workspace/three", cwd: "/workspace/three", count: 4, latestActivityAt: 500 },
+        { key: "/workspace/one", cwd: "/workspace/one", count: 3, latestActivityAt: 1000 },
       ],
-      settledCount: 0,
+      settledCount: 40,
     },
-    paging: {
-      segment: (key: string) => ({ status: status.get(key) ?? "idle" }),
-      loadMore,
-    } as GlobalSessionPaging,
-  };
-  await act(async () => root.render(createElement(Window, props)));
-  expect(loadMore).toHaveBeenCalledWith("project:/workspace/one");
-  expect(loadMore).toHaveBeenCalledWith("project:/workspace/three");
-  // The loader says how many sessions the project still holds beyond the loaded rows.
-  expect(
-    container.querySelector('[data-session-list-loader="project:/workspace/three"]')?.textContent,
-  ).toBe("4 more");
-  // Project headers carry status marks only; a total next to the spinner read as a working count.
+  );
+  // Created outside render so the harness never reads a hook ref while rendering.
+  const scrollRef = createRef<HTMLDivElement>();
+  function Harness({ jumpHintsVisible = false }: { jumpHintsVisible?: boolean }) {
+    return createElement(
+      "div",
+      { ref: scrollRef, className: "overflow-y-auto" },
+      createElement(GlobalSessionListWindow, {
+        sections,
+        scrollRef: scrollRef as RefObject<HTMLDivElement | null>,
+        isActive: () => false,
+        view: { groupBy: "project", sort: "newest" },
+        isCollapsed: () => false,
+        expandCollapsed: false,
+        onToggleCollapsed: () => {},
+        busyIds: new Set<string>(),
+        doneIds: new Set<string>(),
+        approvalIds: new Set<string>(),
+        jumpHintsVisible,
+        onNewProjectSession,
+        paging: {
+          segment: () => ({ status: "idle" }),
+          loadMore,
+        } as GlobalSessionPaging,
+        renderSession: (session, _active, _pinned, _grouped, jumpHint) =>
+          createElement(
+            "div",
+            { "data-session-id": session.id, "data-jump": jumpHint ?? "" },
+            session.title,
+          ),
+      }),
+    );
+  }
+  await act(async () => root.render(createElement(Harness)));
+  // Active projects never mount auto-spinning loaders.
+  expect(loadMore).not.toHaveBeenCalled();
+  expect(container.querySelector("[data-session-list-loader]")).toBeNull();
+  // Project headers show no total count and expose a direct New session action.
   expect(
     container.querySelector('[data-global-project-group="project:/workspace/one"]')?.textContent,
   ).not.toContain("90");
-  status.set("project:/workspace/one", "done");
-  // A counted project whose pages ended empty disappears.
-  status.set("project:/workspace/three", "done");
-  await act(async () => root.render(createElement(Window, { ...props })));
-  expect(container.querySelector("[data-session-list-loader]")).toBeNull();
-  expect(
-    container.querySelector('[data-global-project-group="project:/workspace/three"]'),
-  ).toBeNull();
+  // Settled shelf initially caps at 10 rows with an explicit "Show 25 more" button.
+  expect(container.querySelectorAll('[data-session-id^="settled-"]')).toHaveLength(10);
+  const tail = container.querySelector("[data-session-list-settled-tail]");
+  expect(tail?.textContent).toContain("Show 25 more");
+  const showMoreButton = tail?.querySelector("button");
+  await act(async () => showMoreButton?.click());
+  expect(loadMore).toHaveBeenCalledWith("settled");
+  expect(container.querySelectorAll('[data-session-id^="settled-"]')).toHaveLength(14);
+  expect(container.querySelector("[data-session-list-settled-tail]")?.textContent).toContain(
+    "Show less",
+  );
+  // Show less returns to the initial 10-row Settled tail.
+  const showLessButton = Array.from(
+    container.querySelectorAll<HTMLButtonElement>("[data-session-list-settled-tail] button"),
+  ).find((button) => button.textContent?.includes("Show less"));
+  await act(async () => showLessButton?.click());
+  expect(container.querySelectorAll('[data-session-id^="settled-"]')).toHaveLength(10);
+  // Jump hints label the first nine visible rows when Alt is held.
+  await act(async () => root.render(createElement(Harness, { jumpHintsVisible: true })));
+  const hinted = Array.from(container.querySelectorAll<HTMLElement>("[data-jump]"))
+    .map((el) => el.dataset.jump)
+    .filter(Boolean);
+  expect(hinted).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 });
 
 it("marks a folded project header with its rows' failed, interrupted and draft states", async () => {

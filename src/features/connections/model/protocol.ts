@@ -677,8 +677,8 @@ type HostCommandBody =
       commandId: string;
       sessionId: string;
       runId: string;
-      blockId: string;
-      callId: string;
+      blockId?: string;
+      callId?: string;
     }
   | {
       type: "approve";

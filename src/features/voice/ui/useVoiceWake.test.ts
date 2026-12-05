@@ -31,7 +31,7 @@ const voiced = () =>
     Math.round(4000 * Math.sin((2 * Math.PI * 150 * i) / 16000)),
   );
 let onFrame: (frame: Int16Array) => void;
-const profile = { name: "Arif", language: "en-US" };
+const profile = { name: "Emir", language: "en-US" };
 const talk = vi.fn();
 let root: ReturnType<typeof createRoot>;
 let seen: ReturnType<typeof useVoiceWake>;
@@ -95,7 +95,7 @@ it("does not listen unless the owner enabled the wake phrase", async () => {
 
 it("listens with a visible indicator and stops while a conversation is live", async () => {
   await render();
-  await vi.waitFor(() => expect(seen.indicator).toEqual({ kind: "listening", phrase: "Hey Arif" }));
+  await vi.waitFor(() => expect(seen.indicator).toEqual({ kind: "listening", phrase: "Hey Emir" }));
   let release!: () => void;
   await act(async () => {
     release = claimVoiceConversationActivity();
@@ -134,7 +134,7 @@ it("shows the voice pack notice without opening the microphone when recognition 
 });
 
 it("starts Talk once on a match, with the capture already released", async () => {
-  mocks.recognize.mockResolvedValue("hey arif");
+  mocks.recognize.mockResolvedValue("hey emir");
   await render();
   await vi.waitFor(() => expect(mocks.open).toHaveBeenCalledTimes(1));
   await speak();
@@ -147,13 +147,13 @@ it("starts Talk once on a match, with the capture already released", async () =>
 });
 
 it("toggles the saved wake preference without replacing the saved phrase", async () => {
-  saveVoiceSettings({ ...loadVoiceSettings(), wakePhrase: "Hello Arif" });
+  saveVoiceSettings({ ...loadVoiceSettings(), wakePhrase: "Hello Emir" });
   await render();
   seen.setEnabled(true);
   expect(loadVoiceSettings().wakeEnabled).toBe(true);
   seen.setEnabled(false);
   expect(loadVoiceSettings().wakeEnabled).toBeUndefined();
-  expect(loadVoiceSettings().wakePhrase).toBe("Hello Arif");
+  expect(loadVoiceSettings().wakePhrase).toBe("Hello Emir");
 });
 
 it("stops for dictation, rejects late ASR and rearms after dictation ends", async () => {
@@ -172,7 +172,7 @@ it("stops for dictation, rejects late ASR and rearms after dictation ends", asyn
       reportDictation(owner, { state: "listening", visible: true, stop: () => {} }),
     );
     expect(mocks.close).toHaveBeenCalledTimes(1);
-    await act(async () => finish("hey arif"));
+    await act(async () => finish("hey emir"));
     expect(talk).not.toHaveBeenCalled();
     expect(seen.indicator).toBeNull();
   } finally {

@@ -8,7 +8,9 @@ it("fades only real overflow, remeasures resize/rename and disconnects observers
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let width = 100;
   let textWidth = 80;
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+  const widthReads = vi
+    .spyOn(HTMLElement.prototype, "clientWidth", "get")
+    .mockImplementation(() => width);
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(() => textWidth);
   const observers: {
     callback: ResizeObserverCallback;
@@ -34,22 +36,28 @@ it("fades only real overflow, remeasures resize/rename and disconnects observers
   try {
     act(() => root.render(createElement(TabLabel, null, "Short")));
     const label = container.querySelector("span")!;
+    expect(widthReads).not.toHaveBeenCalled();
     expect(label.hasAttribute("data-overflow")).toBe(false);
     expect(observers[0].observe).toHaveBeenCalledWith(label);
     textWidth = 150;
-    act(() => observers[0].callback([], {} as ResizeObserver));
+    const deliver = () =>
+      observers
+        .at(-1)!
+        .callback([{ target: label } as unknown as ResizeObserverEntry], {} as ResizeObserver);
+    act(deliver);
     expect(label.getAttribute("data-overflow")).toBe("true");
     width = 200;
-    act(() => observers[0].callback([], {} as ResizeObserver));
+    act(deliver);
     expect(label.hasAttribute("data-overflow")).toBe(false);
     width = 100;
     textWidth = 160;
     act(() => root.render(createElement(TabLabel, null, "A longer renamed tab")));
+    expect(observers).toHaveLength(2);
+    expect(observers[1].observe).toHaveBeenCalledWith(label);
+    act(deliver);
     expect(label.getAttribute("data-overflow")).toBe("true");
-    expect(observers).toHaveLength(1);
-    expect(observers[0].disconnect).not.toHaveBeenCalled();
     act(() => root.render(null));
-    expect(observers[0].disconnect).toHaveBeenCalledOnce();
+    expect(observers.at(-1)!.disconnect).toHaveBeenCalledOnce();
   } finally {
     act(() => root.unmount());
     vi.restoreAllMocks();
@@ -60,11 +68,15 @@ it("fades only real overflow, remeasures resize/rename and disconnects observers
 it("keeps clipped text accessible without native titles, preserves the extension and names the dirty mark", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let textWidth = 80;
+  let notify: ResizeObserverCallback;
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => 100);
   vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(() => textWidth);
   vi.stubGlobal(
     "ResizeObserver",
     class {
+      constructor(callback: ResizeObserverCallback) {
+        notify = callback;
+      }
       observe = vi.fn();
       disconnect = vi.fn();
     },
@@ -77,6 +89,12 @@ it("keeps clipped text accessible without native titles, preserves the extension
     textWidth = 140;
     act(() =>
       root.render(createElement(TabLabel, { title: true }, "Quarterly-report.final.v2.tsx")),
+    );
+    act(() =>
+      notify(
+        [{ target: container.querySelector("span")! } as unknown as ResizeObserverEntry],
+        {} as ResizeObserver,
+      ),
     );
     expect(container.querySelector("span")!.hasAttribute("title")).toBe(false);
     expect(container.querySelector("span")!.textContent).toBe("Quarterly-report.final.v2.tsx");

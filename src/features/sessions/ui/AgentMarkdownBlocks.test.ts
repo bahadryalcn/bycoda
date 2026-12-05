@@ -41,7 +41,8 @@ it("styles every heading level, strictly descending", () => {
       title: 16,
       heading: 20,
     };
-    return token ? tokens[token]! : Number.parseFloat(value);
+    if (token) return tokens[token]!;
+    return Number.parseFloat(value) * (value.trim().endsWith("rem") ? 16 : 1);
   };
   const sizes = [1, 2, 3, 4, 5, 6].map((level) => {
     const block = ruleFor(`.agent-markdown [data-streamdown="heading-${level}"]`);

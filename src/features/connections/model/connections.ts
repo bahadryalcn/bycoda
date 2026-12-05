@@ -1543,13 +1543,22 @@ export function useRemoteMachineOnline(machineId?: string): boolean | undefined 
 
 const historyKey = (project: string) => `bycoda.remote-history.v2:${project}`;
 
+// Session switches look this list up many times; parse it again only when its stored text changed.
+const parsedHistory = new Map<string, { raw: string; sessions: HostSessionSummary[] }>();
+
 function cachedSessions(project: string): HostSessionSummary[] {
+  const raw = localStorage.getItem(historyKey(project)) ?? "[]";
+  const parsed = parsedHistory.get(project);
+  if (parsed?.raw === raw) return parsed.sessions;
+  let sessions: HostSessionSummary[] = [];
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(historyKey(project)) ?? "[]");
-    return Array.isArray(value) ? (value as HostSessionSummary[]) : [];
+    const value: unknown = JSON.parse(raw);
+    if (Array.isArray(value)) sessions = value as HostSessionSummary[];
   } catch {
-    return [];
+    // A damaged cache reads as empty.
   }
+  parsedHistory.set(project, { raw, sessions });
+  return sessions;
 }
 /** Ids of the host sessions last listed for a remote project (its `remote://` path). */
 export function cachedRemoteSessionIds(project: string): string[] {

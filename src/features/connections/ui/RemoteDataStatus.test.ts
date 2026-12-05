@@ -34,6 +34,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("never announces or records a stale preview verified during startup grace", async () => {
+  vi.useFakeTimers();
+  const record = vi.fn();
+  const render = (phase: RemoteDataState["phase"]) =>
+    act(() =>
+      root.render(
+        createElement(
+          "div",
+          null,
+          createElement(ToastRegion, { onRecord: record }),
+          createElement(RemoteDataStatus, {
+            state: { phase, updatedAt: 1000 },
+            presentation: "notice",
+          }),
+        ),
+      ),
+    );
+  try {
+    render("stale");
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    expect(document.body.querySelector('[data-remote-data-state="stale"]')).toBeNull();
+    render("ready");
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(record).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("does no clock formatting for a healthy notice during streamed updates", () => {
   const clock = vi.spyOn(Date.prototype, "toLocaleTimeString");
   try {
@@ -124,6 +153,7 @@ it.each(["ready", "empty", "loading", "refreshing", "stale", "error"] as const)(
       expect(document.body.querySelectorAll("[data-remote-data-state]")).toHaveLength(0);
       act(() => vi.advanceTimersByTime(LOADING_DELAY_MS));
     }
+    if (phase === "stale" || phase === "error") act(() => vi.advanceTimersByTime(3_000));
     vi.useRealTimers();
     expect(document.body.querySelectorAll("[data-remote-data-state]")).toHaveLength(1);
     // A notice is a floating card in the shared alert stack, outside the pane.
@@ -147,6 +177,7 @@ it.each(["ready", "empty", "loading", "refreshing", "stale", "error"] as const)(
 );
 
 it("closes a floating notice until its state changes", () => {
+  vi.useFakeTimers();
   const render = (state: RemoteDataState) =>
     act(() =>
       root.render(
@@ -154,6 +185,8 @@ it("closes a floating notice until its state changes", () => {
       ),
     );
   render({ phase: "error", updatedAt: 1000, error: "Read failed" });
+  act(() => vi.advanceTimersByTime(3_000));
+  vi.useRealTimers();
   const close = document.body.querySelector<HTMLButtonElement>(
     'button[aria-label="Dismiss notice"]',
   )!;
@@ -196,6 +229,7 @@ it("does not call retained data current while the owning connection is unavailab
 });
 
 it("keeps an independent data error actionable beside a shared connection warning", () => {
+  vi.useFakeTimers();
   const onRefresh = vi.fn();
   act(() =>
     root.render(
@@ -209,6 +243,9 @@ it("keeps an independent data error actionable beside a shared connection warnin
       }),
     ),
   );
+  expect(document.body.querySelector('[role="alert"]')).toBeNull();
+  act(() => vi.advanceTimersByTime(3_000));
+  vi.useRealTimers();
   expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
     "SSH connection failed for this operation",
   );
@@ -217,6 +254,7 @@ it("keeps an independent data error actionable beside a shared connection warnin
 });
 
 it("shows a background refresh only inside the refresh button", () => {
+  vi.useFakeTimers();
   act(() =>
     root.render(
       createElement(RemoteDataStatus, {
@@ -226,6 +264,10 @@ it("shows a background refresh only inside the refresh button", () => {
       }),
     ),
   );
+  expect(container.querySelector("button")?.getAttribute("aria-disabled")).toBe("true");
+  expect(container.querySelector('[role="status"]')).toBeNull();
+  act(() => vi.advanceTimersByTime(LOADING_DELAY_MS));
+  vi.useRealTimers();
   expect(container.querySelector("button span")).not.toBeNull();
 });
 
@@ -246,9 +288,10 @@ it("retries a busy machine in the toolbar instead of showing an error", async ()
       ),
     );
     expect(container.querySelector("[data-remote-data-state]")?.tagName).toBe("SPAN");
-    expect(document.body.textContent).toContain("The machine is busy. Retrying…");
+    expect(document.body.textContent).not.toContain("The machine is busy. Retrying…");
     expect(document.body.textContent).not.toContain("Couldn’t refresh");
     await act(async () => vi.advanceTimersByTime(2_000));
+    expect(document.body.textContent).toContain("The machine is busy. Retrying…");
     expect(onRefresh).toHaveBeenCalledOnce();
   } finally {
     vi.useRealTimers();
@@ -327,6 +370,7 @@ it("keeps an open conversation's retained data quiet through a declared five-sec
 });
 
 it("names the machine and data of a stale notice and keeps separate notices apart", async () => {
+  vi.useFakeTimers();
   const { noticeDetailLines } = await import("./RemoteDataStatus");
   act(() =>
     root.render(
@@ -350,6 +394,8 @@ it("names the machine and data of a stale notice and keeps separate notices apar
       ),
     ),
   );
+  act(() => vi.advanceTimersByTime(3_000));
+  vi.useRealTimers();
   const text = document.body.querySelector("[data-toast-region]")?.textContent ?? "";
   expect(text).toContain("Showing last loaded conversation.");
   expect(text).toContain("Showing last loaded Jira board.");

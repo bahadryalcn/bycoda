@@ -4,6 +4,7 @@ import type {
   BrowserSignInPoll,
   BrowserSignInPurpose,
   BrowserSignInStart,
+  MailSendContent,
   MessageThread,
   MessagingAccount,
   MicrosoftDevicePoll,
@@ -83,8 +84,24 @@ export function replyToThread(
   threadId: string,
   body: string,
   requestId: string,
+  mail?: MailSendContent,
 ): Promise<ThreadMessage> {
-  return invoke<ThreadMessage>("messaging_reply", { accountId, threadId, body, requestId });
+  return invoke<ThreadMessage>("messaging_reply", {
+    accountId,
+    threadId,
+    body,
+    requestId,
+    ...(mail ? { mail } : {}),
+  });
+}
+
+export function sendMail(
+  accountId: string,
+  body: string,
+  requestId: string,
+  mail: MailSendContent,
+): Promise<ThreadMessage> {
+  return invoke<ThreadMessage>("messaging_send_mail", { accountId, body, requestId, mail });
 }
 
 export function startMicrosoftDeviceSignIn(

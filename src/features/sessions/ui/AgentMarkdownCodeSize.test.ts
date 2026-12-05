@@ -92,6 +92,13 @@ it("copies a long fence completely, reports failure and supports retry and selec
       root.render(createElement(AgentMarkdown, { text: `\`\`\`markdown\n${code}\n\`\`\`` })),
     );
     const shell = container.querySelector<HTMLElement>(".markdown-code-shell")!;
+    expect(shell.dataset.clamped).toBe("true");
+    const expandButton = shell.querySelector<HTMLButtonElement>(
+      ".markdown-code-expand-bar button",
+    )!;
+    expect(expandButton.textContent).toContain("300");
+    await act(async () => expandButton.click());
+    expect(shell.dataset.clamped).toBeUndefined();
     const button = shell.querySelector<HTMLButtonElement>('[aria-label="Copy code"]')!;
     await act(async () => button.click());
     expect(button.getAttribute("aria-label")).toContain("Copy failed");

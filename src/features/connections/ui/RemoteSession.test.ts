@@ -3164,6 +3164,38 @@ it("applies effort changes directly and uses them on the next turn", async () =>
   expect(byLabel("Codex GPT Test")?.getAttribute("aria-label")).toBe("Codex GPT Test, effort Low");
 });
 
+it("opens an existing conversation without flashing a model warning during a short probe failure", async () => {
+  openExistingChat();
+  catalog = { models: {}, errors: { codex: "Model probe failed" } };
+  const warnings: string[] = [];
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.textContent?.includes("Couldn’t load models")) warnings.push(node.textContent);
+      }
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  const reads = () =>
+    vi
+      .mocked(invoke)
+      .mock.calls.filter(
+        ([, input]) => (input as { method?: string } | undefined)?.method === "models.list",
+      ).length;
+  try {
+    await render();
+    expect(reads()).toBeGreaterThan(0);
+    const beforeRecovery = reads();
+    catalog = { models: { codex: [gpt] }, errors: {} };
+    await act(async () => {
+      await vi.waitFor(() => expect(reads()).toBeGreaterThan(beforeRecovery), { timeout: 4_000 });
+    });
+    expect(warnings).toEqual([]);
+  } finally {
+    observer.disconnect();
+  }
+});
+
 it("keeps a saved model's effort editable when the host catalog fails", async () => {
   openExistingChat();
   host = { ...host!, session: { ...host!.session, modelSettings: { reasoningEffort: "high" } } };
@@ -5266,8 +5298,7 @@ slow("uses the tail baseline when the control channel recovers with a reset", as
     machineChangesReset = true;
     await new Promise((resolve) => setTimeout(resolve, 300));
   });
-  expect(document.body.textContent).toContain(STALE_NOTICE);
-  expect(document.body.querySelector('[aria-label="Refresh conversation"]')).not.toBeNull();
+  expectNoReadNotice();
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 7_500));
   });
@@ -5288,8 +5319,7 @@ slow(
       machineSessionDeleted = true;
       await new Promise((resolve) => setTimeout(resolve, 300));
     });
-    expect(document.body.textContent).toContain(STALE_NOTICE);
-    expect(document.body.querySelector('[aria-label="Refresh conversation"]')).not.toBeNull();
+    expectNoReadNotice();
     const contentReads = vi.mocked(invoke).mock.calls.filter((call) => {
       const input = call[1] as { method?: string } | undefined;
       return input?.method === "sessions.sync" || input?.method === "sessions.page";

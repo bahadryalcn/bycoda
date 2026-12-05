@@ -30,7 +30,7 @@ beforeEach(() => {
   voice.listeners.clear();
   voice.preview.mockReset().mockResolvedValue(undefined);
   snapshot = {
-    profile: { name: "Arif", setupComplete: true, voiceSetupComplete: true, language: "tr" },
+    profile: { name: "Emir", setupComplete: true, voiceSetupComplete: true, language: "tr" },
     briefing: { id: "brief", text: "Retained safe summary" },
     memory: [],
   };
@@ -42,7 +42,7 @@ it("uses fresh exact briefing text with the existing output-only completion port
   expect(voice.preview).toHaveBeenCalledTimes(1);
   const args = voice.preview.mock.calls[0];
   expect(args[1]).toBe("tr");
-  expect(args[2]).toBe("Arif");
+  expect(args[2]).toBe("Emir");
   expect(args[5]).toBe("Retained safe summary");
   expect(args[7]).toEqual({ complete: true });
   expect(voice.listeners.size).toBe(0);

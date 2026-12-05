@@ -42,6 +42,8 @@ export type SessionConfigOption = {
   category?: string;
   type?: string;
   currentValue?: string | boolean;
+  /** Advertised value ids when the option is a select; absent for free-form or boolean options. */
+  values?: string[];
 };
 
 export function antigravityPromptBlocks(
@@ -258,13 +260,9 @@ export function eventsFromAcpUpdate(params: unknown): HarnessEvent[] {
   return usageFromUpdate(update);
 }
 
-/** Discover models and reasoning controls from standard ACP session config. */
-export function modelsFromSessionNew(raw: unknown): AgentModel[] {
-  const rec = asRecord(raw);
-  const options = Array.isArray(rec?.configOptions) ? rec.configOptions : [];
-  const modelId = extractModelConfigId(readConfigOptions(options));
-  const modelOption = options.map(asRecord).find((item) => item?.id === modelId);
-  const choices = configChoices(modelOption?.options);
+/** Extract the Reasoning (`thought_level`) setting from one ACP `configOptions` array. */
+export function thoughtLevelSettingsFromConfigOptions(rawOptions: unknown): ModelSetting[] {
+  const options = Array.isArray(rawOptions) ? rawOptions : [];
   const settings: ModelSetting[] = [];
   for (const item of options) {
     const option = asRecord(item);
@@ -274,12 +272,85 @@ export function modelsFromSessionNew(raw: unknown): AgentModel[] {
     const current = String(option.currentValue ?? "");
     settings.push({
       id: "effort",
-      label: "Effort",
+      label: "Reasoning",
       kind: "select",
       value: values.some((choice) => choice.value === current) ? current : values[0].value,
       options: values,
     });
   }
+  return settings;
+}
+
+const GEMINI_4_FAMILY_ORDER = ["neon", "carbon", "hydrogen", "argon"];
+
+function antigravityModelSortRank(model: AgentModel): readonly [number, number] {
+  const id = (model.nativeId ?? model.id).toLowerCase();
+  const name = model.name.toLowerCase();
+  if (id.includes("orchestrator") || name.startsWith("orchestrator")) {
+    const family = GEMINI_4_FAMILY_ORDER.findIndex(
+      (item) => id.includes(item) || name.includes(item),
+    );
+    return [1, family >= 0 ? family : GEMINI_4_FAMILY_ORDER.length];
+  }
+  if (id.startsWith("gemini-") || name.startsWith("gemini ")) {
+    const gemini4 = /^gemini-4-([a-z0-9]+)/.exec(id)?.[1];
+    const family = gemini4 ? GEMINI_4_FAMILY_ORDER.indexOf(gemini4) : -1;
+    return [0, family >= 0 ? family : GEMINI_4_FAMILY_ORDER.length];
+  }
+  if (id.startsWith("claude-") || name.startsWith("claude ")) {
+    return [2, id.includes("opus") ? 0 : id.includes("sonnet") ? 1 : 2];
+  }
+  return [3, 0];
+}
+
+/**
+ * Order Antigravity models consistently with direct Gemini models first,
+ * followed by Orchestrator workflows, then Claude models and any others.
+ */
+export function orderAntigravityModels(models: readonly AgentModel[]): AgentModel[] {
+  return models
+    .map((model, index) => ({ model, index, rank: antigravityModelSortRank(model) }))
+    .sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.index - b.index)
+    .map((entry) => entry.model);
+}
+
+/** Model selector id, current value and choices advertised by an ACP `session/new` result. */
+export function sessionModelConfig(raw: unknown): {
+  configId: string;
+  currentValue?: string;
+  choices: ModelSettingChoice[];
+} {
+  const rec = asRecord(raw);
+  const options = Array.isArray(rec?.configOptions) ? rec.configOptions : [];
+  const configId = extractModelConfigId(readConfigOptions(options));
+  const modelOption = options.map(asRecord).find((item) => item?.id === configId);
+  const currentValue =
+    typeof modelOption?.currentValue === "string" && modelOption.currentValue.trim()
+      ? modelOption.currentValue.trim()
+      : undefined;
+  return {
+    configId,
+    currentValue,
+    choices: configChoices(modelOption?.options),
+  };
+}
+
+/**
+ * Discover models and per-model reasoning controls from ACP session config.
+ * When `perModelConfigOptions` is supplied (from probing each model via
+ * `session/set_config_option`), each model receives only its own advertised
+ * `thought_level` options. Without it, a known `currentValue` receives the
+ * session's initial `thought_level` options so models without reasoning
+ * controls (e.g. Orchestrators) never inherit another model's levels.
+ */
+export function modelsFromSessionNew(
+  raw: unknown,
+  perModelConfigOptions?: ReadonlyMap<string, unknown>,
+): AgentModel[] {
+  const rec = asRecord(raw);
+  const options = Array.isArray(rec?.configOptions) ? rec.configOptions : [];
+  const { currentValue, choices } = sessionModelConfig(raw);
+  const initialSettings = thoughtLevelSettingsFromConfigOptions(options);
   const legacy = asRecord(rec?.models);
   const available = Array.isArray(legacy?.availableModels) ? legacy.availableModels : [];
   const models =
@@ -290,20 +361,30 @@ export function modelsFromSessionNew(raw: unknown): AgentModel[] {
           const value = stringField(model ?? {}, "modelId");
           return value ? [{ value, label: String(model?.name ?? value) }] : [];
         });
-  return [
+  const deduped = [
     ...new Map(
-      models.map(({ value, label }) => [
-        value,
-        {
-          id: `antigravity:${value}`,
-          harness: "antigravity" as const,
-          name: label,
-          nativeId: value,
-          ...(settings.length > 0 ? { settings } : {}),
-        },
-      ]),
+      models.map(({ value, label }) => {
+        const settings = perModelConfigOptions
+          ? perModelConfigOptions.has(value)
+            ? thoughtLevelSettingsFromConfigOptions(perModelConfigOptions.get(value))
+            : []
+          : !currentValue || currentValue === value
+            ? initialSettings
+            : [];
+        return [
+          value,
+          {
+            id: `antigravity:${value}`,
+            harness: "antigravity" as const,
+            name: label,
+            nativeId: value,
+            ...(settings.length > 0 ? { settings } : {}),
+          },
+        ] as const;
+      }),
     ).values(),
   ];
+  return orderAntigravityModels(deduped);
 }
 
 function configChoices(raw: unknown): ModelSettingChoice[] {
@@ -322,6 +403,7 @@ export function readConfigOptions(raw: unknown): SessionConfigOption[] {
     const rec = asRecord(item);
     const id = String(rec?.id ?? rec?.configId ?? "").trim();
     if (!id) return [];
+    const values = configChoices(rec?.options).map((choice) => choice.value);
     return [
       {
         id,
@@ -331,6 +413,7 @@ export function readConfigOptions(raw: unknown): SessionConfigOption[] {
           typeof rec?.currentValue === "string" || typeof rec?.currentValue === "boolean"
             ? rec.currentValue
             : undefined,
+        ...(values.length > 0 ? { values } : {}),
       },
     ];
   });

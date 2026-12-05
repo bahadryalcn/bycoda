@@ -4,7 +4,13 @@ import type { Block, ConversationRewindEntry } from "../../src/features/sessions
 import { snapshotWeight } from "../../src/features/connections/model/snapshotWeight";
 import { blockDigest, conversationHead } from "../../src/features/sync/model/conversationDigest";
 export const TRANSCRIPT_BLOCK_PREVIEW_BYTES = 64 * 1024;
+/** Safety cap for non-tool blocks; message text is sent whole up to this wire JSON size. */
+export const TRANSCRIPT_BLOCK_MAX_BYTES = 1024 * 1024;
 export const REWIND_ARCHIVE_PREVIEW_BYTES = 128 * 1024;
+
+function isToolPayloadBlock(block: Block): boolean {
+  return block.role === "tool" || block.role === "approval" || !!block.tool || !!block.agentRun;
+}
 
 function truncateJsonString(value: string, maxBytes: number): string {
   // JSON cannot use fewer bytes than UTF-16 code units. Avoid serializing an
@@ -15,6 +21,7 @@ function truncateJsonString(value: string, maxBytes: number): string {
     hi = Math.min(value.length, Math.max(0, maxBytes - 5)); // Quotes plus UTF-8 ellipsis.
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2);
+    // oxlint-disable-next-line bycoda/grapheme-safe-truncate -- a byte-budget probe only; the returned prefix drops a trailing high surrogate below.
     const candidate = value.slice(0, mid) + "…";
     if (Buffer.byteLength(JSON.stringify(candidate)) <= maxBytes) lo = mid;
     else hi = mid - 1;
@@ -28,8 +35,11 @@ function truncateJsonString(value: string, maxBytes: number): string {
   return prefix + "…";
 }
 
-/** Keeps a transcript block's shape while bounding every nested string. With
- * `digests`, a shrunk block carries the digest of the full block it was made
+/** Keeps a transcript block's shape while bounding large tool payloads and
+ * pathological blocks. Chat message text arrives whole up to the 1 MiB safety
+ * cap; attachment and generated-image transport bytes are omitted without
+ * marking the block (desktop reads them lazily via `attachments.read`). With
+ * `digests`, a marked block carries the digest of the full block it was made
  * from, so the receiver can compare it without the full content. */
 export function previewBlock(block: Block, revision: number, digests = false): Block {
   let cached = previewCache.get(block);
@@ -37,27 +47,133 @@ export function previewBlock(block: Block, revision: number, digests = false): B
     cached = buildBlockPreview(block);
     previewCache.set(block, cached);
   }
-  return cached.remote
+  return stampRemoteContent(block, cached, revision, digests);
+}
+
+function stampRemoteContent(
+  block: Block,
+  projected: { value: Block; bytes: number; remote: boolean },
+  revision: number,
+  digests: boolean,
+): Block {
+  return projected.remote
     ? {
-        ...cached.value,
+        ...projected.value,
         remoteContent: {
           revision,
-          bytes: cached.bytes,
+          bytes: projected.bytes,
           ...(digests ? { digest: blockDigest(block) } : {}),
         },
       }
-    : cached.value;
+    : projected.value;
+}
+
+function shrinkBlock(block: Block, revision: number, digests = false): Block {
+  const fullBytes = Buffer.byteLength(JSON.stringify(block));
+  return stampRemoteContent(block, shrinkBlockToPreview(block, fullBytes, true), revision, digests);
 }
 
 const previewCache = new WeakMap<Block, { value: Block; bytes: number; remote: boolean }>();
 
-function buildBlockPreview(block: Block): {
+function prepareTransportFields(block: Block): {
+  id: Block["id"];
+  role: Block["role"];
+  text: Block["text"];
+  author: Block["author"];
+  agentText: Block["agentText"];
+  turnOutcome: Block["turnOutcome"];
+  turnStoppedAt: Block["turnStoppedAt"];
+  attachments: Record<string, unknown>[] | undefined;
+  image: Record<string, unknown> | undefined;
+  rest: Record<string, unknown>;
+  omitted: boolean;
+} {
+  const {
+    id,
+    role,
+    text,
+    author,
+    agentText,
+    attachments,
+    image,
+    turnOutcome,
+    turnStoppedAt,
+    remoteContent: _remoteContent,
+    ...rest
+  } = block;
+  let omitted = Boolean(_remoteContent);
+  const attachmentSlice = attachments?.slice(0, 128);
+  if (attachments && attachments.length > 128) omitted = true;
+  const attachmentPreview = attachmentSlice?.map(
+    ({ data: _data, path: _path, previewUrl: _preview, loadPreview: _load, ...metadata }) =>
+      metadata as Record<string, unknown>,
+  );
+  const imagePreview = image
+    ? (({
+        data: _data,
+        previewUrl: _preview,
+        loadPreview: _load,
+        ...metadata
+      }: Record<string, unknown>) => metadata)(image as unknown as Record<string, unknown>)
+    : undefined;
+  return {
+    id,
+    role,
+    text,
+    author,
+    agentText,
+    turnOutcome,
+    turnStoppedAt,
+    attachments: attachmentPreview,
+    image: imagePreview,
+    rest,
+    omitted,
+  };
+}
+
+function scrubWireValue(value: unknown, depth: number, markOmitted: () => void): unknown {
+  if (typeof value === "undefined" || typeof value === "function") {
+    markOmitted();
+    return undefined;
+  }
+  if (value === null || typeof value !== "object") return value;
+  if (depth >= 16) {
+    markOmitted();
+    return undefined;
+  }
+  if (Array.isArray(value)) {
+    const result: unknown[] = [];
+    for (const item of value) {
+      const next = scrubWireValue(item, depth + 1, markOmitted);
+      if (next !== undefined) result.push(next);
+    }
+    return result;
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    // JSON has no such field, so leaving it out loses nothing.
+    if (item === undefined) continue;
+    if (["data", "previewUrl", "loadPreview"].includes(key)) {
+      markOmitted();
+      continue;
+    }
+    const next = scrubWireValue(item, depth + 1, markOmitted);
+    if (next !== undefined) result[key] = next;
+  }
+  return result;
+}
+
+function shrinkBlockToPreview(
+  block: Block,
+  fullBytes: number,
+  forceMarker: boolean,
+): {
   value: Block;
   bytes: number;
   remote: boolean;
 } {
-  const fullBytes = Buffer.byteLength(JSON.stringify(block));
-  let omitted = false;
+  const fields = prepareTransportFields(block);
+  let omitted = fields.omitted;
   let remaining = TRANSCRIPT_BLOCK_PREVIEW_BYTES - 96;
   const clip = (value: unknown, depth: number): unknown => {
     if (typeof value === "string") {
@@ -124,63 +240,28 @@ function buildBlockPreview(block: Block): {
     }
     return result;
   };
-  const {
-    id,
-    role,
-    text,
-    author,
-    agentText,
-    attachments,
-    turnOutcome,
-    turnStoppedAt,
-    remoteContent: _remoteContent,
-    ...rest
-  } = block;
-  if (_remoteContent) omitted = true;
-  const attachmentPreview = attachments?.slice(0, 128);
-  if (attachments && attachments.length > 128) omitted = true;
   const prepared = {
-    id,
-    role,
+    id: fields.id,
+    role: fields.role,
     // Before the text, which can use up the budget: without them it would look like the owner's.
-    ...(author ? { author } : {}),
-    ...(agentText ? { agentText } : {}),
-    text: truncateJsonString(text, 32 * 1024),
-    ...(turnOutcome ? { turnOutcome } : {}),
-    ...(turnStoppedAt !== undefined ? { turnStoppedAt } : {}),
-    ...(attachmentPreview
-      ? {
-          attachments: attachmentPreview.map(
-            ({
-              data: _data,
-              path: _path,
-              previewUrl: _preview,
-              loadPreview: _load,
-              ...metadata
-            }) => {
-              if (
-                _data !== undefined ||
-                _path !== undefined ||
-                _preview !== undefined ||
-                _load !== undefined
-              )
-                omitted = true;
-              return metadata;
-            },
-          ),
-        }
-      : {}),
-    ...rest,
+    ...(fields.author ? { author: fields.author } : {}),
+    ...(fields.agentText ? { agentText: fields.agentText } : {}),
+    text: truncateJsonString(fields.text, 32 * 1024),
+    ...(fields.turnOutcome ? { turnOutcome: fields.turnOutcome } : {}),
+    ...(fields.turnStoppedAt !== undefined ? { turnStoppedAt: fields.turnStoppedAt } : {}),
+    ...(fields.attachments ? { attachments: fields.attachments } : {}),
+    ...(fields.image ? { image: fields.image } : {}),
+    ...fields.rest,
   };
   if (prepared.text.length < block.text.length) omitted = true;
   const preview = clip(prepared, 0) as Block | undefined;
-  let marker = fullBytes > TRANSCRIPT_BLOCK_PREVIEW_BYTES || omitted;
-  if (
-    block.tool?.output &&
-    (preview?.tool?.output?.length ?? 0) < block.tool.output.length &&
-    preview?.tool
-  )
-    preview.tool.outputTruncated = true;
+  let marker = forceMarker || omitted;
+  const toolShortened =
+    (!!block.tool?.output && (preview?.tool?.output?.length ?? 0) < block.tool.output.length) ||
+    (!!block.tool?.detail && (preview?.tool?.detail?.length ?? 0) < block.tool.detail.length) ||
+    (!!block.tool?.preview?.output &&
+      (preview?.tool?.preview?.output?.length ?? 0) < block.tool.preview.output.length);
+  if (toolShortened && preview?.tool) preview.tool.outputTruncated = true;
   let result = {
     ...(preview ?? { id: block.id, role: block.role, text: prepared.text }),
     id: block.id,
@@ -198,6 +279,44 @@ function buildBlockPreview(block: Block): {
     } as Block;
   }
   return { value: result, bytes: fullBytes, remote: marker };
+}
+
+function buildBlockPreview(block: Block): {
+  value: Block;
+  bytes: number;
+  remote: boolean;
+} {
+  const fullBytes = Buffer.byteLength(JSON.stringify(block));
+  if (isToolPayloadBlock(block)) return shrinkBlockToPreview(block, fullBytes, false);
+  const fields = prepareTransportFields(block);
+  let omitted = fields.omitted;
+  const scrubbedRest = scrubWireValue(fields.rest, 0, () => {
+    omitted = true;
+  }) as Record<string, unknown>;
+  const candidate = {
+    id: fields.id,
+    role: fields.role,
+    ...(fields.author ? { author: fields.author } : {}),
+    ...(fields.agentText ? { agentText: fields.agentText } : {}),
+    text: fields.text,
+    ...(fields.turnOutcome ? { turnOutcome: fields.turnOutcome } : {}),
+    ...(fields.turnStoppedAt !== undefined ? { turnStoppedAt: fields.turnStoppedAt } : {}),
+    ...(fields.attachments ? { attachments: fields.attachments } : {}),
+    ...(fields.image ? { image: fields.image } : {}),
+    ...scrubbedRest,
+  } as Block;
+  const candidateBytes = Buffer.byteLength(JSON.stringify(candidate));
+  if (candidateBytes <= TRANSCRIPT_BLOCK_MAX_BYTES) {
+    if (!omitted) return { value: candidate, bytes: fullBytes, remote: false };
+    if (candidateBytes + 128 <= TRANSCRIPT_BLOCK_MAX_BYTES) {
+      return {
+        value: { ...candidate, remoteContent: { revision: 0, bytes: fullBytes } } as Block,
+        bytes: fullBytes,
+        remote: true,
+      };
+    }
+  }
+  return shrinkBlockToPreview(block, fullBytes, true);
 }
 
 export function previewSession(value: HostSession, digests = false): HostSession {
@@ -393,8 +512,10 @@ export function transcriptPage(
   const boundedSession = preview
     ? { ...value.session, ...previewRewindHistory(value.session) }
     : value.session;
+  const head = digests ? withHead(value) : {};
   const emptyPage = {
     ...metadata,
+    ...head,
     session: { ...boundedSession, blocks: [] },
     history: {
       before: 0,
@@ -406,26 +527,31 @@ export function transcriptPage(
   if (preview && pageOverhead >= 1024 * 1024)
     throw new Error("Transcript metadata exceeds the page transfer budget");
   const blockBudget = preview ? 1024 * 1024 - pageOverhead : 1024 * 1024;
+  const pageBlocks: Block[] = [];
   while (start > 0 && end - start < 100) {
     const block = value.session.blocks[start - 1]!;
-    const bounded = preview ? previewBlock(block, value.revision, digests) : block;
-    const size = Buffer.byteLength(JSON.stringify(bounded));
-    if (preview && start === end && size > blockBudget)
-      throw new Error("Transcript metadata leaves no room for a bounded page");
-    if (bytes + size > blockBudget && start < end) break;
-    bytes += size;
+    let bounded = preview ? previewBlock(block, value.revision, digests) : block;
+    let size = Buffer.byteLength(JSON.stringify(bounded));
+    const separator = pageBlocks.length ? 1 : 0;
+    if (preview && start === end && size > blockBudget) {
+      bounded = shrinkBlock(block, value.revision, digests);
+      size = Buffer.byteLength(JSON.stringify(bounded));
+      if (size > blockBudget)
+        throw new Error("Transcript metadata leaves no room for a bounded page");
+    }
+    if (bytes + separator + size > blockBudget && start < end) break;
+    bytes += separator + size;
+    pageBlocks.unshift(bounded);
     start--;
   }
   const beforeCursor = start > 0 ? start : undefined;
   return {
     value: {
       ...metadata,
-      ...(digests ? withHead(value) : {}),
+      ...head,
       session: {
         ...boundedSession,
-        blocks: value.session.blocks
-          .slice(start, end)
-          .map((block) => (preview ? previewBlock(block, value.revision, digests) : block)),
+        blocks: pageBlocks,
       },
       history: {
         before: beforeCursor,

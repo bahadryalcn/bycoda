@@ -26,6 +26,7 @@ import { parseStandaloneHttpUrl } from "../model/linkPreview";
 import { isExternalUrl, openExternal } from "../../../platform/tauri/openExternal";
 import { hasControlCharacters } from "../../../shared/lib/controlCharacters";
 import {
+  Children,
   createContext,
   isValidElement,
   memo,
@@ -107,6 +108,9 @@ import { resolveInboxMediaUrl } from "../../inbox/model/inboxMedia";
 import { isNoteImagePath } from "../../notes";
 import { InboxMedia } from "../../inbox/ui/InboxMedia";
 import { isLocalMediaPath, LocalMedia } from "./LocalMedia";
+import { RemoteImage } from "./RemoteImage";
+import { mergeConsecutiveImageBlocks } from "../model/markdownImageGallery";
+import { parseHttpUrl } from "../model/userHttpLink";
 import { useNearViewport } from "./useNearViewport";
 import { DocumentImage, ImageAltText } from "./DocumentImage";
 import { resolveDocumentImage } from "../../../shared/lib/paths";
@@ -272,6 +276,7 @@ type FileLinkMenu = {
 const FileOpenContext = createContext<{
   cwd?: string;
   documentPath?: string;
+  streaming?: boolean;
   resolveInMessage?: (path: string) => Promise<string>;
   checkFileMissing?: (path: string) => Promise<boolean>;
   onOpenFile?: OpenFileFn;
@@ -285,6 +290,7 @@ const FileOpenContext = createContext<{
 
 const RemoteMediaContext = createContext<{ enabled: boolean; base?: string }>({ enabled: false });
 const LocalMediaContext = createContext(false);
+const MediaGalleryContext = createContext(false);
 const InlineMediaShelfContext = createContext<HTMLDivElement | null | undefined>(undefined);
 const MarkdownLinkLabelContext = createContext(false);
 const MarkdownTableCopyContext = createContext(false);
@@ -350,7 +356,8 @@ function MarkdownLink({
   const { enabled: allowRemoteMedia, base: remoteBase } = useContext(RemoteMediaContext);
   const localMedia = useContext(LocalMediaContext);
   const mediaShelf = useContext(InlineMediaShelfContext);
-  const { cwd, resolveInMessage, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
+  const { cwd, streaming, resolveInMessage, onOpenFile, onFileContextMenu } =
+    useContext(FileOpenContext);
   const machine = useDevelopmentLinkMachine(cwd, href);
   const sessionId = useContext(TranscriptSessionId);
   const openIntegration = useContext(ChatIntegrationOpenContext);
@@ -473,15 +480,17 @@ function MarkdownLink({
     >
       {machine ? `${machine} · ` : null}
       {file ? (
-        <FileReferenceBody name={fileLeaf} isDir={fileIsDir}>
-          {labelContent}
-        </FileReferenceBody>
+        <MarkdownLinkLabelContext.Provider value>
+          <FileReferenceBody name={fileLeaf} isDir={fileIsDir} line={file.navigation?.line}>
+            {children}
+          </FileReferenceBody>
+        </MarkdownLinkLabelContext.Provider>
       ) : (
         labelContent
       )}
     </Link>
   );
-  const localMediaFile = localMedia && file && isLocalMediaPath(file.path) ? file : undefined;
+  const localMediaFile = localMedia && file && isLocalMediaPath(file.path, cwd) ? file : undefined;
   const inlineMedia = previewMedia && !isNoteImagePath(href ?? "") ? localMediaFile : undefined;
   // A markdown link title (a cited source) shows in the shared tooltip, not a native one.
   const titledLink = title ? <Tooltip label={title}>{anchor}</Tooltip> : anchor;
@@ -502,6 +511,8 @@ function MarkdownLink({
       <LocalMedia
         key={inlineMedia.path}
         path={inlineMedia.path}
+        cwd={cwd}
+        streaming={streaming}
         resolvePath={resolveInMessage}
         label={label || inlineMedia.path}
         onOpen={onOpenFile ? () => onOpenFile(inlineMedia.path, inlineMedia.navigation) : undefined}
@@ -565,7 +576,8 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
   const t = useT();
   const incomplete = useIsCodeFenceIncomplete();
   const block = Object.prototype.hasOwnProperty.call(props, "data-block");
-  const { cwd, resolveInMessage, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
+  const { cwd, streaming, resolveInMessage, onOpenFile, onFileContextMenu } =
+    useContext(FileOpenContext);
   const localMedia = useContext(LocalMediaContext);
   const mediaShelf = useContext(InlineMediaShelfContext);
   const inLinkLabel = useContext(MarkdownLinkLabelContext);
@@ -702,13 +714,15 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
       );
     }
     if (!localMedia || !file) return code;
-    if (!isLocalMediaPath(file.path))
+    if (!isLocalMediaPath(file.path, cwd))
       return <ChatFileReference path={file.path}>{code}</ChatFileReference>;
     // Use the same local preview for a media path written as code or as a link.
     const preview = (
       <LocalMedia
         key={file.path}
         path={file.path}
+        cwd={cwd}
+        streaming={streaming}
         resolvePath={resolveInMessage}
         label={fileName || text}
         onOpen={open}
@@ -798,6 +812,18 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
   );
 }
 
+const LONG_CODE_LINE_LIMIT = 28;
+
+function countCodeLines(code: string): number {
+  if (!code) return 0;
+  let lines = 1;
+  const end = code.endsWith("\n") ? code.length - 1 : code.length;
+  for (let index = 0; index < end; index += 1) {
+    if (code.charCodeAt(index) === 10) lines += 1;
+  }
+  return lines;
+}
+
 function MarkdownCodeShell({
   code,
   language,
@@ -809,7 +835,11 @@ function MarkdownCodeShell({
 }) {
   const t = useT();
   const [collapsed, setCollapsed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const contentId = useId();
+  const totalLines = countCodeLines(code);
+  const isLong = totalLines > LONG_CODE_LINE_LIMIT;
+  const clamped = !collapsed && isLong && !expanded;
   const label = collapsed ? t("Expand code block") : t("Collapse code block");
   // Only a collapsed block shows its summary; a streaming one would otherwise
   // split every line on every frame for nothing.
@@ -824,6 +854,7 @@ function MarkdownCodeShell({
     <div
       className="markdown-code-shell markdown-code-resizable"
       data-collapsed={collapsed}
+      data-clamped={clamped ? "true" : undefined}
       data-code-identity={codeSourceFingerprint(language, code)}
       dir="ltr"
       tabIndex={0}
@@ -896,6 +927,22 @@ function MarkdownCodeShell({
         </Button>
       ) : null}
       <div id={contentId}>{children}</div>
+      {!collapsed && isLong ? (
+        <div className="markdown-code-expand-bar">
+          <Button
+            motion="none"
+            variant="ghost"
+            size="sm"
+            fullWidth
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={contentId}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? t("Show less") : t("Show all {p0} lines", { p0: String(totalLines) })}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -973,7 +1020,8 @@ function MarkdownImage({ src, alt, node: _node, ...props }: MarkdownImageProps) 
   useLocale();
   const { enabled: allowRemoteMedia, base: remoteBase } = useContext(RemoteMediaContext);
   const localMedia = useContext(LocalMediaContext);
-  const { cwd, documentPath, resolveInMessage, onOpenFile, onFileContextMenu } =
+  const inGallery = useContext(MediaGalleryContext);
+  const { cwd, documentPath, streaming, resolveInMessage, onOpenFile, onFileContextMenu } =
     useContext(FileOpenContext);
   const resolveFile = useWorkspaceFileResolver();
   const url = typeof src === "string" ? src.trim() : "";
@@ -1013,16 +1061,37 @@ function MarkdownImage({ src, alt, node: _node, ...props }: MarkdownImageProps) 
   if (isNoteImagePath(url)) {
     return <NoteAssetImage key={url} {...props} asset={url} alt={alt} />;
   }
+  const caption = alt?.trim() || undefined;
   const file = localMedia && url ? resolveFile(url, cwd) : undefined;
-  if (file && isLocalMediaPath(file.path)) {
+  if (file && isLocalMediaPath(file.path, cwd)) {
     return (
       <LocalMedia
         key={file.path}
         path={file.path}
+        cwd={cwd}
+        streaming={streaming}
         resolvePath={resolveInMessage}
-        label={alt || file.path}
+        label={caption || file.path}
+        caption={caption && caption !== url && caption !== file.path ? caption : undefined}
+        gallery={inGallery}
         onOpen={onOpenFile ? () => onOpenFile(file.path, file.navigation) : undefined}
         onContextMenu={(event) => onFileContextMenu?.(event, file.path, file.navigation)}
+        fallback={
+          <MarkdownLink href={url} previewMedia={false}>
+            {alt || url}
+          </MarkdownLink>
+        }
+      />
+    );
+  }
+  if (localMedia && parseHttpUrl(url)) {
+    return (
+      <RemoteImage
+        key={url}
+        url={url}
+        alt={alt}
+        caption={caption && caption !== url ? caption : undefined}
+        gallery={inGallery}
         fallback={
           <MarkdownLink href={url} previewMedia={false}>
             {alt || url}
@@ -1189,7 +1258,29 @@ function MarkdownProseSpan({
 const DefaultParagraph = defaultComponents.p;
 const DefaultListItem = defaultComponents.li;
 
-function MarkdownParagraph({ children, ...props }: ComponentProps<"p"> & { node?: HastElement }) {
+function isImageGalleryParagraph(node: HastElement | undefined): boolean {
+  if (!node?.children?.length) return false;
+  let images = 0;
+  for (const child of node.children) {
+    if (child.type === "text") {
+      if (child.value.trim().length > 0) return false;
+      continue;
+    }
+    if (child.type === "element" && child.tagName === "br") continue;
+    if (child.type === "element" && child.tagName === "img") {
+      images += 1;
+      continue;
+    }
+    return false;
+  }
+  return images >= 2;
+}
+
+function MarkdownParagraph({
+  children,
+  node,
+  ...props
+}: ComponentProps<"p"> & { node?: HastElement }) {
   const localMedia = useContext(LocalMediaContext);
   const [shelf, setShelf] = useState<HTMLDivElement | null>(null);
   if (!localMedia) {
@@ -1197,6 +1288,23 @@ function MarkdownParagraph({ children, ...props }: ComponentProps<"p"> & { node?
       <DefaultParagraph {...props}>{children}</DefaultParagraph>
     ) : (
       <p {...props}>{children}</p>
+    );
+  }
+  if (isImageGalleryParagraph(node)) {
+    const items = Children.toArray(children).filter(
+      (child) =>
+        !(typeof child === "string" && !child.trim()) &&
+        !(isValidElement(child) && child.type === "br"),
+    );
+    return (
+      <MediaGalleryContext.Provider value>
+        <div
+          data-media-gallery
+          className="my-2 grid grid-cols-[repeat(auto-fill,minmax(max(12rem,calc((100%-1.5rem)/3)),1fr))] gap-3"
+        >
+          {items}
+        </div>
+      </MediaGalleryContext.Provider>
     );
   }
   return (
@@ -1419,6 +1527,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
     () => ({
       cwd,
       documentPath,
+      streaming: !!streaming,
       resolveInMessage,
       checkFileMissing: streaming
         ? undefined
@@ -1505,12 +1614,14 @@ export const AgentMarkdown = memo(function AgentMarkdown({
     parsedBlocks,
     markdownStream,
   );
+  const groupedBlocks =
+    localMedia && !documentPath ? mergeConsecutiveImageBlocks(markdownBlocks) : markdownBlocks;
   const markdownPending = parsePending || renderPending;
-  const lastBlock = parsedBlocks.length - 1;
-  const parseBlocks = useCallback(() => markdownBlocks, [markdownBlocks]);
+  const lastBlock = groupedBlocks.length - 1;
+  const parseBlocks = useCallback(() => groupedBlocks, [groupedBlocks]);
   // Worker parses must change children: Streamdown's memo comparator ignores the parser callback.
   const [markdownSource] = useState(() => new IncrementalMarkdownSource());
-  const parsedSource = markdownSource.read(markdownBlocks);
+  const parsedSource = markdownSource.read(groupedBlocks);
   const pacedFadeOptions = useWordFadeWindow(paced.text);
   const arrivalFadeOptions = useArrivalFadeWindow(
     text,

@@ -235,10 +235,10 @@ export const TranscriptFind = memo(function TranscriptFind({
   return (
     <>
       {headerTrigger}
-      {/* The bar sits on the transcript column's edge (max-w-4xl, same end inset as the rows). */}
+      {/* The bar sits on the transcript column's edge (max-w-3xl, same end inset as the rows). */}
       <div className="pointer-events-none absolute inset-x-3 top-2 z-(--layer-pane-sheet) flex justify-center">
         <div
-          className={`flex w-full max-w-4xl ${side === "left" ? "justify-start" : "justify-end pe-4"}`}
+          className={`flex w-full max-w-3xl ${side === "left" ? "justify-start" : "justify-end pe-4"}`}
         >
           <div
             role="search"

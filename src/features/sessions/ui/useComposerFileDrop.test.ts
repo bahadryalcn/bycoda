@@ -32,16 +32,18 @@ function DropComposer({ id, onFiles }: { id: string; onFiles: (files: unknown[])
   const [sinkRef] = useState(() => ({
     current: {
       attachmentsSupported: true,
-      onFiles,
+      remote: false,
+      addAttachments: (incoming: unknown[]) => onFiles(incoming),
     },
   }));
   useComposerFileDrop({
     boxRef,
     enabled: true,
     disabled: false,
+    attachmentsSupported: true,
     sinkRef,
     readDroppedAttachments: (load) => {
-      void load(() => {}, 10).then((items) => onFiles(items));
+      void load(() => {}).then((items) => onFiles(items));
     },
     setPasteError: vi.fn(),
   });
@@ -105,7 +107,7 @@ it("delivers a native OS file drop only to the topmost composer, never a covered
         payload: {
           type: "drop",
           paths: ["/tmp/photo.png"],
-          position: { x: 100, y: 100 },
+          position: { x: 100, y: 100 } as never,
         },
       });
     });

@@ -50,6 +50,7 @@ it.each([false, true])("clears only the submitted job brief (newer edit=%s)", as
     jobReview: null,
     jobReviewFrozen: false,
     jobReviewEnvironment: { current: undefined },
+    jobReviewClearComposer: { current: false },
     jobBatch: { current: { start: vi.fn() } },
     jobIntents: { current: {} },
     jobReviewWriter: { cancel: vi.fn(), clear: vi.fn() },
@@ -77,7 +78,11 @@ it.each([false, true])("clears only the submitted job brief (newer edit=%s)", as
     await act(async () => root.render(createElement(Harness)));
     let pending!: Promise<void>;
     await act(async () => {
-      pending = jobs.submitJobs({ rows: [{ id: "draft" } as any], frozen: false });
+      pending = jobs.submitJobs({
+        source: "Submitted brief",
+        rows: [{ id: "draft" } as any],
+        frozen: false,
+      });
     });
     if (edited) text = "New unsent brief";
     await act(async () => {

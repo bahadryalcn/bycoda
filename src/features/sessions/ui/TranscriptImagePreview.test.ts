@@ -10,6 +10,14 @@ const mocks = vi.hoisted(() => ({
   resolve: vi.fn(),
   open: vi.fn(),
   read: vi.fn(),
+  request: vi.fn(),
+  imageStream: vi.fn(),
+  release: vi.fn(),
+}));
+vi.mock("../../connections/public/connections", () => ({
+  remoteMachineFor: async () => ({ id: "paired-machine" }),
+  remoteSessionFor: (id: string) => (id === "tab" ? "host-session" : undefined),
+  remoteRequest: mocks.request,
 }));
 vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => `asset:${path}` }));
 vi.mock("../../../platform/tauri/fs", () => ({
@@ -20,7 +28,8 @@ vi.mock("../../../platform/tauri/fs", () => ({
   // No finished copy of this version yet, so the saved mode decides how it plays.
   remoteMediaInfo: vi.fn(async () => ({ size: 1024 })),
   remoteMediaStreamUrl: vi.fn(),
-  releaseRemoteMediaLease: vi.fn(),
+  remoteTranscriptImageStreamUrl: mocks.imageStream,
+  releaseRemoteMediaLease: mocks.release,
   openPathWithDefaultApp: vi.fn(),
   revealPath: vi.fn(),
 }));
@@ -30,8 +39,8 @@ vi.mock("../../../platform/tauri/clipboard", () => ({ copyText: vi.fn() }));
 let container: HTMLDivElement;
 let root: Root;
 let actions: ReturnType<typeof useTranscriptImageOpen>;
-function Harness({ cwd = "/repo" }: { cwd?: string }) {
-  actions = useTranscriptImageOpen(cwd, mocks.open);
+function Harness({ cwd = "/repo", sessionId }: { cwd?: string; sessionId?: string }) {
+  actions = useTranscriptImageOpen(cwd, mocks.open, sessionId);
   return actions.preview;
 }
 
@@ -44,6 +53,10 @@ beforeEach(() => {
   mocks.resolve.mockImplementation(async (_cwd: string, path: string) => path);
   mocks.prepare.mockImplementation(async (path: string) => path);
   mocks.read.mockResolvedValue(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  mocks.imageStream.mockRejectedValue(
+    new Error("The connected Host does not support transcript image URLs"),
+  );
+  mocks.release.mockResolvedValue(undefined);
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test-image");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -102,6 +115,76 @@ it("retains the image lightbox and lets other documents reach the caller", async
   expect(document.querySelector('[data-modal-layer="media"]')).not.toBeNull();
   expect(document.querySelector('img[src="blob:test-image"]')).not.toBeNull();
   expect(mocks.prepare).not.toHaveBeenCalled();
+});
+
+it("opens a scoped stream before reading file bytes and releases it when the preview closes", async () => {
+  const file = "remote://machine/C:/captures/shot.jpg";
+  const url = "http://127.0.0.1:44000/opaque/shot.jpg";
+  mocks.imageStream.mockResolvedValueOnce({ url, lease: "image-lease" });
+  await act(async () =>
+    root.render(createElement(Harness, { cwd: "remote://machine/C:/repo", sessionId: "tab" })),
+  );
+  await act(async () => actions.open?.(file));
+  expect(document.querySelector(`img[src="${url}"]`)).not.toBeNull();
+  expect(mocks.imageStream).toHaveBeenCalledWith(file, "host-session");
+  expect(mocks.read).not.toHaveBeenCalled();
+  expect(mocks.request).not.toHaveBeenCalled();
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="Close image preview"]')?.click(),
+  );
+  expect(mocks.release).toHaveBeenCalledWith("image-lease");
+});
+
+it("opens a Windows image named in the remote conversation after the project read refuses it", async () => {
+  const file = "remote://machine/C:/Windows/Web/Wallpaper/img14.jpg";
+  mocks.read.mockRejectedValueOnce(
+    new Error("Host rejected request: Path is outside this machine’s projects"),
+  );
+  mocks.request
+    .mockResolvedValueOnce({ data: "/9j/", offset: 3, size: 4 })
+    .mockResolvedValueOnce({ data: "4A==", offset: 4, size: 4 });
+  await act(async () =>
+    root.render(createElement(Harness, { cwd: "remote://machine/C:/repo", sessionId: "tab" })),
+  );
+  await act(async () => actions.open?.(file));
+  expect(mocks.request).toHaveBeenCalledWith(
+    "paired-machine",
+    "attachments.read",
+    { sessionId: "host-session", path: "C:/Windows/Web/Wallpaper/img14.jpg", offset: 0 },
+    false,
+    false,
+    "machine",
+  );
+  expect(mocks.request.mock.calls.map((call) => call[2].offset)).toEqual([0, 3]);
+  expect(document.querySelector('img[src="blob:test-image"]')).not.toBeNull();
+});
+
+it("shows the Host refusal when the remote conversation does not name the image", async () => {
+  mocks.read.mockRejectedValueOnce(
+    new Error("Host rejected request: Path is outside this machine’s projects"),
+  );
+  mocks.request.mockRejectedValueOnce(new Error("This file is not named in the conversation."));
+  await act(async () =>
+    root.render(createElement(Harness, { cwd: "remote://machine/C:/repo", sessionId: "tab" })),
+  );
+  await act(async () => actions.open?.("remote://machine/C:/Windows/Web/Wallpaper/other.jpg"));
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+    "This file is not named in the conversation.",
+  );
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+});
+
+it("does not use this conversation to authorize an image on another Host", async () => {
+  const error = "Host rejected request: Path is outside this machine’s projects";
+  mocks.read.mockRejectedValueOnce(new Error(error));
+  await act(async () =>
+    root.render(createElement(Harness, { cwd: "remote://machine/C:/repo", sessionId: "tab" })),
+  );
+  await act(async () =>
+    actions.open?.("remote://other-machine/C:/Windows/Web/Wallpaper/img14.jpg"),
+  );
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(error);
+  expect(mocks.request).not.toHaveBeenCalled();
 });
 
 it("resolves a remote video through the owning workspace before preparing it", async () => {

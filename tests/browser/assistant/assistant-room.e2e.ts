@@ -566,7 +566,7 @@ for (const theme of ["light", "dark"])
       };
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&redesign`);
       const room = page.getByRole("main");
-      await expect(room.getByRole("heading", { name: "Arif", exact: true })).toBeVisible();
+      await expect(room.getByRole("heading", { name: "Emir", exact: true })).toBeVisible();
       await expect(
         room.getByText("Work tracking continues while voice is off.", { exact: true }),
       ).toHaveCount(0);
@@ -602,7 +602,7 @@ for (const theme of ["light", "dark"])
       await capture("job-detail");
       await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
       await openWrittenBrief(page);
-      const draft = room.getByRole("textbox", { name: "Give Arif a job", exact: true });
+      const draft = room.getByRole("textbox", { name: "Give Emir a job", exact: true });
       await draft.fill("Review the saved release draft");
       await room.getByRole("button", { name: "Review jobs", exact: true }).click();
       await capture("job-review");
@@ -614,7 +614,7 @@ for (const theme of ["light", "dark"])
       await openWrittenBrief(page);
       await expect(draft).toHaveValue("Review the saved release draft");
       await room.getByRole("button", { name: "Settings", exact: true }).click();
-      const settings = page.getByRole("dialog", { name: "Settings for Arif", exact: true });
+      const settings = page.getByRole("dialog", { name: "Settings for Emir", exact: true });
       await capture("settings");
       for (const section of [
         "Jobs",
@@ -647,7 +647,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`conversation summary explicit recovery ${theme} ${width}`, async ({ page }) => {
-      const output = "temp/verification/arif-assistant-room";
+      const output = "temp/verification/assistant-assistant-room";
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
@@ -729,7 +729,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`pending voice question presentation ${theme} ${width}`, async ({ page }) => {
-      const output = "temp/verification/arif-assistant-room";
+      const output = "temp/verification/assistant-assistant-room";
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
@@ -768,7 +768,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`saved assistant policy ${theme} ${width}`, async ({ page }) => {
-      const output = "temp/verification/arif-assistant-room";
+      const output = "temp/verification/assistant-assistant-room";
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&policy=1`);
@@ -798,7 +798,7 @@ for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`persistent owner question ${theme} ${width}`, async ({ page }) => {
       page.setDefaultTimeout(15000);
-      const output = "temp/verification/arif-assistant-room";
+      const output = "temp/verification/assistant-assistant-room";
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
@@ -844,7 +844,7 @@ for (const theme of ["light", "dark"])
   for (const width of [1280, 800]) {
     test(`job task deletion review ${theme} ${width}`, async ({ page }) => {
       page.setDefaultTimeout(15000);
-      const output = "temp/verification/arif-assistant-room";
+      const output = "temp/verification/assistant-assistant-room";
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
@@ -892,7 +892,7 @@ for (const theme of ["light", "dark"])
     });
     test(`job task deletion restore ${theme} ${width}`, async ({ page }) => {
       page.setDefaultTimeout(15000);
-      const output = "temp/verification/arif-assistant-room";
+      const output = "temp/verification/assistant-assistant-room";
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
@@ -927,7 +927,7 @@ for (const theme of ["light", "dark"])
     });
     test(`job task deletion Voice confirmation ${theme} ${width}`, async ({ page }) => {
       page.setDefaultTimeout(15000);
-      const output = "temp/verification/arif-assistant-room";
+      const output = "temp/verification/assistant-assistant-room";
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&voice-delete=1`);
@@ -950,7 +950,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800]) {
     test(`scheduled automation Room ${theme} ${width}`, async ({ page }) => {
-      const output = "temp/verification/arif-assistant-room";
+      const output = "temp/verification/assistant-assistant-room";
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
@@ -959,7 +959,7 @@ for (const theme of ["light", "dark"])
       page.setDefaultTimeout(15000);
       await openWrittenBrief(page);
       await page
-        .getByRole("textbox", { name: "Give Arif a job", exact: true })
+        .getByRole("textbox", { name: "Give Emir a job", exact: true })
         .fill("Create a scheduled morning review");
       await page.getByRole("button", { name: "Review jobs", exact: true }).click();
       const review = page.getByRole("dialog", { name: "Review jobs", exact: true });
@@ -1032,7 +1032,7 @@ for (const theme of ["light", "dark"])
       await expect(detail).toHaveCount(0);
     });
     test(`scheduled automation Voice review ${theme} ${width}`, async ({ page }) => {
-      const output = "temp/verification/arif-assistant-room";
+      const output = "temp/verification/assistant-assistant-room";
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&voice-jobs=1`);
@@ -1082,7 +1082,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`utility output and worker context settings ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?real-controls&theme=${theme}`);
@@ -1180,7 +1180,7 @@ for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`multi-project voice review ${theme} ${width}`, async ({ page }) => {
       page.setDefaultTimeout(15000);
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&voice-jobs=1`);
@@ -1209,13 +1209,13 @@ for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`multi-project job review ${theme} ${width}`, async ({ page }) => {
       page.setDefaultTimeout(15000);
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&multi=1`);
       await openWrittenBrief(page);
       await page
-        .getByRole("textbox", { name: "Give Arif a job", exact: true })
+        .getByRole("textbox", { name: "Give Emir a job", exact: true })
         .fill("Coordinate frontend and backend");
       await page.getByRole("button", { name: "Review jobs", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Review jobs", exact: true });
@@ -1245,11 +1245,11 @@ for (const theme of ["light", "dark"])
         .getByRole("button", { name: "Hide fixture project", exact: true, includeHidden: true })
         .evaluate((button) => (button as HTMLButtonElement).click());
       await expect(dialog).toHaveCount(0);
-      await expect(page.getByRole("textbox", { name: "Give Arif a job", exact: true })).toHaveValue(
+      await expect(page.getByRole("textbox", { name: "Give Emir a job", exact: true })).toHaveValue(
         "",
       );
       await expect(
-        page.getByRole("textbox", { name: "Give Arif a job", exact: true }),
+        page.getByRole("textbox", { name: "Give Emir a job", exact: true }),
       ).toBeDisabled();
       await page.getByRole("button", { name: "Show fixture project", exact: true }).click();
       await expect(dialog.getByRole("textbox", { name: "Job 1", exact: true })).toHaveValue(
@@ -1287,7 +1287,7 @@ for (const theme of ["light", "dark"])
     test(`room live project privacy ${theme} ${width}`, async ({ page }) => {
       page.setDefaultTimeout(15000);
       page.on("pageerror", (error) => console.error("Room fixture error:", error.message));
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&privacy=1`);
@@ -1338,7 +1338,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`manual session opt-in ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&manual=1`);
@@ -1394,7 +1394,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`unknown briefing language ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
@@ -1419,7 +1419,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`briefing and retention ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
@@ -1444,7 +1444,7 @@ for (const theme of ["light", "dark"])
       await card.getByRole("button", { name: "Open notes", exact: true }).click();
       await expect(page.locator("#assistant-content")).toHaveAttribute("aria-label", "Notes");
       await page.getByRole("tab", { name: /^Conversations/ }).click();
-      const draft = page.getByRole("textbox", { name: "Message Arif", exact: true });
+      const draft = page.getByRole("textbox", { name: "Message Emir", exact: true });
       await draft.fill("Keep this unsent draft");
       await page.getByRole("button", { name: "Conversation actions", exact: true }).click();
       await page.getByRole("menuitem", { name: "Clear conversation…", exact: true }).click();
@@ -1479,7 +1479,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`chief review recovery ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
@@ -1504,7 +1504,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`emergency shortcut settings ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&keybindings=1`);
@@ -1526,7 +1526,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`managed session filter ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
@@ -1534,7 +1534,7 @@ for (const theme of ["light", "dark"])
       );
       await expect(page.getByText("Owner's manual conversation", { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Filter sessions", exact: true }).click();
-      const filter = page.getByRole("menuitemcheckbox", { name: "Managed by Arif", exact: true });
+      const filter = page.getByRole("menuitemcheckbox", { name: "Managed by Emir", exact: true });
       await expect(filter).toHaveAttribute("aria-checked", "false");
       await filter.click();
       await expect(filter).toHaveAttribute("aria-checked", "true");
@@ -1552,7 +1552,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`Chief retained context explanation ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}`);
@@ -1581,7 +1581,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`desktop emergency strip ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&desktop=1`);
@@ -1647,7 +1647,7 @@ test("searches all conversations and saved memory through the Host adapter", asy
 });
 
 test("uses the chosen name and Turkish suffix in the rendered room", async ({ page }) => {
-  const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+  const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
   await mkdir(output, { recursive: true });
   await page.setViewportSize({ width: 800, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -1670,13 +1670,13 @@ test("uses the chosen name and Turkish suffix in the rendered room", async ({ pa
 for (const theme of ["light", "dark"] as const)
   for (const width of [1280, 800]) {
     test(`assistant Room ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}`);
       const room = page.getByRole("main");
-      await expect(room.getByRole("heading", { name: "Arif", exact: true })).toBeVisible();
+      await expect(room.getByRole("heading", { name: "Emir", exact: true })).toBeVisible();
       for (const tab of ["Today", "Conversations", "Sessions", "Notes", "History", "Memory"]) {
         await openRoomSection(page, tab);
         await expect(page.locator("#assistant-content")).toHaveAttribute("aria-label", tab);
@@ -1754,7 +1754,7 @@ for (const theme of ["light", "dark"] as const)
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`note exact recovery ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&note-retry=1`);
@@ -1806,7 +1806,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`assistant models link preserves central roles ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&real-controls`);
@@ -1861,7 +1861,7 @@ for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`quick Voice review ${theme} ${width}`, async ({ page }) => {
       page.setDefaultTimeout(15000);
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&voice-jobs=1`);
@@ -1887,7 +1887,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`note exact trash receipt ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant-room");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&note-trash=1`);
@@ -1931,7 +1931,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`room completion controls ${theme} ${width}`, async ({ page }) => {
-      const output = "temp/verification/arif-assistant/room-completion-fixture";
+      const output = "temp/verification/assistant-assistant/room-completion-fixture";
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });

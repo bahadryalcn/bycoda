@@ -213,7 +213,7 @@ it("shows the greeting and labelled sections but leaves the notes section to Tod
       "Approvals:",
       "• Plan approval for Sidebar",
       "Today and yesterday's notes:",
-      "• Arif · 2026-11-07",
+      "• Emir · 2026-11-07",
       "Some note details are unavailable.",
     ].join("\n"),
     createdAt: 1,
@@ -222,7 +222,7 @@ it("shows the greeting and labelled sections but leaves the notes section to Tod
   expect(container.textContent).toContain("Good morning. 1 job is waiting.");
   expect(container.textContent).toContain("Plan approval for Sidebar");
   expect(container.textContent).toContain("Some note details are unavailable.");
-  expect(container.textContent).not.toContain("Arif · 2026-11-07");
+  expect(container.textContent).not.toContain("Emir · 2026-11-07");
   expect([...container.querySelectorAll("h3")].map((heading) => heading.textContent)).toEqual([
     "Approvals1",
   ]);

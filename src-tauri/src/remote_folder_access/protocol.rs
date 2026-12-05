@@ -19,7 +19,7 @@ struct Request {
     discovery: bool,
 }
 
-fn decode_segment(value: &str) -> Result<String, String> {
+pub(super) fn decode_segment(value: &str) -> Result<String, String> {
     let mut bytes = Vec::with_capacity(value.len());
     let mut source = value.as_bytes().iter().copied();
     while let Some(byte) = source.next() {
@@ -82,7 +82,7 @@ fn request(header: &str, port: u16, capability: &str) -> Result<Request, String>
             return Err("Duplicate request header".into());
         }
     }
-    // The app's own <audio>/<video> element reads the capability URL from another origin, so the
+    // The app's own media element reads the capability URL from another origin, so the
     // browser labels it cross-site. The browser sets Sec-Fetch-Dest itself and a page cannot forge
     // it; the unguessable capability and exact Host still gate the read-only GET/HEAD.
     let media_element = matches!(method.as_str(), "GET" | "HEAD")
@@ -171,11 +171,11 @@ fn xml(value: &str) -> String {
         .replace('\'', "&apos;")
 }
 
-fn etag(version: &str) -> String {
+pub(super) fn etag(version: &str) -> String {
     format!("\"{:x}\"", Sha256::digest(version.as_bytes()))
 }
 
-fn matches_etag(header: &str, tag: &str, weak: bool) -> bool {
+pub(super) fn matches_etag(header: &str, tag: &str, weak: bool) -> bool {
     header.split(',').map(str::trim).any(|candidate| {
         candidate == "*" || candidate == tag || (weak && candidate.strip_prefix("W/") == Some(tag))
     })
@@ -764,7 +764,7 @@ mod tests {
         assert!(request(
             "GET /token/file HTTP/1.1\r\nHost: 127.0.0.1:1234\r\n",
             1234,
-            "token"
+            "token",
         )
         .is_ok());
     }

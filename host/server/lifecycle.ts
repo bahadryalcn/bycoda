@@ -152,6 +152,7 @@ export async function createLifecycleRuntime(
     | "previousCrewRunDeleted"
     | "subscriptionHub"
     | "bulkTransfers"
+    | "transcriptImageGrants"
     | "browserRuntime"
     | "localVoice"
     | "voiceRelays"
@@ -324,6 +325,7 @@ export async function createLifecycleRuntime(
           dependencies.crews.onRunDeleted = dependencies.previousCrewRunDeleted;
         dependencies.subscriptionHub.close();
         dependencies.bulkTransfers.close();
+        dependencies.transcriptImageGrants.close();
       });
       drain("retention", () => dependencies.managed.retention.stop());
       drain("queueDrainer", async () => await dependencies.queueDrainer.close());

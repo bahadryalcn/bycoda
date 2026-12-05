@@ -6,7 +6,7 @@ import type { AssistantSnapshot } from "../../../shared/model/host-contracts/ass
 export function snapshot(): AssistantSnapshot {
   return {
     profile: {
-      name: "Arif",
+      name: "Emir",
       showTitle: true,
       avatar: "",
       addressAs: "",

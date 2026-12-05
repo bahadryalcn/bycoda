@@ -2699,7 +2699,10 @@ test("saved subagent rows show only model and account names", async ({ page }) =
       await panel.screenshot({
         path: `temp/verification/subagent-model-labels/selected-${width}-${theme}.png`,
       });
-      await selected.getByRole("button", { name: "Add", exact: true }).click();
+      await panel
+        .locator('[data-setting-id="crossSubagents"]')
+        .getByRole("button", { name: "Add model", exact: true })
+        .click();
       const editor = panel.locator("[data-model-subagent-editor]");
       const retired = editor.getByRole("option", { name: /^Sonnet 5\.5,.*work/ });
       await expect(retired).toHaveText(/Sonnet 5\.5 · work/);

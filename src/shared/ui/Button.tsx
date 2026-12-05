@@ -396,7 +396,8 @@ export function Button({
       const width = rect / (zoom || 1);
       setLabelWidth((previous) => Math.max(previous, width));
     };
-    measure();
+    // No read here: the observer's first entry arrives after layout, and until then the label
+    // already has its natural width. A read in this effect forces a layout per mounted button.
     return observeResize(node, measure);
   }, [labelMeasured, reserveLabel]);
   const longPress = useRef<{

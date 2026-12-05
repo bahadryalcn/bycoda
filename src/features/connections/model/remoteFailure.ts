@@ -46,7 +46,7 @@ const TEMPORARY =
 const HOST_RESTART_CODE = /^(?:HOST_STOPPING|HOST_DB_CLOSING)$/;
 const HOST_RESTART_TEXT = /^(?:Host is stopping|Host database is (?:closing|closed))\.?$/i;
 const TRANSIENT_CODE =
-  /^(?:ABORT_ERR|REQUEST_CANCELLED|RPC_CANCELLED|HOST_RPC_DEADLINE|RPC_TIMEOUT|RPC_PROTOCOL|RPC_WS_(?:DEADLINE|OVERLOAD|DETACHED|CANCELLED|RETRYABLE))$/;
+  /^(?:SSH_CONNECTING|ABORT_ERR|REQUEST_CANCELLED|RPC_CANCELLED|HOST_RPC_DEADLINE|RPC_TIMEOUT|RPC_PROTOCOL|RPC_WS_(?:DEADLINE|OVERLOAD|DETACHED|CANCELLED|RETRYABLE))$/;
 const TRANSIENT_TEXT =
   /^(?:Request cancell?ed|AbortError(?::.*)?|Host did not answer .+ within \d+ s)\.?$/i;
 const PERMANENT_CODE =
@@ -153,6 +153,7 @@ export function classifyRemoteError(error: unknown): RemoteFailure {
     isGitStartTimeout(error) ||
     TRANSIENT_CODE.test(operationCode) ||
     TRANSIENT_TEXT.test(operationText) ||
+    /\b(?:catalog )?probe timed out\.?$/i.test(operationText) ||
     error instanceof TimeoutError ||
     (error !== null &&
       typeof error === "object" &&
@@ -274,6 +275,22 @@ export function isTransientTransportError(error: unknown): boolean {
   if (failure.kind !== "unreachable") return false;
   const code = nativeConnectionFailureCode(error);
   return !(code && HARD_WS_CODES.includes(code));
+}
+
+/** An unclassified background read can be superseded by its stream's next snapshot.
+ * Wait before announcing it, without giving it transport retry authority. */
+export function canAwaitReadConfirmation(error: unknown): boolean {
+  const failure = classifyRemoteError(error);
+  if (failure.kind !== "other") return false;
+  const code = failureCode(error, failure.message);
+  const message = failure.message.replace(/^RPC_WS_REMOTE:\s*/, "");
+  return (
+    (!code || code === "RPC_WS_REMOTE") &&
+    !PERMANENT_TEXT.test(message) &&
+    !/\b(?:unauthenticated|authenticated|authentication|unauthori[sz]ed|authori[sz]ation|credentials?|sign[ -]in|log[ -]in|permission|forbidden|malformed|schema|identity|incompatible)\b/i.test(
+      message,
+    )
+  );
 }
 
 /**

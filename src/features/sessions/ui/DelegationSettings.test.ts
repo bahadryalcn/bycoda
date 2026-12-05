@@ -278,6 +278,11 @@ it("adds subagents from a picker grouped by provider", () => {
 
 it("turns subagents Off when the last custom model is removed", () => {
   const onChange = renderControl({ [CROSS_SUBAGENTS_KEY]: encodeSubagents([ref(codex)])! });
+  // Add leads the list, as in the model panel, so a long list never pushes it out of view.
+  const list = document.querySelector("[data-delegation-model]")!.closest("ul")!;
+  expect(
+    button("Add model").compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   act(() => button("Remove GPT 6.1 Sol").click());
   expect(onChange).toHaveBeenLastCalledWith("[]");
 });

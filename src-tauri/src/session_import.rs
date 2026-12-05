@@ -1383,6 +1383,19 @@ pub(crate) fn codex_transcript_from(
                 let query = payload
                     .pointer("/action/query")
                     .and_then(Value::as_str)
+                    .filter(|value| !value.trim().is_empty())
+                    .or_else(|| {
+                        payload
+                            .pointer("/action/queries/0")
+                            .and_then(Value::as_str)
+                            .filter(|value| !value.trim().is_empty())
+                    })
+                    .or_else(|| {
+                        payload
+                            .pointer("/action/url")
+                            .and_then(Value::as_str)
+                            .filter(|value| !value.trim().is_empty())
+                    })
                     .unwrap_or("");
                 if !query.is_empty() {
                     pushed = Some((

@@ -146,7 +146,7 @@ for (const theme of ["light", "dark"])
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await panel.getByRole("button", { name: "Reply when I pause", exact: true }).click();
@@ -297,7 +297,7 @@ for (const theme of ["light", "dark"])
       await page.goto(
         `/tests/browser/voice/voice-visual-styles.html?theme=${theme}&navigation&fresh-scope`,
       );
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       const openTarget = () =>
         panel.locator('header button[aria-haspopup="dialog"]').first().click();
@@ -450,13 +450,13 @@ for (const theme of ["light", "dark"])
     test(`manual Away keeps explicit Talk closed without certified native presence ${theme} ${width}`, async ({
       page,
     }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
         `/tests/browser/voice/voice-visual-styles.html?theme=${theme}&availability-away`,
       );
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       const presenceMessage =
@@ -473,11 +473,11 @@ for (const theme of ["light", "dark"])
     test(`owner correction and manual turn require real controls ${theme} ${width}`, async ({
       page,
     }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&rule-ack-lost`);
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await showConversation(panel);
@@ -535,13 +535,13 @@ for (const theme of ["light", "dark"])
     test(`voice job deletion waits for exact owner confirmation ${theme} ${width}`, async ({
       page,
     }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
         `/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&control`,
       );
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       const sourceGuard = await page.evaluate(async () => {
         const fixture = (window as any).fixtureVoice;
@@ -598,11 +598,11 @@ for (const theme of ["light", "dark"])
     test(`remote voice history retains exact writes through lost acknowledgement ${theme} ${width}`, async ({
       page,
     }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&remote`);
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect(panel).toHaveAttribute("data-voice-state", "listening");
@@ -646,7 +646,7 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`floating choice replies stay in the owner: ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/voice/voice-overlay.html?theme=${theme}&compact=0&choice`);
@@ -720,14 +720,14 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`voice choice and job review controls: ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       // Job review is opt-in (profile confirmJobs); this scenario asks for it.
       await page.goto(
         `/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&confirm-jobs&local-choice`,
       );
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect(panel).toHaveAttribute("data-voice-state", "listening");
@@ -772,12 +772,12 @@ for (const theme of ["light", "dark"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`voice sleeps and returns with microphone closed: ${theme} ${width}`, async ({ page }) => {
-      const output = join(process.cwd(), "temp/verification/arif-assistant");
+      const output = join(process.cwd(), "temp/verification/assistant-assistant");
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}`);
       await page.clock.install();
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect(panel).toHaveAttribute("data-voice-state", "listening");
@@ -903,7 +903,7 @@ for (const theme of ["light", "dark"])
       await mkdir(captures, { recursive: true });
       await page.setViewportSize({ width, height: 700 });
       await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}`);
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect(panel).toHaveAttribute("data-voice-state", "listening");
@@ -932,7 +932,7 @@ for (const theme of ["light", "dark"])
       await page.goto(
         `/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&local-choice`,
       );
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await page.evaluate(() => (window as any).fixtureVoice.speech("show choices"));
@@ -957,7 +957,7 @@ for (const { theme, width } of PANE_MATRIX)
     }) => {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       await expect(panel).toBeVisible();
       if (state === "listening")

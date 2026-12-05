@@ -13,6 +13,20 @@ vi.mock("node:child_process", () => ({
     npm.run?.(args, callback as never),
   ),
 }));
+// The config write fails on demand; every other write goes to disk.
+const configWrite = vi.hoisted(() => ({ failure: undefined as Error | undefined }));
+vi.mock("../storage/atomic-write", async (original) => {
+  const actual = await original<typeof import("../storage/atomic-write")>();
+  return {
+    ...actual,
+    writeFileAtomic: (async (...args) => {
+      const failure = configWrite.failure;
+      configWrite.failure = undefined;
+      if (failure) throw failure;
+      return actual.writeFileAtomic(...args);
+    }) as typeof actual.writeFileAtomic,
+  };
+});
 
 const registry = [
   {
@@ -127,7 +141,7 @@ describe("ACP install generations", () => {
     const selected = (await service.get("one")).args[0]!;
 
     npm.run = succeed("agent-one");
-    vi.spyOn(service, "save").mockRejectedValueOnce(new Error("disk full"));
+    configWrite.failure = new Error("disk full");
     await expect(service.install("one", "2.0.0")).rejects.toThrow("disk full");
 
     expect(await generations()).toHaveLength(1);

@@ -125,12 +125,38 @@ and remote project paths prevent authoritative local session persistence. Revisi
 changes do not remount the composer; drafts, attachments, model/effort choices,
 and queue state are retained.
 
-New clients request `preview:true` on `sessions.page`. Large blocks are represented
-as previews with explicit `remoteContent` markers. Legacy non-preview requests
-retain their contract. New pages contain at most 100 blocks / 1 MiB; each preview
-is at most 64 KiB. `sessions.block` fetches full content for the same
-session/block/revision on explicit demand. Large responses use the existing bounded
-`syncChunk` transport. Apply full blocks only to a still-matching revision.
+New clients request `preview:true` on `sessions.page`. Chat message text is sent
+whole up to a 1 MiB per-block safety cap, and attachment/generated-image
+transport fields (`path`/`data`/`previewUrl`/`loadPreview` on attachments;
+`data`/`previewUrl`/`loadPreview` on generated images) are omitted as
+metadata-only transport without marking the block (the desktop loads those
+bytes lazily through `attachments.read`). Large tool/command payloads (> 64 KiB,
+with `tool.outputTruncated` when tool output or detail is clipped) and
+pathological oversized blocks (> 1 MiB, > 128 attachments, or other omitted
+binary/preview fields) are represented as bounded 64 KiB previews with explicit
+`remoteContent` markers. Legacy non-preview requests retain their contract. New
+pages contain at most 100 blocks / 1 MiB (holding fewer blocks when whole
+messages are large, and shrinking a single block only if it alone exceeds the
+remaining page budget). `sessions.block` fetches full content for the same
+session/block/revision. Folded tool rows and Command details load their full
+block when expanded/opened (with a pending state and inline Retry on failure);
+rare marked non-tool blocks load when their row mounts (bottom first, two reads
+at a time), while blocks over 1 MiB wait for an explicit request. Large
+responses use the existing bounded `syncChunk` transport. Apply full blocks
+only to a still-matching revision.
+
+Desktop transcript file images can request `attachments.read` with an exact
+absolute `path` and `imagePreview:true`. The inspect request returns the
+detected MIME type, size, file version and a short-lived, principal-bound binary
+HTTP `streamPath` (`/transcript-image/<grant>`). Authenticated `GET`/`HEAD`
+requests to `streamPath` (with Bearer credential and DPoP proof, also forwarded
+over the mobile WSS gateway) stream raw binary image bytes directly from the
+Host, rechecking live session access, transcript path membership and file
+version at disclosure time and refusing changed files with `409 Conflict`.
+Older Hosts without `streamPath` continue to support versioned `attachments.read`
+chunk reads. The desktop serves these streams through a single shared loopback
+image proxy using per-image expiring capability URLs. Existing attachment reads
+retain their original response shape.
 
 `sessions.inlineVisual` resolves a stored visual from its owning Host using
 `{ sessionId, id }`. The Host verifies the transcript reference and content hash
