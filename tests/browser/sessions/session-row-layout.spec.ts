@@ -1885,11 +1885,13 @@ for (const { theme, width } of PANE_MATRIX)
 
 for (const theme of ["light", "dark"]) {
   for (const width of [1280, 800]) {
-    test(`Last sessions pages projects while scrolling ${theme} ${width}`, async ({ page }) => {
+    test(`Last sessions loads every project at once and stays windowed ${theme} ${width}`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?global&paged&${theme}${width === 1280 ? "&wide-workspace" : ""}`,
+        `/tests/browser/sessions/session-row-layout.html?global&group=project&paged&${theme}${width === 1280 ? "&wide-workspace" : ""}`,
       );
       const panel = page.locator("[data-session-list-panel]");
       const headers = panel.locator("[data-global-project-group]");
@@ -1901,34 +1903,38 @@ for (const theme of ["light", "dark"]) {
           animations: "disabled",
         });
 
+      // Active conversations load up front without per-project scroll loaders; the windowed list
+      // mounts only the rows near the viewport.
       // Headers carry status marks only; a project total next to the spinner read as a working count.
       await expect(headers.first()).toContainText("p01");
       await expect(headers.first()).not.toContainText("75");
-      await expect.poll(loadedCount).toBeGreaterThan(0);
-      await page.waitForTimeout(500);
-      const initial = await loadedCount();
-      expect(initial, "only groups near the viewport load").toBeLessThan(500);
+      await expect.poll(loadedCount).toBe(3000);
+      await expect(panel.locator("[data-session-list-loader]")).toHaveCount(0);
+      const mounted = () => panel.locator("[data-session-card]").count();
+      expect(await mounted(), "only rows near the viewport mount").toBeLessThan(200);
       await screenshot("initial");
 
-      let previous = initial;
       for (const step of ["scroll-1", "scroll-2", "scroll-3"]) {
         await panel.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
-        await expect.poll(loadedCount, `${step} loads more rows`).toBeGreaterThan(previous);
-        previous = await loadedCount();
+        await expect(panel.locator("[data-session-list-loader]"), step).toHaveCount(0);
+        expect(await loadedCount(), `${step} loads no more rows`).toBe(3000);
+        expect(await mounted(), `${step} keeps the list windowed`).toBeLessThan(200);
         await screenshot(step);
       }
-      expect(previous, "most of the 3000 rows stay unloaded").toBeLessThan(3000);
+      // The list's last row is the oldest conversation of the last project, with nothing left to load.
+      await expect(panel.locator('[data-session-card="paged-2999"]')).toBeVisible();
     });
   }
 }
 
 for (const theme of ["light", "dark"]) {
-  test(`Last sessions stops paging a collapsed project ${theme}`, async ({ page }) => {
+  test(`Last sessions keeps a collapsed project loaded without loaders ${theme}`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    // The slow catalog leaves a window to collapse the first project before its pages arrive.
     await page.goto(
-      `/tests/browser/sessions/session-row-layout.html?global&paged&paged-slow&wide-workspace&${theme}`,
+      `/tests/browser/sessions/session-row-layout.html?global&group=project&paged&paged-slow&wide-workspace&${theme}`,
     );
     const panel = page.locator("[data-session-list-panel]");
     const loadedBy = async () =>
@@ -1937,12 +1943,14 @@ for (const theme of ["light", "dark"]) {
       ) as Record<string, number>;
     const first = panel.locator('[data-global-project-group="project:/fixture/p01"]');
     const second = panel.locator('[data-global-project-group="project:/fixture/p02"]');
-    await expect(second).toBeVisible();
+    await expect(panel.locator('[data-session-card="paged-0"]')).toBeVisible();
     await first.click();
-    await expect(panel.locator('[data-session-list-loader="project:/fixture/p01"]')).toHaveCount(0);
-    // Open projects keep paging to their end while the collapsed one stays where it was.
-    await expect.poll(async () => (await loadedBy())["/fixture/p02"], { timeout: 10_000 }).toBe(75);
-    expect((await loadedBy())["/fixture/p01"] ?? 0).toBeLessThanOrEqual(30);
+    // The collapsed project hides its rows and no project shows a loader; every project stays loaded.
+    await expect(panel.locator("[data-session-list-loader]")).toHaveCount(0);
+    await expect(second).toBeVisible();
+    await expect(panel.locator('[data-session-card="paged-0"]')).toHaveCount(0);
+    expect((await loadedBy())["/fixture/p01"]).toBe(75);
+    expect((await loadedBy())["/fixture/p02"]).toBe(75);
     await page.screenshot({
       path: `temp/verification/last-sessions-paging/${theme}-1280-collapsed.png`,
       animations: "disabled",
