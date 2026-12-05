@@ -45,7 +45,7 @@ The mobile app is a separate nested repository under mobile/. Inspect its own ru
 
 ## Focused checks
 
-- Use packageManager-pinned pnpm in mobile/; normal pnpm typecheck uses tsc-rs, with pnpm typecheck:fast only when explicitly chosen. Select affected existing mobile tests.
+- Use packageManager-pinned pnpm in mobile/; normal pnpm typecheck uses tsrs, with pnpm typecheck:fast only when explicitly chosen. Select affected existing mobile tests.
 - Run available simulator/device and live-Host checks appropriate to the change; report them separately from source, fixture, APK/IPA packaging, installed and released evidence.
 
 ## References
