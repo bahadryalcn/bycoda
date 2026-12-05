@@ -54,6 +54,7 @@ const MAIN_OPACITY_KEY = "bycoda.mainOpacity";
 const BLUR_KEY = "bycoda.sidebarBlur";
 const PROJECT_RAIL_OPEN_KEY = "bycoda.projectRailOpen";
 const SESSION_SIDEBAR_OPEN_KEY = "bycoda.sessionSidebarOpen";
+const LAST_SESSIONS_OPEN_KEY = "bycoda.lastSessionsOpen";
 const BODY_KEY = "bycoda.bodyGlass";
 const WINDOW_GLASS_KEY = "bycoda.windowGlass";
 const SCHEME_KEY = "bycoda.colorScheme";
@@ -1113,6 +1114,14 @@ export function loadSessionSidebarOpen(): boolean {
 
 export function saveSessionSidebarOpen(value: boolean) {
   writeFlag(SESSION_SIDEBAR_OPEN_KEY, value);
+}
+
+export function loadLastSessionsOpen(): boolean {
+  return readFlag(LAST_SESSIONS_OPEN_KEY) ?? false;
+}
+
+export function saveLastSessionsOpen(value: boolean) {
+  writeFlag(LAST_SESSIONS_OPEN_KEY, value);
 }
 
 export function loadSidebarTabOrder(): SidebarTabId[] {
