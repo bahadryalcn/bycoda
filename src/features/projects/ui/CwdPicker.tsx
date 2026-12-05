@@ -33,6 +33,8 @@ type Props = {
   buttonClassName?: string;
   /** Chevron on the trailing edge; flips when the menu is open. */
   chevron?: boolean;
+  /** Compact inline chip: show the folder name in interface type; the full path stays in the tooltip. */
+  compact?: boolean;
   children?: ReactNode;
   onCwdChange: (path: string) => void;
   /** Offers "No project" while a project is selected. */
@@ -62,6 +64,7 @@ export function CwdPicker({
   className,
   buttonClassName,
   chevron = false,
+  compact = false,
   children,
   onCwdChange,
   onSelectNoProject,
@@ -76,7 +79,9 @@ export function CwdPicker({
   const restoreFocus = useStableCallback(onClose);
 
   const inProject = looksLikeProject(cwd);
-  const label = prettyCwd(parseRemotePath(cwd)?.hostPath ?? cwd);
+  const hostPath = parseRemotePath(cwd)?.hostPath ?? cwd;
+  const label = prettyCwd(hostPath);
+  const displayLabel = compact ? basename(hostPath) || label : label;
   // Read the saved rail order on opening, including changes made while Notes is open.
   const railLayout = useProjectRailLayout();
   const projects =
@@ -176,7 +181,7 @@ export function CwdPicker({
   return (
     <div ref={root} className={`relative flex h-full min-w-0${className ? ` ${className}` : ""}`}>
       <Button
-        variant="item"
+        variant={compact ? "chip" : "item"}
         motion="none"
         type="button"
         tooltip={inProject ? cwd : undefined}
@@ -208,9 +213,9 @@ export function CwdPicker({
               truncate
               size="caption"
               tone="inherit"
-              className={inProject ? "font-mono" : undefined}
+              className={inProject && !compact ? "font-mono" : undefined}
             >
-              {inProject ? label : t("No project")}
+              {inProject ? displayLabel : t("No project")}
             </Text>
           </>
         )}

@@ -1211,9 +1211,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const reviewApplicable = !session.inboxAsk && !session.worktreeRemoved && !draftBlock;
   const showReview = useSessionReviewEligibility(session.cwd, reviewApplicable ? workCwd : "");
   // Only a blank chat has another place for the composer (the hero). It never depends on a block:
-  // a message being sent or a saved draft must not take the message box away.
-  const dockComposer =
-    remoteSessionLoading || !isEmpty || inSplit || embedded || !!session.inboxAsk;
+  // a message being sent or a saved draft must not take the message box away. Split panes keep
+  // the centered hero too, so an empty split never shows a dead void above a docked composer.
+  const dockComposer = remoteSessionLoading || !isEmpty || embedded || !!session.inboxAsk;
   // A blank local draft chooses its project from the hero heading instead of the chip row.
   // A remote draft picks among its machine's projects while nothing has started on the host.
   const remoteDraftRetargetable =
@@ -1256,9 +1256,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
     change: setComposerDraftState,
   } = useSessionComposerDraft(
     session.id,
-    // A blank chat moves its composer between the hero and the dock (opening a file splits
-    // the pane); that remount must keep the typed draft. Sending leaves the blank state, so
-    // the sent text is never offered again.
+    // A blank chat can move its composer between the hero and the dock (for example while
+    // loading a remote session); that remount must keep the typed draft. Sending leaves the
+    // blank state, so the sent text is never offered again.
     isEmpty ? (dockComposer ? "dock" : "hero") : undefined,
   );
   const parentChanged = useParentInputClosure({
