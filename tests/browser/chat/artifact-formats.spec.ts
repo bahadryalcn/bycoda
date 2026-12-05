@@ -427,6 +427,26 @@ test("generated image with generation metadata shrinks its frame to the loaded p
   await page.screenshot({ path: info.outputPath("generated-image-generation-fitted.png") });
 });
 
+test("generated image shows mosaic grid reveal while generating", async ({ page }) => {
+  await page.goto(
+    "/tests/browser/chat/artifact-formats.html?generated-images&shape=wide&generation=running",
+  );
+  const overlay = page.locator('[data-image-reveal][data-state="loading"]');
+  await expect(overlay).toBeVisible();
+  await expect(overlay).toHaveAttribute("role", "status");
+  await expect(overlay).toHaveAttribute("aria-label", "Generating image…");
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await page.setViewportSize({ width: 800, height: 714 });
+    await page.screenshot({
+      path: `temp/verification/image-reveal/generating-${theme}-800.png`,
+    });
+  }
+});
+
 test("PDF attachment uses the real parser, text layer and rendered canvas", async ({
   page,
 }, info) => {

@@ -1,0 +1,118 @@
+/* Mosaic grid loader and tile-by-tile reveal for images in flight.
+   Uses semantic surface, fill, accent and motion tokens so dark and light themes
+   stay cohesive, and unmounts once the reveal finishes. */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--image-reveal-cols, 6), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--image-reveal-rows, 4), minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--ui-surface-raised);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.overlay[data-state="revealing"] {
+  background: transparent;
+}
+
+.cell {
+  border-radius: calc(var(--radius-control) * 0.5);
+  background: var(--ui-fill-muted);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ui-tone-neutral-border) 55%, transparent);
+}
+
+.cell[data-accent] {
+  background: color-mix(in oklab, var(--ui-fill-muted) 86%, var(--ui-tone-accent-fg) 14%);
+}
+
+.caption {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-3);
+  pointer-events: none;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-inline-size: 100%;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--ui-tone-neutral-border);
+  background: color-mix(in oklab, var(--ui-surface-floating) 88%, transparent);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-leading-caption);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes image-reveal-pulse {
+  0%,
+  100% {
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 0.94;
+  }
+}
+
+@keyframes image-reveal-cell-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+}
+
+@keyframes image-reveal-caption-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .overlay[data-state="loading"] .cell {
+    animation: image-reveal-pulse var(--motion-pulse-duration, 1.8s)
+      var(--motion-step-pulse, ease-in-out) var(--image-reveal-wave, 0ms) infinite;
+  }
+
+  .overlay[data-state="revealing"] .cell {
+    animation: image-reveal-cell-out 260ms var(--motion-ease-out, ease-out)
+      var(--image-reveal-out, 0ms) both;
+  }
+
+  .overlay[data-state="revealing"] .caption {
+    animation: image-reveal-caption-out 180ms var(--motion-ease-out, ease-out) both;
+  }
+
+  :global(html[data-decorative-motion="off"]) .overlay[data-state="loading"] .cell {
+    animation: none;
+  }
+
+  :global(html[data-decorative-motion="off"]) .overlay[data-state="revealing"] {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay[data-state="revealing"] {
+    display: none;
+  }
+}

@@ -1,4 +1,5 @@
 import { Button } from "../../../shared/ui/Button";
+import { ImageReveal } from "../../../shared/ui/ImageReveal";
 import { Text } from "../../../shared/ui/Text";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { useT } from "../../../shared/i18n";
@@ -260,7 +261,7 @@ export function LocalMedia({
       ref={box}
       data-local-media={path}
       style={gallery ? undefined : frame}
-      className={`${frameLayout} max-w-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip rounded-xl border border-(--ui-tone-neutral-border) bg-(--ui-surface-raised)`}
+      className={`${frameLayout} relative max-w-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip rounded-xl border border-(--ui-tone-neutral-border) bg-(--ui-surface-raised)`}
     >
       {url && video ? (
         <InlineVideo
@@ -291,6 +292,7 @@ export function LocalMedia({
       ) : (
         image
       )}
+      {!video ? <ImageReveal loading={!url || measured?.path !== path} /> : null}
     </span>
   );
   if (gallery) {
