@@ -1,7 +1,9 @@
 import { useCallback, useRef, useState } from "react";
 import {
+  loadLastSessionsOpen,
   loadProjectRailOpen,
   loadSessionSidebarOpen,
+  saveLastSessionsOpen,
 } from "../../../features/settings/model/appearance";
 import type { EditorNavigationTarget } from "../../../features/search/model/search";
 import type { WorktreeManagementRequest } from "../../../features/source-control/model/worktreeManagement";
@@ -28,6 +30,11 @@ export function useComposerRailState({ windowTransfer, resumed }: ComposerRailSt
   const projectOfTab = useCallback((id: string) => tabProjectsRef.current.get(id), []);
   const [projectRailOpen, setProjectRailOpen] = useState(loadProjectRailOpen);
   const [sessionSidebarOpen, setSessionSidebarOpen] = useState(loadSessionSidebarOpen);
+  const [lastSessionsOpen, setLastSessionsOpenState] = useState(loadLastSessionsOpen);
+  const setLastSessionsOpen = useCallback((next: boolean) => {
+    setLastSessionsOpenState(next);
+    saveLastSessionsOpen(next);
+  }, []);
   return {
     composerFocused,
     setComposerFocused,
@@ -39,6 +46,8 @@ export function useComposerRailState({ windowTransfer, resumed }: ComposerRailSt
     setProjectRailOpen,
     sessionSidebarOpen,
     setSessionSidebarOpen,
+    lastSessionsOpen,
+    setLastSessionsOpen,
   };
 }
 

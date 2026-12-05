@@ -123,6 +123,13 @@ describe.each([
     undefined,
   ],
   [
+    "bycoda.lastSessionsOpen",
+    appearance.loadLastSessionsOpen,
+    appearance.saveLastSessionsOpen,
+    false,
+    undefined,
+  ],
+  [
     "bycoda.transcriptAnchor",
     appearance.loadTranscriptAnchor,
     appearance.saveTranscriptAnchor,

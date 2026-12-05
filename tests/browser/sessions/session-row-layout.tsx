@@ -636,7 +636,6 @@ function Fixture() {
             setProjectCwd(path);
             setGitCwd(path);
             if (path !== projectCwd) {
-              setLastSessionsOpen(false);
               setTab("sessions");
             }
           }}
