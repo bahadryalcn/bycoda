@@ -3301,6 +3301,7 @@ function Workspace({
                       approvalSessionIds={sessionRowStatus.approval}
                       activeSessionId={active?.id}
                       historyFailed={historyFailed}
+                      onRetryHistory={onRetryHistory}
                       pending={historyPending}
                       onSelectSession={sidebarActions.onSelectSession}
                       onSelectRemoteSession={sidebarActions.onSelectRemoteSession}
