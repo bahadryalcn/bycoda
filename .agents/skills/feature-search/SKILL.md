@@ -30,7 +30,7 @@ Use for general All/Conversations/Files/Projects search and its destinations. Ex
 
 ## Focused checks
 
-Run `pnpm exec vitest run src/features/search/ui/SearchView.test.ts src/app/workspace/actions/useSearchActions.test.ts src/app/workspace/layout/LiveSearchView.test.ts` plus changed search models/native commands.
+Run `pnpm exec vitest run src/features/search/ui/SearchView.test.ts src/app/workspace/layout/LiveSearchView.test.ts` plus changed search models/native commands.
 Inspect compact opening, explicit page/restore, keyboard active identity, locked/filtered rows, indexing and native/display caps. Add real consumer coverage when a backend contract changes; a similar filename filter is insufficient.
 
 ## References
