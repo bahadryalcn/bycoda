@@ -24,6 +24,16 @@
   margin-inline-start: -1px;
 }
 
+.group[data-split-seam="divider"] > [data-split-part="menu"]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 22%;
+  inline-size: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+
 .group > [data-split-part][data-button-tone] {
   position: relative;
 }

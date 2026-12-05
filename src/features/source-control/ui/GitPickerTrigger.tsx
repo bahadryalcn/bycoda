@@ -30,7 +30,7 @@ export function GitPickerTrigger({ label, loading = false, worktree = false, ...
       className="min-w-0 max-w-64"
     >
       <Icon className="icon-sm shrink-0" />
-      <span className="relative flex min-w-0 flex-1">
+      <span data-branch-label className="relative flex min-w-0 flex-1">
         {loading ? (
           <>
             {/* Reserve the same line box while the current branch loads. */}

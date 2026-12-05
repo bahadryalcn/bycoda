@@ -119,12 +119,36 @@
 .branchSlots {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex-shrink: 0;
+}
+
+.branchControl {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+  max-inline-size: 12rem;
+  flex: 0 4 auto;
+  overflow: clip;
 }
 
 @container changes (max-width: 340px) {
   .conflicts {
+    display: none;
+  }
+}
+
+@container changes (max-width: 310px) {
+  .disclosure {
+    min-inline-size: 2.5rem;
+  }
+
+  .branchControl {
+    flex-shrink: 0;
+  }
+
+  .branchControl [data-branch-label] {
     display: none;
   }
 }

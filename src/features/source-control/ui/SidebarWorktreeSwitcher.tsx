@@ -241,10 +241,10 @@ export function SidebarWorktreeSwitcher({
           event.preventDefault();
           openPicker();
         }}
-        className="flex w-fit min-w-0 max-w-full items-center gap-1"
+        className="flex w-fit min-w-0 max-w-full items-center gap-0.5"
       >
         {showProjectIdentity && projectIcon ? (
-          <span className="me-0.5 grid size-4 shrink-0 place-items-center">{projectIcon}</span>
+          <span className="grid size-4 shrink-0 place-items-center">{projectIcon}</span>
         ) : null}
         {showProjectIdentity ? (
           <MiddleTruncate

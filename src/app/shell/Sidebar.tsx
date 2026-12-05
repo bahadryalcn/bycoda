@@ -3630,6 +3630,7 @@ function SidebarComponent({
     return (
       <PaneHeader
         dragRegion
+        compactStart={!!switcher}
         data-workspace-header
         className={styles.workspaceHeader}
         icon={lastSessionsOpen ? <MessageMultiple className="icon-sm" /> : undefined}
@@ -5291,7 +5292,8 @@ function WorkspaceNewSessionButton({
         collapseLabel="container"
         tone="accent"
         motion="none"
-        variant="outline"
+        variant="ghost"
+        divided
         size="sm"
         startIcon={<NewSession className="icon-sm" />}
         onClick={onNew}

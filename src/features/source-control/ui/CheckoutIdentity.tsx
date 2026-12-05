@@ -2,7 +2,7 @@ import { Badge } from "../../../shared/ui/Badge";
 import { Text } from "../../../shared/ui/Text";
 import { t } from "../../../shared/i18n/git";
 import { useFormat } from "../../../shared/i18n";
-import { Bot, FolderGit2, GitBranch } from "../../../shared/ui/icons";
+import { Bot, FolderGit2, FolderTree, GitBranch } from "../../../shared/ui/icons";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import type { GitDiffIndex } from "../../../platform/tauri/fs";
 import type { Worktree } from "../model/worktrees";
@@ -29,6 +29,7 @@ export function CheckoutIdentity({
   detail,
   agent = false,
   repository = false,
+  worktree = false,
   icon = true,
 }: {
   /** False when the host row (a picker option) already draws the leading icon. */
@@ -38,10 +39,12 @@ export function CheckoutIdentity({
   detail?: string;
   /** A separate repository rather than a worktree. */
   repository?: boolean;
+  /** A secondary git worktree row beside its branch picker. */
+  worktree?: boolean;
   /** A worktree an agent manages: the agent icon replaces the branch icon. */
   agent?: boolean;
 }) {
-  const Icon = repository ? FolderGit2 : agent ? Bot : GitBranch;
+  const Icon = repository ? FolderGit2 : agent ? Bot : worktree ? FolderTree : GitBranch;
   return (
     <span className={styles.identity}>
       {icon ? <Icon aria-hidden className="icon-xs shrink-0" tone="secondary" /> : null}
