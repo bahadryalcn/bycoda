@@ -253,10 +253,7 @@ it("keeps an unsent draft lifted when opened", () => {
 });
 
 it("does not mark or lift a local row from another device's unsentDraft", () => {
-  props.sessions = [
-    session("newest", 300),
-    { ...session("mobile-draft", 100), unsentDraft: true },
-  ];
+  props.sessions = [session("newest", 300), { ...session("mobile-draft", 100), unsentDraft: true }];
   props = { ...props, activeSessionId: "mobile-draft" };
   render();
   expect(order()).toEqual(["newest", "mobile-draft"]);
