@@ -79,6 +79,8 @@ export type PaneHeaderProps = Omit<ComponentPropsWithRef<"div">, "title"> & {
   tabs?: ReactNode;
   /** Bottom hairline (`--ui-pane-border`). Default true. */
   bordered?: boolean;
+  /** Tighten leading inset when the title is a padded interactive control (e.g. a switcher button). */
+  compactStart?: boolean;
   /** Let the actions group shrink below its content width (default: fixed), for a header whose actions wrap. */
   shrinkActions?: boolean;
   /** `div` (default) or `header`. A `header` outside a section reads as a page banner. */
@@ -123,6 +125,7 @@ export function PaneHeader({
   chromeInset = false,
   dragRegion = false,
   bordered = true,
+  compactStart = false,
   shrinkActions = false,
   as: Root = "div",
   className,
@@ -139,6 +142,7 @@ export function PaneHeader({
       data-tauri-drag-region={drag}
       data-drag-region={drag !== undefined || undefined}
       data-bordered={bordered || undefined}
+      data-compact-start={compactStart || undefined}
       data-chrome-inset={inset || undefined}
       data-pane-header-collapsible={overflow != null || undefined}
       className={[styles.header, className].filter(Boolean).join(" ")}
