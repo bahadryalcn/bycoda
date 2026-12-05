@@ -41,6 +41,13 @@
 .header[data-chrome-inset] {
   padding-inline-start: 0;
 }
+/* Interactive title controls bring their own start padding; tighten the outer gutter. */
+.header[data-compact-start] {
+  padding-inline-start: var(--ui-space-1);
+}
+.header[data-compact-start] > .heading {
+  padding-inline-start: 0;
+}
 /* A header with an overflow menu is its own query container so secondary actions can give way to it.
    Only then: inline-size containment drops the content width, so a header sized by its content
    (absolutely positioned, or a flex item in a row) would collapse and push its actions out of view. */

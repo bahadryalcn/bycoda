@@ -357,8 +357,12 @@ export function GitChangesPanel({
       ? !!index?.branch
       : detailsOpen && (checkout || (index?.repository !== false && index?.branch))
   ) ? (
-    <Text
-      className={`flex min-w-0 items-center gap-1 ${repository ? "max-w-48 shrink-4" : "-ms-1.5 max-w-[65%] shrink-0"}`}
+    <div
+      className={
+        repository
+          ? styles.branchControl
+          : "flex min-w-0 items-center gap-1 -ms-1.5 max-w-[65%] shrink-0"
+      }
     >
       <BranchPicker
         key={cwd}
@@ -371,7 +375,7 @@ export function GitChangesPanel({
           changesRef.current?.refreshPr?.();
         }}
       />
-    </Text>
+    </div>
   ) : null;
   const runAlternate = () => {
     const failed = feedback;
@@ -473,9 +477,15 @@ export function GitChangesPanel({
   const identity = repository ? (
     <CheckoutIdentity
       repository={!repository.checkout}
+      worktree={worktreeSection}
       agent={!!repository.checkout && isAgentWorktree(repository.checkout)}
-      // The picker carries the branch icon; an agent's worktree keeps its own.
-      icon={!branchControl || !repository.checkout || isAgentWorktree(repository.checkout)}
+      // The picker carries the branch icon; worktrees, agent worktrees and separate repositories keep their own.
+      icon={
+        !branchControl ||
+        !repository.checkout ||
+        worktreeSection ||
+        isAgentWorktree(repository.checkout)
+      }
       // The branch picker beside it names the branch; a worktree reads as its folder.
       title={
         worktreeSection && branchControl
@@ -500,6 +510,7 @@ export function GitChangesPanel({
       <header
         className={repository ? styles.header : styles.branchHeader}
         data-current-checkout={repository?.current || undefined}
+        data-expanded={detailsOpen ? "true" : undefined}
       >
         <Text
           as="div"
@@ -590,7 +601,7 @@ export function GitChangesPanel({
                   <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.75} />
                 </Button>
               ) : null}
-              {worktreesInTarget || notRepository ? null : (
+              {worktreesInTarget || notRepository || (repository && !detailsOpen) ? null : (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -1415,11 +1426,31 @@ function ChangedFiles({
     });
   };
 
+  const compactClean =
+    !fill &&
+    !!index &&
+    index.repository !== false &&
+    files.length === 0 &&
+    conflicts.length === 0 &&
+    !checking &&
+    !divergedUpstream &&
+    !amend &&
+    !message.trim() &&
+    !generating &&
+    !generationResult &&
+    !canSync &&
+    !canPublish &&
+    !canCreatePr &&
+    !canViewPr &&
+    !busy;
+
   return (
     <aside className={`flex min-h-0 min-w-0 flex-col ${fill ? "flex-1" : "shrink-0"}`}>
-      <div {...surfaceAttributes({ frame: fill ? "pane" : undefined, edge: "bottom" }, "shrink-0")}>
-        {/* No repository data yet or a failed first read: there is nothing to commit, so no form. */}
-        {index ? (
+      {index && !compactClean ? (
+        <div
+          {...surfaceAttributes({ frame: fill ? "pane" : undefined, edge: "bottom" }, "shrink-0")}
+        >
+          {/* No repository data yet or a failed first read: there is nothing to commit, so no form. */}
           <div className="flex flex-col gap-1.5 p-2">
             <div className="relative min-w-0">
               <TextareaField
@@ -1511,9 +1542,15 @@ function ChangedFiles({
               />
             )}
           </div>
-        ) : null}
-        {notices}
-      </div>
+          {notices}
+        </div>
+      ) : notices ? (
+        <div
+          {...surfaceAttributes({ frame: fill ? "pane" : undefined, edge: "bottom" }, "shrink-0")}
+        >
+          {notices}
+        </div>
+      ) : null}
       {prLoading ? null : prError ? (
         <GitFeedback title={t("Couldn’t check pull request")} detail={prError} onRetry={reloadPr} />
       ) : null}
@@ -1587,18 +1624,38 @@ function ChangedFiles({
           />
         ) : files.length === 0 && conflicts.length === 0 ? (
           index && index.repository !== false ? (
-            <EmptyState
-              context={fill ? "page" : "panel"}
-              className={fill ? "h-full" : undefined}
-              illustration={false}
-              icon={divergedUpstream ? <GitBranch /> : <CheckCircle tone="success" />}
-              title={divergedUpstream ? undefined : t("All clean")}
-              description={
-                divergedUpstream
-                  ? t("Diverged from {p0}", { p0: divergedUpstream })
-                  : t("No uncommitted changes")
-              }
-            />
+            compactClean ? (
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5">
+                <CheckCircle aria-hidden className="icon-xs shrink-0" tone="success" />
+                <Text size="caption" tone="secondary" truncate>
+                  {t("All clean")} · {t("No uncommitted changes")}
+                </Text>
+                {index.head ? (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    motion="none"
+                    className="ms-auto shrink-0"
+                    onClick={() => void toggleAmend()}
+                  >
+                    {t("Amend")}
+                  </Button>
+                ) : null}
+              </div>
+            ) : (
+              <EmptyState
+                context={fill ? "page" : "panel"}
+                className={fill ? "h-full" : undefined}
+                illustration={false}
+                icon={divergedUpstream ? <GitBranch /> : <CheckCircle tone="success" />}
+                title={divergedUpstream ? undefined : t("All clean")}
+                description={
+                  divergedUpstream
+                    ? t("Diverged from {p0}", { p0: divergedUpstream })
+                    : t("No uncommitted changes")
+                }
+              />
+            )
           ) : null
         ) : (
           <>
