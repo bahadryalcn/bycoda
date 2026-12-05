@@ -148,3 +148,16 @@ it("ranks waiting rows right after working and before drafts", () => {
     "plain",
   ]);
 });
+
+it("lifts unsentDraft only for remote rows, not local rows", () => {
+  const compare = sessionStatusOrder(new Set(), new Set());
+  const localIdle = row("local-idle");
+  const localCrossDevice = { ...row("local-other-device"), unsentDraft: true };
+  const remoteDraft = {
+    ...row("remote-draft"),
+    cwd: "remote://mac/repo",
+    unsentDraft: true,
+  };
+  expect(compare(localCrossDevice, localIdle)).toBe(0);
+  expect(compare(remoteDraft, localIdle)).toBeLessThan(0);
+});
