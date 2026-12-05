@@ -265,7 +265,7 @@ export async function fetchAntigravityLimits(
   } catch {
     return { status: "unavailable", error: "Antigravity CLI not found", reason: "cliMissing" };
   }
-  if (!AGY_CLI.test(basename(path))) {
+  if (!AGY_CLI.test(basename(path.replace(/\\/g, "/")))) {
     return { status: "unavailable", error: "Antigravity usage requires the agy CLI" };
   }
   let stdout: string;
