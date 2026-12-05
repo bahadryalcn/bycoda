@@ -6,9 +6,10 @@
   gap: 0.375rem;
 }
 
-/* In the context row the hint is the last, quietest item. */
+/* In the context row the hint is the last, quietest item, anchored to the first row when controls wrap. */
 [data-composer-workspace] > .composer-tips {
   margin-inline-start: auto;
+  align-self: flex-start;
 }
 
 .composer-tips-icon {

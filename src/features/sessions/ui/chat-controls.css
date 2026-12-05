@@ -127,6 +127,15 @@
   [data-composer]:not([data-composer-reading]) .composer-send-controls {
     align-self: center;
   }
+
+  [data-composer-workspace] {
+    column-gap: var(--ui-space-2);
+    padding-inline: var(--ui-space-1);
+  }
+
+  [data-composer-workspace-controls] {
+    column-gap: var(--ui-space-2);
+  }
 }
 
 @container chat-composer (inline-size < 24rem) {
