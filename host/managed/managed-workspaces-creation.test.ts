@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { hostGitExec } from "../git/git-exec-pool";
 import { HostStore } from "../store";
 import { createManagedWorkspaceRegistry } from "./managed-workspaces";
 import { createWorkspaceCreationProgress } from "./workspace-creation-progress";
@@ -700,6 +701,44 @@ it("deletes stale fetch landing refs", async () => {
   const f = await fixture();
   gitAt(f.cwd, "update-ref", "refs/bycoda/fetch/stale", gitAt(f.cwd, "rev-parse", "HEAD"));
   await deleteStaleFetchRefs(f.cwd);
+  expect(gitAt(f.cwd, "for-each-ref", "refs/bycoda/fetch")).toBe("");
+});
+
+it("starts no Git for a repository without fetch landing refs", async () => {
+  const f = await fixture();
+  const exec = vi.spyOn(hostGitExec, "exec");
+  await deleteStaleFetchRefs(f.cwd);
+  expect(exec).not.toHaveBeenCalled();
+});
+
+it("deletes a packed stale fetch landing ref", async () => {
+  const f = await fixture();
+  gitAt(f.cwd, "update-ref", "refs/bycoda/fetch/packed", gitAt(f.cwd, "rev-parse", "HEAD"));
+  gitAt(f.cwd, "pack-refs", "--all");
+  expect(existsSync(join(f.cwd, ".git", "refs", "bycoda", "fetch", "packed"))).toBe(false);
+  await deleteStaleFetchRefs(f.cwd);
+  expect(gitAt(f.cwd, "for-each-ref", "refs/bycoda/fetch")).toBe("");
+});
+
+it("finds stale fetch landing refs from a linked worktree", async () => {
+  const f = await fixture();
+  const linked = join(f.parent, "linked");
+  gitAt(f.cwd, "worktree", "add", "-q", "-b", "linked", linked);
+  const exec = vi.spyOn(hostGitExec, "exec");
+  await deleteStaleFetchRefs(linked);
+  expect(exec).not.toHaveBeenCalled();
+  exec.mockRestore();
+  gitAt(f.cwd, "update-ref", "refs/bycoda/fetch/shared", gitAt(f.cwd, "rev-parse", "HEAD"));
+  await deleteStaleFetchRefs(linked);
+  expect(gitAt(f.cwd, "for-each-ref", "refs/bycoda/fetch")).toBe("");
+});
+
+it("asks Git when the folder is inside a repository rather than its root", async () => {
+  const f = await fixture();
+  const nested = join(f.cwd, "nested");
+  mkdirSync(nested);
+  gitAt(f.cwd, "update-ref", "refs/bycoda/fetch/nested", gitAt(f.cwd, "rev-parse", "HEAD"));
+  await deleteStaleFetchRefs(nested);
   expect(gitAt(f.cwd, "for-each-ref", "refs/bycoda/fetch")).toBe("");
 });
 

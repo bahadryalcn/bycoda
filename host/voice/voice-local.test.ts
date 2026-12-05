@@ -471,6 +471,88 @@ it("ignores a stale release while the replacement recognizer is starting", async
   }
 });
 
+it("keeps no lease for starts whose callers gave up during a cold load", async () => {
+  vi.useFakeTimers();
+  const service = new LocalVoiceService();
+  const inspect = vi
+    .spyOn(runtime, "inspectVoiceRuntime")
+    .mockResolvedValue({ ready: true, missing: [], python: "python" });
+  const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  const internals = service as unknown as {
+    ensureWorker: () => Promise<unknown>;
+    child?: unknown;
+    leases: Map<string, number>;
+    loading?: Promise<unknown>;
+  };
+  const loaded = Promise.withResolvers<{ model: string; device: string; turn: boolean }>();
+  vi.spyOn(internals, "ensureWorker").mockImplementation(() => {
+    internals.child = { kill: () => {} };
+    internals.loading = loaded.promise;
+    return loaded.promise;
+  });
+  const close = vi.spyOn(service, "close");
+  try {
+    const first = startRequestTrace("ws");
+    const second = startRequestTrace("ws");
+    const startWith = (trace: typeof first) =>
+      runWithRequestTrace(trace, () => service.start({ natural: false }, true));
+    const starts = [startWith(first)];
+    await vi.advanceTimersByTimeAsync(3_000);
+    starts.push(startWith(second));
+    await vi.advanceTimersByTimeAsync(5_000);
+    // Both callers went away while the recognizer was still loading.
+    first.outcome = "cancelled";
+    second.outcome = "disconnected";
+    loaded.resolve(workerInfo);
+    await Promise.all(starts);
+    expect(internals.leases.size).toBe(0);
+    // Dictation leaves the loaded recognizer warm for the caller's retry, not in use.
+    expect(close).not.toHaveBeenCalled();
+    expect(service.isActive).toBe(false);
+    const log = write.mock.calls.map(([value]) => String(value)).join("");
+    expect(log).toContain("outcome=abandoned");
+    const retry = await service.start({ natural: false }, true);
+    expect(internals.leases.has(retry.lease)).toBe(true);
+    expect(inspect).toHaveBeenCalledOnce();
+  } finally {
+    inspect.mockRestore();
+    write.mockRestore();
+    close.mockRestore();
+    internals.child = undefined;
+    service.close();
+    vi.useRealTimers();
+  }
+});
+
+it("unloads a conversation runtime whose only caller gave up while it loaded", async () => {
+  const service = new LocalVoiceService();
+  const inspect = vi
+    .spyOn(runtime, "inspectVoiceRuntime")
+    .mockResolvedValue({ ready: true, missing: [], python: "python" });
+  const internals = service as unknown as {
+    ensureWorker: () => Promise<unknown>;
+    child?: unknown;
+    leases: Map<string, number>;
+  };
+  vi.spyOn(internals, "ensureWorker").mockImplementation(async () => {
+    internals.child = { kill: () => {} };
+    return workerInfo;
+  });
+  const close = vi.spyOn(service, "close");
+  const trace = startRequestTrace("ws");
+  trace.outcome = "cancelled";
+  try {
+    await runWithRequestTrace(trace, () => service.start({ natural: false }));
+    expect(internals.leases.size).toBe(0);
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    inspect.mockRestore();
+    close.mockRestore();
+    internals.child = undefined;
+    service.close();
+  }
+});
+
 it("unloads at once when the voice companion releases the last connection", async () => {
   const service = new LocalVoiceService();
   const inspect = vi

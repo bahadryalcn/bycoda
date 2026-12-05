@@ -174,6 +174,7 @@ export async function createLifecycleRuntime(
     | "deviceHost"
     | "sharedBrowser"
     | "conversationPreviews"
+    | "bykitUpdater"
     | "headlessPages"
     | "logMonitors"
     | "tunnels"
@@ -271,6 +272,7 @@ export async function createLifecycleRuntime(
         step("mobile-lan", () => dependencies.mobileLan.start()),
         step("automatic-tunnel", () => dependencies.tunnels.boot()),
         step("social", () => dependencies.social.start()),
+        step("bykit-updater", () => dependencies.bykitUpdater.start()),
       ]);
     });
     void startup.catch((error: unknown) => {
@@ -360,6 +362,7 @@ export async function createLifecycleRuntime(
       drain("sharedBrowser", async () => await dependencies.sharedBrowser.close());
       drain("browserProfileSignIn", async () => await dependencies.sharedBrowser.profiles?.close());
       drain("conversationPreviews", () => dependencies.conversationPreviews.close());
+      drain("bykitUpdater", () => dependencies.bykitUpdater.close());
       // bykit's idle watcher runs from the bundled binary; closing frees it (and the runtime folder).
       drain("headlessPages", async () => await dependencies.headlessPages.closeAll());
       drain("logMonitors", async () => await dependencies.logMonitors.close());

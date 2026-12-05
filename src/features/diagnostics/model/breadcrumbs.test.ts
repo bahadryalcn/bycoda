@@ -77,6 +77,20 @@ describe("breadcrumbs", () => {
     expect(rpcErrorCode("Host rejected request: [PRIVATE] secret")).toBe("string");
   });
 
+  it("names the fixed refusals of the Host on this computer", () => {
+    expect(
+      rpcErrorCode(
+        "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute.",
+      ),
+    ).toBe("HOST_UPDATING");
+    expect(
+      rpcErrorCode(
+        "Machine is unreachable. bycoda Host on this computer is not answering; it may still be starting or it is stopped.",
+      ),
+    ).toBe("LOCAL_HOST_REFUSED");
+    expect(rpcErrorCode("Machine is unreachable. private suffix")).toBe("string");
+  });
+
   it("keeps a confirmed missing CLI visible to the caller without warning about discovery", async () => {
     const missing = "Host rejected request: [PROVIDER_BINARY_UNAVAILABLE] Private path";
     expect(

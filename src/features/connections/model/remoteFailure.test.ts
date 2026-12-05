@@ -260,6 +260,40 @@ describe("presentRemoteError", () => {
   });
 });
 
+describe("the Host on this computer while this app updates it", () => {
+  const UPDATING =
+    "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute.";
+  const REFUSED =
+    "Machine is unreachable. bycoda Host on this computer is not answering; it may still be starting or it is stopped.";
+
+  it("is a planned pause, not an outage", () => {
+    for (const error of [UPDATING, `Error: ${UPDATING}`, new Error(UPDATING)]) {
+      const failure = classifyRemoteError(error);
+      expect(failure.kind).toBe("temporary");
+      expect(isConnectionFailure(failure)).toBe(false);
+      expect(isTimeoutFailure(error)).toBe(false);
+    }
+  });
+
+  it("stays quiet on background reads and names the update for explicit actions", () => {
+    expect(presentRemoteError(UPDATING)).toBeUndefined();
+    expect(presentRemoteError(UPDATING, { explicit: true })).toBe(
+      "The host on this computer is being updated. Try again when it finishes.",
+    );
+    expect(describeRemoteError(UPDATING)).toEqual({
+      message: "The host on this computer is being updated. Try again when it finishes.",
+      details: UPDATING,
+    });
+  });
+
+  it("keeps a plain refusal of the Host on this computer unreachable", () => {
+    expect(classifyRemoteError(REFUSED).kind).toBe("unreachable");
+    expect(presentRemoteError(REFUSED, { explicit: true })).toBe(
+      "Waiting for the connection to this computer. Try again once it is back.",
+    );
+  });
+});
+
 describe("superseded and timed-out requests", () => {
   const superseded =
     "Connection changed while the request was running. Its outcome is unknown; refresh before retrying an action.";
