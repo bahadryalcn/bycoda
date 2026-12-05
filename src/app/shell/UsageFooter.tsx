@@ -110,6 +110,7 @@ export function UsageFooter({
   const wantCodex = showStandardUsage && providers.includes("codex");
   const wantOpencode = showStandardUsage && providers.includes("opencode");
   const wantGrok = showStandardUsage && providers.includes("grok");
+  const wantAntigravity = showStandardUsage && providers.includes("antigravity");
   // One shared minute clock (paused while hidden); countdowns show whole minutes.
   const now = useMinuteNow();
   const [refreshing, setRefreshing] = useState(false);
@@ -142,6 +143,7 @@ export function UsageFooter({
   const codex = useRateLimitQuery("codex", codexAccountId, wantCodex);
   const opencode = useRateLimitQuery("opencode", "default", wantOpencode);
   const grok = useRateLimitQuery("grok", "default", wantGrok);
+  const antigravity = useRateLimitQuery("antigravity", "default", wantAntigravity);
   const claude = claudeAccountAvailable
     ? cachedClaude
     : unavailableRateLimits("claude", "This conversation uses a removed account");
@@ -270,7 +272,9 @@ export function UsageFooter({
 
   const showOpencodeChip = wantOpencode && opencode.status !== "unavailable";
   const showGrokChip = wantGrok && grok.status !== "unavailable";
-  const showUsage = wantClaude || wantCodex || showOpencodeChip || showGrokChip;
+  const showAntigravityChip = wantAntigravity && antigravity.status !== "unavailable";
+  const showUsage =
+    wantClaude || wantCodex || showOpencodeChip || showGrokChip || showAntigravityChip;
   const showTerminals = terminals.length > 0;
   const showTerminalButton = Boolean(onNewTerminal || onShowTerminal || terminalUnavailableReason);
   const terminalLabel =
@@ -303,7 +307,7 @@ export function UsageFooter({
         axis="x"
         scrollbar="hidden"
         data-provider-usage
-        className="@container/usage flex min-w-0 flex-1 items-center gap-1 overscroll-x-contain"
+        className="@container/usage flex min-w-0 flex-1 items-center gap-0.5 overscroll-x-contain"
       >
         {session?.harness === "pi" ? (
           <PiUsage model={session.model} now={now} />
@@ -359,6 +363,14 @@ export function UsageFooter({
                 now={now}
                 refreshing={refreshing}
                 onRefresh={() => refresh("grok")}
+              />
+            ) : null}
+            {showAntigravityChip ? (
+              <UsageProviderChip
+                limits={antigravity}
+                now={now}
+                refreshing={refreshing}
+                onRefresh={() => refresh("antigravity")}
               />
             ) : null}
           </>

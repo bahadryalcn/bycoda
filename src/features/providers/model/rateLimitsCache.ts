@@ -14,6 +14,7 @@ import {
   mergeCodexQuotaWindows,
   QUOTA_POLL_MS,
   QUOTA_RETRY_MS,
+  unavailableRateLimits,
   type ProviderRateLimits,
   type RateLimitProvider,
   type QuotaSource,
@@ -72,6 +73,7 @@ const idle: Record<QuotaSource, ProviderRateLimits> = {
   codex: idleRateLimits("codex"),
   opencode: idleRateLimits("opencode"),
   grok: idleRateLimits("grok"),
+  antigravity: idleRateLimits("antigravity"),
   "pi-anthropic": idleRateLimits("claude"),
   "pi-openai-codex": idleRateLimits("codex"),
 };
@@ -133,7 +135,9 @@ export function loadRateLimits(
               ? await fetchGrokRateLimits(accountId)
               : provider === "opencode"
                 ? await fetchOpencodeGoRateLimits()
-                : await fetchPiUsage(provider === "pi-anthropic" ? "anthropic" : "openai-codex"));
+                : provider === "antigravity"
+                  ? unavailableRateLimits("antigravity", "Antigravity usage requires the local host")
+                  : await fetchPiUsage(provider === "pi-anthropic" ? "anthropic" : "openai-codex"));
     } catch (error) {
       result = errorRateLimits(idle[provider].provider, errorText(error));
     } finally {
