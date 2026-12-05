@@ -15805,5 +15805,6 @@
   "The import could not be completed.": "インポートを完了できませんでした。",
   "Import error": "インポートエラー",
   "Server scope": "サーバーの範囲",
-  "Show all servers": "すべてのサーバーを表示"
+  "Show all servers": "すべてのサーバーを表示",
+  "{p0} checks passed": "{p0} 件のチェックに合格"
 }

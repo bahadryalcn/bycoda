@@ -21,6 +21,8 @@ import {
   saveGraphPanelHeight,
 } from "./GitHistoryGraph";
 import { GitStashSection } from "./GitStashSection";
+import { GitPullRequestSection } from "./GitPullRequestSection";
+import { usePrStatus } from "../hooks/usePrStatus";
 
 // Session-wide disclosure memory.
 let graphOpen = true;
@@ -37,6 +39,7 @@ export function GitPanelSections({
   onOpenCommit,
   paneRef,
   repositories,
+  pullRequestBranch,
 }: {
   cwd: string;
   enabled: boolean;
@@ -46,6 +49,8 @@ export function GitPanelSections({
   paneRef: RefObject<HTMLDivElement | null>;
   /** Lets the user choose which repository of an overview these sections show. */
   repositories?: SectionRepositoryChoice;
+  /** The checked-out branch with a remote; its open pull request shows above the graph. */
+  pullRequestBranch?: string;
 }) {
   useLocale();
   const shown = useGitPanelSections();
@@ -56,6 +61,7 @@ export function GitPanelSections({
   // frame made the sash lag behind the pointer. State updates once, on release.
   const graphBoxRef = useRef<HTMLDivElement>(null);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Measures the pane's DOM height before paint to keep the saved graph height inside it.
   useLayoutEffect(() => {
     const pane = paneRef.current;
     if (!pane || pane.clientHeight < GRAPH_PANEL_MIN + 160) return;
@@ -96,6 +102,9 @@ export function GitPanelSections({
           }
           onOpenCommit={onOpenCommit}
         />
+      ) : null}
+      {shown.pullRequest && pullRequestBranch ? (
+        <BranchPullRequest cwd={cwd} branch={pullRequestBranch} enabled={enabled} />
       ) : null}
       {shown.graph && graphExpanded ? (
         <GraphResizeSash
@@ -145,7 +154,26 @@ export function GitPanelSections({
   );
 }
 
-const SECTIONS: GitPanelSection[] = ["stashes", "graph"];
+/** Shows the section only while the branch has an open pull request. */
+function BranchPullRequest({
+  cwd,
+  branch,
+  enabled,
+}: {
+  cwd: string;
+  branch: string;
+  enabled: boolean;
+}) {
+  const { pr } = usePrStatus(cwd, branch, enabled);
+  return pr?.state === "open" && pr.url ? <GitPullRequestSection cwd={cwd} pr={pr} /> : null;
+}
+
+const SECTIONS: GitPanelSection[] = ["stashes", "pullRequest", "graph"];
+const SECTION_LABELS: Record<GitPanelSection, () => string> = {
+  stashes: () => t("Stashes"),
+  pullRequest: () => t("Pull request"),
+  graph: () => t("Graph"),
+};
 
 function isEditable(target: EventTarget | null): boolean {
   return (
@@ -184,7 +212,7 @@ export function usePanelPreferencesMenu({
         ...SECTIONS.map((section) => ({
           kind: "item" as const,
           id: section,
-          label: section === "stashes" ? t("Stashes") : t("Graph"),
+          label: SECTION_LABELS[section](),
           checked: shown[section],
         })),
         { kind: "sep" as const },

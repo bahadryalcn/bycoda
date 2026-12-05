@@ -133,6 +133,7 @@ it("hides and restores a section from the panel's context menu and remembers the
   expect(document.querySelector('[role="menu"]')).toBeNull();
   expect(JSON.parse(localStorage.getItem("bycoda.gitPanelSections")!)).toEqual({
     stashes: true,
+    pullRequest: true,
     graph: false,
   });
   await rightClick(host.querySelector("header")!);
@@ -141,6 +142,15 @@ it("hides and restores a section from the panel's context menu and remembers the
   await rightClick(host.querySelector("header")!);
   await pick("Graph");
   expect(sections()).toEqual(["graph"]);
+});
+
+it("lets the pull request section be hidden like the others", async () => {
+  await act(async () => root.render(createElement(Panel)));
+  await rightClick(host.querySelector("header")!);
+  await pick("Pull request");
+  expect(JSON.parse(localStorage.getItem("bycoda.gitPanelSections")!)).toMatchObject({
+    pullRequest: false,
+  });
 });
 
 it("offers Auto Fetch beside the section choices", async () => {
