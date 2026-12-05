@@ -25,6 +25,7 @@ import { orderLooseRows, type SessionOrder } from "../../features/sessions/model
 import type { SessionReminder } from "../../features/sessions/model/sessionReminders";
 import { sessionStatusOrder } from "../../features/sessions/model/sessionStatusOrder";
 import { fuzzyIncludes, prepareFuzzyQuery } from "../../shared/lib/fuzzy";
+import { isRemoteProjectPath } from "../../shared/lib/paths";
 import { sameProjectPath } from "../../features/projects/model/recents";
 import {
   firstSessionPerId,
@@ -148,7 +149,7 @@ export function useSidebarSessionList({
           (session) =>
             !!session.pinned ||
             !!session.draft ||
-            !!session.unsentDraft ||
+            (isRemoteProjectPath(session.cwd) && !!session.unsentDraft) ||
             liveBusyIds.has(session.id) ||
             liveApprovalIds.has(session.id) ||
             unseenFinishedIds.has(session.id) ||

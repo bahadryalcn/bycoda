@@ -202,6 +202,10 @@ export function hostRowSummary(row: LocalHostSessionRow): SessionSummary {
     createdAt: summary.createdAt ?? summary.updatedAt,
     updatedAt: summary.updatedAt,
     lastActivityAt: summary.lastActivityAt ?? summary.updatedAt,
+    // Local rows read unsent drafts from this computer's composer draft cache (hydrated from
+    // `composer_drafts`), not from the Host's cross-device presence union; another device's
+    // draft text does not travel here.
+    unsentDraft: undefined,
   });
 }
 
