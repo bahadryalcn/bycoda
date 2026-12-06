@@ -1,6 +1,9 @@
 import { stat } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { AGENT_DESKTOP_PROTOCOL } from "../../src/shared/model/host-contracts/desktop-control";
+import {
+  AGENT_DESKTOP_PROTOCOL,
+  isForbiddenDesktopShortcut,
+} from "../../src/shared/model/host-contracts/desktop-control";
 import type { DesktopRunner } from "./desktop-control-runner";
 import { sameDesktopApp } from "./desktop-control-permission";
 import { CuaDriverRestarted, type CuaDriverClient, type CuaToolResult } from "./cua-driver-client";
@@ -566,6 +569,9 @@ export function createCuaDriverRunner(
           const ref = flag(rest, "observed-ref");
           if (ref) actionToken(ref);
           if (!keys.length) throw new CommandError("invalid_key", "No key was given.");
+          // The aliases turn Cmd into Win and Option into Alt, so check the chord actually sent.
+          if (isForbiddenDesktopShortcut(keys.join("+")))
+            throw new CommandError("invalid_key", "Alt+F4 and Win+L stay blocked.");
           const target = { pid: window.pid, window_id: window.window_id };
           const mode = headed ? { delivery_mode: "foreground" } : {};
           return cuaActionEnvelope(

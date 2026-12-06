@@ -212,6 +212,23 @@ it("sends key chords to the exact window", async () => {
     args: { pid: 7, window_id: 42, key: "return" },
   });
   expect(cuaKeys("cmd + esc")).toEqual(["win", "escape"]);
+  // Aliases that become Alt+F4 or Win+L are refused before anything is sent.
+  for (const chord of ["Option+F4", "Cmd+L", "Command+L"]) {
+    const before = client.calls.length;
+    const refused = await run(client, [
+      "press",
+      "--app",
+      "notepad",
+      "--window-id",
+      "42",
+      "--",
+      chord,
+    ]);
+    expect(refused.envelope.error.code, chord).toBe("invalid_key");
+    expect(
+      client.calls.slice(before).some((call) => ["hotkey", "press_key"].includes(call.name)),
+    ).toBe(false);
+  }
 });
 
 it("maps refused and failed driver results to safe and uncertain dispositions", () => {
