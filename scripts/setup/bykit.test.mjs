@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { BYKIT_PIN, bykitAsset, readBykitArchive } from "./bykit.mjs";
+import { BYKIT_PIN, bykitAsset, hasBykitTarget, readBykitArchive } from "./bykit.mjs";
 
 const bytes = Buffer.from("archive");
 const pin = (sha256) => ({
@@ -24,7 +24,10 @@ test("the shipped pin names the four release targets", () => {
     bykitAsset("win32-x64").name,
     `bykit-v${BYKIT_PIN.version}-x86_64-pc-windows-msvc.zip`,
   );
+  assert.equal(hasBykitTarget("win32-arm64"), true);
+  assert.equal(bykitAsset("win32-arm64").name, bykitAsset("win32-x64").name);
   assert.equal(bykitAsset("darwin-arm64").name.endsWith("aarch64-apple-darwin.tar.gz"), true);
+  assert.equal(hasBykitTarget("linux-arm64"), false);
   assert.throws(() => bykitAsset("linux-arm64"), /no release/);
 });
 

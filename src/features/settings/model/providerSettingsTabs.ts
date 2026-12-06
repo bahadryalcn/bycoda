@@ -22,6 +22,7 @@ export function providersTabForSetting(id: string | null): ProvidersTab | undefi
   if (
     id === "harness-updates" ||
     id === "bykit-instructions" ||
+    id === "bykit-status" ||
     id.startsWith("cli-path-") ||
     id === "enabled-models" ||
     id === "ollama-models" ||

@@ -5,7 +5,9 @@ import {
   BROWSER_VIEWPORT_PRESETS,
   validBrowserViewportDimension,
 } from "../../../shared/lib/browserViewport";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { StatusBadge } from "../../../shared/ui/Badge";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { AppWindow, Globe, Terminal } from "../../../shared/ui/icons";
 import { toolSettingsTabForAnchor, type ToolSettingsTab } from "../model/toolSettingsSections";
@@ -38,6 +40,12 @@ import {
   AGENT_DEVICE_VERSION,
   DEVICE_HUB_VERSION,
 } from "../../../shared/model/host-contracts/native-devices";
+import {
+  loadHostBykitStatus,
+  type HostBykitPlatform,
+  type HostBykitSource,
+  type HostBykitStatus,
+} from "../model/hostBykitStatus";
 
 const ActiveToolSettingsTab = createContext<ToolSettingsTab | null>(null);
 const ToolSettingsResetVersion = createContext(0);
@@ -567,18 +575,121 @@ export function DevServersSettingsPage() {
   );
 }
 
+type BykitReadiness =
+  | { state: "unknown" }
+  | { state: "loading" }
+  | { state: "ready"; status: HostBykitStatus }
+  | { state: "error" };
+
+function bykitPlatformLabel(platform: HostBykitPlatform): string {
+  switch (platform) {
+    case "windows":
+      return t("Windows");
+    case "macos":
+      return t("macOS");
+    case "linux":
+      return t("Linux");
+  }
+}
+
+function bykitSourceLabel(source: HostBykitSource): string {
+  switch (source) {
+    case "managed":
+      return t("Managed");
+    case "bundled":
+      return t("Bundled");
+    case "path":
+      return t("PATH");
+    case "none":
+      return t("Unavailable");
+  }
+}
+
+function bykitReadinessView(readiness: BykitReadiness) {
+  if (readiness.state === "loading") {
+    return {
+      badge: <StatusBadge status="running">{t("Checking")}</StatusBadge>,
+      description: undefined,
+    };
+  }
+  if (readiness.state === "ready") {
+    const { status } = readiness;
+    if (!status.available) {
+      return {
+        badge: <StatusBadge status="warning">{t("Unavailable")}</StatusBadge>,
+        description: t("No bundled or PATH bykit binary was found on this Host."),
+      };
+    }
+    const platformLabel = bykitPlatformLabel(status.platform);
+    const sourceLabel = bykitSourceLabel(status.source);
+    return {
+      badge: (
+        <StatusBadge status="done">
+          {status.version ? t("Ready · v{p1}", { p1: status.version }) : t("Ready")}
+        </StatusBadge>
+      ),
+      description:
+        status.missingTools.length > 0
+          ? t("{p1} profile ({p2}) · covers missing {p3}", {
+              p1: platformLabel,
+              p2: sourceLabel,
+              p3: status.missingTools.join(", "),
+            })
+          : t("{p1} profile ({p2})", { p1: platformLabel, p2: sourceLabel }),
+    };
+  }
+  return {
+    badge: (
+      <StatusBadge status={readiness.state === "error" ? "warning" : "queued"}>
+        {t("Unknown")}
+      </StatusBadge>
+    ),
+    description: t("Host readiness could not be verified."),
+  };
+}
+
 export function BykitSettingsPage() {
   useLocale();
+  const [readiness, setReadiness] = useState<BykitReadiness>(() =>
+    isTauri() ? { state: "loading" } : { state: "unknown" },
+  );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync the mounted bykit readiness indicator with this computer's Host and ignore late replies on unmount.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let active = true;
+    loadHostBykitStatus().then(
+      (status) => {
+        if (!active) return;
+        setReadiness(status ? { state: "ready", status } : { state: "unknown" });
+      },
+      () => {
+        if (!active) return;
+        setReadiness({ state: "error" });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+  const { badge, description: statusDescription } = bykitReadinessView(readiness);
   return (
     <Group title={t("Agent behavior")}>
       <BooleanPreference
         id="bykit-instructions"
         label={t("Tell agents to use bykit")}
         description={t(
-          "Agents are told to use bykit for large files, diffs, long command output and bulk edits. The Host bundles bykit and agent sessions run it ahead of any copy you installed. Applies to the next agent turn.",
+          "Agents and subagents receive OS-tailored bykit guidance for code exploration, diffs, long command output, structured data and safe edits. The Host bundles bykit ahead of any copy you installed. Applies to the next agent turn.",
         )}
         preference={toolPreferences.bykitInstructions}
       />
+      <Row
+        id="bykit-status"
+        label={t("Host bykit status")}
+        description={statusDescription}
+        descriptionVisible
+      >
+        {badge}
+      </Row>
     </Group>
   );
 }
