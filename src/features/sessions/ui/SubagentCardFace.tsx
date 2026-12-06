@@ -13,8 +13,8 @@ import styles from "./SubagentRow.module.css";
  * One delegated run as a card. Cards of a grid row share its tracks: the title (two lines at
  * most) with the card's actions beside it, the provider and model, a failure or retry line, the
  * state line and the progress bar each line up across the row, and its cards are equally tall.
- * The whole card is one button: it opens the run's work under the card grid, or the run's own
- * panel while there is no work to show yet. The actions sit above it and keep their own clicks.
+ * The whole card is one button that opens the run in its workspace tab (or sheet). Actions sit
+ * above it and keep their own clicks.
  */
 export function SubagentCardFace({
   name,
@@ -27,9 +27,6 @@ export function SubagentCardFace({
   details,
   status,
   description,
-  toggleLabel,
-  open,
-  onToggle,
   openLabel,
   onOpen,
   reason,
@@ -38,7 +35,7 @@ export function SubagentCardFace({
 }: {
   /** A role mark before the model, such as the advisor's. */
   badge?: ReactNode;
-  /** The card's action while it has no work to show: open the run in its own panel. */
+  /** Accessible name for opening the run in its tab or sheet. */
   openLabel: string;
   onOpen: () => void;
   name: string;
@@ -52,16 +49,12 @@ export function SubagentCardFace({
   /** A `SubagentRunStatus` in its card layout: the state line and the progress bar. */
   status: ReactNode;
   description: string;
-  /** "Show X's work" / "Hide X's work"; absent when the run has nothing to open. */
-  toggleLabel?: string;
-  open: boolean;
-  onToggle: () => void;
   /** A failed run's reason, on the card; every card keeps its track, so they stay aligned. */
   reason?: string;
   /** Retry or a failed stop, under the reason. */
   notice?: ReactNode;
-  /** Open in panel and Stop, beside the title. */
-  actions: ReactNode;
+  /** Stop action beside the title. */
+  actions?: ReactNode;
 }) {
   const detail = details.filter(Boolean).join(" · ");
   const titleClass = "min-w-0 text-start font-sans";
@@ -97,15 +90,14 @@ export function SubagentCardFace({
         type="button"
         controlHeight="fill"
         className={styles.cardAction}
-        label={toggleLabel ?? openLabel}
+        label={openLabel}
         aria-description={description}
-        aria-expanded={toggleLabel ? open : undefined}
         data-subagent-card-action
-        onClick={toggleLabel ? onToggle : onOpen}
+        onClick={onOpen}
       />
       <span className={styles.cardTitle}>
         {titleText}
-        <span className={styles.cardActions}>{actions}</span>
+        {actions ? <span className={styles.cardActions}>{actions}</span> : null}
       </span>
       <span className={styles.cardModel} data-subagent-identity>
         {badge}

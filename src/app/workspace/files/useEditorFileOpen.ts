@@ -6,17 +6,26 @@ import {
   type SetStateAction,
 } from "react";
 import { flushSync } from "react-dom";
-import { loadFileTabMode } from "../../../features/settings/model/settings";
+import { loadFileTabMode, loadSubagentViewMode } from "../../../features/settings/model/settings";
 import { planTitle } from "../../../features/sessions/model/plan";
 import { sessionWorkCwd, type Session } from "../../../features/sessions/model/session";
+import type {
+  OpenSubagentTabRequest,
+  SubagentTabTarget,
+} from "../../../features/sessions/ui/SubagentOpenContext";
 import { isLocalDirectory, openPathWithDefaultApp } from "../../../platform/tauri/fs";
 import {
+  editorTabKey,
+  leafIds,
   newEditorWorkspaceTab,
   newFileTab,
   newPlanTab,
+  newSubagentTab,
   newIntegrationTab,
   openEditorTab,
+  openSubagentTab,
   openWorkspaceFile,
+  switchSubagentTab,
   type WorkspaceTab,
 } from "../../../features/workspace/model/layout";
 import type { ChatIntegrationTarget } from "../../../shared/model/integrationLinks";
@@ -57,6 +66,8 @@ export interface EditorFileOpen {
   ) => void;
   onOpenPlan: (sessionId: string, blockId: string) => void;
   onOpenIntegration: (target: ChatIntegrationTarget, cwd?: string) => void;
+  onOpenSubagent: (request: OpenSubagentTabRequest) => void;
+  onSwitchSubagentTab: (fileId: string, next: SubagentTabTarget) => void;
 }
 
 /** Opens files and plans in the editor, either in the active tab or in a workspace file tab. */
@@ -263,8 +274,96 @@ export function useEditorFileOpen(deps: EditorFileOpenDeps): EditorFileOpen {
     [activeTabIdRef, setTabs, setProjectTerminalFocused, setComposerFocused],
   );
 
+  const onOpenSubagent = useCallback(
+    (request: OpenSubagentTabRequest) => {
+      const placement =
+        request.placement ?? (loadSubagentViewMode() === "workspace" ? "workspace" : "pane");
+      const subagent = {
+        parentSessionId: request.parentSessionId,
+        childSessionId: request.childSessionId,
+        blockId: request.blockId,
+        title: request.title,
+        harness: request.harness,
+      };
+      const file = newSubagentTab(request.cwd || ".", subagent, request.projectCwd);
+      const reuseParent = !request.newTab;
+      if (placement === "workspace") {
+        const created = newEditorWorkspaceTab(file);
+        const key = editorTabKey(file);
+        let target: { tabId: string; paneId?: string } | undefined;
+        flushSync(() => {
+          setTabs((prev) => {
+            const exact = prev
+              .flatMap((tab) => tab.editorPanes.map((pane) => ({ tab, pane })))
+              .find(({ pane }) => pane.files.some((entry) => editorTabKey(entry) === key));
+            if (exact) {
+              target = { tabId: exact.tab.id, paneId: exact.pane.id };
+              return prev.map((tab) =>
+                tab === exact.tab ? openSubagentTab(tab, file, { reuseParent: false }) : tab,
+              );
+            }
+            const sibling = reuseParent
+              ? prev.find(
+                  (tab) =>
+                    tab.layout.type === "leaf" &&
+                    tab.editorPanes.length === 1 &&
+                    tab.editorPanes[0].id === tab.layout.id &&
+                    tab.editorPanes[0].files.some(
+                      (entry) => entry.subagent?.parentSessionId === subagent.parentSessionId,
+                    ),
+                )
+              : undefined;
+            if (sibling) {
+              target = { tabId: sibling.id, paneId: sibling.editorPanes[0].id };
+              return prev.map((tab) =>
+                tab === sibling ? openSubagentTab(tab, file, { reuseParent: true }) : tab,
+              );
+            }
+            target = { tabId: created.id };
+            return insertBesideActive(prev, created, request.projectCwd ?? request.cwd);
+          });
+        });
+        if (target?.paneId) activateTab(target.tabId, target.paneId);
+        else if (target) activateTab(target.tabId);
+        setProjectTerminalFocused(false);
+        setComposerFocused(false);
+        return;
+      }
+      const ownerTab =
+        tabsRef.current.find((tab) => leafIds(tab.layout).includes(request.parentSessionId)) ??
+        tabsRef.current.find((tab) => tab.id === activeTabIdRef.current);
+      if (!ownerTab) return;
+      setTabs((previous) =>
+        previous.map((tab) =>
+          tab.id === ownerTab.id
+            ? openSubagentTab(tab, file, { split: "right", reuseParent })
+            : tab,
+        ),
+      );
+      if (ownerTab.id !== activeTabIdRef.current) activateTab(ownerTab.id);
+      setProjectTerminalFocused(false);
+      setComposerFocused(false);
+    },
+    [
+      activateTab,
+      activeTabIdRef,
+      insertBesideActive,
+      setComposerFocused,
+      setProjectTerminalFocused,
+      setTabs,
+      tabsRef,
+    ],
+  );
+
+  const onSwitchSubagentTab = useCallback(
+    (fileId: string, next: SubagentTabTarget) => {
+      setTabs((previous) => switchSubagentTab(previous, fileId, next));
+    },
+    [setTabs],
+  );
+
   useExternalFileDrop(onOpenFile);
-  return { onOpenFile, onOpenPlan, onOpenIntegration };
+  return { onOpenFile, onOpenPlan, onOpenIntegration, onOpenSubagent, onSwitchSubagentTab };
 }
 
 function preserveOpenFocus(previous: WorkspaceTab[], next: WorkspaceTab[]): WorkspaceTab[] {

@@ -15808,5 +15808,14 @@
   "Import error": "Importfehler",
   "Server scope": "Serverbereich",
   "Show all servers": "Alle Server anzeigen",
-  "{p0} checks passed": "{p0} Prüfungen bestanden"
+  "{p0} checks passed": "{p0} Prüfungen bestanden",
+  "Open as tab": "Als Tab öffnen",
+  "Open this advisor in a workspace tab": "Diesen Berater in einem Arbeitsbereichs-Tab öffnen",
+  "Quote into chat": "Im Chat zitieren",
+  "Open this subagent in a workspace tab": "Diesen Subagenten in einem Arbeitsbereichs-Tab öffnen",
+  "This subagent is no longer in the session.": "Dieser Subagent ist nicht mehr in der Sitzung.",
+  "Open the session that started it to see its activity.": "Öffne die Sitzung, die ihn gestartet hat, um seine Aktivität zu sehen.",
+  "Subagent view": "Subagenten-Ansicht",
+  "Sheet": "Seitenbereich",
+  "Choose how subagents open: as a tab beside chat, in the top bar, or in the classic slide-over sheet.": "Wähle, wie Subagenten geöffnet werden: als Tab neben dem Chat, in der oberen Leiste oder im klassischen Seitenbereich."
 }
