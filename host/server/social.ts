@@ -22,6 +22,7 @@ import { readBrowserSettings } from "../social/browser-layers/browser-settings";
 import { BrowserLayerDriver } from "../social/browser-layers/driver";
 import { RecipeHealing } from "../social/browser-layers/healing";
 import { NeedsHumanQueue } from "../social/browser-layers/needs-human";
+import { onNeedsHumanResolved } from "../social/execution/social-human-review";
 import { BrowserTracker, type BrowserWiring } from "../social/browser-layers/wiring";
 import { XBrowserSessions } from "../social/social-browser-x";
 import { OsSocialCredentials } from "../social/social-credentials";
@@ -149,7 +150,9 @@ export async function createSocialRuntime(
   social.setSessionAuthorityResolver(createSessionAuthorityResolver(dependencies.engine.store));
   social.setAssistantThreadResolver((id) => dependencies.assistant.threadBinding(id));
   const socialDirectory = join(dependencies.featureDirectory, "social");
-  const needsHuman = new NeedsHumanQueue(social.audience, Date.now, randomUUID);
+  const needsHuman = new NeedsHumanQueue(social.audience, Date.now, randomUUID, {
+    onResolved: onNeedsHumanResolved(social),
+  });
   browserWiring.layers = new BrowserLayerDriver({
     platformOf: async (accountId) => {
       const account = (await social.list<SocialAccount>("account")).find(
