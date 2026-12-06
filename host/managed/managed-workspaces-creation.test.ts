@@ -351,7 +351,10 @@ it("treats a sibling whose folder was deleted without pruning as removable", asy
     committedOnly: true,
   });
   rmSync(sibling.path, { recursive: true, force: true });
-  expect(gitAt(extra, "worktree", "list", "--porcelain")).toContain(sibling.path);
+  // Git lists worktree paths with forward slashes on Windows too.
+  expect(gitAt(extra, "worktree", "list", "--porcelain")).toContain(
+    sibling.path.replaceAll("\\", "/"),
+  );
   expect(await siblingBlocker(sibling)).toBeNull();
   await removeSiblingWorktree(sibling);
   expect(gitAt(extra, "worktree", "list", "--porcelain")).not.toContain(sibling.path);
