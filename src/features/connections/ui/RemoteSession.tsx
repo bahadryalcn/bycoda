@@ -2252,6 +2252,27 @@ function ConnectedRemoteSession({
             receipt.sessionId,
             alive.current && version === bindingGen.version,
           );
+        // A create without `firstTurn` carries its message as a follow-up that was never sent.
+        // Keep it as an unsent message before the settle deletes it, as every other Stop does.
+        if (command.type === "create" && !command.firstTurn) {
+          const stoppedMessage = (
+            await readDurableRemoteEntry(project.key, machine.environmentId, command.commandId)
+          ).entry?.followup;
+          const turn = stoppedMessage
+            ? refusedCommandTurn(
+                command,
+                stoppedMessage,
+                machine.environmentId,
+                optimistic?.turnModel ?? selectedTurnModel(),
+              )
+            : undefined;
+          if (turn && !isAppRequestId(turn.commandId))
+            await unsent.saveRefused(
+              shell.id,
+              { ...turn, refused: true },
+              t("The turn was stopped before this message was sent."),
+            );
+        }
         await settleDurableRemoteCommand(project.key, machine.environmentId, command);
         const handedOff =
           command.type === "create" ? command.firstTurn?.commandId : command.commandId;
