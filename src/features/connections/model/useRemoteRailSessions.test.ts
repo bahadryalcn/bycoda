@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { recordRemoteCapabilities, useRemoteRailSessions } from "./connections";
+import { clearLocalHostMachine, setLocalHostMachine } from "./localHostState";
 import { subscribeRemoteMachineChannel } from "./remoteMachineChannel";
 import { rememberRemoteProject, remoteProjectKey } from "./remoteProjects";
 import { startRailPoller } from "./remoteRailPoller";
@@ -153,5 +154,36 @@ it("shows each project's last known list on the first render and while its machi
     expect(last.freshProjects).toEqual([]);
   } finally {
     act(() => root.unmount());
+  }
+});
+
+it("drops a removed remote project's rows when only local folders remain on the rail", async () => {
+  rememberRemoteProject("rail-env", { id: "project-1", cwd: "/repo" } as HostProject);
+  const project = remoteProjectKey("rail-env", "/repo");
+  localStorage.setItem(
+    `bycoda.remote-history.v2:${project}`,
+    JSON.stringify([{ id: "cached", title: "Cached", status: "idle" }]),
+  );
+  setLocalHostMachine({
+    id: "local-host",
+    name: "This computer",
+    endpoint: "local",
+    environmentId: "local-env",
+  });
+  const root = createRoot(document.createElement("div"));
+  let latest: ReturnType<typeof useRemoteRailSessions> | undefined;
+  function Probe({ projects }: { projects: string[] }) {
+    latest = useRemoteRailSessions(projects);
+    return null;
+  }
+  try {
+    await act(async () => root.render(createElement(Probe, { projects: [project, "~"] })));
+    expect(latest?.sessions.map((row) => row.session.id)).toEqual(["cached"]);
+    // The remote project leaves the rail; the local Host's list has not been read yet.
+    await act(async () => root.render(createElement(Probe, { projects: ["~"] })));
+    expect(latest?.sessions).toEqual([]);
+  } finally {
+    act(() => root.unmount());
+    clearLocalHostMachine();
   }
 });

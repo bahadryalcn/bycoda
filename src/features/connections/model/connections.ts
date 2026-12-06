@@ -2005,10 +2005,14 @@ export function useRemoteRailSessions(
     // project whose machine is not known yet keeps its cached list too.
     const lists = cachedRailLists(projectKeys);
     const projectRows = createRailSessionsProjector();
+    let published = false;
     const publish = () => {
       // Only a project whose list or freshness moved is rebuilt; a failure count alone is not shown.
+      // The first result of this run always replaces the previous projects' snapshot, even when
+      // it is empty (every remaining project is a local folder with no list yet).
       const { sessions, changed } = projectRows(lists);
-      if (!changed) return;
+      if (!changed && published) return;
+      published = true;
       setSnapshot({
         sessions,
         freshProjects: [...lists].filter(([, entry]) => entry.fresh).map(([name]) => name),
