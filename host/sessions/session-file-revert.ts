@@ -205,6 +205,28 @@ export function reverseProviderUpdate(current: string, diff: string): string {
  * checkout; edits, claims and reverts never pass one and check every component each time.
  */
 type ScanFolders = Map<string, Promise<void>>;
+/**
+ * Puts `from` at `to` without replacing anything already there. A hard link is exclusive, but
+ * exFAT, FAT32 and some network or FUSE volumes refuse links; there the move is a rename after
+ * confirming the path is still free, so a revert never leaves the file only under a rescue name.
+ */
+async function placeExclusive(from: string, to: string) {
+  try {
+    await link(from, to);
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+  }
+  const taken = await lstat(to).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    },
+  );
+  if (taken) throw new Error("File changed during revert");
+  await rename(from, to);
+}
 /** The parent-folder part of `filePath`: no link, a directory, and not a nested repository. */
 async function plainFolder(folder: string) {
   const meta = await lstat(folder).catch((error: NodeJS.ErrnoException) => {
@@ -1130,7 +1152,7 @@ export class SessionFileRevert {
           guard.check();
           await filePath(cwd, path);
           await assertFileRevertAuthority(this.authority, session, generation);
-          if (staged) await link(staged, abs);
+          if (staged) await placeExclusive(staged, abs);
           else if (
             await lstat(abs).then(
               () => true,
@@ -1151,8 +1173,8 @@ export class SessionFileRevert {
           let reason = message(error);
           if (rescue) {
             try {
-              await link(rescue, await filePath(cwd, path));
-              await rm(rescue);
+              await placeExclusive(rescue, await filePath(cwd, path));
+              await rm(rescue, { force: true });
             } catch {
               reason += `; original preserved at ${rescue}`;
             }

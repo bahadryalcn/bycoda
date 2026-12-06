@@ -19,8 +19,21 @@ import { hostGitExec } from "../git/git-exec-pool";
 import { reverseProviderUpdate, SessionFileRevert } from "./session-file-revert";
 import { acquireRevertFileGuard, createRevertGuardSession } from "./session-file-revert-guard";
 
+const hardLinks = vi.hoisted(() => ({ supported: true }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    link: async (...args: Parameters<typeof actual.link>) => {
+      if (!hardLinks.supported) throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" });
+      return actual.link(...args);
+    },
+  };
+});
+
 const roots: string[] = [];
 afterEach(async () => {
+  hardLinks.supported = true;
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -547,6 +560,16 @@ describe("session message file revert", () => {
     expect((await history.plan("s", f.cwd, "three")).unavailable).toBeUndefined();
     expect((await history.revert("s", f.cwd, "three")).reverted).toEqual(["a.txt"]);
     expect(await f.read("a.txt")).toBe("two".repeat(110));
+  });
+  it("restores a file on a volume without hard links instead of leaving it under a rescue name", async () => {
+    const f = await fixture();
+    await f.turn("one", () => f.write("a.txt", "edited\n"));
+    hardLinks.supported = false;
+    const result = await f.checkpoints.filesRevert("s", f.cwd, "one");
+    expect(result.reverted).toEqual(["a.txt"]);
+    expect(result.skipped).toEqual([]);
+    expect(await f.read("a.txt")).toBe("base\n");
+    expect((await readdir(f.cwd)).filter((name) => name.startsWith(".bycoda-"))).toEqual([]);
   });
   it("lets an interrupted turn age out instead of blocking the history at capacity", async () => {
     const f = await fixture();
