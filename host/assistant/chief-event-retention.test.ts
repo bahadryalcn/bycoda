@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { HostStore } from "../store";
 import { HostAssistant, type AssistantPorts } from "./service";
 import { AssistantRepository } from "./repository";
+import { AssistantChiefContextTooLargeError } from "./chief/assistant-chief-context";
 
 const closes: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -244,4 +245,29 @@ it("retains in-flight event IDs until the original Chief wake settles, then remo
     .get();
   expect(JSON.parse(settled!.value).value.status).toBe("settled");
   expect(chiefWake).toHaveBeenCalledOnce();
+});
+
+it("retries a stored capacity refusal once after a Host restart with unchanged capacity", async () => {
+  const chiefWake = vi.fn<NonNullable<AssistantPorts["chiefWake"]>>(async () => {
+    throw new AssistantChiefContextTooLargeError("operation");
+  });
+  const f = await fixture(chiefWake);
+  await f.mode("chief");
+  await f.create();
+  const intent = async () =>
+    JSON.parse(
+      (await f.store.db
+        .prepare("SELECT value FROM assistant_runtime WHERE id='chiefPendingIntent'")
+        .get())!.value,
+    ).value as { status: string } | null;
+  await vi.waitFor(async () => expect((await intent())?.status).toBe("capacity"));
+  const refused = chiefWake.mock.calls.length;
+  // The same process does not retry an unchanged capacity.
+  f.advance(1);
+  await f.service.tick();
+  expect(chiefWake).toHaveBeenCalledTimes(refused);
+  chiefWake.mockImplementation(async () => ({ tokens: 1, actions: [] }));
+  await f.restart();
+  await f.service.tick();
+  await vi.waitFor(() => expect(chiefWake).toHaveBeenCalledTimes(refused + 1));
 });

@@ -500,6 +500,8 @@ export class HostAssistant {
   private readonly jobHolds = new Map<string, number>();
   /** Held jobs whose epic control already ran in one of those requests: their hold is never lifted. */
   private readonly jobControlStarted = new Set<string>();
+  /** A stored Chief capacity refusal was already retried by this Host process. */
+  private chiefCapacityRetried = false;
   readonly ready: Promise<void>;
   private readonly repository: AssistantRepository;
   private readonly queue = new AssistantRequestQueue();
@@ -6101,7 +6103,10 @@ export class HostAssistant {
       profile.chiefExecution ?? profile.execution,
     ]);
     if (intent?.status === "capacity") {
-      if (intent.capacityKey === capacityKey) return;
+      // Unchanged capacity waits, except once per Host start: the context may have shrunk since
+      // (pins are trimmed, events settled), and a Host that stalled before that fix must recover.
+      if (intent.capacityKey === capacityKey && this.chiefCapacityRetried) return;
+      this.chiefCapacityRetried = true;
       await this.store.transaction(() => this.setRuntime("chiefPendingIntent", null), "critical");
       intent = null;
     }
@@ -6338,6 +6343,8 @@ export class HostAssistant {
           "code" in error &&
           error.code === "ASSISTANT_CHIEF_CONTEXT_TOO_LARGE"
         ) {
+          // This process just measured it; only a capacity change or the next start retries.
+          this.chiefCapacityRetried = true;
           await this.store.transaction(async () => {
             await this.settleChiefUsage(intent!.day, intent!.tokenCap, 0, false);
             await this.setRuntime("chiefPendingIntent", {
