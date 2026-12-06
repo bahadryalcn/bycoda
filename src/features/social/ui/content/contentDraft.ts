@@ -316,9 +316,16 @@ export function draftFromCampaign(
   const reel = campaign.variants.find((variant) => variant.facebook?.target === "reel")?.facebook;
   const tiktok = campaign.variants.find((variant) => variant.tiktok)?.tiktok;
   const snapchat = campaign.variants.find((variant) => variant.snapchat)?.snapchat;
-  const sources: MediaProbe[] = [reel?.target === "reel" ? reel : undefined, snapchat, tiktok].filter(
-    (source): source is MediaProbe => !!source,
-  );
+  const sources: MediaProbe[] = [];
+  if (reel?.target === "reel")
+    sources.push({ durationSeconds: reel.durationSeconds, width: reel.width, height: reel.height });
+  if (snapchat)
+    sources.push({
+      durationSeconds: snapchat.durationSeconds,
+      width: snapchat.width,
+      height: snapchat.height,
+    });
+  if (tiktok) sources.push({ durationSeconds: tiktok.durationSeconds });
   const stored = (pick: "durationSeconds" | "width" | "height") =>
     sources.map((source) => source[pick]).find((value) => typeof value === "number" && value > 0);
   const probe: MediaProbe = {
