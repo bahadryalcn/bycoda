@@ -88,7 +88,7 @@ import {
 } from "./cursorStore";
 import { cursorAgentLabel, cursorSubagentEvents, kindFromCursorToolName } from "./cursorSubagents";
 import { stopCursorTitleGeneration } from "./cursorTitle";
-import { cursorAskQuestionResponse } from "./cursorQuestionReply";
+import { cursorAskQuestionResponse, cursorQuestions } from "./cursorQuestionReply";
 import type {
   ApprovalDecision,
   HarnessEvent,
@@ -97,7 +97,6 @@ import type {
 } from "../../core/types";
 import {
   questionPromptTitle,
-  questionsFromUnknown,
   type UserQuestionReply,
 } from "../../../../features/sessions/model/userQuestion";
 import {
@@ -885,7 +884,7 @@ async function handleAskQuestion(live: Live, id: number, params: unknown) {
         live.onEvent(event),
       );
       const rec = asRecord(params);
-      const questions = questionsFromUnknown(params);
+      const questions = cursorQuestions(params);
       const title =
         (typeof rec?.title === "string" && rec.title.trim()) || questionPromptTitle(questions);
       const callId =
