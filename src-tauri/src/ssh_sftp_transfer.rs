@@ -689,7 +689,8 @@ fn finish_publication(
     record.publication = Some("completed".into());
     let _ = save(app, record);
     let cleaned = if record.direction == "download" {
-        fs::remove_file(&record.staging_path).is_ok()
+        // A publication without hard links already moved the staged file into place.
+        fs::remove_file(&record.staging_path).is_ok() || !Path::new(&record.staging_path).exists()
     } else {
         true
     };
