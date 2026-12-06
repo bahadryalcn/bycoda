@@ -601,7 +601,8 @@ export function useSprintBoard(
       throw new Error("Reconnect or update the selected planning Host.");
     return coordinatorId;
   };
-  const taskRef = (task: BoardTask) => planningTaskRef(task, refs.current.machines);
+  // One identity per machine list: the board's filtered task lists are memoized on it.
+  const taskRef = useCallback((task: BoardTask) => planningTaskRef(task, machines), [machines]);
   const plan = async (task: BoardTask, sprintId: string | null, storyPoints?: number | null) => {
     const id = requireCoordinator();
     const epoch = generation.current;

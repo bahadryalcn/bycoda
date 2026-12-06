@@ -586,23 +586,37 @@ function TasksContent({
     countsRef.current.focus();
     setFocusCounts(false);
   }, [focusCounts, section, loading]);
-  const planningFor = (task: BoardTask) => {
-    const ref = sprintBoard.taskRef(task);
-    return ref ? sprintBoard.planning.get(sprintTaskKey(ref)) : undefined;
-  };
-  const planningLabel = (task: BoardTask) => {
-    const plan = planningFor(task);
-    const sprint = accessibleSprints.find((entry) => entry.id === plan?.sprintId);
-    // A board card names a failed sprint intent too; the list row adds its retry.
-    const failure = listView || selectMode ? undefined : intentFailure(task);
-    if (failure && !plan) return sprintIntentFailureText(failure.reason);
-    return [
-      sprint?.name,
-      plan?.storyPoints != null ? t("{p0} points", { p0: plan.storyPoints }) : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  };
+  const {
+    taskRef: planningTaskRef,
+    planning: sprintPlanning,
+    intentFailures: sprintIntentFailures,
+  } = sprintBoard;
+  // One identity per planning state, so the memoized board columns skip unrelated renders.
+  const planningLabel = useMemo(
+    () => (task: BoardTask) => {
+      const ref = planningTaskRef(task);
+      const key = ref ? sprintTaskKey(ref) : undefined;
+      const plan = key ? sprintPlanning.get(key) : undefined;
+      const sprint = accessibleSprints.find((entry) => entry.id === plan?.sprintId);
+      // A board card names a failed sprint intent too; the list row adds its retry.
+      const failure = listView || selectMode || !key ? undefined : sprintIntentFailures.get(key);
+      if (failure && !plan) return sprintIntentFailureText(failure.reason);
+      return [
+        sprint?.name,
+        plan?.storyPoints != null ? t("{p0} points", { p0: plan.storyPoints }) : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    },
+    [
+      planningTaskRef,
+      sprintPlanning,
+      sprintIntentFailures,
+      accessibleSprints,
+      listView,
+      selectMode,
+    ],
+  );
   const selectSprint = (id: string) => {
     const sprint = accessibleSprints.find((entry) => entry.id === id);
     const environment = machineOptions.find(
@@ -828,7 +842,11 @@ function TasksContent({
     epicTitles,
     helperFailures,
   );
-  const taskContext = (task: BoardTask) => taskContexts.get(task.machineId + ":" + task.id)!;
+  // Follows the memoized context map, so the board columns' memo holds between data changes.
+  const taskContext = useMemo(
+    () => (task: BoardTask) => taskContexts.get(task.machineId + ":" + task.id)!,
+    [taskContexts],
+  );
   // The detail lists helpers itself; the card flag is the board's.
   const detailContext = (task: BoardTask) => {
     const { helperFailure: _, ...context } = taskContext(task);
