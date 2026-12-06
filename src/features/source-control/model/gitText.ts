@@ -1,4 +1,5 @@
 import { limitSection, parseJsonObject, stringField } from "../../../shared/lib/jsonText";
+import { truncateCodeUnits } from "../../../shared/lib/text/truncate";
 
 export type CommitMessage = {
   subject: string;
@@ -133,7 +134,7 @@ export function sanitizeCommitSubject(raw: string): string {
   const withoutTrailingPeriod = singleLine.replace(/[.]+$/g, "").trim();
   if (!withoutTrailingPeriod) return "";
   if (withoutTrailingPeriod.length <= 72) return withoutTrailingPeriod;
-  return withoutTrailingPeriod.slice(0, 72).trimEnd();
+  return truncateCodeUnits(withoutTrailingPeriod, 72).trimEnd();
 }
 
 export function sanitizePrTitle(raw: string): string {
