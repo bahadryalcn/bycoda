@@ -197,6 +197,22 @@ describe("mcp.hub.loading owner RPCs", () => {
     expect(readFileSync(s.file, "utf8")).toBe("{not json");
     expect(s.resetPublications).not.toHaveBeenCalled();
   });
+
+  it("repairs a corrupt file only on the explicit repair flag and keeps the damaged copy", async () => {
+    const s = setup();
+    mkdirSync(join(s.dir, "mcp-hub"));
+    writeFileSync(s.file, "{not json");
+    const { result } = await s.call("mcp.hub.loading.set", {
+      mode: "onDemand",
+      direct: [],
+      expectedRevision: 0,
+      repair: true,
+    });
+    expect(result.corrupt).toBe(false);
+    expect(readFileSync(`${s.file}.corrupt`, "utf8")).toBe("{not json");
+    const { result: read } = await s.call("mcp.hub.loading.get", {});
+    expect(read.corrupt).toBe(false);
+  });
 });
 
 describe("mcp.oauth owner RPCs", () => {

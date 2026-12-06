@@ -37,6 +37,8 @@ export type McpHub = {
   dismissError: () => void;
   refresh: () => Promise<void>;
   setMode: (mode: McpLoadingPolicy["mode"]) => Promise<void>;
+  /** Replaces a damaged loading file with the on-demand default; the old file is kept. */
+  repairLoading: () => Promise<void>;
   setDirect: (name: string, direct: boolean) => Promise<void>;
   signIn: (name: string) => Promise<void>;
   cancelSignIn?: () => void;
@@ -182,7 +184,7 @@ export function useMcpHub(
     };
   }, [waiting, relayedSignIn]);
 
-  async function savePolicy(policy: McpLoadingPolicy) {
+  async function savePolicy(policy: McpLoadingPolicy, repair = false) {
     if (activeSignIn.current || inFlight.current || (!remote && !machine.current)) return;
     inFlight.current = true;
     setSaving(true);
@@ -191,11 +193,20 @@ export function useMcpHub(
       const result = await request<{ policy: McpLoadingPolicy }>(
         await machineId(),
         "mcp.hub.loading.set",
-        { mode: policy.mode, direct: policy.direct, expectedRevision: policy.revision },
+        {
+          mode: policy.mode,
+          direct: policy.direct,
+          expectedRevision: policy.revision,
+          ...(repair ? { repair: true } : {}),
+        },
         true,
       );
       setLoading((current) => {
-        const next = current && { ...current, policy: result.policy };
+        const next = current && {
+          ...current,
+          policy: result.policy,
+          ...(repair ? { corrupt: false } : {}),
+        };
         if (next) cacheMcpLoading(cacheKey, next);
         return next;
       });
@@ -361,6 +372,10 @@ export function useMcpHub(
     refresh: async () => void (await load(true)),
     setMode: async (mode) => {
       if (loading && !loading.corrupt) await savePolicy({ ...loading.policy, mode });
+    },
+    repairLoading: async () => {
+      if (loading?.corrupt)
+        await savePolicy({ ...loading.policy, mode: "onDemand", direct: [] }, true);
     },
     setDirect: async (name, direct) => {
       if (loading && !loading.corrupt)

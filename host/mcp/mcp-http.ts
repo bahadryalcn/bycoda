@@ -132,6 +132,8 @@ const LOADING_SET_INPUT = z.object({
   mode: z.enum(["onDemand", "always"]),
   direct: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)).max(200),
   expectedRevision: z.number().int().nonnegative(),
+  /** Owner action: replace a corrupt loading file, keeping the damaged copy beside it. */
+  repair: z.boolean().optional(),
 });
 export function mcpCatalog(group: McpGroup, codingSession = false) {
   if (group === "conversation") return conversationToolCatalog(codingSession);
@@ -673,11 +675,12 @@ export class McpHttp {
   private async loadingSet(input: Record<string, unknown>) {
     const parsed = LOADING_SET_INPUT.safeParse(input);
     if (!parsed.success) throw new Error("Invalid MCP loading policy.");
-    // Refuses while the stored file is corrupt; the owner repairs it first.
+    // Refuses while the stored file is corrupt unless the owner explicitly repairs it.
     const policy = await writeLoadingPolicy(
       this.hub.dataDir,
       { version: 1, mode: parsed.data.mode, direct: parsed.data.direct },
       parsed.data.expectedRevision,
+      { repair: parsed.data.repair === true },
     );
     this.hub.resetPublications();
     return { policy, corrupt: false };
