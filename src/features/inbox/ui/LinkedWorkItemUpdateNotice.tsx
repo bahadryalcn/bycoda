@@ -9,7 +9,6 @@ import { useEffect, useState } from "react";
 import {
   linkedWorkItemActivity,
   linkedWorkItemTerminalState,
-  linkedWorkItemUpdateSummary,
   type LinkedWorkItemActivity,
   type LinkedWorkItemActivityEntry,
   type LinkedWorkItemUpdateCard,
@@ -167,7 +166,9 @@ export function LinkedWorkItemUpdateNotice({
         </Button>
         {card.entries.length === 0 ? (
           <Text as="p" size="micro" tone="secondary">
-            {linkedWorkItemUpdateSummary(card)}
+            {card.status === "error"
+              ? t("Updated on GitHub · details unavailable")
+              : t("Metadata or status changed")}
           </Text>
         ) : null}
 

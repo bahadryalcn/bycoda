@@ -15,6 +15,7 @@ import {
   hasActiveInboxFilters,
   isTrackerSource,
   jiraFilterOptions,
+  LINEAR_NO_PROJECT,
   type InboxFilters,
   type InboxSource,
   type InboxTimeFilter,
@@ -318,7 +319,7 @@ export function InboxFiltersMenu({
                 label={t("Projects")}
                 options={linearProjects.map((item) => ({
                   value: item.id,
-                  label: item.name,
+                  label: item.id === LINEAR_NO_PROJECT ? t("No project") : item.name,
                   keywords: item.id,
                 }))}
                 value={linearProjects
