@@ -1275,10 +1275,11 @@ fn an_address_the_host_taught_is_dialed_when_the_saved_ones_are_silent() {
             ("me@learned-route.invalid", Some(silent_port))
         ]
     );
-    // It checks the host key filed for the saved address.
+    // It checks the host key filed for the saved address, which OpenSSH files
+    // as `[host]:port` for a port other than 22.
     assert_eq!(
         order[0].host_key_alias.as_deref(),
-        Some("learned-route.invalid")
+        Some(format!("[learned-route.invalid]:{silent_port}").as_str())
     );
     drop(listener);
 }
