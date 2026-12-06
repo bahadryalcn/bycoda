@@ -282,4 +282,37 @@ describe("MCP hub capacity", () => {
     // The Host exits right after this drain, so the server must already be gone.
     expect(alive(pid)).toBe(false);
   });
+
+  it("waits at shutdown for a server an idle stop left in its grace period", async () => {
+    const dir = tempDir();
+    const hub = hubWith(dir, [definition("fake-a", dir, { FAKE_MCP_IGNORE_EOF: "1" })], {
+      stopGraceMs: 300,
+      idleMs: { shared: 20, project: 20, session: 20 },
+    });
+    await hub.serve("fake-a", "s1", tool("echo", { text: "a" }));
+    await until(() => pids(dir, "fake-a")[0] > 0);
+    const pid = pids(dir, "fake-a")[0];
+    await until(async () => (await hub.status()).running === 0);
+    expect(alive(pid)).toBe(true);
+
+    await hub.shutdown();
+
+    expect(alive(pid)).toBe(false);
+  });
+
+  it("waits at shutdown for a released connection-check server in its grace period", async () => {
+    const dir = tempDir();
+    const hub = hubWith(dir, [definition("fake-a", dir, { FAKE_MCP_IGNORE_EOF: "1" })], {
+      stopGraceMs: 300,
+    });
+    await hub.serve("fake-a", "probe-1", tool("echo", { text: "a" }), undefined, undefined, true);
+    await until(() => pids(dir, "fake-a")[0] > 0);
+    const pid = pids(dir, "fake-a")[0];
+    hub.releaseProbe("probe-1");
+    expect(alive(pid)).toBe(true);
+
+    await hub.shutdown();
+
+    expect(alive(pid)).toBe(false);
+  });
 });
