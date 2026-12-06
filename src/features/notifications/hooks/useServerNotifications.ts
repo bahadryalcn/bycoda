@@ -9,9 +9,11 @@ import { readLocalSnapshot, writeLocalSnapshot } from "../model/serverPreference
 import { activateServerSync } from "../model/serverRuntime";
 import { createServerSync } from "../model/serverSync";
 import {
+  loadLoggedKeys,
   loadPendingRead,
   loadShownKeys,
   loadSyncBase,
+  rememberLogged,
   rememberShown,
   savePendingRead,
   saveSyncBase,
@@ -54,7 +56,15 @@ export function useServerNotifications(): void {
       now: Date.now,
       isFocused: isWindowFocused,
       localSummarySentAt: loadDailySummarySentAt,
-      announce: (item) => notifyServerItem({ title: item.title, body: item.body }),
+      announce: (item) => {
+        // The history row is written on the first attempt only; a refused banner is retried alone.
+        const log = !loadLoggedKeys().has(item.dedupeKey);
+        if (log) rememberLogged([item.dedupeKey]);
+        return notifyServerItem(
+          { title: item.title, body: item.body, createdAt: item.createdAt },
+          { log },
+        );
+      },
       onItemsRead: (items) => {
         for (const item of items) {
           const id = announcementIdOfFeedItem(item);

@@ -355,15 +355,22 @@ export async function notifyAssistant(input: {
  * the unfocused-window rule apply like for every other banner; the per-event OS channel and the
  * quiet hours were already applied by `planFeed`.
  */
-export async function notifyServerItem(item: { title: string; body: string }): Promise<boolean> {
-  logNotification({
-    kind: "account",
-    key: `account:${item.title}`,
-    title: item.title,
-    label: item.body,
-    target: BACKGROUND_NOTIFICATION_TARGETS.account,
-    occurredAt: Date.now(),
-  });
+export async function notifyServerItem(
+  item: { title: string; body: string; createdAt?: string },
+  options: { log?: boolean } = {},
+): Promise<boolean> {
+  // The item's own time keeps a retried banner the same occurrence, so a repeat never counts up
+  // or turns the row unread again; `log: false` skips an item the caller already logged.
+  const created = Date.parse(item.createdAt ?? "");
+  if (options.log !== false)
+    logNotification({
+      kind: "account",
+      key: `account:${item.title}`,
+      title: item.title,
+      label: item.body,
+      target: BACKGROUND_NOTIFICATION_TARGETS.account,
+      occurredAt: Number.isFinite(created) ? created : Date.now(),
+    });
   if (
     !shouldNotify({
       enabled: loadNotificationsEnabled(),

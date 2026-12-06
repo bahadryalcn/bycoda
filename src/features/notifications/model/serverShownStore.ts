@@ -1,4 +1,5 @@
 const SHOWN_KEY = "bycoda.notifications.server.shown.v1";
+const LOGGED_KEY = "bycoda.notifications.server.logged.v1";
 const PENDING_READ_KEY = "bycoda.notifications.server.pendingRead.v1";
 const BASE_KEY = "bycoda.notifications.server.base.v1";
 const MAX_SHOWN = 200;
@@ -30,6 +31,20 @@ export function rememberShown(keys: readonly string[]): void {
   if (keys.length === 0) return;
   const merged = [...new Set([...readList(SHOWN_KEY), ...keys])];
   writeList(SHOWN_KEY, merged.slice(-MAX_SHOWN));
+}
+
+/**
+ * Dedupe keys of server items already written to the notification center, whether or not a
+ * banner went out. A banner retried at the next poll must not log the item again.
+ */
+export function loadLoggedKeys(): Set<string> {
+  return new Set(readList(LOGGED_KEY));
+}
+
+export function rememberLogged(keys: readonly string[]): void {
+  if (keys.length === 0) return;
+  const merged = [...new Set([...readList(LOGGED_KEY), ...keys])];
+  writeList(LOGGED_KEY, merged.slice(-MAX_SHOWN));
 }
 
 /** Ids of announced items waiting for the user to come back to the app before they count as read. */

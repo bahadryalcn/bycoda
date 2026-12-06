@@ -119,6 +119,22 @@ it("does not log a daily summary the focused window suppressed, and dedupes its 
   expect(await logged(1)).toHaveLength(1);
 });
 
+it("logs a retried account item once, even when no banner goes out", async () => {
+  setWindowFocused(true);
+  const item = {
+    title: "New sign-in",
+    body: "A new device",
+    createdAt: "2026-12-04T08:00:00.000Z",
+  };
+  expect(await notifyServerItem(item)).toBe(false);
+  expect(await notifyServerItem(item)).toBe(false);
+  expect(await notifyServerItem({ ...item, createdAt: undefined }, { log: false })).toBe(false);
+  const entries = await logged(1);
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({ kind: "account", occurredAt: Date.parse(item.createdAt) });
+  expect(entries[0]).not.toHaveProperty("count");
+});
+
 it("records background work, the summary, account items and assistant messages with their targets", async () => {
   await notifyBackground({ target: "automations", kind: "finished", message: "Nightly ran" });
   await notifyDailySummary("3 tasks done");
