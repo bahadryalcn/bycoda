@@ -245,9 +245,10 @@ const EFFORT_LABELS: Record<string, string> = {
 let inflight: Promise<void> | null = null;
 const probeRetryAt = new Map<string, number>();
 
-export function refreshClaudeCatalog(): Promise<void> {
+/** `accountId` is the default account the window named; the Host cannot read the window's list. */
+export function refreshClaudeCatalog(accountId?: string): Promise<void> {
   if (inflight) return inflight;
-  inflight = discoverClaudeCatalog()
+  inflight = discoverClaudeCatalog(undefined, accountId)
     .then(({ models, live }) => {
       // A timed-out probe must not replace a live list with the static fallback, and
       // it is not a refresh: reject so the earlier list is reported as retained.
@@ -269,6 +270,7 @@ export async function discoverClaudeModels(workingDirectory?: string): Promise<A
 /** `live` is false when the version-gated fallback stands in for `list_models`. */
 export async function discoverClaudeCatalog(
   workingDirectory?: string,
+  accountId?: string,
 ): Promise<{ models: AgentModel[]; live: boolean }> {
   const fallback = async () => ({
     models: await discoverViaVersion(workingDirectory),
@@ -276,17 +278,19 @@ export async function discoverClaudeCatalog(
   });
   const { path } = await resolveClaudeBinary();
   if ((probeRetryAt.get(path) ?? 0) > Date.now()) return fallback();
-  const listed = await discoverViaListModels(workingDirectory, path).catch((error: unknown) => {
-    assertOptionalProviderProbeError(error);
-    console.debug("[bycoda] claude list_models catalog failed", error);
-    // A hung CLI probe should not cost another 15 seconds for every project.
-    // Authentication errors remain immediately retryable after signing in.
-    if (error instanceof Error && /timed out/.test(error.message)) {
-      if (probeRetryAt.size >= 32) probeRetryAt.delete(probeRetryAt.keys().next().value!);
-      probeRetryAt.set(path, Date.now() + 5 * 60_000);
-    }
-    return [];
-  });
+  const listed = await discoverViaListModels(workingDirectory, path, accountId).catch(
+    (error: unknown) => {
+      assertOptionalProviderProbeError(error);
+      console.debug("[bycoda] claude list_models catalog failed", error);
+      // A hung CLI probe should not cost another 15 seconds for every project.
+      // Authentication errors remain immediately retryable after signing in.
+      if (error instanceof Error && /timed out/.test(error.message)) {
+        if (probeRetryAt.size >= 32) probeRetryAt.delete(probeRetryAt.keys().next().value!);
+        probeRetryAt.set(path, Date.now() + 5 * 60_000);
+      }
+      return [];
+    },
+  );
   if (listed.length > 0) return { models: listed, live: true };
   return fallback();
 }
@@ -294,6 +298,7 @@ export async function discoverClaudeCatalog(
 async function discoverViaListModels(
   workingDirectory?: string,
   binaryPath?: string,
+  accountId?: string,
 ): Promise<AgentModel[]> {
   const path = binaryPath ?? (await resolveClaudeBinary()).path;
   const cwd = workingDirectory ?? (await homeDir());
@@ -350,7 +355,9 @@ async function discoverViaListModels(
         buildClaudeSpawnArgs({ isolated: true, sessionId }),
         cwd,
         // A signed-out profile lists only generic aliases; probe the session account.
-        defaultHarnessAccount("claude"),
+        accountId
+          ? { provider: "claude" as const, id: accountId }
+          : defaultHarnessAccount("claude"),
         "claude",
       );
       pending.catch(() => undefined);

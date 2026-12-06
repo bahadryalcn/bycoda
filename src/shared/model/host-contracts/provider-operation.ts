@@ -71,6 +71,8 @@ export const ProviderOperationSchema = z.discriminatedUnion("name", [
   z.strictObject({
     name: z.literal("catalog.refresh"),
     harness: z.enum(PROVIDER_CATALOG_HARNESSES),
+    /** The window's default account; Claude and Codex list the models of its sign-in. */
+    accountId: AccountIdSchema.optional(),
   }),
   /** Antigravity's model list without publishing it (the account settings show it first). */
   z.strictObject({ name: z.literal("catalog.discoverAntigravity") }),

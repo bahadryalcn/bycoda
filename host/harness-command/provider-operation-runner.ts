@@ -96,7 +96,7 @@ export const hostProviderOperationRunner: ProviderOperationRunner = async (
         if (harness === operation.harness) published = { models, live };
       });
       try {
-        await adapter.refreshCatalog();
+        await adapter.refreshCatalog(operation.accountId);
       } finally {
         stop();
       }
