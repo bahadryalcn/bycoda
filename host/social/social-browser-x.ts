@@ -1361,13 +1361,22 @@ export class XBrowserSessions {
           );
         });
       },
-      send: (account, job, token, media, checkpoint, beforeSubmit) =>
-        account.platform === "x"
+      send: (account, job, token, media, checkpoint, beforeSubmit) => {
+        // An owner-held window keeps the account lock for up to 20 minutes. Waiting on it
+        // would stall the sequential send loop for every other account, so retry later instead.
+        if (
+          this.workflows.hasActive(account.id) ||
+          this.platforms.waiting(account.id) ||
+          ["waiting", "checking"].includes(this.logins.get(account.id)?.status ?? "")
+        )
+          return Promise.reject(new SocialPlatformError("rate_limit", this.now() + 60000));
+        return account.platform === "x"
           ? this.exclusive(
               account.id,
               async () => await publishX(this.deps(), account, job, media, beforeSubmit),
             )
-          : platforms.send(account, job, token, media, checkpoint, beforeSubmit),
+          : platforms.send(account, job, token, media, checkpoint, beforeSubmit);
+      },
       poll: (account, token, posts, cursor) =>
         account.platform === "x"
           ? this.exclusive(
