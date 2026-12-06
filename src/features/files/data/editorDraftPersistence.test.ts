@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/core", () => tauri);
 // The default transport is the Host adapter; route it through the same fake as the injected one.
 vi.mock("./editorDraftHost", () => ({
   hostEditorDraftInvoke: (command: string, args?: unknown) => tauri.invoke(command, args),
+  forgetHostEditorDraft: () => {},
 }));
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -542,6 +543,33 @@ describe("Native editor full capture ownership", () => {
     await expect(big.persisted).rejects.toMatchObject({ code: "invalid-capture" });
     expect(f.doc.observe().error).toBeUndefined();
     (console.warn as unknown as { mockRestore(): void }).mockRestore();
+  });
+
+  it("treats text over the UTF-8 byte limit but under the UTF-16 limit as oversized, not malformed", async () => {
+    const f = nativeFixture();
+    await f.doc.ready;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    // 1M CJK characters are 3 MiB of UTF-8 but only 1M UTF-16 units.
+    f.doc.capture(input("中".repeat(1024 * 1024)));
+    expect(f.doc.observe().error).toBeUndefined();
+    expect(f.putPayloads).toHaveLength(0);
+    (console.warn as unknown as { mockRestore(): void }).mockRestore();
+  });
+
+  it("forgets closed documents so tabs opened over time never exhaust the document table", async () => {
+    const f = nativeFixture();
+    await f.doc.ready;
+    f.doc.dispose();
+    for (let n = 0; n < 300; n++) {
+      const lease = f.manager.bindDocument({
+        documentId: `tab-${n}`,
+        path: `/fixture/${n}.txt`,
+        origin: "local-native",
+      });
+      await lease.ready;
+      lease.dispose();
+    }
+    expect(f.manager.observation().documents).toBeLessThanOrEqual(256);
   });
 
   it("fails a worktree flush while an oversized edit has no copy, until it is saved or closed", async () => {

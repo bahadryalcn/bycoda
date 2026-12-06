@@ -1,6 +1,6 @@
 import { normalizeLineBreaks, restoreMixedLineEndings } from "../editor/editorDoc";
 import { isTauri } from "@tauri-apps/api/core";
-import { hostEditorDraftInvoke } from "./editorDraftHost";
+import { forgetHostEditorDraft, hostEditorDraftInvoke } from "./editorDraftHost";
 import { z } from "zod";
 import {
   rendererPersistenceDrain,
@@ -309,6 +309,19 @@ function baselineValid(doc: DocumentState, baseline: string): boolean {
   if (!validText(baseline)) return false;
   doc.validBaseline = baseline;
   return true;
+}
+
+/**
+ * Text and baseline are limited by UTF-8 bytes (see validText), so non-ASCII content can be too
+ * large well below the UTF-16 length limit; that is a skipped copy, not a malformed capture.
+ */
+function exceedsUtf8Limit(doc: DocumentState, raw: EditorDraftCaptureInput): boolean {
+  const over = (value: string | { readonly length: number; toString(): string }) =>
+    value.length * 3 > MAX_TEXT && encoder.encode(value.toString()).length > MAX_TEXT;
+  if (!Number.isSafeInteger(raw.text.length) || raw.text.length > MAX_TEXT) return false;
+  return (
+    (doc.validBaseline !== raw.diskBaseline && over(raw.diskBaseline)) || over(raw.text)
+  );
 }
 
 type ManagerOptions = {
@@ -628,6 +641,24 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
     });
   }
   if (options.registry) attachRegistry(options.registry);
+  /** Forgets closed documents with nothing left to write, so tabs opened over time never fill the table. */
+  function pruneSettledDocuments() {
+    for (const [key, doc] of documents) {
+      if (
+        doc.bindings > 0 ||
+        !doc.disposed ||
+        doc.phase === "initializing" ||
+        doc.jobs.size > 0 ||
+        doc.reports.size > 0 ||
+        doc.pending ||
+        doc.uncertain ||
+        doc.error
+      )
+        continue;
+      documents.delete(key);
+      forgetHostEditorDraft(doc.id);
+    }
+  }
   function bindDocument(input: {
     documentId: string;
     path: string;
@@ -639,6 +670,7 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
     const key = JSON.stringify([input.origin, input.documentId]);
     const existing = documents.get(key);
     if (existing) return bindLease(existing, input.path);
+    if (documents.size >= 256) pruneSettledDocuments();
     if (documents.size >= 256) throw new EditorDraftPersistenceError("capacity");
     const doc = {
       id: input.documentId,
@@ -734,7 +766,9 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
         producer?.noteMutation("profile");
         let invalid = !supported
           ? new EditorDraftPersistenceError("unsupported")
-          : !/^[A-Za-z0-9._:-]{1,512}$/.test(doc.id) ||
+          : exceedsUtf8Limit(doc, raw)
+            ? new EditorDraftPersistenceError("capacity")
+            : !/^[A-Za-z0-9._:-]{1,512}$/.test(doc.id) ||
               !raw.captureId ||
               !Number.isSafeInteger(raw.text.length) ||
               raw.text.length > MAX_TEXT ||

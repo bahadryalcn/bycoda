@@ -110,6 +110,12 @@ const written = new Map<string, { payload: Payload; receipt: Receipt }>();
 const saved = new Map<string, { metadata: Metadata; payload: Payload }>();
 /** Documents whose stored draft was read once, so a write knows what it replaces. */
 const opened = new Set<string>();
+/** Drops the in-memory copies of a closed document; the draft stored on the Host stays. */
+export function forgetHostEditorDraft(documentId: string): void {
+  written.delete(documentId);
+  saved.delete(documentId);
+  opened.delete(documentId);
+}
 const START_RETRY_MS = 2000;
 const START_WAIT_MS = 60_000;
 
