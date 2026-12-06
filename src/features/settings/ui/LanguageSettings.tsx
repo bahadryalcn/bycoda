@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   getLanguagePreference,
   getDomainLanguagePreference,
@@ -10,88 +9,75 @@ import {
   t,
   useLocale,
 } from "../../../shared/i18n";
-import { Group, Row, Select, SettingsFeedback } from "../../../shared/ui/settings";
+import { Select } from "../../../shared/ui/Select";
+import { Group, Row, useConfirmedPreferences } from "../../../shared/ui/settings";
 
 export function LanguageSettings() {
   useLocale();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
-  const change = async (value: string) => {
-    if (pending) return;
+  const { commit, pending, feedback } = useConfirmedPreferences();
+  const change = (value: string) => {
     if (value !== "system" && !isLocale(value)) return;
-    setPending(true);
-    setError(false);
-    try {
-      await setLanguagePreference(value);
-    } catch {
-      setError(true);
-    } finally {
-      setPending(false);
-    }
+    commit("interface-language", {
+      write: async () => {
+        await setLanguagePreference(value);
+        return true;
+      },
+    });
   };
   return (
     <Group title={t("Language")}>
       <Row
         id="interface-language"
         label={t("Application language")}
-        modified={!pending && getLanguagePreference() !== "system"}
-        onReset={() => void change("system")}
-        feedback={
-          pending || error ? (
-            <SettingsFeedback state={error ? "error" : "loading"} immediate>
-              {error ? t("Could not load the language. Please try again.") : t("Loading language…")}
-            </SettingsFeedback>
-          ) : null
-        }
+        modified={!pending("interface-language") && getLanguagePreference() !== "system"}
+        onReset={() => change("system")}
+        feedback={feedback("interface-language")}
       >
         <Select
           hideLabel
           label={t("Application language")}
           value={getLanguagePreference()}
           options={[{ value: "system", label: t("System language") }, ...LANGUAGES]}
-          onChange={(value) => {
-            void change(value);
-          }}
-          disabled={pending}
+          onValueChange={change}
+          disabled={pending("interface-language")}
         />
       </Row>
-      <DomainLanguageRow domain="git" />
-      <DomainLanguageRow domain="technical" />
+      <DomainLanguageRow domain="git" commit={commit} pending={pending} feedback={feedback} />
+      <DomainLanguageRow domain="technical" commit={commit} pending={pending} feedback={feedback} />
     </Group>
   );
 }
 
-function DomainLanguageRow({ domain }: { domain: LanguageDomain }) {
+function DomainLanguageRow({
+  domain,
+  commit,
+  pending,
+  feedback,
+}: {
+  domain: LanguageDomain;
+  commit: ReturnType<typeof useConfirmedPreferences>["commit"];
+  pending: ReturnType<typeof useConfirmedPreferences>["pending"];
+  feedback: ReturnType<typeof useConfirmedPreferences>["feedback"];
+}) {
   useLocale();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
+  const id = `${domain}-language`;
   const label = domain === "git" ? t("Git interface language") : t("Technical interface language");
-  const change = async (value: string) => {
-    if (pending) return;
+  const change = (value: string) => {
     if (value !== "app" && !isLocale(value)) return;
-    setPending(true);
-    setError(false);
-    try {
-      await setDomainLanguagePreference(domain, value);
-    } catch {
-      setError(true);
-    } finally {
-      setPending(false);
-    }
+    commit(id, {
+      write: async () => {
+        await setDomainLanguagePreference(domain, value);
+        return true;
+      },
+    });
   };
   return (
     <Row
-      id={`${domain}-language`}
+      id={id}
       label={label}
-      modified={!pending && getDomainLanguagePreference(domain) !== "en"}
-      onReset={() => void change("en")}
-      feedback={
-        pending || error ? (
-          <SettingsFeedback state={error ? "error" : "loading"} immediate>
-            {error ? t("Could not load the language. Please try again.") : t("Loading language…")}
-          </SettingsFeedback>
-        ) : null
-      }
+      modified={!pending(id) && getDomainLanguagePreference(domain) !== "en"}
+      onReset={() => change("en")}
+      feedback={feedback(id)}
       description={
         domain === "git"
           ? t("Git panels, branches, commits and diffs. English by default.")
@@ -103,10 +89,8 @@ function DomainLanguageRow({ domain }: { domain: LanguageDomain }) {
         label={label}
         value={getDomainLanguagePreference(domain)}
         options={[{ value: "app", label: t("Follow application language") }, ...LANGUAGES]}
-        onChange={(value) => {
-          void change(value);
-        }}
-        disabled={pending}
+        onValueChange={change}
+        disabled={pending(id)}
       />
     </Row>
   );

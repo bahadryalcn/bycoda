@@ -51,9 +51,6 @@ export function VoiceSettings() {
       >
         <MicrophoneInputSettings />
         {companion ? <AudioOutputSettings /> : null}
-        {companion && settings.mode === "local" ? (
-          <ProcessingRow setup={setup} value={settings.device} change={change} />
-        ) : null}
       </Group>
       {companion ? (
         <VoiceConversationStyle
@@ -99,7 +96,6 @@ function VoiceAssistantGroup({
 }) {
   const { installing } = setup;
   const local = settings.mode === "local";
-  // With the experimental turn detection the provider decides when a turn ends.
   const semantic =
     settings.mode === "openai" &&
     settings.manualTurnEnd !== true &&
@@ -127,12 +123,13 @@ function VoiceAssistantGroup({
           onChange={(enabled) => change({ enabled })}
         />
       </Row>
-      {companion ? <VoiceSetupRow setup={setup} settings={settings} change={change} /> : null}
+      {companion && local ? (
+        <VoiceSetupRow setup={setup} settings={settings} change={change} />
+      ) : null}
       {companion ? (
         <Row
           id="voice-mode"
           label={t("Voice provider")}
-          controlWidth="wide"
           // Only a cloud provider changes where audio goes, and the owner must see that.
           description={
             local
@@ -167,6 +164,9 @@ function VoiceAssistantGroup({
             onChange={(mode) => change({ mode: mode as VoiceMode })}
           />
         </Row>
+      ) : null}
+      {companion && local ? (
+        <ProcessingRow setup={setup} value={settings.device} change={change} />
       ) : null}
       {companion && local ? (
         <Row

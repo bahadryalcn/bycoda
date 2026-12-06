@@ -66,8 +66,9 @@ it("loads OpenCode on entry and finds free models without Free in their name", a
   ];
   await render("opencode");
   expect(state.refresh).toHaveBeenCalledExactlyOnceWith("opencode");
-  expect(container.textContent).toContain("Big PickleFree");
-  expect(container.querySelector('[aria-label="Default"]')).not.toBeNull();
+  expect(container.textContent).toContain("Big Pickle");
+  expect(container.textContent).toContain("Default");
+  expect(container.textContent).toContain("Free");
   const input = container.querySelector("input")!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "free");

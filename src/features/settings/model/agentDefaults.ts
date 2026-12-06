@@ -89,6 +89,7 @@ export function initializeAgentDefaults(): Promise<void> {
 export function saveAgentDefaultConfirmed<K extends keyof AgentDefaults>(
   key: K,
   value: AgentDefaults[K],
+  options?: { silent?: boolean },
 ): Promise<boolean> {
   const operation = queue.then(async () => {
     await refresh();
@@ -112,7 +113,7 @@ export function saveAgentDefaultConfirmed<K extends keyof AgentDefaults>(
   });
   queue = operation.catch(() => {
     notifyAgentDefaults();
-    toast.show({ title: t("Could not save changes"), tone: "danger" });
+    if (!options?.silent) toast.show({ title: t("Could not save changes"), tone: "danger" });
   });
   return operation.then(
     () => true,

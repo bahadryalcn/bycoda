@@ -304,7 +304,7 @@ describe("DecisionModelsSettings sources", () => {
 
     expect(bodyText()).toContain("Local Clef");
 
-    expect(bodyText()).toContain("Working");
+    expect(bodyText()).toContain("Ready");
   });
 
   it("offers a retry when the source list cannot load", async () => {
@@ -853,7 +853,7 @@ it("tests all models and keeps each result visible after stale list refresh", as
 
   const rows = list.querySelectorAll("li");
 
-  expect(rows[0].textContent).toContain("Working");
+  expect(rows[0].textContent).toContain("Ready");
 
   expect(rows[1].textContent).toContain("Failed");
 });

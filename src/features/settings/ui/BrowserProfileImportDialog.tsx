@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
+import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
-import { Text } from "../../../shared/ui/Text";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 
@@ -70,7 +70,10 @@ export function BrowserProfileImportDialog({
       ) : !sources ? (
         <LoadingText>{t("Looking for browsers…")}</LoadingText>
       ) : sources.length === 0 ? (
-        <Text tone="muted">{t("No supported browser profile was found on this computer.")}</Text>
+        <EmptyState
+          size="inline"
+          description={t("No supported browser profile was found on this computer.")}
+        />
       ) : (
         <RadioGroup
           label={t("Browser profile to import")}

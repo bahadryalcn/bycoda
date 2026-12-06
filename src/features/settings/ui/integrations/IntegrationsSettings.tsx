@@ -3,6 +3,7 @@ import { t, useLocale } from "../../../../shared/i18n";
 import { isPausedMessagingProvider, MessagingProviderMark } from "../../../messaging";
 import { INBOX_PROVIDERS, inboxProviderMark } from "../InboxSettings";
 import { JiraSettings } from "../JiraSettings";
+import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Group, RevealedSetting } from "../../../../shared/ui/settings";
 import { DiscordSettings } from "./DiscordSettings";
 import { EmailAccountsSettings } from "./EmailAccountsSettings";
@@ -106,37 +107,50 @@ export function IntegrationsPage() {
     refresh().catch(() => undefined);
   };
 
+  const groups = [
+    {
+      id: "inbox",
+      label: t("Inbox"),
+      items: INTEGRATIONS.filter((item) => item.capability === "inbox"),
+    },
+    {
+      id: "messages",
+      label: t("Messages"),
+      items: INTEGRATIONS.filter((item) => item.capability === "messages"),
+    },
+  ].filter((group) => group.items.length > 0);
+
   return (
     <div className="inbox-settings integrations-settings">
       <div className="settings-topics">
-        <ul className="service-list" aria-label={t("Services")}>
-          {INTEGRATIONS.map((item) => (
-            <li key={item.id}>
-              <ServiceRow
-                id={item.id}
-                name={item.name()}
-                icon={item.icon}
-                summary={summaries[item.id] ?? loadingSummary()}
-                open={open === item.id}
-                onOpenChange={(next) => setOpen(item.id, next)}
-                onRetry={() => {
-                  refresh().catch(() => undefined);
-                }}
-              >
-                {visited.has(item.id) ? (
-                  <Group
-                    layout="full"
+        {groups.map((group) => (
+          <section key={group.id} aria-label={group.label} className="flex min-w-0 flex-col gap-2">
+            <SectionLabel as="h2">{group.label}</SectionLabel>
+            <ul className="service-list" aria-label={group.label}>
+              {group.items.map((item) => (
+                <li key={item.id}>
+                  <ServiceRow
                     id={item.id}
-                    title={t("Connection")}
-                    info={item.description()}
+                    name={item.name()}
+                    icon={item.icon}
+                    summary={summaries[item.id] ?? loadingSummary()}
+                    open={open === item.id}
+                    onOpenChange={(next) => setOpen(item.id, next)}
+                    onRetry={() => {
+                      refresh().catch(() => undefined);
+                    }}
                   >
-                    {item.render(open === item.id)}
-                  </Group>
-                ) : null}
-              </ServiceRow>
-            </li>
-          ))}
-        </ul>
+                    {visited.has(item.id) ? (
+                      <Group layout="full" variant="open" id={item.id} title={null}>
+                        {item.render(open === item.id)}
+                      </Group>
+                    ) : null}
+                  </ServiceRow>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
     </div>
   );

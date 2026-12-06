@@ -23,6 +23,7 @@ export const AUTOMATIC_SAVE_SECTIONS: readonly string[] = [
   "chat",
   "voice",
   "dictation",
+  "notifications",
   "terminal",
 ];
 
@@ -58,7 +59,7 @@ const SETTINGS_PRESENTATION: Record<SettingsSectionId, SettingsPresentation> = {
   keybindings: "wide",
   skills: "workspace",
   archive: "bounded",
-  worktrees: "workspace",
+  worktrees: "wide",
 };
 
 export function settingsSectionPresentation(id: SettingsSectionId): SettingsPresentation {

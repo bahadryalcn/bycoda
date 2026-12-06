@@ -99,12 +99,12 @@ export function VoiceConversationStyle({
       </Row>
       <Row
         id="voice-remove-fillers"
-        label={t("Remove filler words in replies")}
+        label={t("Remove filler words")}
         modified={settings.removeFillers === true}
         onReset={() => change({ removeFillers: false })}
       >
         <Toggle
-          label={t("Remove filler words in replies")}
+          label={t("Remove filler words")}
           on={settings.removeFillers === true}
           onChange={(removeFillers) => change({ removeFillers })}
         />
@@ -167,6 +167,8 @@ export function VoiceConversationStyle({
           label={t("Experimental OpenAI turn detection")}
           modified={settings.experimentalSemanticVad === true}
           onReset={() => change({ experimentalSemanticVad: false })}
+          dependsOn={!manual}
+          disabledReason={t("Available with automatic turn detection.")}
           description={t(
             "Sends live microphone audio to OpenAI continuously while listening. Automatic mode only. A change during a call reconnects voice. Push to talk is unavailable in this mode.",
           )}
@@ -175,7 +177,6 @@ export function VoiceConversationStyle({
           <Toggle
             label={t("Experimental OpenAI turn detection")}
             on={settings.experimentalSemanticVad === true}
-            disabled={manual}
             onChange={(experimentalSemanticVad) => change({ experimentalSemanticVad })}
           />
         </Row>

@@ -1,7 +1,7 @@
 import { actionHostAttributes } from "../ActionHost";
 import { surfaceAttributes } from "../Surface";
 import { Text } from "../Text";
-import { useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import { Children, useContext, useEffect, useId, useRef, type ReactNode } from "react";
 
 import { FieldLabel } from "../Field";
 import { InlineMessage } from "../InlineError";
@@ -220,6 +220,7 @@ function SettingDescriptionText({ persistence }: Pick<SettingDetails, "persisten
 /** Append descriptions to native and custom controls without replacing caller ARIA. */
 function useControlDescriptions(descriptionId: string | undefined) {
   const root = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs aria-describedby on descendant DOM controls via MutationObserver while mounted.
   useEffect(() => {
     if (!descriptionId || !root.current) return;
     const container = root.current;
@@ -314,8 +315,13 @@ export function Group({
   const headingId = useId();
   const descriptionId = useId();
   const layerEditor = useContext(LayerEditorHeadings);
+  const hasTitle = title !== null && title !== undefined && title !== false && title !== "";
   const hasInfo = Boolean(description) && !descriptionVisible;
   const hasDescription = Boolean(description || scope || dependency || persistence);
+  const hasHeading = Boolean(
+    hasTitle || hasInfo || info || (modified && onReset) || hasDescription || action,
+  );
+  const hasBodyContent = Children.toArray(children).some(Boolean);
   const controls = useControlDescriptions(hasDescription ? descriptionId : undefined);
 
   return (
@@ -327,47 +333,55 @@ export function Group({
       data-settings-variant={variant}
       data-settings-flat={layerEditor || undefined}
       tabIndex={-1}
-      aria-labelledby={headingId}
+      aria-labelledby={hasTitle ? headingId : undefined}
       aria-describedby={hasDescription ? descriptionId : undefined}
       {...surfaceAttributes({ frame: "none", radius: "card" }, "settings-group")}
     >
-      <div className="settings-group-heading">
-        <div className="settings-group-title">
-          <div className="settings-title-line">
-            <Heading
-              id={headingId}
-              size={layerEditor ? "item" : "section"}
-              tone="primary"
-              leading={layerEditor ? "normal" : undefined}
-              className="settings-section-title"
-            >
-              {title}
-            </Heading>
-            <HelpSlot description={hasInfo ? description : undefined} info={info} />
-            {modified && onReset ? (
-              <SettingResetButton onReset={onReset} label={resetLabel} />
+      {hasHeading ? (
+        <div className="settings-group-heading">
+          <div className="settings-group-title">
+            {hasTitle || hasInfo || info || (modified && onReset) ? (
+              <div className="settings-title-line">
+                {hasTitle ? (
+                  <Heading
+                    id={headingId}
+                    size={layerEditor ? "item" : "section"}
+                    tone="primary"
+                    leading={layerEditor ? "normal" : undefined}
+                    className="settings-section-title"
+                  >
+                    {title}
+                  </Heading>
+                ) : null}
+                <HelpSlot description={hasInfo ? description : undefined} info={info} />
+                {modified && onReset ? (
+                  <SettingResetButton onReset={onReset} label={resetLabel} />
+                ) : null}
+              </div>
+            ) : null}
+            {hasDescription ? (
+              <div id={descriptionId}>
+                {hasInfo ? <p className="sr-only">{description}</p> : null}
+                {descriptionVisible && description ? (
+                  <Text
+                    as="p"
+                    size="caption"
+                    tone="muted"
+                    leading="normal"
+                    className="settings-description settings-help-text"
+                  >
+                    {description}
+                  </Text>
+                ) : null}
+                <SettingContext scope={scope} dependency={dependency} />
+                <SettingDescriptionText persistence={persistence} />
+                <SettingStatus persistence={persistence} />
+              </div>
             ) : null}
           </div>
-          <div id={descriptionId}>
-            {hasInfo ? <p className="sr-only">{description}</p> : null}
-            {descriptionVisible && description ? (
-              <Text
-                as="p"
-                size="caption"
-                tone="muted"
-                leading="normal"
-                className="settings-description settings-help-text"
-              >
-                {description}
-              </Text>
-            ) : null}
-            <SettingContext scope={scope} dependency={dependency} />
-            <SettingDescriptionText persistence={persistence} />
-            <SettingStatus persistence={persistence} />
-          </div>
+          {action ? <div className="settings-group-action">{action}</div> : null}
         </div>
-        {action ? <div className="settings-group-action">{action}</div> : null}
-      </div>
+      ) : null}
       <div
         ref={controls}
         {...surfaceAttributes(
@@ -385,7 +399,7 @@ export function Group({
         {feedback ? (
           <div
             {...surfaceAttributes(
-              { frame: "pane", edge: "block-start" },
+              hasBodyContent ? { frame: "pane", edge: "block-start" } : { frame: "none" },
               "settings-group-feedback",
             )}
           >

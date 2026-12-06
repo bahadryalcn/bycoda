@@ -244,11 +244,12 @@ export function BrowserProfileSettings() {
                 key={profile.id}
                 label={profile.name}
                 description={t("Control whether agents can use this profile.")}
+                dependsOn={state.agentAccess}
               >
                 <Toggle
                   label={t("Allow agents to use {p0}", { p0: profile.name })}
                   on={profile.agents}
-                  disabled={busy || !state.agentAccess}
+                  disabled={busy}
                   onChange={(agents) => save("grant", { id: profile.id, agents })}
                 />
                 <Button
@@ -346,6 +347,7 @@ export function BrowserProfileSettings() {
           <Row
             id="browser-claude-chrome"
             label={t("Claude in Chrome")}
+            dependsOn={state.agentAccess}
             description={t(
               "Allow new local Claude sessions to connect through the Chrome extension. Choose the Chrome profile and site access in Claude.",
             )}
@@ -353,7 +355,7 @@ export function BrowserProfileSettings() {
             <Toggle
               label={t("Claude in Chrome")}
               on={state.claudeChrome}
-              disabled={busy || !state.agentAccess}
+              disabled={busy}
               onChange={(value) => save("claudeChrome", value)}
             />
           </Row>
@@ -371,50 +373,6 @@ export function BrowserProfileSettings() {
               on={state.autoShow}
               disabled={busy}
               onChange={(value) => save("autoShow", value)}
-            />
-          </Row>
-          <Row
-            id="browser-live-fps"
-            label={t("Browser panel frame rate")}
-            description={t(
-              "Maximum frame rate for the live Host stream. Actual speed depends on the page, computer, and connection.",
-            )}
-            modified={
-              !busy &&
-              (state.liveFps ?? BROWSER_PREFERENCE_DEFAULTS.liveFps) !==
-                BROWSER_PREFERENCE_DEFAULTS.liveFps
-            }
-            onReset={() => save("liveFps", BROWSER_PREFERENCE_DEFAULTS.liveFps)}
-          >
-            <Select
-              label={t("Browser panel frame rate")}
-              hideLabel
-              value={String(state.liveFps ?? BROWSER_PREFERENCE_DEFAULTS.liveFps)}
-              disabled={busy}
-              options={[10, 15, 30, 60].map((fps) => ({
-                value: String(fps),
-                label: t("{p0} fps", { p0: fps }),
-              }))}
-              onChange={(value) => save("liveFps", Number(value))}
-            />
-          </Row>
-          <Row
-            id="browser-recording-fps"
-            label={t("Browser recording frame rate")}
-            description={t("Frame rate of browser videos that agents record.")}
-            modified={!busy && state.recordingFps !== BROWSER_PREFERENCE_DEFAULTS.recordingFps}
-            onReset={() => save("recordingFps", BROWSER_PREFERENCE_DEFAULTS.recordingFps)}
-          >
-            <Select
-              label={t("Browser recording frame rate")}
-              hideLabel
-              value={String(state.recordingFps)}
-              disabled={busy}
-              options={[4, 8, 10, 15, 30, 60].map((fps) => ({
-                value: String(fps),
-                label: t("{p0} fps", { p0: fps }),
-              }))}
-              onChange={(value) => save("recordingFps", Number(value))}
             />
           </Row>
         </Group>

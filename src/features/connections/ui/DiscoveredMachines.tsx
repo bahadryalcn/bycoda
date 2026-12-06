@@ -214,7 +214,12 @@ export function DiscoveredMachines({
         <LoadingText>{t("Looking for machines…")}</LoadingText>
       ) : null}
       {found.length === 0 && !loading && searching ? (
-        <EmptyState size="inline" kind="empty" description={t("No matches")} />
+        <EmptyState
+          size="inline"
+          kind="filtered"
+          description={t("No matches")}
+          onReset={() => setQuery("")}
+        />
       ) : null}
       {shown.length === 0 && !loading && !searching && !signedOut ? (
         <EmptyState

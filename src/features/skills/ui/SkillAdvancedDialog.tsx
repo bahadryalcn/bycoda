@@ -5,6 +5,7 @@ import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { InlineError } from "../../../shared/ui/InlineError";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { t } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
 import { joinPath } from "../../../shared/lib/paths";
@@ -19,11 +20,12 @@ type FolderRow = { id: string; label: string; path: string };
 export function SkillAdvancedDialog({ cwd, onClose }: { cwd: string; onClose: () => void }) {
   const [error, setError] = useState("");
   // The home folder is only known to the OS; it never changes while the app runs.
-  const home = useQuery({
+  const homeQuery = useQuery({
     queryKey: ["home-dir"],
     queryFn: () => homeDir(),
     staleTime: Infinity,
-  }).data;
+  });
+  const home = homeQuery.data;
   const rows: FolderRow[] = [
     ...(cwd ? [{ id: "project", label: t("Project"), path: joinPath(cwd, ".agents/skills") }] : []),
     ...(home
@@ -86,6 +88,15 @@ export function SkillAdvancedDialog({ cwd, onClose }: { cwd: string; onClose: ()
             </Button>
           </div>
         ))}
+        {homeQuery.isPending ? <LoadingText>{t("Loading…")}</LoadingText> : null}
+        {homeQuery.isError ? (
+          <InlineError
+            details={errorText(homeQuery.error)}
+            retry={{ onRetry: () => void homeQuery.refetch() }}
+          >
+            {t("Could not open the folder.")}
+          </InlineError>
+        ) : null}
         {error ? (
           <InlineError details={error}>{t("Could not open the folder.")}</InlineError>
         ) : null}

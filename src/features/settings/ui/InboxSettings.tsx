@@ -120,7 +120,8 @@ export function GithubSettings() {
     <>
       <Row
         label={t("Connection")}
-        info={description}
+        description={description}
+        descriptionVisible={Boolean(error || (!checking && status && !status.connected))}
         scope={t("This computer · GitHub CLI account")}
       >
         {checking && !status && !error ? null : (
@@ -179,6 +180,7 @@ export function GitlabSettings() {
     }
   }, []);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads GitLab connection status on mount and invalidates stale reads on unmount.
   useEffect(() => {
     void checkStatus(true);
     return () => {
@@ -303,20 +305,10 @@ export function GitlabSettings() {
               spellCheck={false}
               disabled={busy || checking}
             />
-            <Button
-              stableWidth
-              reserveLabels={[t("Retry save and test")]}
-              className="shrink-0"
-              onClick={() => void onSave()}
-              loading={operation === "save"}
-              loadingLabel={t("Saving and testing…")}
-              disabled={busy || checking || !url.trim() || !token.trim()}
-            >
-              {error ? t("Retry save and test") : t("Save and test connection")}
-            </Button>
             {connected ? (
               <Button
                 stableWidth
+                variant="ghost"
                 disabled={busy}
                 onClick={() => {
                   setEditing(false);
@@ -327,6 +319,18 @@ export function GitlabSettings() {
                 {t("Cancel")}
               </Button>
             ) : null}
+            <Button
+              variant="primary"
+              stableWidth
+              reserveLabels={[t("Retry save and test")]}
+              className="shrink-0"
+              onClick={() => void onSave()}
+              loading={operation === "save"}
+              loadingLabel={t("Saving and testing…")}
+              disabled={busy || checking || !url.trim() || !token.trim()}
+            >
+              {error ? t("Retry save and test") : t("Save and test connection")}
+            </Button>
           </div>
         )}
       </Row>
@@ -368,6 +372,7 @@ export function AzureDevOpsSettings() {
     }
   }, []);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads Azure DevOps connection status on mount and invalidates stale reads on unmount.
   useEffect(() => {
     void checkStatus(true);
     return () => {
@@ -492,20 +497,10 @@ export function AzureDevOpsSettings() {
               spellCheck={false}
               disabled={busy || checking}
             />
-            <Button
-              stableWidth
-              reserveLabels={[t("Retry save and test")]}
-              className="shrink-0"
-              onClick={() => void onSave()}
-              loading={operation === "save"}
-              loadingLabel={t("Saving and testing…")}
-              disabled={busy || checking || !url.trim() || !token.trim()}
-            >
-              {error ? t("Retry save and test") : t("Save and test connection")}
-            </Button>
             {connected ? (
               <Button
                 stableWidth
+                variant="ghost"
                 disabled={busy}
                 onClick={() => {
                   setEditing(false);
@@ -516,6 +511,18 @@ export function AzureDevOpsSettings() {
                 {t("Cancel")}
               </Button>
             ) : null}
+            <Button
+              variant="primary"
+              stableWidth
+              reserveLabels={[t("Retry save and test")]}
+              className="shrink-0"
+              onClick={() => void onSave()}
+              loading={operation === "save"}
+              loadingLabel={t("Saving and testing…")}
+              disabled={busy || checking || !url.trim() || !token.trim()}
+            >
+              {error ? t("Retry save and test") : t("Save and test connection")}
+            </Button>
           </div>
         )}
       </Row>
@@ -581,6 +588,7 @@ export function LinearSettings() {
     }
   }, [loadTeams]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads Linear connection status on mount and invalidates stale reads on unmount.
   useEffect(() => {
     void checkStatus();
     return () => {
@@ -706,7 +714,21 @@ export function LinearSettings() {
               spellCheck={false}
               disabled={busy || checking}
             />
+            {connected ? (
+              <Button
+                stableWidth
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setEditing(false);
+                  setToken("");
+                }}
+              >
+                {t("Cancel")}
+              </Button>
+            ) : null}
             <Button
+              variant="primary"
               stableWidth
               reserveLabels={[t("Retry save and test")]}
               className="shrink-0"
@@ -717,18 +739,6 @@ export function LinearSettings() {
             >
               {error ? t("Retry save and test") : t("Save and test connection")}
             </Button>
-            {connected ? (
-              <Button
-                stableWidth
-                disabled={busy}
-                onClick={() => {
-                  setEditing(false);
-                  setToken("");
-                }}
-              >
-                {t("Cancel")}
-              </Button>
-            ) : null}
           </div>
         )}
       </Row>

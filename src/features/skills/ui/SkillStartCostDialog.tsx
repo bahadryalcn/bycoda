@@ -3,6 +3,7 @@ import { useState } from "react";
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import { useFormat, useT } from "../../../shared/i18n";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
+import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Modal } from "../../../shared/ui/Modal";
@@ -106,10 +107,11 @@ function SkillStartCostMeasurement({
         {t("Could not measure skill descriptions on this machine.")}
       </InlineError>
     );
-  const row = measurement.isFetching
-    ? undefined
-    : measurement.data?.find((cost) => cost.provider === provider);
-  if (!row) return <LoadingText>{t("Measuring skill descriptions…")}</LoadingText>;
+  if (measurement.isFetching)
+    return <LoadingText>{t("Measuring skill descriptions…")}</LoadingText>;
+  const row = measurement.data?.find((cost) => cost.provider === provider);
+  if (!row)
+    return <EmptyState size="inline" description={t("No eligible skill descriptions found.")} />;
 
   const cost = presentSkillStartCost(row);
   const certainty = {
@@ -154,7 +156,7 @@ function SkillStartCostMeasurement({
           ))}
         </DataTable>
       ) : (
-        <Text tone="muted">{t("No eligible skill descriptions found.")}</Text>
+        <EmptyState size="inline" description={t("No eligible skill descriptions found.")} />
       )}
     </>
   );

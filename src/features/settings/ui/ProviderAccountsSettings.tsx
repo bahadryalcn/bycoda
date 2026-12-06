@@ -146,6 +146,7 @@ export function ProviderAccountsSettings({
       });
     }
   };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Aborts any in-flight CLI registration request and clears busy state on unmount.
   useEffect(
     () => () => {
       registrationAbort.current?.abort();
@@ -569,7 +570,9 @@ export function ProviderAccountsSettings({
                         )}
                       </div>
                       <div className="provider-account-actions">
-                        {signingIn || !limits || canSignIn(limits) ? (
+                        {signingIn ||
+                        (!limits && !usage.refreshing) ||
+                        (limits && canSignIn(limits)) ? (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -730,8 +733,8 @@ async function refreshStandaloneCatalog(provider: HarnessId): Promise<void> {
   try {
     await probeHarnessAvailability({ force: true });
     await refreshHarnessCatalogs([provider], { force: true });
-  } catch (refreshError) {
-    console.debug(`[bycoda] ${provider} post-login refresh`, refreshError);
+  } catch {
+    // Post-login catalog refresh is best-effort; failures only delay the refresh.
   }
 }
 

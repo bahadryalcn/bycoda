@@ -7,6 +7,7 @@ import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { errorText } from "../../../shared/lib/errors";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
+import { StatusText } from "../../../shared/ui/StatusText";
 import { t, useLocale } from "../../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import {
@@ -94,10 +95,16 @@ export function AntigravityAccountSettings({ embedded = false }: { embedded?: bo
       tone="secondary"
       className={`space-y-3 ${embedded ? "" : "px-4 py-4"}`}
     >
-      <div className="flex items-center gap-1">
-        {!available && !checking ? (
-          <p>{t("Install Antigravity CLI on the computer running your sessions.")}</p>
-        ) : null}
+      <div className="flex items-center gap-2">
+        {checking ? (
+          <StatusText tone="running">{t("Checking…")}</StatusText>
+        ) : available ? (
+          <StatusText tone="done">{t("Ready")}</StatusText>
+        ) : (
+          <Text as="span" size="caption" tone="secondary">
+            {t("Install Antigravity CLI on the computer running your sessions.")}
+          </Text>
+        )}
         <InfoPopover className="shrink-0" width={360}>
           <p>
             {withSlots(

@@ -1,7 +1,6 @@
 import { chatBackgroundKind } from "../../../../../shared/lib/chatBackgroundKind";
 import { ChatBackgroundMedia } from "../../ChatBackgroundMedia";
 import { DesignStudioButton } from "../controls/DesignStudioButton";
-import { BackgroundHistory } from "../../BackgroundHistory";
 import { BackgroundName } from "../../BackgroundName";
 import { ErrorDetails } from "../../../../../shared/ui/ErrorDetails";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -221,7 +220,7 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
                 <Row
                   label={t("Visibility")}
                   info={t("How strongly the scene shows through.")}
-                  disabled={effect === "none"}
+                  dependsOn={effect !== "none"}
                   disabledReason={t("Choose a scene first.")}
                 >
                   <Slider
@@ -253,6 +252,7 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
   const sessionVisibility = Math.round(appearance.chatBackgroundSessionOpacity * 100);
   const busy = appearance.chatBackgroundBusy;
   const [decoded, setDecoded] = useState<{ src: string; state: "ready" | "error" } | null>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Preloads browser Image element to track decode/error status for preview surface.
   useEffect(() => {
     if (!src || media) return;
     let active = true;
@@ -315,7 +315,6 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
         appearance.onNewThreadBackgroundEffect(NEW_THREAD_BACKGROUND_EFFECT_DEFAULT);
       }}
     >
-      <BackgroundHistory path={appearance.chatBackgroundPath} disabled={busy} onChoose={choose} />
       {hasImage ? (
         <>
           <Row label={t("Show on")} info={t("Empty sessions only, or every conversation.")}>

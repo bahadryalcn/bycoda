@@ -3,9 +3,8 @@ import { DIAGNOSTIC_RETENTION_DAYS } from "@bycoda/account-contracts";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
-import { InlineMessage } from "../../../shared/ui/InlineError";
 import { Select } from "../../../shared/ui/Select";
-import { Row } from "../../../shared/ui/settings";
+import { Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { TextField } from "../../../shared/ui/TextField";
 import {
   getDiagnosticsMode,
@@ -69,6 +68,7 @@ export function DiagnosticsSharingSetting() {
         : t("Every report requires approval.");
   return (
     <Row
+      id="diagnostic-logs"
       label={t("Share diagnostic logs")}
       controlWidth="fill"
       description={`${t(
@@ -77,11 +77,13 @@ export function DiagnosticsSharingSetting() {
       )} ${modeHelp}`}
       feedback={
         saveFailed ? (
-          <InlineMessage tone="danger">{t("Could not save changes")}</InlineMessage>
+          <SettingsFeedback state="error">{t("Could not save changes")}</SettingsFeedback>
         ) : result ? (
-          <InlineMessage tone={result === "declined" ? "info" : "danger"}>
+          <SettingsFeedback
+            state={result === "sent" ? "success" : result === "declined" ? "info" : "error"}
+          >
             {diagnosticResultText(result)}
-          </InlineMessage>
+          </SettingsFeedback>
         ) : undefined
       }
     >

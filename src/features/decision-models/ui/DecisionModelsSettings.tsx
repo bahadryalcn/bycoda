@@ -327,7 +327,7 @@ export function DecisionModelsSettings({
               }
               onSave={(next) => actions.saveRouting(next)}
             />
-          ) : sources !== null ? (
+          ) : model.routingLoaded && sources !== null && sources.length === 0 ? (
             <EmptyState
               size="inline"
               kind="empty"

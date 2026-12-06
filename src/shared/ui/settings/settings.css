@@ -63,9 +63,7 @@
 /* One row inset role (--ui-row-inset-*) and one minimum height for every row. Dividers are hairlines
    between rows; nothing inside the frame has a fill at rest. */
 .settings-row {
-  display: grid;
   container: settings-row / inline-size;
-  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
   align-items: center;
   min-inline-size: 0;
   min-block-size: 3rem;
@@ -185,6 +183,7 @@
 }
 /* Wide controls (fields, editors, lists) sit under their label at full width. */
 .settings-row[data-stacked] {
+  display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
 }
@@ -265,6 +264,7 @@
     inline-size: max-content;
     min-inline-size: 0;
     max-inline-size: 100%;
+    justify-content: flex-start;
   }
   /* One wrapped alignment for every control: under the label, start aligned (a shared
      MorphSelect would otherwise push itself to the end with its own auto margin). */
