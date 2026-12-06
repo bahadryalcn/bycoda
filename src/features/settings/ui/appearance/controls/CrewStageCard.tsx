@@ -23,7 +23,7 @@ import {
   type CrewTheme,
 } from "../../../model/settings";
 import {
-  DECORATIVE_MOTION_DEFAULT,
+  defaultDecorativeMotion,
   FOLLOW_SYSTEM_MOTION_DEFAULT,
   PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT,
   saveDecorativeMotionEnabled,
@@ -137,7 +137,8 @@ export function CrewStageCard() {
         title={t("Motion")}
         modified={
           tabs !== TAB_ANIMATIONS_ENABLED_DEFAULT ||
-          decorative !== DECORATIVE_MOTION_DEFAULT ||
+          // The automatic default is off on high-refresh displays; only a departure from it counts.
+          decorative !== defaultDecorativeMotion() ||
           followSystem !== FOLLOW_SYSTEM_MOTION_DEFAULT ||
           pauseUnfocused !== PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT
         }

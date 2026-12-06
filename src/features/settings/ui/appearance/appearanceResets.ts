@@ -3,10 +3,9 @@ import {
   updateSessionListDisplay,
 } from "../../../sessions/public/sessionListDisplay";
 import {
-  DECORATIVE_MOTION_DEFAULT,
+  clearDecorativeMotionChoice,
   FOLLOW_SYSTEM_MOTION_DEFAULT,
   PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT,
-  saveDecorativeMotionEnabled,
   saveFollowSystemMotionEnabled,
   savePauseBackgroundsUnfocused,
 } from "../../model/decorativeMotion";
@@ -32,7 +31,7 @@ export function resetCrew() {
 
 export function resetMotion() {
   saveTabAnimationsEnabled(TAB_ANIMATIONS_ENABLED_DEFAULT);
-  saveDecorativeMotionEnabled(DECORATIVE_MOTION_DEFAULT);
+  clearDecorativeMotionChoice();
   saveFollowSystemMotionEnabled(FOLLOW_SYSTEM_MOTION_DEFAULT);
   savePauseBackgroundsUnfocused(PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT);
 }

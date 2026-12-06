@@ -93,6 +93,26 @@ export function saveDecorativeMotionEnabled(enabled: boolean): void {
   }
 }
 
+/** Forgets the owner's choice so the automatic default (off on high-refresh displays) applies;
+ * storing the product default instead would turn decoration on at full refresh rate. */
+export function clearDecorativeMotionChoice(): void {
+  try {
+    localStorage.removeItem(DECORATIVE_MOTION_KEY);
+    unsaved = null;
+  } catch {
+    // Storage unavailable: hold the automatic value for this run.
+    unsaved = defaultDecorativeMotion();
+  }
+  syncDecorativeMotionAttribute();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent<boolean>(DECORATIVE_MOTION_CHANGE_EVENT, {
+        detail: loadDecorativeMotionEnabled(),
+      }),
+    );
+  }
+}
+
 export function loadFollowSystemMotionEnabled(): boolean {
   return readFlag(FOLLOW_SYSTEM_MOTION_KEY) ?? FOLLOW_SYSTEM_MOTION_DEFAULT;
 }
