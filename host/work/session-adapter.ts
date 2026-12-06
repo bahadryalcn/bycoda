@@ -113,6 +113,9 @@ export class SessionWorkAdapter {
     this.work = new HostWork(
       store,
       {
+        // Producer-launched Work dispatches only while its producer is in `launch`; a record
+        // its producer abandoned would otherwise be reserved or rewritten every second.
+        schedulable: (work) => !!this.executor(work) || this.pending.has(work.id),
         admit: async (work) => {
           if (this.closing) return { code: "owner", message: "Host Work scheduling is stopping." };
           const executor = this.executor(work);

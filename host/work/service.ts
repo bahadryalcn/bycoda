@@ -62,7 +62,8 @@ export class HostWork {
   }
 
   private async schedule(): Promise<void> {
-    for (const work of await this.storage.listPending()) await this.start(work.id);
+    for (const work of await this.storage.listPending())
+      if (this.callbacks.schedulable?.(work) !== false) await this.start(work.id);
     await this.storage.archiveCompleted();
   }
 
