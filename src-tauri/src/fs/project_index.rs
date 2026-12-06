@@ -1,6 +1,6 @@
 use super::{
-    git_output_capped, path_has_skipped_dir, path_to_js, ProjectFile, MAX_LS_FILES_BYTES,
-    MAX_PROJECT_FILES, MAX_WALK_DIRS,
+    git_output_capped, path_to_js, ProjectFile, MAX_LS_FILES_BYTES, MAX_PROJECT_FILES,
+    MAX_WALK_DIRS,
 };
 use std::collections::HashSet;
 use std::path::{Component, Path};
@@ -45,10 +45,9 @@ pub(super) fn git_ls_files_inner(
                 continue;
             }
             let path = repository.join(relative_path);
+            // Git's own ignore rules decide what belongs to the project: tracked source under a
+            // folder or file named build, out, vendor and the like must stay listed.
             let relative = path_to_js(path.strip_prefix(root).ok()?);
-            if path_has_skipped_dir(&relative) {
-                continue;
-            }
             if path.is_dir() {
                 if std::fs::symlink_metadata(&path)
                     .map_or(true, |metadata| metadata.file_type().is_symlink())
