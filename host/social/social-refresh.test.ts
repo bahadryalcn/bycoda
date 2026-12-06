@@ -378,4 +378,22 @@ describe("access-token renewal without a refresh token", () => {
     });
     expect(s.social.refreshCredential).toHaveBeenCalledOnce();
   });
+
+  it("keeps an early renewal rejected for good connected until the token really expires", async () => {
+    const s = await fixture();
+    const days = 3 * 24 * 60 * 60_000;
+    const instagram = await expiring(s, "IG", "instagram", { accessToken: OLD.accessToken }, days);
+    s.social.refreshCredential = vi.fn(async () => {
+      throw new SocialRefreshError("permanent", "Account refresh failed. Reconnect the account.");
+    });
+    await expect(s.social.credentialFor(instagram.id)).resolves.toMatchObject({
+      accessToken: OLD.accessToken,
+    });
+    expect(JSON.parse((await refreshState(s, instagram.id))!).permanent).toBe(true);
+    expect((await s.social.account(instagram.id)).expiresAt).toBe(s.clock.value + days);
+    // The rejection stops retries; the real expiry then reports the account expired.
+    s.clock.value += days + 1;
+    await expect(s.social.credentialFor(instagram.id)).rejects.toThrow(SocialPlatformError);
+    expect(s.social.refreshCredential).toHaveBeenCalledOnce();
+  });
 });

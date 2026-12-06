@@ -5594,9 +5594,10 @@ export class SocialService implements SocialServiceApi {
       try {
         refreshed = await this.refreshCredential!(account, credential);
       } catch (error) {
-        await this.recordRefreshFailure(account, failed, error);
         // An early renewal that failed leaves its still-valid token in use until a retry works.
-        if (renewsItself && credential.expiresAt > this.now()) return credential;
+        const stillValid = renewsItself && credential.expiresAt > this.now();
+        await this.recordRefreshFailure(account, failed, error, stillValid);
+        if (stillValid) return credential;
         throw new SocialPlatformError("expired");
       }
       // The provider may have rotated the refresh token, so the old one is already dead:
@@ -5658,11 +5659,13 @@ export class SocialService implements SocialServiceApi {
       .run(`refreshState:${accountId}`);
   }
   /** Backoff keeps a failing provider endpoint from being hit every tick; a permanent
-   * rejection also flips the account to the expired (reconnect) state the owner already sees. */
+   * rejection also flips the account to the expired (reconnect) state the owner already sees.
+   * A token that is `stillValid` keeps the account connected until its real expiry. */
   private async recordRefreshFailure(
     account: SocialAccount,
     previous: SocialRefreshState | undefined,
     error: unknown,
+    stillValid: boolean,
   ): Promise<void> {
     try {
       const permanent = isPermanentRefreshFailure(error);
@@ -5677,7 +5680,7 @@ export class SocialService implements SocialServiceApi {
         ...(permanent ? { permanent: true } : {}),
       };
       await this.setSetting(`refreshState:${account.id}`, JSON.stringify(state));
-      if (permanent && !previous?.permanent)
+      if (permanent && !previous?.permanent && !stillValid)
         await this.transaction(async () => {
           const latest = await this.get<SocialAccount>("account", account.id);
           if (
