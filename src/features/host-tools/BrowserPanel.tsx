@@ -66,6 +66,7 @@ import { BrowserStartPage } from "./ui/BrowserStartPage";
 import { BrowserViewportMenu } from "./ui/BrowserViewportMenu";
 import { rememberBrowserUrl } from "./model/browserRecents";
 import { browserInputDisabledReason, browserStatusPresentation } from "./model/browserStatus";
+import { browserTextChunks } from "./model/browserTextChunks";
 import { browserKeyInput, browserModifiers } from "./model/browserKeys";
 import {
   readFrameWithRetry,
@@ -961,11 +962,7 @@ function ProjectBrowserPanel({
     const text = event.clipboardData.getData("text/plain");
     if (!text) return;
     event.preventDefault();
-    if (text.length > 4096) {
-      setError(t("Browser unavailable"));
-      return;
-    }
-    queueInput({ kind: "text", text });
+    for (const chunk of browserTextChunks(text)) queueInput({ kind: "text", text: chunk });
   };
   const inputDisabledReason = browserInputDisabledReason({
     busy,
@@ -1712,11 +1709,8 @@ function ProjectBrowserPanel({
                       target.value = "";
                       return;
                     }
-                    if (target.value.length > 4096) {
-                      setError(t("Browser unavailable"));
-                      return;
-                    }
-                    queueInput({ kind: "text", text: target.value });
+                    for (const chunk of browserTextChunks(target.value))
+                      queueInput({ kind: "text", text: chunk });
                     target.value = "";
                   }}
                   onCompositionEnd={(event) => {
