@@ -13,11 +13,9 @@ import { textAttributes, type TextRoles } from "../../../shared/ui/Text";
 import { TOOLTIP_DELAY_MS } from "../../../shared/ui/Tooltip";
 import type { GitBlameLine, GitHistoryCommit } from "../../../platform/tauri/fs";
 import { blameByLine, mapBlameLines } from "../../source-control/public/blameMapping";
-import {
-  authorColor,
-  formatAbsoluteTime,
-  formatRelativeTime,
-} from "../../source-control/public/gitGraphDisplay";
+import { authorColor, formatAbsoluteTime } from "../../source-control/public/gitGraphDisplay";
+import { formatRelativeTime } from "../../../shared/i18n/format";
+import { getLocale, t } from "../../../shared/i18n/git";
 import { editorDocChanges } from "./editorDoc";
 import "./editorBlame.css";
 
@@ -132,11 +130,9 @@ export function blameCommit(entry: GitBlameLine): GitHistoryCommit {
   };
 }
 
-const NOT_COMMITTED = "Not committed yet";
-
 function blameLabel(entry: GitBlameLine): string {
-  const age = formatRelativeTime(entry.timestamp, Date.now());
-  return `${entry.author} · ${age === "now" ? age : `${age} ago`}`;
+  const age = formatRelativeTime(entry.timestamp * 1000, { locale: getLocale() });
+  return `${entry.author} · ${age}`;
 }
 
 // One hover card for the whole gutter: the gutter clips overflow, so it lives
@@ -237,7 +233,7 @@ class BlameMarker extends GutterMarker {
     el.className = `cm-blameEntry ${first ? "cm-blameFirst" : "cm-blameContinued"}`;
     if (!entry) {
       el.classList.add("cm-blameNone");
-      if (first) el.textContent = NOT_COMMITTED;
+      if (first) el.textContent = t("Not committed yet");
       return el;
     }
     el.style.setProperty("--blame-color", authorColor(entry.author));
@@ -257,7 +253,7 @@ class BlameMarker extends GutterMarker {
       el.setAttribute("role", "button");
       el.setAttribute(
         "aria-label",
-        `${blameLabel(entry)}, ${entry.shortSha} ${entry.summary}. Open commit`,
+        `${blameLabel(entry)}, ${entry.shortSha} ${entry.summary}. ${t("Open commit")}`,
       );
       el.addEventListener("focus", () => showCard(el, entry));
       el.addEventListener("blur", () => hideCard(el));

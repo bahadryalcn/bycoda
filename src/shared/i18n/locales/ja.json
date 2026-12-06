@@ -4570,6 +4570,8 @@
   "Accept Current": "現在の変更を取り込む",
   "Accept Incoming": "入力側の変更を取り込む",
   "Accept Both": "両方の変更を取り込む",
+  "Resolve merge conflict": "マージの競合を解決",
+  "Comment on line": "行にコメント",
   "Mark as Resolved": "解決済みにする",
   "Accept Current (Alt+1)": "現在の変更を取り込む (Alt+1)",
   "Accept Incoming (Alt+2)": "入力側の変更を取り込む (Alt+2)",

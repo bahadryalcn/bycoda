@@ -4821,6 +4821,8 @@
   "Accept Current": "Mevcut Olanı Kabul Et",
   "Accept Incoming": "Geleni Kabul Et",
   "Accept Both": "İkisini de Kabul Et",
+  "Resolve merge conflict": "Birleştirme çakışmasını çöz",
+  "Comment on line": "Satıra yorum yap",
   "Mark as Resolved": "Çözüldü Olarak İşaretle",
   "Accept Current (Alt+1)": "Mevcut Olanı Kabul Et (Alt+1)",
   "Accept Incoming (Alt+2)": "Geleni Kabul Et (Alt+2)",

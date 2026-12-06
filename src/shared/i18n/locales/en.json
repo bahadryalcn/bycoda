@@ -5032,6 +5032,8 @@
   "Accept Current": "Accept Current",
   "Accept Incoming": "Accept Incoming",
   "Accept Both": "Accept Both",
+  "Resolve merge conflict": "Resolve merge conflict",
+  "Comment on line": "Comment on line",
   "Mark as Resolved": "Mark as Resolved",
   "Accept Current (Alt+1)": "Accept Current (Alt+1)",
   "Accept Incoming (Alt+2)": "Accept Incoming (Alt+2)",

@@ -264,12 +264,12 @@ class FindPanel implements Panel {
     this.query = getSearchQuery(view.state);
     panels.set(view, this);
 
-    this.searchField = inputField("Find", {
+    this.searchField = inputField(t("Find"), {
       name: "search",
       "main-field": "true",
       value: this.query.search,
     });
-    this.replaceField = inputField("Replace", {
+    this.replaceField = inputField(t("Replace"), {
       name: "replace",
       value: this.query.replace,
     });
@@ -312,7 +312,7 @@ class FindPanel implements Panel {
     );
     const closeButton = iconButton(
       "cm-find-close",
-      "Close",
+      t("Close"),
       "Escape",
       svgIcon("M4.5 4.5l7 7M11.5 4.5l-7 7"),
     );
@@ -324,8 +324,8 @@ class FindPanel implements Panel {
       elt(
         "div",
         { class: "cm-find-replace-actions" },
-        textButton("Replace", () => replaceNext(this.view)),
-        textButton("Replace all", () => replaceAll(this.view)),
+        textButton(t("Replace"), () => replaceNext(this.view)),
+        textButton(t("Replace all"), () => replaceAll(this.view)),
       ),
     );
 

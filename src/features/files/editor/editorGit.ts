@@ -20,6 +20,7 @@ import {
   type DecorationSet,
   type ViewUpdate,
 } from "@codemirror/view";
+import { t } from "../../../shared/i18n";
 import type { UnifiedLine } from "../../source-control";
 import { applyStageReplacements } from "../../source-control/public/selectiveStage";
 
@@ -808,9 +809,9 @@ const gitHunkActions = ViewPlugin.fromClass(
       this.bar = document.createElement("div");
       this.bar.className = "cm-gitHunkBar";
       this.bar.hidden = true;
-      this.commentButton = hunkButton("Comment on line", COMMENT_SVG);
-      this.revertButton = hunkButton("Revert change", UNDO_SVG);
-      this.stageButton = hunkButton("Stage change", PLUS_SVG);
+      this.commentButton = hunkButton(t("Comment on line"), COMMENT_SVG);
+      this.revertButton = hunkButton(t("Revert change"), UNDO_SVG);
+      this.stageButton = hunkButton(t("Stage change"), PLUS_SVG);
       this.bar.append(this.commentButton, this.revertButton, this.stageButton);
       const bind = (button: HTMLButtonElement, action: "comment" | "revert" | "stage") => {
         button.addEventListener("mousedown", (event) => event.preventDefault());

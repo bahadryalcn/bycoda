@@ -4570,6 +4570,8 @@
   "Accept Current": "接受当前",
   "Accept Incoming": "接受传入",
   "Accept Both": "接受两者",
+  "Resolve merge conflict": "解决合并冲突",
+  "Comment on line": "评论此行",
   "Mark as Resolved": "标记为已解决",
   "Accept Current (Alt+1)": "接受当前 (Alt+1)",
   "Accept Incoming (Alt+2)": "接受传入 (Alt+2)",

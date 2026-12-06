@@ -4570,6 +4570,8 @@
   "Accept Current": "Accepter l'actuel",
   "Accept Incoming": "Accepter l'entrant",
   "Accept Both": "Accepter les deux",
+  "Resolve merge conflict": "Résoudre le conflit de fusion",
+  "Comment on line": "Commenter la ligne",
   "Mark as Resolved": "Marquer comme résolu",
   "Accept Current (Alt+1)": "Accepter l'actuel (Alt+1)",
   "Accept Incoming (Alt+2)": "Accepter l'entrant (Alt+2)",
