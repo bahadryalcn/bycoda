@@ -139,6 +139,26 @@ it("retries transient read failures and reports a lost terminal once", async () 
   expect(calls.filter((call) => call.method === "terminals.read")).toHaveLength(2);
 });
 
+it("reads the echo at once after a write that follows transient read failures", async () => {
+  const offline = () => Promise.reject(Object.assign(new Error("offline"), { transient: true }));
+  const { calls, deps, handlers } = setup([offline, offline, offline]);
+  const shell = createHostShell(
+    { projectCwd: "remote://env/srv", cwd: "remote://env/srv" },
+    handlers,
+    deps,
+  );
+  await shell.start(80, 24);
+  await vi.advanceTimersByTimeAsync(0);
+  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(2000);
+  const reads = () => calls.filter((call) => call.method === "terminals.read").length;
+  const before = reads();
+  await shell.write("ls\r");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(reads()).toBe(before + 1);
+  await shell.close();
+});
+
 it("splits long input within the Host byte limit without breaking a surrogate pair", () => {
   expect(hostShellInputChunks("abcdef", 4)).toEqual(["abcd", "ef"]);
   expect(hostShellInputChunks("abc😀d", 4)).toEqual(["abc", "😀d"]);
