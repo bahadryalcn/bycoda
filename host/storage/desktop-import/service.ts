@@ -8,7 +8,7 @@ import type { SessionQueues } from "../../sessions/session-queue";
 import { importAssistantDrafts } from "./assistant-drafts";
 import { hasNativeIdentityFor, readNativeIdentity, saveNativeIdentity } from "./identity";
 import { importDesktopRecords } from "./records";
-import { importDesktopSessions, type ImportLog } from "./sessions";
+import { importDesktopSessions, repairDesktopHomeProject, type ImportLog } from "./sessions";
 import {
   desktopImportPaths,
   inFlightSessions,
@@ -128,6 +128,10 @@ export class DesktopImport {
     await this.store.db.scope(() =>
       this.store.db.exec(`CREATE TABLE IF NOT EXISTS desktop_import_receipts (
         source TEXT PRIMARY KEY, imported_at INTEGER NOT NULL, counts TEXT NOT NULL)`),
+    );
+    // Repairs what an earlier import filed under "~", even once the desktop database is gone.
+    await repairDesktopHomeProject(this.store, this.log).catch((error: unknown) =>
+      this.log('could not move conversations out of the "~" project', error),
     );
     const sources = (this.options.paths ?? desktopImportPaths)();
     if (!sources.length) return (this.current = { state: "absent" });

@@ -1858,6 +1858,9 @@ export class HostStore {
   async addProject(cwd: string, name: string): Promise<HostProject> {
     if (cwd.trim().toLowerCase() === PROJECTLESS_SCOPE.cwd)
       throw new Error("This location is reserved for sessions without a project");
+    // "~" and relative paths name no folder a turn can run in; POSIX, Windows and UNC forms count.
+    if (!/^(?:[\\/]|[A-Za-z]:[\\/])/.test(cwd))
+      throw new Error("A project folder must be an absolute path");
     return this.db.storeScope(async () => {
       // Use the same filesystem identity as desktop session discovery. Legacy
       // spellings remain registered so their sessions and feature data stay valid.

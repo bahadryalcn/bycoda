@@ -228,6 +228,41 @@ describe("desktop import", () => {
     expect(imported.session.cwd).toContain("scratch-desktop-import:projectless");
     expect((await store.projects()).map((project) => project.name)).not.toContain("~");
   });
+  it('moves conversations an earlier import filed under a "~" project and drops that project', async () => {
+    const { store, importer } = fixture();
+    await store.ready;
+    await expect(store.addProject("~", "~")).rejects.toThrow("absolute path");
+    await expect(store.addProject("relative/folder", "relative")).rejects.toThrow("absolute path");
+    // The state an import before the fix left behind.
+    await store.db.prepare("INSERT INTO projects VALUES ('home', '~', '~')").run();
+    await store.save(
+      {
+        session: {
+          id: "old-home",
+          harness: "codex",
+          model: "codex:test",
+          modelSettings: {},
+          runtimeMode: "supervised",
+          title: "Imported earlier",
+          cwd: "~",
+          blocks: JSON.parse(blocks("u1", "a1")),
+        },
+        projectId: "home",
+        revision: 1,
+        status: "idle",
+        updatedAt: 100,
+      },
+      { type: "imported" },
+    );
+    await importer.runOnce();
+    const repaired = await store.session("old-home");
+    expect(repaired.projectId).toBe("bycoda-projectless-sessions");
+    expect(repaired.session.cwd).toContain("scratch-desktop-import:old-home");
+    expect((await store.projects()).map((project) => project.cwd)).not.toContain("~");
+    // A second start finds nothing left to repair.
+    await importer.runOnce();
+    expect((await store.session("old-home")).revision).toBe(repaired.revision);
+  });
   it("waits while the desktop still runs a turn", async () => {
     const { store, importer } = fixture({ inFlight: true });
     expect(await importer.runOnce()).toMatchObject({ state: "waiting" });
