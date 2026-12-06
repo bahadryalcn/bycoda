@@ -2,7 +2,18 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { newDefaultSession, type Session } from "../../../features/sessions/model/session";
+import {
+  clearComposerDraft,
+  getComposerAttachments,
+  getComposerDraft,
+  setComposerAttachments,
+  setComposerDraft,
+} from "../../../features/sessions/model/draftCache";
+import {
+  newDefaultSession,
+  type Attachment,
+  type Session,
+} from "../../../features/sessions/model/session";
 import { leafIds, newTab, type WorkspaceTab } from "../../../features/workspace/model/layout";
 import { useSessionPlacement, type SessionPlacementDeps } from "./useSessionPlacement";
 
@@ -80,6 +91,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  clearComposerDraft("target");
+  clearComposerDraft("source");
   vi.unstubAllGlobals();
 });
 
@@ -157,4 +170,54 @@ it.each([
   expect(deps.lastPersisted.current.has("target")).toBe(true);
   expect(mocks.forget).not.toHaveBeenCalled();
   expect(finish).toHaveBeenCalledWith(false);
+});
+
+it("splits alongside instead of replacing a target pane holding typed unsent text", async () => {
+  setComposerDraft("target", "Typed prompt in target pane");
+  await act(async () => {
+    await actions.onPlaceSessionOnPane("source", "target", "right");
+  });
+  expect(leafIds(deps.tabsRef.current[0].layout)).toEqual(["target", "source"]);
+  expect(deps.sessionsRef.current.map((entry) => entry.id)).toEqual(["target", "source"]);
+  expect(deps.lastPersisted.current.has("target")).toBe(true);
+  expect(getComposerDraft("target")).toBe("Typed prompt in target pane");
+  expect(mocks.forget).not.toHaveBeenCalled();
+  expect(finish).toHaveBeenCalledWith(true);
+});
+
+it("splits alongside instead of replacing a target pane holding an unsent attachment", async () => {
+  const attachment: Attachment = {
+    id: "att-1",
+    name: "screenshot.png",
+    mimeType: "image/png",
+    kind: "image",
+    size: 2048,
+    path: "/target/screenshot.png",
+  };
+  setComposerAttachments("target", [attachment]);
+  await act(async () => {
+    await actions.onPlaceSessionOnPane("source", "target", "right");
+  });
+  expect(leafIds(deps.tabsRef.current[0].layout)).toEqual(["target", "source"]);
+  expect(deps.sessionsRef.current.map((entry) => entry.id)).toEqual(["target", "source"]);
+  expect(getComposerAttachments("target")).toHaveLength(1);
+  expect(mocks.forget).not.toHaveBeenCalled();
+});
+
+it("merges alongside instead of replacing a target pane holding an unsent draft when dropping a tab", () => {
+  const sourceTab = { ...newTab(source.id), id: "source-tab" };
+  deps.sessionsRef.current = [target, source];
+  deps.tabsRef.current = [deps.tabsRef.current[0], sourceTab];
+  setComposerDraft("target", "Keep this tab draft");
+
+  act(() => {
+    actions.onPlaceTabOnPane(sourceTab.id, "target", "right");
+  });
+
+  expect(deps.tabsRef.current).toHaveLength(1);
+  expect(leafIds(deps.tabsRef.current[0].layout)).toEqual(["target", "source"]);
+  expect(deps.sessionsRef.current.map((entry) => entry.id)).toEqual(["target", "source"]);
+  expect(deps.lastPersisted.current.has("target")).toBe(true);
+  expect(getComposerDraft("target")).toBe("Keep this tab draft");
+  expect(mocks.forget).not.toHaveBeenCalled();
 });
