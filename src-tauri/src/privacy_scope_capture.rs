@@ -73,6 +73,19 @@ pub(crate) fn settle_effect(id: &str) {
         pending.remove(id);
     }
 }
+/// Retains a permit outside the shared gate, so a test of who releases it cannot block or be
+/// blocked by another test's privacy writer.
+#[cfg(test)]
+pub(crate) fn retain_inert_effect_for_test(id: &str) {
+    retained_effects()
+        .lock()
+        .unwrap()
+        .insert(id.to_owned(), EffectPermit { active: false });
+}
+#[cfg(test)]
+pub(crate) fn effect_retained(id: &str) -> bool {
+    retained_effects().lock().unwrap().contains_key(id)
+}
 fn retained_effects() -> &'static std::sync::Mutex<std::collections::HashMap<String, EffectPermit>>
 {
     static PENDING: std::sync::OnceLock<

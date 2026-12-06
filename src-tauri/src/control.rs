@@ -2657,6 +2657,79 @@ mod tests {
         ));
     }
 
+    fn parked_request(
+        inner: &mut super::Inner,
+        id: &str,
+        window: &str,
+        issuer: Option<std::sync::Arc<super::WindowIssuer>>,
+        effect_started: bool,
+    ) {
+        crate::conversation_tools_bridge::privacy_scope_capture::retain_inert_effect_for_test(id);
+        let (reply, _) = std::sync::mpsc::channel();
+        inner.pending.insert(
+            id.into(),
+            super::Pending {
+                window: window.into(),
+                reply,
+                authority: None,
+                assistant_source: None,
+                conversation_source: None,
+                window_issuer: issuer,
+                effect_started,
+            },
+        );
+    }
+
+    #[test]
+    fn closing_a_window_releases_only_its_unstarted_effect_permits() {
+        use crate::conversation_tools_bridge::privacy_scope_capture::{
+            effect_retained, settle_effect,
+        };
+        let mut inner = super::Inner::default();
+        parked_request(&mut inner, "close-unstarted", "closing", None, false);
+        parked_request(&mut inner, "close-started", "closing", None, true);
+        parked_request(&mut inner, "close-other-window", "other", None, false);
+
+        inner.close_window("closing");
+
+        assert!(!effect_retained("close-unstarted"));
+        // A started effect keeps its uncertain-outcome hold.
+        assert!(effect_retained("close-started"));
+        assert!(effect_retained("close-other-window"));
+        assert!(inner.pending.contains_key("close-other-window"));
+        assert!(!inner.pending.contains_key("close-unstarted"));
+        settle_effect("close-started");
+        settle_effect("close-other-window");
+    }
+
+    #[test]
+    fn reloading_a_page_releases_only_its_unstarted_effect_permits() {
+        use crate::conversation_tools_bridge::privacy_scope_capture::{
+            effect_retained, settle_effect,
+        };
+        let reloaded = std::sync::Arc::new(super::WindowIssuer::default());
+        let other_page = std::sync::Arc::new(super::WindowIssuer::default());
+        let mut inner = super::Inner::default();
+        for (id, issuer, started) in [
+            ("reload-unstarted", Some(reloaded.clone()), false),
+            ("reload-started", Some(reloaded.clone()), true),
+            ("reload-other-page", Some(other_page), false),
+            ("reload-no-issuer", None, false),
+        ] {
+            parked_request(&mut inner, id, "main", issuer, started);
+        }
+
+        inner.release_issuer_effects(&reloaded);
+
+        assert!(!effect_retained("reload-unstarted"));
+        assert!(effect_retained("reload-started"));
+        assert!(effect_retained("reload-other-page"));
+        assert!(effect_retained("reload-no-issuer"));
+        for id in ["reload-started", "reload-other-page", "reload-no-issuer"] {
+            settle_effect(id);
+        }
+    }
+
     #[test]
     fn desktop_effect_authority_refuses_missing_expired_and_unlinked_requests() {
         let inner = effect_fixture();
