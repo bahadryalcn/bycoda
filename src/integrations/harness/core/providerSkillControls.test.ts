@@ -40,18 +40,19 @@ it.each(["supervised", "auto-accept-edits", "auto", "full-access"] as const)(
   },
 );
 
-it.each([PI_FLAVOR, OMP_FLAVOR])(
-  "uses only enabled native skill paths for $label, preserving extensions",
-  (flavor) => {
-    const args = buildPiSpawnArgs(flavor, {
-      skillPaths: ["/package/review/SKILL.md"],
-      resume: "session",
-    });
-    expect(args).toContain("--no-skills");
-    expect(args).toContain("--skill");
-    expect(args).toContain("/package/review/SKILL.md");
-    expect(args).toContain(flavor.resumeFlag);
-    expect(args).not.toContain("--no-extensions");
-    expect(buildPiSpawnArgs(flavor, { skillPaths: [] })).toContain("--no-skills");
-  },
-);
+it("uses only enabled native skill paths for stock Pi, preserving extensions, and rejects them for omp", () => {
+  const args = buildPiSpawnArgs(PI_FLAVOR, {
+    skillPaths: ["/package/review/SKILL.md"],
+    resume: "session",
+  });
+  expect(args).toContain("--no-skills");
+  expect(args).toContain("--skill");
+  expect(args).toContain("/package/review/SKILL.md");
+  expect(args).toContain(PI_FLAVOR.resumeFlag);
+  expect(args).not.toContain("--no-extensions");
+  expect(buildPiSpawnArgs(PI_FLAVOR, { skillPaths: [] })).toContain("--no-skills");
+  expect(() => buildPiSpawnArgs(OMP_FLAVOR, { skillPaths: ["/package/review/SKILL.md"] })).toThrow(
+    "require stock Pi",
+  );
+  expect(() => buildPiSpawnArgs(OMP_FLAVOR, { skillPaths: [] })).toThrow("require stock Pi");
+});

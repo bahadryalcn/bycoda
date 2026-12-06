@@ -663,7 +663,7 @@
   "Skill preference saved for all providers on this machine.": "このマシンのすべてのプロバイダーに対してスキル設定を保存しました。",
   "Disabled skills stay on disk. {p0} blocks their names across all sources on the selected machine, including search, reads and explicit invocations. Project skills live in {p1}, personal skills in {p2}; harness folders are also included.": "無効なスキルもディスクに残ります。{p0} は選択したマシンのすべてのソースで、これらのスキル名の検索、読み取り、直接呼び出しをブロックします。プロジェクトのスキルは {p1}、個人のスキルは {p2} にあり、プロバイダーのフォルダーも対象です。",
   "Changes apply to subsequent turns. Running turns and previously loaded context cannot be erased. Enabling in bycoda does not override provider restrictions.": "変更は次のターンから適用されます。実行中のターンや読み込み済みのコンテキストは消去できません。bycoda で有効にしても、プロバイダーの制限は解除されません。",
-  "Native skill controls: Codex, Claude, OpenCode, Pi and OMP. Cursor, Grok, FX, Hermes, Antigravity and generic ACP receive current restrictions as instructions; their native skill loading cannot be controlled individually through the connected protocol.": "ネイティブのスキル制御：Codex、Claude、OpenCode、Pi、OMP。Cursor、Grok、FX、Hermes、Antigravity、汎用 ACP には現在の制限が指示として渡されます。接続先のプロトコルでは、個々のネイティブスキルの読み込みを制御できません。",
+  "Native skill controls: Codex, Claude, OpenCode and Pi. OMP, Cursor, Grok, FX, Hermes, Antigravity and generic ACP receive current restrictions as instructions; their native skill loading cannot be controlled individually through the connected protocol.": "ネイティブのスキル制御：Codex、Claude、OpenCode、Pi。OMP、Cursor、Grok、FX、Hermes、Antigravity、汎用 ACP には現在の制限が指示として渡されます。接続先のプロトコルでは、個々のネイティブスキルの読み込みを制御できません。",
   "This turn was cut off when {p0} quit.": "{p0} が終了したため、このターンは中断されました。",
   "{p0} restarted and resumed this turn": "{p0} が再起動し、このターンを再開しました",
   "Resumed this turn": "このターンを再開しました",

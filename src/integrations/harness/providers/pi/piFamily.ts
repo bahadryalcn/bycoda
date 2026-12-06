@@ -768,12 +768,14 @@ async function ensureLive(
   const { starting, live: existing } = captured;
   const launchInstructions = input.launchInstructions ?? existing?.launchInstructions ?? "";
   input = { ...input, launchInstructions };
+  const nativeSkillPolicy = flavor.id === "pi" ? input.skillPolicy : undefined;
+  const nativeSkillPolicyKey = JSON.stringify(nativeSkillPolicy);
   const key = JSON.stringify([
     input.cwd,
     input.intent,
     input.model,
     input.modelSettings,
-    input.skillPolicy,
+    nativeSkillPolicy,
     delegateHistoryDirectory,
     launchInstructions,
   ]);
@@ -799,7 +801,7 @@ async function ensureLive(
     existing.planning === wantPlanning &&
     existing.chatOnly === leanContext(input.modelSettings) &&
     (flavor.id !== "omp" || existing.autoCompact === input.modelSettings?.autoCompact) &&
-    existing.skillPolicyKey === JSON.stringify(input.skillPolicy) &&
+    existing.skillPolicyKey === nativeSkillPolicyKey &&
     (existing.launchInstructions ?? "") === launchInstructions
   ) {
     observeProviderProcess(input, existing.handle);
@@ -925,7 +927,7 @@ async function startLive(
       launchInstructions: input.launchInstructions,
       operation: input.operationContext?.operation,
       handle,
-      skillPolicyKey: JSON.stringify(input.skillPolicy),
+      skillPolicyKey: flavor.id === "pi" ? JSON.stringify(input.skillPolicy) : undefined,
       chatOnly,
       delegateHistoryDirectory: input.delegateHistoryDirectory,
       rpc,
@@ -964,6 +966,7 @@ async function startLive(
     liveRef.current = live;
     let skillPaths: string[] | undefined;
     if (
+      flavor.id === "pi" &&
       !chatOnly &&
       input.skillPolicy &&
       (input.skillPolicy.disabledNames.length || input.skillPolicy.disabledPaths.length)
