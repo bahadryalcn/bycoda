@@ -430,7 +430,7 @@ describe("Meta media content validation", () => {
     { kind: "image", url: "https://user:password@cdn.test/file.jpg" },
     { kind: "image", url: "https://cdn.test/file.jpg#fragment" },
     { kind: "image", uploadId: "upload" },
-    { kind: "image", url: "https://cdn.test/file.jpg", uploadId: "upload" },
+    { kind: "video", url: "https://cdn.test/file.mp4", uploadId: "upload" },
     { kind: "video", url: "https://cdn.test/file.mp4", alt: "Unapplied alt" },
   ] as SocialMedia[])("rejects unsupported media before network: %j", async (item) => {
     const mock = api();
@@ -438,6 +438,14 @@ describe("Meta media content validation", () => {
     expect(metaPublishingIssue("instagram", publish)).toBeTruthy();
     await expect(send(mock, "instagram", publish)).rejects.toMatchObject({ code: "unsupported" });
     expect(mock.calls).toHaveLength(0);
+  });
+  it("accepts an Instagram image that keeps its upload id beside the public URL", () => {
+    const item = {
+      kind: "image",
+      url: "https://cdn.test/file.jpg",
+      uploadId: "upload",
+    } as SocialMedia;
+    expect(metaPublishingIssue("instagram", job([item]))).toBeUndefined();
   });
   it("checks media count, image alternative text, caption length and Facebook video limits", () => {
     expect(metaPublishingIssue("instagram", job([]))).toBeTruthy();
