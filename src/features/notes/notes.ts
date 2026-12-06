@@ -2,7 +2,7 @@ import { projectDisplayName } from "../projects/model/projectNames";
 import { localHostRequest } from "../connections/public/localHost";
 import { beginNoteServiceIntent } from "./noteServiceIntents";
 import { fuzzyMatch } from "../../shared/lib/fuzzy";
-import { truncateGraphemes } from "../../shared/lib/text/truncate";
+import { truncateCodeUnits, truncateGraphemes } from "../../shared/lib/text/truncate";
 import type { ProjectFile } from "../../platform/tauri/fs";
 import type { RankedFile } from "../files/model/fileIndex";
 
@@ -453,7 +453,7 @@ export async function createNote(
       {
         id: crypto.randomUUID(),
         expectedUpdatedAt: 0,
-        title: (input.title ?? noteTitle(body)).slice(0, MAX_TITLE),
+        title: truncateCodeUnits(input.title ?? noteTitle(body), MAX_TITLE),
         body,
         tags: normalizeNoteTags(input.tags ?? []),
         ...(input.sourceSessionId ? { sourceSessionId: input.sourceSessionId } : {}),
@@ -471,13 +471,10 @@ export function normalizeNoteTags(tags: readonly string[]): string[] {
   const normalized: string[] = [];
   const seen = new Set<string>();
   for (const input of tags) {
-    const tag = input
-      .trim()
-      .replace(/^#+/, "")
-      .replace(/\s+/g, "-")
-      .toLowerCase()
-      .slice(0, MAX_NOTE_TAG_LENGTH)
-      .replace(/-+$/g, "");
+    const tag = truncateCodeUnits(
+      input.trim().replace(/^#+/, "").replace(/\s+/g, "-").toLowerCase(),
+      MAX_NOTE_TAG_LENGTH,
+    ).replace(/-+$/g, "");
     if (!tag || seen.has(tag)) continue;
     seen.add(tag);
     normalized.push(tag);
@@ -561,7 +558,7 @@ function firstHeading(body: string): { index: number; lines: string[]; title: st
     }
     if (inFence) continue;
     const match = line.match(HEADING_LINE);
-    const title = match ? unwrapMarkdown(match[1]).slice(0, MAX_TITLE) : "";
+    const title = match ? truncateCodeUnits(unwrapMarkdown(match[1]), MAX_TITLE) : "";
     if (title) return { index, lines, title };
   }
   return undefined;
@@ -585,7 +582,7 @@ export function withNoteHeading(body: string, title: string): string {
 export function noteTitle(text: string): string {
   const heading = text.match(/^\s{0,3}#{1,6}\s+(.+)$/m);
   if (heading) {
-    const title = unwrapMarkdown(heading[1]).slice(0, MAX_TITLE);
+    const title = truncateCodeUnits(unwrapMarkdown(heading[1]), MAX_TITLE);
     if (title) return title;
   }
   let inFence = false;
@@ -597,7 +594,7 @@ export function noteTitle(text: string): string {
     if (inFence) continue;
     const trimmed = line.trim();
     if (!trimmed || trimmed === "---") continue;
-    const title = unwrapMarkdown(trimmed).slice(0, MAX_TITLE);
+    const title = truncateCodeUnits(unwrapMarkdown(trimmed), MAX_TITLE);
     if (title) return title;
   }
   return "Untitled";
