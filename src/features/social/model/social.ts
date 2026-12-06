@@ -605,6 +605,11 @@ export type SocialSnapshot = {
   jobCounts?: Partial<Record<SocialJob["status"], number>>;
   campaignJobCounts?: Partial<Record<SocialJob["status"], number>>;
   campaignStates?: Record<string, SocialJob["status"] | "draft" | "paused" | "partial">;
+  /**
+   * Per listed campaign: whether any of its jobs is queued, running, in review or sent, which
+   * makes `campaigns.save` refuse it. Absent on older Hosts.
+   */
+  campaignLocks?: Record<string, boolean>;
   /** Bounded references needed by the current pages, separate from list rows. */
   related?: {
     campaigns?: SocialCampaign[];

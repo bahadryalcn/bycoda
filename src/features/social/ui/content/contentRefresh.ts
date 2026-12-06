@@ -20,6 +20,7 @@ const PAGE_OWNED = new Set<string>([
   "pages",
   "related",
   "campaignStates",
+  "campaignLocks",
   "approvedCampaignIds",
 ]);
 
@@ -109,6 +110,8 @@ export function refreshContentPages(data: ContentPages, fresh: ContentPage): Con
       for (const [key, value] of Object.entries(latest))
         if (!PAGE_OWNED.has(key)) next[key] = value;
       next.campaignStates = { ...old.campaignStates, ...latest.campaignStates };
+      if (old.campaignLocks || latest.campaignLocks)
+        next.campaignLocks = { ...old.campaignLocks, ...latest.campaignLocks };
       next.approvedCampaignIds = [
         ...new Set([...(old.approvedCampaignIds ?? []), ...(latest.approvedCampaignIds ?? [])]),
       ];

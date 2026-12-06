@@ -2389,6 +2389,7 @@ describe("social workspace performance and authorization", () => {
     });
     expect(campaigns.snapshot!.campaigns.map((row) => row.id)).toEqual([campaign.id]);
     expect(campaigns.snapshot!.campaignStates![campaign.id]).toBe("failed");
+    expect(campaigns.snapshot!.campaignLocks![campaign.id]).toBe(false);
     const history = await s.social.workspaceSnapshot(principal, {
       section: "history",
       filters: {
@@ -2418,6 +2419,37 @@ describe("social workspace performance and authorization", () => {
         })
       ).snapshot!.pages!.jobs!.total,
     ).toBe(0);
+    // A sent job under a failed one: the combined state stays "failed", but the post is locked.
+    const sent: SocialJob = {
+      id: "search-job-sent",
+      dedupeKey: "search-sent",
+      operationId: "operation-sent",
+      actorId: "owner",
+      provider: "owner",
+      accountId: account.id,
+      projectIds: [s.a.id],
+      campaignId: campaign.id,
+      kind: "publish",
+      payload: { text: "Sent", media: [] },
+      status: "succeeded",
+      scheduledAt: 200,
+      createdAt: 200,
+      attempts: 1,
+    };
+    await insertJob.run(
+      sent.id,
+      sent.dedupeKey,
+      account.id,
+      sent.status,
+      sent.scheduledAt,
+      JSON.stringify(sent),
+    );
+    const locked = await s.social.workspaceSnapshot(principal, {
+      section: "campaigns",
+      filters: { campaigns: { query: "arşivde içerik" } },
+    });
+    expect(locked.snapshot!.campaignStates![campaign.id]).toBe("failed");
+    expect(locked.snapshot!.campaignLocks![campaign.id]).toBe(true);
   });
   it("invalidates on approval, policy and credential expiry and rejects invalid pages", async () => {
     const s = await fixture();

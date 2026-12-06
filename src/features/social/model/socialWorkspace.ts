@@ -32,6 +32,8 @@ export function appendSocialWorkspacePage(
   // The Host states only the campaigns of the page it returns, so earlier pages keep theirs.
   if (previous.campaignStates || next.campaignStates)
     merged.campaignStates = { ...previous.campaignStates, ...next.campaignStates };
+  if (previous.campaignLocks || next.campaignLocks)
+    merged.campaignLocks = { ...previous.campaignLocks, ...next.campaignLocks };
   if (previous.related || next.related) {
     const related = { ...previous.related, ...next.related };
     mergeRelatedRows(

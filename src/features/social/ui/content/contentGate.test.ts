@@ -105,6 +105,14 @@ describe("post lock by job state", () => {
     expect(postHasLockingJob("c1", [], "draft")).toBe(false);
     expect(postHasLockingJob("c1", [], "failed")).toBe(false);
   });
+
+  it("follows the Host's lock flag when a failed or paused state outranks a sent job", () => {
+    expect(postHasLockingJob("c1", [], "failed", true)).toBe(true);
+    expect(postHasLockingJob("c1", [], "paused", true)).toBe(true);
+    expect(postHasLockingJob("c1", [], "failed", false)).toBe(false);
+    // A job loaded since the Host's answer still locks the post.
+    expect(postHasLockingJob("c1", [job("c1", "queued")], "draft", false)).toBe(true);
+  });
 });
 
 it("blocks a draft save until every missing selected target is explicitly removed", () => {

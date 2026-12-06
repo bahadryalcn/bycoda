@@ -115,6 +115,7 @@ export function ContentScreen({
       draft.campaignId,
       [...(snapshot?.jobs ?? []), ...data.scheduledJobs],
       snapshot?.campaignStates?.[draft.campaignId],
+      snapshot?.campaignLocks?.[draft.campaignId],
     )
       ? t("This post was already scheduled or sent, so it can't be edited here.")
       : undefined;
