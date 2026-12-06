@@ -27,7 +27,8 @@ const dayKey = (at: number): string => {
   return iso.slice(0, 10);
 };
 const nextDayStart = (at: number) => (Math.floor(at / DAY_MS) + 1) * DAY_MS;
-const lastSendKey = (accountId: string) => `rate:${accountId}`;
+/** Separate from SocialService's `rate:<id>` cooldown deadline; stores the last send timestamp. */
+const lastSendKey = (accountId: string) => `browser-send:last:${accountId}`;
 
 /**
  * Per-account pacing and daily cap for browser sends. `reserve` refuses before any external action;
