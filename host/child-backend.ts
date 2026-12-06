@@ -762,8 +762,12 @@ export class HostChildBackend implements ChildBackend {
       if (!controller.signal.aborted)
         error = reason instanceof Error ? reason.message : String(reason);
     } finally {
-      if (this.streams.get(id) === controller) this.streams.delete(id);
-      this.emit("harness-sse-end", { sessionId: id, error });
+      // A stream that was replaced or closed on purpose must not report its end: the id now
+      // belongs to the successor, whose end handler would read it as an unexpected loss.
+      if (this.streams.get(id) === controller) {
+        this.streams.delete(id);
+        this.emit("harness-sse-end", { sessionId: id, error });
+      }
     }
   }
 
