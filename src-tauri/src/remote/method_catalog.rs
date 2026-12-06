@@ -44,6 +44,7 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "workspaces.delivery.review"
             | "workspaces.delivery.merge"
             | "workspaces.delivery.publish"
+            | "workspaces.delivery.publish.abandon"
             | "workspaces.cleanup.plan"
             | "workspaces.cleanup.apply"
             | "workspaces.cleanup.status"

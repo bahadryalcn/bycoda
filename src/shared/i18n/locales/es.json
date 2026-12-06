@@ -14260,6 +14260,8 @@
   "Couldn’t merge workspace changes": "No se pudieron fusionar los cambios del espacio de trabajo",
   "Couldn’t confirm pull request creation": "No se pudo confirmar la creación de la solicitud de incorporación de cambios",
   "Couldn’t check publication status": "No se pudo comprobar el estado de la publicación",
+  "Couldn’t reset publication": "No se pudo restablecer la publicación",
+  "Start over": "Empezar de nuevo",
   "Couldn’t refresh workspace status": "No se pudo actualizar el estado del espacio de trabajo",
   "Couldn’t open the pull request": "No se pudo abrir la solicitud de incorporación de cambios",
   "Couldn’t rewind": "No se pudo rebobinar",

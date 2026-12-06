@@ -739,6 +739,91 @@ it("resumes the same owner-approved publication journal without pushing again an
   expect(createPr).toHaveBeenCalledTimes(2);
 });
 
+it("abandons a blocked publication over owner RPC, releases its reservation, and unblocks review and merge", async () => {
+  const f = await fixture();
+  const prepared = await f.call("workspaces.prepare", {
+    ...f.projectScope,
+    owner: { kind: "session", id: "abandon-publication-session" },
+    slug: "abandon-publication",
+    idempotencyKey: "abandon-publication-workspace",
+  });
+  writeFileSync(join(prepared.workspace.path, "source.txt"), "publishable source\n");
+  git(prepared.workspace.path, "add", "source.txt");
+  git(prepared.workspace.path, "commit", "-qm", "Blocked publication change");
+  const sourceHead = git(prepared.workspace.path, "rev-parse", "HEAD");
+  await f.call("workspaces.finish", {
+    workspaceId: prepared.workspace.id,
+    expectedRevision: prepared.workspace.revision,
+    idempotencyKey: "finish-abandon-publication",
+  });
+  git(f.target, "remote", "add", "origin", "https://example.invalid/owner/repo.git");
+  vi.spyOn(GitHubDeliveryPublication.prototype, "push").mockResolvedValue({
+    remote: "origin",
+    branchRef: prepared.workspace.branchRef,
+    sourceHead,
+    pushedAt: 1,
+  });
+  vi.spyOn(GitHubDeliveryPublication.prototype, "findPr").mockResolvedValue(null);
+  vi.spyOn(GitHubDeliveryPublication.prototype, "createPr").mockRejectedValueOnce(
+    new Error("Could not resolve to a Repository"),
+  );
+  const current = await f.call<ManagedWorkspace>("workspaces.get", {
+    workspaceId: prepared.workspace.id,
+  });
+  const plan = await f.call("workspaces.delivery.review", {
+    workspaceId: current.id,
+    expectedRevision: current.revision,
+    action: "publish",
+    publication: {
+      repository: "owner/typo",
+      remote: "origin",
+      baseBranchRef: current.targetBranchRef,
+      headBranchRef: current.branchRef,
+      title: "Blocked publication test",
+      body: "Test body",
+    },
+  });
+  const request = {
+    workspaceId: current.id,
+    expectedRevision: current.revision,
+    planToken: plan.token,
+    idempotencyKey: "owner-blocked-publication",
+  };
+  expect((await f.call("workspaces.delivery.publish", request)).status).toBe("blocked");
+  // While blocked, a new review is fenced by the pending delivery operation.
+  expect(
+    (
+      await f.request("workspaces.delivery.review", {
+        workspaceId: current.id,
+        expectedRevision: current.revision,
+        action: "merge",
+      })
+    ).value.error,
+  ).toMatch(/recovery is pending/i);
+
+  // Abandoning requires owner auth and settles the blocked operation + reservation.
+  expect(
+    (await f.request("workspaces.delivery.publish.abandon", request, "invalid-token")).status,
+  ).toBe(401);
+  const abandoned = await f.call("workspaces.delivery.publish.abandon", request);
+  expect(abandoned.status).toBe("abandoned");
+
+  // Fresh review and merge succeeds immediately after abandoning.
+  const mergePlan = await f.call("workspaces.delivery.review", {
+    workspaceId: current.id,
+    expectedRevision: current.revision,
+    action: "merge",
+  });
+  expect(mergePlan.blockers).toEqual([]);
+  const merged = await f.call("workspaces.delivery.merge", {
+    workspaceId: current.id,
+    expectedRevision: current.revision,
+    planToken: mergePlan.token,
+    idempotencyKey: "owner-merge-after-abandon",
+  });
+  expect(merged.sourceHead).toBe(sourceHead);
+});
+
 it("requires owner authentication for stateless legacy buffer replies", async () => {
   const f = await fixture();
   const identity = { clientId: "profile", instanceId: "old", processId: process.pid };

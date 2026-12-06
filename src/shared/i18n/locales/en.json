@@ -14182,6 +14182,8 @@
   "Couldn’t merge workspace changes": "Couldn’t merge workspace changes",
   "Couldn’t confirm pull request creation": "Couldn’t confirm pull request creation",
   "Couldn’t check publication status": "Couldn’t check publication status",
+  "Couldn’t reset publication": "Couldn’t reset publication",
+  "Start over": "Start over",
   "Couldn’t refresh workspace status": "Couldn’t refresh workspace status",
   "Couldn’t open the pull request": "Couldn’t open the pull request",
   "Couldn’t rewind": "Couldn’t rewind",

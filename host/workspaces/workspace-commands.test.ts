@@ -63,7 +63,13 @@ async function managedDeliverySetup(startMutation?: WorkspaceCommandDelivery["st
   git(project, "config", "commit.gpgsign", "false");
   git(project, "commit", "-q", "--allow-empty", "-m", "base");
   git(project, "worktree", "add", "-q", "-b", "by/test-123456789012", tree);
-  const service = { review: vi.fn(), merge: vi.fn(), publish: vi.fn(), recover: vi.fn() };
+  const service = {
+    review: vi.fn(),
+    merge: vi.fn(),
+    publish: vi.fn(),
+    abandonPublication: vi.fn(),
+    recover: vi.fn(),
+  };
   const registry = {
     list: vi.fn().mockResolvedValue([
       {

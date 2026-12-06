@@ -39,6 +39,7 @@ export const WORKSPACE_RPC_METHODS = {
   deliveryReview: "workspaces.delivery.review",
   deliveryMerge: "workspaces.delivery.merge",
   deliveryPublish: "workspaces.delivery.publish",
+  deliveryPublishAbandon: "workspaces.delivery.publish.abandon",
   cleanupPlan: "workspaces.cleanup.plan",
   cleanupApply: "workspaces.cleanup.apply",
   cleanupStatus: "workspaces.cleanup.status",
@@ -180,6 +181,10 @@ export interface WorkspaceRpcContract {
     response: BranchMergeReceipt;
   };
   "workspaces.delivery.publish": {
+    request: WorkspaceMutation & { planToken: string };
+    response: BranchPublicationReceipt;
+  };
+  "workspaces.delivery.publish.abandon": {
     request: WorkspaceMutation & { planToken: string };
     response: BranchPublicationReceipt;
   };

@@ -120,7 +120,9 @@ export async function handleWorkspacesRpc(
 
     case "workspaces.delivery.merge":
 
-    case "workspaces.delivery.publish": {
+    case "workspaces.delivery.publish":
+
+    case "workspaces.delivery.publish.abandon": {
       const value = await dependencies.workspaceForOwnerRpc(request.params.workspaceId);
       if (!value) throw new Error("Managed workspace not found");
       const existing =
@@ -168,6 +170,14 @@ export async function handleWorkspacesRpc(
               owner,
             );
             await dependencies.tasks.reconcileDelivery(value.id);
+            return receipt;
+          }
+          if (request.input.method === "workspaces.delivery.publish.abandon") {
+            const receipt = await dependencies.managed.delivery.abandonPublication(
+              request.params as unknown as WorkspaceRpcRequest<"workspaces.delivery.publish.abandon">,
+              owner,
+            );
+            if (receipt.status === "complete") await dependencies.tasks.reconcileDelivery(value.id);
             return receipt;
           }
           if (value.owner.kind === "task") {

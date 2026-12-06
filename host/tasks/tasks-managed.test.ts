@@ -62,7 +62,13 @@ async function fixture() {
     adapters.rows.set(row.id, next);
     return next;
   });
-  services.delivery = { review: vi.fn(), merge: vi.fn(), publish: vi.fn(), recover: vi.fn() };
+  services.delivery = {
+    review: vi.fn(),
+    merge: vi.fn(),
+    publish: vi.fn(),
+    abandonPublication: vi.fn(),
+    recover: vi.fn(),
+  };
   const engine = { command: vi.fn(), updateSession: vi.fn() } as unknown as SessionRunEngine;
   const tasks = new HostTasks(store, engine, () => 100, undefined, services);
   await tasks.ready;

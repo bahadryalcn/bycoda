@@ -129,6 +129,11 @@ export interface BranchDeliveryService {
     request: WorkspaceRpcRequest<"workspaces.delivery.publish">,
     owner: WorkspaceOwnerAuthorization,
   ): Promise<WorkspaceRpcResponse<"workspaces.delivery.publish">>;
+  /** Explicitly settle a blocked or interrupted publication so the owner can review or merge again. */
+  abandonPublication(
+    request: WorkspaceRpcRequest<"workspaces.delivery.publish.abandon">,
+    owner: WorkspaceOwnerAuthorization,
+  ): Promise<WorkspaceRpcResponse<"workspaces.delivery.publish.abandon">>;
   /** Inspect authoritative push/PR receipts before resuming unknown external effects. */
   recover(operationId: string): Promise<WorkspaceOperation>;
 }
