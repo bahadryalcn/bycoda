@@ -91,6 +91,12 @@ class MacSigningTests(unittest.TestCase):
 
 
 class LocalUpdateTests(unittest.TestCase):
+    def test_remote_status_script_carries_every_function_app_active_count_calls(self):
+        from local_update import status_script
+        script = status_script()
+        for name in ('host_mode', 'unbooted_app_host', 'app_active_count', 'host_installation_exists'):
+            self.assertIn('def ' + name + '(', script)
+
     @unittest.skipUnless(os.name == 'nt', 'Windows-native pnpm manager cache')
     def test_exact_cached_pnpm_does_not_mutate_global_shim_or_accept_wrong_version(self):
         from local_update import cached_pnpm_environment

@@ -24,7 +24,7 @@ import uuid
 from local_update_lib import (digest, lock, read_json, run, safe_child,
                               tree_hashes, verify_tree, write_json, alive, windows_binary_digest, PRODUCT_IDENTITY, package_identity,
                               spawn_windows_updater, UpdaterLaunchRefused, assert_windows_installer_idle, package_components)
-from local_install import (verify_host, desktop_db, verify_desktop_backup, app_active_count,
+from local_install import (verify_host, desktop_db, verify_desktop_backup, app_active_count, host_mode, unbooted_app_host,
                            active_session_ids, host_active_ids, host_installation_exists)
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -435,6 +435,7 @@ def status_script():
     """Run the same read-only projection remotely without installing updater tools."""
     imports = 'import contextlib,ctypes,json,os,pathlib,re,sqlite3,time'
     functions = (read_json, alive, desktop_db, active_session_ids, host_active_ids, host_installation_exists,
+                 host_mode, unbooted_app_host,
                  app_active_count, install_job_status, status)
     return '\n\n'.join([imports, 'PRODUCT_IDENTITY = ' + repr(PRODUCT_IDENTITY),
                           *(inspect.getsource(function) for function in functions),
