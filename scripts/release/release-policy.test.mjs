@@ -20,7 +20,7 @@ import {
   validateProducerRun,
 } from "./publish-candidate.mjs";
 import { previewIdentity } from "./preview-control.mjs";
-import { nightlySource } from "./candidate-control.mjs";
+import { nightlySource, previewSourceIsMainTip } from "./candidate-control.mjs";
 import { versionOverlay } from "./prepare-candidate.mjs";
 const sha = "a".repeat(40),
   repository = "owner/project";
@@ -400,5 +400,17 @@ test("unpublished successful nightly artifacts suppress unchanged-source rebuild
   assert.equal(
     (await nightlySource({ repository, token: "fixture", request, force: true })).sha,
     sha,
+  );
+});
+
+test("a preview only publishes the commit that is still the tip of main", async () => {
+  const tip = "b".repeat(40);
+  const request = async () => ({ object: { sha: tip } });
+  const args = { repository: "owner/repo", token: "fixture", request };
+  assert.equal(await previewSourceIsMainTip({ ...args, sha: tip }), true);
+  assert.equal(await previewSourceIsMainTip({ ...args, sha: "a".repeat(40) }), false);
+  await assert.rejects(
+    previewSourceIsMainTip({ ...args, sha: tip, request: async () => ({}) }),
+    /Malformed main branch reference/,
   );
 });

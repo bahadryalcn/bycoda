@@ -38,6 +38,7 @@ jobs:
       actions: read
     outputs:
       version: ${{ steps.candidate.outputs.version }}
+      should_build: ${{ steps.candidate.outputs.should_build }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -52,7 +53,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_SOURCE_SHA: ${{ env.SOURCE_SHA }}
         run: node scripts/release/candidate-control.mjs preview
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - if: steps.candidate.outputs.should_build == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-candidate-${{ env.SOURCE_SHA }}
           path: temp/test-results/release-candidate/candidate.json
@@ -61,6 +63,8 @@ jobs:
 
   package:
     needs: source
+    # A commit that is no longer the tip of main publishes nothing (publish skips with it).
+    if: needs.source.outputs.should_build == 'true'
     uses: ./.github/workflows/desktop-package.yml
     with:
       expected-sha: ${{ github.event.workflow_run.head_sha || github.sha }}
