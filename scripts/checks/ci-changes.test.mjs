@@ -145,6 +145,35 @@ test("Git detection includes renamed old/new paths, deleted files, staged and un
   assert(gates.every((gate) => manual.gates[gate]));
 });
 
+test("adjacent package and tsx tests run in the web Vitest step", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "bycoda-local-plan-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const file of [
+    "packages/core/src/concurrent.ts",
+    "packages/core/src/concurrent.test.ts",
+    "src/shared/ui/Thing.tsx",
+    "src/shared/ui/Thing.test.tsx",
+    "node_modules/vite-plus/package.json",
+    "node_modules/tsrs/package.json",
+    "node_modules/vitest/package.json",
+  ]) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(
+      path.join(root, file),
+      file.endsWith("package.json")
+        ? JSON.stringify({ bin: { vp: "bin/vp", tsrs: "bin/tsrs", vitest: "bin/vitest" } })
+        : "x",
+    );
+  }
+  const plan = localPlan({
+    root,
+    decision: classifyChanges(["packages/core/src/concurrent.ts", "src/shared/ui/Thing.tsx"]),
+  });
+  const web = plan.steps.find((step) => step.name === "Adjacent web behavior tests");
+  assert(web?.args.includes("packages/core/src/concurrent.test.ts"));
+  assert(web?.args.includes("src/shared/ui/Thing.test.tsx"));
+});
+
 test("bounded local plans share classification but never promise full acceptance or install dependencies", (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "bycoda-local-plan-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
