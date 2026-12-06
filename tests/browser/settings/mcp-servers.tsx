@@ -200,11 +200,43 @@ mockIPC(
       };
     if (method === "mcp.hub.servers" && body.action === "add") {
       const name = String(body.name);
+      const cfg = (body.config ?? {}) as { url?: string; oauth?: { clientId?: string } };
       inventory.push({
-        ...hubServer(`bycoda-${name}-fixture`, "http", ["bycoda"], []),
+        ...hubServer(`bycoda-${name}-fixture`, cfg.url ? "http" : "stdio", ["bycoda"], []),
+        ...(cfg.oauth?.clientId
+          ? {
+              oauthClient: {
+                clientId: cfg.oauth.clientId,
+                ...(body.oauthClientSecret ? { hasClientSecret: true } : {}),
+              },
+            }
+          : {}),
         managed: { name, scope: "user", revision: "fixture-revision", enabled: true },
       });
       return { name, revision: "fixture-revision", config: body.config };
+    }
+    if (method === "mcp.hub.servers" && body.action === "import") {
+      const targetName = String(body.name);
+      const index = inventory.findIndex((item) => item.name === targetName);
+      if (index < 0) throw new Error("Unknown MCP server in this scope.");
+      const existing = inventory[index];
+      inventory[index] = {
+        ...existing,
+        sources: ["bycoda", ...existing.sources],
+        managed: { name: targetName, scope: "user", revision: "fixture-revision", enabled: true },
+      };
+      const needsSignIn = existing.kind === "http" && !existing.signedIn;
+      return {
+        name: targetName,
+        hubName: existing.name,
+        revision: "fixture-revision",
+        config:
+          existing.kind === "http"
+            ? { type: "http", url: `https://${targetName}.example.test/mcp` }
+            : { type: "stdio", command: "npx", args: ["-y", `${targetName}-mcp`] },
+        kind: existing.kind,
+        needsSignIn,
+      };
     }
     if (method === "mcp.hub.servers" && cloudflare?.imported?.name === body.name) {
       const { imported } = cloudflare;

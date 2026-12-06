@@ -662,4 +662,62 @@ describe("HubExternalMcpTools", () => {
     });
     await expect(call("timeout")).rejects.toThrow(/^remote MCP timed out\.$/);
   });
+
+  it("refreshes OAuth once and retries transparently when upstream returns 401", async () => {
+    let token = "stale-token";
+    let rejected: string | undefined;
+    const seenAuth: string[] = [];
+    const request = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      const auth = headers.get("authorization") ?? "";
+      seenAuth.push(auth);
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+      if (auth === "Bearer stale-token") return new Response("expired", { status: 401 });
+      const result =
+        body.method === "initialize"
+          ? { protocolVersion: "2025-06-18", capabilities: { tools: {} } }
+          : body.method === "tools/list"
+            ? { tools: [{ name: "ping", annotations: { readOnlyHint: true } }] }
+            : { content: [{ type: "text", text: "ok-after-refresh" }] };
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, result }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    const { tools } = setup(
+      () => [
+        {
+          name: "oauth-srv",
+          kind: "http",
+          source: "bycoda",
+          sources: ["bycoda"],
+          aliases: [],
+          url: "https://mcp.example.test/api",
+        },
+      ],
+      undefined,
+      {
+        fetch: request as typeof fetch,
+        httpAuth: async () => ({ Authorization: `Bearer ${token}` }),
+      },
+    );
+    // Simulate Hub rejecting stale token and yielding a fresh token on next httpAuth call.
+    const hubAny = (tools as unknown as { options: { hub: { rejectHttpAuth?: unknown } } }).options
+      .hub;
+    hubAny.rejectHttpAuth = async (_ref: unknown, auth: string) => {
+      rejected = auth;
+      token = "fresh-token";
+    };
+    const result = await tools.call(ctx(), {
+      server: "oauth-srv",
+      tool: "ping",
+      arguments: {},
+      requestId: "retry-401",
+    });
+    expect(rejected).toBe("Bearer stale-token");
+    expect(result.text).toBe("ok-after-refresh");
+    expect(seenAuth).toContain("Bearer stale-token");
+    expect(seenAuth).toContain("Bearer fresh-token");
+  });
 });

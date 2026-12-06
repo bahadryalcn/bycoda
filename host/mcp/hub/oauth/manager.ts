@@ -23,6 +23,13 @@ const REFRESH_SKEW_MS = 60_000;
 const MAX_PENDING = 8;
 const CALLBACK_ERRORS = new Set(["access_denied", "invalid_request", "server_error"]);
 
+export type OAuthClientConfig = {
+  clientId: string;
+  clientSecret?: string;
+  hasClientSecret?: boolean;
+  issuer?: string;
+  tokenEndpoint?: string;
+};
 export type OAuthServerRef = {
   name: string;
   url: string;
@@ -30,6 +37,8 @@ export type OAuthServerRef = {
   account?: string;
   /** Only inherited provider entries may use the legacy owner sign-in. */
   inheritOwner?: boolean;
+  /** Pre-registered OAuth client settings; absent means RFC 7591 dynamic registration. */
+  oauthClient?: OAuthClientConfig;
 };
 export type OAuthState = "none" | "signed-in" | "expired" | "error";
 export type OAuthStatusEntry = {
@@ -67,8 +76,25 @@ type Pending = {
 type CallbackInput = { state: string; code?: string; error?: string };
 type CallbackStatus = Exclude<OAuthPageKind, "invalid">;
 
-const idFor = (server: OAuthServerRef) =>
-  credentialId(server.connectionId ?? server.name, server.url, server.account);
+const idFor = (server: OAuthServerRef) => {
+  const base = server.connectionId ?? server.name;
+  if (!server.oauthClient) return credentialId(base, server.url, server.account);
+  const {
+    clientId,
+    issuer = "",
+    tokenEndpoint = "",
+    clientSecret,
+    hasClientSecret,
+  } = server.oauthClient;
+  const bound = JSON.stringify([
+    base,
+    clientId,
+    issuer,
+    tokenEndpoint,
+    Boolean(clientSecret || hasClientSecret),
+  ]);
+  return credentialId(bound, server.url, server.account);
+};
 
 /**
  * Host-held OAuth for HTTP MCP servers. A sign-in starts from an owner RPC or from a session's
@@ -153,7 +179,12 @@ export class McpOAuth {
     attempt: object,
     callbackPort?: number,
   ) {
-    const found = await discover(this.doFetch, server.url);
+    const oauthClient = server.oauthClient;
+    const found = await discover(this.doFetch, server.url, {
+      issuer: oauthClient?.issuer,
+      tokenEndpoint: oauthClient?.tokenEndpoint,
+      hasClientSecret: Boolean(oauthClient?.clientSecret || oauthClient?.hasClientSecret),
+    });
     const verifier = randomToken(48);
     const state = randomToken(24);
     const deadline = this.options.callbackDeadlineMs ?? CALLBACK_DEADLINE_MS;
@@ -166,7 +197,13 @@ export class McpOAuth {
         });
       const port = callbackPort ?? (listener!.address() as AddressInfo).port;
       const redirectUri = `http://127.0.0.1:${port}/callback`;
-      const client = await registerClient(this.doFetch, found.authServer, redirectUri);
+      const client: OAuthClient = oauthClient
+        ? {
+            clientId: oauthClient.clientId,
+            ...(oauthClient.clientSecret ? { clientSecret: oauthClient.clientSecret } : {}),
+            ...(found.authServer.basicAuthOnly ? { basicAuth: true } : {}),
+          }
+        : await registerClient(this.doFetch, found.authServer, redirectUri);
       if (this.starting.get(id) !== attempt) throw new Error("MCP sign-in was cancelled.");
       const url = authorizationUrl({
         server: found.authServer,
@@ -262,6 +299,35 @@ export class McpOAuth {
     return this.consume(pending, input);
   }
 
+  /** Complete any active sign-in by pasting the browser's final loopback redirect URL. */
+  completeCallbackUrl(server: OAuthServerRef, rawUrl: string): Promise<CallbackStatus> {
+    const id = idFor(server);
+    const pending = this.pending.get(id);
+    if (!pending || pending.expiresAt <= this.now())
+      throw new Error("MCP sign-in callback is invalid or expired.");
+    let parsed: URL;
+    let expected: URL;
+    try {
+      parsed = new URL(rawUrl.trim());
+      expected = new URL(pending.flow.redirectUri);
+    } catch {
+      throw new Error("MCP sign-in callback is invalid or expired.");
+    }
+    if (
+      parsed.protocol !== "http:" ||
+      (parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") ||
+      parsed.port !== expected.port ||
+      parsed.pathname !== expected.pathname ||
+      parsed.searchParams.get("state") !== pending.flow.state
+    )
+      throw new Error("MCP sign-in callback is invalid or expired.");
+    const code = parsed.searchParams.get("code") ?? undefined;
+    const error = parsed.searchParams.get("error") ?? undefined;
+    if (Boolean(code) === Boolean(error))
+      throw new Error("MCP sign-in callback is invalid or expired.");
+    return this.consume(pending, { code, error });
+  }
+
   private pendingFor(id: string, state: string | null, relay: boolean) {
     const pending = this.pending.get(id);
     if (
@@ -297,7 +363,7 @@ export class McpOAuth {
       return denied === "access_denied" ? "cancelled" : "failure";
     }
     try {
-      const tokens = await exchangeCode(this.doFetch, {
+      const { tokens, basicAuth } = await exchangeCode(this.doFetch, {
         server: flow.found.authServer,
         client: flow.client,
         code,
@@ -306,6 +372,7 @@ export class McpOAuth {
         resource: flow.found.resource,
         now: this.now(),
       });
+      const client: OAuthClient = basicAuth ? { ...flow.client, basicAuth: true } : flow.client;
       await this.store.put(
         {
           id: flow.id,
@@ -319,7 +386,7 @@ export class McpOAuth {
           version: 1,
           resource: flow.found.resource,
           server: flow.found.authServer,
-          client: flow.client,
+          client,
           tokens,
         },
       );
@@ -437,16 +504,19 @@ export class McpOAuth {
       return undefined;
     }
     try {
-      const next = await refreshTokens(this.doFetch, {
+      const { tokens: next, basicAuth } = await refreshTokens(this.doFetch, {
         server: credential.server,
         client: credential.client,
         refreshToken: tokens.refreshToken,
         resource: credential.resource,
         now: this.now(),
       });
+      const client: OAuthClient = basicAuth
+        ? { ...credential.client, basicAuth: true }
+        : credential.client;
       await this.store.put(
         { ...base, expiresAt: next.expiresAt, refreshable: !!next.refreshToken },
-        { ...credential, tokens: next },
+        { ...credential, client, tokens: next },
       );
       return next.accessToken;
     } catch (error) {

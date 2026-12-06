@@ -236,6 +236,7 @@ type Live = {
   skillPolicyKey?: string;
   nativeSubagents?: string;
   autoCompactWindow?: string;
+  mcpGeneration?: number;
   skillPolicy?: HarnessSessionInput["skillPolicy"];
   skillsLoading?: Promise<void>;
 };
@@ -972,8 +973,15 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     existing.autoCompactWindow === input.modelSettings?.autoCompactWindow &&
     existing.skillPolicyKey === JSON.stringify(input.skillPolicy)
   ) {
-    observeProviderProcess(input, existing.handle);
-    return existing;
+    const mcpGeneration = (await conversationToolsBridge(input.sessionId))?.externalMcp?.generation;
+    assertProviderOperation(input.operationContext);
+    if (
+      liveByThread.get(input.sessionId) === existing &&
+      existing.mcpGeneration === mcpGeneration
+    ) {
+      observeProviderProcess(input, existing.handle);
+      return existing;
+    }
   }
   if (input.requiredProviderSessionId !== undefined) {
     // Checked before the running process stops or its resume entry is dropped.
@@ -1328,6 +1336,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       skillPolicy: input.skillPolicy,
       skillPolicyKey: JSON.stringify(input.skillPolicy),
       nativeSubagents: input.modelSettings?.nativeSubagents,
+      mcpGeneration: externalMcp?.generation,
       autoCompactWindow: input.modelSettings?.autoCompactWindow,
     };
     liveRef.current = live;

@@ -3,9 +3,11 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock("./child", () => ({ invokeProviderCommand: invoke }));
 afterEach(() => vi.useRealTimers());
 import {
+  clearConversationToolsBridgeCache,
   conversationToolsAcpServers,
   conversationToolsBridge,
   conversationToolsSpawnArgs,
+  externalMcpGeneration,
   hubPermissionScope,
 } from "./conversationToolsBridge";
 import { socialSpawnArgs } from "./socialBridge";
@@ -100,6 +102,104 @@ describe("Provider conversation tool bridge", () => {
         env: [],
       },
     ]);
+  });
+
+  it("appends ext-mcp ACP stdio entries only for Bycoda-managed Hub-hosted servers", () => {
+    const withManaged = {
+      ...bridge,
+      externalMcp: {
+        servers: [
+          {
+            name: "bycoda-linear-1234",
+            codexName: "bycoda-linear-1234",
+            url: "http://127.0.0.1:4555/mcp/ext/bycoda-linear-1234",
+            kind: "http" as const,
+            sources: ["bycoda"],
+          },
+          {
+            name: "bycoda-local-5678",
+            codexName: "bycoda-local-5678",
+            url: "http://127.0.0.1:4555/mcp/ext/bycoda-local-5678",
+            kind: "stdio" as const,
+            sources: ["bycoda-project"],
+          },
+          {
+            name: "inherited-stdio",
+            codexName: "inherited-stdio",
+            url: "http://127.0.0.1:4555/mcp/ext/inherited-stdio",
+            kind: "stdio" as const,
+            sources: ["user"],
+          },
+          {
+            name: "mixed-source",
+            codexName: "mixed-source",
+            url: "http://127.0.0.1:4555/mcp/ext/mixed-source",
+            kind: "http" as const,
+            sources: ["bycoda", "claude"],
+          },
+          {
+            name: "passthrough-http",
+            codexName: "passthrough-http",
+            url: "https://example.test/mcp",
+            kind: "http" as const,
+            sources: ["bycoda"],
+            passthrough: {
+              url: "https://example.test/mcp",
+              aliases: { claude: [], codex: [], opencode: [] },
+            },
+          },
+          {
+            name: "bycoda-social",
+            codexName: "bycoda-social",
+            url: "http://127.0.0.1:4555/mcp/ext/bycoda-social",
+            kind: "http" as const,
+            sources: ["bycoda"],
+          },
+          {
+            name: "empty-sources",
+            codexName: "empty-sources",
+            url: "http://127.0.0.1:4555/mcp/ext/empty-sources",
+            kind: "http" as const,
+            sources: [],
+          },
+        ],
+        disable: { claude: [], codex: [] },
+      },
+    };
+    expect(conversationToolsAcpServers(withManaged)).toEqual([
+      {
+        name: "bycoda-conversation",
+        command: bridge.command,
+        args: [...bridge.args, "conversation-mcp"],
+        env: [],
+      },
+      {
+        name: "bycoda-linear-1234",
+        command: bridge.command,
+        args: [...bridge.args, "ext-mcp", "bycoda-linear-1234"],
+        env: [],
+      },
+      {
+        name: "bycoda-local-5678",
+        command: bridge.command,
+        args: [...bridge.args, "ext-mcp", "bycoda-local-5678"],
+        env: [],
+      },
+    ]);
+  });
+
+  it("clears cached bridge answers on demand and exposes externalMcpGeneration", async () => {
+    invoke.mockResolvedValueOnce({
+      ...bridge,
+      externalMcp: { servers: [], disable: { claude: [], codex: [] }, generation: 1 },
+    });
+    expect(await externalMcpGeneration("hub-gen")).toBe(1);
+    clearConversationToolsBridgeCache();
+    invoke.mockResolvedValueOnce({
+      ...bridge,
+      externalMcp: { servers: [], disable: { claude: [], codex: [] }, generation: 2 },
+    });
+    expect(await externalMcpGeneration("hub-gen")).toBe(2);
   });
 
   it("normalizes child suffixes, caches only executable metadata and retries offline hosts after a short pause", async () => {

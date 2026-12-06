@@ -21,6 +21,7 @@ export type ExternalMcpServer = {
 export type ExternalMcp = {
   servers: ExternalMcpServer[];
   disable: { claude: string[]; codex: string[]; opencode?: string[] };
+  generation?: number;
 };
 
 export const wiresHostedMcp = (provider: string, delegated: boolean) =>
@@ -158,6 +159,12 @@ export function parseExternalMcp(value: unknown): ExternalMcp | undefined {
   const codex = strings(value.disable.codex);
   const opencode = value.disable.opencode === undefined ? [] : strings(value.disable.opencode);
   if (!claude || !codex || !opencode || value.servers.length > MAX_SERVERS) return undefined;
+  const generation = value.generation;
+  if (
+    generation !== undefined &&
+    (typeof generation !== "number" || !Number.isSafeInteger(generation) || generation < 0)
+  )
+    return undefined;
   const servers: ExternalMcpServer[] = [];
   const names = new Set<string>();
   const codexNames = new Set<string>();
@@ -176,7 +183,11 @@ export function parseExternalMcp(value: unknown): ExternalMcp | undefined {
     if (!server.passthrough) codexNames.add(server.codexName);
     servers.push(server);
   }
-  return { servers, disable: { claude, codex, opencode } };
+  return {
+    servers,
+    disable: { claude, codex, opencode },
+    ...(generation !== undefined ? { generation } : {}),
+  };
 }
 
 /** The Host publishes hub URLs on its relay port; the desktop broker re-exposes only
@@ -302,6 +313,7 @@ export function narrowExternalMcp(external: ExternalMcp, allow: readonly string[
         ...dropped.flatMap((server) => server.passthrough?.aliases.opencode ?? [server.name]),
       ],
     },
+    ...(external.generation !== undefined ? { generation: external.generation } : {}),
   };
 }
 

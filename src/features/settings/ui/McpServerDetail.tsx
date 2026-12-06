@@ -3,13 +3,14 @@ import { t } from "../../../shared/i18n";
 import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
+import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { Select } from "../../../shared/ui/Select";
+import { TextField } from "../../../shared/ui/TextField";
 import { Group, Row, Toggle, useLeaveGuard } from "../../../shared/ui/settings";
-import { InfoTooltip } from "../../../shared/ui/InfoPopover";
-import { FolderOpen, Server } from "../../../shared/ui/icons";
+import { FolderOpen } from "../../../shared/ui/icons";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { revealPath } from "../../../platform/tauri/fs";
 import {
@@ -93,7 +94,7 @@ function sharingDescription(sharing: McpSharing): string {
       : t("Each session starts its own process.");
 }
 
-type ManagedAction = "edit" | "remove" | "toggle" | "reimport" | "sharing";
+type ManagedAction = "edit" | "remove" | "toggle" | "reimport" | "sharing" | "import";
 
 export type McpRowActions = {
   /** An operation is running; every other change waits. */
@@ -107,7 +108,7 @@ export type McpRowActions = {
   refresh: () => Promise<void>;
 };
 
-/** Everything about one server in one place: session use, Host sign-in and every provider file that declares it. */
+/** Clean per-server detail sheet focused on Bycoda Hub settings, OAuth, credentials and testing. */
 export function McpServerDetail({
   entry,
   status,
@@ -135,7 +136,6 @@ export function McpServerDetail({
   const imported = hubEntry?.imported;
   const managed = hubEntry?.managed ?? imported;
   const sharing = hubEntry?.sharing;
-  // An http server the Host holds no credentials for is reached through each provider's own sign-in.
   const providerConnection =
     hubEntry?.kind === "http" && !hubEntry.directEligible && managed?.enabled !== false;
   const policy = hub.loading?.policy;
@@ -163,6 +163,8 @@ export function McpServerDetail({
           : undefined);
   const [fileError, setFileError] = useState("");
   const [credentialsOpen, setCredentialsOpen] = useState(false);
+  const [callbackUrl, setCallbackUrl] = useState("");
+  const [completingCallback, setCompletingCallback] = useState(false);
   const [managedEditor, setManagedEditor] = useState<
     ManagedMcpIdentity & { config: ManagedMcpConfig }
   >();
@@ -176,11 +178,7 @@ export function McpServerDetail({
     !hubEntry.gatewayClient &&
     !credentialConfigured &&
     !hubEntry.credentialsConfigured;
-  const repeatsSignIn =
-    status === "sign-in" &&
-    (showHubSignIn ||
-      (!remote &&
-        entry.configs.some((config) => canSignInMcp(config) && config.auth !== "signed_in")));
+  const repeatsSignIn = status === "sign-in" && showHubSignIn;
   const profileName =
     !stale &&
     !credentialConfigured &&
@@ -200,6 +198,9 @@ export function McpServerDetail({
   const oauthDescription = [
     profileName && profile?.scope === profileScope
       ? (profile.label ?? t("Account information unavailable"))
+      : undefined,
+    hubEntry?.oauthClient?.clientId
+      ? t("Manual OAuth client ({p0})", { p0: hubEntry.oauthClient.clientId })
       : undefined,
     hubEntry?.oauth === "signed-in" && hubEntry.oauthInherited
       ? t("Uses global sign-in")
@@ -224,11 +225,42 @@ export function McpServerDetail({
       active = false;
     };
   }, [profileName, profileScope]);
-  // Close button, Escape and backdrop all reach `onClose`; Remove can end the entry the draft belongs to.
   const leave = useLeaveGuard();
 
+  async function submitCallbackUrl() {
+    if (!hubEntry || !hub.completeCallbackUrl || !callbackUrl.trim() || completingCallback) return;
+    setCompletingCallback(true);
+    setFileError("");
+    try {
+      const result = await hub.completeCallbackUrl(hubEntry.name, callbackUrl.trim());
+      if (result === "success") setCallbackUrl("");
+      else if (result === "failure") setFileError(t("Sign-in failed"));
+    } catch (cause) {
+      setFileError(errorText(cause));
+    } finally {
+      setCompletingCallback(false);
+    }
+  }
+
   async function changeManaged(action: ManagedAction, choice: McpSharing | null = null) {
-    if (!managed || !manageServer || changingManaged.current) return;
+    if (changingManaged.current) return;
+    if (action === "import") {
+      if (!hubEntry || !hub.importServer) return;
+      changingManaged.current = true;
+      setManagedBusy("import");
+      setFileError("");
+      try {
+        const result = await hub.importServer(globalOnly ? "user" : "project", hubEntry.name);
+        if (result.needsSignIn) void hub.signIn(result.hubName);
+      } catch (cause) {
+        setFileError(errorText(cause));
+      } finally {
+        changingManaged.current = false;
+        setManagedBusy("");
+      }
+      return;
+    }
+    if (!managed || !manageServer) return;
     changingManaged.current = true;
     setManagedBusy(action);
     setFileError("");
@@ -268,6 +300,10 @@ export function McpServerDetail({
       setManagedBusy("");
     }
   }
+
+  // Only fall back to legacy per-provider file cards when the Host Hub does not know this server.
+  const showLegacyProviderCards = !hubEntry && entry.configs.length > 0;
+
   return (
     <>
       <Sheet
@@ -314,9 +350,22 @@ export function McpServerDetail({
             />
           ) : null}
           {hubEntry && !hubEntry.gatewayClient ? (
-            <Group title={t("Use in bycoda")}>
+            <Group title={t("Settings")}>
+              {managed && manageServer ? (
+                <Row label={t("Enabled")}>
+                  <Toggle
+                    label={t("Enable {p0} in {p1}", {
+                      p0: imported ? mcpEntryLabel(entry) : managed.name,
+                      p1: scopeLabel(managed.scope),
+                    })}
+                    on={managed.enabled}
+                    disabled={configLocked || !!managedBusy}
+                    onChange={() => void changeManaged("toggle")}
+                  />
+                </Row>
+              ) : null}
               {hubEntry.connectionScope ? (
-                <Row label={t("Connection")}>
+                <Row label={t("Scope")}>
                   {[
                     scopeLabel(hubEntry.connectionScope),
                     hubEntry.overridesGlobal ? t("Overrides global connection") : undefined,
@@ -325,34 +374,9 @@ export function McpServerDetail({
                     .join(" · ")}
                 </Row>
               ) : null}
-              {credentialRequest && (!globalOnly || managed?.scope === "user") ? (
-                <Row
-                  label={globalOnly ? t("Credentials") : t("Project credentials")}
-                  description={
-                    globalOnly
-                      ? undefined
-                      : credentialConfigured
-                        ? t("Saved on this project’s Host.")
-                        : t("Use a token or environment variables for this project.")
-                  }
-                >
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={configLocked || managed?.enabled === false}
-                    disabledReason={
-                      staleReason ??
-                      (managed?.enabled === false ? t("Enable this server first.") : undefined)
-                    }
-                    onClick={() => setCredentialsOpen(true)}
-                  >
-                    {credentialConfigured ? t("Manage credentials") : t("Set credentials")}
-                  </Button>
-                </Row>
-              ) : null}
               {showHubSignIn ? (
                 <Row
-                  label={t("bycoda sign-in")}
+                  label={t("Sign in")}
                   info={t("bycoda keeps this login so every session can use the server.")}
                   descriptionVisible
                   description={oauthDescription}
@@ -398,6 +422,64 @@ export function McpServerDetail({
                       </Button>
                     ) : null}
                   </div>
+                </Row>
+              ) : null}
+              {showHubSignIn && hub.waiting === hubEntry.name && hub.completeCallbackUrl ? (
+                <Row label={t("Manual callback")} stacked>
+                  <Disclosure summary={t("Paste callback URL")}>
+                    <div className="grid gap-2 pt-2">
+                      <TextField
+                        label={t("Callback URL")}
+                        value={callbackUrl}
+                        disabled={completingCallback}
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="http://127.0.0.1:.../callback?code=..."
+                        onChange={(event) => setCallbackUrl(event.target.value)}
+                      />
+                      <div className="flex justify-end">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={completingCallback}
+                          disabled={!callbackUrl.trim() || completingCallback}
+                          disabledReason={
+                            completingCallback
+                              ? t("Wait for the current operation to finish")
+                              : t("Paste callback URL")
+                          }
+                          onClick={() => void submitCallbackUrl()}
+                        >
+                          {t("Complete sign-in")}
+                        </Button>
+                      </div>
+                    </div>
+                  </Disclosure>
+                </Row>
+              ) : null}
+              {credentialRequest && (!globalOnly || managed?.scope === "user") ? (
+                <Row
+                  label={globalOnly ? t("Credentials") : t("Project credentials")}
+                  description={
+                    globalOnly
+                      ? undefined
+                      : credentialConfigured
+                        ? t("Saved on this project’s Host.")
+                        : t("Use a token or environment variables for this project.")
+                  }
+                >
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={configLocked || managed?.enabled === false}
+                    disabledReason={
+                      staleReason ??
+                      (managed?.enabled === false ? t("Enable this server first.") : undefined)
+                    }
+                    onClick={() => setCredentialsOpen(true)}
+                  >
+                    {credentialConfigured ? t("Manage credentials") : t("Set credentials")}
+                  </Button>
                 </Row>
               ) : null}
               {providerConnection ? (
@@ -462,153 +544,7 @@ export function McpServerDetail({
                   />
                 </Row>
               ) : null}
-              {!managed ? (
-                <Row label={t("Found in")}>
-                  <span className="flex flex-wrap justify-end gap-1">
-                    {hubEntry.sources.map((source) => (
-                      <InfoTooltip
-                        key={source}
-                        label={t("Source: {p0}", { p0: sourceLabel(source) })}
-                        icon={
-                          source.startsWith("claude") ? (
-                            <ProviderIcon provider="claude" />
-                          ) : source.startsWith("codex") ? (
-                            <ProviderIcon provider="codex" />
-                          ) : source === "opencode" ? (
-                            <ProviderIcon provider="opencode" />
-                          ) : (
-                            <Server aria-hidden className="icon-sm" />
-                          )
-                        }
-                      >
-                        {sourceLabel(source)}
-                      </InfoTooltip>
-                    ))}
-                  </span>
-                </Row>
-              ) : null}
-            </Group>
-          ) : null}
-          {entry.configs.map((server) => {
-            const key = `${server.provider}:${server.scope}:${server.configPath}:${server.name}`;
-            const blocked = actions.toggleBlockedReason(server);
-            return (
-              <Group
-                key={key}
-                title={
-                  <span className="inline-flex items-center gap-2">
-                    <ProviderIcon provider={server.provider} />
-                    {`${MCP_PROVIDER_LABELS[server.provider]} · ${scopeLabel(server.scope)}`}
-                  </span>
-                }
-              >
-                <Row label={t("Enabled")} disabled={!!blocked} disabledReason={blocked}>
-                  <Toggle
-                    label={t("Enable {p0} in {p1}", {
-                      p0: server.name,
-                      p1: `${MCP_PROVIDER_LABELS[server.provider]} · ${scopeLabel(server.scope)}`,
-                    })}
-                    on={server.enabled !== false}
-                    disabled={configLocked || !actions.canToggle(server)}
-                    onChange={() => void actions.setEnabled(server)}
-                  />
-                </Row>
-                {server.configPath ? (
-                  <Row label={t("File")}>
-                    <span className="flex min-w-0 items-center gap-1">
-                      <MiddleTruncate size="secondary" tone="secondary">
-                        {server.configPath}
-                      </MiddleTruncate>
-                      {!remote ? (
-                        <Button
-                          variant="ghost"
-                          iconOnly
-                          size="sm"
-                          label={t("Show in folder")}
-                          onClick={() =>
-                            void revealPath(server.configPath).catch((cause) =>
-                              setFileError(errorText(cause)),
-                            )
-                          }
-                        >
-                          <FolderOpen className="icon-sm" />
-                        </Button>
-                      ) : null}
-                      <CopyButton
-                        iconOnly
-                        size="sm"
-                        label={t("Copy config path")}
-                        text={server.configPath}
-                        resetKeys={[server.configPath]}
-                        onCopyError={(cause) => setFileError(errorText(cause))}
-                      />
-                    </span>
-                  </Row>
-                ) : null}
-                {server.configPath ? (
-                  <Row label={t("Configuration")} stacked>
-                    <McpServerConfigEditor
-                      server={server}
-                      cwd={cwd}
-                      globalOnly={globalOnly}
-                      remote={remote}
-                      disabled={configLocked}
-                      onSaved={actions.refresh}
-                    />
-                  </Row>
-                ) : null}
-                {!remote && canSignInMcp(server) ? (
-                  <Row
-                    label={t("{p0} sign-in", { p0: MCP_PROVIDER_LABELS[server.provider] })}
-                    info={t("Signs in through the provider's own CLI, for use outside bycoda.")}
-                    descriptionVisible
-                    description={
-                      server.auth === "signed_in" ? t("Account information unavailable") : undefined
-                    }
-                  >
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      loading={actions.busyKey === `${key}:login`}
-                      disabled={configLocked}
-                      disabledReason={configLockedReason}
-                      onClick={() => void actions.providerSignIn(server)}
-                    >
-                      {server.auth === "signed_in" ? t("Sign in again") : t("Sign in")}
-                    </Button>
-                  </Row>
-                ) : null}
-                {server.provider === "claude" && (!remote || !!server.configPath) ? (
-                  <Row label={t("Remove from {p0}", { p0: scopeLabel(server.scope) })}>
-                    <Button
-                      size="sm"
-                      tone="danger"
-                      loading={actions.busyKey === `${key}:remove`}
-                      disabled={configLocked}
-                      disabledReason={configLockedReason}
-                      onClick={() => leave.guard(() => void actions.remove(server))}
-                    >
-                      {t("Remove")}
-                    </Button>
-                  </Row>
-                ) : null}
-              </Group>
-            );
-          })}
-          {managed && manageServer ? (
-            <Group title={sourceLabel(managed.scope === "project" ? "bycoda-project" : "bycoda")}>
-              <Row label={t("Enabled")}>
-                <Toggle
-                  label={t("Enable {p0} in {p1}", {
-                    p0: imported ? mcpEntryLabel(entry) : managed.name,
-                    p1: scopeLabel(managed.scope),
-                  })}
-                  on={managed.enabled}
-                  disabled={configLocked || !!managedBusy}
-                  onChange={() => void changeManaged("toggle")}
-                />
-              </Row>
-              {imported?.source ? (
+              {imported?.source && manageServer ? (
                 <Row
                   label={imported.source === "changed" ? t("Source changed") : t("Source removed")}
                   description={
@@ -641,7 +577,7 @@ export function McpServerDetail({
                   </Button>
                 </Row>
               ) : null}
-              {!imported ? (
+              {managed && !imported && manageServer ? (
                 <Row label={t("Configuration")}>
                   <div className="flex flex-wrap justify-end gap-2">
                     <Button
@@ -670,9 +606,139 @@ export function McpServerDetail({
                     </Button>
                   </div>
                 </Row>
+              ) : !hubEntry.managed && hub.importServer ? (
+                <Row
+                  label={t("Configuration")}
+                  description={t("Add to bycoda to edit its URL, command, or OAuth client here.")}
+                  descriptionVisible
+                >
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={managedBusy === "import"}
+                    disabled={configLocked || !!managedBusy}
+                    disabledReason={
+                      configLockedReason ?? t("Wait for the current operation to finish")
+                    }
+                    onClick={() => void changeManaged("import")}
+                  >
+                    {t("Add to bycoda")}
+                  </Button>
+                </Row>
               ) : null}
             </Group>
-          ) : entry.configs.length === 0 && hubEntry ? (
+          ) : null}
+          {showLegacyProviderCards
+            ? entry.configs.map((server) => {
+                const key = `${server.provider}:${server.scope}:${server.configPath}:${server.name}`;
+                const blocked = actions.toggleBlockedReason(server);
+                return (
+                  <Group
+                    key={key}
+                    title={
+                      <span className="inline-flex items-center gap-2">
+                        <ProviderIcon provider={server.provider} />
+                        {`${MCP_PROVIDER_LABELS[server.provider]} · ${scopeLabel(server.scope)}`}
+                      </span>
+                    }
+                  >
+                    <Row label={t("Enabled")} disabled={!!blocked} disabledReason={blocked}>
+                      <Toggle
+                        label={t("Enable {p0} in {p1}", {
+                          p0: server.name,
+                          p1: `${MCP_PROVIDER_LABELS[server.provider]} · ${scopeLabel(server.scope)}`,
+                        })}
+                        on={server.enabled !== false}
+                        disabled={configLocked || !actions.canToggle(server)}
+                        onChange={() => void actions.setEnabled(server)}
+                      />
+                    </Row>
+                    {server.configPath ? (
+                      <Row label={t("File")}>
+                        <span className="flex min-w-0 items-center gap-1">
+                          <MiddleTruncate size="secondary" tone="secondary">
+                            {server.configPath}
+                          </MiddleTruncate>
+                          {!remote ? (
+                            <Button
+                              variant="ghost"
+                              iconOnly
+                              size="sm"
+                              label={t("Show in folder")}
+                              onClick={() =>
+                                void revealPath(server.configPath).catch((cause) =>
+                                  setFileError(errorText(cause)),
+                                )
+                              }
+                            >
+                              <FolderOpen className="icon-sm" />
+                            </Button>
+                          ) : null}
+                          <CopyButton
+                            iconOnly
+                            size="sm"
+                            label={t("Copy config path")}
+                            text={server.configPath}
+                            resetKeys={[server.configPath]}
+                            onCopyError={(cause) => setFileError(errorText(cause))}
+                          />
+                        </span>
+                      </Row>
+                    ) : null}
+                    {server.configPath ? (
+                      <Row label={t("Configuration")} stacked>
+                        <McpServerConfigEditor
+                          server={server}
+                          cwd={cwd}
+                          globalOnly={globalOnly}
+                          remote={remote}
+                          disabled={configLocked}
+                          onSaved={actions.refresh}
+                        />
+                      </Row>
+                    ) : null}
+                    {!remote && canSignInMcp(server) ? (
+                      <Row
+                        label={t("{p0} sign-in", { p0: MCP_PROVIDER_LABELS[server.provider] })}
+                        info={t("Signs in through the provider's own CLI, for use outside bycoda.")}
+                        descriptionVisible
+                        description={
+                          server.auth === "signed_in"
+                            ? t("Account information unavailable")
+                            : undefined
+                        }
+                      >
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={actions.busyKey === `${key}:login`}
+                          disabled={configLocked}
+                          disabledReason={configLockedReason}
+                          onClick={() => void actions.providerSignIn(server)}
+                        >
+                          {server.auth === "signed_in" ? t("Sign in again") : t("Sign in")}
+                        </Button>
+                      </Row>
+                    ) : null}
+                    {server.provider === "claude" && (!remote || !!server.configPath) ? (
+                      <Row label={t("Remove from {p0}", { p0: scopeLabel(server.scope) })}>
+                        <Button
+                          size="sm"
+                          tone="danger"
+                          loading={actions.busyKey === `${key}:remove`}
+                          disabled={configLocked}
+                          disabledReason={configLockedReason}
+                          onClick={() => leave.guard(() => void actions.remove(server))}
+                        >
+                          {t("Remove")}
+                        </Button>
+                      </Row>
+                    ) : null}
+                  </Group>
+                );
+              })
+            : null}
+          {!managed && !showLegacyProviderCards && hubEntry && !hub.importServer ? (
             <DescriptionList size="sm">
               <DescriptionItem term={t("Configuration")}>
                 {t("Managed by {p0}. Edit it there.", {

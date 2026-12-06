@@ -648,6 +648,8 @@ Connect another computer using an SSH forward to the loopback port.`);
   boot?.phase("provider-backend");
   const { HostRunWriters } = await import("./execution/run-writers");
   const runWriters = new HostRunWriters();
+  const { clearConversationToolsBridgeCache } =
+    await import("../src/integrations/harness/core/conversationToolsBridge");
   const { McpHub } = await import("./mcp/hub/hub");
   const { memberMcpHub } = await import("./mcp/hub/member-hub");
   const { crewMcpServers } = await import("./crews/crew-native-tools");
@@ -655,6 +657,7 @@ Connect another computer using an SSH forward to the loopback port.`);
     dataDir: dirname(store.attachmentDir),
     projectCwd: async (id) => (await store.project(id).catch(() => undefined))?.cwd,
   });
+  mcpHub.onConnectionReset(() => clearConversationToolsBridgeCache());
   const backend = new HostChildBackend(
     await readProviderBinaryOverrides(directory),
     store.attachmentDir,
@@ -1011,6 +1014,13 @@ async function entry() {
   if (command === "social-mcp") {
     const { runMcpProxy } = await import("./mcp/mcp-proxy");
     await runMcpProxy("social");
+    return;
+  }
+  if (command === "ext-mcp") {
+    const name = args[1];
+    if (!name) throw new Error("External MCP server name required.");
+    const { runExternalMcpProxy } = await import("./mcp/mcp-proxy");
+    await runExternalMcpProxy(name);
     return;
   }
   await main();
