@@ -429,7 +429,7 @@ export class HostCheckpoints {
         }
       } catch (error) {
         // Without a settled record the turn would read as still recording.
-        const record = refusedByOwnership(error) ? await this.load(session) : undefined;
+        const record = await this.load(session).catch(() => undefined);
         if (record?.active?.id === turn) {
           record.error = errorText(error);
           record.settledTurnId = turn;

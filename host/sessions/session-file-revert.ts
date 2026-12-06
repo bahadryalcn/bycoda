@@ -392,7 +392,7 @@ export class SessionFileRevert {
     }
     if (
       value.version !== 3 ||
-      value.cwd !== cwd ||
+      typeof value.cwd !== "string" ||
       !Array.isArray(value.turns) ||
       value.turns.length > 2048 ||
       value.turns.some(
@@ -409,6 +409,16 @@ export class SessionFileRevert {
       value.checksum !== this.indexChecksum(value.cwd, value.turns)
     )
       throw new Error("File history index is invalid or belongs to another checkout");
+    if (value.cwd !== cwd) {
+      // A turn beginning after the session moved to another folder (a reattached conversation)
+      // starts a new history there; the old folder's turns cannot be reverted here anyway.
+      // `begin` finished any active capture first, so no entry is still being written.
+      if (!startFresh)
+        throw new Error("File history index is invalid or belongs to another checkout");
+      console.warn("File history was reset for a session that moved to another folder");
+      await this.writeIndex(session, cwd, [], value.turns);
+      return { version: 3, cwd, turns: [], checksum: this.indexChecksum(cwd, []) };
+    }
     return value;
   }
   private async writeIndex(
@@ -422,7 +432,9 @@ export class SessionFileRevert {
       turns.reduce((sum, entry) => sum + entry.bytes, 0) +
       Math.max(0, turns.length - 1);
     while ((bytes > this.budget || turns.length > 2048) && turns.length) {
-      if (!turns[0].settled)
+      // Only the newest entry can belong to a capture in progress. An older unsettled entry is a
+      // finished but incomplete turn, or a stub a restart orphaned, and ages out like any other.
+      if (!turns[0].settled && turns.length === 1)
         throw new Error("File history capacity is held by unresolved captures");
       bytes -= turns[0].bytes + (turns.length > 1 ? 1 : 0);
       turns.shift();
@@ -498,11 +510,9 @@ export class SessionFileRevert {
       throw new Error("File history retirement requires a valid current index");
     // Verify all named evidence before retiring the index. An orphan is not
     // presumed dead merely because it is absent from the published index.
-    for (const entry of index.turns) {
-      const turn = await this.readTurn(session, entry);
-      if (turn.unavailable)
-        throw new Error("File capture outcome is unresolved; file history retained");
-    }
+    // No capture is active here (checked above), so an unavailable turn is an incomplete or
+    // orphaned one that nothing will resolve; it must not keep the history on disk.
+    for (const entry of index.turns) await this.readTurn(session, entry);
     await writeFileAtomic(marker, raw);
     await writeFileAtomic(
       this.indexPath(session),

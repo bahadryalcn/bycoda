@@ -548,6 +548,34 @@ describe("session message file revert", () => {
     expect((await history.revert("s", f.cwd, "three")).reverted).toEqual(["a.txt"]);
     expect(await f.read("a.txt")).toBe("two".repeat(110));
   });
+  it("lets an interrupted turn age out instead of blocking the history at capacity", async () => {
+    const f = await fixture();
+    const root = join(f.root, "history");
+    // A capture a restart orphaned: its stub stays in the index with no owner to finish it.
+    await new SessionFileRevert(root, 1800, async () => {}).begin("s", f.cwd, "one");
+    const history = new SessionFileRevert(root, 1800, async () => {});
+    for (const id of ["two", "three", "four"]) {
+      await history.begin("s", f.cwd, id);
+      await f.write("a.txt", id.repeat(110));
+      await history.finish("s", f.cwd, id);
+    }
+    expect((await history.plan("s", f.cwd, "four")).unavailable).toBeUndefined();
+  });
+  it("starts a new history when a session's turn begins in another folder", async () => {
+    const f = await fixture();
+    const history = new SessionFileRevert(join(f.root, "history"), 1024 * 1024, async () => {});
+    await history.begin("s", f.cwd, "one");
+    await f.write("a.txt", "one\n");
+    await history.finish("s", f.cwd, "one");
+    const moved = await realpath(await mkdtemp(join(f.root, "moved-")));
+    await writeFile(join(moved, "b.txt"), "base\n");
+    await history.begin("s", moved, "two");
+    await writeFile(join(moved, "b.txt"), "two\n");
+    await history.finish("s", moved, "two");
+    expect((await history.revert("s", moved, "two")).reverted).toEqual(["b.txt"]);
+    expect(await readFile(join(moved, "b.txt"), "utf8")).toBe("base\n");
+    expect((await history.plan("s", f.cwd, "one")).unavailable).toMatch(/another checkout/);
+  });
   it("restores a linked worktree as uncommitted changes without changing commits or index", async () => {
     const f = await fixture();
     const worktree = join(f.root, "worktree");
