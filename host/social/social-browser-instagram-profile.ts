@@ -213,6 +213,9 @@ export class InstagramProfileActions {
         }
         const submit = await this.mark(submitLabels, "main");
         await this.verify();
+        const prepared = await this.values();
+        if (edits.some((field) => prepared[field] !== patch[field]))
+          throw new SocialPlatformError("unsupported");
         mutationAttempted = true;
         await this.page.click(submit);
         const saved = await this.until<boolean>(

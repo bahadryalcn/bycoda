@@ -319,6 +319,17 @@ it("rechecks actor after editing bio before Submit", async () => {
   await expect(f.actions.update({ bio: "New" }, {})).rejects.toThrow("Actor changed");
   expect(f.page.click).not.toHaveBeenCalled();
 });
+it("refuses to click Submit when fill() fails to clear a pre-filled field", async () => {
+  const f = fixture();
+  const originalFill = vi.mocked(f.page.fill).getMockImplementation()!;
+  vi.mocked(f.page.fill).mockImplementationOnce(async (selector, value) => {
+    await originalFill(selector, `Old bi${value}`);
+  });
+  await expect(f.actions.update({ bio: "New bio" }, {})).rejects.toMatchObject({
+    code: "unsupported",
+  });
+  expect(f.page.click).not.toHaveBeenCalled();
+});
 it("rechecks sync scope after asynchronous authorization immediately before upload", async () => {
   const f = fixture();
   f.identity.mockImplementation(async () => {

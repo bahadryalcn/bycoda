@@ -111,9 +111,17 @@ export class XProfileActions {
   async update(patch: XProfilePatch, files: { avatar?: string; banner?: string }) {
     const before = files.avatar || files.banner ? await this.images() : undefined;
     await this.open();
-    for (const [field, name] of Object.entries(fields)) {
-      const value = patch[field as keyof typeof fields];
-      if (value !== undefined) await this.page.fill(`[name="${name}"]`, value);
+    const edited = (Object.entries(fields) as [keyof typeof fields, string][]).filter(
+      ([field]) => patch[field] !== undefined,
+    );
+    for (const [field, name] of edited) {
+      await this.page.fill(`[name="${name}"]`, patch[field]!);
+    }
+    if (edited.length) {
+      const prepared = await this.values();
+      for (const [field] of edited) {
+        if (prepared[field] !== patch[field]) throw new SocialPlatformError("unsupported");
+      }
     }
     for (const kind of ["banner", "avatar"] as const)
       if (files[kind]) {

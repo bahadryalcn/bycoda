@@ -128,6 +128,14 @@ export class LinkedInProfileActions {
     );
     if (!ready) throw new SocialPlatformError("unsupported");
     await this.verify();
+    if (patch.name !== undefined || patch.bio !== undefined) {
+      const prepared = await this.values();
+      if (
+        (patch.name !== undefined && prepared.name !== patch.name) ||
+        (patch.bio !== undefined && prepared.bio !== patch.bio)
+      )
+        throw new SocialPlatformError("unsupported");
+    }
     try {
       await this.page.click(saveButton);
       const saved = await this.until<boolean>(

@@ -74,6 +74,26 @@ describe("TikTok owner browser profile and privacy", () => {
     expect(f.ctx.markSubmitted).toHaveBeenCalledOnce();
   });
 
+  it("refuses to click Save when fill() fails to clear a pre-filled field", async () => {
+    const f = browser(
+      profile("bycoda", '<p data-e2e="user-bio">Old bio</p><button>Edit profile</button>'),
+      {
+        click: (element) => {
+          if (element.textContent === "Edit profile")
+            f.window.document.body.insertAdjacentHTML("beforeend", profileEditor());
+        },
+      },
+    );
+    const originalFill = vi.mocked(f.page.fill).getMockImplementation()!;
+    vi.mocked(f.page.fill).mockImplementationOnce(async (selector, value) => {
+      await originalFill(selector, `Old bi${value}`);
+    });
+    await expect(updateTikTokProfile(f.ctx, { bio: "New bio" })).rejects.toMatchObject({
+      code: "unsupported",
+    });
+    expect(f.ctx.markSubmitted).not.toHaveBeenCalled();
+  });
+
   it("reports cooldown without saving or handling the verification UI", async () => {
     const html = profile("bycoda", "<button>Edit profile</button>");
     const f = browser(html, {
