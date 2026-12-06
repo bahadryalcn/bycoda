@@ -594,12 +594,16 @@ export class HostRunWriters {
       for (const binding of group) binding.accepting = false;
     const finishing = (async () => {
       while (run.work.size) await Promise.allSettled(run.work);
-      if (run.errors.length)
+      if (run.errors.length) {
+        // Admission is closed and no work is left, so nothing unresolved remains: the failure is
+        // reported here and the run stops holding Host capacity (callers rarely finish it twice).
+        this.retained.delete(run);
         throw new AggregateError(
           // Reported once; the same failure must not poison every later finish.
           run.errors.splice(0),
           "Original Host run work did not settle successfully.",
         );
+      }
       run.finished = true;
       this.retained.delete(run);
       run.source = undefined;
