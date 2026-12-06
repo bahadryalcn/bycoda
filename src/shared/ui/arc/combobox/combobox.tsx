@@ -182,6 +182,8 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   const [menuMinWidth, setMenuMinWidth] = useState(0);
   const [query, setQuery] = useState("");
   const draftDirty = useRef(false);
+  // The clear button focuses the input synchronously; that focus must not reopen with the old label.
+  const clearing = useRef(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const pointerMoved = usePointerMovement();
   const selectedValue = controlledValue ?? uncontrolledValue;
@@ -306,7 +308,12 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
     onValueChange?.("");
     setQuery("");
     setOpen(true);
-    inputRef.current?.focus();
+    clearing.current = true;
+    try {
+      inputRef.current?.focus();
+    } finally {
+      clearing.current = false;
+    }
   };
 
   const openMenu = () => {
@@ -448,6 +455,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
           }
           onFocus={(event) => {
             onFocus?.(event);
+            if (clearing.current) return;
             if (!allowCustomValue || !event.defaultPrevented) openMenu();
           }}
           onBlur={(event) => {

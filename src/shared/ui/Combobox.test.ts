@@ -12,6 +12,36 @@ vi.mock("./Popover", () => ({
     createElement("div", { "data-menu-min-width": minWidth }, children),
 }));
 
+it("clearing an unfocused free-entry field leaves it empty instead of refilling the old value", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  resize.subscribe.mockReturnValue(vi.fn());
+  const onValueChange = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(Combobox, {
+          label: "Limit",
+          allowCustomValue: true,
+          options: [],
+          defaultValue: "500,000",
+          onValueChange,
+        }),
+      ),
+    );
+    const clear = container.querySelector<HTMLButtonElement>('button[aria-label="Clear selection"]')!;
+    await act(async () => clear.click());
+    expect(onValueChange).toHaveBeenCalledWith("");
+    expect(container.querySelector("input")!.value).toBe("");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("measures the menu anchor after opening and follows its resize until dismissal", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const unobserve = vi.fn();
