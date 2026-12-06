@@ -1,4 +1,5 @@
 import { messageAfterCommand } from "../../../shared/lib/text/trimMessage";
+import { truncateCodeUnits } from "../../../shared/lib/text/truncate";
 import type { BuiltinSkill } from "../../skills/model/skills";
 import type { Block, Session } from "./session";
 
@@ -120,7 +121,7 @@ export function planTitle(text: string): string {
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("```") || trimmed === "---") continue;
-    return unwrapMarkdown(trimmed).slice(0, 80) || "Plan";
+    return truncateCodeUnits(unwrapMarkdown(trimmed), 80) || "Plan";
   }
   return "Plan";
 }

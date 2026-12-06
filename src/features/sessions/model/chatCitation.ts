@@ -1,4 +1,4 @@
-import { truncateGraphemes } from "../../../shared/lib/text/truncate";
+import { truncateCodeUnits, truncateGraphemes } from "../../../shared/lib/text/truncate";
 
 type CitationContent = {
   version: 1;
@@ -168,7 +168,7 @@ export function serializeChatCitation(citation: ComposerCitation): string {
   const title = isChipCitation(value)
     ? chipCitationLabel(value)
     : value.comment.trim() || value.text;
-  const label = title.replace(/[[\]\\\r\n]/g, " ").slice(0, 100);
+  const label = truncateCodeUnits(title.replace(/[[\]\\\r\n]/g, " "), 100);
   const payload = encodeURIComponent(JSON.stringify(value)).replace(
     /[!'()*]/g,
     (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
