@@ -46,6 +46,11 @@ function fixture() {
         session.id === sessionId ? { ...session, title } : session,
       );
     },
+    pinSession: async (sessionId, pinned) => {
+      sessions = sessions.map((session) =>
+        session.id === sessionId ? { ...session, pinned } : session,
+      );
+    },
     salt: () => "private-window-salt",
     hash: async (value) => createHash("sha256").update(value).digest("hex"),
   });
@@ -411,4 +416,77 @@ it("records refused cyclic moves and serializes exact operation identities befor
   expect(results.filter((row) => row.status === "fulfilled")).toHaveLength(1);
   expect(results.filter((row) => row.status === "rejected")).toHaveLength(1);
   expect(loadCustomTabGroupLabels()[projectKey("/alpha")]).toBe("One");
+});
+
+it("supports projectPin, groupMove by groupId, groupDelete, folderDelete, sessionPin and preserves validation errors", async () => {
+  const f = fixture();
+  let snapshot = await f.patch({ kind: "projectPin", pinned: true });
+  expect(snapshot.pinned).toBe(true);
+
+  const g1 = (await f.patch({ kind: "groupCreate", name: "Backend" })).groups.find(
+    (row) => row.name === "Backend",
+  )!;
+  const g2 = (await f.patch({ kind: "groupCreate", name: "Frontend" })).groups.find(
+    (row) => row.name === "Frontend",
+  )!;
+
+  // Move a group by explicit groupId even while the current project is ungrouped.
+  snapshot = await f.patch({ kind: "groupMove", groupId: g2.id, step: "up" });
+  expect(snapshot.groups.map((row) => row.id)).toEqual([g2.id, g1.id]);
+
+  // Assigning a pinned project to a group prunes its pin, and pinning a grouped project is refused with a clear message.
+  snapshot = await f.patch({ kind: "projectGroup", groupId: g1.id });
+  expect(snapshot.groupId).toBe(g1.id);
+  expect(snapshot.pinned).toBe(false);
+  const pinGrouped = (await f.control(f.context, "organization.patch", {
+    expectedRevision: snapshot.revision,
+    operationId: "pin-grouped",
+    change: { kind: "projectPin", pinned: true },
+  })) as ProjectOrganizationStatus;
+  expect(pinGrouped).toEqual({
+    state: "failed",
+    message: "Only ungrouped projects can be pinned",
+  });
+
+  // Delete a visible group; its project becomes ungrouped. Private groups cannot be deleted.
+  saveProjectGroups([
+    ...loadProjectGroups(),
+    { id: "locked-group", name: "Secret", collapsed: false },
+  ]);
+  privacy.lockedGroups.add("locked-group");
+  const beforeDelete = await f.read();
+  const deleteLocked = (await f.control(f.context, "organization.patch", {
+    expectedRevision: beforeDelete.revision,
+    operationId: "delete-locked-group",
+    change: { kind: "groupDelete", groupId: "locked-group" },
+  })) as ProjectOrganizationStatus;
+  expect(deleteLocked).toEqual({
+    state: "failed",
+    message: "Group is unavailable or private",
+  });
+  snapshot = await f.patch({ kind: "groupDelete", groupId: g1.id });
+  expect(snapshot.groupId).toBeNull();
+  expect(snapshot.groups.map((row) => row.id)).toEqual([g2.id]);
+
+  // Create and delete a session folder, and pin/unpin a session.
+  snapshot = await f.patch({ kind: "folderCreate", name: "Bugs", sessionIds: ["s1"] });
+  const folderId = snapshot.folders[0].id;
+  snapshot = await f.patch({ kind: "folderDelete", folderId });
+  expect(snapshot.folders).toEqual([]);
+
+  snapshot = await f.patch({ kind: "sessionPin", sessionId: "s1", pinned: true });
+  expect(snapshot.sessions.find((row) => row.id === "s1")?.pinned).toBe(true);
+  snapshot = await f.patch({ kind: "sessionPin", sessionId: "s1", pinned: false });
+  expect(snapshot.sessions.find((row) => row.id === "s1")?.pinned).toBeUndefined();
+
+  // Invalid tag returns a clear validation error without echoing caller input.
+  const badTag = (await f.control(f.context, "organization.patch", {
+    expectedRevision: snapshot.revision,
+    operationId: "bad-tag",
+    change: { kind: "sessionTag", sessionId: "s1", tag: "secret-tag" },
+  })) as ProjectOrganizationStatus;
+  expect(badTag).toEqual({
+    state: "failed",
+    message: "Use personal, work, or null for tag",
+  });
 });

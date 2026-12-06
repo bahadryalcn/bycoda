@@ -682,7 +682,8 @@ fn history_import_input(
             "operationId",
         ],
         "historyImport.status" | "historyImport.cancel" => &["sessionId", "operationId"],
-        "organization.read" | "providerManagement.read" => &["sessionId"],
+        "organization.read" => &["sessionId", "targetProjectCwd"],
+        "providerManagement.read" => &["sessionId"],
         "organization.visibleProjects" => &["sessionId", "offset", "limit"],
         "providerManagement.patch" => &[
             "sessionId",
@@ -701,7 +702,13 @@ fn history_import_input(
             "accountId",
             "confirm",
         ],
-        "organization.patch" => &["sessionId", "expectedRevision", "operationId", "change"],
+        "organization.patch" => &[
+            "sessionId",
+            "expectedRevision",
+            "operationId",
+            "change",
+            "targetProjectCwd",
+        ],
         "organization.register" => &[
             "sessionId",
             "operationId",
@@ -710,7 +717,7 @@ fn history_import_input(
             "name",
             "parentPath",
         ],
-        "organization.status" => &["sessionId", "operationId"],
+        "organization.status" => &["sessionId", "operationId", "targetProjectCwd"],
         "preferences.read" => &["sessionId"],
         "preferences.templateRead" => &["sessionId", "templateId", "expectedRevision"],
         "preferences.patch" => &["sessionId", "expectedRevision", "operationId", "change"],
@@ -2865,7 +2872,23 @@ mod tests {
             "host"
         )
         .is_ok());
-        assert!(history_import_input("organization.patch", &serde_json::json!({"sessionId":"source", "expectedRevision":"review", "operationId":"operation", "change":{"kind":"projectName","name":"Display"}}), "source", "G:/project/worktree", "host").is_ok());
+        assert!(history_import_input(
+            "organization.read",
+            &serde_json::json!({"sessionId":"source", "targetProjectCwd":"G:/other"}),
+            "source",
+            "G:/project/worktree",
+            "host"
+        )
+        .is_ok());
+        assert!(history_import_input("organization.patch", &serde_json::json!({"sessionId":"source", "expectedRevision":"review", "operationId":"operation", "targetProjectCwd":"G:/other", "change":{"kind":"projectName","name":"Display"}}), "source", "G:/project/worktree", "host").is_ok());
+        assert!(history_import_input(
+            "organization.status",
+            &serde_json::json!({"sessionId":"source", "operationId":"operation", "targetProjectCwd":"G:/other"}),
+            "source",
+            "G:/project/worktree",
+            "host"
+        )
+        .is_ok());
         for input in [
             serde_json::json!({"sessionId":"source","projectCwd":"G:/private"}),
             serde_json::json!({"sessionId":"source","environmentId":"foreign"}),
