@@ -30,8 +30,12 @@ it("finds a terminal result by its command and replaces an index with raw marker
     expect(await snippets("pnpm test")).toEqual(["Why does pnpm test fail?"]);
     expect(await snippets("bycoda-citation")).toEqual([]);
 
-    // The index an older version wrote: raw text, and a stamp without the index version.
+    // The index an older version wrote: raw text, rows hashed under an older index version,
+    // and a stamp without the index version.
     await store.db.prepare("UPDATE session_search_fts SET text='[x](bycoda-citation:y)'").run();
+    await store.db
+      .prepare("UPDATE session_search_rows SET hash='0:'||substr(hash, instr(hash, ':') + 1)")
+      .run();
     await store.db
       .prepare("UPDATE session_search_docs SET stamp=substr(stamp, instr(stamp, ':') + 1)")
       .run();
@@ -80,7 +84,7 @@ it("indexes a long conversation in short transactions that let other requests th
     const hits = await search.searchContent({ query: "alpha 119" });
     expect(hits.sessions.map((session) => session.sessionId)).toEqual([id]);
 
-    // Reindexing swaps in the new range and clears the old one in steps.
+    // Every message changed: the old rows are replaced in steps.
     blocks = blocksOf("bravo");
     await store.db.prepare("UPDATE session_search_docs SET stamp='old'").run();
     await catchUp();
@@ -88,7 +92,7 @@ it("indexes a long conversation in short transactions that let other requests th
     expect((await search.searchContent({ query: "alpha" })).sessions).toEqual([]);
     expect((await search.searchContent({ query: "bravo 7" })).sessions).toHaveLength(1);
     expect(await count("SELECT count(*) AS n FROM session_search_fts")).toBe(blocks.length);
-    expect(await count("SELECT count(*) AS n FROM session_search_garbage")).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM session_search_rows")).toBe(blocks.length);
   } finally {
     search.close();
   }
@@ -128,7 +132,8 @@ it("clears the rows of an indexing run that stopped before it finished", async (
   const search = new SessionSearch(store);
   try {
     await search.ready;
-    // What a stop between two index steps leaves: rows no doc names, recorded as garbage.
+    // What a stop between two index steps leaves: rows without a doc row, for a live
+    // conversation whose messages since changed and for one deleted since.
     await store.transaction(async () => {
       await store.db
         .prepare(
@@ -136,23 +141,127 @@ it("clears the rows of an indexing run that stopped before it finished", async (
         )
         .runMany([
           [1, "orphan text", id, "b1", "user"],
-          [2, "orphan text", id, "b2", "user"],
+          [2, "orphan text", "deleted", "b2", "user"],
         ]);
       await store.db
-        .prepare("INSERT INTO session_search_garbage(first_rowid,last_rowid) VALUES(1,2)")
-        .run();
+        .prepare(
+          "INSERT INTO session_search_rows(fts_rowid,session_id,block_id,seq,hash) VALUES(?,?,?,?,?)",
+        )
+        .runMany([
+          [1, id, "b1", 0, "stale"],
+          [2, "deleted", "b2", 0, "stale"],
+        ]);
     });
-    expect((await search.searchContent({ query: "orphan" })).sessions).toEqual([]);
     await (search as unknown as { catchUp(): Promise<void> }).catchUp();
+    expect((await search.searchContent({ query: "orphan" })).sessions).toEqual([]);
+    for (const table of ["session_search_fts", "session_search_rows"])
+      expect(Number((await store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get())?.n)).toBe(
+        0,
+      );
+  } finally {
+    search.close();
+  }
+});
+
+it("indexes only the messages that were added, changed or removed", async () => {
+  // Every revision move re-indexed the whole conversation, so each streamed flush of a long
+  // running conversation rewrote all of its messages.
+  const { store, id } = await setup();
+  const value = await store.session(id);
+  let blocks = Array.from({ length: 40 }, (_, index) => ({
+    id: `b${index}`,
+    role: index % 2 ? "assistant" : "user",
+    text: `message ${index} kiwi`,
+  }));
+  vi.spyOn(store, "session").mockImplementation(
+    async () => ({ ...value, session: { ...value.session, blocks } }) as never,
+  );
+  const search = new SessionSearch(store);
+  const catchUp = () => (search as unknown as { catchUp(): Promise<void> }).catchUp();
+  const rowids = async () =>
+    new Map(
+      (
+        await store.db
+          .prepare("SELECT fts_rowid, block_id FROM session_search_rows WHERE session_id=?")
+          .all(id)
+      ).map((row) => [String(row.block_id), Number(row.fts_rowid)]),
+    );
+  const blockIdsFor = async (query: string) =>
+    (await search.searchContent({ query })).sessions.flatMap((session) =>
+      session.hits.map((hit) => hit.blockId),
+    );
+  try {
+    await catchUp();
+    const before = await rowids();
+    expect(before.size).toBe(40);
+
+    const insert = vi.spyOn(store.db, "prepare");
+    const inserted = () =>
+      insert.mock.calls.filter(([sql]) => String(sql).startsWith("INSERT INTO session_search_fts"))
+        .length;
+    // A streamed flush: the first message's text changed, one message was appended and the
+    // last one removed. The stamp moves as a save would move it.
+    blocks = [
+      { ...blocks[0]!, text: "message 0 kiwi mango" },
+      ...blocks.slice(1, 39),
+      { id: "b40", role: "assistant", text: "message 40 kiwi" },
+    ];
+    await store.db
+      .prepare("UPDATE session_search_docs SET stamp='moved' WHERE session_id=?")
+      .run(id);
+    await catchUp();
+    expect(inserted()).toBe(1);
+    const after = await rowids();
+    expect(after.size).toBe(40);
+    for (let index = 1; index < 39; index++)
+      expect(after.get(`b${index}`)).toBe(before.get(`b${index}`));
+    expect(after.get("b0")).not.toBe(before.get("b0"));
+    expect(after.has("b39")).toBe(false);
+    expect(await blockIdsFor("mango")).toEqual(["b0"]);
+    // Hits keep message order, though the changed first message has the newest row.
+    expect((await blockIdsFor("kiwi")).slice(0, 3)).toEqual(["b0", "b1", "b2"]);
     expect(
-      Number(
-        (
-          await store.db
-            .prepare("SELECT count(*) AS n FROM session_search_fts WHERE rowid<=2")
-            .get()
-        )?.n,
-      ),
-    ).toBe(0);
+      Number((await store.db.prepare("SELECT count(*) AS n FROM session_search_fts").get())?.n),
+    ).toBe(40);
+  } finally {
+    search.close();
+  }
+});
+
+it("rebuilds an index written before incremental indexing", async () => {
+  const { store, id } = await setup();
+  const value = await store.session(id);
+  vi.spyOn(store, "session").mockImplementation(
+    async () =>
+      ({
+        ...value,
+        session: { ...value.session, blocks: [{ id: "b1", role: "user", text: "papaya plan" }] },
+      }) as never,
+  );
+  // The ranged schema: docs name a rowid range, with a garbage table beside them.
+  await store.db.scope(() =>
+    store.db.exec(`CREATE TABLE session_search_docs (
+        session_id TEXT PRIMARY KEY, stamp TEXT NOT NULL, cwd TEXT NOT NULL, cwd_key TEXT NOT NULL,
+        harness TEXT NOT NULL, title TEXT NOT NULL, created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
+        first_rowid INTEGER NOT NULL, last_rowid INTEGER NOT NULL);
+      CREATE VIRTUAL TABLE session_search_fts USING fts5(
+        text, session_id UNINDEXED, block_id UNINDEXED, role UNINDEXED, tokenize='trigram');
+      CREATE TABLE session_search_garbage (first_rowid INTEGER PRIMARY KEY, last_rowid INTEGER NOT NULL);
+      INSERT INTO session_search_fts(rowid,text,session_id,block_id,role) VALUES(1,'stale papaya','${id}','old','user');
+      INSERT INTO session_search_docs VALUES('${id}','2:0:0','','','','',0,0,0,1,1);`),
+  );
+  const search = new SessionSearch(store);
+  try {
+    const result = await search.searchContent({ query: "papaya" });
+    expect(result.sessions.flatMap((session) => session.hits.map((hit) => hit.blockId))).toEqual([
+      "b1",
+    ]);
+    expect(
+      await store.db
+        .prepare("SELECT name FROM sqlite_master WHERE name='session_search_garbage'")
+        .get(),
+    ).toBeUndefined();
   } finally {
     search.close();
   }

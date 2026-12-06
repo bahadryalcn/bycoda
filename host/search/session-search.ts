@@ -4,6 +4,7 @@ import type {
   SessionsSearchContentResult,
   SessionsSearchResult,
 } from "../../src/shared/model/host-contracts/session-search";
+import { createHash } from "node:crypto";
 import type { HostStore } from "../store";
 import { shownMessageText } from "../../src/features/sessions/model/messageText";
 import { foldSearchText } from "../../src/shared/lib/searchFold";
@@ -18,8 +19,8 @@ const MATCH_ROW_LIMIT = 4_000;
 const SCAN_ROW_LIMIT = 5_000;
 /** One search call waits this long for the index to catch up before it answers. */
 const CATCH_UP_WAIT_MS = 1_500;
-/** Raise when the indexed text changes, so every conversation is indexed again. */
-const INDEX_VERSION = 2;
+/** Raise when the indexed text changes, so every message is indexed again. */
+const INDEX_VERSION = 3;
 /**
  * Index work per database transaction. Each transaction holds the Host's one writer queue, and
  * a trigram row costs about a millisecond per few kilobytes: one long conversation written in a
@@ -28,11 +29,19 @@ const INDEX_VERSION = 2;
  */
 const INDEX_CHUNK_CHARS = 32_000;
 const INDEX_CHUNK_ROWS = 32;
-/** Index rows removed per transaction when an old or abandoned range is cleared. */
+/** Index rows removed per transaction when messages changed or a conversation is gone. */
 const CLEAR_CHUNK_ROWS = 16;
+/** Message order updates per transaction; these touch the plain row table, not the index. */
+const MOVE_CHUNK_ROWS = 256;
 
 const stampOf = (revision: unknown, updatedAt: unknown) =>
   `${INDEX_VERSION}:${revision}:${updatedAt}`;
+
+/** What an indexed message's row was written from; the index version replaces every row. */
+const hashOf = (role: string, text: string) =>
+  `${INDEX_VERSION}:${createHash("sha1").update(role).update("\0").update(text).digest("base64")}`;
+
+type IndexRow = { blockId: string; role: string; text: string; hash: string; seq: number };
 
 const pathKey = (value: string) => value.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
 
@@ -105,25 +114,40 @@ function snippetOf(text: string, words: string[]) {
 
 /**
  * Full-text search over the transcripts in host.db. A trigram FTS5 table holds one row per
- * user or assistant message; each conversation is (re)indexed when its revision moves, in the
- * background and at the start of a search, so a search never reads transcripts itself.
+ * user or assistant message; each conversation is brought up to date when its revision moves,
+ * in the background and at the start of a search, so a search never reads transcripts itself.
  *
- * A conversation's rows are the contiguous rowid range its `session_search_docs` row names;
- * searches only see rows inside that range. Indexing writes the new range in short
- * transactions, then swaps the doc row to it in one more, so a search sees the old or the new
- * index, never a mix. `session_search_garbage` records every range no doc names any more (an
- * old range, or a new one an interrupted run never swapped in); it is cleared in short steps.
+ * Indexing is incremental: `session_search_rows` names every index row with its message id,
+ * position and a hash of the text it holds, so only new, changed and removed messages touch
+ * the index. A new message or a streamed flush writes one row, not the whole conversation.
+ * Each short transaction keeps both tables in step, so a run that stops halfway leaves an
+ * index the next run continues from; stale rows are removed before their replacements are
+ * written, so a search never sees one message twice. A conversation's rows are searchable
+ * once its `session_search_docs` row exists.
  */
 export class SessionSearch {
   declare private readonly store: HostStore;
   readonly ready: Promise<void>;
   private catchingUp?: Promise<void>;
+  /** Conversations the running or last catch-up has still to index; unset while it scans. */
+  private remaining?: number;
   private failure?: { message: string; at: number };
   private closed = false;
   constructor(store: HostStore) {
     this.store = store;
-    this.ready = store.db.scope(() =>
-      store.db.exec(`CREATE TABLE IF NOT EXISTS session_search_docs (
+    this.ready = store.db.scope(async () => {
+      // The index before incremental indexing named contiguous rowid ranges and has no row
+      // table: drop it, and every conversation is indexed again from its transcript.
+      const ranged = await store.db
+        .prepare(
+          "SELECT 1 AS found FROM pragma_table_info('session_search_docs') WHERE name='first_rowid'",
+        )
+        .get();
+      if (ranged)
+        await store.db.exec(`DROP TABLE IF EXISTS session_search_garbage;
+          DROP TABLE IF EXISTS session_search_fts;
+          DROP TABLE IF EXISTS session_search_docs`);
+      await store.db.exec(`CREATE TABLE IF NOT EXISTS session_search_docs (
         session_id TEXT PRIMARY KEY,
         stamp TEXT NOT NULL,
         cwd TEXT NOT NULL,
@@ -132,19 +156,21 @@ export class SessionSearch {
         title TEXT NOT NULL,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
-        archived INTEGER NOT NULL DEFAULT 0,
-        first_rowid INTEGER NOT NULL,
-        last_rowid INTEGER NOT NULL
+        archived INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS session_search_docs_updated ON session_search_docs(updated_at DESC);
       CREATE VIRTUAL TABLE IF NOT EXISTS session_search_fts USING fts5(
         text, session_id UNINDEXED, block_id UNINDEXED, role UNINDEXED, tokenize='trigram'
       );
-      CREATE TABLE IF NOT EXISTS session_search_garbage (
-        first_rowid INTEGER PRIMARY KEY,
-        last_rowid INTEGER NOT NULL
-      )`),
-    );
+      CREATE TABLE IF NOT EXISTS session_search_rows (
+        fts_rowid INTEGER PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        block_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        hash TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS session_search_rows_session ON session_search_rows(session_id)`);
+    });
     void this.ready.catch(() => undefined);
   }
 
@@ -183,6 +209,12 @@ export class SessionSearch {
         (row) => [String(row.session_id), String(row.stamp)] as const,
       ),
     );
+    // Rows of a conversation whose first index run stopped before its doc row was written.
+    const indexed = new Set(docs.keys());
+    for (const row of await this.store.db
+      .prepare("SELECT DISTINCT session_id FROM session_search_rows")
+      .all())
+      indexed.add(String(row.session_id));
     const ids: string[] = [];
     const live = new Set<string>();
     for (const row of state) {
@@ -190,14 +222,14 @@ export class SessionSearch {
       live.add(id);
       if (docs.get(id) !== stampOf(row.revision, row.updated_at)) ids.push(id);
     }
-    return { ids, gone: [...docs.keys()].filter((id) => !live.has(id)) };
+    return { ids, gone: [...indexed].filter((id) => !live.has(id)) };
   }
 
   private async indexPending(): Promise<void> {
     await this.ready;
-    // Ranges an interrupted run (a stop, a crash, a failed step) left behind.
-    await this.clearGarbage();
+    this.remaining = undefined;
     const { ids, gone } = await this.pendingIds();
+    this.remaining = ids.length;
     for (const id of gone) {
       if (this.closed) return;
       await this.forget(id);
@@ -205,54 +237,33 @@ export class SessionSearch {
     for (const id of ids) {
       if (this.closed) return;
       await this.indexOne(id);
+      this.remaining -= 1;
     }
   }
 
   private async forget(id: string): Promise<void> {
-    await this.store.transaction(async () => {
-      const db = this.store.db;
-      const doc = await db
-        .prepare("SELECT first_rowid, last_rowid FROM session_search_docs WHERE session_id=?")
-        .get(id);
-      if (doc) await this.discard(doc.first_rowid, doc.last_rowid);
-      await db.prepare("DELETE FROM session_search_docs WHERE session_id=?").run(id);
-    });
-    await this.clearGarbage();
-  }
-
-  /** Inside a transaction: hands a range no doc names any more to `clearGarbage`. */
-  private async discard(first: unknown, last: unknown): Promise<void> {
-    if (Number(last) < Number(first)) return;
-    await this.store.db
-      .prepare(
-        "INSERT INTO session_search_garbage(first_rowid,last_rowid) VALUES(?,?) ON CONFLICT(first_rowid) DO UPDATE SET last_rowid=max(last_rowid, excluded.last_rowid)",
-      )
-      .run(Number(first), Number(last));
-  }
-
-  /** Deletes discarded index rows, `CLEAR_CHUNK_ROWS` per transaction. */
-  private async clearGarbage(): Promise<void> {
     const db = this.store.db;
-    for (let more = true; more && !this.closed;) {
-      more = await this.store.transaction(async () => {
-        const range = await db
-          .prepare(
-            "SELECT first_rowid, last_rowid FROM session_search_garbage ORDER BY first_rowid LIMIT 1",
-          )
-          .get();
-        if (!range) return false;
-        const first = Number(range.first_rowid);
-        const last = Number(range.last_rowid);
-        const end = Math.min(last, first + CLEAR_CHUNK_ROWS - 1);
+    // Hidden from searches first; its rows then go in short steps.
+    await this.store.transaction(() =>
+      db.prepare("DELETE FROM session_search_docs WHERE session_id=?").run(id),
+    );
+    const rows = await db
+      .prepare("SELECT fts_rowid FROM session_search_rows WHERE session_id=?")
+      .all(id);
+    await this.removeRows(rows.map((row) => Number(row.fts_rowid)));
+  }
+
+  /** Deletes index rows and their row records, `CLEAR_CHUNK_ROWS` per transaction. */
+  private async removeRows(rowids: number[]): Promise<void> {
+    const db = this.store.db;
+    for (let at = 0; at < rowids.length && !this.closed; at += CLEAR_CHUNK_ROWS) {
+      const chunk = rowids.slice(at, at + CLEAR_CHUNK_ROWS);
+      const marks = chunk.map(() => "?").join(",");
+      await this.store.transaction(async () => {
+        await db.prepare(`DELETE FROM session_search_fts WHERE rowid IN (${marks})`).run(...chunk);
         await db
-          .prepare("DELETE FROM session_search_fts WHERE rowid BETWEEN ? AND ?")
-          .run(first, end);
-        await db.prepare("DELETE FROM session_search_garbage WHERE first_rowid=?").run(first);
-        if (end < last)
-          await db
-            .prepare("INSERT INTO session_search_garbage(first_rowid,last_rowid) VALUES(?,?)")
-            .run(end + 1, last);
-        return true;
+          .prepare(`DELETE FROM session_search_rows WHERE fts_rowid IN (${marks})`)
+          .run(...chunk);
       });
     }
   }
@@ -267,87 +278,101 @@ export class SessionSearch {
       throw error;
     }
     const session = value.session;
-    const rows: { blockId: string; role: string; text: string }[] = [];
+    const rows: IndexRow[] = [];
     for (const block of session.blocks ?? []) {
       if ((block.role !== "user" && block.role !== "assistant") || !block.text) continue;
       // Citations are stored as encoded links; search finds and shows their names. A second
       // opinion's prompt is not shown, so it is not found either.
-      const text = shownMessageText(block);
-      if (!text) continue;
-      rows.push({ blockId: block.id, role: block.role, text: text.slice(0, BLOCK_TEXT_MAX) });
+      const shown = shownMessageText(block);
+      if (!shown) continue;
+      const text = shown.slice(0, BLOCK_TEXT_MAX);
+      rows.push({
+        blockId: block.id,
+        role: block.role,
+        text,
+        hash: hashOf(block.role, text),
+        seq: rows.length,
+      });
     }
     const stamp = stampOf(value.revision, value.updatedAt);
     const db = this.store.db;
-    const chunks: (typeof rows)[] = [];
-    for (let chunk: typeof rows = [], chars = 0, index = 0; index < rows.length; index++) {
-      chunk.push(rows[index]!);
-      chars += rows[index]!.text.length;
+    // Compare with what is indexed: an unchanged message keeps its row, so the work follows
+    // the new text, not the length of the conversation.
+    const indexed = new Map<string, { rowid: number; seq: number }[]>();
+    for (const row of await db
+      .prepare("SELECT fts_rowid, block_id, seq, hash FROM session_search_rows WHERE session_id=?")
+      .all(id)) {
+      const key = `${row.block_id}\0${row.hash}`;
+      const list = indexed.get(key) ?? [];
+      list.push({ rowid: Number(row.fts_rowid), seq: Number(row.seq) });
+      indexed.set(key, list);
+    }
+    const added: IndexRow[] = [];
+    const moved: [number, number][] = [];
+    for (const row of rows) {
+      const kept = indexed.get(`${row.blockId}\0${row.hash}`)?.shift();
+      if (!kept) added.push(row);
+      else if (kept.seq !== row.seq) moved.push([row.seq, kept.rowid]);
+    }
+    // Stale rows go before their replacements are written: a search between two steps may
+    // miss a message that is changing, never show it twice.
+    await this.removeRows([...indexed.values()].flat().map((row) => row.rowid));
+    for (let at = 0; at < moved.length; at += MOVE_CHUNK_ROWS) {
+      if (this.closed) return;
+      const chunk = moved.slice(at, at + MOVE_CHUNK_ROWS);
+      await this.store.transaction(() =>
+        db.prepare("UPDATE session_search_rows SET seq=? WHERE fts_rowid=?").runMany(chunk),
+      );
+    }
+    const chunks: IndexRow[][] = [];
+    for (let chunk: IndexRow[] = [], chars = 0, index = 0; index < added.length; index++) {
+      chunk.push(added[index]!);
+      chars += added[index]!.text.length;
       if (
         chunk.length >= INDEX_CHUNK_ROWS ||
         chars >= INDEX_CHUNK_CHARS ||
-        index === rows.length - 1
+        index === added.length - 1
       ) {
         chunks.push(chunk);
         chunk = [];
         chars = 0;
       }
     }
-    // The new range is garbage until the swap below names it, so a run that stops halfway
-    // leaves nothing a search can see and nothing `clearGarbage` cannot find.
-    let first = 0;
-    let next = 0;
     for (const chunk of chunks) {
       if (this.closed) return;
       await this.store.transaction(async () => {
-        if (!first) {
-          const max = await db
-            .prepare(
-              "SELECT max((SELECT COALESCE(MAX(rowid),0) FROM session_search_fts), (SELECT COALESCE(MAX(last_rowid),0) FROM session_search_garbage)) AS top",
-            )
-            .get();
-          first = next = Number(max?.top ?? 0) + 1;
-          await db
-            .prepare("INSERT INTO session_search_garbage(first_rowid,last_rowid) VALUES(?,?)")
-            .run(first, first - 1);
-        }
+        const max = await db
+          .prepare(
+            "SELECT max((SELECT COALESCE(MAX(rowid),0) FROM session_search_fts), (SELECT COALESCE(MAX(fts_rowid),0) FROM session_search_rows)) AS top",
+          )
+          .get();
+        const first = Number(max?.top ?? 0) + 1;
         await db
           .prepare(
             "INSERT INTO session_search_fts(rowid,text,session_id,block_id,role) VALUES(?,?,?,?,?)",
           )
           .runMany(
-            chunk.map((row, offset) => [next + offset, row.text, id, row.blockId, row.role]),
+            chunk.map((row, offset) => [first + offset, row.text, id, row.blockId, row.role]),
           );
-        next += chunk.length;
         await db
-          .prepare("UPDATE session_search_garbage SET last_rowid=? WHERE first_rowid=?")
-          .run(next - 1, first);
+          .prepare(
+            "INSERT INTO session_search_rows(fts_rowid,session_id,block_id,seq,hash) VALUES(?,?,?,?,?)",
+          )
+          .runMany(
+            chunk.map((row, offset) => [first + offset, id, row.blockId, row.seq, row.hash]),
+          );
       });
     }
     if (this.closed) return;
     await this.store.transaction(async () => {
-      const old = await db
-        .prepare("SELECT first_rowid, last_rowid FROM session_search_docs WHERE session_id=?")
-        .get(id);
-      if (old) await this.discard(old.first_rowid, old.last_rowid);
-      if (first)
-        await db.prepare("DELETE FROM session_search_garbage WHERE first_rowid=?").run(first);
-      else {
-        // Nothing to index: an empty range that cannot overlap a later one.
-        const max = await db
-          .prepare("SELECT COALESCE(MAX(rowid),0) AS top FROM session_search_fts")
-          .get();
-        first = next = Number(max?.top ?? 0) + 1;
-      }
-      const rowid = next;
       const cwd = session.cwd ?? "";
       await db
         .prepare(
-          `INSERT INTO session_search_docs(session_id,stamp,cwd,cwd_key,harness,title,created_at,updated_at,archived,first_rowid,last_rowid)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?)
+          `INSERT INTO session_search_docs(session_id,stamp,cwd,cwd_key,harness,title,created_at,updated_at,archived)
+           VALUES(?,?,?,?,?,?,?,?,?)
            ON CONFLICT(session_id) DO UPDATE SET stamp=excluded.stamp, cwd=excluded.cwd, cwd_key=excluded.cwd_key,
              harness=excluded.harness, title=excluded.title, created_at=excluded.created_at,
-             updated_at=excluded.updated_at, archived=excluded.archived,
-             first_rowid=excluded.first_rowid, last_rowid=excluded.last_rowid`,
+             updated_at=excluded.updated_at, archived=excluded.archived`,
         )
         .run(
           id,
@@ -359,20 +384,22 @@ export class SessionSearch {
           value.createdAt ?? value.updatedAt,
           value.updatedAt,
           value.archived ? 1 : 0,
-          first,
-          rowid - 1,
         );
     });
-    await this.clearGarbage();
   }
 
-  /** Waits briefly for the index, then reports how many conversations are still unindexed. */
+  /**
+   * Waits briefly for the index, then reports how many conversations the catch-up has still to
+   * index. A conversation that changed after its catch-up began is the next search's work: a
+   * running one changes with every streamed flush, and counting it kept the client polling
+   * for as long as the turn ran.
+   */
   private async prepare(retryIndex?: boolean): Promise<{ pending: number; indexError?: string }> {
     await this.ready;
     if (retryIndex) this.failure = undefined;
     const work = this.catchUp();
     await Promise.race([work, new Promise((resolve) => setTimeout(resolve, CATCH_UP_WAIT_MS))]);
-    const pending = (await this.pendingIds()).ids.length;
+    const pending = this.remaining ?? (await this.pendingIds()).ids.length;
     return { pending, ...(this.failure ? { indexError: this.failure.message } : {}) };
   }
 
@@ -401,18 +428,14 @@ export class SessionSearch {
     const long = this.matchTerms(query, words);
     const where: string[] = [];
     const args: (string | number)[] = [];
-    let sql: string;
+    let sql = `SELECT f.text AS text, f.block_id AS block_id, f.role AS role, d.* FROM session_search_fts f
+        JOIN session_search_rows r ON r.fts_rowid=f.rowid
+        JOIN session_search_docs d ON d.session_id=r.session_id`;
     if (long.length) {
       const match = long.map((word) => `"${word.replaceAll('"', '""')}"`).join(" AND ");
-      sql = `SELECT f.text AS text, f.block_id AS block_id, f.role AS role, d.* FROM session_search_fts f
-        JOIN session_search_docs d ON d.session_id=f.session_id
-          AND f.rowid BETWEEN d.first_rowid AND d.last_rowid WHERE session_search_fts MATCH ?`;
+      sql += " WHERE session_search_fts MATCH ?";
       args.push(match);
-    } else {
-      sql = `SELECT f.text AS text, f.block_id AS block_id, f.role AS role, d.* FROM session_search_fts f
-        JOIN session_search_docs d ON d.session_id=f.session_id
-          AND f.rowid BETWEEN d.first_rowid AND d.last_rowid WHERE 1=1`;
-    }
+    } else sql += " WHERE 1=1";
     if (!filters.includeArchived) where.push("d.archived=0");
     if (filters.harness) {
       where.push("d.harness=?");
@@ -433,7 +456,7 @@ export class SessionSearch {
     const limit = long.length ? MATCH_ROW_LIMIT : SCAN_ROW_LIMIT;
     const rows = await db
       .prepare(
-        `${sql}${where.length ? ` AND ${where.join(" AND ")}` : ""} ORDER BY d.updated_at DESC, f.rowid ASC LIMIT ${limit}`,
+        `${sql}${where.length ? ` AND ${where.join(" AND ")}` : ""} ORDER BY d.updated_at DESC, r.session_id, r.seq ASC LIMIT ${limit}`,
       )
       .all(...args);
     return {

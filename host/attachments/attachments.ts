@@ -663,7 +663,7 @@ const SCAN_QUERY_BUDGET_MS = 20;
  * Search indexes derived only from tables this scan reads anyway. Their copies of the text
  * add nothing but time: the session search index alone was 650 of the sweep's queries.
  */
-const DERIVED_TABLES = new Set(["session_search_fts", "session_search_garbage"]);
+const DERIVED_TABLES = new Set(["session_search_fts", "session_search_rows"]);
 /** A pass that takes longer is discarded: references written since its start may be missed. */
 const SCAN_PASS_MAX_MS = 15 * 60 * 1000;
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi;
