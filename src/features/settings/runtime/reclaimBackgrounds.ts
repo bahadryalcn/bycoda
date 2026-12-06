@@ -4,7 +4,10 @@ import { readChatBackgroundPathStrict } from "../model/appearance";
 import { listAllBackgroundHistoryPaths } from "../model/backgroundHistory";
 import { listBackgroundLibrary, type BackgroundLibraryImage } from "../model/backgroundLibrary";
 import { loadSavedThemes, type SavedTheme } from "../model/savedThemes";
-import { generatorSessionStrings } from "../ui/appearance/controls/themeGeneratorSession";
+import {
+  generatorSessionStrings,
+  otherWindowGeneratorReferences,
+} from "../ui/appearance/controls/themeGeneratorSession";
 
 type ReclaimSources = {
   library: readonly BackgroundLibraryImage[];
@@ -12,7 +15,7 @@ type ReclaimSources = {
   globalPath: string | null;
   projectPaths: readonly string[];
   historyPaths: readonly string[];
-  /** Strings held by the open design/theme generator (drafts, chips, in-flight drawings). */
+  /** Strings held by the design/theme generator of any window (drafts, chips, drawings). */
   sessionStrings: readonly string[];
 };
 
@@ -47,7 +50,8 @@ export async function collectBackgroundKeepSet(): Promise<string[] | null> {
       globalPath: readChatBackgroundPathStrict(),
       projectPaths: listProjectChatBackgroundPaths(),
       historyPaths: listAllBackgroundHistoryPaths(),
-      sessionStrings: generatorSessionStrings(),
+      // Other windows' unsaved drafts live only in their own sessions.
+      sessionStrings: [...generatorSessionStrings(), ...otherWindowGeneratorReferences()],
     });
   } catch (error) {
     console.warn("[backgrounds] reclaim skipped: references unreadable", error);
