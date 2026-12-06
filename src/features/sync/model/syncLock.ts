@@ -2,30 +2,34 @@ import {
   applyRemoteLockRecord,
   subscribeLockRecordChanges,
 } from "../../group-lock/model/groupLock";
-import { parseGroupLockSettings } from "../../group-lock/model/lockSettings";
+import { groupLockSettingsReadable, parseGroupLockSettings } from "../../group-lock/model/lockSettings";
 import { parsePasswordRecord } from "../../group-lock/model/passwordRecord";
 import { hasPendingOp, loadPeerState, queueLocalChange } from "./syncPeerState";
 import type { SyncLockValue, SyncRecord } from "./syncProtocol";
 
 const LOCK_RECORD_ID = "lock";
 
-function currentRecord(): SyncLockValue["record"] {
+/** `undefined` when the stored protection cannot be read: unknown is not "no password". */
+function currentRecord(): SyncLockValue["record"] | undefined {
   // `getGroupLockView` deliberately omits the record; read it the same way
   // `groupLock.ts` itself does, from its own settings key.
-  const raw = (() => {
-    try {
-      return localStorage.getItem("bycoda.groupLock");
-    } catch {
-      return null;
-    }
-  })();
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem("bycoda.groupLock");
+  } catch {
+    return undefined;
+  }
+  if (!groupLockSettingsReadable(raw)) return undefined;
   return parseGroupLockSettings(raw).record;
 }
 
 /** Queues the current password record (or `null`) for the peer. Harmless
- * to call when nothing changed: the outbox already de-duplicates by id. */
+ * to call when nothing changed: the outbox already de-duplicates by id. An unreadable lock
+ * setting queues nothing; a removal is queued only by an explicit password change. */
 export function captureLocalLockChanges(machineId: string): void {
-  queueLockRecord(machineId, currentRecord());
+  const record = currentRecord();
+  if (record === undefined) return;
+  queueLockRecord(machineId, record);
 }
 
 /** A null record is only pushed as a deliberate removal: an unconfigured
