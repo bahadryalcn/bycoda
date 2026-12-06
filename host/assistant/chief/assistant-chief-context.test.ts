@@ -88,6 +88,15 @@ it("resumes the exact retained Chief input when Work proves the previous operati
   expect(f.text.mock.calls[1]![1]).toBe(f.text.mock.calls[0]![1]);
 });
 
+it("accepts a fenced reply and settles an unparsable one as a known empty decision", async () => {
+  const f = await fixture();
+  f.text.mockResolvedValueOnce({ text: '```json\n{"actions":[]}\n```', tokens: 5 });
+  await expect(f.context.wake(f.input("fenced"))).resolves.toMatchObject({ actions: [] });
+  f.text.mockResolvedValueOnce({ text: "I would not change anything.", tokens: 5 });
+  await expect(f.context.wake(f.input("prose"))).resolves.toMatchObject({ actions: [] });
+  await expect(f.context.wake(f.input("next"))).resolves.toMatchObject({ actions: [] });
+});
+
 describe("durable Chief reasoning context", () => {
   it("renews before exceeding a provider-reported model window and keeps unresolved pins", async () => {
     const f = await fixture(),
