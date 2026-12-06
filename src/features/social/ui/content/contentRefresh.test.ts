@@ -82,6 +82,20 @@ it("combines to unique rows with the fresh copy of a changed row", () => {
   expect(combined?.campaigns[1]).toMatchObject({ name: "Renamed" });
 });
 
+it("keeps every loaded page's campaign states when pages are combined", () => {
+  const pages = [
+    first(["c9", "c8", "c7"], 9),
+    second(["c6", "c5", "c4"], 9),
+    { snapshot: snapshot(["c3", "c2", "c1"], 9, 6), offsets: { campaigns: 6, jobs: 0 } },
+  ];
+  pages[0]!.snapshot!.campaignStates = { c9: "queued", c8: "succeeded", c7: "draft" };
+  let combined: SocialSnapshot | undefined;
+  for (const page of pages)
+    combined = appendSocialWorkspacePage(combined, page.snapshot!, page.offsets);
+  expect(combined?.campaignStates).toMatchObject({ c9: "queued", c8: "succeeded", c5: "draft" });
+  expect(Object.keys(combined?.campaignStates ?? {})).toHaveLength(9);
+});
+
 it("takes workspace-wide fields and campaign states from the newest page onto the page that wins", () => {
   const next = refreshContentPages(loaded(), first(["c8", "c7", "c6"], 8, { stopped: true }));
   const last = next.pages[1]?.snapshot;
