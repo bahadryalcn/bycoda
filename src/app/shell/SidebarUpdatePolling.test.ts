@@ -11,6 +11,7 @@ vi.mock("../model/updater", () => ({
   probeForUpdate: mocks.probe,
   readAppVersion: async () => "0.8.33",
   installPendingUpdate: mocks.install,
+  subscribeInstallProgress: vi.fn(() => () => {}),
 }));
 
 beforeEach(() => {
