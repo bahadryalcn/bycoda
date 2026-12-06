@@ -82,6 +82,12 @@ if ($errors.Count) { throw ($errors | Out-String) }
     readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
   );
   assert.equal(plan.toolManifest.find((tool) => tool.id === "node").version, nodeVersion);
+  // The compatibility check must accept the pinned Node major, not a stale one.
+  const guestScript = readFileSync(new URL("./windows-vm-guest.ps1", import.meta.url), "utf8");
+  assert.match(
+    guestScript,
+    new RegExp(`\\$Tool\\.id -eq 'node'.*\\.Major -eq ${nodeVersion.split(".")[0]}\\b`),
+  );
   assert.equal(
     `pnpm@${plan.toolManifest.find((tool) => tool.id === "pnpm").version}`,
     packageManager,
