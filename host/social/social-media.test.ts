@@ -195,4 +195,25 @@ describe("Owner-only host video ingestion", () => {
     clock += 9 * minute;
     await expect(uploads.call("owner", { mode: "status", uploadId })).rejects.toThrow("expired");
   });
+  // #1860: a 60 GiB YouTube upload was expired at 4 hours although `begin` accepted it.
+  it("gives a large upload a lifetime that scales with its declared size", async () => {
+    const { directory } = await fixture();
+    const minute = 60_000;
+    let clock = 1_000_000;
+    const uploads = new SocialVideoUploads(directory, () => clock);
+    const piece = Buffer.alloc(1, 1).toString("base64");
+    const { uploadId } = await uploads.call(
+      "owner",
+      { mode: "begin", size: 60 * 1024 ** 3 },
+      true,
+    );
+    for (let offset = 0; offset < 12; offset++) {
+      clock += 29 * minute;
+      await uploads.call("owner", { mode: "chunk", uploadId, offset, base64: piece });
+    }
+    // 348 minutes: past the small-file bound, inside the ~17 hours 60 GiB gets at 1 MiB/s.
+    await expect(uploads.call("owner", { mode: "status", uploadId })).resolves.toMatchObject({
+      offset: 12,
+    });
+  });
 });

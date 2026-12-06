@@ -8,6 +8,9 @@ export const SOCIAL_BUFFERED_VIDEO_BYTES = 64 * 1024 * 1024;
 const IDLE_EXPIRY_MS = 30 * 60_000;
 /** Progress extends the idle window, never past this age counted from `begin`. */
 const MAX_LIFETIME_MS = 4 * 60 * 60_000;
+/** A large upload gets the time it needs at this floor rate (1 MiB/s) instead, so the
+ * bound never contradicts the size `begin` accepted. */
+const MIN_UPLOAD_BYTES_PER_MS = (1024 * 1024) / 1000;
 type Upload = {
   actor: string;
   size: number;
@@ -60,7 +63,7 @@ export class SocialVideoUploads {
         size,
         offset: 0,
         expires: started + IDLE_EXPIRY_MS,
-        deadline: started + MAX_LIFETIME_MS,
+        deadline: started + Math.max(MAX_LIFETIME_MS, Math.ceil(size / MIN_UPLOAD_BYTES_PER_MS)),
         busy: true,
       });
       try {
