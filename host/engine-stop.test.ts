@@ -123,3 +123,38 @@ it("still stops the current run when Stop is sent twice before it ends", async (
   expect(provider.cancel).toHaveBeenCalled();
   expect((await store.session(id)).status).toBe("idle");
 });
+
+it("never starts an accepted turn that was stopped while its dispatch was pending", async () => {
+  const { engine, store, id, provider } = await setup();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reached!: () => void;
+  const atGate = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  engine.beforeProviderTurn = async () => {
+    reached();
+    await gate;
+  };
+  const accepted = await engine.command({
+    type: "send",
+    commandId: "send",
+    sessionId: id,
+    text: "go",
+  });
+  await atGate;
+  await engine.command({
+    type: "cancel",
+    commandId: "stop",
+    sessionId: id,
+    runId: accepted.runId!,
+  });
+  release();
+  await engine.waitForRun(id, accepted.runId).catch(() => undefined);
+  expect(provider.send).not.toHaveBeenCalled();
+  const settled = await store.session(id);
+  expect(settled.status).toBe("idle");
+  expect(JSON.stringify(settled.session.blocks)).toContain("Stopped by you.");
+});

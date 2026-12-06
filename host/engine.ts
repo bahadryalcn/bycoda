@@ -803,6 +803,14 @@ function retainWarmActivity(activity: ProviderActivityRetirement | undefined): v
   });
 }
 
+/** An accepted turn whose provider dispatch has not installed its active run yet. */
+type DispatchingRun = {
+  runId: string | undefined;
+  settled: Promise<void>;
+  /** A Stop for this run arrived before it started: the dispatch must not start it. */
+  stopped?: boolean;
+};
+
 /** Only original writer authority survives a successfully settled warm turn. */
 type RetainedWriterTurn = Pick<
   ActiveHostTurn,
@@ -944,7 +952,7 @@ export class HostEngine {
     { runId: string; token: string; reply: unknown; author: SessionMessageAuthor }
   >();
   /** Accepted turns whose provider dispatch has not yet installed their active run. */
-  private dispatching = new Map<string, { runId: string | undefined; settled: Promise<void> }>();
+  private dispatching = new Map<string, DispatchingRun>();
   private readonly providerActivities = new ProviderActivityRetirements();
   private readonly deletingSessions = new Set<string>();
   /**
@@ -3739,6 +3747,9 @@ export class HostEngine {
                     current.session.runtimeMode !== saved.session.runtimeMode
                   )
                     throw new Error("Accepted provider turn changed before dispatch");
+                  const pending = this.dispatching.get(saved.session.id);
+                  if (pending?.runId === saved.runId && pending.stopped)
+                    throw new Error("The turn was stopped before it started");
                   // Naming can commit after acceptance but before this callback.
                   // Seed the same accepted run from its current revision while holding
                   // both owners; nothing may interleave before run installs live state.
@@ -4230,7 +4241,11 @@ export class HostEngine {
         }, "critical");
         if (command.type === "cancel") {
           const active = this.running.get(saved.session.id);
+          const pending = this.dispatching.get(saved.session.id);
           if (active?.runId === command.runId) active.cancelled = true;
+          // Still dispatching (the session key is held here, so it cannot start meanwhile):
+          // the provider has nothing to stop yet, so the dispatch must not start the turn.
+          else if (!active && pending && pending.runId === command.runId) pending.stopped = true;
         }
         if (steerWait) {
           this.parkedRuns.set(saved.session.id, steerWait.runId);
@@ -4276,7 +4291,7 @@ export class HostEngine {
     dispatch: () => Promise<void>,
   ): Promise<void> {
     const work = dispatch();
-    const entry = {
+    const entry: DispatchingRun = {
       runId,
       settled: work.then(
         () => {},
@@ -4291,13 +4306,20 @@ export class HostEngine {
       .catch((error) => console.error("Could not clear a settled dispatch:", error));
     return work.catch(async (error) => {
       if (this.dispatching.get(sessionId) === entry) this.dispatching.delete(sessionId);
-      await this.settleUnstarted(sessionId, runId);
+      await this.settleUnstarted(sessionId, runId, entry.stopped);
       throw error;
     });
   }
 
-  /** An accepted send whose dispatch failed must not stay "running" with no active run. */
-  private async settleUnstarted(id: string, runId: string | undefined): Promise<void> {
+  /**
+   * An accepted send whose dispatch failed must not stay "running" with no active run.
+   * `stopped`: a Stop reached it before it started, so it settles as stopped by the user.
+   */
+  private async settleUnstarted(
+    id: string,
+    runId: string | undefined,
+    stopped = false,
+  ): Promise<void> {
     if (!runId) return;
     try {
       await this.store.db.outsideScope(() =>
@@ -4308,6 +4330,21 @@ export class HostEngine {
             const latest = await this.store.session(id);
             if (latest.runId !== runId || latest.status !== "running") return;
             this.live.delete(id);
+            if (stopped) {
+              const settled = this.settled(
+                latest,
+                "idle",
+                "Stopped by you.",
+                Date.now(),
+                "interrupt",
+                true,
+              );
+              await this.save(
+                { ...settled, session: markConversationTurnStopped(settled.session) },
+                { type: "interrupted", reason: "stopped before start" },
+              );
+              return;
+            }
             await this.save(
               this.settled(
                 latest,
@@ -4324,7 +4361,12 @@ export class HostEngine {
       );
       // Steers that waited for this run stay queued; the failed start holds the queue.
       if (!this.hasActiveRun(id) && (await this.releaseSteers(id, runId)))
-        await this.onSettled?.(id, { error: "Interrupted: the turn could not start." });
+        await this.onSettled?.(
+          id,
+          stopped
+            ? { interrupted: true, reason: "Stopped by you." }
+            : { error: "Interrupted: the turn could not start." },
+        );
     } catch (error) {
       console.warn("Could not settle a turn whose dispatch failed:", error);
     }
