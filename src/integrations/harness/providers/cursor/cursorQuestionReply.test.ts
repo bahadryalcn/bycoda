@@ -1,9 +1,12 @@
 import { expect, it } from "vitest";
-import { isCustomSelection } from "../../../../features/sessions/model/userQuestion";
+import {
+  isCustomSelection,
+  questionsFromUnknown,
+} from "../../../../features/sessions/model/userQuestion";
 import { cursorAskQuestionResponse, cursorQuestions } from "./cursorQuestionReply";
 
 it("treats an option labeled Other as a plain option, since typed text cannot be delivered", () => {
-  const [question] = cursorQuestions({
+  const params = {
     questions: [
       {
         id: "db",
@@ -14,7 +17,8 @@ it("treats an option labeled Other as a plain option, since typed text cannot be
         ],
       },
     ],
-  });
+  };
+  const [question] = cursorQuestions(questionsFromUnknown(params));
   expect(question.allowCustom).toBe(false);
   expect(isCustomSelection(question, "other")).toBe(false);
 });
