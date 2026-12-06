@@ -261,6 +261,28 @@ const permissions: SocialPermission[] = ["read", "draft", "publish", "reply", "m
 /** Social scheduler cadence: normal while there is work, longer while idle. */
 const SOCIAL_TICK_MS = 5000;
 const SOCIAL_IDLE_TICK_MS = 30_000;
+/** Core reads handled in `dispatch`; registered module reads are flagged `readOnly` instead. */
+const SOCIAL_READ_ACTIONS = new Set([
+  "programs.list",
+  "programs.status",
+  "programs.preview-schedule",
+  "programs.features",
+  "policy.get",
+  "accounts.list",
+  "capabilities.get",
+  "campaigns.preview",
+  "campaigns.status",
+  "publishing-plans.list",
+  "inbox.list",
+  "thread.read",
+  "drafts.read",
+  "thread.page",
+  "contacts.history",
+  "contacts.search",
+  "jobs.status",
+  "snapshot",
+  "workspace.snapshot",
+]);
 /** Failed OAuth refreshes back off exponentially from the base to the cap per account. */
 const SOCIAL_REFRESH_RETRY_MS = 30_000;
 const SOCIAL_REFRESH_RETRY_MAX_MS = 15 * 60_000;
@@ -1856,15 +1878,9 @@ export class SocialService implements SocialServiceApi {
         )
       )
         throw new Error("Social identity fields are assigned by the host.");
+      // Reads run again on every call, so they never store a receipt holding a copy of their result.
       const key =
-        requestId &&
-        ![
-          "programs.list",
-          "programs.status",
-          "programs.features",
-          "programs.preview-schedule",
-        ].includes(action) &&
-        !this.actions.get(action)?.readOnly
+        requestId && !SOCIAL_READ_ACTIONS.has(action) && !this.actions.get(action)?.readOnly
           ? `${principal.actorId}:${str(requestId, "request ID", 200)}`
           : undefined;
       const signature = hash(JSON.stringify([action, input]));
@@ -1877,42 +1893,17 @@ export class SocialService implements SocialServiceApi {
             throw new Error("Request ID was already used with another operation.");
           const result: unknown = JSON.parse(String(receipt.value));
           await this.receiptAccess(principal, result);
-          if (
-            ![
-              "programs.list",
-              "programs.status",
-              "programs.preview-schedule",
-              "programs.features",
-              "policy.get",
-              "accounts.list",
-              "capabilities.get",
-              "campaigns.preview",
-              "campaigns.status",
-              "publishing-plans.list",
-              "inbox.list",
-              "thread.read",
-              "drafts.read",
-              "thread.page",
-              "contacts.history",
-              "contacts.search",
-              "jobs.status",
-              "snapshot",
-              "workspace.snapshot",
-            ].includes(action) &&
-            !this.actions.get(action)?.readOnly
-          ) {
-            await this.audit(principal, action, operationId, accountId, "success", result);
-            if (principal.assistantAccountId) {
-              await this.validate(principal);
-              if (
-                ["replies.draft", "messages.draft", "comments.draft", "drafts.update"].includes(
-                  action,
-                )
+          await this.audit(principal, action, operationId, accountId, "success", result);
+          if (principal.assistantAccountId) {
+            await this.validate(principal);
+            if (
+              ["replies.draft", "messages.draft", "comments.draft", "drafts.update"].includes(
+                action,
               )
-                await this.access(principal, principal.assistantAccountId, "draft");
-            }
-            return result;
+            )
+              await this.access(principal, principal.assistantAccountId, "draft");
           }
+          return result;
         }
       }
       const result = await withSocialTextInvocation(

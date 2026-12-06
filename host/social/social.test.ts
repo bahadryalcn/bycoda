@@ -2771,6 +2771,19 @@ describe("Merkezi sosyal servis", () => {
       s.call("drafts.update", { id: draft.id, text: "Recipient changed." }),
     ).rejects.toThrow("assignment changed");
   });
+  it("stores no idempotency receipt for core reads that carry a request ID", async () => {
+    const s = await fixture();
+    const account = await s.account("x");
+    const thread = await s.thread(account, "receipt-read", "Hello");
+    const count = async () =>
+      Number((await s.store.db.prepare("SELECT count(*) AS n FROM social_receipts").get())!.n);
+    const before = await count();
+    await s.call("snapshot", {}, owner, "read-snapshot");
+    await s.call("inbox.list", {}, owner, "read-inbox");
+    await s.call("thread.read", { id: thread.id }, owner, "read-thread");
+    await s.call("contacts.search", { query: "x" }, owner, "read-contacts");
+    expect(await count()).toBe(before);
+  });
   it("opts a sender out on a bare stop word but not on a sentence that starts with one", async () => {
     const s = await fixture();
     const account = await s.account("x");
