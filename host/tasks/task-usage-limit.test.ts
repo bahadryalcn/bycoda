@@ -144,6 +144,25 @@ describe("a task stopped by a provider usage limit", () => {
       sessionId: started.sessionId,
     });
   });
+
+  it("never waits on a model-credits refusal, which has no reset, in an assistant epic", async () => {
+    const s = await setup();
+    const started = await s.start({ epicId: "assistant-job" });
+    const turn = s.turns.at(-1)!;
+    const sessionId = turn.input.sessionId;
+    turn.input.onEvent({ type: "session.error", message: "This model needs usage credits." });
+    turn.input.onEvent({ type: "usage.limited", reason: "model-credits" });
+    turn.finish();
+    await vi.waitFor(async () => expect((await s.store.session(sessionId)).status).toBe("idle"), {
+      timeout: 10000,
+    });
+    s.clock.now += 1000;
+    await s.tick();
+    expect((await s.store.session(sessionId)).session.usageLimit?.resumeAtReset).toBeFalsy();
+    const task = await s.task();
+    expect(task.wait?.code).not.toBe("usage_limit");
+    expect(task).toMatchObject({ status: "blocked", sessionId: started.sessionId });
+  });
 });
 
 describe("re-pointing unstarted assistant epic tasks", () => {

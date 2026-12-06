@@ -51,14 +51,16 @@ export async function canResumeAfterUsageLimit(
 
 /** Keeps a task whose worker hit a provider usage limit waiting for the reset.
  * Returns false when the failure must follow the ordinary path (not armed and not an
- * assistant epic). The session keeps its model; once the reset passes, the task is
- * requeued with its session and continues there exactly once. */
+ * assistant epic, or a model-credits refusal, which has no reset to wait for). The session
+ * keeps its model; once the reset passes, the task is requeued with its session and continues
+ * there exactly once. */
 export async function waitForUsageLimit(
   context: TaskContext,
   task: HostTask,
   limit: TaskUsageLimit,
   now: number,
 ): Promise<boolean> {
+  if (limit.reason === "model-credits") return false;
   let armed = limit.resumeAtReset === true;
   if (!armed && isAssistantEpicTask(task)) {
     try {
