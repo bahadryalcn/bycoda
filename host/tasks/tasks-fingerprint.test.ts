@@ -102,7 +102,8 @@ function gitFixture(names: string[]) {
   vi.mocked(runGitText).mockImplementation(async (args) => {
     if (args[0] === "rev-parse") return "tree\n";
     if (args[0] === "diff") return "binary diff\n";
-    return names.join("\r\n");
+    // The product reads the listing with -z; the frozen legacy oracle reads it line by line.
+    return names.join(args.includes("-z") ? "\0" : "\r\n");
   });
 }
 async function matchesLegacy() {
@@ -148,7 +149,7 @@ describe("workspace fingerprint asynchronous I/O", () => {
     expect(vi.mocked(readFile).mock.calls.map(([path]) => path)).toEqual([join(cwd, "a")]);
   });
 
-  it("drains failed Git read batches before starting fallback I/O", async () => {
+  it("drains a failed Git read batch and gives no fingerprint without the non-Git walk", async () => {
     const actual = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
     const names = Array.from({ length: 17 }, (_, i) => "file-" + String(i).padStart(2, "0"));
     for (const name of names) writeFileSync(join(cwd, name), "content");
@@ -169,10 +170,11 @@ describe("workspace fingerprint asynchronous I/O", () => {
         active--;
       }
     });
-    const expected = createHash("sha256").update("tree").update("binary diff").update(names[0]);
-    for (const name of names) expected.update(name).update("content");
-    expect(await fingerprint(host, task)).toBe(expected.digest("hex"));
-    expect(peak).toBe(8);
+    // Git answered, so a failed path read is not a reason to walk the folder (#1591).
+    expect(await fingerprint(host, task)).toBeUndefined();
+    // Only the first batch is read: its failed read settles at once, the other seven overlap.
+    expect(readFile).toHaveBeenCalledTimes(8);
+    expect(peak).toBe(7);
     expect(active).toBe(0);
   });
 
@@ -190,19 +192,12 @@ describe("workspace fingerprint asynchronous I/O", () => {
     expect(await matchesLegacy()).toMatch(/^[a-f0-9]{64}$/);
   });
 
-  it("retains the name prefix on a failed Git read before falling back", async () => {
+  it("gives no fingerprint on a failed Git read instead of falling back", async () => {
     writeFileSync(join(cwd, "a"), "content");
     gitFixture(["a"]);
     vi.mocked(readFile).mockRejectedValueOnce(new Error("Transient read failure"));
-    expect(await fingerprint(host, task)).toBe(
-      createHash("sha256")
-        .update("tree")
-        .update("binary diff")
-        .update("a")
-        .update("a")
-        .update("content")
-        .digest("hex"),
-    );
+    expect(await fingerprint(host, task)).toBeUndefined();
+    expect(readFile).toHaveBeenCalledTimes(1);
   });
 
   it("preserves sorted names and reverse-stack directory traversal", async () => {
@@ -263,19 +258,11 @@ describe("workspace fingerprint asynchronous I/O", () => {
     expect(await matchesLegacy()).toBeUndefined();
   });
 
-  it("retains the already-hashed Git prefix when a later stat fails and fallback runs", async () => {
+  it("gives no fingerprint when a later Git stat fails instead of walking the folder", async () => {
     writeFileSync(join(cwd, "a"), "content");
     gitFixture(["a", "missing"]);
-    expect(await matchesLegacy()).toBe(
-      createHash("sha256")
-        .update("tree")
-        .update("binary diff")
-        .update("a")
-        .update("content")
-        .update("a")
-        .update("content")
-        .digest("hex"),
-    );
+    expect(await fingerprint(host, task)).toBeUndefined();
+    expect(readFile).toHaveBeenCalledTimes(1);
   });
 
   it("hashes an empty folder and returns undefined for an unavailable folder", async () => {
