@@ -5,8 +5,20 @@ import { afterEach, expect, it, vi } from "vitest";
 import { runHarnessTextPrompt } from "../../src/integrations/harness/core/registry";
 import { HostStore } from "../store";
 import { AssistantRepository } from "../assistant/repository";
-import { roomAutomationPorts } from "./room-execution";
-import type { RoomAutomationSources, RoomAutomationTools } from "./room-tools";
+import { registerRoomAutomations, roomAutomationPorts } from "./room-execution";
+import {
+  roomAutomationTools,
+  type RoomAutomationSources,
+  type RoomAutomationTools,
+} from "./room-tools";
+import { RoomAutomationChildren } from "./room-children";
+import { createRoomManagementDispatcher } from "../assistant/management/assistant-management-dispatch";
+import type { AssistantPorts } from "../assistant/service";
+import type { ServerBindings } from "../server/bindings";
+import { registerRoomManagement } from "../server/assistant-room-management";
+import { HostLimits } from "../limits";
+import { bindSessionWork } from "../work/session-adapter";
+import type { SessionRunEngine } from "../sessions/sessionRuns";
 
 const cleanups: (() => Promise<void>)[] = [];
 const target = {
@@ -335,4 +347,313 @@ it("commits one Room message and push notification for exact occurrence and reje
   expect(
     await store.db.prepare("SELECT count(*) AS count FROM assistant_messages").get(),
   ).toMatchObject({ count: 1 });
+});
+
+it("finishes read-only tool errors as failed and releases the shared Work slot instead of sticking unknown", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "room-read-failure-"));
+  cleanups.push(() => rm(directory, { recursive: true, force: true }));
+  const store = new HostStore(join(directory, "host.db"));
+  cleanups.push(() => store.close());
+  await store.ready;
+  await new AssistantRepository(store).initialize();
+  const limits = new HostLimits(store);
+  await limits.save({ maxRunningTasks: 1 });
+  const adapter = bindSessionWork(
+    store,
+    { snapshot: async () => ({ sessions: [] }) } as unknown as SessionRunEngine,
+    limits,
+  );
+  cleanups.push(async () => adapter.stop());
+
+  const tools = toolPorts();
+  tools.call = vi.fn(async () => {
+    throw new Error("Plain read failure without preEffect flag");
+  });
+  const work = registerRoomAutomations(store, directory, async () => ({ id: "room" }), tools);
+
+  let calls = 0;
+  vi.mocked(runHarnessTextPrompt).mockImplementation(async (request) => {
+    await request.onRetired!({ original: request.retirementIdentity!, cleanupSuccess: true });
+    if (calls++ === 0)
+      return JSON.stringify({ kind: "read", source: "tasks", projectId: "hidden" });
+    return JSON.stringify({ kind: "answer", text: "Follow-up succeeded" });
+  });
+
+  const first = await work.submit({
+    source: { kind: "automation", id: "auto-1", occurrence: "occ-read-fail" },
+    payload: {
+      executor: "room-automation",
+      prompt: "Summarize tasks",
+      model: target.model,
+    },
+  });
+  await work.tick();
+  await vi.waitFor(async () => {
+    const settled = await work.get(first.id);
+    expect(settled).toMatchObject({
+      state: "completed",
+      reserved: false,
+      outcome: { status: "failed", message: "Plain read failure without preEffect flag" },
+    });
+  });
+
+  // Shared Work slot (capacity 1) must be free for the next run.
+  const second = await work.submit({
+    source: { kind: "automation", id: "auto-1", occurrence: "occ-follow-up" },
+    payload: {
+      executor: "room-automation",
+      prompt: "Summarize tasks",
+      model: target.model,
+    },
+  });
+  await work.tick();
+  await vi.waitFor(async () => {
+    const settled = await work.get(second.id);
+    expect(settled).toMatchObject({
+      state: "completed",
+      reserved: false,
+      outcome: { status: "succeeded" },
+    });
+  });
+});
+
+it("finishes pre-effect mutating refusals as failed across permission, validation, visibility, and child checks", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "room-preeffect-"));
+  cleanups.push(() => rm(directory, { recursive: true, force: true }));
+  const store = new HostStore(join(directory, "host.db"));
+  cleanups.push(() => store.close());
+  await store.ready;
+  await new AssistantRepository(store).initialize();
+  await store.db.exec(
+    "CREATE TABLE IF NOT EXISTS room_work_invocations(work_id TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS automations(id TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS automation_runs(id TEXT PRIMARY KEY,automation_id TEXT,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS task_admission_generation(id TEXT PRIMARY KEY,generation INTEGER NOT NULL);",
+  );
+  await store.db
+    .prepare("INSERT INTO room_work_invocations VALUES(?,?)")
+    .run("work-1", JSON.stringify({ stopped: false }));
+
+  // 1. Permission refused via registerRoomManagement
+  const permissionPorts = {} as AssistantPorts;
+  registerRoomManagement(
+    {
+      engine: { store },
+      roomVisibleProject: async () => true,
+      assistantPorts: permissionPorts,
+      assistant: {
+        threadBinding: async (id: string) => ({ id }),
+        roomActions: { allowed: async () => false, capture: (_c: unknown, a: unknown) => a },
+        actionJournal: { run: async (_c: unknown, _e: string, fn: () => Promise<unknown>) => fn() },
+      },
+    } as unknown as Parameters<typeof registerRoomManagement>[0],
+    {} as Parameters<typeof registerRoomManagement>[1],
+  );
+  const captureBindings = {
+    conversationDesktop: {
+      callAssistantThread: async () => ({
+        deviceHash: "a".repeat(64),
+        relayId: "relay",
+        envelope: {},
+      }),
+    },
+    visibilityAdmission: {
+      withCaptures: async (
+        _projects: unknown,
+        _authorized: unknown,
+        effect: (valid: () => boolean) => Promise<unknown>,
+      ) => effect(() => true),
+    },
+  } as unknown as Pick<ServerBindings, "conversationDesktop" | "visibilityAdmission">;
+  const permissionTools = roomAutomationTools(
+    permissionPorts,
+    () => captureBindings,
+    store.environmentId,
+  );
+  const permissionPortsExec = roomAutomationPorts(
+    store,
+    directory,
+    async () => ({ id: "room" }),
+    permissionTools,
+  );
+  vi.mocked(runHarnessTextPrompt).mockImplementationOnce(async (request) => {
+    await request.onRetired!({ original: request.retirementIdentity!, cleanupSuccess: true });
+    return JSON.stringify({
+      kind: "tool",
+      family: "conversation",
+      action: "notes.create",
+      projectId: "selected",
+      input: { id: "note-1", title: "Title", body: "Body" },
+    });
+  });
+  expect(
+    (
+      await permissionPortsExec.execute({
+        workId: "work-1",
+        threadId: "room",
+        occurrence: "occ-perm",
+        prompt: "Create note",
+        target,
+        authorized: async () => true,
+      })
+    ).outcome,
+  ).toMatchObject({
+    status: "failed",
+    message: "Assistant permission does not allow this operation or project.",
+  });
+
+  // 2. Invalid input, PROJECT_NOT_VISIBLE, missing projectId, and nonexistent target via
+  // real dispatcher + RoomAutomationChildren
+  let visible = true;
+  const executeSpy = vi.fn(async () => ({ ok: true }));
+  const dispatch = createRoomManagementDispatcher({
+    environmentId: store.environmentId,
+    thread: async (id) => ({ id }),
+    visibleProject: async () => visible,
+    execute: executeSpy,
+  });
+  const children = new RoomAutomationChildren(
+    store,
+    () =>
+      ({
+        tasks: { move: vi.fn() },
+        epics: { cancel: vi.fn() },
+        automations: { runs: vi.fn(async () => []), stopRun: vi.fn() },
+        engine: { command: vi.fn() },
+      }) as unknown as ReturnType<ConstructorParameters<typeof RoomAutomationChildren>[1]>,
+  );
+  const wiredTools = roomAutomationTools(
+    { roomManagement: dispatch } as unknown as AssistantPorts,
+    () => captureBindings,
+    store.environmentId,
+    children,
+  );
+  const wiredPorts = roomAutomationPorts(
+    store,
+    directory,
+    async () => ({ id: "room" }),
+    wiredTools,
+  );
+
+  const scenarios: { occurrence: string; response: unknown; expectedMessage: RegExp }[] = [
+    {
+      occurrence: "occ-invalid",
+      response: {
+        kind: "tool",
+        family: "conversation",
+        action: "notes.create",
+        projectId: "selected",
+        input: { unexpectedField: 123 },
+      },
+      expectedMessage: /notes\.create/i,
+    },
+    {
+      occurrence: "occ-missing-project",
+      response: {
+        kind: "tool",
+        family: "conversation",
+        action: "tasks.create",
+        input: { title: "Do work" },
+      },
+      expectedMessage: /explicit project/i,
+    },
+    {
+      occurrence: "occ-missing-target",
+      response: {
+        kind: "tool",
+        family: "conversation",
+        action: "tasks.start",
+        projectId: "selected",
+        input: { taskId: "nonexistent-task" },
+      },
+      expectedMessage: /target identity changed/i,
+    },
+    {
+      occurrence: "occ-invisible",
+      response: {
+        kind: "tool",
+        family: "conversation",
+        action: "tasks.create",
+        projectId: "hidden",
+        input: { title: "Do work", prompt: "Do work" },
+      },
+      expectedMessage: /not in the desktop's visible project list/i,
+    },
+  ];
+  for (const scenario of scenarios) {
+    visible = scenario.occurrence !== "occ-invisible";
+    vi.mocked(runHarnessTextPrompt).mockImplementationOnce(async (request) => {
+      await request.onRetired!({ original: request.retirementIdentity!, cleanupSuccess: true });
+      return JSON.stringify(scenario.response);
+    });
+    const result = await wiredPorts.execute({
+      workId: "work-1",
+      threadId: "room",
+      occurrence: scenario.occurrence,
+      prompt: "Act",
+      target,
+      authorized: async () => true,
+    });
+    expect(result.outcome).toMatchObject({
+      status: "failed",
+      message: expect.stringMatching(scenario.expectedMessage),
+    });
+  }
+  expect(executeSpy).not.toHaveBeenCalled();
+});
+
+it("keeps a mutating tool failure after entering physical execution as unknown and retains the Work slot", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "room-post-effect-unknown-"));
+  cleanups.push(() => rm(directory, { recursive: true, force: true }));
+  const store = new HostStore(join(directory, "host.db"));
+  cleanups.push(() => store.close());
+  await store.ready;
+  await new AssistantRepository(store).initialize();
+  const limits = new HostLimits(store);
+  await limits.save({ maxRunningTasks: 1 });
+  const adapter = bindSessionWork(
+    store,
+    { snapshot: async () => ({ sessions: [] }) } as unknown as SessionRunEngine,
+    limits,
+  );
+  cleanups.push(async () => adapter.stop());
+
+  const tools = toolPorts();
+  tools.call = vi.fn(async () => {
+    throw new Error("Connection lost mid-mutation");
+  });
+  const work = registerRoomAutomations(store, directory, async () => ({ id: "room" }), tools);
+
+  vi.mocked(runHarnessTextPrompt).mockImplementationOnce(async (request) => {
+    await request.onRetired!({ original: request.retirementIdentity!, cleanupSuccess: true });
+    return JSON.stringify({
+      kind: "tool",
+      family: "conversation",
+      action: "desktop.act",
+      input: {},
+    });
+  });
+
+  const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  cleanups.push(async () => errorSpy.mockRestore());
+
+  const record = await work.submit({
+    source: { kind: "automation", id: "auto-mutating", occurrence: "occ-post-fail" },
+    payload: {
+      executor: "room-automation",
+      prompt: "Click button",
+      model: target.model,
+    },
+  });
+  await work.tick();
+  await vi.waitFor(() =>
+    expect(errorSpy).toHaveBeenCalledWith(
+      "Room automation outcome is unknown:",
+      expect.objectContaining({ message: "Connection lost mid-mutation" }),
+    ),
+  );
+  await work.reconcile();
+  const stuck = await work.get(record.id);
+  expect(stuck).toMatchObject({
+    state: "unknown",
+    reserved: true,
+  });
+  expect(stuck?.outcome).toBeUndefined();
 });

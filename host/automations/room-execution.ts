@@ -13,6 +13,10 @@ import { readRoomWeb } from "./room-web";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import type { RoomAutomationSources, RoomAutomationTools } from "./room-tools";
 import { roomManagementInput } from "../assistant/management/assistant-management-dispatch";
+import {
+  isPreEffectError,
+  roomOperationReadOnly,
+} from "../assistant/management/assistant-permissions";
 import { RoomToolRetiredError } from "./room-command-lifetime";
 
 const response = z.discriminatedUnion("kind", [
@@ -239,7 +243,12 @@ export function roomAutomationPorts(
             try {
               value = await tools.call(call, sources, current, controller.signal);
             } catch (error) {
-              if (error instanceof RoomToolRetiredError) physicalSafe = true;
+              if (
+                error instanceof RoomToolRetiredError ||
+                roomOperationReadOnly(call) ||
+                isPreEffectError(error)
+              )
+                physicalSafe = true;
               throw error;
             }
             physicalSafe = true;

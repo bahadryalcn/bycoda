@@ -80,7 +80,10 @@ import { VoiceToolError } from "../voice/voice-tool-error";
 import { prepareVoiceToolDispatch } from "../voice/voice-tools";
 import type { createAssistantRoomRuntime } from "./assistant-room";
 import type { ServerBindings } from "./bindings";
-import { assistantRoomMutationAllowed } from "../assistant/management/assistant-permissions";
+import {
+  assistantRoomMutationAllowed,
+  preEffectError,
+} from "../assistant/management/assistant-permissions";
 type Ports = Pick<
   ReturnType<typeof createAssistantRoomRuntime>,
   "roomRemote" | "executeRoomSocialSend" | "executeRoomObservation" | "roomInbox"
@@ -173,7 +176,7 @@ export function registerRoomManagement(
             call.projectId ||
             (await dependencies.assistant.globalRoomBinding())?.id !== call.threadId
           )
-            throw new Error("Remote operations require the original Global Room.");
+            throw preEffectError("Remote operations require the original Global Room.");
           return ports.roomRemote.call(
             call.action,
             call.input,
@@ -223,10 +226,10 @@ export function registerRoomManagement(
           );
         if (call.family !== "conversation") {
           if (call.projectId && call.family === "social")
-            throw new Error(
+            throw preEffectError(
               "Project Room social disclosure requires explicit combined account and project authority.",
             );
-          if (!call.projectId) throw new Error("Choose a visible project for this Room tool.");
+          if (!call.projectId) throw preEffectError("Choose a visible project for this Room tool.");
           const delegated = await prepareVoiceToolDispatch(call, {
             authorized,
             environmentId: dependencies.engine.store.environmentId,
@@ -483,7 +486,7 @@ export function registerRoomManagement(
             );
           }
           if (!isManagementAction(call.action))
-            throw new Error("This global Room operation is unavailable.");
+            throw preEffectError("This global Room operation is unavailable.");
           if (
             ![
               "preferences.read",
@@ -1011,10 +1014,10 @@ export function registerRoomManagement(
             ),
           );
         if (call.action.startsWith("inbox."))
-          throw new Error(
+          throw preEffectError(
             "Project Room inbox remote transport requires a qualified owner workflow.",
           );
-        throw new Error("This project Room operation is unavailable in text turns.");
+        throw preEffectError("This project Room operation is unavailable in text turns.");
       });
       if (call.projectId && !hasRoomProjectCapture(call.projectId)) {
         // These return public schemas or application-wide metadata, never a
@@ -1042,7 +1045,7 @@ export function registerRoomManagement(
   });
   dependencies.assistantPorts.roomManagement = async (call, admission) => {
     if (!(await dependencies.assistant.roomActions.allowed(call)))
-      throw new Error("Assistant permission does not allow this operation or project.");
+      throw preEffectError("Assistant permission does not allow this operation or project.");
     const ownedAdmission = dependencies.assistant.roomActions.capture(call, admission);
     return dependencies.assistant.actionJournal.run(
       call,
