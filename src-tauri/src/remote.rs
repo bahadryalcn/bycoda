@@ -323,13 +323,18 @@ fn read_shared(path: &Path) -> Result<Arc<Vec<StoredMachine>>, String> {
             return Ok(Arc::clone(&hit.machines));
         }
     }
-    let machines = Arc::new(read_uncached(path)?);
-    *cache = modified.map(|modified| CachedMachines {
-        path: path.to_path_buf(),
-        modified,
-        length: metadata.len(),
-        machines: Arc::clone(&machines),
-    });
+    let (machines, status) = read_uncached_with_status(path)?;
+    let machines = Arc::new(machines);
+    *cache = if status == credential_store::OpenStatus::Opened {
+        modified.map(|modified| CachedMachines {
+            path: path.to_path_buf(),
+            modified,
+            length: metadata.len(),
+            machines: Arc::clone(&machines),
+        })
+    } else {
+        None
+    };
     Ok(machines)
 }
 
@@ -346,6 +351,9 @@ pub(crate) fn read_store_values(path: &Path) -> Result<Vec<Value>, String> {
 /// Makes the saved machines' keys available to every request signed with their token.
 fn register_proofs(machines: &[StoredMachine]) {
     device_proof::replace_saved(machines.iter().filter_map(|machine| {
+        if machine.token.is_empty() {
+            return None;
+        }
         machine
             .seed()
             .map(|seed| (machine.token.clone(), machine.environment_id.clone(), seed))
@@ -353,8 +361,14 @@ fn register_proofs(machines: &[StoredMachine]) {
 }
 
 fn read_uncached(path: &Path) -> Result<Vec<StoredMachine>, String> {
+    Ok(read_uncached_with_status(path)?.0)
+}
+
+fn read_uncached_with_status(
+    path: &Path,
+) -> Result<(Vec<StoredMachine>, credential_store::OpenStatus), String> {
     let mut records = read_store_values(path)?;
-    credential_store::open(path, &mut records)?;
+    let status = credential_store::open(path, &mut records)?;
     let machines: Vec<StoredMachine> = records
         .into_iter()
         .filter(|record| record.get("kind").and_then(Value::as_str) != Some("ssh"))
@@ -371,7 +385,7 @@ fn read_uncached(path: &Path) -> Result<Vec<StoredMachine>, String> {
             .filter(|machine| machine.ssh.is_none())
             .map(|machine| machine.endpoint.as_str()),
     );
-    Ok(machines)
+    Ok((machines, status))
 }
 
 fn write(path: &Path, machines: &[StoredMachine]) -> Result<(), String> {
@@ -416,11 +430,7 @@ fn write_protected_store(path: &Path, records: Option<&[Value]>) -> Result<(), S
         return Ok(());
     }
     let mut protected = records.unwrap_or(&before).to_vec();
-    credential_store::seal(
-        path,
-        &mut protected,
-        !credential_store::has_sealed_tokens(&before),
-    )?;
+    credential_store::seal(path, &mut protected)?;
     write_store_values_inner(path, protected.as_slice())
 }
 
@@ -696,6 +706,9 @@ pub(crate) fn stream_authenticated_get(
     {
         return Err(HostStreamError::Unavailable);
     }
+    if token.is_empty() {
+        return Err(HostStreamError::Status(401));
+    }
     let started = std::time::Instant::now();
     let mut verified = None;
     if let Some(environment_id) = environment_id {
@@ -772,6 +785,11 @@ fn rpc_timed(
     let mut verified = None;
     if let Some(environment_id) = environment_id {
         account_routes::require_environment_enabled(environment_id)?;
+    }
+    if token.is_empty() {
+        return Err(authorization_failure(method, 401, None));
+    }
+    if let Some(environment_id) = environment_id {
         if crate::remote_routes::account_tunnel(endpoint).is_some() {
             // The proof counts against this call's deadline, and a fresh one for the
             // same route, machine and credential is reused instead of repeated.
@@ -1233,6 +1251,9 @@ fn machine_rpc_for_consumer(
     retained: Option<&Mutex<Option<crate::host_ws::ReplyGuard>>>,
 ) -> Result<Value, String> {
     account_routes::require_machine_enabled(machine)?;
+    if machine.token.is_empty() {
+        return Err(authorization_failure(method, 401, None));
+    }
     account_routes::with_routes(machine, method, |account_endpoint| {
         with_refused_tunnel_retry(
             allow_connect && machine.ssh.is_some() && account_endpoint.is_none(),
@@ -1878,6 +1899,7 @@ pub(crate) fn replace_local_pairing(
             machine.id == machine_id
                 && machine.environment_id == environment_id
                 && is_local_sync(machine, &local_name)
+                && !machine.token.is_empty()
                 && machine.token != token
         })
         .map(|machine| (machine.token.clone(), machine.seed()));
@@ -2458,7 +2480,7 @@ pub(crate) fn local_editor_format_rpc(app: &AppHandle, params: Value) -> Result<
             .map_err(|_| "Connection store is locked")?;
         read_uncached(&store_path(app)?)?
             .iter()
-            .any(|m| is_local_sync(m, "This computer (local sync)"))
+            .any(|m| is_local_sync(m, "This computer (local sync)") && !m.token.is_empty())
     };
     if !paired {
         return Ok(Value::Null);
@@ -2884,6 +2906,9 @@ pub fn remote_ssh_reconnect(
             .cloned()
             .ok_or("Machine is no longer connected")?
     };
+    if machine.token.is_empty() {
+        return Err(authorization_failure("environment.describe", 401, None));
+    }
     let target = machine
         .ssh
         .clone()
