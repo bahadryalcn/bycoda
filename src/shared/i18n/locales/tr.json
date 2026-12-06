@@ -10828,7 +10828,7 @@
   "{p0} aren’t reachable right now, so their tasks may be out of date.": "{p0} şu anda erişilemiyor, bu yüzden görevleri güncel olmayabilir.",
   "Update bycoda Host on {p0} to see its tasks.": "Görevlerini görmek için {p0} üzerindeki bycoda Host’u güncelleyin.",
   "Update bycoda Host on {p0} to see their tasks.": "Görevlerini görmek için {p0} üzerindeki bycoda Host’u güncelleyin.",
-  "{p0} aren’t reachable right now, so their automations may be out of date.":"{p0} şu anda erişilemiyor, bu yüzden otomasyonları güncel olmayabilir.",
+  "{p0} aren’t reachable right now, so their automations may be out of date.": "{p0} şu anda erişilemiyor, bu yüzden otomasyonları güncel olmayabilir.",
   "{p0} member leaves this group. The member itself is kept.": "{p0} üye bu gruptan ayrılacak. Üyenin kendisi korunur.",
   "Unknown folder": "Bilinmeyen klasör",
   "Discard your unsaved changes to this automation?": "Bu otomasyondaki kaydedilmemiş değişiklikler iptal edilsin mi?",

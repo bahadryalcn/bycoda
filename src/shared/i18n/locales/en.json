@@ -10832,7 +10832,7 @@
   "{p0} aren’t reachable right now, so their tasks may be out of date.": "{p0} aren’t reachable right now, so their tasks may be out of date.",
   "Update bycoda Host on {p0} to see its tasks.": "Update bycoda Host on {p0} to see its tasks.",
   "Update bycoda Host on {p0} to see their tasks.": "Update bycoda Host on {p0} to see their tasks.",
-  "{p0} aren’t reachable right now, so their automations may be out of date.":"{p0} aren’t reachable right now, so their automations may be out of date.",
+  "{p0} aren’t reachable right now, so their automations may be out of date.": "{p0} aren’t reachable right now, so their automations may be out of date.",
   "{p0} member leaves this group. The member itself is kept.": "{p0} member leaves this group. The member itself is kept.",
   "Unknown folder": "Unknown folder",
   "Discard your unsaved changes to this automation?": "Discard your unsaved changes to this automation?",

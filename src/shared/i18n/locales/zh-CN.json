@@ -10826,7 +10826,7 @@
   "{p0} aren’t reachable right now, so their tasks may be out of date.": "{p0} 当前无法连接，因此它们的任务可能已过时。",
   "Update bycoda Host on {p0} to see its tasks.": "更新 {p0} 上的 bycoda Host 以查看其任务。",
   "Update bycoda Host on {p0} to see their tasks.": "更新 {p0} 上的 bycoda Host 以查看它们的任务。",
-  "{p0} aren’t reachable right now, so their automations may be out of date.":"{p0} 当前无法连接，因此它们的自动化可能已过时。",
+  "{p0} aren’t reachable right now, so their automations may be out of date.": "{p0} 当前无法连接，因此它们的自动化可能已过时。",
   "{p0} member leaves this group. The member itself is kept.": "{p0} 名成员将离开此分组，成员本身会保留。",
   "Unknown folder": "未知文件夹",
   "Discard your unsaved changes to this automation?": "放弃此自动化中未保存的更改？",

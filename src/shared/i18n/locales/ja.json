@@ -10826,7 +10826,7 @@
   "{p0} aren’t reachable right now, so their tasks may be out of date.": "{p0} に現在接続できないため、それらのタスクは最新でない可能性があります。",
   "Update bycoda Host on {p0} to see its tasks.": "{p0} の bycoda Host を更新すると、そのタスクを表示できます。",
   "Update bycoda Host on {p0} to see their tasks.": "{p0} の bycoda Host を更新すると、それらのタスクを表示できます。",
-  "{p0} aren’t reachable right now, so their automations may be out of date.":"{p0} に現在接続できないため、それらのオートメーションは最新でない可能性があります。",
+  "{p0} aren’t reachable right now, so their automations may be out of date.": "{p0} に現在接続できないため、それらのオートメーションは最新でない可能性があります。",
   "{p0} member leaves this group. The member itself is kept.": "{p0} 人のメンバーがこのグループから外れます。メンバー自体は残ります。",
   "Unknown folder": "不明なフォルダー",
   "Discard your unsaved changes to this automation?": "このオートメーションの未保存の変更を破棄しますか？",

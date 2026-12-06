@@ -10826,7 +10826,7 @@
   "{p0} aren’t reachable right now, so their tasks may be out of date.": "{p0} sind gerade nicht erreichbar, daher sind deren Aufgaben möglicherweise veraltet.",
   "Update bycoda Host on {p0} to see its tasks.": "Aktualisiere bycoda Host auf {p0}, um die Aufgaben anzuzeigen.",
   "Update bycoda Host on {p0} to see their tasks.": "Aktualisiere bycoda Host auf {p0}, um deren Aufgaben anzuzeigen.",
-  "{p0} aren’t reachable right now, so their automations may be out of date.":"{p0} sind gerade nicht erreichbar, daher sind deren Automatisierungen möglicherweise veraltet.",
+  "{p0} aren’t reachable right now, so their automations may be out of date.": "{p0} sind gerade nicht erreichbar, daher sind deren Automatisierungen möglicherweise veraltet.",
   "{p0} member leaves this group. The member itself is kept.": "{p0} Mitglied verlässt diese Gruppe. Das Mitglied selbst bleibt erhalten.",
   "Unknown folder": "Unbekannter Ordner",
   "Discard your unsaved changes to this automation?": "Ungespeicherte Änderungen an dieser Automatisierung verwerfen?",
