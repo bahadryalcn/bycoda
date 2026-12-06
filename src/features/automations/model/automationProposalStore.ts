@@ -49,8 +49,9 @@ export function subscribeAutomationProposal(listener: () => void) {
 export function openAutomationProposal(session: Session, request: string): boolean {
   if (state) return false;
   let pending: string | null;
+  let key: string | undefined;
   try {
-    const key = Object.keys(window.localStorage).find((key) => key.startsWith(RECEIPT_PREFIX));
+    key = Object.keys(window.localStorage).find((entry) => entry.startsWith(RECEIPT_PREFIX));
     pending = key ? window.localStorage.getItem(key) : null;
   } catch {
     publish({
@@ -98,6 +99,12 @@ export function openAutomationProposal(session: Session, request: string): boole
         saveInput: input,
       });
     } catch {
+      // An unreadable receipt can never be completed: drop it so the next request starts fresh.
+      try {
+        window.localStorage.removeItem(key!);
+      } catch {
+        /* Storage unavailable: the notice below still explains why nothing was created. */
+      }
       publish({
         session: structuredClone(session),
         request,
@@ -192,6 +199,21 @@ async function prepare(original: ProposalState) {
 
 export function closeAutomationProposal() {
   if (state?.status !== "saving") publish(null);
+}
+
+/**
+ * Owner discard of an unsaved creation receipt (its Host removed or unreachable): later
+ * requests stop reopening it. A Host that already created the automation keeps it.
+ */
+export function discardAutomationProposal() {
+  if (!state || state.status === "saving" || state.status === "saved") return;
+  if (state.saveAttempted && state.automationId)
+    try {
+      window.localStorage.removeItem(`${RECEIPT_PREFIX}${state.automationId}`);
+    } catch {
+      return;
+    }
+  publish(null);
 }
 
 /** Only an owner click enters creation. Captured Host, project and payload never follow UI selection. */
