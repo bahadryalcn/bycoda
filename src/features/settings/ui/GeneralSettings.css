@@ -1,9 +1,4 @@
-/* General is one reading column: preferences, then updates, then secondary support. Spacing between
-   topics comes from the shared .settings-topics rhythm. */
+/* General is one reading column. Spacing between topics comes from .settings-topics. */
 .general-settings {
   min-inline-size: 0;
-}
-
-.general-version {
-  font-family: var(--font-mono);
 }

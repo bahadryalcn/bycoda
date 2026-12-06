@@ -9,7 +9,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { StatusBadge } from "../../../shared/ui/Badge";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
-import { AppWindow, Globe, Server, Terminal } from "../../../shared/ui/icons";
+import { AppWindow, Globe, Terminal } from "../../../shared/ui/icons";
 import { toolSettingsTabForAnchor, type ToolSettingsTab } from "../model/toolSettingsSections";
 import {
   resetToolPreferences,
@@ -54,18 +54,28 @@ const ToolSettingsResetVersion = createContext(0);
 export function ToolSettingsPage({ revealRequest = 0 }: { revealRequest?: number }) {
   useLocale();
   const revealed = useContext(RevealedSetting);
-  const [tab, setTab] = useState<ToolSettingsTab>(
-    () => toolSettingsTabForAnchor(revealed) ?? "browser",
-  );
+  const [tab, setTab] = useState<ToolSettingsTab>(() => {
+    const initial = toolSettingsTabForAnchor(revealed);
+    return initial === "devServers" ? "logs" : (initial ?? "browser");
+  });
+  const [visited, setVisited] = useState<ToolSettingsTab[]>(() => [tab]);
   const [revealInputs, setRevealInputs] = useState({ revealed, revealRequest });
   if (revealInputs.revealed !== revealed || revealInputs.revealRequest !== revealRequest) {
     setRevealInputs({ revealed, revealRequest });
-    const next = toolSettingsTabForAnchor(revealed);
-    if (next && next !== tab) setTab(next);
+    const rawNext = toolSettingsTabForAnchor(revealed);
+    const next = rawNext === "devServers" ? "logs" : rawNext;
+    if (next && next !== tab) {
+      setTab(next);
+      setVisited((current) => (current.includes(next) ? current : [...current, next]));
+    }
   }
+  const selectTab = (next: ToolSettingsTab) => {
+    setTab(next);
+    setVisited((current) => (current.includes(next) ? current : [...current, next]));
+  };
   return (
     <ActiveToolSettingsTab.Provider value={tab}>
-      <Tabs value={tab} onValueChange={setTab} size="md">
+      <Tabs value={tab} onValueChange={selectTab} size="md">
         <div className="settings-topics">
           <TabList label={t("Conversation tools")} scroll="auto" appearance="track">
             <Tab value="browser" className="shrink-0" icon={<Globe aria-hidden />}>
@@ -77,22 +87,25 @@ export function ToolSettingsPage({ revealRequest = 0 }: { revealRequest?: number
             <Tab value="logs" className="shrink-0" icon={<Terminal aria-hidden />}>
               {t("Logs")}
             </Tab>
-            <Tab value="devServers" className="shrink-0" icon={<Server aria-hidden />}>
-              {t("Development servers")}
-            </Tab>
           </TabList>
           <TabPanel value="browser" keepMounted>
-            <BrowserProfileSettings />
-            <BrowserSettingsPage />
+            <div className="settings-topics">
+              <BrowserProfileSettings />
+              <BrowserSettingsPage />
+            </div>
           </TabPanel>
           <TabPanel value="devices" keepMounted>
-            <DevicesSettingsPage />
+            {visited.includes("devices") ? (
+              <div className="settings-topics">
+                <DevicesSettingsPage />
+              </div>
+            ) : null}
           </TabPanel>
           <TabPanel value="logs" keepMounted>
-            <LogsSettingsPage />
-          </TabPanel>
-          <TabPanel value="devServers" keepMounted>
-            <DevServersSettingsPage />
+            <div className="settings-topics">
+              <LogsSettingsPage />
+              <DevServersSettingsPage />
+            </div>
           </TabPanel>
         </div>
       </Tabs>
@@ -223,11 +236,13 @@ function BooleanPreference({
   id,
   label,
   description,
+  dependsOn,
   preference,
 }: {
   id: string;
   label: string;
   description?: string;
+  dependsOn?: boolean;
   preference: Preference<boolean>;
 }) {
   const { value, save, feedback } = useToolPreference(preference);
@@ -237,6 +252,7 @@ function BooleanPreference({
       label={label}
       description={description}
       descriptionVisible={!!description}
+      dependsOn={dependsOn}
       modified={value !== preference.defaultValue}
       onReset={() => save(preference.defaultValue)}
       feedback={feedback}
@@ -252,12 +268,14 @@ function ChoicePreference<T extends string | number>({
   preference,
   options,
   description,
+  dependsOn,
 }: {
   id: string;
   label: string;
   preference: Preference<T>;
   options: { value: T; label: string }[];
   description?: string;
+  dependsOn?: boolean;
 }) {
   const { value, save, feedback } = useToolPreference(preference);
   return (
@@ -265,6 +283,7 @@ function ChoicePreference<T extends string | number>({
       id={id}
       label={label}
       description={description}
+      dependsOn={dependsOn}
       modified={value !== preference.defaultValue}
       onReset={() => save(preference.defaultValue)}
       feedback={feedback}
@@ -382,38 +401,40 @@ export function BrowserSettingsPage() {
           { value: "custom", label: t("Custom") },
         ]}
       />
-      <div hidden={!showDimensions}>
-        <DraftPreference
-          id="browser-viewport-width"
-          label={t("Width")}
-          dependsOn={viewport === "custom"}
-          preference={toolPreferences.browserViewportWidth}
-          parse={Number}
-          valid={(draft) =>
-            validBrowserViewportDimension(Number(draft), BROWSER_VIEWPORT_MAX_WIDTH)
-          }
-          invalidMessage={t("Viewport dimensions must fit the supported limits.")}
-          bounds={{
-            min: BROWSER_VIEWPORT_MIN,
-            max: BROWSER_VIEWPORT_MAX_WIDTH,
-          }}
-        />
-        <DraftPreference
-          id="browser-viewport-height"
-          label={t("Height")}
-          dependsOn={viewport === "custom"}
-          preference={toolPreferences.browserViewportHeight}
-          parse={Number}
-          valid={(draft) =>
-            validBrowserViewportDimension(Number(draft), BROWSER_VIEWPORT_MAX_HEIGHT)
-          }
-          invalidMessage={t("Viewport dimensions must fit the supported limits.")}
-          bounds={{
-            min: BROWSER_VIEWPORT_MIN,
-            max: BROWSER_VIEWPORT_MAX_HEIGHT,
-          }}
-        />
-      </div>
+      {showDimensions ? (
+        <>
+          <DraftPreference
+            id="browser-viewport-width"
+            label={t("Width")}
+            dependsOn={viewport === "custom"}
+            preference={toolPreferences.browserViewportWidth}
+            parse={Number}
+            valid={(draft) =>
+              validBrowserViewportDimension(Number(draft), BROWSER_VIEWPORT_MAX_WIDTH)
+            }
+            invalidMessage={t("Viewport dimensions must fit the supported limits.")}
+            bounds={{
+              min: BROWSER_VIEWPORT_MIN,
+              max: BROWSER_VIEWPORT_MAX_WIDTH,
+            }}
+          />
+          <DraftPreference
+            id="browser-viewport-height"
+            label={t("Height")}
+            dependsOn={viewport === "custom"}
+            preference={toolPreferences.browserViewportHeight}
+            parse={Number}
+            valid={(draft) =>
+              validBrowserViewportDimension(Number(draft), BROWSER_VIEWPORT_MAX_HEIGHT)
+            }
+            invalidMessage={t("Viewport dimensions must fit the supported limits.")}
+            bounds={{
+              min: BROWSER_VIEWPORT_MIN,
+              max: BROWSER_VIEWPORT_MAX_HEIGHT,
+            }}
+          />
+        </>
+      ) : null}
       <DraftPreference
         id="browser-home-url"
         label={t("Initial address")}
@@ -435,7 +456,7 @@ export function BrowserSettingsPage() {
           { value: "custom", label: t("Custom") },
         ]}
       />
-      <div hidden={!showSearchTemplate}>
+      {showSearchTemplate ? (
         <DraftPreference
           id="browser-search-template"
           label={t("Search URL template")}
@@ -451,7 +472,7 @@ export function BrowserSettingsPage() {
             { p0: "{query}" },
           )}
         />
-      </div>
+      ) : null}
       <BooleanPreference
         id="browser-live-view"
         label={t("Live view by default")}
@@ -468,6 +489,10 @@ export function BrowserSettingsPage() {
 
 export function DevicesSettingsPage() {
   useLocale();
+  const [devicesEnabled] = useStoredPreferenceState(
+    toolPreferences.devicesEnabled.load,
+    toolPreferences.devicesEnabled.subscribe,
+  );
   return (
     <>
       <ToolSettingsGroup
@@ -492,11 +517,13 @@ export function DevicesSettingsPage() {
         <BooleanPreference
           id="device-auto-live"
           label={t("Live view by default")}
+          dependsOn={devicesEnabled}
           preference={toolPreferences.deviceAutoLive}
         />
         <ChoicePreference
           id="device-preview-scale"
           label={t("Preview scale")}
+          dependsOn={devicesEnabled}
           preference={toolPreferences.devicePreviewScale}
           options={([1, 1.5, 2, 3] as const).map((value) => ({
             value,
@@ -515,7 +542,7 @@ export function LogsSettingsPage() {
     <ToolSettingsGroup
       tab="logs"
       title={t("Logs")}
-      keys={["logsFollow", "logsGrouped", "logsRefreshInterval"]}
+      keys={["logsFollow", "logsGrouped", "serversAutoRefresh"]}
     >
       <BooleanPreference
         id="logs-follow"
@@ -527,16 +554,6 @@ export function LogsSettingsPage() {
         label={t("Group repeated logs")}
         preference={toolPreferences.logsGrouped}
       />
-      <ChoicePreference
-        id="logs-refresh-interval"
-        label={t("Refresh interval")}
-        preference={toolPreferences.logsRefreshInterval}
-        options={[
-          { value: 1500, label: t("1.5 seconds") },
-          { value: 3000, label: t("3 seconds") },
-          { value: 5000, label: t("5 seconds") },
-        ]}
-      />
     </ToolSettingsGroup>
   );
 }
@@ -547,22 +564,12 @@ export function DevServersSettingsPage() {
     <ToolSettingsGroup
       tab="devServers"
       title={t("Development servers")}
-      keys={["serversAutoRefresh", "serversRefreshInterval"]}
+      keys={["serversAutoRefresh"]}
     >
       <BooleanPreference
         id="servers-auto-refresh"
         label={t("Automatic refresh")}
         preference={toolPreferences.serversAutoRefresh}
-      />
-      <ChoicePreference
-        id="servers-refresh-interval"
-        label={t("Refresh interval")}
-        preference={toolPreferences.serversRefreshInterval}
-        options={[
-          { value: 15000, label: t("15 seconds") },
-          { value: 30000, label: t("30 seconds") },
-          { value: 60000, label: t("1 minute") },
-        ]}
       />
     </ToolSettingsGroup>
   );

@@ -35,7 +35,12 @@ export type ArchiveConversationProps = {
 };
 
 type ActionState = {
-  run: (key: string, action: () => void | boolean | Promise<void | boolean>) => Promise<void>;
+  run: (
+    key: string,
+    action: () => void | boolean | Promise<void | boolean>,
+    options?: { recordError?: boolean },
+  ) => Promise<void>;
+  clearError: (key: string) => void;
   pending: Record<string, boolean>;
   errors: Record<string, string>;
 };
@@ -48,6 +53,7 @@ export function ArchivedConversations({
   onArchiveSession,
   onDeleteSession,
   run,
+  clearError,
   pending,
   errors,
 }: ArchiveConversationProps & ActionState) {
@@ -126,24 +132,28 @@ export function ArchivedConversations({
           />
           {!sessionsReady ? (
             <div className="archive-settings-partial">
-              <SettingsFeedback
-                state="warning"
-                action={
-                  sessionsStatus?.onRetry
-                    ? { label: t("Retry"), onClick: sessionsStatus.onRetry }
-                    : undefined
-                }
-                extra={
-                  sessionsStatus?.error ? (
-                    <ErrorDetails
-                      title={t("This list may be incomplete.")}
-                      detail={sessionsStatus.error}
-                    />
-                  ) : undefined
-                }
-              >
-                {t("This list may be incomplete.")}
-              </SettingsFeedback>
+              {sessionsStatus?.state === "loading" ? (
+                <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
+              ) : (
+                <SettingsFeedback
+                  state="warning"
+                  action={
+                    sessionsStatus?.onRetry
+                      ? { label: t("Retry"), onClick: sessionsStatus.onRetry }
+                      : undefined
+                  }
+                  extra={
+                    sessionsStatus?.error ? (
+                      <ErrorDetails
+                        title={t("This list may be incomplete.")}
+                        detail={sessionsStatus.error}
+                      />
+                    ) : undefined
+                  }
+                >
+                  {t("This list may be incomplete.")}
+                </SettingsFeedback>
+              )}
             </div>
           ) : null}
           {matchingSessions.length === 0 ? (
@@ -205,7 +215,9 @@ export function ArchivedConversations({
                       confirmMode="press"
                       disabled={!!pending[`unarchive:${session.id}`]}
                       onConfirm={() =>
-                        run(`delete:${session.id}`, () => onDeleteSession(session.id))
+                        run(`delete:${session.id}`, () => onDeleteSession(session.id), {
+                          recordError: false,
+                        })
                       }
                     />
                   </div>
@@ -213,12 +225,15 @@ export function ArchivedConversations({
                     <div className="settings-collection-feedback">
                       <SettingsFeedback
                         state="error"
-                        extra={
-                          <ErrorDetails
-                            title={t("The conversation could not be unarchived.")}
-                            detail={errors[`unarchive:${session.id}`]}
-                          />
-                        }
+                        details={errors[`unarchive:${session.id}`]}
+                        action={{
+                          label: t("Retry"),
+                          onClick: () =>
+                            void run(`unarchive:${session.id}`, () =>
+                              onArchiveSession(session.id, false),
+                            ).catch(() => {}),
+                        }}
+                        onDismiss={() => clearError(`unarchive:${session.id}`)}
                       >
                         {t("The conversation could not be unarchived.")}
                       </SettingsFeedback>

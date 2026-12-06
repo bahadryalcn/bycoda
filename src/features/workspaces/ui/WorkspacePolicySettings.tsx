@@ -91,6 +91,7 @@ export function WorkspacePolicySettings({
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string>();
+  const [saveError, setSaveError] = useState<string>();
   const [cleanup, setCleanup] = useState<ManagedWorkspace>();
   const [cleanupMode, setCleanupMode] = useState({
     closeFirst: false,
@@ -225,8 +226,9 @@ export function WorkspacePolicySettings({
       setCapabilities(caps);
       // Each section keeps its last good data and reports its own failure, so one
       // failed read never hides or freezes the others.
-      for (const stage of ["inventory", "policy", "storage"] as const)
-        await runStage(stage, requestEpoch);
+      await Promise.all(
+        (["inventory", "policy", "storage"] as const).map((stage) => runStage(stage, requestEpoch)),
+      );
     } catch (failure) {
       if (epoch.current === requestEpoch) {
         setError(presentRemoteError(failure, { explicit: true }));
@@ -239,8 +241,7 @@ export function WorkspacePolicySettings({
   /** Roster and storage change after a review or cleanup; the policy draft is left alone. */
   const refreshRoster = useCallback(async () => {
     const requestEpoch = epoch.current;
-    await runStage("inventory", requestEpoch);
-    await runStage("storage", requestEpoch);
+    await Promise.all([runStage("inventory", requestEpoch), runStage("storage", requestEpoch)]);
   }, [runStage]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs Host workspace inventory, policy and storage reads with the selected project cwd and invalidates stale async requests on unmount
   useEffect(() => {
@@ -277,7 +278,7 @@ export function WorkspacePolicySettings({
     if (!policy || !draft || saving) return false;
     const requestEpoch = epoch.current;
     setSaving(true);
-    setError(undefined);
+    setSaveError(undefined);
     setSaved(false);
     const fingerprint = JSON.stringify({
       revision: policy.revision,
@@ -310,7 +311,8 @@ export function WorkspacePolicySettings({
       void runStage("storage", requestEpoch);
       return true;
     } catch (failure) {
-      if (epoch.current === requestEpoch) setError(presentRemoteError(failure, { explicit: true }));
+      if (epoch.current === requestEpoch)
+        setSaveError(presentRemoteError(failure, { explicit: true }));
       return false;
     } finally {
       setSaving(false);
@@ -324,6 +326,7 @@ export function WorkspacePolicySettings({
     if (!policy) return;
     commitDraft(policy.resolved.policy);
     setPolicyConflict(false);
+    setSaveError(undefined);
     setSaved(false);
     saveAttempt.current = undefined;
   };
@@ -401,7 +404,15 @@ export function WorkspacePolicySettings({
         : !capabilities.includes(WORKSPACE_PINNING_CAPABILITY)
           ? t("Update the execution Host to pin or unpin individual workspaces.")
           : undefined;
-  if (!cwd || cwd === "~") return renderHeader?.(async () => {}, false, true) ?? null;
+  if (!cwd || cwd === "~") {
+    const header = renderHeader?.(async () => {}, false, true);
+    return (
+      <div className={`${styles.root} settings-topics`}>
+        {header}
+        <EmptyState context="panel" description={t("Open a project first.")} />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -429,9 +440,10 @@ export function WorkspacePolicySettings({
       {error && (
         <SettingsFeedback
           state="error"
-          extra={<ErrorDetails title={t("Could not update workspace settings.")} detail={error} />}
+          details={error}
+          action={{ label: t("Retry"), pending: loading, onClick: () => void refresh() }}
         >
-          {t("Could not update workspace settings.")}
+          {t("Could not load workspace settings.")}
         </SettingsFeedback>
       )}
       {stageNotice("inventory", t("Managed workspace directories"), inventoryLoaded)}
@@ -579,6 +591,7 @@ export function WorkspacePolicySettings({
           policy={policy}
           saving={saving}
           saved={saved}
+          saveError={saveError}
           dirty={dirty}
           loading={loading}
           policyConflict={policyConflict}

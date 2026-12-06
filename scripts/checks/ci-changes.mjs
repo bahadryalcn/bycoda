@@ -18,8 +18,10 @@ const nativeEmbeddedInputs = new Set([
   "host/git/gh-runtime.ts",
   "public/brand/bycoda/logo-horizontal-black.svg",
 ]);
+const desktopStyles = /^src\/(?:app\/|features\/[^/]+\/ui\/|shared\/ui\/|styles\/).+\.css$/;
+const webTest = /^src\/.+\.test\.ts$/;
 
-export function classifyChanges(paths, { full = false, reason } = {}) {
+export function classifyChanges(paths, { full = false, reason, pullRequest = false } = {}) {
   const selected = Object.fromEntries(gates.map((gate) => [gate, false]));
   const files = [];
   const reasons = [];
@@ -68,9 +70,12 @@ export function classifyChanges(paths, { full = false, reason } = {}) {
     // The Host imports src and script fixtures import Host helpers. Native
     // checks need the inventoried Rust includes, not every production UI asset.
     if (/^(src\/|host\/|public\/)/.test(file)) {
-      select("web", "host", "browser", "scripts");
-      if (nativeEmbeddedInputs.has(file) || file.startsWith("host/fixtures/"))
-        select("native", "rpm");
+      select("web", "browser", "scripts");
+      if (nativeEmbeddedInputs.has(file) || file.startsWith("host/fixtures/")) {
+        select("host", "native", "rpm");
+      } else if (!pullRequest || !(desktopStyles.test(file) || webTest.test(file))) {
+        select("host");
+      }
       continue;
     }
     if (
@@ -148,7 +153,11 @@ export function detectChanges({
       files.push(
         ...git("ls-files", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean),
       );
-    return { ...classifyChanges(files), sourceSha, baseSha };
+    return {
+      ...classifyChanges(files, { pullRequest: !ci || event === "pull_request" }),
+      sourceSha,
+      baseSha,
+    };
   } catch {
     return {
       ...classifyChanges(null, {

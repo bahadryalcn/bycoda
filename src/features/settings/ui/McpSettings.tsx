@@ -10,7 +10,7 @@ import { CollectionFooter, ContinuousList } from "../../../shared/ui/ContinuousL
 import { CollectionRow } from "../../../shared/ui/CollectionRow";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { Modal } from "../../../shared/ui/Modal";
+import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
@@ -880,8 +880,9 @@ function McpConnections({
             if (!busyRef.current) setRemoveTarget(null);
           }}
           footer={
-            <>
+            <ModalActions>
               <Button
+                variant="ghost"
                 disabled={busy !== ""}
                 disabledReason={t("Wait for the current operation to finish")}
                 onClick={() => setRemoveTarget(null)}
@@ -889,6 +890,7 @@ function McpConnections({
                 {t("Cancel")}
               </Button>
               <Button
+                variant="primary"
                 tone="danger"
                 loading={busy !== ""}
                 onClick={() =>
@@ -909,15 +911,15 @@ function McpConnections({
               >
                 {t("Remove server")}
               </Button>
-            </>
+            </ModalActions>
           }
         >
-          <p>
+          <Text as="p" size="secondary" tone="secondary">
             {t(
               "“{p0}” is removed from the {p1} scope. Conversations that use it lose its tools; you can add it again later.",
               { p0: removeTarget.name, p1: scopeLabel(removeScope) },
             )}
-          </p>
+          </Text>
           <SharedSelect
             label={t("Scope to remove {p0} from", { p0: removeTarget.name })}
             disabled={busy !== ""}

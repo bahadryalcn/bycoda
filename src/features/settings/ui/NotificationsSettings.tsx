@@ -36,7 +36,7 @@ import {
   subscribeSoundsEnabled,
 } from "../model/sounds";
 import { TimePicker } from "../../../shared/ui/TimePicker";
-import { Group, Row, Toggle, SettingsFeedback } from "../../../shared/ui/settings";
+import { Group, Row, Toggle, useConfirmedPreferences } from "../../../shared/ui/settings";
 import "./NotificationsSettings.css";
 
 /**
@@ -94,7 +94,7 @@ export function NotificationAlerts() {
     subscribeDailySummary,
   );
   const [permissionPending, setPermissionPending] = useState(false);
-  const [failedSaves, setFailedSaves] = useState<Record<string, () => void>>({});
+  const { commit, pending, feedback: saveFeedback } = useConfirmedPreferences();
   const permissionInFlight = useRef(false);
   const {
     entries: [permission],
@@ -130,34 +130,9 @@ export function NotificationAlerts() {
       void probeNotificationPermission();
     }
   }, [osPermission]);
-  const commitPreference = (
-    id: string,
-    write: () => boolean | void,
-    update: () => void,
-  ): boolean => {
-    try {
-      if (write() === false) throw new Error("Preference was not persisted");
-      update();
-      setFailedSaves((current) => {
-        const next = { ...current };
-        delete next[id];
-        return next;
-      });
-      return true;
-    } catch {
-      setFailedSaves((current) => ({
-        ...current,
-        [id]: () => void commitPreference(id, write, update),
-      }));
-      return false;
-    }
+  const commitPreference = (id: string, write: () => boolean | void, onConfirmed: () => void) => {
+    commit(id, { write, onConfirmed });
   };
-  const saveFeedback = (id: string) =>
-    failedSaves[id] ? (
-      <SettingsFeedback state="error" action={{ label: t("Retry"), onClick: failedSaves[id] }}>
-        {t("Could not save changes")}
-      </SettingsFeedback>
-    ) : undefined;
   const onSoundsEnabled = (next: boolean) => {
     commitPreference(
       "sounds",
@@ -204,10 +179,15 @@ export function NotificationAlerts() {
           id="sounds"
           label={t("Sounds")}
           feedback={saveFeedback("sounds")}
-          modified={soundsEnabled !== SOUNDS_DEFAULT}
+          modified={soundsEnabled !== SOUNDS_DEFAULT && !pending("sounds")}
           onReset={() => onSoundsEnabled(SOUNDS_DEFAULT)}
         >
-          <Toggle label={t("Sounds")} on={soundsEnabled} onChange={onSoundsEnabled} />
+          <Toggle
+            label={t("Sounds")}
+            on={soundsEnabled}
+            disabled={pending("sounds")}
+            onChange={onSoundsEnabled}
+          />
         </Row>
         <Row
           id="notifications"
@@ -216,14 +196,18 @@ export function NotificationAlerts() {
             p0: PRODUCT_IDENTITY.displayName,
           })}
           feedback={saveFeedback("notifications")}
-          modified={notificationsEnabled !== NOTIFICATIONS_DEFAULT && !permissionPending}
+          modified={
+            notificationsEnabled !== NOTIFICATIONS_DEFAULT &&
+            !permissionPending &&
+            !pending("notifications")
+          }
           onReset={() => onNotificationsEnabled(NOTIFICATIONS_DEFAULT)}
         >
           <Toggle
             label={t("Desktop notifications")}
             on={notificationsEnabled}
             onChange={onNotificationsEnabled}
-            disabled={permissionPending}
+            disabled={permissionPending || pending("notifications")}
           />
         </Row>
         <PermissionRow id="notifications" />
@@ -246,14 +230,17 @@ export function NotificationAlerts() {
             modified={
               notificationsEnabled &&
               !notificationEvents[event.id] &&
-              (event.id !== "taskbar" || IS_WIN)
+              (event.id !== "taskbar" || IS_WIN) &&
+              !pending(event.id)
             }
             onReset={() => onNotificationEvent(event.id, true)}
           >
             <Toggle
               label={event.label}
               on={notificationEvents[event.id]}
-              disabled={!notificationsEnabled || (event.id === "taskbar" && !IS_WIN)}
+              disabled={
+                !notificationsEnabled || (event.id === "taskbar" && !IS_WIN) || pending(event.id)
+              }
               onChange={(on) => onNotificationEvent(event.id, on)}
             />
           </Row>

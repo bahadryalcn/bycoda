@@ -2,6 +2,7 @@ import { Code } from "../../../../shared/ui/Code";
 import { useState } from "react";
 import { t, useLocale } from "../../../../shared/i18n";
 import { CopyButton } from "../../../../shared/ui/CopyButton";
+import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { PasswordField } from "../../../../shared/ui/PasswordField";
 import { TextField } from "../../../../shared/ui/TextField";
 import { Row, Toggle } from "../../../../shared/ui/settings";
@@ -126,27 +127,29 @@ function SlackAccountForm({ account, onSaved, onCancel, onSavingChange }: Accoun
         />
       </Row>
       {useBotToken ? null : (
-        <Row
-          stacked
-          label={t("Slack app client ID")}
-          info={t(
-            "Only needed when you use your own Slack app. Turn on PKCE for the app, add the redirect URL {p0} and add these user token scopes: {p1}",
-            { p0: SLACK_REDIRECT_URL, p1: SLACK_BOT_SCOPES.join(", ") },
-          )}
-        >
-          <TextField
+        <Disclosure variant="row" textSize="secondary" summary={t("Advanced")}>
+          <Row
+            stacked
             label={t("Slack app client ID")}
-            hideLabel
-            aria-label={t("Slack app client ID")}
-            value={clientId}
-            onChange={(event) => setClientId(event.target.value)}
-            placeholder="0000000000.0000000000000"
-            autoComplete="off"
-            spellCheck={false}
-            monospace
-            disabled={saving}
-          />
-        </Row>
+            info={t(
+              "Only needed when you use your own Slack app. Turn on PKCE for the app, add the redirect URL {p0} and add these user token scopes: {p1}",
+              { p0: SLACK_REDIRECT_URL, p1: SLACK_BOT_SCOPES.join(", ") },
+            )}
+          >
+            <TextField
+              label={t("Slack app client ID")}
+              hideLabel
+              aria-label={t("Slack app client ID")}
+              value={clientId}
+              onChange={(event) => setClientId(event.target.value)}
+              placeholder="0000000000.0000000000000"
+              autoComplete="off"
+              spellCheck={false}
+              monospace
+              disabled={saving}
+            />
+          </Row>
+        </Disclosure>
       )}
       <AccountFormActions
         saving={saving}

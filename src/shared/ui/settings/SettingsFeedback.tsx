@@ -1,6 +1,7 @@
 import { EmptyState } from "../EmptyState";
+import { ErrorDetails } from "../ErrorDetails";
 import { LoadingText } from "../LoadingText";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Alert } from "../Alert";
 import { InlineError, InlineMessage } from "../InlineError";
 import { NoticeLink, type NoticeAction } from "../Notice";
@@ -8,11 +9,21 @@ import { useT } from "../../i18n";
 import "./settings.css";
 
 export type SettingsFeedbackProps = {
-  state: "loading" | "success" | "error" | "empty" | "warning";
+  state: "loading" | "success" | "error" | "empty" | "warning" | "info";
   children: ReactNode;
   /** The one follow-up (Retry, Open settings); the notice renders it. */
   action?: NoticeAction;
   secondaryAction?: NoticeAction;
+  /** Standard retry action for error/warning states (renders as "Try again" by default). */
+  retry?: ComponentProps<typeof InlineError>["retry"];
+  /** Raw technical error text placed behind a copyable Details popover when state is "error". */
+  details?: string;
+  /** For state="empty": distinguishes an empty list from a filter with no matches. */
+  emptyKind?: "empty" | "filtered";
+  /** For state="empty" with emptyKind="filtered": resets active search/filters. */
+  onReset?: () => void;
+  /** Optional label for the filtered empty reset link. */
+  resetLabel?: string;
   /** One non-button control after the actions (a menu or details trigger). */
   extra?: ReactNode;
   onDismiss?: () => void;
@@ -39,6 +50,11 @@ export function SettingsOperationFeedback({
   children,
   action,
   secondaryAction,
+  retry,
+  details,
+  emptyKind,
+  onReset,
+  resetLabel,
   extra,
   onDismiss,
   presentation = "quiet",
@@ -47,21 +63,28 @@ export function SettingsOperationFeedback({
   const t = useT();
   if (state === "loading")
     return (
-      <LoadingText delay={!immediate}>
-        {children}
-        {action ? <NoticeLink action={action} /> : null}
-        {extra}
-      </LoadingText>
+      <div className="settings-feedback" data-state="loading" data-presentation={presentation}>
+        <LoadingText delay={!immediate}>
+          {children}
+          {action ? <NoticeLink action={action} /> : null}
+          {extra}
+        </LoadingText>
+      </div>
     );
   if (state === "empty")
     return (
-      <EmptyState
-        size="inline"
-        description={children}
-        action={action}
-        secondaryAction={secondaryAction}
-        extra={extra}
-      />
+      <div className="settings-feedback" data-state="empty" data-presentation={presentation}>
+        <EmptyState
+          size="inline"
+          kind={emptyKind}
+          description={children}
+          action={action}
+          secondaryAction={secondaryAction}
+          onReset={onReset}
+          resetLabel={resetLabel}
+          extra={extra}
+        />
+      </div>
     );
   const tone =
     state === "error"
@@ -75,6 +98,22 @@ export function SettingsOperationFeedback({
   const dismiss: NoticeAction | undefined = onDismiss
     ? { label: t("Dismiss"), onClick: onDismiss }
     : undefined;
+  const surfaceExtra =
+    extra ??
+    (state === "error" && details ? (
+      <ErrorDetails
+        title={typeof children === "string" ? children : t("Error details")}
+        detail={details}
+      />
+    ) : undefined);
+  const surfaceRetryAction: NoticeAction | undefined = retry
+    ? {
+        label: retry.label ?? t("Try again"),
+        onClick: retry.onRetry,
+        pending: retry.pending,
+        disabled: retry.disabled,
+      }
+    : undefined;
   return (
     <div className="settings-feedback" data-state={state} data-presentation={presentation}>
       {presentation === "surface" ? (
@@ -82,9 +121,9 @@ export function SettingsOperationFeedback({
           tone={tone}
           aria-live={live}
           aria-atomic="true"
-          action={action}
-          secondaryAction={secondaryAction}
-          extra={extra}
+          action={action ?? surfaceRetryAction}
+          secondaryAction={action ? (secondaryAction ?? surfaceRetryAction) : secondaryAction}
+          extra={surfaceExtra}
           onDismiss={onDismiss}
           open={onDismiss ? true : undefined}
         >
@@ -93,6 +132,8 @@ export function SettingsOperationFeedback({
       ) : state === "error" ? (
         <InlineError
           live={live}
+          details={details}
+          retry={retry}
           action={action}
           secondaryAction={secondaryAction ?? dismiss}
           extra={extra}
@@ -103,6 +144,7 @@ export function SettingsOperationFeedback({
         <InlineMessage
           tone={tone}
           live={live}
+          retry={retry}
           action={action}
           secondaryAction={secondaryAction ?? dismiss}
           extra={extra}

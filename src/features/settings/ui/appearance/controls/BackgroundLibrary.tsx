@@ -48,6 +48,7 @@ export function BackgroundLibrary({ appearance }: { appearance: AppearanceSettin
   const path = appearance.chatBackgroundPath;
 
   // An image applied before the library existed joins it, so it can be picked and saved again.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs pre-library background image into the native background library once per path.
   useEffect(() => {
     if (!loaded || error || !path || currentId || backfilled.current === path) return;
     backfilled.current = path;
@@ -99,14 +100,10 @@ export function BackgroundLibrary({ appearance }: { appearance: AppearanceSettin
           {t("Could not load the image library. Retry to see your saved images.")}
         </SettingsFeedback>
       ) : !loaded ? (
-        <Text as="p" size="caption" tone="muted">
-          {t("Loading…")}
-        </Text>
+        <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
       ) : null}
       {loaded && !error && images.length === 0 ? (
-        <Text as="p" size="caption" tone="muted" leading="inherit" className={styles.empty}>
-          {t("Images you use appear here.")}
-        </Text>
+        <SettingsFeedback state="empty">{t("Images you use appear here.")}</SettingsFeedback>
       ) : images.length > 0 ? (
         <ul className={styles.grid} aria-label={t("Library")}>
           {images.map((image) => {

@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
+import { errorText } from "../../lib/errors";
 import { SettingsFeedback } from "./SettingsRows";
 
 /** One requested preference value, as the owner's last click left it. */
@@ -31,7 +32,7 @@ function settled(request: ConfirmedPreferenceRequest, written: unknown) {
 async function drainLane(
   lane: Lane,
   setPending: (pending: boolean) => void,
-  setFailed: (failed: boolean) => void,
+  setFailed: (failed: boolean, detail?: string) => void,
 ) {
   lane.running = true;
   let showingPending = false;
@@ -40,6 +41,7 @@ async function drainLane(
       lane.queued = false;
       const request = lane.latest;
       let written: unknown = false;
+      let detail: string | undefined;
       try {
         const result = request.write();
         if (isPromise(result)) {
@@ -49,13 +51,15 @@ async function drainLane(
           }
           written = await result;
         } else written = result;
-      } catch {
+      } catch (cause) {
         written = false;
+        const message = errorText(cause).trim();
+        if (message) detail = message;
       }
       // A newer value is waiting, so only its outcome matters.
       if (lane.queued) continue;
       const ok = settled(request, written);
-      setFailed(!ok);
+      setFailed(!ok, ok ? undefined : detail);
       if (ok) request.onConfirmed?.();
     }
   } finally {
@@ -79,14 +83,25 @@ async function drainLane(
 export function useConfirmedPreferences() {
   const t = useT();
   const [pendingIds, setPendingIds] = useState<Record<string, boolean>>({});
-  const [failedIds, setFailedIds] = useState<Record<string, boolean>>({});
+  const [failedIds, setFailedIds] = useState<Record<string, string>>({});
   const lanes = useRef(new Map<string, Lane>());
 
-  const flag = (id: string, on: boolean, set: typeof setPendingIds) =>
-    set((current) => {
+  const setPendingFlag = (id: string, on: boolean) =>
+    setPendingIds((current) => {
       if (Boolean(current[id]) === on) return current;
       const next = { ...current };
       if (on) next[id] = true;
+      else delete next[id];
+      return next;
+    });
+
+  const setFailedFlag = (id: string, on: boolean, detail?: string) =>
+    setFailedIds((current) => {
+      const value = detail ?? "";
+      if (!on && !(id in current)) return current;
+      if (on && id in current && current[id] === value) return current;
+      const next = { ...current };
+      if (on) next[id] = value;
       else delete next[id];
       return next;
     });
@@ -102,8 +117,8 @@ export function useConfirmedPreferences() {
     if (!lane.running) {
       void drainLane(
         lane,
-        (pending) => flag(id, pending, setPendingIds),
-        (failed) => flag(id, failed, setFailedIds),
+        (pending) => setPendingFlag(id, pending),
+        (failed, detail) => setFailedFlag(id, failed, detail),
       ).catch(console.error);
     }
   };
@@ -113,17 +128,25 @@ export function useConfirmedPreferences() {
     if (lane) commit(id, lane.latest);
   };
 
+  const clearError = (id: string) => setFailedFlag(id, false);
+
   const pending = (id: string) => pendingIds[id] === true;
+
+  const failed = (id: string) => id in failedIds;
 
   const feedback = (id: string): ReactNode =>
     pendingIds[id] ? (
       // The control already shows the new value; only a slow save earns a line, after the shared delay.
       <SettingsFeedback state="loading">{t("Saving…")}</SettingsFeedback>
-    ) : failedIds[id] ? (
-      <SettingsFeedback state="error" action={{ label: t("Retry"), onClick: () => retry(id) }}>
+    ) : id in failedIds ? (
+      <SettingsFeedback
+        state="error"
+        details={failedIds[id] || undefined}
+        action={{ label: t("Retry"), onClick: () => retry(id) }}
+      >
         {t("Could not save changes")}
       </SettingsFeedback>
     ) : undefined;
 
-  return { commit, pending, feedback };
+  return { commit, pending, failed, retry, clearError, feedback };
 }

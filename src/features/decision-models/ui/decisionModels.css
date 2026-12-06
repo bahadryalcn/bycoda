@@ -4,6 +4,7 @@
   flex-direction: column;
   min-width: 0;
   gap: var(--settings-group-gap, var(--ui-space-6, 1.5rem));
+  container-type: inline-size;
 }
 .decision-routing-row {
   display: grid;
@@ -18,7 +19,7 @@
   gap: var(--space-2);
   min-width: 0;
 }
-@media (max-width: 900px) {
+@container (max-width: 56rem) {
   .decision-routing-row {
     grid-template-columns: minmax(0, 1fr) 10rem;
   }

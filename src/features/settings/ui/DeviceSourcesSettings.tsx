@@ -92,10 +92,8 @@ export function AgentDevicesRow({ description }: { description: string }) {
       descriptionVisible
       feedback={
         error ? (
-          <SettingsFeedback state="error">
-            {t("Could not reach this computer's Host setting: {p1}", {
-              p1: error,
-            })}
+          <SettingsFeedback state="error" details={error}>
+            {t("Could not save changes")}
           </SettingsFeedback>
         ) : undefined
       }
@@ -194,7 +192,12 @@ export function DeviceSourcesGroup() {
           Object.entries(lastDeviceStatuses).filter(([source]) => sources.includes(source)),
         );
         setMachines(remote);
-        for (const source of sources) void check(source, false, () => active);
+        const hiddenNow = toolPreferences.deviceHiddenMachines.load();
+        for (const source of sources) {
+          if (source === LOCAL_SOURCE || !hiddenNow.includes(source)) {
+            void check(source, false, () => active);
+          }
+        }
       },
       (reason: unknown) => {
         if (active) setLoadError(errorText(reason));

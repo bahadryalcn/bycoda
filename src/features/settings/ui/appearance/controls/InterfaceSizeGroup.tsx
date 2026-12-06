@@ -2,7 +2,6 @@ import { Text } from "../../../../../shared/ui/Text";
 import { useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { Slider as ScaleSlider } from "../../../../../shared/ui/Slider";
-import { Switch } from "../../../../../shared/ui/Switch";
 import {
   DEFAULT_SESSION_LIST_DISPLAY,
   updateSessionListDisplay,
@@ -17,7 +16,6 @@ import {
   UI_SCALE_STEP,
 } from "../../../model/uiScale";
 import { Group, Row, Segmented, Toggle } from "../../../../../shared/ui/settings";
-import { resetSessionRows } from "../appearanceResets";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import "./InterfaceSections.css";
 
@@ -111,30 +109,8 @@ export function InterfaceSizeGroup({ appearance: a }: { appearance: AppearanceSe
       <Row
         id="session-list"
         label={t("Row density")}
-        modified={
-          display.density !== DEFAULT_SESSION_LIST_DISPLAY.density ||
-          display.showModel !== DEFAULT_SESSION_LIST_DISPLAY.showModel ||
-          display.showBranch !== DEFAULT_SESSION_LIST_DISPLAY.showBranch
-        }
-        onReset={resetSessionRows}
-        feedback={
-          <div className="interface-row-details">
-            <Switch
-              compact
-              label={t("Providers")}
-              checked={display.showModel}
-              onCheckedChange={(showModel) => updateSessionListDisplay({ showModel })}
-            />
-            {display.density === "compact" ? null : (
-              <Switch
-                compact
-                label={t("Show branch")}
-                checked={display.showBranch}
-                onCheckedChange={(showBranch) => updateSessionListDisplay({ showBranch })}
-              />
-            )}
-          </div>
-        }
+        modified={display.density !== DEFAULT_SESSION_LIST_DISPLAY.density}
+        onReset={() => updateSessionListDisplay({ density: DEFAULT_SESSION_LIST_DISPLAY.density })}
       >
         <Segmented<SessionListDensity>
           label={t("Row density")}
@@ -145,6 +121,33 @@ export function InterfaceSizeGroup({ appearance: a }: { appearance: AppearanceSe
             { value: "detailed", label: t("Detailed") },
           ]}
           onChange={(density) => updateSessionListDisplay({ density })}
+        />
+      </Row>
+      <Row
+        label={t("Providers")}
+        modified={display.showModel !== DEFAULT_SESSION_LIST_DISPLAY.showModel}
+        onReset={() =>
+          updateSessionListDisplay({ showModel: DEFAULT_SESSION_LIST_DISPLAY.showModel })
+        }
+      >
+        <Toggle
+          label={t("Providers")}
+          on={display.showModel}
+          onChange={(showModel) => updateSessionListDisplay({ showModel })}
+        />
+      </Row>
+      <Row
+        label={t("Show branch")}
+        dependsOn={display.density !== "compact"}
+        modified={display.showBranch !== DEFAULT_SESSION_LIST_DISPLAY.showBranch}
+        onReset={() =>
+          updateSessionListDisplay({ showBranch: DEFAULT_SESSION_LIST_DISPLAY.showBranch })
+        }
+      >
+        <Toggle
+          label={t("Show branch")}
+          on={display.showBranch}
+          onChange={(showBranch) => updateSessionListDisplay({ showBranch })}
         />
       </Row>
     </Group>

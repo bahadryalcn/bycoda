@@ -1,13 +1,17 @@
 /* Shared settings frame: one header row, one shared content column, open topics.
    Pages compose Group / Row from src/shared/ui/settings and never reskin them. */
 .bycoda-settings-workbench {
-  /* One column for every page and sub-view (the only place that sets it); no page opts into another.
-     Maximized raises it to --settings-column-maximized. Controls keep their natural sizes inside it. */
-  --settings-column: 80rem;
-  --settings-column-maximized: 96rem;
+  /* Bounded form pages use a comfortable reading column (54rem); wide collections/tables use 76rem;
+     maximized widens both proportionally. Controls keep their natural sizes inside the column. */
+  --settings-column: 54rem;
+  --settings-column-maximized: 68rem;
   --settings-group-gap: 28px;
   container-type: inline-size;
   container-name: settings-workbench;
+}
+.bycoda-settings-workbench[data-settings-presentation="wide"] {
+  --settings-column: 76rem;
+  --settings-column-maximized: 92rem;
 }
 .settings-page-bar,
 .bycoda-settings-form {
@@ -193,33 +197,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bycoda-settings-workbench
-    :is(.settings-toggle, .settings-toggle > span, .settings-select > svg) {
+  .bycoda-settings-workbench :is(.settings-toggle, .settings-toggle > span) {
     transition: none;
   }
 }
 .bycoda-settings-workbench .bycoda-settings-form section > h3 {
   cursor: auto;
-}
-
-.bycoda-settings-workbench .settings-templates {
-  padding: 16px;
-}
-.bycoda-settings-workbench .settings-templates > div > p:only-child {
-  padding: 0;
-}
-
-/* This reader owns the remaining viewport and scrolls only its document. */
-.bycoda-settings-workbench [data-settings-scroller]:has([data-settings-section="policies"]) {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.bycoda-settings-workbench .bycoda-settings-form[data-settings-section="policies"] {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  inline-size: 100%;
-  min-block-size: 0;
-  padding-block-end: 24px;
 }

@@ -773,27 +773,6 @@ describe("replaceGroupInTabOrder", () => {
   });
 });
 
-describe("worktree tab scope", () => {
-  const main = session("main", "/repo");
-  const feature = { ...session("feature", "/repo"), worktreeCwd: "/trees/a" };
-  const sessions = [main, feature];
-
-  it("places a session tab in its working copy", () => {
-    expect(workspaceTabWorktree(tab("t1", "main"), sessions)).toBe("/repo");
-    expect(workspaceTabWorktree(tab("t2", "feature"), sessions)).toBe("/trees/a");
-  });
-
-  it("shows a tab only in its own worktree", () => {
-    expect(tabInWorktree(tab("t1", "main"), sessions, "/repo")).toBe(true);
-    expect(tabInWorktree(tab("t1", "main"), sessions, "/trees/a")).toBe(false);
-    expect(tabInWorktree(tab("t2", "feature"), sessions, "/trees/a")).toBe(true);
-  });
-
-  it("shows tabs without a working copy everywhere", () => {
-    expect(tabInWorktree(tab("t3", "unknown"), sessions, "/trees/a")).toBe(true);
-  });
-});
-
 describe("workspaceTabWorktree", () => {
   const main = session("main", "/repo");
   const feature = { ...session("feature", "/repo"), worktreeCwd: "/trees/a" };
@@ -806,6 +785,7 @@ describe("workspaceTabWorktree", () => {
 
   it("scopes tabs to one worktree and keeps unowned tabs everywhere", () => {
     expect(tabInWorktree(tab("t1", "main"), sessions, "/repo")).toBe(true);
+    expect(tabInWorktree(tab("t1", "main"), sessions, "/trees/a")).toBe(false);
     expect(tabInWorktree(tab("t2", "feature"), sessions, "/repo")).toBe(false);
     expect(tabInWorktree(tab("t2", "feature"), sessions, "/trees/a")).toBe(true);
     expect(tabInWorktree(tab("t3", "unknown"), sessions, "/trees/a")).toBe(true);

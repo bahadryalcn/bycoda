@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import {
   AUTOSAVE_DEFAULT,
@@ -10,7 +10,7 @@ import {
   saveFormatOnSave,
   subscribeFormatOnSave,
 } from "../model/settings";
-import { Group, Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
+import { Group, Row, Toggle, useConfirmedPreferences } from "../../../shared/ui/settings";
 
 export function WorkspaceEditorSettings() {
   useLocale();
@@ -20,48 +20,55 @@ export function WorkspaceEditorSettings() {
     loadFormatOnSave,
     loadFormatOnSave,
   );
-  const [formatError, setFormatError] = useState(false);
-  const [autosaveError, setAutosaveError] = useState(false);
+  const { commit, pending, feedback } = useConfirmedPreferences();
+  const onAutosave = (next: boolean) => {
+    commit("auto-save", {
+      write: () => saveAutosave(next) === next,
+      verify: () => loadAutosave() === next,
+    });
+  };
   const onFormatOnSave = (next: boolean) => {
-    saveFormatOnSave(next);
-    const saved = loadFormatOnSave();
-    setFormatError(saved !== next);
+    commit("format-on-save", {
+      write: () => {
+        saveFormatOnSave(next);
+      },
+      verify: () => loadFormatOnSave() === next,
+    });
   };
   return (
     <Group title={t("Editor")}>
       <Row
         id="auto-save"
         label={t("Autosave")}
+        descriptionVisible
         description={t("Turning on autosave can save existing unsaved changes.")}
-        modified={autosave !== AUTOSAVE_DEFAULT}
-        onReset={() => setAutosaveError(saveAutosave(AUTOSAVE_DEFAULT) !== AUTOSAVE_DEFAULT)}
-        feedback={
-          autosaveError ? (
-            <SettingsFeedback state="error">{t("Could not save changes")}</SettingsFeedback>
-          ) : undefined
-        }
+        modified={autosave !== AUTOSAVE_DEFAULT && !pending("auto-save")}
+        onReset={() => onAutosave(AUTOSAVE_DEFAULT)}
+        feedback={feedback("auto-save")}
       >
         <Toggle
           label={t("Autosave")}
           on={autosave}
-          onChange={(next) => setAutosaveError(saveAutosave(next) !== next)}
+          disabled={pending("auto-save")}
+          onChange={onAutosave}
         />
       </Row>
       <Row
         id="format-on-save"
         label={t("Format on save")}
-        modified={formatOnSave !== FORMAT_ON_SAVE_DEFAULT}
+        modified={formatOnSave !== FORMAT_ON_SAVE_DEFAULT && !pending("format-on-save")}
         onReset={() => onFormatOnSave(FORMAT_ON_SAVE_DEFAULT)}
-        feedback={
-          formatError ? (
-            <SettingsFeedback state="error">{t("Could not save changes")}</SettingsFeedback>
-          ) : undefined
-        }
+        feedback={feedback("format-on-save")}
         info={t(
           "Uses the project's installed formatter for supported files on manual and automatic saves.",
         )}
       >
-        <Toggle label={t("Format on save")} on={formatOnSave} onChange={onFormatOnSave} />
+        <Toggle
+          label={t("Format on save")}
+          on={formatOnSave}
+          disabled={pending("format-on-save")}
+          onChange={onFormatOnSave}
+        />
       </Row>
     </Group>
   );

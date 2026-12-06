@@ -6,8 +6,7 @@ import { t, useLocale } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { SearchInput } from "../../../shared/ui/SearchInput";
-import { InfoTooltip } from "../../../shared/ui/InfoPopover";
-import { Check } from "../../../shared/ui/icons";
+import { StatusText } from "../../../shared/ui/StatusText";
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
 import type { HarnessId } from "../../../shared/model/harnessIdentity";
 import {
@@ -22,7 +21,7 @@ import {
   saveModelEnabled,
   type AgentModel,
 } from "../../sessions/public/models";
-import { Group, Row, Toggle } from "../../../shared/ui/settings";
+import { Group, Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
 
 /** "200K context", with the upstream provider first for multi-provider harnesses. */
 function modelMeta(model: AgentModel): string | undefined {
@@ -153,9 +152,20 @@ export function ProviderModelsGroup({ harness }: { harness: HarnessId }) {
       ) : null}
       <div {...surfaceAttributes({ frame: "pane", edge: "block" }, "provider-models-list")}>
         {models.length === 0 ? (
-          <Row label={available ? t("Loading models…") : t("Available after CLI setup")} />
+          <SettingsFeedback state={available ? "loading" : "empty"}>
+            {available ? t("Loading models…") : t("Available after CLI setup")}
+          </SettingsFeedback>
         ) : filtered.length === 0 ? (
-          <Row label={t("No matching models")} />
+          <SettingsFeedback
+            state="empty"
+            emptyKind="filtered"
+            onReset={() => {
+              setQuery("");
+              setFreeOnly(false);
+            }}
+          >
+            {t("No matching models")}
+          </SettingsFeedback>
         ) : (
           filtered.map((model) => {
             const on = isModelEnabled(model.id);
@@ -168,13 +178,7 @@ export function ProviderModelsGroup({ harness }: { harness: HarnessId }) {
                   <span className="provider-model-name">
                     <ModelLabel model={model.id} harness={model.harness} name={model.name} />
                     {model.id === defaultId ? (
-                      <InfoTooltip
-                        label={t("Default")}
-                        className="shrink-0"
-                        icon={<Check aria-hidden className="icon-sm" />}
-                      >
-                        {t("Default")}
-                      </InfoTooltip>
+                      <StatusText tone="done">{t("Default")}</StatusText>
                     ) : null}
                     {model.free ? (
                       <Badge size="sm" tone="success" className="shrink-0">

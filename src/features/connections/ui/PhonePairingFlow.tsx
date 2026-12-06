@@ -409,11 +409,6 @@ export function PhonePairingFlow({
           {listenerToggle}
           {children}
         </>
-      ) : listenerToggle ? (
-        <>
-          <Divider />
-          {listenerToggle}
-        </>
       ) : null}
     </div>
   );

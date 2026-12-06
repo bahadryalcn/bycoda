@@ -204,7 +204,7 @@ describe("model action recovery", () => {
     ).toBe("true");
     job = { state: "ready", id: "small", action: "test" };
     await act(async () => vi.advanceTimersByTimeAsync(1000));
-    expect(host.textContent).toContain("Model loaded successfully on CPU");
+    expect(host.textContent).toContain("Ready");
     expect(host.textContent).not.toContain("Cancellation requested");
   });
   it("retains selection until confirmed deletion completes and permits retry after start failure", async () => {

@@ -65,6 +65,13 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## CI
 
+### The UI folder alone is insufficient for CI selection
+
+- **What happened:** A selector fixture found `.tsx` files in the Host's
+  transitive import graph via feature entry points and lazy exports.
+- **Rule:** Keep Host coverage for application TypeScript edits. Verify any
+  narrower path rule against Host production and test imports and Rust embeds.
+
 ### macOS jobs that never get a runner
 
 - **What happened:** GitHub's hosted macOS arm64 pool sometimes never assigns a
