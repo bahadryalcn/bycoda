@@ -171,8 +171,9 @@ it.skipIf(process.platform === "win32")(
     const folders = readdirSync(join(base, "runtime")).sort();
     expect(folders).toEqual(stagedFolders);
     expect(folders).toHaveLength(2);
-    const candidate = readFileSync(join(base, "runtime-path"), "utf8").trim();
-    expect(candidate).not.toBe(previous);
+    // A failed service install rolls back to the previous runtime instead of leaving the candidate.
+    expect(readFileSync(join(base, "runtime-path"), "utf8").trim()).toBe(previous);
+    const candidate = join(base, "runtime", stagedFolders.find((name) => name.includes("-package-"))!);
     expect(existsSync(previous)).toBe(true);
     expect((await run(true, true, env)).code).not.toBe(0);
     expect(readdirSync(join(base, "runtime")).sort()).toEqual(folders);

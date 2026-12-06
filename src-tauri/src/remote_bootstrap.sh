@@ -12,6 +12,30 @@ HOST_PORT=${BYCODA_HOST_PORT:-3776}
 ARCHIVE=${BYCODA_HOST_ARCHIVE:-}
 NO_SERVICE=${BYCODA_HOST_NO_SERVICE:-0}
 STAGE_ONLY=${BYCODA_HOST_STAGE_ONLY:-0}
+TMP=
+OLD_RUNTIME=
+# Set while the replaced runtime's service is being swapped for the new one.
+ROLLBACK=0
+# A failed update must leave the previous Host serving: point the launcher back at the
+# previous runtime and register its service again, as the Windows installer does.
+on_exit() {
+  STATUS=$?
+  if [ "$ROLLBACK" = 1 ] && [ "$STATUS" -ne 0 ]; then
+    ROLLBACK=0
+    if [ -x "$OLD_RUNTIME/bycoda-host" ]; then
+      { printf '%s\n' "$OLD_RUNTIME" > "$BASE/runtime-path.rollback" && mv "$BASE/runtime-path.rollback" "$BASE/runtime-path"; } || true
+      "$ENTRY" service uninstall --preserve-mode >/dev/null 2>&1 || true
+      if [ -n "$ARCHIVE" ]; then
+        "$ENTRY" service install --port "$HOST_PORT" >/dev/null 2>&1 || true
+      else
+        "$ENTRY" service install --ssh-setup --port "$HOST_PORT" >/dev/null 2>&1 || true
+      fi
+    fi
+  fi
+  [ -z "$TMP" ] || rm -rf "$TMP"
+  return "$STATUS"
+}
+trap on_exit EXIT
 
 if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
   [ -n "$ARCHIVE" ] || [ -n "$RELEASE" ] || { echo 'bycoda host distribution is not configured. Set BYCODA_HOST_RELEASE_URL when building the desktop, or install an bycoda host package manually.' >&2; exit 1; }
@@ -20,7 +44,6 @@ if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
   FILE="bycoda-host-$OS-$ARCH.tar.gz"
   mkdir -p "$BASE/runtime"
   TMP=$(mktemp -d "$BASE/runtime/.install.XXXXXXXX")
-  trap 'rm -rf "$TMP"' EXIT
   trap 'exit 130' HUP INT TERM
   download() {
     if command -v curl >/dev/null 2>&1; then
@@ -108,6 +131,9 @@ SH
 fi
 
 if [ "$NO_SERVICE" != 1 ]; then
+  if [ "$EXISTED" = 1 ] && [ -n "$OLD_RUNTIME" ] && [ "$OLD_RUNTIME" != "$DEST" ] && ! grep -Eq '"mode"[[:space:]]*:[[:space:]]*"app"' "$BASE/lifecycle.json" 2>/dev/null; then
+    ROLLBACK=1
+  fi
   if [ "$EXISTED" = 1 ] && { [ "$FORCE_UPGRADE" = 1 ] || [ "${BYCODA_HOST_REPAIR:-0}" = 1 ]; }; then
     if ! grep -Eq '"mode"[[:space:]]*:[[:space:]]*"app"' "$BASE/lifecycle.json" 2>/dev/null; then
       "$ENTRY" service uninstall --preserve-mode >/dev/null
@@ -124,6 +150,7 @@ if [ "$NO_SERVICE" != 1 ]; then
     esac
   fi
 fi
+ROLLBACK=0
 # Every install unpacks a fresh runtime (with its Node engine) beside the old
 # ones. Now that the new host answers, drop the others, except the previous
 # runtime, a runtime that a registered service definition still launches and
