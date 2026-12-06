@@ -489,6 +489,63 @@ it("connects a closed Host child's owner only for Stop, then stops that child", 
   release();
 });
 
+it("stops the main turn at once when a delegated child's owner never connects", async () => {
+  vi.useFakeTimers();
+  const binding = {
+    kind: "local-host" as const,
+    machineId: "m",
+    environmentId: "e",
+    projectId: "p",
+    sessionId: "child-1",
+    authorityGeneration: null,
+    created: true,
+  };
+  const marker = JSON.stringify({
+    parentSessionId: "parent",
+    runId: "r",
+    kind: "subagent",
+    model: "m",
+    startedAt: 1,
+  });
+  fake.sessions.set(
+    "parent",
+    child({ id: "parent", hostBinding: { ...binding, sessionId: "parent" } }),
+  );
+  fake.sessions.set(
+    "child-1",
+    child({ busy: true, hostBinding: binding, modelSettings: { delegationParent: marker } }),
+  );
+  let stopAll!: () => Promise<void>;
+  const onStop = vi.fn();
+  function Probe() {
+    stopAll = useDockActions({
+      sessionId: "parent",
+      blocks: [],
+      busy: true,
+      perItemStop: false,
+      stopBackground: async () => undefined,
+      onStop,
+      onSubmitToSession: () => true,
+      native: { open: vi.fn(), close: vi.fn() },
+      btwOpen: false,
+    }).stopDockAll;
+    return null;
+  }
+  try {
+    act(() => root.render(createElement(Probe)));
+    let stopped!: Promise<void>;
+    act(() => {
+      stopped = stopAll();
+    });
+    const outcome = expect(stopped).rejects.toThrow("unavailable or inaccessible");
+    expect(onStop).toHaveBeenCalledWith("parent");
+    await act(async () => vi.advanceTimersByTime(8_000));
+    await outcome;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("shows a delegated child's card in the transcript from its sheet", () => {
   fake.sessions.set("child-1", child());
   const showInTranscript = vi.fn(() => true);
