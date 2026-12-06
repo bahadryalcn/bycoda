@@ -2,22 +2,60 @@ use super::{
     begin_run, resurface_prompt, watch_stage, workspace_labels, workspace_windows, Stage,
     ALLOW_EXIT, POLL_TIMEOUT, QUIT_COUNTER, QUIT_POLL, QUIT_RUN,
 };
-use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::{AppHandle, Emitter, Manager};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, EventTarget, Manager, WebviewWindow};
 
-/// Whether the run that finalizes relaunches instead of exiting. Each started run
-/// stores its own kind, so an aborted restart cannot turn a later quit into one.
-static RESTART: AtomicBool = AtomicBool::new(false);
+/// What the run that finalizes does once the windows saved and work stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Finish {
+    Exit = 0,
+    Restart = 1,
+    /// Let the page holding the downloaded update start its installer.
+    InstallUpdate = 2,
+}
+
+impl Finish {
+    fn from_stored(value: u8) -> Self {
+        match value {
+            1 => Finish::Restart,
+            2 => Finish::InstallUpdate,
+            _ => Finish::Exit,
+        }
+    }
+}
+
+/// How the run that finalizes ends. Each started run stores its own kind, so an
+/// aborted restart cannot turn a later quit into one.
+static FINISH: AtomicU8 = AtomicU8::new(Finish::Exit as u8);
 /// Set once the app has committed to exiting or relaunching.
 static FINALIZING: AtomicBool = AtomicBool::new(false);
+/// The window whose page downloaded the update the installing run hands over to.
+static UPDATE_OWNER: Mutex<Option<String>> = Mutex::new(None);
+/// Set once a handed-over update install fell back to relaunching the installed version.
+static UPDATE_FALLBACK: AtomicBool = AtomicBool::new(false);
+/// The page launches the Windows installer and the updater plugin then exits the
+/// process. A page that never gets there must not leave a stopped app open.
+const UPDATE_INSTALL_TIMEOUT: Duration = Duration::from_secs(30);
+const UPDATE_INSTALL: &str = "app_update_install";
 
 fn begin_finalization(finalizing: &AtomicBool) -> bool {
     !finalizing.swap(true, Ordering::SeqCst)
 }
 
+fn store_finish(finish: Finish) {
+    FINISH.store(finish as u8, Ordering::SeqCst);
+}
+
+fn stored_finish() -> Finish {
+    Finish::from_stored(FINISH.load(Ordering::SeqCst))
+}
+
 /// Ask every window what it has running, then decide once for all of them.
 pub fn request_quit(app: &AppHandle) {
-    start_run(app, false);
+    start_run(app, Finish::Exit);
 }
 
 #[tauri::command]
@@ -29,7 +67,30 @@ pub fn request_app_quit(app: AppHandle) {
 /// Settings that only take effect at window creation (Window glass) use this.
 #[tauri::command]
 pub fn request_app_restart(app: AppHandle) {
-    start_run(&app, true);
+    start_run(&app, Finish::Restart);
+}
+
+/// Quit through the same save-and-confirm run as a manual quit, then ask the calling
+/// page to install the update it downloaded. On Windows the updater plugin exits the
+/// process as soon as the installer starts, so installing must wait until the windows
+/// saved their drafts and the user agreed to stop terminals and agents.
+#[tauri::command]
+pub fn request_app_update_install(app: AppHandle, window: WebviewWindow) {
+    *UPDATE_OWNER
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = Some(window.label().to_owned());
+    start_run(&app, Finish::InstallUpdate);
+}
+
+/// The page could not start the installer: relaunch the version that is still installed.
+#[tauri::command]
+pub fn abandon_update_install(app: AppHandle) {
+    if FINALIZING.load(Ordering::SeqCst)
+        && stored_finish() == Finish::InstallUpdate
+        && begin_finalization(&UPDATE_FALLBACK)
+    {
+        app.restart();
+    }
 }
 
 /// Relaunch without polling the windows, for a dead webview that cannot answer.
@@ -37,7 +98,7 @@ pub fn request_app_restart(app: AppHandle) {
 #[cfg(windows)]
 pub fn restart_now(app: AppHandle) {
     if begin_finalization(&FINALIZING) {
-        RESTART.store(true, Ordering::SeqCst);
+        store_finish(Finish::Restart);
         finalize(app);
     }
 }
@@ -47,7 +108,7 @@ pub(crate) fn is_finalizing() -> bool {
     FINALIZING.load(Ordering::SeqCst)
 }
 
-fn start_run(app: &AppHandle, restart: bool) {
+fn start_run(app: &AppHandle, finish: Finish) {
     #[cfg(windows)]
     if crate::webview_recovery::is_rebuilding() {
         // The native windows still own work while their webviews are replaced.
@@ -63,7 +124,7 @@ fn start_run(app: &AppHandle, restart: bool) {
         std::thread::spawn(move || {
             match no_window_quit(&crate::host_lifecycle::quit_activity()) {
                 NoWindowQuit::Finalize => {
-                    RESTART.store(restart, Ordering::SeqCst);
+                    store_finish(finish);
                     confirm_quit(app);
                 }
                 NoWindowQuit::ShowWork => {
@@ -77,7 +138,7 @@ fn start_run(app: &AppHandle, restart: bool) {
         return;
     }
     if labels.is_empty() {
-        RESTART.store(restart, Ordering::SeqCst);
+        store_finish(finish);
         confirm_quit(app.clone());
         return;
     }
@@ -90,7 +151,7 @@ fn start_run(app: &AppHandle, restart: bool) {
         resurface_prompt(app);
         return;
     }
-    RESTART.store(restart, Ordering::SeqCst);
+    store_finish(finish);
     // One webview tearing down fails the whole emit, and exiting on that would
     // kill every other window's work without asking. Let the poll time out
     // instead: silence counts as busy, so the user is still asked.
@@ -141,12 +202,32 @@ fn finalize(app: AppHandle) {
             let _ = window.show();
         }
         ALLOW_EXIT.store(true, Ordering::SeqCst);
-        if RESTART.load(Ordering::SeqCst) {
-            app.restart();
-        } else {
-            app.exit(0);
+        match stored_finish() {
+            Finish::Restart => app.restart(),
+            Finish::InstallUpdate => hand_over_update_install(&app),
+            Finish::Exit => app.exit(0),
         }
     });
+}
+
+/// Ask the page that holds the downloaded package to start the installer, which exits
+/// the process. If it cannot be asked or never gets there, relaunch the installed version.
+fn hand_over_update_install(app: &AppHandle) {
+    let owner = UPDATE_OWNER
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .take();
+    let asked = owner.is_some_and(|label| {
+        app.emit_to(EventTarget::webview_window(&label), UPDATE_INSTALL, ())
+            .is_ok()
+    });
+    if asked {
+        std::thread::sleep(UPDATE_INSTALL_TIMEOUT);
+    }
+    if begin_finalization(&UPDATE_FALLBACK) {
+        log::warn!("update installer did not start; relaunching the installed version");
+        app.restart();
+    }
 }
 
 #[cfg(test)]
@@ -158,6 +239,14 @@ mod tests {
         let finalizing = AtomicBool::new(false);
         assert!(begin_finalization(&finalizing));
         assert!(!begin_finalization(&finalizing));
+    }
+
+    #[test]
+    fn every_finish_survives_its_stored_form() {
+        for finish in [Finish::Exit, Finish::Restart, Finish::InstallUpdate] {
+            assert_eq!(Finish::from_stored(finish as u8), finish);
+        }
+        assert_eq!(Finish::from_stored(u8::MAX), Finish::Exit);
     }
 
     #[test]

@@ -1032,6 +1032,8 @@ pub fn run() {
             window::quit_commit_dialog,
             window::quit_ready,
             window::quit_finalization::request_app_restart,
+            window::quit_finalization::request_app_update_install,
+            window::quit_finalization::abandon_update_install,
             window::quit_finalization::request_app_quit,
             window_glass_state::set_window_glass_enabled,
             window_fullscreen::set_window_fullscreen,
