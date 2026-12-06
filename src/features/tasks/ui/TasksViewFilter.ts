@@ -296,6 +296,9 @@ export function scopeEpics<T extends ScopedEpic>(
     if (search && !`${epic.title}\n${epic.prompt}`.toLocaleLowerCase().includes(search))
       return false;
     if (held && (sprintFilter === NO_SPRINT ? held.has(key) : !held.has(key))) return false;
+    // Only the source and crew filters read the epic's tasks: skip the pass over every task
+    // for every epic when neither is set.
+    if (sourceFilter === "all" && crewFilter === "all") return true;
     const own = epicTasks(epic, tasks);
     const assistant = epic.origin?.kind === "assistant" || epic.id.startsWith("assistant-");
     if (sourceFilter !== "all") {

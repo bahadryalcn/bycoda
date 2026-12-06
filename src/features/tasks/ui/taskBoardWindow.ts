@@ -21,3 +21,9 @@ export function columnWindowSize(
   }
   return size;
 }
+
+/** The epic cards a column renders, under the same window: epics are never pruned, so an
+ * unbounded Done lane would otherwise mount (and re-render) every finished epic. */
+export function columnEpicWindow<T>(epics: readonly T[], limit: number): readonly T[] {
+  return epics.length > limit ? epics.slice(0, limit) : epics;
+}

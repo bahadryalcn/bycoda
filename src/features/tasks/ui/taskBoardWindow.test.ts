@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { BoardTask } from "../model/taskClient";
 import { createTaskBoardDrag } from "./taskBoardDrag";
-import { COLUMN_WINDOW, columnWindowSize } from "./taskBoardWindow";
+import { COLUMN_WINDOW, columnEpicWindow, columnWindowSize } from "./taskBoardWindow";
 
 const column = (count: number) =>
   Array.from({ length: count }, (_, index) => ({ machineId: "m", id: `t${index}` }) as BoardTask);
@@ -17,6 +17,12 @@ it("widens the window to keep the open and the focused card rendered", () => {
     COLUMN_WINDOW + 5,
   );
   expect(columnWindowSize(long, COLUMN_WINDOW, ["m:t1", null, "m:missing"])).toBe(COLUMN_WINDOW);
+});
+
+it("windows epic cards like task cards", () => {
+  const epics = Array.from({ length: 300 }, (_, index) => index);
+  expect(columnEpicWindow(epics, COLUMN_WINDOW)).toHaveLength(COLUMN_WINDOW);
+  expect(columnEpicWindow(epics.slice(0, 3), COLUMN_WINDOW)).toHaveLength(3);
 });
 
 it("notifies the drag store only when a cue actually changes", () => {

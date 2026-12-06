@@ -19,7 +19,7 @@ import {
   useTaskBoardDrag,
   type TaskBoardDrag,
 } from "./taskBoardDrag";
-import { COLUMN_WINDOW, columnWindowSize } from "./taskBoardWindow";
+import { COLUMN_WINDOW, columnEpicWindow, columnWindowSize } from "./taskBoardWindow";
 import "./task-board.css";
 
 const COLUMN_TONES: Partial<Record<TaskColumn, BadgeTone>> = {
@@ -89,9 +89,11 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
   const revealFrom = useRef<number | null>(null);
   const size = columnWindowSize(column, limit, [selectedKey, focusedKey.current]);
   const shown = size < column.length ? column.slice(0, size) : column;
+  const shownEpics = columnEpicWindow(epics, limit);
+  const hasMore = size < column.length || shownEpics.length < epics.length;
   const loadMore = () => {
-    revealFrom.current = size;
-    setLimit(size + COLUMN_WINDOW);
+    revealFrom.current = size < column.length ? size : null;
+    setLimit(Math.max(size, limit) + COLUMN_WINDOW);
   };
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Focus the first newly mounted card after the load-more window grows.
   useEffect(() => {
@@ -164,7 +166,7 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
         }}
       >
         {renderEpic
-          ? epics.map((epic) => (
+          ? shownEpics.map((epic) => (
               <li key={`epic:${epic.machineId}:${epic.id}`} data-epic-card="">
                 {renderEpic(epic)}
               </li>
@@ -200,7 +202,7 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
             />
           );
         })}
-        {size < column.length ? (
+        {hasMore ? (
           <li>
             <CollectionFooter standalone hasMore onLoadMore={loadMore} />
           </li>
