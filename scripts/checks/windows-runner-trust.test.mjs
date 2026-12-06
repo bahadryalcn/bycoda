@@ -25,6 +25,14 @@ test("machine admission permits only known caller/workload pairs and exact trust
     ],
     [
       windowsContext({
+        workflow: "release.yml",
+        job: "windows-launchers",
+        ref: "refs/tags/v0.6.94",
+      }),
+      "package",
+    ],
+    [
+      windowsContext({
         workflow: "release-candidate.yml",
         job: "package",
         eventName: "workflow_dispatch",
