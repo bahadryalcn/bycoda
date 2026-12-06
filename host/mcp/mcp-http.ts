@@ -146,12 +146,24 @@ export function mcpCatalog(group: McpGroup, codingSession = false) {
   return socialToolCatalog();
 }
 
+const staticCatalogs = new Map<string, ReturnType<typeof mcpCatalog>>();
+/** The ungranted catalogs never change, so their entry objects are built once per process. */
+function staticMcpCatalog(group: McpGroup, codingSession: boolean) {
+  const key = `${group}:${codingSession}`;
+  let entries = staticCatalogs.get(key);
+  if (!entries) {
+    entries = mcpCatalog(group, codingSession);
+    staticCatalogs.set(key, entries);
+  }
+  return entries;
+}
+
 /** Discovery metadata is not execution authority or live domain readiness. */
 export function managedMcpCatalog(grant?: McpGrant, codingSession = false): ManagedTool[] {
   return MCP_GROUPS.flatMap((group) =>
     createManagedToolCatalog(
       group,
-      grant ? externalMcpCatalog(group, grant) : mcpCatalog(group, codingSession),
+      grant ? externalMcpCatalog(group, grant) : staticMcpCatalog(group, codingSession),
     ),
   );
 }
@@ -713,7 +725,7 @@ export class McpHttp {
       if (!identity) return [];
       const entries = identity.grant
         ? externalMcpCatalog(group, identity.grant)
-        : mcpCatalog(group, principal?.kind === "session");
+        : staticMcpCatalog(group, principal?.kind === "session");
       return createManagedToolCatalog(
         group,
         entries.filter((entry) => {

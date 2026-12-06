@@ -118,6 +118,19 @@ describe("managed tool discovery", () => {
       "conversation:servers.get",
     ]);
   });
+  it("reuses the built catalog while the same entries are passed and rebuilds for changed ones", () => {
+    const entries = [tool("cache.list"), tool("cache.read", true, { id: text })];
+    const first = createManagedToolCatalog("conversation", entries);
+    const second = createManagedToolCatalog("conversation", entries);
+    expect(second[0]).toBe(first[0]);
+    expect(second).not.toBe(first);
+    const changed = createManagedToolCatalog("conversation", [
+      tool("cache.list"),
+      tool("cache.read", true, { id: text }),
+    ]);
+    expect(changed[0]).not.toBe(first[0]);
+    expect(changed[0].fingerprint).toBe(first[0].fingerprint);
+  });
   it("keeps identities and revision deterministic independently of registration and schema property order", () => {
     const first = createManagedToolCatalog("conversation", [
       tool("notes.read", true, { id: text, offset: { type: "number" } }),

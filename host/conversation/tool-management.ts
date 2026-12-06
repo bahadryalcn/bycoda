@@ -473,8 +473,38 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
   return ["local-state"];
 }
 
-/** The caller must pass only entries already exposed to its authenticated principal. */
+const MAX_CACHED_CATALOGS = 32;
+const catalogCache = new Map<
+  string,
+  { entries: readonly ToolCatalogEntry[]; tools: readonly ManagedTool[] }
+>();
+
+/**
+ * The caller must pass only entries already exposed to its authenticated principal.
+ * Building clones, serializes and hashes every entry on the Host event loop, so a result is
+ * reused while the very same entry objects are passed again (the static catalogs are).
+ */
 export function createManagedToolCatalog(
+  group: ManagedToolGroup,
+  entries: readonly ToolCatalogEntry[],
+): ManagedTool[] {
+  const key = `${group}\0${entries.map((entry) => entry.action).join("\0")}`;
+  const hit = catalogCache.get(key);
+  if (
+    hit &&
+    hit.entries.length === entries.length &&
+    hit.entries.every((entry, index) => entry === entries[index])
+  )
+    return [...hit.tools];
+  const tools = buildManagedToolCatalog(group, entries);
+  catalogCache.delete(key);
+  catalogCache.set(key, { entries: [...entries], tools });
+  if (catalogCache.size > MAX_CACHED_CATALOGS)
+    catalogCache.delete(catalogCache.keys().next().value as string);
+  return [...tools];
+}
+
+function buildManagedToolCatalog(
   group: ManagedToolGroup,
   entries: readonly ToolCatalogEntry[],
 ): ManagedTool[] {
