@@ -131,6 +131,23 @@ it("navigates enabled rows with wrap, Home/End and cyclic typeahead without acti
     "false",
   );
 });
+it("keeps the matching row while a longer typeahead prefix is typed", async () => {
+  const names = ["Codex", "Claude", "Claude Code"];
+  await act(async () =>
+    root.render(
+      createElement(DropdownMenu, {
+        anchor,
+        label: "Agents",
+        items: names.map((label) => ({ kind: "item" as const, id: label, label })),
+        onPick: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    ),
+  );
+  expect(focused()).toBe("Codex");
+  for (const letter of "claude") await key(letter);
+  expect(focused()).toBe("Claude");
+});
 it("blocks disabled and duplicate picks, restores trigger before the domain callback takes focus", async () => {
   const close = vi.fn();
   const dialogAction = document.createElement("button");

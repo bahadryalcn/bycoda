@@ -31,6 +31,7 @@ import {
 } from "./dropdownMenuModel";
 import styles from "./DropdownMenu.module.css";
 import { popupNativeActionMenu } from "./nativeActionMenu";
+import { typeaheadStep } from "../lib/typeahead";
 
 /**
  * Flat action menu for bounded native windows where a Popover would be clipped.
@@ -451,12 +452,15 @@ function MenuSurface({
     ) {
       const list = virtual ? enabled : rows();
       const now = performance.now();
-      const letter = event.key.toLocaleLowerCase();
-      const previous = now - query.current.at < 700 ? query.current.value : "";
-      const value =
-        previous && [...previous].every((char) => char === letter) ? letter : previous + letter;
-      query.current = { value, at: now };
-      const ordered = [...list.slice(current + 1), ...list.slice(0, current + 1)];
+      const {
+        buffer,
+        query: value,
+        firstOffset,
+      } = typeaheadStep({ text: query.current.value, at: query.current.at }, event.key, now);
+      query.current = { value: buffer.text, at: buffer.at };
+      // A repeated letter cycles past the highlighted row; a longer prefix may keep it.
+      const from = current < 0 ? 0 : current + firstOffset;
+      const ordered = [...list.slice(from), ...list.slice(0, from)];
       const match = ordered.find((row) =>
         (row instanceof HTMLElement ? row.dataset.menuLabel : row.label)
           ?.toLocaleLowerCase()
