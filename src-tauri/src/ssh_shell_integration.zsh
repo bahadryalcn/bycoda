@@ -8,9 +8,10 @@ else
 fi
 unset BYCODA_ZDOTDIR_SET BYCODA_ZDOTDIR_ORIGINAL
 # The session is launched with -d (no global rc files) and a temporary ZDOTDIR, so
-# reproduce a login shell's initialisation in its normal order.
-for __bycoda_rc in "${ZDOTDIR-$HOME}/.zshenv" /etc/zprofile "${ZDOTDIR-$HOME}/.zprofile" \
-    /etc/zshrc "${ZDOTDIR-$HOME}/.zshrc" /etc/zlogin "${ZDOTDIR-$HOME}/.zlogin"; do
+# reproduce a login shell's initialisation in its normal order. Like zsh, resolve
+# ZDOTDIR again before each user file, since an earlier one (usually .zshenv) may set it.
+for __bycoda_rc in .zshenv /etc/zprofile .zprofile /etc/zshrc .zshrc /etc/zlogin .zlogin; do
+    [[ $__bycoda_rc == /* ]] || __bycoda_rc=${ZDOTDIR-$HOME}/$__bycoda_rc
     [[ -r $__bycoda_rc ]] && source "$__bycoda_rc"
 done
 unset __bycoda_rc

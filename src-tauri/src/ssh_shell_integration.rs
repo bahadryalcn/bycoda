@@ -694,6 +694,10 @@ mod tests {
         for file in ["/etc/zprofile", ".zprofile", "/etc/zshrc", ".zshrc", ".zlogin"] {
             assert!(zsh.contains(file), "zsh script must read {file}");
         }
+        // A ZDOTDIR set by .zshenv must apply to the files after it, so the directory is
+        // resolved per file inside the loop, never expanded once in the word list.
+        assert!(zsh.contains("__bycoda_rc=${ZDOTDIR-$HOME}/$__bycoda_rc"));
+        assert!(!zsh.contains("\"${ZDOTDIR-$HOME}/.zprofile\""));
     }
     #[test]
     fn automatic_bootstrap_detects_shell_and_keeps_nonce_scoped_protocol() {
