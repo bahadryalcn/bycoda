@@ -5505,6 +5505,12 @@ describe("remote host API", () => {
     expect((await s.call("tasks.review.recheck", { taskId: saved.id })).value.error).toContain(
       "Only a blocked task",
     );
+    // The HTTP lane routes finishWithFindings too, so a WebSocket fallback does not fail as unsupported.
+    const finish = await s.call("tasks.finishWithFindings", {
+      taskId: saved.id,
+      expectedUpdatedAt: 0,
+    });
+    expect(String(finish.value.error ?? "")).not.toContain("Unsupported host method");
   });
 
   it("answers the epic commands, advertised as a capability", async () => {
