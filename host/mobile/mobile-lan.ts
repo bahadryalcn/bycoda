@@ -31,10 +31,11 @@ import {
 } from "./mobile-network";
 
 /** Adapters that only reach this computer's own VMs, containers or a VPN, including
- * Linux and macOS bridges (compose `br-*`, libvirt, LXD, Podman/CNI, VMware `vmnet*`,
- * macOS `bridge1xx`). */
+ * Linux and macOS bridges (Docker user networks `br-<12 hex>`, libvirt, LXD, Podman/CNI,
+ * VMware `vmnet*`, macOS `bridge1xx`). Named bridges such as `br-lan` stay: they are
+ * often the real home-network interface. */
 const VIRTUAL_INTERFACE =
-  /virtual|vethernet|docker|wsl|vpn|vmware|vbox|hyper-v|^br-|virbr|lxdbr|podman|^cni|^vmnet|^bridge1\d\d/i;
+  /virtual|vethernet|docker|wsl|vpn|vmware|vbox|hyper-v|^br-[0-9a-f]{12}$|virbr|lxdbr|podman|^cni|^vmnet|^bridge1\d\d/i;
 export function localMobileAddresses(
   interfaces = currentNetworkInterfaces(),
   preferred = knownDefaultRouteAddress(),
