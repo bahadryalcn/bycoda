@@ -4176,6 +4176,13 @@ fn git_stage_contents_for(
             &hash,
             &relative,
         ])?;
+        // Git wrote the new index into the lock file; flush it before it replaces the index.
+        // Windows only flushes a handle opened for writing.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&lock_path)
+            .and_then(|written| written.sync_all())
+            .map_err(|e| e.to_string())?;
         std::fs::rename(&lock_path, &index_path).map_err(|e| e.to_string())
     })();
     if result.is_err() {

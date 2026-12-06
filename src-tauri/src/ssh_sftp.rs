@@ -629,6 +629,16 @@ fn publish_download_with(
         .create_new(true)
         .open(destination)
         .map_err(|_| REFUSED.to_string())?;
+    // sftp wrote the staged bytes; flush them so a crash cannot leave an empty file in
+    // place of the download. Windows only flushes a handle opened for writing.
+    if let Err(error) = fs::OpenOptions::new()
+        .write(true)
+        .open(temporary)
+        .and_then(|staged| staged.sync_all())
+    {
+        let _ = fs::remove_file(destination);
+        return Err(format!("Could not save download: {error}"));
+    }
     fs::rename(temporary, destination).map_err(|_| {
         let _ = fs::remove_file(destination);
         REFUSED.to_string()
