@@ -286,6 +286,31 @@ it("sweeps stale stage and previous leftovers on the next install without touchi
   }
 });
 
+it("runs on-demand installs from parallel device lanes one at a time", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bycoda-device-lifecycle-"));
+  const host = setupFixture(directory);
+  const install = (host as unknown as { installTools(tools: string[]): Promise<void> })
+    .installTools;
+  let active = 0;
+  let overlapped = false;
+  const command = fakeInstaller(directory, async () => {
+    active += 1;
+    overlapped ||= active > 1;
+    await turn();
+    active -= 1;
+  });
+  try {
+    // Without the queue the first install's sweep removes the second one's stage.
+    await Promise.all([install.call(host, ["agent"]), install.call(host, ["agent"])]);
+    expect(overlapped).toBe(false);
+    expect(command).toHaveBeenCalledOnce();
+    expect(await readdir(join(directory, "tools", "agent-device"))).toEqual([AGENT_DEVICE_VERSION]);
+  } finally {
+    await host.dispose();
+    await removeFixture(directory);
+  }
+});
+
 it("keeps the previous device cache if installing its replacement fails", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bycoda-device-lifecycle-"));
   const host = setupFixture(directory);
