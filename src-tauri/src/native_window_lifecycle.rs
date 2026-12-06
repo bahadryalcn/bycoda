@@ -18,6 +18,10 @@ pub(crate) fn on_page_load(
         return;
     }
     let app = webview.app_handle();
+    // A reload skips React cleanups, so the old page's local preview child WebViews would
+    // outlive it. They live in main-thread state, so retire them there.
+    let label = webview.window().label().to_owned();
+    let _ = app.run_on_main_thread(move || crate::local_browser_preview::detach_window(&label));
     if let Some(remote) = app.try_state::<crate::remote::RemoteConnections>() {
         remote.detach_window(webview.window().label());
     }
