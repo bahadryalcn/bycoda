@@ -57,8 +57,11 @@ it("saves metadata when a field is left, once per change, and reports a failed w
     group: "Production",
   });
   await act(async () => finish());
+  // The saved value stays while the inventory has not reloaded yet (the prop is unchanged).
+  expect(container.querySelector("input")?.value).toBe("Production");
   // The acknowledged value is not written again.
   await leave();
+  expect(container.querySelector("input")?.value).toBe("Production");
   expect(updateServerMetadata).toHaveBeenCalledTimes(1);
   vi.mocked(updateServerMetadata).mockRejectedValue(new Error("write failed"));
   await input("Edited draft");

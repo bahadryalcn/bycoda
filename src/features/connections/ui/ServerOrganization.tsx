@@ -39,6 +39,8 @@ export function ServerOrganization({
   const [saveMessage, setSaveMessage] = useState("");
   /** What the last acknowledged save (or the loaded record) holds; an unchanged field saves nothing. */
   const [persisted, setPersisted] = useState({ group, tags, favorite });
+  /** The server record last seen in props; a save does not change it until the inventory reloads. */
+  const [seen, setSeen] = useState(persisted);
   const record = {
     group: server.metadata.group ?? "",
     tags: server.metadata.tags.join(", "),
@@ -46,14 +48,17 @@ export function ServerOrganization({
   };
   // The record can change while the pane is open (server menu, another window, an agent): adopt
   // the new value for every field the user is not editing, so a later save cannot revert it.
+  // Compare with the last seen record, not the saved baseline: right after a save the prop still
+  // holds the old metadata, and adopting it then would put the saved field back.
   if (
-    persisted.group !== record.group ||
-    persisted.tags !== record.tags ||
-    persisted.favorite !== record.favorite
+    seen.group !== record.group ||
+    seen.tags !== record.tags ||
+    seen.favorite !== record.favorite
   ) {
     if (group === persisted.group) setGroup(record.group);
     if (tags === persisted.tags) setTags(record.tags);
     if (favorite === persisted.favorite) setFavorite(record.favorite);
+    setSeen(record);
     setPersisted(record);
   }
   const title = <>{t("Organization")}</>;
