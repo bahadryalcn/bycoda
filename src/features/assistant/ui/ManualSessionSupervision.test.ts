@@ -483,6 +483,24 @@ it("makes the shell save throw on refusal and keeps the owner's draft", async ()
   expect(String(failure)).toContain("Manual supervision was not saved");
   expect(container.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
 });
+it("saves turning supervision off from settings after leaving the Supervise work mode", async () => {
+  const saveRef: { current: (() => Promise<void>) | null } = { current: null };
+  await render({ settings: true, saveRef, chief: false });
+  await act(() => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
+  mocks.request.mockImplementationOnce(async (request: any) => {
+    current = {
+      ...current,
+      policy: { ...current.policy, enabled: request.enabled, version: 5 },
+    };
+    return { manual: current };
+  });
+  await act(() => saveRef.current!());
+  expect(mocks.request).toHaveBeenLastCalledWith(
+    { op: "manual.policy", expectedVersion: 4, enabled: false, projectIds: ["hidden", "one"] },
+    "host-a",
+  );
+  expect(container.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
+});
 it("does not render the settings switch in Room Sessions", async () => {
   current = state(false);
   await render();

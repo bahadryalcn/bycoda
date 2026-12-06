@@ -225,7 +225,9 @@ export function useManualSupervision(
     expectedVersion = dataRef.current?.policy.version,
   ) {
     const state = dataRef.current;
-    if (!state || expectedVersion === undefined || !current.current.chief) return;
+    // Only enabling needs the work mode that runs supervision; turning it off, like `off()`,
+    // must work after the owner left that mode.
+    if (!state || expectedVersion === undefined || (enabled && !current.current.chief)) return;
     const visibleIds = current.current.projects
       .filter((project) => project.id && !isProjectLocked(project.path))
       .map((project) => project.id!);
