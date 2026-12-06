@@ -1046,6 +1046,8 @@ fn tunnels_use_fast_keepalives_without_blocking_interactive_auth() {
         "ExitOnForwardFailure=yes",
         "ConnectTimeout=15",
         "BatchMode=yes",
+        // #1850: a config RemoteCommand made ssh refuse every setup command.
+        "RemoteCommand=none",
     ] {
         assert!(tunnel.contains(&option.to_string()), "{option}");
     }

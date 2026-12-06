@@ -399,6 +399,9 @@ fn command_with_keepalive(target: &SshTarget, interactive: bool, keepalive: u32)
         "ControlPath=none",
         "-o",
         "PermitLocalCommand=no",
+        // A config RemoteCommand (say, attaching tmux) makes ssh refuse the app's own command.
+        "-o",
+        "RemoteCommand=none",
         "-o",
         "ExitOnForwardFailure=yes",
         "-o",
