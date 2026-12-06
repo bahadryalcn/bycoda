@@ -111,3 +111,16 @@ it("resolves every contributing project and does not deliver a partial or unknow
   await legacy.pump.check({ ...snapshot, notifications: [summary] });
   expect(legacy.deliver).not.toHaveBeenCalled();
 });
+it("delivers and acknowledges a fired reminder that has no project", async () => {
+  const f = fixture();
+  const reminder = {
+    ...notification,
+    id: "reminder:r1",
+    kind: "reminder" as const,
+    projectId: undefined,
+  };
+  f.current.mockResolvedValue(reminder);
+  await f.pump.check({ ...snapshot, notifications: [reminder] });
+  expect(f.deliver).toHaveBeenCalledWith(reminder, undefined, []);
+  expect(f.request).toHaveBeenCalledWith({ op: "notifications.ack", id: "reminder:r1" });
+});

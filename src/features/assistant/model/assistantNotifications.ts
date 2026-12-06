@@ -83,7 +83,14 @@ export class AssistantNotificationDelivery {
         const projectIds =
           notification.projectIds ??
           (notification.projectId ? [notification.projectId] : undefined);
-        if (!projectIds && notification.kind !== "budget.exhausted") continue;
+        // Budget alerts, reminders and Room automation reports (kind `reminder`) belong to no
+        // project; any other project-less notification may be an unscoped private summary.
+        if (
+          !projectIds &&
+          notification.kind !== "budget.exhausted" &&
+          notification.kind !== "reminder"
+        )
+          continue;
         const paths = await Promise.all((projectIds ?? []).map((id) => this.ports.projectPath(id)));
         if (paths.some((path) => !path)) continue;
         const verifiedPaths = paths as string[];
