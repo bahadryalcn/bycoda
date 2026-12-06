@@ -48,15 +48,31 @@ export function createVoiceWorkspaceActions(
     result: Promise<VoiceWorkspaceResult>;
     /** The work may have been sent, so the same request may check and send it again. */
     uncertain?: VoiceWorkspaceResult;
+    /** The action finished, so the entry may be evicted unless it is still uncertain. */
+    settled?: boolean;
   };
+  const MAX_RECEIPTS = 500;
   const receipts = new Map<string, Receipt>();
-  const keepUncertain = (receipt: Receipt) =>
+  const keepUncertain = (receipt: Receipt) => {
+    receipt.settled = false;
     void receipt.result.then(
       (value) => {
         receipt.uncertain = value.status === "uncertain" ? value : undefined;
+        receipt.settled = true;
       },
-      () => undefined,
+      () => {
+        receipt.settled = true;
+      },
     );
+  };
+  /** Drops the oldest settled, certain receipts; false when every slot is still in use. */
+  const makeReceiptRoom = (): boolean => {
+    for (const [id, receipt] of receipts) {
+      if (receipts.size < MAX_RECEIPTS) break;
+      if (receipt.settled && !receipt.uncertain) receipts.delete(id);
+    }
+    return receipts.size < MAX_RECEIPTS;
+  };
   const project = (path: string) => {
     const found = read()
       .getProjects()
@@ -395,10 +411,8 @@ export function createVoiceWorkspaceActions(
         }
         return await old.result;
       }
-      if (receipts.size >= 500)
-        throw new Error(
-          "Voice action history is full. Reopen the voice controller before starting another action.",
-        );
+      if (!makeReceiptRoom())
+        throw new Error("Too many workspace actions are still running. Try again in a moment.");
       const result = perform(action, { ...args }, workspaceRequestId);
       const receipt: Receipt = { signature, result };
       receipts.set(requestId, receipt);
