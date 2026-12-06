@@ -89,7 +89,7 @@ pub(super) fn execute(
             channel,
             source_json,
             hash,
-            || {
+            |dispatched| {
                 check()?;
                 let now = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -98,6 +98,7 @@ pub(super) fn execute(
                 if deadline <= now {
                     return Err("Background effect expired".into());
                 }
+                dispatched.set(true);
                 channel.project_until("assistant.background.execute", json!({"input": {
             "environmentId": environment, "threadId": thread, "operationId": operation_id,
             "operationHash": hash, "challenge": challenge, "relayId": relay

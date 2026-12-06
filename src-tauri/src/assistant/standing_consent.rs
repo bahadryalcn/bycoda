@@ -446,7 +446,7 @@ pub(crate) fn with_background_effect<T>(
     channel: &Arc<crate::remote::NativeServiceChannel>,
     source_json: &str,
     operation_hash: &str,
-    execute: impl FnOnce() -> Result<T, String>,
+    execute: impl FnOnce(&std::cell::Cell<bool>) -> Result<T, String>,
 ) -> Result<T, String> {
     use sha2::{Digest, Sha256};
     if source_json.len() > 32768
@@ -488,12 +488,18 @@ pub(crate) fn with_background_effect<T>(
         channel.check()?;
         // Host admission expires after 45 seconds. Retain both revocation locks
         // beyond that bound on an uncertain callback, including a lost reply.
+        // A certain failure returns at once: window close and reload wait for
+        // admission on the main thread.
         let retain_until = std::time::Instant::now() + std::time::Duration::from_secs(75);
-        let result = execute();
-        if result.is_err() {
-            if let Some(remaining) = retain_until.checked_duration_since(std::time::Instant::now())
-            {
-                std::thread::sleep(remaining);
+        let dispatched = std::cell::Cell::new(false);
+        let result = execute(&dispatched);
+        if let Err(error) = &result {
+            if effect_outcome_uncertain(dispatched.get(), error) {
+                if let Some(remaining) =
+                    retain_until.checked_duration_since(std::time::Instant::now())
+                {
+                    std::thread::sleep(remaining);
+                }
             }
         }
         transaction.commit().map_err(|e| e.to_string())?;
@@ -501,10 +507,38 @@ pub(crate) fn with_background_effect<T>(
     })
 }
 
+/// A failure is certain when nothing was dispatched, or when the Host itself
+/// answered with a plain rejection (the effect finished or never started). Coded
+/// rejections such as a Host deadline or cancellation may still leave work admitted.
+fn effect_outcome_uncertain(dispatched: bool, error: &str) -> bool {
+    dispatched
+        && !error
+            .strip_prefix("Host rejected request: ")
+            .is_some_and(|rest| !rest.starts_with('['))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// #1655: only an uncertain effect keeps the window admission for 75 seconds.
+    #[test]
+    fn background_effect_retains_locks_only_for_an_uncertain_outcome() {
+        assert!(!effect_outcome_uncertain(false, "Background effect relay revoked"));
+        assert!(!effect_outcome_uncertain(
+            true,
+            "Host rejected request: Merge aborted; conflicting files: a.txt"
+        ));
+        assert!(effect_outcome_uncertain(
+            true,
+            "Host rejected request: [HOST_RPC_DEADLINE] Deadline exceeded"
+        ));
+        assert!(effect_outcome_uncertain(
+            true,
+            "Connection lost. The operation outcome is unknown; reconcile its command receipt before retrying."
+        ));
+    }
 
     /// #1134: a sync `#[tauri::command]` runs on the UI thread, so the consent
     /// commands must stay async with their whole SQLite body on the blocking lane.
