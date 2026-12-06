@@ -37,7 +37,9 @@ Development is trunk-based. When the full CI of a `main` push succeeds,
 that commit (`workflow_run.head_sha`, never the newer tip): the exact-source preview
 receipt (the same CI `Check` evidence as stable), signed Windows and macOS packages
 with the same packaged smoke as stable, and an automatic publication. A red CI
-publishes nothing. A newer preview run cancels an older one, and the monotonic feed
+publishes nothing. Preview runs are grouped per source commit, so a late run for an
+older commit cannot cancel the tip's run; it stops before packaging because its commit
+is no longer the tip. Publications run one at a time, and the monotonic feed
 below keeps an older commit from replacing a newer preview.
 
 The user selects the channel in Settings > General > Updates ("Preview updates").
