@@ -177,6 +177,18 @@ describe("approval registry", () => {
     expect(registry.list()[0]).toMatchObject({ status: "denied", decidedBy: "phone" });
   });
 
+  it("records the dialog's answer when the computer answered contrary to the phone", async () => {
+    const { registry } = setup();
+    const item = await entry("a");
+    await registry.mirror(DESKTOP, { upsert: [item], remove: [] });
+    registry.decide({ id: "a", signature: item.signature, approved: true });
+    await registry.mirror(DESKTOP, {
+      upsert: [],
+      remove: [{ id: "a", outcome: "answered", approved: false }],
+    });
+    expect(registry.list()[0]).toMatchObject({ status: "denied", decidedBy: "desktop" });
+  });
+
   it("records an answer given on the computer", async () => {
     const { registry } = setup();
     const item = await entry("a");

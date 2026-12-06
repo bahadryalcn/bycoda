@@ -174,6 +174,12 @@ export class ApprovalRegistry {
       entry.applied = true;
       entry.endedAt ??= at;
       if (outcome.outcome === "ended") this.expire(entry);
+      else if ((outcome.approved === true) !== (entry.status === "approved")) {
+        // The owner answered the dialog the other way first: the dialog is the authority.
+        entry.status = outcome.approved === true ? "approved" : "denied";
+        entry.decidedBy = "desktop";
+        entry.decidedAt = at;
+      }
     }
   }
 
