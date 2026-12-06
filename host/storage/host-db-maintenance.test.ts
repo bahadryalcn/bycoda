@@ -124,8 +124,12 @@ it("vacuums a mostly free database only when idle and up long enough, at most on
   // Idle: VACUUM runs and shrinks the file.
   await store.db.exec("UPDATE session_state SET status='idle'");
   const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+  const scope = vi.spyOn(store.db, "storeScope");
   const idle = await runHostDbMaintenance(store, () => false, at(0));
   expect(idle.vacuum).toBeDefined();
+  // A slow rewrite must not hit the default scope deadline, which fails the database.
+  expect(scope.mock.calls.some(([, options]) => options?.deadlineMs === Infinity)).toBe(true);
+  scope.mockRestore();
   expect(idle.vacuum!.after).toBeLessThan(idle.vacuum!.before);
   expect(await marker(store)).toBeDefined();
   expect(await freeRatio(store)).toBe(0);
