@@ -1,9 +1,9 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, openSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { createLogger } from "../diagnostics/logger";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { resetBykitCache } from "./bykit-hint";
@@ -21,6 +21,7 @@ const DEFAULT_INITIAL_DELAY_MS = 15_000;
 const DEFAULT_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const API_TIMEOUT_MS = 20_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
+const EXTRACT_TIMEOUT_MS = 60_000;
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 
 const RELEASE_TARGETS: Record<string, { triple: string; windows: boolean }> = {
@@ -266,21 +267,19 @@ export class BykitUpdater {
       await mkdir(extractDir, { recursive: true });
       if (target.windows) {
         if (process.platform === "win32")
-          execFileSync(windowsTar(), ["-xf", archivePath, "-C", extractDir], {
+          await execFileAsync(windowsTar(), ["-xf", archivePath, "-C", extractDir], {
             windowsHide: true,
+            timeout: EXTRACT_TIMEOUT_MS,
           });
-        else execFileSync("unzip", ["-q", archivePath, "-d", extractDir]);
+        else
+          await execFileAsync("unzip", ["-q", archivePath, "-d", extractDir], {
+            timeout: EXTRACT_TIMEOUT_MS,
+          });
       } else {
-        const input = openSync(archivePath, "r");
-        try {
-          execFileSync("tar", ["-xzf", "-"], {
-            cwd: extractDir,
-            windowsHide: true,
-            stdio: [input, "pipe", "pipe"],
-          });
-        } finally {
-          closeSync(input);
-        }
+        await execFileAsync("tar", ["-xzf", archivePath, "-C", extractDir], {
+          windowsHide: true,
+          timeout: EXTRACT_TIMEOUT_MS,
+        });
       }
       const name = target.windows ? "bykit.exe" : "bykit";
       const extracted = await findExtractedBinary(extractDir, name);
