@@ -632,6 +632,13 @@ describe("Real local CLI and MCP transport", () => {
 
 describe("Social AI tool registry", () => {
   const registry = socialActionRegistry(SOCIAL_ACTION_MODULES);
+  it("advertises the id field the audience delete and rule handlers accept", () => {
+    for (const name of ["lists.delete", "captureRules.setEnabled", "captureRules.delete"]) {
+      const schema = SOCIAL_TOOL_SCHEMAS[name] as { required: string[]; properties: object };
+      expect(schema.required).toContain("id");
+      expect(Object.keys(schema.properties)).toContain("id");
+    }
+  });
   const builtIn = (name: string) =>
     SOCIAL_LEGACY_ACTIONS.includes(name) || name.startsWith("programs.");
 
