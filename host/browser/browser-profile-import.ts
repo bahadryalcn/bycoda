@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { withTimeout } from "../../src/shared/lib/withTimeout";
@@ -72,6 +72,21 @@ export type PlaywrightLauncher = () => Promise<{
 
 /** Raised for failures the owner can fix; its message is safe to show. */
 export class BrowserImportError extends Error {}
+
+/**
+ * Where the browser-readable copy of a profile is staged. A snap-confined browser sees a private
+ * `/tmp`, so its copy goes under `~/snap/<name>/common`, which the snap can read and write.
+ */
+export function importStagingRoot(
+  source: Pick<BrowserSource, "executable" | "userDataDir">,
+  home: string,
+  temporary: string,
+): string {
+  const name =
+    /(?:^|[\\/])snap[\\/]([^\\/]+)[\\/]/.exec(source.userDataDir)?.[1] ??
+    /^[\\/]snap[\\/]bin[\\/]([^\\/]+)$/.exec(source.executable ?? "")?.[1];
+  return name && name !== "bin" ? join(home, "snap", name, "common") : temporary;
+}
 
 function sameSite(value: unknown): ImportedCookie["sameSite"] {
   return value === "Strict" || value === "Lax" ? value : "None";
@@ -206,7 +221,9 @@ async function importChromium(
   load?: PlaywrightLauncher,
 ) {
   if (!source.executable) throw new BrowserImportError(`${source.browserName} was not found.`);
-  const temp = await mkdtemp(join(tmpdir(), "bycoda-browser-import-"));
+  const staging = importStagingRoot(source, homedir(), tmpdir());
+  await mkdir(staging, { recursive: true });
+  const temp = await mkdtemp(join(staging, "bycoda-browser-import-"));
   try {
     // A separate profile lets the installed browser read cookies backed by the OS key store.
     if (

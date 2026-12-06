@@ -6,12 +6,44 @@ import { expect, it, vi } from "vitest";
 import {
   firefoxRowsToCookies,
   importBrowserState,
+  importStagingRoot,
   limitImportedState,
   MAX_IMPORT_COOKIES,
   MAX_IMPORT_ORIGINS,
   type PlaywrightLauncher,
 } from "./browser-profile-import";
 import type { BrowserSource } from "./browser-profile-sources";
+
+it("stages snap browser profiles under the snap's own common folder, others in the temp folder", () => {
+  expect(
+    importStagingRoot(
+      { executable: "/snap/bin/chromium", userDataDir: "/home/a/snap/chromium/common/chromium" },
+      "/home/a",
+      "/tmp",
+    ),
+  ).toBe("/home/a/snap/chromium/common");
+  expect(
+    importStagingRoot(
+      { executable: "/snap/bin/chromium", userDataDir: "/home/a/.config/chromium" },
+      "/home/a",
+      "/tmp",
+    ),
+  ).toBe("/home/a/snap/chromium/common");
+  expect(
+    importStagingRoot(
+      { executable: "/usr/bin/brave", userDataDir: "/home/a/snap/brave/current/.config/Brave" },
+      "/home/a",
+      "/tmp",
+    ),
+  ).toBe("/home/a/snap/brave/common");
+  expect(
+    importStagingRoot(
+      { executable: "/usr/bin/google-chrome", userDataDir: "/home/a/.config/google-chrome" },
+      "/home/a",
+      "/tmp",
+    ),
+  ).toBe("/tmp");
+});
 
 const NOW = 1_800_000_000;
 const cookie = (over: Record<string, unknown> = {}) => ({
