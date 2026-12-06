@@ -174,6 +174,11 @@ it("reads the OpenCode key from env auth, jsonc config and auth.json in OpenCode
     );
     vi.stubEnv("GO_K", "config-key");
     expect(await readOpencodeGoKey()).toBe("config-key");
+    vi.stubEnv(
+      "OPENCODE_CONFIG_CONTENT",
+      '{"provider":{"opencode-go":{"options":{"apiKey":"{file:~/.secrets/key}"}}}}',
+    );
+    expect(await readOpencodeGoKey()).toBe("disk-key");
     vi.stubEnv("OPENCODE_AUTH_CONTENT", '{"openai":{}}');
     expect(await readOpencodeGoKey()).toBeNull();
     vi.stubEnv("OPENCODE_AUTH_CONTENT", '{"opencode-go":{"key":"env-key"}}');

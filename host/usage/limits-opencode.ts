@@ -97,7 +97,11 @@ function configKey(config: unknown): string | null {
     const value = record(record(providers?.[id])?.options)?.apiKey;
     if (typeof value !== "string" || !value.trim()) continue;
     const ref = /^\{env:(.+)\}$/.exec(value.trim());
-    if (!ref) return value.trim();
+    // shortcut: `{file:...}` substitution is not resolved; skip it so the stored key is tried.
+    if (!ref) {
+      if (/\{(?:file|env):/.test(value)) continue;
+      return value.trim();
+    }
     const resolved = env(ref[1]);
     if (resolved) return resolved;
   }
