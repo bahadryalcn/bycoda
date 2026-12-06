@@ -6,7 +6,7 @@ import {
 import { getSessions } from "../../sessions/model/sessionsStore";
 import type { Session } from "../../sessions/model/session";
 import { sameProjectPath } from "../../projects/model/recents";
-import { isBlankSession } from "../../projects/model/projectReturn";
+import { isBlankSession } from "../../projects/public/projectReturn";
 import { leafIds, newTab, type WorkspaceTab } from "./layout";
 
 export function hasSessionDraft(id: string): boolean {

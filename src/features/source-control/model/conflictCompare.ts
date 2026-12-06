@@ -21,24 +21,28 @@ export type Comparison = {
  * The pairs the read-only Compare view offers for a conflicted file: current
  * against incoming, and each of them against the common base. A missing version
  * (stage) compares as an empty file; a missing base disables its two pairs,
- * since there was no common file to start from.
+ * since there was no common file to start from. `translate` is a component's
+ * locale-bound translator, so the labels follow a language change.
  */
-export function comparisonsFor(stages: GitConflictStages): [Comparison, Comparison, Comparison] {
-  const noBase = t("There is no common base: the file was added on both sides");
+export function comparisonsFor(
+  stages: GitConflictStages,
+  translate: typeof t = t,
+): [Comparison, Comparison, Comparison] {
+  const noBase = translate("There is no common base: the file was added on both sides");
   const base = stages.base ?? "";
   const ours = stages.ours ?? "";
   const theirs = stages.theirs ?? "";
   return [
     {
       id: "sides",
-      label: t("Current ↔ Incoming"),
+      label: translate("Current ↔ Incoming"),
       sides: ["ours", "theirs"],
       original: ours,
       current: theirs,
     },
     {
       id: "base-current",
-      label: t("Base ↔ Current"),
+      label: translate("Base ↔ Current"),
       sides: ["base", "ours"],
       original: base,
       current: ours,
@@ -46,7 +50,7 @@ export function comparisonsFor(stages: GitConflictStages): [Comparison, Comparis
     },
     {
       id: "base-incoming",
-      label: t("Base ↔ Incoming"),
+      label: translate("Base ↔ Incoming"),
       sides: ["base", "theirs"],
       original: base,
       current: theirs,

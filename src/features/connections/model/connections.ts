@@ -1662,9 +1662,10 @@ export function useRemoteProjectSessions(
   const verifiedProject = useRef(project);
   const [refresh, setRefresh] = useState(0);
   const refreshList = useCallback(() => setRefresh((value) => value + 1), []);
-  const [, setCapabilityVersion] = useState(0);
-  useEffect(() => subscribeRemoteCapabilities(() => setCapabilityVersion((v) => v + 1)), []);
-  const capabilityKey = sessionCapabilityKey([remote?.environmentId]);
+  // The snapshot is a string, so a capability change on another machine renders nothing.
+  const capabilityKey = useSyncExternalStore(subscribeRemoteCapabilities, () =>
+    sessionCapabilityKey([remote?.environmentId]),
+  );
   useEffect(() => {
     if (!remote) return;
     const changed = () => setRefresh((value) => value + 1);
@@ -1986,9 +1987,10 @@ export function useRemoteRailSessions(
   const [snapshot, setSnapshot] = useState<ReturnType<typeof useRemoteRailSessions>>(() =>
     cachedRailSnapshot(listedProjects),
   );
-  const [, setCapabilityVersion] = useState(0);
-  useEffect(() => subscribeRemoteCapabilities(() => setCapabilityVersion((v) => v + 1)), []);
-  const capabilityKey = sessionCapabilityKey(machines.map((machine) => machine.environmentId));
+  // The snapshot is a string, so a capability change on another machine renders nothing.
+  const capabilityKey = useSyncExternalStore(subscribeRemoteCapabilities, () =>
+    sessionCapabilityKey(machines.map((machine) => machine.environmentId)),
+  );
   useEffect(() => {
     const targets = (key ? key.split("\n") : []).flatMap((project) => {
       const remote = railProject(project);

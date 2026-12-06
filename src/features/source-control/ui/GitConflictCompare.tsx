@@ -5,7 +5,7 @@ import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionE
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { Select } from "../../../shared/ui/Select";
-import { t, useLocale } from "../../../shared/i18n/git";
+import { t, useT } from "../../../shared/i18n/git";
 import { useEffect, useMemo, useState } from "react";
 import { gitConflictStages, type GitConflictStages } from "../../../platform/tauri/fs";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
@@ -38,7 +38,7 @@ type Load =
  * Resolving happens in the editor or from the row; nothing here writes.
  */
 export function GitConflictCompare({ cwd, relative, onClose }: Props) {
-  const locale = useLocale();
+  const translate = useT();
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const shownCentrally = useConnectionErrorShownCentrally(
     load.status === "error" ? load.message : undefined,
@@ -69,9 +69,9 @@ export function GitConflictCompare({ cwd, relative, onClose }: Props) {
   });
 
   const comparisons = useMemo(
-    () => (load.status === "ready" ? comparisonsFor(load.stages) : null),
     // Translated labels follow the Git interface language.
-    [load, locale],
+    () => (load.status === "ready" ? comparisonsFor(load.stages, translate) : null),
+    [load, translate],
   );
   const selected = comparisons?.find((entry) => entry.id === pair);
   const compareOption = (entry: Comparison) => ({

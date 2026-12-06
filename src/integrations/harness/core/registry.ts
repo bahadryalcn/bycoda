@@ -55,7 +55,7 @@ import { TurnNotReadyError } from "./types";
 import { retireProviderEpoch, retireProviderOwnerAndCommands } from "./providerEpoch";
 import { providersRunOnHost, runProviderOperation } from "./hostOperation";
 import { publishProbedCatalog } from "./probedCatalogStore";
-import { defaultProviderAccountId } from "../../../features/providers/model/providerAccounts";
+import { defaultHarnessAccount } from "./auth";
 import type { AgentModel } from "../../../shared/model/agentModel";
 import {
   PROVIDER_CATALOG_HARNESSES,
@@ -1373,7 +1373,7 @@ async function refreshAdapterCatalog(
     harness: harness as (typeof PROVIDER_CATALOG_HARNESSES)[number],
     // The account list lives in this window's storage, which the Host cannot read.
     ...(harness === "claude" || harness === "codex"
-      ? { accountId: defaultProviderAccountId(harness) }
+      ? { accountId: defaultHarnessAccount(harness).id }
       : {}),
   });
   publishProbedCatalog(harness, published.models, published.live);

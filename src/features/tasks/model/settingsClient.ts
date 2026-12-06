@@ -1,10 +1,9 @@
 import { remoteRequest } from "../../connections/public/connections";
 import { t } from "../../../shared/i18n";
-import { machineDisplayName } from "../../automations/model/machineResults";
 import type { RemoteMachine } from "../../connections";
 import { invoke } from "@tauri-apps/api/core";
 import { backgroundMachines } from "../../automations/model/hostAutomationClient";
-import { machineCapabilities } from "../../automations/public/hostMachines";
+import { machineCapabilities, machineDisplayName } from "../../automations/public/hostMachines";
 import {
   HOST_SETTINGS,
   parseHostSettingsState,

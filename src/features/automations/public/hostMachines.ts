@@ -11,3 +11,4 @@ export {
   machineCapabilities,
   machineProjects,
 } from "../model/machineSnapshot";
+export { machineDisplayName } from "../model/machineResults";
