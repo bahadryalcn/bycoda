@@ -577,10 +577,9 @@ it("patches only owned organization fields, leaving last-use and forwards native
   await act(async () =>
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
   );
+  // Only the edited field is sent; last-use, forwards and untouched fields stay native-owned.
   expect(updateServerMetadata).toHaveBeenCalledExactlyOnceWith("ssh-stable", {
     group: "Work",
-    tags: ["linux"],
-    favorite: true,
   });
 });
 
@@ -597,11 +596,7 @@ it("explicitly clears a saved group instead of omitting the patch field", async 
   await act(async () =>
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
   );
-  expect(updateServerMetadata).toHaveBeenCalledWith("ssh-stable", {
-    group: "",
-    tags: ["linux"],
-    favorite: true,
-  });
+  expect(updateServerMetadata).toHaveBeenCalledWith("ssh-stable", { group: "" });
 });
 
 it("filters favorites without clearing hidden selection and resets inside the popover", async () => {
