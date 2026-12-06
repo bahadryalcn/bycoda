@@ -54,10 +54,16 @@ export function createMobileRuntime(
               `http://[::1]:${address.port}`,
             ]
           : [];
+      const hostTunnel = tunnels.publicHostUrl();
       return [
-        ...local,
-        ...(await proofRoutes()).map((route) => route.endpoint),
-        ...tunnels.publicPhoneUrls(),
+        ...new Set([
+          ...local,
+          ...(await proofRoutes()).map((route) => route.endpoint),
+          // Desktops pair and verify account routes over this Host's live Quick Tunnel even when
+          // phones over public tunnels is off; phone redemption and tunnel ingress still refuse phones.
+          ...(hostTunnel?.startsWith("https://") ? [hostTunnel] : []),
+          ...tunnels.publicPhoneUrls(),
+        ]),
       ];
     },
     phonesOverPublic: () => tunnels.allowsPhonesOverPublic(),
