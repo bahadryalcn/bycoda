@@ -7,6 +7,8 @@ pub struct GuardedMoveResult {
     pub path: String,
     pub recovery_path: String,
     pub receipt_path: String,
+    /// False after a clean move: the recovery directory is already gone.
+    pub recovery_retained: bool,
     pub warning: Option<String>,
 }
 
@@ -29,6 +31,7 @@ impl Task for GuardedMoveTask {
             path: result.path.to_string_lossy().into_owned(),
             recovery_path: result.recovery_path.to_string_lossy().into_owned(),
             receipt_path: result.receipt_path.to_string_lossy().into_owned(),
+            recovery_retained: result.recovery_retained,
             warning: result.warning,
         })
     }
