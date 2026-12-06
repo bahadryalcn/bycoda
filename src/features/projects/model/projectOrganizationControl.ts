@@ -14,18 +14,25 @@ import { formatSessionTitle } from "../../sessions/model/session";
 import { loadCustomTabGroupLabels, saveTabGroupLabel } from "../../workspace/model/tabGroups";
 import {
   createProjectGroup,
+  deleteProjectGroup,
   loadProjectGroups,
   saveProjectGroups,
   setProjectGroupAssignment,
   updateProjectGroup,
   type ProjectGroup,
 } from "./projectGroups";
-import { loadPinnedProjects, loadProjectRailOrder, saveProjectRailOrder } from "./recents";
+import {
+  loadPinnedProjects,
+  loadProjectRailOrder,
+  savePinnedProjects,
+  saveProjectRailOrder,
+} from "./recents";
 import {
   addSessionToFolder,
   arrangeFolderSessions,
   canMoveFolder,
   createFolderWithSessions,
+  dissolveFolder,
   folderDepth,
   loadSessionFolders,
   MAX_FOLDER_DEPTH,
@@ -83,6 +90,7 @@ export type ProjectOrganizationSnapshot = {
   name: string;
   customName: string;
   groupId: string | null;
+  pinned: boolean;
   appearance: ReturnType<typeof projectAppearance>;
   appearanceOptions: typeof appearanceOptions;
   groups: ({ id: string; name: string } & ReturnType<typeof groupAppearance>)[];
@@ -100,7 +108,12 @@ export type ProjectOrganizationSnapshot = {
     icon?: SessionFolder["icon"];
     background?: SessionFolder["background"];
   }[];
-  sessions: { id: string; title: string; appearance?: ReturnType<typeof sessionAppearance> }[];
+  sessions: {
+    id: string;
+    title: string;
+    pinned?: boolean;
+    appearance?: ReturnType<typeof sessionAppearance>;
+  }[];
   order: SessionOrder;
 };
 export type ProjectOrganizationStatus = {
@@ -112,6 +125,7 @@ type Change = Record<string, unknown> & { kind: string };
 type Deps = {
   sessions: (cwd: string) => Promise<SessionSummary[]>;
   renameSession: (sessionId: string, title: string, cwd: string) => Promise<void>;
+  pinSession: (sessionId: string, pinned: boolean, cwd: string) => Promise<void>;
   hash: (value: string) => Promise<string>;
   salt: () => string;
 };
@@ -125,6 +139,13 @@ const defaults: Deps = {
       title: formatSessionTitle(session.harness, title),
     });
     if (!saved) throw new Error("Session title could not be saved");
+  },
+  pinSession: async (sessionId, pinned, cwd) => {
+    const session = await getSession(sessionId);
+    if (!session || pathKey(session.cwd) !== pathKey(cwd))
+      throw new Error("Conversation is not in this project");
+    const saved = await updateOwnedSessionMetadata(sessionId, { pinned });
+    if (!saved) throw new Error("Session pin state could not be saved");
   },
   salt: () => crypto.randomUUID(),
   hash: async (value) =>
@@ -258,7 +279,7 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
     const raw = await reviewedMetadata();
     const stored = await deps.sessions(context.projectCwd);
     assert(context);
-    if (stored.length > 500)
+    if (stored.length > 5000)
       throw new Error("Project conversations exceed the organization review budget");
     const directory = buildMobileProjectDirectory([context.projectCwd]);
     const project = directory.projects.find(
@@ -270,6 +291,7 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
       .map((row) => ({
         id: row.id,
         title: row.title.slice(0, 1000),
+        ...(row.pinned ? { pinned: true } : {}),
         appearance: sessionAppearance(row.id),
       }));
     const ownIds = new Set(sessions.map((row) => row.id));
@@ -307,6 +329,7 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
       appearance: projectAppearance(context.projectCwd),
       appearanceOptions,
       groupId: project.groupId ?? null,
+      pinned: !project.groupId && pinned.has(pathKey(context.projectCwd)),
       groups: groups
         .filter((row) => groupIds.has(row.id))
         .map((group) => ({
@@ -465,11 +488,36 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
           const groupId = change.groupId as string | null;
           save = () => {
             setProjectGroupAssignment(context.projectCwd, groupId);
+            if (groupId !== null) {
+              const currentPins = loadPinnedProjects();
+              const nextPins = currentPins.filter(
+                (item) => pathKey(item) !== pathKey(context.projectCwd),
+              );
+              if (nextPins.length !== currentPins.length) savePinnedProjects(nextPins);
+            }
           };
           verify = () =>
             buildMobileProjectDirectory([context.projectCwd]).projects.find(
               (row) => pathKey(row.cwd) === pathKey(context.projectCwd),
             )?.groupId === (groupId ?? undefined);
+          break;
+        }
+        case "projectPin": {
+          exact(change, ["kind", "pinned"]);
+          if (typeof change.pinned !== "boolean")
+            throw new Error("Specify true or false for projectPin");
+          if (change.pinned && current.snapshot.groupId !== null)
+            throw new Error("Only ungrouped projects can be pinned");
+          const wantPinned = change.pinned;
+          save = () => {
+            const existing = loadPinnedProjects().filter(
+              (item) => pathKey(item) !== pathKey(context.projectCwd),
+            );
+            savePinnedProjects(wantPinned ? [...existing, context.projectCwd] : existing);
+          };
+          verify = () =>
+            loadPinnedProjects().some((item) => pathKey(item) === pathKey(context.projectCwd)) ===
+            wantPinned;
           break;
         }
         case "groupCreate": {
@@ -478,6 +526,15 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
           const created = { ...createProjectGroup(current.groups), name: label };
           save = ({ createGroup }) => createGroup(created);
           verify = () => loadProjectGroups().some((row) => row.id === created.id);
+          break;
+        }
+        case "groupDelete": {
+          exact(change, ["kind", "groupId"]);
+          const target = group(change.groupId);
+          save = () => {
+            if (!deleteProjectGroup(target.id)) throw new Error("Could not delete project group");
+          };
+          verify = () => !loadProjectGroups().some((row) => row.id === target.id);
           break;
         }
         case "projectMove": {
@@ -517,11 +574,10 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
           break;
         }
         case "groupMove": {
-          exact(change, ["kind", "step"]);
-          const group = current.groups.find((row) => row.id === current.snapshot.groupId);
-          if (!group || !current.groupIds.has(group.id)) throw new Error("Group is unavailable");
+          exact(change, ["kind", "step", "groupId"]);
+          const target = group(change.groupId ?? current.snapshot.groupId);
           const visible = current.groups.filter((row) => current.groupIds.has(row.id));
-          const next = reordered(current.groups, visible, move(visible, group, change.step));
+          const next = reordered(current.groups, visible, move(visible, target, change.step));
           save = () => {
             if (!saveProjectGroups(next)) throw new Error("Could not save group order");
           };
@@ -619,6 +675,12 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
           saveFolders(reorderSessionFolders(current.folders, selected));
           break;
         }
+        case "folderDelete": {
+          exact(change, ["kind", "folderId"]);
+          const target = folder(change.folderId);
+          saveFolders(dissolveFolder(current.folders, target.id));
+          break;
+        }
         case "sessionName": {
           exact(change, ["kind", "sessionId", "name"]);
           const [sessionId] = sessions([change.sessionId]);
@@ -628,6 +690,19 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
             (await deps.sessions(context.projectCwd)).some(
               (row) =>
                 row.id === sessionId && (row.title === title || row.title.endsWith(` · ${title}`)),
+            );
+          break;
+        }
+        case "sessionPin": {
+          exact(change, ["kind", "sessionId", "pinned"]);
+          const [sessionId] = sessions([change.sessionId]);
+          if (typeof change.pinned !== "boolean")
+            throw new Error("Specify true or false for sessionPin");
+          const wantPinned = change.pinned;
+          save = () => deps.pinSession(sessionId, wantPinned, context.projectCwd);
+          verify = async () =>
+            (await deps.sessions(context.projectCwd)).some(
+              (row) => row.id === sessionId && Boolean(row.pinned) === wantPinned,
             );
           break;
         }
@@ -694,11 +769,17 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
         if (!(await verify!())) throw new Error("Organization save could not be verified");
       }, context.privacyRequestId);
       receipt.status = { state: "applied", snapshot: (await capture(context)).snapshot };
-    } catch {
+    } catch (error) {
+      const detail =
+        error instanceof Error &&
+        error.message &&
+        !error.message.includes("\n") &&
+        error.message.length <= 240
+          ? error.message
+          : "The organization change could not be verified. Refresh the desktop state before another change.";
       receipt.status = {
         state: "failed",
-        message:
-          "The organization change could not be verified. Refresh the desktop state before another change.",
+        message: detail,
       };
     }
     return receipt.status;
