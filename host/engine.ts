@@ -1219,6 +1219,8 @@ export class HostEngine {
     installHostAdditionalDirsResolver(
       join(dirname(store.attachmentDir), "session-additional-dirs.json"),
     );
+    // Adapters read agent defaults (Claude hooks) from the in-process snapshot this fills.
+    void readHostAgentDefaults(store).catch(() => undefined);
     const checkpointRoot = join(dirname(store.attachmentDir), "checkpoints");
     this.checkpoints = new HostCheckpoints(
       checkpointRoot,

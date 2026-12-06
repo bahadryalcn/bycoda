@@ -383,13 +383,6 @@ describe("settings pages", () => {
       selector: '[aria-label="Show Claude Code in the model picker"][role="switch"]',
     },
     {
-      section: "providers",
-      key: "bycoda.claudeHooks",
-      initial: "1",
-      next: "0",
-      selector: '[aria-label="Claude Code hooks"][role="switch"]',
-    },
-    {
       section: "notifications",
       key: "bycoda.sounds",
       initial: "1",
@@ -487,6 +480,23 @@ describe("settings pages", () => {
       expect(control()!.getAttribute("aria-checked"), key).toBe("false");
     },
   );
+
+  it("shows the Host's Claude hooks default and refreshes it after the Host snapshot changes", async () => {
+    localStorage.setItem(
+      "bycoda.lastModel",
+      JSON.stringify({ harness: "claude", model: "claude:opus-5" }),
+    );
+    await render("providers");
+    const control = () =>
+      container.querySelector('[aria-label="Claude Code hooks"][role="switch"]');
+    expect(control()?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => {
+      acceptAgentDefaults({
+        agentDefaults: { ...DEFAULT_AGENT_DEFAULTS, version: 2, claudeHooks: false },
+      });
+    });
+    expect(control()?.getAttribute("aria-checked")).toBe("false");
+  });
 
   it("refreshes the mounted daily summary time when another window saves it", async () => {
     await render("notifications");

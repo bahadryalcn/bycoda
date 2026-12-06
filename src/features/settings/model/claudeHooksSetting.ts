@@ -1,19 +1,14 @@
-import { storedFlag } from "../../../shared/lib/storedSetting";
+import { loadAgentDefault, saveAgentDefault, subscribeAgentDefaults } from "./agentDefaultsStore";
 
 export const CLAUDE_HOOKS_DEFAULT = true;
 
-const claudeHooksSetting = storedFlag(
-  "bycoda.claudeHooks",
-  CLAUDE_HOOKS_DEFAULT,
-  "bycoda:claude-hooks-change",
-  true,
-);
-export const subscribeClaudeHooks = claudeHooksSetting.subscribe;
+/** A Host-owned agent default, so the Claude adapter running in the Host sees the owner's choice. */
+export const subscribeClaudeHooks = subscribeAgentDefaults;
 
 export function loadClaudeHooks(): boolean {
-  return claudeHooksSetting.load() ?? CLAUDE_HOOKS_DEFAULT;
+  return loadAgentDefault("claudeHooks");
 }
 
 export function saveClaudeHooks(value: boolean) {
-  claudeHooksSetting.save(value);
+  saveAgentDefault("claudeHooks", value);
 }

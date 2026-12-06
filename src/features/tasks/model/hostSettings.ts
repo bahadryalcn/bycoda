@@ -24,6 +24,8 @@ export type AgentDefaults = {
   streamingTextMode: StreamingTextMode;
   archiveMergedSessions: boolean;
   archiveInactiveDays: number;
+  /** Whether the user's own Claude Code hooks run in Bycoda sessions; read by the Host adapter. */
+  claudeHooks: boolean;
 };
 export type AgentDefaultsRecord = AgentDefaults & {
   schemaVersion: 1;
@@ -41,6 +43,7 @@ export const DEFAULT_AGENT_DEFAULTS: AgentDefaultsRecord = {
   streamingTextMode: "paced",
   archiveMergedSessions: false,
   archiveInactiveDays: 0,
+  claudeHooks: true,
 };
 
 /** Strict patch validation; missing fields retain the Host's current value. */
@@ -59,6 +62,7 @@ export function parseAgentDefaults(
     "autoContinueInterrupted",
     "resumeAtReset",
     "archiveMergedSessions",
+    "claudeHooks",
   ] as const) {
     if (v[key] === undefined) continue;
     if (typeof v[key] !== "boolean") throw new Error(`Invalid ${key}`);

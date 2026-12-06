@@ -1,6 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 import { HostStore } from "../store";
 import { HostLimits } from "../limits";
+import { loadClaudeHooks } from "../../src/features/settings/model/claudeHooksSetting";
 import {
   forgetArchivePullRequest,
   hasMergedArchivePullRequest,
@@ -106,4 +107,13 @@ it("saves behavior defaults and accepts owner-enabled automatic archive with dra
     agentDefaults: { archiveMergedSessions: false, archiveInactiveDays: 0 },
     expectedAgentDefaultsVersion: 3,
   });
+});
+it("publishes the Claude hooks default to the in-process snapshot the adapter reads", async () => {
+  const { store, limits } = setup();
+  await readHostAgentDefaults(store);
+  expect(loadClaudeHooks()).toBe(true);
+  await limits.save({ agentDefaults: { claudeHooks: false }, expectedAgentDefaultsVersion: 0 });
+  expect(loadClaudeHooks()).toBe(false);
+  await limits.save({ agentDefaults: { claudeHooks: true }, expectedAgentDefaultsVersion: 1 });
+  expect(loadClaudeHooks()).toBe(true);
 });

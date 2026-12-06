@@ -48,7 +48,6 @@ const CONFIRMED_EVENTS = new Set([
   "bycoda.notesEnabled",
   "bycoda.liveAgentsEnabled",
   "bycoda.keepAwakeScreen",
-  "bycoda.claudeHooks",
 ]);
 
 describe.each([
@@ -93,13 +92,6 @@ describe.each([
     settings.saveCrewSceneEnabled,
     true,
     "bycoda:crew-scene-enabled-change",
-  ],
-  [
-    "bycoda.claudeHooks",
-    settings.loadClaudeHooks,
-    settings.saveClaudeHooks,
-    true,
-    "bycoda:claude-hooks-change",
   ],
   [
     "bycoda.bodyGlass",
