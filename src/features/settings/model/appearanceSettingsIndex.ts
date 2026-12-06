@@ -1,7 +1,7 @@
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { t } from "../../../shared/i18n/core";
 import type { SettingsEntry } from "./settings";
-import { FILE_REF_KINDS, type FileRefKind } from "../../../shared/lib/fileReferenceKind";
+import type { FileRefKind } from "../../../shared/lib/fileReferenceKind";
 
 /** Names of the file kinds whose reference color the Chat appearance tab sets. */
 export const FILE_KIND_LABELS: Record<FileRefKind, () => string> = {
@@ -82,14 +82,6 @@ export const APPEARANCE_SETTINGS_INDEX: SettingsEntry[] = [
       return label();
     },
     keywords,
-  })),
-  ...FILE_REF_KINDS.map((kind) => ({
-    id: `file-tone-${kind}`,
-    section: "appearance" as const,
-    get label() {
-      return FILE_KIND_LABELS[kind]();
-    },
-    keywords: `file reference color tone ${kind} dosya renk`,
   })),
   {
     id: "tab-animations",

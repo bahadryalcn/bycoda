@@ -153,7 +153,11 @@ export function MessagingAccountsCard({
                     ) : null}
                     <Button
                       disabled={saving.length > 0 || removing !== null || target === account.id}
-                      disabledReason={t("Wait for the current operation to finish")}
+                      disabledReason={
+                        target === account.id
+                          ? undefined
+                          : t("Wait for the current operation to finish")
+                      }
                       onClick={() => open(account.id)}
                     >
                       {t("Edit")}
@@ -245,6 +249,7 @@ export function AccountFormActions({
   saving,
   error,
   disabled = false,
+  disabledReason,
   onSave,
   onCancel,
   children,
@@ -252,6 +257,7 @@ export function AccountFormActions({
   saving: boolean;
   error: string | null;
   disabled?: boolean;
+  disabledReason?: string;
   onSave: () => void;
   onCancel?: () => void;
   /** Extra actions before Save, such as Microsoft sign-in. */
@@ -261,6 +267,11 @@ export function AccountFormActions({
     <>
       <div className="integration-actions">
         {children}
+        {onCancel ? (
+          <Button variant="ghost" disabled={saving} onClick={onCancel}>
+            {t("Cancel")}
+          </Button>
+        ) : null}
         <Button
           variant="primary"
           stableWidth
@@ -268,16 +279,11 @@ export function AccountFormActions({
           loading={saving}
           loadingLabel={t("Saving and testing…")}
           disabled={disabled}
-          disabledReason={t("Wait for the current operation to finish")}
+          disabledReason={saving ? t("Wait for the current operation to finish") : disabledReason}
           onClick={onSave}
         >
           {error ? t("Retry save and test") : t("Save and test connection")}
         </Button>
-        {onCancel ? (
-          <Button disabled={saving} onClick={onCancel}>
-            {t("Cancel")}
-          </Button>
-        ) : null}
       </div>
       <InboxConnectionError error={error} />
     </>

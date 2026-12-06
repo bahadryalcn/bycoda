@@ -25,7 +25,7 @@ import { Alert } from "../../../shared/ui/Alert";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { SkillList } from "./SkillList";
-import { TextField } from "../../../shared/ui/TextField";
+import { SearchInput } from "../../../shared/ui/SearchInput";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { pathKey } from "../../../shared/lib/paths";
 import { Button } from "../../../shared/ui/Button";
@@ -311,6 +311,7 @@ export function SkillsPage({
     if (target?.isConnected) target.focus();
   });
   // Move focus into the preview and restore it when the preview closes.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Manages preview Escape listener and DOM focus lifecycle while preview is open.
   useEffect(() => {
     if (!previewOpen) return;
     closePreview.current?.focus();
@@ -329,6 +330,7 @@ export function SkillsPage({
     };
   }, [previewOpen]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads SKILL.md preview content from local filesystem or remote Host when previewSkill changes.
   useEffect(() => {
     let cancelled = false;
     setPreviewText(null);
@@ -369,6 +371,7 @@ export function SkillsPage({
       refreshScope.current !== "local",
   );
   // Only scope changes and explicit refreshes can start a load.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads local skills from disk when workspace scope or explicit refresh changes.
   useEffect(() => {
     let cancelled = false;
     const changedScope = localScope.current !== cwd;
@@ -401,6 +404,7 @@ export function SkillsPage({
   const machinesKey = machines
     .map((machine) => `${machine.environmentId}\n${machine.cwd}`)
     .join("\0");
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads skills per connected remote machine when machinesKey or explicit refresh changes.
   useEffect(() => {
     let cancelled = false;
     for (const machine of machines) {
@@ -465,10 +469,10 @@ export function SkillsPage({
     return () => {
       cancelled = true;
     };
-    // `machines` is keyed by `machinesKey`: a new list of the same machines must not reload.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `machines` is keyed by `machinesKey` so a new list of the same machines does not reload.
   }, [machinesKey, reload]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribes to skill change, storage, and app foreground events while mounted.
   useEffect(() => {
     const onChange = (): void => {
       setDisabledPaths(loadDisabledSkillPaths());
@@ -493,6 +497,7 @@ export function SkillsPage({
     };
   }, []);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs local and remote skill policy state when machine topology or explicit refresh changes.
   useEffect(() => {
     let cancelled = false;
     const topologyChanged = policyScopes.current !== machinesKey;
@@ -548,8 +553,7 @@ export function SkillsPage({
     return () => {
       cancelled = true;
     };
-    // Machine identity and cwd are represented by machinesKey.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Machine identity and cwd are represented by machinesKey.
   }, [machinesKey, reload]);
 
   // This computer first, then each connected machine: the order of presence marks.
@@ -815,7 +819,7 @@ export function SkillsPage({
 
   const machineAlerts = lists.flatMap((list) => {
     const id = list.machine?.environmentId ?? "local";
-    const failure = (list.machine ? list.error : null) ?? policyErrors[id];
+    const failure = (list.machine || skills !== null ? list.error : null) ?? policyErrors[id];
     if (!failure && list.machine && list.truncated && list.skills)
       return [
         <InlineMessage key={`${id}:truncated`} tone="warning">
@@ -846,11 +850,9 @@ export function SkillsPage({
   const filterField = (
     <div className={styles.headingRow}>
       <div className={styles.filter}>
-        <TextField
+        <SearchInput
           ref={filterInput}
-          type="search"
-          label={t("Filter skills")}
-          hideLabel
+          appearance="field"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t("Search skills")}
@@ -933,6 +935,7 @@ export function SkillsPage({
           <div className={styles.feedback}>
             <Alert
               tone="danger"
+              onDismiss={() => setGroupError(null)}
               extra={
                 <ErrorDetails detail={groupError} title={t("Could not change the skill group.")} />
               }

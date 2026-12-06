@@ -240,3 +240,43 @@ it("opens the detail on clicking a background command and updates incoming outpu
   );
   expect(container.querySelector('[role="dialog"]')).toBeNull();
 });
+
+it("shows only the delegated task brief in the prompt card without a duplicate full-prompt disclosure", () => {
+  const delegated: Block = {
+    id: "delegated-prompt",
+    role: "tool",
+    text: "WP3: Projects list",
+    tool: { kind: "subagent", status: "completed" },
+    agentRun: {
+      name: "WP3: Projects list",
+      prompt:
+        "You are a subagent started by another assistant. The task below comes from that assistant.\n" +
+        "- Scope your work to the requested outcome.\n\n" +
+        "Task:\n" +
+        "WP3: Projects list\n\nImplement the projects list.",
+      steps: [],
+    },
+  };
+  act(() =>
+    root.render(
+      createElement(
+        "div",
+        { "data-session-drop": "" },
+        createElement(SubagentSheet, {
+          block: delegated,
+          busy: false,
+          visible: true,
+          onClose: vi.fn(),
+        }),
+      ),
+    ),
+  );
+  const promptSection = container.querySelector('section[aria-label="Prompt"]');
+  expect(promptSection).not.toBeNull();
+  expect(promptSection?.textContent).toContain("WP3: Projects list");
+  expect(promptSection?.textContent).toContain("Implement the projects list.");
+  expect(promptSection?.textContent).not.toContain(
+    "You are a subagent started by another assistant.",
+  );
+  expect(promptSection?.querySelector("details")).toBeNull();
+});

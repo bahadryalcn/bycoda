@@ -25,9 +25,11 @@ const KEY_COPY: Record<VoiceCloudProvider, { label: () => string; description: (
 export function VoiceCloudKey({
   provider,
   onSaved,
+  onStatusChange,
 }: {
   provider: VoiceCloudProvider;
   onSaved?: () => void;
+  onStatusChange?: (saved: boolean | undefined) => void;
 }) {
   const copy = KEY_COPY[provider];
   const [saved, setSaved] = useState<boolean | undefined>();
@@ -40,6 +42,8 @@ export function VoiceCloudKey({
   const mounted = useRef(true);
   const generation = useRef(0);
   const previousProvider = useRef(provider);
+  const statusCallback = useRef(onStatusChange);
+  statusCallback.current = onStatusChange;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Own the mounted Host credential-status request and discard results after provider changes or unmount.
   useEffect(() => {
     let active = true;
@@ -50,6 +54,7 @@ export function VoiceCloudKey({
     }
     mounted.current = true;
     setSaved(undefined);
+    statusCallback.current?.(undefined);
     setBusy(null);
     setError(undefined);
     setChecking(true);
@@ -57,10 +62,16 @@ export function VoiceCloudKey({
     void localVoiceBackend
       .cloudStatus()
       .then((status) => {
-        if (active) setSaved(status[provider]);
+        if (active) {
+          setSaved(status[provider]);
+          statusCallback.current?.(status[provider]);
+        }
       })
       .catch(() => {
-        if (active) setStatusError(true);
+        if (active) {
+          setStatusError(true);
+          statusCallback.current?.(undefined);
+        }
       })
       .finally(() => {
         if (active) setChecking(false);
@@ -78,6 +89,7 @@ export function VoiceCloudKey({
       const status = await localVoiceBackend.setCloudKey(provider, value);
       if (!mounted.current || request !== generation.current) return;
       setSaved(status[provider]);
+      statusCallback.current?.(status[provider]);
       setKey("");
       onSaved?.();
     } catch (cause) {
@@ -154,9 +166,11 @@ export function VoiceCloudKey({
           disabledReason={
             busy !== null
               ? t("Wait for the current key action to finish.")
-              : saved === undefined
-                ? t("Checking the saved key first.")
-                : undefined
+              : statusError
+                ? t("Could not check saved key. Retry status before changing it.")
+                : saved === undefined
+                  ? t("Checking the saved key first.")
+                  : undefined
           }
         >
           {t("Save")}

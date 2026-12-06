@@ -3,7 +3,7 @@ import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { SettingsFeedback } from "../../../shared/ui/settings";
 import { useContext, useEffect, useRef, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternal } from "../../../platform/tauri/openExternal";
 import { t, useLocale } from "../../../shared/i18n";
 import { AgentMarkdown } from "../../sessions/public/AgentMarkdown";
 import { POLICIES } from "../model/policies";
@@ -37,6 +37,7 @@ export function PoliciesSettings() {
   const mailAttempt = useRef(0);
   const contactError = contactErrorContext === context;
   const headings = [...body.matchAll(/^##\s+(.+)$/gm)].map((match) => match[1]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Invalidates in-flight external mailto opens when policy document context changes or unmounts.
   useEffect(() => {
     mailAttempt.current += 1;
     return () => {
@@ -58,7 +59,7 @@ export function PoliciesSettings() {
         const origin = currentContext.current;
         const attempt = ++mailAttempt.current;
         setContactErrorContext(null);
-        void openUrl("mailto:info@bycoda.codes").catch(() => {
+        void openExternal("mailto:info@bycoda.codes").catch(() => {
           if (origin === currentContext.current && attempt === mailAttempt.current)
             setContactErrorContext(origin);
         });
@@ -88,6 +89,26 @@ export function PoliciesSettings() {
             onChange={setLanguageOverride}
           />
         </div>
+        {headings.length > 1 ? (
+          <Select
+            hideLabel
+            label={t("Document sections")}
+            value=""
+            options={[
+              { value: "", label: t("Jump to section") },
+              ...headings.map((label, index) => ({ value: String(index), label })),
+            ]}
+            onChange={(value) => {
+              if (value === "") return;
+              const heading =
+                reader.current?.querySelectorAll<HTMLElement>(".policy-document h2")[Number(value)];
+              if (!heading) return;
+              heading.tabIndex = -1;
+              heading.scrollIntoView({ block: "start" });
+              heading.focus({ preventScroll: true });
+            }}
+          />
+        ) : null}
         <InfoPopover>
           <p>
             {t(
@@ -99,28 +120,16 @@ export function PoliciesSettings() {
           ) : null}
         </InfoPopover>
       </div>
-      {headings.length > 1 ? (
-        <Select
-          hideLabel
-          label={t("Document sections")}
-          value=""
-          options={[
-            { value: "", label: t("Jump to section") },
-            ...headings.map((label, index) => ({ value: String(index), label })),
-          ]}
-          onChange={(value) => {
-            if (value === "") return;
-            const heading =
-              reader.current?.querySelectorAll<HTMLElement>(".policy-document h2")[Number(value)];
-            if (!heading) return;
-            heading.tabIndex = -1;
-            heading.scrollIntoView({ block: "start" });
-            heading.focus({ preventScroll: true });
-          }}
-        />
-      ) : null}
       {contactError ? (
-        <SettingsFeedback state="error">
+        <SettingsFeedback
+          state="error"
+          action={{
+            label: t("Copy"),
+            onClick: () => {
+              void navigator.clipboard?.writeText("info@bycoda.codes").catch(() => {});
+            },
+          }}
+        >
           {t("Could not open your email app. Copy info@bycoda.codes into your email app.")}
         </SettingsFeedback>
       ) : null}

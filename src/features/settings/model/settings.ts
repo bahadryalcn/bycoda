@@ -415,12 +415,20 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   },
   {
     id: "file-access",
-    section: "groupLock",
+    section: "permissions",
     get label() {
       return t("Files, projects and skills");
     },
     keywords:
       "files folders projects skills permission access dosya klasör proje skill izin erişim",
+  },
+  {
+    id: "diagnostic-logs",
+    section: "groupLock",
+    get label() {
+      return t("Share diagnostic logs");
+    },
+    keywords: "diagnostics crash logs report privacy tanı günlük hata raporu",
   },
   {
     id: "prompt-templates",
@@ -547,7 +555,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   },
   {
     id: "external-mcp-access",
-    section: "groupLock",
+    section: "mcp",
     get label() {
       return t("External MCP access");
     },
@@ -1133,7 +1141,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   ...[
     {
       id: "file-access-permissions",
-      section: "groupLock",
+      section: "permissions",
       label: () => t("Advanced: file access and agent permissions"),
       keywords: "file access permission approval rules native consent dosya erişim izin onay",
     },
@@ -1511,7 +1519,10 @@ function matchScore(needle: string, label: string, keywords?: string): number | 
   if (labels.some((value) => value === needle)) return 0;
   if (labels.some((value) => value.startsWith(needle))) return 1;
   if (labels.some((value) => value.includes(needle))) return 2;
+  const hay = keywords ? `${labels.join(" ")} ${keywords.toLowerCase()}` : labels.join(" ");
   if (keywords?.toLowerCase().includes(needle)) return 3;
+  const tokens = needle.split(/\s+/).filter(Boolean);
+  if (tokens.length > 1 && tokens.every((token) => hay.includes(token))) return 4;
   return null;
 }
 
@@ -1584,8 +1595,10 @@ export function searchSettings(
     });
   }
 
+  const hasDirectMatch = scored.some((item) => item.score < 4);
+  const filtered = hasDirectMatch ? scored.filter((item) => item.score < 4) : scored;
   const seen = new Set<string>();
-  return scored
+  return filtered
     .sort((a, b) => a.score - b.score || a.result.label.localeCompare(b.result.label))
     .filter(({ result }) => {
       const target = `${result.section}:${result.settingId ?? "*"}`;

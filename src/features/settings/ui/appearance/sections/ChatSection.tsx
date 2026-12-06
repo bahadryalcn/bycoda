@@ -26,7 +26,6 @@ export function ChatSection({ appearance }: { appearance: AppearanceSettings }) 
             feedback={
               <AppearanceSaveFeedback
                 settingIds={[
-                  "appearance-preferences",
                   "transcript-surface",
                   "transcript-surface-opacity",
                   "transcript-surface-blur",

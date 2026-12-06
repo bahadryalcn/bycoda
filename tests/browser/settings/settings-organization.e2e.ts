@@ -108,6 +108,7 @@ for (const theme of ["light", "dark"])
             "code-word-wrap": "Word wrap",
             "git-generation-default": "Commit and pull request generation",
             "mask-emails": "Mask account emails",
+            "file-access": "Files, projects and skills",
           }).map(([id, label]) => [id, messages[label] ?? label]),
         );
         const search = page.locator(".settings-search");
@@ -141,6 +142,7 @@ for (const theme of ["light", "dark"])
         await expect(page.locator("#setting-diff-view")).toBeVisible();
         await expect(page.locator("#setting-project-worktrees")).toBeVisible();
         await jump("mask-emails", "groupLock");
+        await jump("file-access", "permissions");
         await expect(page.locator("#setting-file-access")).toBeVisible();
         const panel = page.locator("[role=tabpanel]");
         expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);

@@ -2,9 +2,9 @@ import { useStoredPreferenceState } from "../../../shared/hooks/useStoredPrefere
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { openFeedbackDialog } from "../../account";
 import { Button } from "../../../shared/ui/Button";
-import { Text } from "../../../shared/ui/Text";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { Code } from "../../../shared/ui/Code";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { SettingsFeedback } from "../../../shared/ui/settings";
 import {
   installPendingUpdate,
@@ -78,8 +78,13 @@ export function GeneralPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: stri
     subscribeMinimizeToTray,
   );
   const onMinimizeToTray = (next: boolean) => {
-    saveMinimizeToTray(next);
-    setMinimizeToTray(next);
+    commitPower("minimize-to-tray", {
+      write: () => {
+        saveMinimizeToTray(next);
+        setMinimizeToTray(next);
+      },
+      verify: () => loadMinimizeToTray() === next,
+    });
   };
   const keepAwake = useSyncExternalStore(
     subscribeKeepAwakeEnabled,
@@ -103,17 +108,22 @@ export function GeneralPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: stri
   } = useConfirmedPreferences();
   const onKeepAwake = (next: boolean) => {
     commitPower("keep-awake", {
-      write: () => saveAgentDefaultConfirmed("keepAwakeWhileAgentsWork", next),
+      write: () => saveAgentDefaultConfirmed("keepAwakeWhileAgentsWork", next, { silent: true }),
     });
   };
   const onKeepAwakeHoldAfter = (next: string) => {
     if (isKeepAwakeHoldAfter(next))
       commitPower("keep-awake-duration", {
-        write: () => saveAgentDefaultConfirmed("keepAwakeHoldAfter", next),
+        write: () => saveAgentDefaultConfirmed("keepAwakeHoldAfter", next, { silent: true }),
       });
   };
   const onKeepAwakeScreen = (next: boolean) => {
-    saveKeepAwakeScreen(next);
+    commitPower("keep-awake-screen", {
+      write: () => {
+        saveKeepAwakeScreen(next);
+      },
+      verify: () => loadKeepAwakeScreen() === next,
+    });
   };
   // The shell confirms first; this restores only the settings on this page.
   useSettingsPageReset(async () => {
@@ -177,10 +187,18 @@ export function GeneralPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: stri
           <Row
             id="minimize-to-tray"
             label={t("Minimize to tray")}
-            modified={minimizeToTray !== MINIMIZE_TO_TRAY_DEFAULT}
+            feedback={powerFeedback("minimize-to-tray")}
+            modified={
+              minimizeToTray !== MINIMIZE_TO_TRAY_DEFAULT && !powerPending("minimize-to-tray")
+            }
             onReset={() => onMinimizeToTray(MINIMIZE_TO_TRAY_DEFAULT)}
           >
-            <Toggle label={t("Minimize to tray")} on={minimizeToTray} onChange={onMinimizeToTray} />
+            <Toggle
+              label={t("Minimize to tray")}
+              on={minimizeToTray}
+              onChange={onMinimizeToTray}
+              disabled={powerPending("minimize-to-tray")}
+            />
           </Row>
         </Group>
       )}
@@ -209,6 +227,7 @@ export function GeneralPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: stri
           feedback={powerFeedback("keep-awake-duration")}
           label={t("After agents finish")}
           dependsOn={keepAwake}
+          disabledReason={t("Prevent sleep while agents work")}
           modified={
             keepAwake &&
             keepAwakeHoldAfter !== KEEP_AWAKE_HOLD_AFTER_DEFAULT &&
@@ -228,15 +247,21 @@ export function GeneralPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: stri
         <Row
           id="keep-awake-screen"
           label={t("Keep the screen on")}
+          feedback={powerFeedback("keep-awake-screen")}
           dependsOn={keepAwake}
-          modified={keepAwake && keepAwakeScreen !== KEEP_AWAKE_SCREEN_DEFAULT}
+          disabledReason={t("Prevent sleep while agents work")}
+          modified={
+            keepAwake &&
+            keepAwakeScreen !== KEEP_AWAKE_SCREEN_DEFAULT &&
+            !powerPending("keep-awake-screen")
+          }
           onReset={() => onKeepAwakeScreen(KEEP_AWAKE_SCREEN_DEFAULT)}
         >
           <Toggle
             label={t("Keep the screen on")}
             on={keepAwakeScreen}
             onChange={onKeepAwakeScreen}
-            disabled={!keepAwake}
+            disabled={!keepAwake || powerPending("keep-awake-screen")}
           />
         </Row>
       </Group>
@@ -255,7 +280,7 @@ export function HelpSettings() {
   return (
     <>
       <Group title={t("Setup and help")}>
-        <Row id="getting-started" label={null}>
+        <Row id="getting-started" label={t("Getting started")}>
           <div className="flex flex-wrap items-center gap-2">
             {/* The tour request closes Settings and points at the workspace controls. */}
             <Button
@@ -274,7 +299,7 @@ export function HelpSettings() {
             </Button>
           </div>
         </Row>
-        <Row id="usage-guide" label={null}>
+        <Row id="usage-guide" label={t("Usage guide")}>
           {/* The guide request closes Settings and walks through the workspace. */}
           <Button variant="ghost" startIcon={<BookOpen aria-hidden />} onClick={openUsageGuide}>
             {t("Open guide…")}
@@ -282,7 +307,7 @@ export function HelpSettings() {
         </Row>
         <Row
           id="send-feedback"
-          label={null}
+          label={t("Send feedback")}
           info={t(
             "Nothing from your sessions, code, logs or file paths is attached automatically. Do not paste passwords, tokens or other secrets.",
           )}
@@ -297,12 +322,12 @@ export function HelpSettings() {
         </Row>
       </Group>
 
-      <DiagnosticsGroup />
-
       <Group title={t("About")}>
         <BuildIdentityDetails />
         <ProductDetails />
       </Group>
+
+      <DiagnosticsGroup />
     </>
   );
 }
@@ -389,6 +414,10 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
               ? t("Update check failed.")
               : null;
 
+  const showStatusFeedback =
+    (snapshot.phase !== "idle" && snapshot.phase !== "checking") || updatesEnabled === false;
+  const hasFeedback = metadataError || showStatusFeedback || snapshot.phase === "downloading";
+
   return (
     <>
       <Row
@@ -397,60 +426,65 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
         label={
           <span className="flex min-w-0 flex-wrap items-baseline gap-2">
             {t("Version")}
-            <Text
-              as="span"
-              size="secondary"
-              tone="secondary"
-              leading="inherit"
-              className="general-version"
-            >
-              {snapshot.currentVersion}
-            </Text>
+            {snapshot.currentVersion === "…" ? (
+              <LoadingText size="caption">{t("Loading…")}</LoadingText>
+            ) : (
+              <Code>{snapshot.currentVersion}</Code>
+            )}
           </span>
         }
         feedback={
-          <div className="grid min-w-0 gap-2">
-            {metadataError ? (
-              <SettingsFeedback
-                state="error"
-                action={{
-                  label: t("Retry"),
-                  onClick: () => setMetadataAttempt((attempt) => attempt + 1),
-                }}
-              >
-                {t("Could not read update information.")}
-              </SettingsFeedback>
-            ) : null}
-            {(snapshot.phase !== "idle" && snapshot.phase !== "checking") ||
-            updatesEnabled === false ? (
-              <SettingsFeedback
-                state={
-                  snapshot.phase === "error"
-                    ? "error"
-                    : updatesEnabled === false || hasUpdate
-                      ? "warning"
-                      : snapshot.phase === "current"
-                        ? "success"
-                        : "loading"
-                }
-                extra={
-                  snapshot.phase === "error" && updatesEnabled !== false && snapshot.error ? (
-                    <ErrorDetails title={t("Update check failed.")} detail={snapshot.error} />
-                  ) : undefined
-                }
-              >
-                {status}
-              </SettingsFeedback>
-            ) : null}
-            {snapshot.phase === "downloading" ? (
-              <Progress
-                compact
-                label={t("Downloading…")}
-                value={snapshot.progress ?? undefined}
-                max={100}
-              />
-            ) : null}
-          </div>
+          hasFeedback ? (
+            <div className="grid min-w-0 gap-2">
+              {metadataError ? (
+                <SettingsFeedback
+                  state="error"
+                  action={{
+                    label: t("Retry"),
+                    onClick: () => setMetadataAttempt((attempt) => attempt + 1),
+                  }}
+                >
+                  {t("Could not read update information.")}
+                </SettingsFeedback>
+              ) : null}
+              {showStatusFeedback ? (
+                <SettingsFeedback
+                  state={
+                    snapshot.phase === "error"
+                      ? "error"
+                      : updatesEnabled === false
+                        ? "info"
+                        : hasUpdate
+                          ? "warning"
+                          : snapshot.phase === "current"
+                            ? "success"
+                            : "loading"
+                  }
+                  immediate={snapshot.phase === "downloading"}
+                  action={
+                    snapshot.phase === "error" && updatesEnabled !== false
+                      ? { label: t("Retry"), onClick: () => void onClick() }
+                      : undefined
+                  }
+                  details={
+                    snapshot.phase === "error" && updatesEnabled !== false && snapshot.error
+                      ? snapshot.error
+                      : undefined
+                  }
+                >
+                  {status}
+                </SettingsFeedback>
+              ) : null}
+              {snapshot.phase === "downloading" ? (
+                <Progress
+                  compact
+                  label={t("Downloading…")}
+                  value={snapshot.progress ?? undefined}
+                  max={100}
+                />
+              ) : null}
+            </div>
+          ) : undefined
         }
       >
         <Button
@@ -491,7 +525,11 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
           </Button>
         )}
       </Row>
-      {updatesEnabled ? <UpdateChannelRow /> : null}
+      {updatesEnabled ? (
+        <UpdateChannelRow
+          version={snapshot.currentVersion !== "…" ? snapshot.currentVersion : undefined}
+        />
+      ) : null}
     </>
   );
 }

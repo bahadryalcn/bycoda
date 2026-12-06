@@ -69,6 +69,7 @@ export function LocalInstallWizard({
   const [planError, setPlanError] = useState<unknown>(null);
   const [planAttempt, setPlanAttempt] = useState(0);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs hardware probe and recommendation from the active Host client across retries.
   useEffect(() => {
     let alive = true;
     void Promise.all([client.local.hardware({}), client.local.recommend({})]).then(
@@ -91,6 +92,7 @@ export function LocalInstallWizard({
   const modelName = model ? catalogLabel(model) : (modelId ?? "");
 
   // The plan only reads the catalog and the disk; nothing is downloaded until Install is confirmed.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs the Host install plan for the recommended model across retries.
   useEffect(() => {
     if (!modelId || offer !== "install") return;
     let alive = true;
@@ -124,7 +126,7 @@ export function LocalInstallWizard({
       ? {
           label: t("Install"),
           loading: installing,
-          disabled: installing || !modelId || !readyToInstall || result !== null,
+          disabled: installing || !modelId || !readyToInstall || installed,
           disabledReason: installing
             ? t("Wait for the install to finish.")
             : !modelId
@@ -196,12 +198,13 @@ export function LocalInstallWizard({
         </div>
         {loaded ? (
           <div className="flex min-w-0 flex-col gap-2">
-            <p>{recommendationText(loaded.recommendation.tier)}</p>
+            <Text as="p">{recommendationText(loaded.recommendation.tier)}</Text>
             {offer === "install" ? (
               <>
                 <Text as="p" size="caption" tone="secondary">
                   {t("Model: {p0}", { p0: modelName })}
                 </Text>
+                {plan === null && planError === null ? <Progress label={t("Checking…")} /> : null}
                 {planError !== null ? (
                   <ErrorNotice
                     error={planError}

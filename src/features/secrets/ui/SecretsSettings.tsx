@@ -1,9 +1,11 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useT } from "../../../shared/i18n";
 import { formatArchiveDate } from "../../../shared/i18n/format";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { EmptyState } from "../../../shared/ui/EmptyState";
+import { RefreshCw } from "../../../shared/ui/icons";
+import { StatusText } from "../../../shared/ui/StatusText";
 import { Text } from "../../../shared/ui/Text";
 import {
   SettingsHostFailure,
@@ -27,7 +29,7 @@ export function SecretsSettings() {
   const scope = useSettingsHostScope();
   const hostId = scope.selected?.id;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="settings-topics">
       <SettingsHostPicker scope={scope} />
       {/* Only a connected machine reaches the inventory; any other state is reported instead. */}
       {hostId ? (
@@ -56,17 +58,26 @@ function isSecretConcealed(
 function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: SettingsHostScope }) {
   const t = useT();
   const client = useMemo(() => secretsClient(hostId), [hostId]);
-  const { state, reload } = useOwnerSecrets(client);
+  const { state, reloading, reload } = useOwnerSecrets(client);
+  const [removedRefs, setRemovedRefs] = useState<string[]>([]);
   const lock = useLockSnapshot();
   const { confirm, dialog } = useConfirm();
   const machine = scope.selected;
+  const hiddenByUnresolvedProjects =
+    state.status === "ready" &&
+    state.projectsFailed &&
+    lock.lockedGroupIds.size > 0 &&
+    state.secrets.some((secret) => !state.projectPaths.has(secret.projectId));
   const groups = useMemo(() => {
     if (state.status !== "ready") return [];
+    const removed = new Set(removedRefs);
     const visible = state.secrets.filter(
-      (secret) => !isSecretConcealed(lock, machine, state.projectPaths.get(secret.projectId)),
+      (secret) =>
+        !removed.has(secret.secretRef) &&
+        !isSecretConcealed(lock, machine, state.projectPaths.get(secret.projectId)),
     );
     return groupSecretsByProject(visible, state.projectNames);
-  }, [state, lock, machine]);
+  }, [state, lock, machine, removedRefs]);
 
   const remove = async (secret: OwnerSecret, project: string, projectCwd: string | undefined) => {
     if (isSecretConcealed(getGroupLockView().lock, machine, projectCwd)) return;
@@ -90,7 +101,10 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
         }
       },
     });
-    if (removed) reload();
+    if (removed) {
+      setRemovedRefs((current) => [...current, secret.secretRef]);
+      reload();
+    }
   };
 
   if (state.status === "loading")
@@ -104,55 +118,91 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
         onRetry={reload}
       />
     );
-  if (groups.length === 0)
-    return (
-      <EmptyState
-        context="panel"
-        kind="empty"
-        illustration="locked"
-        title={t("No saved secrets")}
-        description={t(
-          "Agents ask for credentials in the chat. Secrets you save there appear here.",
-        )}
-      />
-    );
+  const now = state.loadedAt;
   return (
-    <div className="flex flex-col gap-4">
-      {groups.map((group) => (
-        <Group key={group.projectId} title={group.title}>
-          {group.secrets.map((secret) => (
-            <Row
-              key={secret.secretRef}
-              label={secret.name}
-              descriptionVisible
-              description={[
-                secret.purpose,
-                secret.expiresAt === null
-                  ? ""
-                  : t("Expires {p0}", { p0: formatArchiveDate(secret.expiresAt) }),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            >
-              <Text size="caption" tone="muted">
-                {t("Saved {p0}", { p0: formatArchiveDate(secret.createdAt) })}
-              </Text>
-              <Button
-                size="sm"
-                variant="ghost"
-                tone="danger"
-                onClick={() =>
-                  remove(secret, group.title, state.projectPaths.get(secret.projectId)).catch(
-                    () => undefined,
-                  )
-                }
-              >
-                {t("Remove")}
-              </Button>
-            </Row>
-          ))}
-        </Group>
-      ))}
+    <div className="settings-topics">
+      {hiddenByUnresolvedProjects ? (
+        <SettingsFeedback
+          state="warning"
+          action={{ label: t("Retry"), pending: reloading, onClick: reload }}
+        >
+          {t("Could not load saved secrets.")}
+        </SettingsFeedback>
+      ) : null}
+      {groups.length === 0 ? (
+        hiddenByUnresolvedProjects ? null : (
+          <EmptyState
+            context="panel"
+            kind="empty"
+            illustration="locked"
+            title={t("No saved secrets")}
+            description={t(
+              "Agents ask for credentials in the chat. Secrets you save there appear here.",
+            )}
+          />
+        )
+      ) : (
+        groups.map((group, index) => (
+          <Group
+            key={group.projectId}
+            title={group.title}
+            action={
+              index === 0 ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  iconOnly
+                  label={t("Refresh")}
+                  loading={reloading}
+                  onClick={reload}
+                >
+                  <RefreshCw className="icon-sm" />
+                </Button>
+              ) : undefined
+            }
+          >
+            {group.secrets.map((secret) => {
+              const expired = secret.expiresAt !== null && secret.expiresAt <= now;
+              return (
+                <Row
+                  key={secret.secretRef}
+                  label={
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      {secret.name}
+                      {expired ? <StatusText tone="needs-you">{t("Expired")}</StatusText> : null}
+                    </span>
+                  }
+                  descriptionVisible
+                  description={[
+                    secret.purpose,
+                    secret.expiresAt === null || expired
+                      ? ""
+                      : t("Expires {p0}", { p0: formatArchiveDate(secret.expiresAt) }),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                >
+                  <Text size="caption" tone="muted">
+                    {t("Saved {p0}", { p0: formatArchiveDate(secret.createdAt) })}
+                  </Text>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    tone="danger"
+                    onClick={() =>
+                      remove(secret, group.title, state.projectPaths.get(secret.projectId)).catch(
+                        () => undefined,
+                      )
+                    }
+                  >
+                    {t("Remove")}
+                  </Button>
+                </Row>
+              );
+            })}
+          </Group>
+        ))
+      )}
       {dialog}
     </div>
   );

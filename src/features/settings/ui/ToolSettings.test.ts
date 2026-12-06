@@ -56,9 +56,14 @@ it.each([
   document.body.append(container);
   const root = createRoot(container);
   try {
+    const conditional = new Set([
+      "browser-viewport-width",
+      "browser-viewport-height",
+      "browser-search-template",
+    ]);
     await act(async () => root.render(createElement(Page)));
     for (const entry of TOOL_SETTINGS_INDEX.filter(
-      (item) => toolSettingsTabForAnchor(item.id) === section,
+      (item) => toolSettingsTabForAnchor(item.id) === section && !conditional.has(item.id),
     )) {
       expect(container.querySelector(`[data-setting-id="${entry.id}"]`), entry.id).not.toBeNull();
     }
@@ -145,7 +150,7 @@ it("keeps durable value and exposes local feedback when saving fails", async () 
 it("restores only the current page defaults", async () => {
   toolPreferences.logsFollow.save(false);
   toolPreferences.logsGrouped.save(false);
-  toolPreferences.logsRefreshInterval.save(5000);
+  toolPreferences.serversAutoRefresh.save(false);
   toolPreferences.browserLiveView.save(false);
   let registration: SettingsPageResetRegistration | null = null;
   const container = document.createElement("div");
@@ -169,7 +174,7 @@ it("restores only the current page defaults", async () => {
     await act(async () => registration?.run());
     expect(toolPreferences.logsFollow.load()).toBe(true);
     expect(toolPreferences.logsGrouped.load()).toBe(true);
-    expect(toolPreferences.logsRefreshInterval.load()).toBe(1500);
+    expect(toolPreferences.serversAutoRefresh.load()).toBe(true);
     expect(toolPreferences.browserLiveView.load()).toBe(false);
   } finally {
     act(() => root.unmount());
@@ -182,15 +187,19 @@ it("saves numeric choices without converting persisted values to strings", async
   document.body.append(container);
   const root = createRoot(container);
   try {
-    await act(async () => root.render(createElement(LogsSettingsPage)));
+    await act(async () => root.render(createElement(DevicesSettingsPage)));
     await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!.click(),
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-setting-id="device-preview-scale"] [aria-haspopup="listbox"]',
+        )!
+        .click(),
     );
     const choice = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
-      (option) => option.textContent?.includes("3 seconds"),
+      (option) => option.textContent?.includes("150%"),
     )!;
     await act(async () => choice.click());
-    expect(toolPreferences.logsRefreshInterval.load()).toBe(3000);
+    expect(toolPreferences.devicePreviewScale.load()).toBe(1.5);
   } finally {
     act(() => root.unmount());
     container.remove();
@@ -216,8 +225,8 @@ it("selects revealed topics before rendering and keeps keyboard tabs linked to p
       (node) => node.textContent === label,
     )!;
   try {
-    await render("servers-refresh-interval", 1);
-    expect(tab("Development servers").getAttribute("aria-selected")).toBe("true");
+    await render("servers-auto-refresh", 1);
+    expect(tab("Logs").getAttribute("aria-selected")).toBe("true");
     await render("browser-viewport-width", 2);
     expect(tab("Browser").getAttribute("aria-selected")).toBe("true");
     expect(

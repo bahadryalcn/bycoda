@@ -917,17 +917,21 @@ beforeEach(() => {
   root = createRoot(container);
 });
 afterEach(async () => {
-  shellSupported = false;
-  await act(async () => root.unmount());
-  await settle();
-  resetRemoteMachineChannelsForTests();
-  resetRemoteQueuesForTests();
-  resetAutoContinueForTests();
-  resetRemoteCreateIntentsForTests();
-  container.remove();
-  document.body.innerHTML = "";
-  vi.unstubAllGlobals();
-  localStorage.clear();
+  try {
+    shellSupported = false;
+    await act(async () => root.unmount());
+    await settle();
+    resetRemoteMachineChannelsForTests();
+    resetRemoteQueuesForTests();
+    resetAutoContinueForTests();
+    resetRemoteCreateIntentsForTests();
+    container.remove();
+    document.body.innerHTML = "";
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  } finally {
+    if (vi.isFakeTimers()) vi.useRealTimers();
+  }
 });
 
 /** Automatic reconnecting off: the session notice explains a drop at once instead of first
@@ -1644,13 +1648,13 @@ const readLog = () =>
     .map((read) => `${read.method}:${read.result}`)
     .join(" ");
 /** The Host answered, so the messages on screen are not only a saved copy. */
-const conversationLoaded = () =>
-  vi.waitFor(() => {
-    expect(answeredReads()).toBeGreaterThan(0);
-    expect(document.body.textContent).toContain("Earlier reply");
-    expect(document.body.textContent).not.toContain("Loading session…");
-    expectNoReadNotice();
-  });
+function expectConversationLoaded() {
+  expect(answeredReads()).toBeGreaterThan(0);
+  expect(document.body.textContent).toContain("Earlier reply");
+  expect(document.body.textContent).not.toContain("Loading session…");
+  expectNoReadNotice();
+}
+const conversationLoaded = () => vi.waitFor(expectConversationLoaded);
 const type = (text: string) => typeText(container, text);
 async function send(text: string) {
   await type(text);
@@ -5279,11 +5283,22 @@ it("releases transcript demand and stops polling when the host deletes a session
   ).toHaveLength(sessionDemands);
 });
 
-slow("uses the tail baseline when the control channel recovers with a reset", async () => {
+function startPollingClock() {
+  vi.useFakeTimers({
+    toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+  });
+  return (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+}
+
+it("uses the tail baseline when the control channel recovers with a reset", async () => {
+  const advance = startPollingClock();
   lazyHistorySupported = true;
   openExistingChat();
   await render();
-  await conversationLoaded();
+  expectConversationLoaded();
   const tailReads = () =>
     vi.mocked(invoke).mock.calls.filter((call) => {
       const input = call[1] as { method?: string; params?: { before?: number } } | undefined;
@@ -5291,53 +5306,43 @@ slow("uses the tail baseline when the control channel recovers with a reset", as
     }).length;
   const previousTailReads = tailReads();
 
-  await act(async () => {
-    machineChangesFailure = "control channel unavailable";
-    machineChangesReset = true;
-    await new Promise((resolve) => setTimeout(resolve, 300));
-  });
+  machineChangesFailure = "control channel unavailable";
+  machineChangesReset = true;
+  await advance(300);
+  expect(machineChangesFailure).toBeUndefined();
   expectNoReadNotice();
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 7_500));
-  });
+  await advance(7_500);
   expect(tailReads()).toBeGreaterThan(previousTailReads);
   expect(document.body.textContent).toContain("Earlier reply");
   expectNoReadNotice();
 });
 
-slow(
-  "does not start a content read when a recovered control channel reports deletion",
-  async () => {
-    lazyHistorySupported = true;
-    openExistingChat();
-    await render();
-    await conversationLoaded();
-    await act(async () => {
-      machineChangesFailure = "control channel unavailable";
-      machineSessionDeleted = true;
-      await new Promise((resolve) => setTimeout(resolve, 300));
-    });
-    expectNoReadNotice();
-    const contentReads = vi.mocked(invoke).mock.calls.filter((call) => {
+it("does not start a content read when a recovered control channel reports deletion", async () => {
+  const advance = startPollingClock();
+  lazyHistorySupported = true;
+  openExistingChat();
+  await render();
+  expectConversationLoaded();
+  machineChangesFailure = "control channel unavailable";
+  machineSessionDeleted = true;
+  await advance(300);
+  expect(machineChangesFailure).toBeUndefined();
+  expectNoReadNotice();
+  const contentReads = vi.mocked(invoke).mock.calls.filter((call) => {
+    const input = call[1] as { method?: string } | undefined;
+    return input?.method === "sessions.sync" || input?.method === "sessions.page";
+  }).length;
+
+  await advance(7_500);
+  expect(document.body.textContent).toContain("This conversation was deleted on the host.");
+  await advance(150);
+  expect(
+    vi.mocked(invoke).mock.calls.filter((call) => {
       const input = call[1] as { method?: string } | undefined;
       return input?.method === "sessions.sync" || input?.method === "sessions.page";
-    }).length;
-
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 7_500));
-    });
-    await vi.waitFor(() =>
-      expect(document.body.textContent).toContain("This conversation was deleted on the host."),
-    );
-    await act(async () => await new Promise((resolve) => setTimeout(resolve, 150)));
-    expect(
-      vi.mocked(invoke).mock.calls.filter((call) => {
-        const input = call[1] as { method?: string } | undefined;
-        return input?.method === "sessions.sync" || input?.method === "sessions.page";
-      }),
-    ).toHaveLength(contentReads);
-  },
-);
+    }),
+  ).toHaveLength(contentReads);
+});
 
 /** Shows only the saved preview: the Host answers, but its page does not arrive. */
 function holdAtSavedPreview() {
@@ -7142,58 +7147,49 @@ it("keeps a steer sent while the turn starts as one queued row until the Host de
   expect(rejected).not.toHaveBeenCalled();
 });
 
-slow(
-  "drops a queued row when the Host starts it without the app seeing the chat idle",
-  async () => {
-    sharedQueueSupported = true;
-    openRunningChat();
-    const rowId = "next-row";
-    hostQueue = {
-      messages: [
-        { id: rowId, text: "Queued follow-up", attachments: [], authorityGeneration: undefined },
+it("drops a queued row when the Host starts it without the app seeing the chat idle", async () => {
+  const advance = startPollingClock();
+  sharedQueueSupported = true;
+  openRunningChat();
+  const rowId = "next-row";
+  hostQueue = {
+    messages: [
+      { id: rowId, text: "Queued follow-up", attachments: [], authorityGeneration: undefined },
+    ],
+    status: "active",
+    revision: 1,
+  };
+  await renderRemoteProbe();
+  expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual([rowId]);
+  // Opening the chat reads the queue and, as a message waits, once more 4 s later. After that only
+  // the new run can bring a read before the 15 s safety pass.
+  await advance(4_500);
+  // The Host ends run-1 and starts the queued row as run-2 at once: the chat stays "running", and the
+  // transcript block carries the Host's drain command id, not the row id.
+  hostQueue = { ...hostQueue, messages: [], revision: hostQueue.revision + 1 };
+  host = {
+    ...host!,
+    status: "running",
+    runId: "run-2",
+    revision: host!.revision + 1,
+    session: {
+      ...host!.session,
+      blocks: [
+        ...host!.session.blocks,
+        {
+          id: `queue-drain:${host!.session.id}:${rowId}`,
+          role: "user",
+          text: "Queued follow-up",
+        },
       ],
-      status: "active",
-      revision: 1,
-    };
-    await renderRemoteProbe();
-    await vi.waitFor(() =>
-      expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual([rowId]),
-    );
-    // Opening the chat reads the queue and, as a message waits, once more 4 s later. After that only
-    // the new run can bring a read before the 15 s safety pass.
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 4_500))));
-    // The Host ends run-1 and starts the queued row as run-2 at once: the chat stays "running", and the
-    // transcript block carries the Host's drain command id, not the row id.
-    hostQueue = { ...hostQueue, messages: [], revision: hostQueue.revision + 1 };
-    host = {
-      ...host!,
-      status: "running",
-      runId: "run-2",
-      revision: host!.revision + 1,
-      session: {
-        ...host!.session,
-        blocks: [
-          ...host!.session.blocks,
-          {
-            id: `queue-drain:${host!.session.id}:${rowId}`,
-            role: "user",
-            text: "Queued follow-up",
-          },
-        ],
-      },
-    };
-    await vi.waitFor(
-      () => expect(transcriptTexts().map((block) => block.text)).toContain("Queued follow-up"),
-      {
-        timeout: 4_000,
-      },
-    );
-    // The started message must not also wait in the queue.
-    await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0), {
-      timeout: 5_000,
-    });
-  },
-);
+    },
+  };
+  await advance(4_000);
+  expect(transcriptTexts().map((block) => block.text)).toContain("Queued follow-up");
+  // The started message must not also wait in the queue.
+  await advance(5_000);
+  expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0);
+});
 
 it("shows a steer once while the Host writes it, then once as the delivered message", async () => {
   sharedQueueSupported = true;

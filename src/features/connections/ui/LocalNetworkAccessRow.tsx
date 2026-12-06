@@ -25,6 +25,8 @@ export function LocalNetworkAccessRow({
   const lan = mode === "lan";
   const label = lan ? t("Local network access") : t("Tailscale (private)");
   const [status, setStatus] = useState<MobileAccessStatus>();
+  const [readError, setReadError] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const alive = useRef(true);
@@ -33,18 +35,25 @@ export function LocalNetworkAccessRow({
   useEffect(() => {
     alive.current = true;
     if (!active) return;
+    setReadError(false);
     void phonePairingApi.access(machine, mode).then(
       (next) => {
-        if (alive.current) setStatus(next);
+        if (alive.current) {
+          setReadError(false);
+          setStatus(next);
+        }
       },
       () => {
-        if (alive.current) setStatus({ state: "unavailable" });
+        if (alive.current) {
+          setReadError(true);
+          setStatus(undefined);
+        }
       },
     );
     return () => {
       alive.current = false;
     };
-  }, [active, machine, mode]);
+  }, [active, machine, mode, revision]);
 
   const change = async (on: boolean) => {
     setPending(true);
@@ -63,9 +72,16 @@ export function LocalNetworkAccessRow({
 
   const on = status?.state === "ready";
   // No tailnet address means Tailscale is not running or signed in on this computer.
-  const noTailnet = !lan && status?.state === "unavailable" && !status.addresses?.length;
+  const noTailnet =
+    !readError && !lan && status?.state === "unavailable" && !status.addresses?.length;
   const feedback = error ? (
-    <InlineError details={error}>{t("Could not change local network access.")}</InlineError>
+    <InlineError details={error}>
+      {lan ? t("Could not change local network access.") : t("Could not save changes")}
+    </InlineError>
+  ) : readError ? (
+    <InlineError retry={{ onRetry: () => setRevision((value) => value + 1) }}>
+      {t("Status unavailable")}
+    </InlineError>
   ) : status?.networkHint ? (
     <InlineMessage tone="warning">{status.networkHint}</InlineMessage>
   ) : noTailnet ? (

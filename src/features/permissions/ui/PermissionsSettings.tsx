@@ -1,14 +1,16 @@
-import { t } from "../../../shared/i18n";
-import { Button } from "../../../shared/ui/Button";
+import type { ReactNode } from "react";
+import { t, useLocale } from "../../../shared/i18n";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { Group } from "../../../shared/ui/settings";
+import { Group, SettingsFeedback } from "../../../shared/ui/settings";
 import { usePermissionStatus } from "../hooks/usePermissionStatus";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { linuxPermissionInstructions, PERMISSION_IDS, permissionInfo } from "../model/permissions";
 import { PermissionRow } from "./PermissionRow";
 
-export function PermissionsSettings() {
+export function PermissionsSettings({ children }: { children?: ReactNode }) {
+  useLocale();
   const { report, failed, loading, refresh } = usePermissionStatus();
+  const initialLoading = !report && loading && !failed;
   // Capabilities this OS does not gate collapse into one line instead of rows
   // with nothing to do. Until the first read they stay rows, never hidden.
   const notRequired = PERMISSION_IDS.filter(
@@ -19,18 +21,25 @@ export function PermissionsSettings() {
       {/* The page applies to this computer only; one failed read is rechecked once for all rows. */}
       <Group
         title={t("This computer")}
-        action={
+        feedback={
           failed ? (
-            <Button size="sm" loading={loading} onClick={() => void refresh()}>
-              {t("Check again")}
-            </Button>
+            <SettingsFeedback
+              state="error"
+              action={{ label: t("Check again"), pending: loading, onClick: () => void refresh() }}
+            >
+              {t("Permission status is unavailable. Check again from the desktop app.")}
+            </SettingsFeedback>
+          ) : initialLoading ? (
+            <SettingsFeedback state="loading">{t("Checking permission status…")}</SettingsFeedback>
           ) : undefined
         }
       >
-        {PERMISSION_IDS.filter((id) => !notRequired.includes(id)).map((id) => (
-          <PermissionRow key={id} id={id} recheck={false} />
-        ))}
+        {!initialLoading &&
+          PERMISSION_IDS.filter((id) => !notRequired.includes(id)).map((id) => (
+            <PermissionRow key={id} id={id} recheck={false} />
+          ))}
       </Group>
+      {children}
       {notRequired.length > 0 && (
         <InlineMessage>
           {t("This system does not ask for these permissions: {p0}", {

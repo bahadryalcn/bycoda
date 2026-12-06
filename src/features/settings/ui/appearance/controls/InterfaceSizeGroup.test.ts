@@ -171,28 +171,27 @@ it("routes both density choices to their owners", () => {
   expect(state.update).toHaveBeenCalledWith({ density: "compact" });
 });
 
-it("keeps the provider and branch switches under Row density without a second preview", () => {
+it("renders Providers and Show branch as dedicated rows without a second preview", () => {
   render();
   const densityRow = host.querySelector('[data-row="Row density"]')!;
   expect(densityRow.querySelector(".sidebar-row-preview")).toBeNull();
-  const model = densityRow.querySelector('[role="switch"][aria-checked]') as HTMLButtonElement;
-  expect(model.textContent).toBe("Providers");
+  const model = host.querySelector('[role="switch"][aria-label="Providers"]') as HTMLButtonElement;
   act(() => model.click());
   expect(state.update).toHaveBeenCalledWith({ showModel: false });
-  const branch = [...densityRow.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find((el) =>
-    el.textContent?.includes("Show branch"),
-  )!;
+  const branch = host.querySelector(
+    '[role="switch"][aria-label="Show branch"]',
+  ) as HTMLButtonElement;
   act(() => branch.click());
   expect(state.update).toHaveBeenCalledWith({ showBranch: false });
 });
 
-it("hides the branch switch while rows are compact, and marks changed rows", () => {
+it("marks Show branch dependent while rows are compact, and marks changed rows", () => {
   state.display = { ...state.display, density: "compact", showModel: false };
   render();
   const row = host.querySelector('[data-row="Row density"]')!;
-  const branch = [...row.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find((el) =>
-    el.textContent?.includes("Show branch"),
-  );
-  expect(branch).toBeUndefined();
+  const providersRow = host.querySelector('[data-row="Providers"]')!;
+  const branchRow = host.querySelector('[data-row="Show branch"]')!;
   expect(row.getAttribute("data-modified")).toBe("true");
+  expect(providersRow.getAttribute("data-modified")).toBe("true");
+  expect(branchRow.getAttribute("data-disabled")).toBe("true");
 });

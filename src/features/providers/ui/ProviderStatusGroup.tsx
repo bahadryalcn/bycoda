@@ -10,6 +10,7 @@ import { Heading } from "../../../shared/ui/Heading";
 import { RefreshCw, Check, CircleX, CircleHelp } from "../../../shared/ui/icons";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
+import { errorText } from "../../../shared/lib/errors";
 import { SettingsFeedback } from "../../../shared/ui/settings";
 import {
   UPDATABLE_HARNESSES,
@@ -118,6 +119,7 @@ export function ProviderStatusGroup({
     at: number;
   } | null>(null);
   const [rowChecking, setRowChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
   const check =
     local && local.checks === checks
       ? local.check
@@ -126,6 +128,7 @@ export function ProviderStatusGroup({
   const onCheck = () => {
     if (rowChecking || checking || run.status === "updating") return;
     setRowChecking(true);
+    setCheckError(null);
     void checkHarnessVersions({
       harnesses: [harness],
       installedVersion: async (id) => {
@@ -142,7 +145,7 @@ export function ProviderStatusGroup({
           onRowCheck?.(result[0]);
         }
       })
-      .catch(() => undefined)
+      .catch((cause: unknown) => setCheckError(errorText(cause)))
       .finally(() => setRowChecking(false));
   };
   const run: HarnessUpdateRun = runs[harness] ?? { status: "idle" };
@@ -272,7 +275,14 @@ export function ProviderStatusGroup({
           {notice.text}
         </SettingsFeedback>
       ) : null}
-      {check?.status === "unknown" && !notFound && !unknown && canCheck ? (
+      {checkError ? (
+        <SettingsFeedback
+          state="warning"
+          action={{ label: t("Retry"), pending: busy, onClick: onCheck }}
+        >
+          {t("Could not check: {p0}", { p0: checkError })}
+        </SettingsFeedback>
+      ) : check?.status === "unknown" && !notFound && !unknown && canCheck ? (
         <SettingsFeedback state="warning">
           {t("Could not check: {p0}", { p0: check.error })}
         </SettingsFeedback>

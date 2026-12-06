@@ -1,4 +1,5 @@
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { EmptyState } from "../../../shared/ui/EmptyState";
+import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -149,9 +150,11 @@ export function TemplatesSettings() {
           .includes(query.trim().toLocaleLowerCase()),
       )
     : rows;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs unsaved authoring draft into module-scoped retainedDraft across Settings navigation.
   useEffect(() => {
     retainedDraft = dirty ? { rows, baseline, selected: selectedId } : null;
   }, [rows, baseline, selectedId, dirty]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs clean editor baseline when another window updates saved templates.
   useEffect(() => {
     if (!changedElsewhere || dirty || !available) return;
     setRows([...saved]);
@@ -260,214 +263,216 @@ export function TemplatesSettings() {
   const empty = rows.length === 0;
   const showPanel = !empty || dirty || changedElsewhere || !available || error != null;
   return (
-    <Group
-      id="prompt-templates"
-      title={t("Prompt templates")}
-      layout="full"
-      info={
-        <InfoPopover className="shrink-0" label={t("How to use templates")}>
-          <p>
-            {t(
-              "Pick a template from the / menu, or type {p0} followed by a space. Use {p1} to set the caret position.",
-              { p0: TRIGGER_PREFIX + "trigger", p1: CURSOR_PLACEHOLDER },
-            )}
-          </p>
-          <p>
-            {t(
-              "Name and text are required. The trigger is optional. Up to {p0} templates, with {p1} characters each.",
-              { p0: String(MAX_TEMPLATES), p1: String(MAX_TEMPLATE_BODY) },
-            )}
-          </p>
-        </InfoPopover>
-      }
-      action={empty ? undefined : addButton}
-    >
-      {empty ? <Row label={t("No templates yet")}>{addButton}</Row> : null}
+    <>
+      <Group
+        id="prompt-templates"
+        title={t("Prompt templates")}
+        info={
+          <InfoPopover className="shrink-0" label={t("How to use templates")}>
+            <p>
+              {t(
+                "Pick a template from the / menu, or type {p0} followed by a space. Use {p1} to set the caret position.",
+                { p0: TRIGGER_PREFIX + "trigger", p1: CURSOR_PLACEHOLDER },
+              )}
+            </p>
+            <p>
+              {t(
+                "Name and text are required. The trigger is optional. Up to {p0} templates, with {p1} characters each.",
+                { p0: String(MAX_TEMPLATES), p1: String(MAX_TEMPLATE_BODY) },
+              )}
+            </p>
+          </InfoPopover>
+        }
+        action={empty ? undefined : addButton}
+      >
+        {!available ? (
+          <SettingsFeedback
+            state="error"
+            action={{
+              label: t("Retry"),
+              onClick: () => {
+                if (templateStorageAvailable()) setError(null);
+                reread((value) => value + 1);
+              },
+            }}
+          >
+            {t("Template storage is unavailable. Retry reading before saving.")}
+          </SettingsFeedback>
+        ) : empty ? (
+          <Row label={t("No templates yet")}>{addButton}</Row>
+        ) : (
+          <div className="template-manager">
+            <div className="template-manager-nav">
+              <SearchInput
+                appearance="field"
+                aria-label={t("Search prompt templates")}
+                placeholder={t("Search prompt templates")}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              <LiveText
+                className="template-manager-count tabular-nums"
+                size="caption"
+                tone="secondary"
+                leading="inherit"
+                text={
+                  query.trim()
+                    ? t("{p0} of {p1} templates", {
+                        p0: String(matches.length),
+                        p1: String(rows.length),
+                      })
+                    : t("{p0} templates (up to {p1})", {
+                        p0: String(rows.length),
+                        p1: String(MAX_TEMPLATES),
+                      })
+                }
+              />
+              <ScrollArea
+                axis="y"
+                gutter="stable"
+                className="template-manager-list flex flex-col gap-1"
+                role="group"
+                aria-label={t("Prompt templates")}
+              >
+                {matches.map((row) => (
+                  <Button
+                    key={row.id}
+                    variant="item"
+                    align="start"
+                    fullWidth
+                    pressed={row.id === selected?.id}
+                    onClick={() => setSelectedId(row.id)}
+                  >
+                    <span className="template-manager-item">
+                      <Text as="span" size="inherit" tone="inherit" truncate>
+                        {row.name || t("New template")}
+                      </Text>
+                      {row.trigger ? (
+                        <Text
+                          size="caption"
+                          tone="secondary"
+                          leading="inherit"
+                          className="template-manager-item-trigger"
+                        >
+                          {TRIGGER_PREFIX}
+                          {normalizeTrigger(row.trigger)}
+                        </Text>
+                      ) : null}
+                    </span>
+                  </Button>
+                ))}
+                {!matches.length && available ? (
+                  <EmptyState
+                    size="inline"
+                    kind="filtered"
+                    description={t("No matching templates")}
+                    resetLabel={t("Clear search")}
+                    onReset={() => setQuery("")}
+                  />
+                ) : null}
+              </ScrollArea>
+            </div>
+            {selected ? (
+              <div
+                {...surfaceAttributes(
+                  { frame: "pane", edge: "responsive-start" },
+                  "template-manager-editor",
+                )}
+              >
+                <TextField
+                  ref={nameRef}
+                  label={t("Template name")}
+                  aria-label={t("Template name")}
+                  error={
+                    fieldError?.id === selected.id && fieldError.field === "name"
+                      ? error?.title
+                      : undefined
+                  }
+                  value={selected.name}
+                  onChange={(event) => update(selected.id, { name: event.target.value })}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <TextField
+                  ref={triggerRef}
+                  label={t("Template trigger")}
+                  aria-label={t("Template trigger")}
+                  error={
+                    fieldError?.id === selected.id && fieldError.field === "trigger"
+                      ? error?.title
+                      : undefined
+                  }
+                  value={selected.trigger ?? ""}
+                  onChange={(event) => update(selected.id, { trigger: event.target.value })}
+                  placeholder={t("trigger (optional)")}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+                <TextareaField
+                  ref={bodyRef}
+                  label={t("Template text")}
+                  aria-label={t("Template text")}
+                  error={
+                    fieldError?.id === selected.id && fieldError.field === "body"
+                      ? error?.title
+                      : undefined
+                  }
+                  value={selected.body}
+                  onChange={(event) => update(selected.id, { body: event.target.value })}
+                  rows={8}
+                  maxLength={MAX_TEMPLATE_BODY}
+                  spellCheck={false}
+                />
+                <Button
+                  variant="ghost"
+                  tone="danger"
+                  className="self-start"
+                  onClick={() => {
+                    setRows((current) => current.filter((row) => row.id !== selected.id));
+                    setError(null);
+                    setSavedMessage(false);
+                  }}
+                >
+                  {t("Delete template")}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        )}
+      </Group>
       {showPanel ? (
-        <div className="settings-templates">
-          {!available ? (
+        <SettingsSaveBar
+          id="prompt-templates"
+          title={t("Prompt templates")}
+          changes={changes}
+          pending={false}
+          saved={savedMessage && !error}
+          canSave={available && !changedElsewhere}
+          saveLabel={t("Save templates")}
+          discardLabel={t("Discard changes and reload")}
+          discardEnabled={dirty || changedElsewhere}
+          onDiscard={reload}
+          onSave={save}
+        >
+          {/* A validation error is already announced on its field; do not announce it twice. */}
+          {error && !(selected && fieldError?.id === selected.id) ? (
             <SettingsFeedback
               state="error"
-              action={{
-                label: t("Retry"),
-                onClick: () => {
-                  if (templateStorageAvailable()) setError(null);
-                  reread((value) => value + 1);
-                },
-              }}
+              details={error.detail}
+              action={error.detail ? { label: t("Retry"), onClick: () => void save() } : undefined}
             >
-              {t("Template storage is unavailable. Retry reading before saving.")}
+              {error.title}
             </SettingsFeedback>
           ) : null}
-          {!empty ? (
-            <div
-              {...surfaceAttributes(
-                { frame: "card", edge: "all", radius: "card" },
-                "template-manager",
+          {changedElsewhere && dirty ? (
+            <SettingsFeedback state="warning">
+              {t(
+                "Templates changed in another window. Reload before saving to avoid overwriting those changes.",
               )}
-            >
-              <div className="template-manager-nav">
-                <SearchInput
-                  appearance="field"
-                  aria-label={t("Search prompt templates")}
-                  placeholder={t("Search prompt templates")}
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                />
-                <LiveText
-                  className="template-manager-count"
-                  size="caption"
-                  tone="secondary"
-                  leading="inherit"
-                  text={
-                    query.trim()
-                      ? t("{p0} of {p1} templates", {
-                          p0: String(matches.length),
-                          p1: String(rows.length),
-                        })
-                      : t("{p0} templates (up to {p1})", {
-                          p0: String(rows.length),
-                          p1: String(MAX_TEMPLATES),
-                        })
-                  }
-                />
-                <div
-                  className="template-manager-list flex flex-col gap-1"
-                  role="group"
-                  aria-label={t("Prompt templates")}
-                >
-                  {matches.map((row) => (
-                    <Button
-                      key={row.id}
-                      variant="item"
-                      align="start"
-                      fullWidth
-                      pressed={row.id === selected?.id}
-                      onClick={() => setSelectedId(row.id)}
-                    >
-                      <span className="template-manager-item">
-                        <Text as="span" size="inherit" tone="inherit" truncate>
-                          {row.name || t("New template")}
-                        </Text>
-                        {row.trigger ? (
-                          <Text
-                            size="caption"
-                            tone="secondary"
-                            leading="inherit"
-                            className="template-manager-item-trigger"
-                          >
-                            {TRIGGER_PREFIX}
-                            {normalizeTrigger(row.trigger)}
-                          </Text>
-                        ) : null}
-                      </span>
-                    </Button>
-                  ))}
-                  {!matches.length && available ? (
-                    <SettingsFeedback state="empty" presentation="inset">
-                      {t("No matching templates")}
-                    </SettingsFeedback>
-                  ) : null}
-                </div>
-              </div>
-              {selected ? (
-                <div
-                  {...surfaceAttributes(
-                    { frame: "pane", edge: "responsive-start" },
-                    "template-manager-editor",
-                  )}
-                >
-                  <TextField
-                    ref={nameRef}
-                    label={t("Template name")}
-                    aria-label={t("Template name")}
-                    error={
-                      fieldError?.id === selected.id && fieldError.field === "name"
-                        ? error?.title
-                        : undefined
-                    }
-                    value={selected.name}
-                    onChange={(event) => update(selected.id, { name: event.target.value })}
-                    spellCheck={false}
-                    autoComplete="off"
-                  />
-                  <TextField
-                    ref={triggerRef}
-                    label={t("Template trigger")}
-                    aria-label={t("Template trigger")}
-                    error={
-                      fieldError?.id === selected.id && fieldError.field === "trigger"
-                        ? error?.title
-                        : undefined
-                    }
-                    value={selected.trigger ?? ""}
-                    onChange={(event) => update(selected.id, { trigger: event.target.value })}
-                    placeholder={t("trigger (optional)")}
-                    spellCheck={false}
-                    autoComplete="off"
-                  />
-                  <TextareaField
-                    ref={bodyRef}
-                    label={t("Template text")}
-                    aria-label={t("Template text")}
-                    error={
-                      fieldError?.id === selected.id && fieldError.field === "body"
-                        ? error?.title
-                        : undefined
-                    }
-                    value={selected.body}
-                    onChange={(event) => update(selected.id, { body: event.target.value })}
-                    rows={8}
-                    maxLength={MAX_TEMPLATE_BODY}
-                    spellCheck={false}
-                  />
-                  <Button
-                    variant="ghost"
-                    tone="danger"
-                    onClick={() => {
-                      setRows((current) => current.filter((row) => row.id !== selected.id));
-                      setError(null);
-                      setSavedMessage(false);
-                    }}
-                  >
-                    {t("Delete template")}
-                  </Button>
-                </div>
-              ) : null}
-            </div>
+            </SettingsFeedback>
           ) : null}
-          <SettingsSaveBar
-            id="prompt-templates"
-            title={t("Prompt templates")}
-            changes={changes}
-            pending={false}
-            saved={savedMessage && !error}
-            canSave={available && !changedElsewhere}
-            saveLabel={t("Save templates")}
-            discardLabel={t("Discard changes and reload")}
-            discardEnabled={dirty || changedElsewhere}
-            onDiscard={reload}
-            onSave={save}
-          >
-            {/* A validation error is already announced on its field; do not announce it twice. */}
-            {error && !(selected && fieldError?.id === selected.id) ? (
-              <SettingsFeedback
-                state="error"
-                extra={error.detail ? <ErrorDetails detail={error.detail} /> : undefined}
-              >
-                {error.title}
-              </SettingsFeedback>
-            ) : null}
-            {changedElsewhere && dirty ? (
-              <SettingsFeedback state="warning">
-                {t(
-                  "Templates changed in another window. Reload before saving to avoid overwriting those changes.",
-                )}
-              </SettingsFeedback>
-            ) : null}
-          </SettingsSaveBar>
-        </div>
+        </SettingsSaveBar>
       ) : null}
-    </Group>
+    </>
   );
 }

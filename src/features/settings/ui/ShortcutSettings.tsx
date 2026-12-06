@@ -52,7 +52,14 @@ import {
   shortcutFromKeyEvent,
 } from "../../quick-composer/model/quickComposerShortcut";
 
-import { Group, Row, RevealedSetting, Select, SettingsFeedback } from "../../../shared/ui/settings";
+import {
+  Group,
+  Row,
+  RevealedSetting,
+  Select,
+  SettingsFeedback,
+  useSettingsPageReset,
+} from "../../../shared/ui/settings";
 import { ShortcutRecorder } from "../../../shared/ui/ShortcutRecorder";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 
@@ -108,6 +115,9 @@ export function ShortcutEditor({
   const [error, setError] = useState<{ title: string; detail: string } | null>(null);
   const [preview, setPreview] = useState("");
   const [busyKind, setBusyKind] = useState<"reset" | "enable" | null>(null);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Clears the transient Saved feedback timer on unmount.
+  useEffect(() => () => clearTimeout(savedTimer.current), []);
   const held = useRef({
     metaKey: false,
     ctrlKey: false,
@@ -120,6 +130,7 @@ export function ShortcutEditor({
   ) => {
     if (pending.current) return;
     pending.current = true;
+    clearTimeout(savedTimer.current);
     setRecording(false);
     setBusy(true);
     setBusyKind(kind);
@@ -130,6 +141,10 @@ export function ShortcutEditor({
       await action();
       setSaved(true);
       onFeedbackChange?.({ state: "success" });
+      savedTimer.current = setTimeout(() => {
+        setSaved(false);
+        onFeedbackChange?.(null);
+      }, 2500);
     } catch (reason) {
       const title = t("Could not save shortcut.");
       const detail = errorText(reason);
@@ -309,7 +324,13 @@ export function ShortcutEditor({
             disabled={busy || disabled}
             recording={recording}
             displayKeys={
-              !recording && !busy && display && display !== t("Unassigned")
+              !recording &&
+              !busy &&
+              display &&
+              display !== t("Unassigned") &&
+              !display.includes(" / ") &&
+              !display.includes("…") &&
+              !display.includes("–")
                 ? (display.match(/[⌘⌃⌥⇧]|(?:Ctrl|Control|Alt|Shift|Win)\+|.+/g) ?? [display]).map(
                     (key) => (key.length > 1 ? key.replace(/\+$/, "") : key),
                   )
@@ -379,7 +400,7 @@ export function ShortcutEditor({
           state="error"
           extra={<ErrorDetails title={error.title} detail={error.detail} />}
         >
-          {error.title}
+          {error.detail ? `${error.title} ${error.detail}` : error.title}
         </SettingsFeedback>
       ) : busy || saved ? (
         <SettingsFeedback state={busy ? "loading" : "success"} immediate={!busy}>
@@ -391,9 +412,10 @@ export function ShortcutEditor({
 }
 
 export function QuickComposerShortcutEditor({
+  disabled,
   onSaved,
   onFeedbackChange,
-}: { onSaved?: () => void } & ShortcutFeedbackProps = {}) {
+}: { disabled?: boolean; onSaved?: () => void } & ShortcutFeedbackProps = {}) {
   useLocale();
   const [shortcut, setShortcut] = useStoredPreferenceState(
     loadQuickComposerShortcut,
@@ -434,6 +456,7 @@ export function QuickComposerShortcutEditor({
   return (
     <ShortcutEditor
       name={t("Quick composer")}
+      disabled={disabled}
       onFeedbackChange={onFeedbackChange}
       display={enabled ? quickComposerShortcutLabel(shortcut) : null}
       resetVisible={enabled !== true || shortcut !== QUICK_COMPOSER_DEFAULT_SHORTCUT}
@@ -501,19 +524,32 @@ const KeybindingSettingsRow = memo(function KeybindingSettingsRow({
   const sharing = keybindingsSharingHoldKey(row.command).map((command) =>
     keybindingActionLabel(command),
   );
+  const overlapWarning = sharing.length
+    ? t("Other shortcuts start with these keys: {p0}. Their last key cancels the hold.", {
+        p0:
+          sharing.length > 3
+            ? t("{p0} and {p1} more", {
+                p0: sharing.slice(0, 3).join(", "),
+                p1: sharing.length - 3,
+              })
+            : sharing.join(", "),
+      })
+    : "";
   return (
     <Row
       id={keybindingSettingId(row.command)}
       density="compact"
       label={
-        <Text size="inherit" tone={disabled ? "disabled" : "inherit"}>
-          {keybindingActionLabel(row.command)}
+        <span className="inline-flex min-w-0 items-center gap-2">
+          <Text size="inherit" tone={disabled ? "disabled" : "inherit"}>
+            {keybindingActionLabel(row.command)}
+          </Text>
           {modified ? (
-            <Text as="span" weight="regular" leading="inherit" className={styles.modified}>
+            <Text as="span" size="caption" tone="accent" weight="medium" leading="inherit">
               {t("Modified")}
             </Text>
           ) : null}
-        </Text>
+        </span>
       }
       scope={
         row.when === "Always" ? undefined : (
@@ -526,17 +562,6 @@ const KeybindingSettingsRow = memo(function KeybindingSettingsRow({
       }
       description={[
         acceptsHoldKey(row.command) && !disabled ? t("Hold to start. Press again to stop.") : "",
-        sharing.length
-          ? t("Other shortcuts start with these keys: {p0}. Their last key cancels the hold.", {
-              p0:
-                sharing.length > 3
-                  ? t("{p0} and {p1} more", {
-                      p0: sharing.slice(0, 3).join(", "),
-                      p1: sharing.length - 3,
-                    })
-                  : sharing.join(", "),
-            })
-          : "",
         modified
           ? t("Default: {p0}", {
               p0:
@@ -558,16 +583,24 @@ const KeybindingSettingsRow = memo(function KeybindingSettingsRow({
             }
           >
             {feedback.state === "error"
-              ? feedback.title
+              ? feedback.detail
+                ? `${feedback.title} ${feedback.detail}`
+                : feedback.title
               : feedback.state === "loading"
                 ? t("Saving…")
                 : t("Saved")}
           </SettingsFeedback>
+        ) : overlapWarning ? (
+          <SettingsFeedback state="warning">{overlapWarning}</SettingsFeedback>
         ) : undefined
       }
     >
       {row.command === "App: Quick Composer" ? (
-        <QuickComposerShortcutEditor onSaved={onSaved} onFeedbackChange={setFeedback} />
+        <QuickComposerShortcutEditor
+          disabled={saving}
+          onSaved={onSaved}
+          onFeedbackChange={setFeedback}
+        />
       ) : (
         <KeybindingShortcutEditor
           command={row.command}
@@ -693,6 +726,24 @@ export function KeybindingsPage() {
       setSaving(false);
     }
   }, []);
+
+  const anyModified = allRows.some((row) => isModified(row.command));
+  useSettingsPageReset(
+    anyModified
+      ? async () => {
+          for (const command of Object.keys(loadKeybindingOverrides())) {
+            await save(command, {});
+          }
+          if (
+            !loadQuickComposerEnabled() ||
+            loadQuickComposerShortcut() !== QUICK_COMPOSER_DEFAULT_SHORTCUT
+          ) {
+            await persistQuickComposerShortcut(true, QUICK_COMPOSER_DEFAULT_SHORTCUT, true, true);
+            refreshOverrides();
+          }
+        }
+      : null,
+  );
 
   return (
     <div className={styles.page}>

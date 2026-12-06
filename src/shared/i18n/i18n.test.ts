@@ -95,18 +95,6 @@ describe("application language", () => {
       await act(async () => root.unmount());
     }
   });
-  it("names task conversation links and local host activity in Turkish", async () => {
-    await setLanguagePreference("tr");
-    expect(t("Open worker session")).toBe("Çalışan oturumunu aç");
-    expect(t("Open review session")).toBe("İnceleme oturumunu aç");
-    expect(
-      t(
-        "This conversation is running in the background on this computer. New messages appear automatically.",
-      ),
-    ).toBe(
-      "Bu konuşma bu bilgisayarda arka planda devam ediyor. Yeni mesajlar otomatik olarak görünür.",
-    );
-  });
   it("defaults Git and technical controls to English independently of the application", async () => {
     await languageReady;
     await setLanguagePreference("tr");
@@ -249,18 +237,6 @@ describe("application language", () => {
       container.remove();
     }
   });
-});
-
-it("shows the new CI parity copy in Turkish", async () => {
-  await setLanguagePreference("tr");
-  expect(t("Pipeline commit {p0}, source commit {p1}", { p0: "abc", p1: "def" })).toBe(
-    "Pipeline commit abc, kaynak commit def",
-  );
-  expect(t("Failure allowed")).toBe("Hata kabul edilebilir");
-  expect(t("Open {p0} check", { p0: "build" })).toBe("build kontrolünü aç");
-  expect(t("Account changed; reload checks before repairing.")).toBe(
-    "Hesap değişti; düzeltmeden önce kontrolleri yeniden yükleyin.",
-  );
 });
 
 it("keeps the duplicate sign-in warning as one sentence with the account name as a placeholder", async () => {

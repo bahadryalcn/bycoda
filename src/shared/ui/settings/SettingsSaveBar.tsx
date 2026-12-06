@@ -2,7 +2,6 @@ import { errorText } from "../../lib/errors";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { useT } from "../../i18n";
 import { Button } from "../Button";
-import { ErrorDetails } from "../ErrorDetails";
 import { Undo2 } from "../icons";
 import { Popover } from "../Popover";
 import { StatusDot } from "../StatusDot";
@@ -146,13 +145,8 @@ export function SettingsSaveBar({
           {failure && dirty ? (
             <SettingsFeedback
               state="error"
-              immediate
               action={{ label: t("Retry"), onClick: () => void save(), pending: busy }}
-              extra={
-                failure.detail ? (
-                  <ErrorDetails title={t("Could not save changes")} detail={failure.detail} />
-                ) : undefined
-              }
+              details={failure.detail || undefined}
             >
               {t("Could not save changes")}
             </SettingsFeedback>

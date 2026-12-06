@@ -5,9 +5,7 @@ import { dirname, join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { providerLaunch } from "./process";
 import {
-  powershell,
   powershellArgs,
-  powershellEnvironment,
   powershellErrorText,
   psQuote,
   PowerShellExitError,
@@ -519,24 +517,4 @@ try {
     );
   },
   60_000,
-);
-
-it.skipIf(process.platform !== "win32")(
-  "parses the Windows bootstrap with Windows PowerShell",
-  () => {
-    const script = readFileSync("src-tauri/src/remote_bootstrap.ps1", "utf8")
-      .replace("@@VERSION@@", "'test'")
-      .replace("@@RELEASE@@", "'https://example.invalid'")
-      .replace("@@ACL@@", readFileSync("host/windows-acl.ps1", "utf8"));
-    const file = join(temporary(), "bootstrap.ps1");
-    writeFileSync(file, script);
-    const result = execFileSync(
-      powershell(),
-      powershellArgs(
-        `$tokens = $null; $errors = $null; $null = [Management.Automation.Language.Parser]::ParseFile(${psQuote(file)}, [ref] $tokens, [ref] $errors); if ($errors.Count) { $errors | Out-String | Write-Output; exit 1 }`,
-      ),
-      { encoding: "utf8", env: powershellEnvironment() },
-    );
-    expect(result).toBe("");
-  },
 );

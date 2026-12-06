@@ -120,9 +120,11 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
     setCatalog(readProjectCatalog());
     setEditor(next);
   };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribes to persisted usage budget updates.
   useEffect(() => subscribeUsageBudgets(() => setVersion((v) => v + 1)), []);
   // Hidden tabs skip the minute tick; becoming visible re-reads once so the
   // readings are fresh without polling in the background.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs minute refresh timer and visibilitychange listener while mounted.
   useEffect(() => {
     const bump = () => {
       if (!document.hidden) setVersion((v) => v + 1);
@@ -134,6 +136,7 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
       document.removeEventListener("visibilitychange", bump);
     };
   }, []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Computes async usage budget readings from session logs when version or refresh changes.
   useEffect(() => {
     let cancelled = false;
     void Promise.resolve().then(async () => {
@@ -203,7 +206,13 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
     }
   };
   return (
-    <section className="space-y-2" aria-label={t("Usage budgets")} aria-busy={pending}>
+    <section
+      id="setting-usage-budgets"
+      data-setting-id="usage-budgets"
+      className="space-y-2"
+      aria-label={t("Usage budgets")}
+      aria-busy={pending}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Heading size="section" level={2}>
@@ -604,16 +613,17 @@ function BudgetEditor({
       </div>
       {problem ? <Alert tone="danger">{problem}</Alert> : null}
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button type="submit" variant="primary">
-          {t("Save budget")}
-        </Button>
         <Button
+          variant="ghost"
           onClick={() => {
             clearDraft();
             onCancel();
           }}
         >
           {t("Cancel")}
+        </Button>
+        <Button type="submit" variant="primary">
+          {t("Save budget")}
         </Button>
       </div>
     </form>

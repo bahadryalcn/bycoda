@@ -7,7 +7,6 @@ import {
   RevealedSetting,
 } from "../../settings/public/ConnectionRecoverySettings";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
-import { InlineMessage } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Modal } from "../../../shared/ui/Modal";
 import { Surface } from "../../../shared/ui/Surface";
@@ -544,7 +543,11 @@ ${next.error}`
               {errorParts.reason}
             </Alert>
           ) : null}
-          {notice && <InlineMessage tone="success">{notice}</InlineMessage>}
+          {notice && (
+            <Alert tone="success" onDismiss={() => setNotice("")}>
+              {notice}
+            </Alert>
+          )}
           <section aria-label={t("Your computers")}>
             <div className="connections-management-grid">
               {shownMachines.length > 0 ? (
@@ -690,7 +693,10 @@ ${next.error}`
               revoking={revoking}
               error={error}
               onModeChange={setRemoveMode}
-              onCancel={() => setRemoving(undefined)}
+              onCancel={() => {
+                setRemoving(undefined);
+                setError("");
+              }}
               onConfirm={(revoke) => void remove(removingMachine, revoke)}
             />
           ) : null}

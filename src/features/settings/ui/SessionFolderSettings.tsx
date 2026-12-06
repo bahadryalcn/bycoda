@@ -1,9 +1,8 @@
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
-import { RotateCcw } from "../../../shared/ui/icons";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
+import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { loadSessionFolder, saveSessionFolder, type SessionFolder } from "../model/sessionFolder";
 import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { errorText } from "../../../shared/lib/errors";
@@ -23,39 +22,43 @@ export function SessionFolderGroup() {
   const busy = operation !== null;
   const inFlight = useRef(false);
   const generation = useRef(0);
-  const [error, setError] = useState<{ title: string; detail: string } | null>(null);
+  const [error, setError] = useState<{
+    title: string;
+    detail: string;
+    retry: () => void;
+  } | null>(null);
 
-  const reload = async () => {
-    const current = ++generation.current;
-    setOperation("read");
-    setError(null);
-    try {
-      const value = await loadSessionFolder();
-      if (generation.current === current) setFolder(value);
-    } catch (cause) {
-      if (generation.current === current)
-        setError({ title: t("Could not read the session folder."), detail: errorText(cause) });
-    } finally {
-      if (generation.current === current) setOperation(null);
-    }
-  };
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- subscribes the mounted row to successful resets and invalidates pending reads on unmount.
   useEffect(() => {
+    const counter = generation;
+    const load = async () => {
+      const current = ++counter.current;
+      setOperation("read");
+      setError(null);
+      try {
+        const value = await loadSessionFolder();
+        if (counter.current === current) setFolder(value);
+      } catch (cause) {
+        if (counter.current === current)
+          setError({
+            title: t("Could not read the session folder."),
+            detail: errorText(cause),
+            retry: () => void load(),
+          });
+      } finally {
+        if (counter.current === current) setOperation(null);
+      }
+    };
     const changed = () => {
-      void reload();
+      void load();
     };
     changed();
     changes.addEventListener("change", changed);
     return () => {
-      // oxlint-disable-next-line react-hooks/exhaustive-deps -- intentionally invalidates the latest native request, not a DOM ref.
-      ++generation.current;
+      ++counter.current;
       changes.removeEventListener("change", changed);
     };
   }, []);
-
-  // choose() and save() report their own failures; this only satisfies the rejection contract.
-  const setErrorFrom = (cause: unknown) =>
-    setError({ title: t("Could not choose the session folder."), detail: errorText(cause) });
 
   const save = async (next: string | null) => {
     setError(null);
@@ -66,7 +69,18 @@ export function SessionFolderGroup() {
       if (generation.current === current) setFolder(value);
     } catch (cause) {
       if (generation.current === current)
-        setError({ title: t("Could not save the session folder."), detail: errorText(cause) });
+        setError({
+          title: t("Could not save the session folder."),
+          detail: errorText(cause),
+          retry: () => {
+            if (inFlight.current) return;
+            inFlight.current = true;
+            setOperation(next === null ? "reset" : "choose");
+            void save(next).finally(() => {
+              inFlight.current = false;
+            });
+          },
+        });
     } finally {
       if (generation.current === current) setOperation(null);
     }
@@ -75,6 +89,7 @@ export function SessionFolderGroup() {
   const choose = async () => {
     if (inFlight.current) return;
     inFlight.current = true;
+    setError(null);
     setOperation("choose");
     try {
       const path = await open({
@@ -85,18 +100,37 @@ export function SessionFolderGroup() {
       });
       if (typeof path === "string") await save(path);
     } catch (cause) {
-      setErrorFrom(cause);
+      setError({
+        title: t("Could not choose the session folder."),
+        detail: errorText(cause),
+        retry: () => void choose(),
+      });
     } finally {
       inFlight.current = false;
       setOperation(null);
     }
   };
 
+  const reset = () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setOperation("reset");
+    void save(null).finally(() => {
+      inFlight.current = false;
+    });
+  };
+
+  const displayPath = folder?.chosen ?? folder?.home;
+
   return (
     <Group title={null}>
       <Row
         id="session-folder"
+        controlWidth="wide"
         label={t("Folder for sessions without a project")}
+        modified={Boolean(folder?.chosen) && !busy}
+        resetLabel={t("Use home folder")}
+        onReset={reset}
         description={t(
           "Older projectless sessions use this folder. New sessions get their own folder.",
         )}
@@ -104,45 +138,34 @@ export function SessionFolderGroup() {
           error ? (
             <SettingsFeedback
               state="error"
-              extra={<ErrorDetails detail={error.detail} />}
-              action={{ label: t("Retry"), onClick: () => void reload() }}
+              details={error.detail}
+              action={{ label: t("Retry"), onClick: error.retry }}
             >
               {error.title}
             </SettingsFeedback>
+          ) : operation === "read" && !folder ? (
+            <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
+          ) : operation === "reset" ? (
+            <SettingsFeedback state="loading">{t("Saving…")}</SettingsFeedback>
           ) : undefined
         }
       >
         <Button
           variant="link"
-          onClick={() => choose().catch(setErrorFrom)}
+          className="min-w-0 max-w-full"
+          onClick={() => void choose()}
           disabled={busy}
           loading={operation === "choose"}
           loadingLabel={t("Choosing folder…")}
         >
-          {folder?.chosen ?? folder?.home ?? t("Choose folder…")}
+          {displayPath ? (
+            <MiddleTruncate size="secondary" tone="inherit">
+              {displayPath}
+            </MiddleTruncate>
+          ) : (
+            t("Choose folder…")
+          )}
         </Button>
-        {folder?.chosen ? (
-          <Button
-            variant="ghost"
-            iconOnly
-            label={t("Use home folder")}
-            onClick={() => {
-              if (inFlight.current) return;
-              inFlight.current = true;
-              setOperation("reset");
-              void save(null)
-                .finally(() => {
-                  inFlight.current = false;
-                })
-                .catch(setErrorFrom);
-            }}
-            disabled={busy}
-            loading={operation === "reset"}
-            loadingLabel={t("Saving…")}
-          >
-            <RotateCcw aria-hidden />
-          </Button>
-        ) : null}
       </Row>
     </Group>
   );

@@ -45,38 +45,43 @@ export function McpBuiltInTools({
         ) : undefined
       }
     >
-      {selected && (
-        <Row label={t("Conversation")}>
-          <Select
-            hideLabel
-            label={t("Conversation")}
-            value={selected.id}
-            options={sessions?.map(({ id, title }) => ({ value: id, label: title || id })) ?? []}
-            onValueChange={selectSession}
-          />
-        </Row>
-      )}
-      {groups.map(({ group, label, permission }) => {
-        const evidence = selected?.groups.find((value) => value.group === group);
-        const verifiedAt = evidence?.verifiedAt;
-        const status = evidence?.attached
-          ? t("Attached")
-          : verifiedAt != null
-            ? t("Detached")
-            : t("Unverified");
-        return (
-          <Row key={group} label={label} description={permission} descriptionVisible>
-            <Text as="span" size="caption" tone="secondary">
-              {verifiedAt == null
-                ? status
-                : t("{p0} · Last verified {p1}", {
-                    p0: status,
-                    p1: format.formatDate(verifiedAt, { dateStyle: "medium", timeStyle: "short" }),
-                  })}
-            </Text>
+      {selected ? (
+        <>
+          <Row label={t("Conversation")}>
+            <Select
+              hideLabel
+              label={t("Conversation")}
+              value={selected.id}
+              options={sessions?.map(({ id, title }) => ({ value: id, label: title || id })) ?? []}
+              onValueChange={selectSession}
+            />
           </Row>
-        );
-      })}
+          {groups.map(({ group, label, permission }) => {
+            const evidence = selected.groups.find((value) => value.group === group);
+            const verifiedAt = evidence?.verifiedAt;
+            const status = evidence?.attached
+              ? t("Attached")
+              : verifiedAt != null
+                ? t("Detached")
+                : t("Unverified");
+            return (
+              <Row key={group} label={label} description={permission} descriptionVisible>
+                <Text as="span" size="caption" tone="secondary">
+                  {verifiedAt == null
+                    ? status
+                    : t("{p0} · Last verified {p1}", {
+                        p0: status,
+                        p1: format.formatDate(verifiedAt, {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        }),
+                      })}
+                </Text>
+              </Row>
+            );
+          })}
+        </>
+      ) : null}
     </Group>
   );
 }
