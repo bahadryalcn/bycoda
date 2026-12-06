@@ -383,6 +383,58 @@ it("revocation while loading prevents delivery of the late protected snapshot", 
   expect(hub.acknowledge("one", "subscription", { epoch: "old", sequence: 0 })).toBe(false);
 });
 
+it("keeps the other subscriptions of a connection when one is closed during its activation check", async () => {
+  const { hub } = fixture();
+  const watching = client("one");
+  const gate = deferred<boolean>();
+  watching.owner.authorized = () => gate.promise;
+  const other: HostStreamTarget = { kind: "session", sessionId: "other" };
+  const opened = hub.open(watching.owner, { subscriptionId: "closing", target });
+  const sibling = hub.open(watching.owner, { subscriptionId: "sibling", target: other });
+  opened.activate();
+  sibling.activate();
+  expect(hub.closeSubscription("one", "closing")).toBe(true);
+  gate.resolve(true);
+  await expectSnapshots(watching.events, 1);
+  expect(watching.events[0].params.subscriptionId).toBe("sibling");
+  const first = watching.events[0];
+  expect(hub.acknowledge("one", "sibling", cursor(first))).toBe(true);
+});
+
+it("tells the client to resync when the activation authorization check cannot run", async () => {
+  const { hub, load } = fixture();
+  const watching = client("one");
+  watching.owner.authorized = async () => {
+    throw new Error("authorization store busy");
+  };
+  subscribe(hub, watching.owner);
+  await vi.waitFor(() =>
+    expect(watching.events.map((event) => event.params.kind)).toEqual(["resync-required"]),
+  );
+  expect(load).not.toHaveBeenCalled();
+});
+
+it("reads again for a consumer that returns after its stream's read was aborted", async () => {
+  let calls = 0;
+  const load = vi.fn(async () => {
+    calls++;
+    if (calls === 2) return new Promise<never>(() => {});
+    return { revision: calls, data: { revision: calls } };
+  });
+  const { hub } = fixture({ load });
+  const first = client("one");
+  subscribe(hub, first.owner, "sub");
+  await expectSnapshots(first.events, 1);
+  hub.invalidate();
+  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  expect(hub.closeSubscription("one", "sub")).toBe(true);
+  const second = client("two");
+  subscribe(hub, second.owner, "sub");
+  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(3));
+  await expectSnapshots(second.events, 1);
+  expect(snapshots(second.events)[0].params.data).toMatchObject({ revision: 3 });
+});
+
 it("frees a detached read's slot at abort so another stream loads while the abandoned call runs", async () => {
   const first = deferred<{ data: { revision: number } }>();
   const load = vi.fn(async (selected: HostStreamTarget) =>
