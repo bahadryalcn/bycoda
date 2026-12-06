@@ -130,6 +130,7 @@ pub(super) fn validate_document(document: &Value) -> Result<(), String> {
                 | "listItem"
                 | "codeBlock"
                 | "blockquote"
+                | "rule"
         ) {
             return false;
         }
@@ -169,7 +170,16 @@ pub(super) fn validate_document(document: &Value) -> Result<(), String> {
         || !document
             .get("content")
             .and_then(Value::as_array)
-            .is_some_and(|content| !content.is_empty())
+            .is_some_and(|content| {
+                // ADF allows only block nodes directly under `doc`.
+                !content.is_empty()
+                    && content.iter().all(|child| {
+                        !matches!(
+                            child.get("type").and_then(Value::as_str),
+                            Some("text" | "hardBreak")
+                        )
+                    })
+            })
         || document.to_string().len() > 200_000
         || !node(document, 0, &mut 0)
     {
@@ -222,5 +232,12 @@ mod tests {
         assert!(image_bytes("a\r\n.png", "image/png", "").is_err());
         assert!(image_bytes("a.png", "image/png", &"A".repeat(IMAGE_LIMIT * 2)).is_err());
         assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"paragraph","content":[{"type":"text","text":"x","marks":[{"type":"link","attrs":{"href":"javascript:alert(1)"}}]}]}]})).is_err());
+    }
+
+    #[test]
+    fn accepts_rules_and_rejects_inline_nodes_at_the_root() {
+        assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"rule"}]})).is_ok());
+        assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"text","text":"---"}]})).is_err());
+        assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"hardBreak"}]})).is_err());
     }
 }
