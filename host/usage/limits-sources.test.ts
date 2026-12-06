@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -178,6 +178,23 @@ it("reads the OpenCode key from env auth, jsonc config and auth.json in OpenCode
       "OPENCODE_CONFIG_CONTENT",
       '{"provider":{"opencode-go":{"options":{"apiKey":"{file:~/.secrets/key}"}}}}',
     );
+    // A missing key file falls through to the stored key; an existing one is the key.
+    expect(await readOpencodeGoKey()).toBe("disk-key");
+    await mkdir(join(dir, ".secrets"));
+    await writeFile(join(dir, ".secrets", "key"), " file-key\n");
+    expect(await readOpencodeGoKey()).toBe("file-key");
+    // A relative reference starts at the config file's folder.
+    vi.stubEnv("OPENCODE_CONFIG_CONTENT", "");
+    await mkdir(join(dir, "conf", "keys"), { recursive: true });
+    await writeFile(join(dir, "conf", "keys", "go.txt"), "relative-key");
+    await writeFile(
+      join(dir, "conf", "opencode.json"),
+      '{"provider":{"opencode":{"options":{"apiKey":"{file:keys/go.txt}"}}}}',
+    );
+    vi.stubEnv("OPENCODE_CONFIG", join(dir, "conf", "opencode.json"));
+    expect(await readOpencodeGoKey()).toBe("relative-key");
+    // A key file that holds another placeholder is not a key.
+    await writeFile(join(dir, "conf", "keys", "go.txt"), "{env:GO_K}");
     expect(await readOpencodeGoKey()).toBe("disk-key");
     vi.stubEnv("OPENCODE_AUTH_CONTENT", '{"openai":{}}');
     expect(await readOpencodeGoKey()).toBeNull();
