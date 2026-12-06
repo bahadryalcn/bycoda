@@ -3841,12 +3841,15 @@ fn git_commit_files_for(root: &Path, sha: &str) -> Result<Vec<GitChangedFile>, S
         Some(parent) => vec![parent, sha.as_str()],
         None => vec!["--root", sha.as_str()],
     };
+    // `--relative`: a project opened at a repository subfolder lists its own files, relative to
+    // it, like the Changes listing; diff-tree otherwise prints top-level paths.
     let diff = |mode: &str| {
         let mut args = vec![
             "diff-tree",
             "--no-commit-id",
             "-r",
             "--no-renames",
+            "--relative",
             mode,
             "-z",
         ];
@@ -3903,11 +3906,12 @@ fn git_commit_file_diff_for(root: &Path, sha: &str, relative: &str) -> Result<Gi
     }
     let sha = git_peel_commit(root, sha)?;
     let parent = git_stdout(root, &["rev-parse", "--verify", &format!("{sha}^")]);
+    // `./`: `relative` is relative to the project folder, which may be a repository subfolder.
     let original_side = match &parent {
-        Some(parent) => DiffSide::from_blob(root, &format!("{parent}:{relative}")),
+        Some(parent) => DiffSide::from_blob(root, &format!("{parent}:./{relative}")),
         None => DiffSide::missing(),
     };
-    let current_side = DiffSide::from_blob(root, &format!("{sha}:{relative}"));
+    let current_side = DiffSide::from_blob(root, &format!("{sha}:./{relative}"));
     let binary = original_side.binary || current_side.binary;
     let too_large = original_side.large || current_side.large;
     let status = if original_side.is_empty() && !current_side.is_empty() {
@@ -11637,6 +11641,31 @@ mod tests {
         assert_eq!(diff.original, "");
         assert_eq!(diff.current, "alpha\n");
         assert_eq!(diff.status, "added");
+    }
+
+    #[test]
+    fn git_commit_diff_lists_project_subfolder_paths_relative_to_it() {
+        let dir = tmp("git-commit-subfolder");
+        std::fs::create_dir_all(dir.0.join("app")).unwrap();
+        std::fs::create_dir_all(dir.0.join("other")).unwrap();
+        if !init_git_commit(&dir.0, &[("app/a.txt", "alpha\n"), ("other/o.txt", "o\n")]) {
+            return;
+        }
+        std::fs::write(dir.0.join("app/a.txt"), "beta\n").unwrap();
+        std::fs::write(dir.0.join("other/o.txt"), "changed\n").unwrap();
+        assert!(git(&dir.0, &["add", "."]));
+        assert!(git(&dir.0, &["commit", "-m", "update both"]));
+        let app = dir.0.join("app");
+        let history = git_history_for(&app, Some(1)).unwrap();
+        let sha = &history.commits[0].sha;
+        let files = git_commit_files_for(&app, sha).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].relative, "a.txt");
+        assert_eq!(files[0].path, path_to_js(&app.join("a.txt")));
+        let diff = git_commit_file_diff_for(&app, sha, "a.txt").unwrap();
+        assert_eq!(diff.original, "alpha\n");
+        assert_eq!(diff.current, "beta\n");
+        assert_eq!(diff.path, path_to_js(&app.join("a.txt")));
     }
 
     #[test]
