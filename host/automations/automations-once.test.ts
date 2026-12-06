@@ -126,6 +126,15 @@ it("rejects a past, too-distant or missing run time", async () => {
   await expect(f.automations.save(f.input({ scheduleKind: "daily" }))).rejects.toThrow("run time");
 });
 
+it("runs a one-time occurrence a tick late when missed runs are not caught up", async () => {
+  const f = await setup();
+  await f.automations.save(f.input({ missedRunGraceMinutes: 0 }));
+  f.clock.now = RUN_AT + 12_000;
+  await f.automations.tick();
+  await vi.waitFor(() => expect(f.sent).toHaveLength(1));
+  expect((await f.automations.runs("once"))[0].status).not.toBe("skipped");
+});
+
 it("keeps an overdue one-time occurrence exact and closes it as missed", async () => {
   const f = await setup();
   await f.automations.save(f.input({ missedRunGraceMinutes: 10 }));

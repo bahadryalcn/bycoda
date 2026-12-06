@@ -738,7 +738,8 @@ export class HostAutomations {
         const run = await this.newRun(due, "scheduled", scheduledFor);
         if (
           automation.trigger?.kind !== "continuous" &&
-          now - scheduledFor > missedRunGrace(automation)
+          // Ticks are not aligned to schedule times: "Do not catch up" still allows tick latency.
+          now - scheduledFor > Math.max(missedRunGrace(automation), 2 * TICK_MS)
         ) {
           await this.finish(run, "skipped", MISSED_RUN_SKIP, now);
           await this.closeOnce(due);
