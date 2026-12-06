@@ -666,8 +666,9 @@ fn acquire_desktop_removal_lease(
 }
 
 /// Only the window owning a local PTY can query its launch shell's catalog.
-#[tauri::command(async)]
-pub fn pty_suggestions(
+/// On the blocking pool: a catalog rebuild spawns the shell and walks PATH.
+#[tauri::command]
+pub async fn pty_suggestions(
     window: tauri::Window,
     host: State<'_, PtyHost>,
     id: String,
@@ -679,9 +680,12 @@ pub fn pty_suggestions(
     }
     let shell = live
         .completion_shell
-        .as_deref()
+        .clone()
         .ok_or("Shell catalog unavailable")?;
-    Ok(crate::terminal_completion::suggestions(shell, &prefix))
+    crate::harness::run_blocking("pty_suggestions", move || {
+        Ok(crate::terminal_completion::suggestions(&shell, &prefix))
+    })
+    .await
 }
 
 fn ensure_identity(live: Option<&LivePty>, identity: Option<&str>) -> Result<(), String> {

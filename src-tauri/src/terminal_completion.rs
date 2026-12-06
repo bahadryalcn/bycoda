@@ -1,8 +1,8 @@
 //! Local, bounded completion catalog. Never executes a suggested command or records PTY input.
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 const MAX_HISTORY: usize = 2000;
@@ -15,7 +15,27 @@ struct Catalog {
     commands: Vec<String>,
     history: Vec<String>,
 }
-static CACHE: Mutex<Option<HashMap<String, Catalog>>> = Mutex::new(None);
+#[derive(Default)]
+struct Cache {
+    entries: HashMap<String, Catalog>,
+    /// Shells whose catalog one request is rebuilding outside the lock.
+    loading: HashSet<String>,
+}
+static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
+
+fn cache() -> MutexGuard<'static, Option<Cache>> {
+    CACHE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Clears a shell's rebuild flag, also when the rebuild panics.
+struct Loading<'a>(&'a str);
+impl Drop for Loading<'_> {
+    fn drop(&mut self) {
+        if let Some(cache) = cache().as_mut() {
+            cache.loading.remove(self.0);
+        }
+    }
+}
 
 pub(crate) fn safe_line(value: &str) -> bool {
     if value.is_empty() || value.len() > 2048 || value.chars().any(char::is_control) {
@@ -44,28 +64,54 @@ pub(crate) fn safe_line(value: &str) -> bool {
 }
 
 pub(crate) fn suggestions(shell: &str, prefix: &str) -> Vec<String> {
+    suggestions_with(shell, prefix, load)
+}
+
+/// The catalog is rebuilt by one request at a time and outside the lock (spawning the
+/// shell and walking PATH can take seconds); concurrent requests answer from the stale
+/// catalog, or with nothing, instead of waiting for it.
+fn suggestions_with(
+    shell: &str,
+    prefix: &str,
+    load: impl FnOnce(&str) -> Catalog,
+) -> Vec<String> {
     if prefix.trim().is_empty() || !safe_line(prefix) {
         return Vec::new();
     }
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    let entries = cache.get_or_insert_with(HashMap::new);
-    if !entries
-        .get(shell)
-        .is_some_and(|entry| entry.at.elapsed() < Duration::from_secs(300))
     {
-        if entries.len() >= 16 {
-            entries.clear();
+        let mut guard = cache();
+        let cache = guard.get_or_insert_with(Cache::default);
+        let fresh = cache
+            .entries
+            .get(shell)
+            .is_some_and(|entry| entry.at.elapsed() < Duration::from_secs(300));
+        if fresh || cache.loading.contains(shell) {
+            return answer(cache, shell, prefix);
         }
-        entries.insert(shell.to_string(), load(shell));
+        cache.loading.insert(shell.to_string());
     }
-    let catalog = entries.get_mut(shell).expect("catalog was inserted");
+    let _loading = Loading(shell);
+    let catalog = load(shell);
+    let mut guard = cache();
+    let cache = guard.get_or_insert_with(Cache::default);
+    if cache.entries.len() >= 16 {
+        cache.entries.clear();
+    }
+    cache.entries.insert(shell.to_string(), catalog);
+    answer(cache, shell, prefix)
+}
+
+fn answer(cache: &mut Cache, shell: &str, prefix: &str) -> Vec<String> {
+    let Some(catalog) = cache.entries.get_mut(shell) else {
+        return Vec::new();
+    };
     if catalog.history_at.elapsed() >= Duration::from_secs(20) {
         catalog.history = crate::dirs_home()
             .map(|home| history(Path::new(&home), kind(shell)))
             .unwrap_or_default();
         catalog.history_at = Instant::now();
     }
-    matching(&entries[shell], prefix, kind(shell))
+    matching(catalog, prefix, kind(shell))
 }
 
 fn matching(catalog: &Catalog, prefix: &str, family: &str) -> Vec<String> {
@@ -378,6 +424,33 @@ mod tests {
                 .iter()
                 .all(|name| safe_line(name) && !name.contains(char::is_whitespace)));
         }
+    }
+    #[test]
+    fn a_catalog_rebuild_never_makes_concurrent_requests_wait() {
+        let shell = "/test/single-flight-shell";
+        let (started, wait_started) = std::sync::mpsc::channel();
+        let (release, wait_release) = std::sync::mpsc::channel::<()>();
+        let rebuild = std::thread::spawn(move || {
+            suggestions_with(shell, "single", |_| {
+                started.send(()).unwrap();
+                wait_release.recv().unwrap();
+                Catalog {
+                    at: Instant::now(),
+                    history_at: Instant::now(),
+                    commands: vec!["single-flight".into()],
+                    history: Vec::new(),
+                }
+            })
+        });
+        wait_started.recv().unwrap();
+        // A second request during the rebuild answers at once and never loads again.
+        assert!(suggestions_with(shell, "single", |_| panic!("loaded twice")).is_empty());
+        release.send(()).unwrap();
+        assert_eq!(rebuild.join().unwrap(), ["single-flight"]);
+        assert_eq!(
+            suggestions_with(shell, "single", |_| panic!("fresh catalog reloaded")),
+            ["single-flight"]
+        );
     }
     #[test]
     fn recent_history_is_deduplicated_and_secrets_and_continuations_are_omitted() {
