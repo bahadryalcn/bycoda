@@ -947,7 +947,8 @@ describe("Pi live session", () => {
     await stopSession(flavor, sessionId);
   });
 
-  it.each([PI_FLAVOR, OMP_FLAVOR])(
+  // Only Pi probes its skill catalog; Oh My Pi restrictions are instruction-level (no probe).
+  it.each([PI_FLAVOR])(
     "cancels %s restricted skill preparation and its isolated probe",
     async (flavor) => {
       const catalog = deferred<Record<string, unknown>>();
