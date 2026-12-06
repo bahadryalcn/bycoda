@@ -3,10 +3,16 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SessionQueues } from "../../sessions/session-queue";
 import { HostStore } from "../../store";
 import { DesktopImport } from "./service";
+
+// The scratch folder of a conversation without a project lives under the real home otherwise.
+vi.mock("../../sessions/projectless-scope", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../sessions/projectless-scope")>()),
+  projectlessSessionCwd: async (commandId: string) => join(tmpdir(), `scratch-${commandId}`),
+}));
 
 const folders: string[] = [];
 const stores: HostStore[] = [];
@@ -20,7 +26,7 @@ const blocks = (...ids: string[]) =>
     ids.map((id) => ({ id, role: id.startsWith("u") ? "user" : "assistant", text: id })),
   );
 
-function fixture(options: { inFlight?: boolean } = {}) {
+function fixture(options: { inFlight?: boolean; projectless?: boolean } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "bycoda-import-"));
   folders.push(folder);
   const project = join(folder, "project");
@@ -44,10 +50,10 @@ function fixture(options: { inFlight?: boolean } = {}) {
   const insert = db.prepare(
     "INSERT INTO sessions(id,cwd,harness,model,model_settings,runtime_mode,title,provider_session_id,blocks_json,created_at,updated_at,is_draft) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
   );
-  const session = (id: string, updated: number, ids = ["u1", "a1"], draft = 0) =>
+  const session = (id: string, updated: number, ids = ["u1", "a1"], draft = 0, cwd = project) =>
     insert.run(
       id,
-      project,
+      cwd,
       "codex",
       "codex:test",
       "{}",
@@ -62,6 +68,7 @@ function fixture(options: { inFlight?: boolean } = {}) {
   session("fresh", 500);
   session("draft", 500, ["u1"], 1);
   session("both", 900, ["u1", "a1", "u2"]);
+  if (options.projectless) session("projectless", 600, ["u1", "a1"], 0, "~");
   db.prepare(
     "INSERT INTO notes(id,slug,title,body,created_at,updated_at,content_updated_at) VALUES('n1','plan','Plan','body',1,2,2)",
   ).run();
@@ -211,6 +218,15 @@ describe("desktop import", () => {
     expect(written).toEqual([["both"], ["fresh"]]);
     expect(await store.db.prepare("SELECT 1 FROM notes").get()).toBeUndefined();
     expect(await store.db.prepare("SELECT 1 FROM composer_drafts").get()).toBeUndefined();
+  });
+  it("files a conversation without a project in the reserved scope with a scratch folder", async () => {
+    const { store, importer } = fixture({ projectless: true });
+    await importer.runOnce();
+    const imported = await store.session("projectless");
+    expect(imported.projectId).toBe("bycoda-projectless-sessions");
+    expect(imported.session.cwd).not.toBe("~");
+    expect(imported.session.cwd).toContain("scratch-desktop-import:projectless");
+    expect((await store.projects()).map((project) => project.name)).not.toContain("~");
   });
   it("waits while the desktop still runs a turn", async () => {
     const { store, importer } = fixture({ inFlight: true });

@@ -10,6 +10,7 @@ import {
 } from "../../../src/features/sessions/model/turnInterruption";
 import type { HostStore } from "../../store";
 import type { SessionQueues } from "../../sessions/session-queue";
+import { projectlessSessionCwd } from "../../sessions/projectless-scope";
 import { hasTable, parseJson } from "./source";
 
 export type ImportLog = (message: string, detail?: unknown) => void;
@@ -253,11 +254,18 @@ export async function importDesktopSessions(input: {
             id,
             "This conversation was imported from the desktop app. Review its queued messages before sending them.",
           );
+        // A conversation without a project had cwd "~" on the desktop. The Host keeps those in
+        // its reserved scope with a scratch folder; "~" is no directory a turn can run in.
+        const projectless = String(row.cwd) === "~" && !session.worktreeCwd;
         await store.save(
           {
-            session,
+            session: projectless
+              ? { ...session, cwd: await projectlessSessionCwd(`desktop-import:${id}`) }
+              : session,
             ...(session.managedBy ? { managedBy: session.managedBy } : {}),
-            projectId: await projectFor(String(row.cwd)),
+            projectId: projectless
+              ? (await store.ensureProjectlessScope()).id
+              : await projectFor(String(row.cwd)),
             revision: 1,
             ...fields,
           },
