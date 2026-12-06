@@ -1,5 +1,6 @@
 import type { ChatCitation } from "./chatCitation";
 import { requestTranscriptJump } from "./transcriptJump";
+import { quoteOffsets } from "./transcriptSelection";
 
 const NAME = "bycoda-chat-citation";
 let cleanup: (() => void) | undefined;
@@ -16,12 +17,9 @@ export function chatCitationRange(citation: ChatCitation, document: Document): R
     for (const source of root.querySelectorAll<HTMLElement>("[data-selectable-agent-response]")) {
       if (source.dataset.selectableAgentResponse !== citation.blockId) continue;
       if (source.textContent !== citation.sourceText) return null;
-      let offset = -citation.text.length;
-      for (let index = 0; index <= citation.occurrence; index++) {
-        offset = citation.sourceText.indexOf(citation.text, offset + citation.text.length);
-        if (offset < 0) return null;
-      }
-      const end = offset + citation.text.length;
+      const match = quoteOffsets(citation.sourceText, citation.text, citation.occurrence);
+      if (!match) return null;
+      const { start: offset, end } = match;
       const walker = document.createTreeWalker(source, NodeFilter.SHOW_TEXT);
       const range = document.createRange();
       let seen = 0;

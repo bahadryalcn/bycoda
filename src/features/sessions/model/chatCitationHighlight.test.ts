@@ -40,6 +40,16 @@ describe("chat citation source identity", () => {
     expect(range?.startContainer.parentElement?.tagName).toBe("STRONG");
     expect(document.getSelection()?.isCollapsed).toBe(true);
   });
+  it("resolves a quote whose Selection text spans two paragraphs", () => {
+    source("session", "<p>First paragraph here.</p>\n<p>Second paragraph here.</p>");
+    const spanning = {
+      ...citation,
+      text: "paragraph here.\n\nSecond",
+      sourceText: "First paragraph here.\nSecond paragraph here.",
+      occurrence: 0,
+    };
+    expect(chatCitationRange(spanning, document)?.toString()).toBe("paragraph here.\nSecond");
+  });
   it("does not highlight an equal quote in another session", () => {
     source("other-session");
     expect(chatCitationRange(citation, document)).toBeNull();
