@@ -124,6 +124,29 @@ it("follows an AI stop or resume made elsewhere on the next foreground refresh",
   expect(latest.shell.aiStopped).toBe(false);
 });
 
+it("keeps a local AI stop when a refresh that started before it answers afterwards", async () => {
+  await mount();
+  let answer!: (value: unknown) => void;
+  mocks.sectionSnapshot.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  let pending: unknown;
+  act(() => {
+    pending = mocks.poll?.();
+  });
+  act(() => latest.setAiStopped(true));
+  expect(latest.shell.aiStopped).toBe(true);
+  await act(async () => {
+    answer(snapshotOf({ aiStopped: false }));
+    await pending;
+  });
+  expect(latest.shell.aiStopped).toBe(true);
+  // The next refresh, started after the change, is trusted again.
+  mocks.sectionSnapshot.mockImplementation(async () => snapshotOf({ aiStopped: false }));
+  await act(async () => {
+    await mocks.poll?.();
+  });
+  expect(latest.shell.aiStopped).toBe(false);
+});
+
 it("shows no connection error while Hosts are still being discovered", async () => {
   let release!: (list: RemoteMachine[]) => void;
   mocks.invoke.mockImplementation((command: string) =>

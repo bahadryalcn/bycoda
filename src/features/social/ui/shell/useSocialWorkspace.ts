@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { startForegroundPolling } from "../../../../shared/lib/foregroundPolling";
 import { pathKey } from "../../../../shared/lib/paths";
@@ -81,6 +81,8 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
   const [hostChoice, setHostChoice] = useState<{ folder: string; id: string }>();
   const [saved] = useState(readSavedHost);
   const [hosts, setHosts] = useState<Record<string, HostRecord>>({});
+  /** Bumped by every local AI stop or resume, so a read that started before it cannot undo it. */
+  const aiWrites = useRef(0);
 
   const updateHost = useCallback((machineId: string, patch: Partial<HostRecord>) => {
     setHosts((previous) => ({
@@ -144,6 +146,7 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
       },
       () => undefined,
     );
+    const stamp = aiWrites.current;
     client.sectionSnapshot({ section: "accounts", limit: 1 }).then(
       (response) => {
         const snapshot = response.snapshot;
@@ -156,7 +159,7 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
           loaded: true,
           unreachable: false,
           hostOnline: snapshot.hostOnline,
-          aiStopped: snapshot.aiStopped === true,
+          ...(stamp === aiWrites.current ? { aiStopped: snapshot.aiStopped === true } : {}),
         });
       },
       () => {
@@ -173,19 +176,21 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
     if (!client) return;
     let alive = true;
     const poll = startForegroundPolling(
-      () =>
-        client.sectionSnapshot({ section: "accounts", limit: 1 }).then(
+      () => {
+        const stamp = aiWrites.current;
+        return client.sectionSnapshot({ section: "accounts", limit: 1 }).then(
           (response) => {
             const snapshot = response.snapshot;
             if (!alive || !snapshot) return;
             updateHost(machineId, {
               unreachable: false,
               hostOnline: snapshot.hostOnline,
-              aiStopped: snapshot.aiStopped === true,
+              ...(stamp === aiWrites.current ? { aiStopped: snapshot.aiStopped === true } : {}),
             });
           },
           () => undefined,
-        ),
+        );
+      },
       AI_STATE_POLL_MS,
       { immediate: false },
     );
@@ -240,7 +245,9 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
   );
   const setAiStopped = useCallback(
     (stopped: boolean) => {
-      if (machineId) updateHost(machineId, { aiStopped: stopped });
+      if (!machineId) return;
+      aiWrites.current += 1;
+      updateHost(machineId, { aiStopped: stopped });
     },
     [machineId, updateHost],
   );
