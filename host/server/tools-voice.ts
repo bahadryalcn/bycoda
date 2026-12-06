@@ -5,6 +5,7 @@ import {
   voiceExternalMcpAction,
   voiceGlobalToolAllowed,
   voiceRoomInboxAction,
+  voiceRoomRelayAction,
 } from "../../src/shared/model/voiceToolScope";
 import { callThreadExternalMcp } from "../conversation/conversation-thread-mcp-tools";
 import { isAssistantObservationAction } from "../assistant/observations/assistant-observation-tools";
@@ -424,7 +425,10 @@ async function dispatchVoiceTools(
       family: call.family,
       action: call.action,
     });
-    if (call.family === "conversation" && voiceRoomInboxAction(call.action)) {
+    if (
+      call.family === "conversation" &&
+      (voiceRoomInboxAction(call.action) || voiceRoomRelayAction(call.action))
+    ) {
       const admission = {
         environmentId: dependencies.engine.store.environmentId,
         deviceHash: request.tokenHash,

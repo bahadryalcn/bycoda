@@ -54,17 +54,22 @@ export function voiceRoomInboxAction(action: string) {
   ].includes(action);
 }
 
+/** Remote Host grants and social sends run through the Room dispatcher in the Global scope. */
+export function voiceRoomRelayAction(action: string) {
+  return [
+    "remote.grants.list",
+    "remote.call",
+    "remote.result",
+    "social.send.propose",
+    "social.send.status",
+  ].includes(action);
+}
+
 /** Desktop writes retain their exact native approval, allowlist and ref gates. */
 export function voiceGlobalToolAllowed(family: string, action: string) {
   if (family === "conversation" && voiceRoomInboxAction(action)) return true;
   if (family === "conversation" && voiceExternalMcpAction(action)) return true;
-  if (
-    family === "conversation" &&
-    ["remote.grants.list", "remote.call", "remote.result"].includes(action)
-  )
-    return true;
-  if (family === "conversation" && ["social.send.propose", "social.send.status"].includes(action))
-    return true;
+  if (family === "conversation" && voiceRoomRelayAction(action)) return true;
   if (
     family === "conversation" &&
     ["environment.describe", "environment.persistence.status", "sync.status"].includes(action)
