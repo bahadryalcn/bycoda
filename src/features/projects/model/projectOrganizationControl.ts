@@ -431,6 +431,7 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
       let save: (writers: {
         createGroup: (created: ProjectGroup) => void;
         updateGroup: typeof updateProjectGroup;
+        deleteGroup: typeof deleteProjectGroup;
       }) => void | Promise<void>;
       let verify: () => boolean | Promise<boolean>;
       const folder = (value: unknown) => {
@@ -531,8 +532,8 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
         case "groupDelete": {
           exact(change, ["kind", "groupId"]);
           const target = group(change.groupId);
-          save = () => {
-            if (!deleteProjectGroup(target.id)) throw new Error("Could not delete project group");
+          save = ({ deleteGroup }) => {
+            if (!deleteGroup(target.id)) throw new Error("Could not delete project group");
           };
           verify = () => !loadProjectGroups().some((row) => row.id === target.id);
           break;
@@ -765,6 +766,7 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
               throw new Error("Could not create project group");
           },
           updateGroup: (groupId, update) => updateProjectGroup(groupId, update),
+          deleteGroup: (groupId) => deleteProjectGroup(groupId),
         });
         if (!(await verify!())) throw new Error("Organization save could not be verified");
       }, context.privacyRequestId);
