@@ -45,6 +45,7 @@ import type { QuickLaunchDelivery } from "../../model/quickLaunchSession";
 import type { createVoiceWorkspaceActions } from "../bridges/useVoiceWorkspaceActions";
 import { handleRoomWorkspaceAction, isRoomWorkspaceAction } from "./roomWorkspaceControl";
 import {
+  AppRequestRefusedError,
   AppRequestUnknownError,
   readRequestedChat,
   readStartedSession,
@@ -125,7 +126,7 @@ export function useAppControlRequests({
 }: AppControlRequestDeps): void {
   useHistorySourceRegistration();
   const appReceipts = useRef(new Map<string, { signature: string; promise: Promise<unknown> }>());
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- listens for native bycoda-control-request events and activates the room privacy projection while mounted
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- subscribes to native bycoda-control-request events and owns window Room privacy projection lifecycle while mounted
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
@@ -255,10 +256,11 @@ export function useAppControlRequests({
             environmentId: payload.environmentId,
             sourceThreadId: payload.threadId,
             valid: () => !disposed,
-            authorize: () =>
+            authorize: (preflight?: boolean) =>
               invoke<boolean>("control_desktop_authorize_effect", {
                 id: payload.id,
                 action: payload.action,
+                ...(preflight ? { preflight: true } : {}),
               }),
           };
           if (payload.action === "organization.register") {
@@ -360,7 +362,11 @@ export function useAppControlRequests({
             return scope;
           }
           if (payload.action === "ui.tools.open" || payload.action === "ui.tools.status") {
-            if (!targetContext || !targetContext.valid() || !(await context.authorize()))
+            if (
+              !targetContext ||
+              !targetContext.valid() ||
+              !(await context.authorize(payload.action === "ui.tools.open"))
+            )
               throw new Error("Room browser authority unavailable.");
             const { requestToolsUi } = await import("../../../features/host-tools/toolsUiControl");
             const result = await requestToolsUi(
@@ -1171,6 +1177,7 @@ export function useAppControlRequests({
                 ok: false,
                 error: errorText(error),
               },
+              ...(error instanceof AppRequestRefusedError ? { noEffect: true } : {}),
             }),
         )
         .catch(console.error);

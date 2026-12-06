@@ -82,6 +82,7 @@ vi.mock("../../../features/usage/public/sendBudgetGate", () => ({
 vi.mock("../../../features/sessions/data/sessionStore", () => ({ getSession: host.getSession }));
 
 import {
+  AppRequestRefusedError,
   AppRequestUnknownError,
   readAppRequest,
   readRequestedChat,
@@ -641,4 +642,31 @@ it("marks a message that the app sends by itself", async () => {
   expect(host.dispatch.mock.calls[0][0]).toMatchObject({ automatic: true });
   await send({ requestId: "owner" });
   expect(host.dispatch.mock.calls[1][0]).not.toHaveProperty("automatic");
+});
+
+it("runs dispatch admission only right before sending and marks definitive Host refusals", async () => {
+  const phases: (string | undefined)[] = [];
+  const admit = vi.fn(async (phase?: string) => {
+    phases.push(phase);
+  });
+  host.status = "running";
+  await expect(send({ requestId: "busy-chat", admit })).rejects.toThrow(
+    "Session is busy or has an unsent draft.",
+  );
+  expect(phases).not.toContain("dispatch");
+  expect(host.dispatch).not.toHaveBeenCalled();
+
+  phases.length = 0;
+  host.status = "idle";
+  host.dispatch.mockRejectedValueOnce(
+    Object.assign(new Error("This session is already running"), {
+      code: "RPC_WS_REMOTE",
+      uncertain: false,
+    }),
+  );
+  await expect(send({ requestId: "host-refused", admit })).rejects.toBeInstanceOf(
+    AppRequestRefusedError,
+  );
+  expect(phases[phases.length - 1]).toBe("dispatch");
+  expect(phases.slice(0, -1).every((phase) => phase === "preflight")).toBe(true);
 });
