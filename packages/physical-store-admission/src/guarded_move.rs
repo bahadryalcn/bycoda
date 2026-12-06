@@ -44,7 +44,7 @@ fn same_modified(
 ) -> bool {
     match (a, b) {
         (Some(x), Some(y)) => {
-            let (x, y) = (x.clone().into_std(), y.clone().into_std());
+            let (x, y) = (x.into_std(), y.into_std());
             let gap = x.duration_since(y).unwrap_or_else(|error| error.duration());
             gap < std::time::Duration::from_secs(2)
         }
