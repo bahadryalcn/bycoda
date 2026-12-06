@@ -161,7 +161,7 @@ it("reviews the verified recipient and exact saved draft before the owner queues
 
 it("retains an uncertain send on return and checks only the original job", async () => {
   const { client, jobs, request, send } = fixture();
-  send.mockRejectedValueOnce(Object.assign(new Error("Connection lost."), { retryable: true }));
+  send.mockRejectedValueOnce(new Error("Connection lost."));
   jobs.mockResolvedValueOnce({ jobs: [] });
   render(client);
   typeMessage();
@@ -184,7 +184,9 @@ it("retains an uncertain send on return and checks only the original job", async
 
 it("releases the composer when the Host refuses the send and created no job", async () => {
   const { client, send } = fixture();
-  send.mockRejectedValueOnce(new Error("Contact opted out. Pending outreach is stopped."));
+  send.mockRejectedValueOnce(
+    new Error("Host rejected request: Contact opted out. Pending outreach is stopped."),
+  );
   render(client);
   typeMessage();
   await act(async () => button("Review Instagram message").click());
