@@ -1,5 +1,5 @@
 import { LoadingText } from "../../../../shared/ui/LoadingText";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatNumber, t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { DescriptionItem, DescriptionList } from "../../../../shared/ui/DescriptionList";
@@ -52,15 +52,21 @@ export function OutreachBoard({ client, lists, onChanged }: OutreachBoardProps) 
   const [editing, setEditing] = useState<Sequence | "new">();
   const [busyId, setBusyId] = useState<string>();
   const [error, setError] = useState<string>();
+  // Counts loads so an older load that settles after a newer one cannot overwrite its stats.
+  const latestLoad = useRef(0);
 
   const load = useCallback(() => {
+    const request = ++latestLoad.current;
     Promise.all([client.sequences.list(), client.sequences.stats(selectedId)])
       .then(([list, result]) => {
+        if (request !== latestLoad.current) return;
         setError(undefined);
         setSequences(list.items);
         setStats(result);
       })
-      .catch((err: unknown) => setError(errorMessage(err)));
+      .catch((err: unknown) => {
+        if (request === latestLoad.current) setError(errorMessage(err));
+      });
   }, [client, selectedId]);
 
   useEffect(() => {
