@@ -37,6 +37,29 @@ it("leaves runtime-logs and social describes without hub servers", async () => {
   expect(externalMcp).not.toHaveBeenCalled();
 });
 
+// #1836: account pairing proves the Host on its tunnel origin while phones over public
+// tunnels is off; that origin used to be refused.
+it("accepts possession proofs on the Host tunnel with phones over public tunnels off", async () => {
+  const mobile = createMobileRuntime({
+    engine: {
+      store: { environmentId: "env-test", ready: Promise.resolve(), db: { exec: async () => {} } },
+    },
+    server: { address: () => ({ address: "127.0.0.1", family: "IPv4", port: 4321 }) },
+    featureDirectory: "unused",
+    tunnelsOverride: {
+      publicPhoneUrls: () => [],
+      publicHostUrl: () => "https://host.trycloudflare.com",
+      allowsPhonesOverPublic: () => false,
+    },
+    mcpHub: { externalMcp: vi.fn(), setDiscoveryRedactor: vi.fn() },
+    social: { isDelegated: async () => false },
+  } as never);
+  const store = (
+    mobile.mobilePairing as unknown as { store: { proofOrigins(): Promise<string[]> } }
+  ).store;
+  expect(await store.proofOrigins()).toContain("https://host.trycloudflare.com");
+});
+
 it("omits the mcp url and hub servers when the host is not on loopback", async () => {
   const { externalMcp, describe } = runtime({
     address: { address: "192.168.1.5", family: "IPv4", port: 4321 },
