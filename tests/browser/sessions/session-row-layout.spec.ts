@@ -1061,8 +1061,8 @@ for (const light of [false, true]) {
         expect(endGap).toBeLessThanOrEqual(8);
       };
       await expectTrailing();
-      await expect(create).toHaveAttribute("data-button-hierarchy", "secondary");
-      await expect(choose).toHaveAttribute("data-button-hierarchy", "secondary");
+      await expect(create).toHaveAttribute("data-button-hierarchy", "ghost");
+      await expect(choose).toHaveAttribute("data-button-hierarchy", "ghost");
       await expect(create).toHaveAttribute("data-button-tone", "accent");
       await expect(choose).toHaveAttribute("data-button-tone", "accent");
       await expect(create).not.toHaveCSS("border-start-start-radius", "0px");
