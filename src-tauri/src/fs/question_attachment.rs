@@ -46,8 +46,51 @@ impl Drop for QuestionAttachmentLock {
 #[cfg(test)]
 mod lock_tests {
     use super::{
-        add_claim, directory_identity, release_confirmed, verify_claim, QuestionAttachmentLock,
+        add_claim, directory_identity, release_confirmed, release_in_dir, verify_claim,
+        QuestionAttachmentLock,
     };
+
+    #[test]
+    fn releasing_the_last_claim_of_an_interrupted_save_removes_its_files() {
+        let base = std::env::temp_dir().join(format!("question-unsaved-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(base.join("content")).unwrap();
+        std::fs::write(base.join("reserved"), b"{}").unwrap();
+        std::fs::write(base.join("pending"), b"signature").unwrap();
+        std::fs::write(base.join("content").join("photo.png"), b"user bytes").unwrap();
+        let claim = uuid::Uuid::new_v4().to_string();
+        add_claim(&base, &claim, "page-a", "session-a").unwrap();
+        assert_eq!(
+            release_in_dir(&base, "page-a", "session-a", &claim).unwrap(),
+            serde_json::json!({"state":"released"})
+        );
+        assert!(!base.join("claims").join(&claim).exists());
+        assert!(!base.join("pending").exists());
+        assert!(!base.join("content").exists());
+        assert!(base.join("reserved").exists());
+        // A repeated release finds its receipt and changes nothing.
+        assert_eq!(
+            release_in_dir(&base, "page-a", "session-a", &claim).unwrap(),
+            serde_json::json!({"state":"released"})
+        );
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn releasing_one_of_several_claims_of_an_interrupted_save_keeps_its_files() {
+        let base = std::env::temp_dir().join(format!("question-shared-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(base.join("content")).unwrap();
+        std::fs::write(base.join("pending"), b"signature").unwrap();
+        std::fs::write(base.join("content").join("photo.png"), b"user bytes").unwrap();
+        let first = uuid::Uuid::new_v4().to_string();
+        let second = uuid::Uuid::new_v4().to_string();
+        add_claim(&base, &first, "page-a", "session-a").unwrap();
+        add_claim(&base, &second, "page-a", "session-a").unwrap();
+        release_in_dir(&base, "page-a", "session-a", &first).unwrap();
+        assert!(base.join("pending").exists());
+        assert!(base.join("content").join("photo.png").exists());
+        assert!(base.join("claims").join(&second).exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn operation_lock_is_exclusive_and_stale_lock_is_not_retired() {
@@ -679,108 +722,228 @@ pub async fn release_question_attachment(
     let issuer = crate::control::receipts::capture(&webview)?;
     run_admitted_blocking(admission, move || {
         crate::session_window_ownership::with_session_window_owner(&issuer, &session_id, || {
-        let dir = question_attachment_dir(&app, &session_id, &question_id, &receipt)?;
-        let _lock = QuestionAttachmentLock::acquire(&dir)?;
-        match std::fs::metadata(&dir) {
-            Ok(_) => {},
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err("Question attachment ownership is unavailable".into()),
-            Err(error) => return Err(error.to_string()),
+            let dir = question_attachment_dir(&app, &session_id, &question_id, &receipt)?;
+            let _lock = QuestionAttachmentLock::acquire(&dir)?;
+            release_in_dir(&dir, issuer.identity(), &session_id, &claim_id)
+        })
+    })
+    .await
+}
+
+/// Releases one claim of a question attachment operation directory. The caller holds its lock.
+fn release_in_dir(
+    dir: &Path,
+    issuer: &str,
+    session_id: &str,
+    claim_id: &str,
+) -> Result<serde_json::Value, String> {
+    match std::fs::metadata(dir) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err("Question attachment ownership is unavailable".into())
         }
-        let released_record = serde_json::to_vec(&(issuer.identity(), session_id.as_str(), claim_id.as_str())).map_err(|e| e.to_string())?;
-        if !definitely_absent(&dir.join("released"))? {
-            if !std::fs::symlink_metadata(dir.join("released")).map_err(|e| e.to_string())?.is_file() { return Err("Question attachment release is unknown".into()); }
-            let existing = std::fs::read(dir.join("released")).map_err(|e| e.to_string())?;
-            if existing != released_record { return Err("Question attachment release belongs to another owner".into()); }
-            let record: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("created")).map_err(|e| e.to_string())?).map_err(|_| "Question attachment receipt is corrupt")?;
-            let name = record["name"].as_str().ok_or("Question attachment receipt is corrupt")?;
-            if safe_attachment_name(name) != name { return Err("Question attachment receipt is corrupt".into()); }
-            let path = dir.join("content").join(name);
-            let quarantine = dir.join("releasing");
-            if definitely_absent(&path)? && definitely_absent(&quarantine)? {
-                return Ok(serde_json::json!({"state":"released"}));
-            }
-            if !definitely_absent(&quarantine)? {
-                if !definitely_absent(&path)? { return Err("Question attachment recovery is ambiguous".into()); }
-                let info = std::fs::symlink_metadata(&quarantine).map_err(|e| e.to_string())?;
-                if !info.is_file() || info.len() > MAX_ATTACHMENT_EMBED_BYTES { return Err("Question attachment recovery is ambiguous".into()); }
-                if record["file_identity"].as_str() != Some(directory_identity(&quarantine)?.as_str()) { return Err("Question attachment recovery is ambiguous".into()); }
-                use sha2::{Digest, Sha256};
-                let saved = std::fs::read(&quarantine).map_err(|e| e.to_string())?;
-                if record["content_hash"].as_str() != Some(format!("{:x}", Sha256::digest(&saved)).as_str()) { return Err("Question attachment recovery is ambiguous".into()); }
-                std::fs::rename(&quarantine, &path).map_err(|e| e.to_string())?;
-            }
-            std::fs::remove_file(dir.join("released")).map_err(|e| e.to_string())?;
+        Err(error) => return Err(error.to_string()),
+    }
+    let released_record =
+        serde_json::to_vec(&(issuer, session_id, claim_id)).map_err(|e| e.to_string())?;
+    if !definitely_absent(&dir.join("released"))? {
+        if !std::fs::symlink_metadata(dir.join("released"))
+            .map_err(|e| e.to_string())?
+            .is_file()
+        {
+            return Err("Question attachment release is unknown".into());
         }
-        let claim_name = Uuid::parse_str(&claim_id).map_err(|_| "Invalid question attachment claim")?.to_string();
-        let previous_release = dir.join("released-claims").join(&claim_name);
-        if !definitely_absent(&previous_release)? {
-            if !std::fs::symlink_metadata(dir.join("released-claims")).map_err(|e| e.to_string())?.is_dir() || !std::fs::symlink_metadata(&previous_release).map_err(|e| e.to_string())?.is_file() || std::fs::read(&previous_release).map_err(|e| e.to_string())? != released_record {
-                return Err("Question attachment release belongs to another owner".into());
-            }
-            if definitely_absent(&dir.join("claims").join(&claim_name))? { return Ok(serde_json::json!({"state":"released"})); }
+        let existing = std::fs::read(dir.join("released")).map_err(|e| e.to_string())?;
+        if existing != released_record {
+            return Err("Question attachment release belongs to another owner".into());
         }
-        verify_claim(&dir, &claim_id, issuer.identity(), &session_id)?;
-        let claims = dir.join("claims");
-        let mut count = 0usize;
-        for entry in std::fs::read_dir(&claims).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            if !entry.file_type().map_err(|e| e.to_string())?.is_file() || Uuid::parse_str(&entry.file_name().to_string_lossy()).is_err() {
-                return Err("Question attachment claims are unknown".into());
-            }
-            count += 1;
+        let record: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("created")).map_err(|e| e.to_string())?)
+                .map_err(|_| "Question attachment receipt is corrupt")?;
+        let name = record["name"]
+            .as_str()
+            .ok_or("Question attachment receipt is corrupt")?;
+        if safe_attachment_name(name) != name {
+            return Err("Question attachment receipt is corrupt".into());
         }
-        let retained = match std::fs::symlink_metadata(dir.join("retained")) {
-            Ok(_) => true,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
-            Err(error) => return Err(error.to_string()),
-        };
-        let claim_path = claims.join(Uuid::parse_str(&claim_id).map_err(|_| "Invalid question attachment claim")?.to_string());
-        // Without a `created` receipt the save never started or was interrupted (the operation
-        // lock rules out one in progress). Release only the claim and leave any partial
-        // `pending`/`content` files for inspection, so the question can still be skipped.
-        let unreceipted = definitely_absent(&dir.join("created"))?;
-        if count > 1 || retained || unreceipted {
-            let receipts = dir.join("released-claims");
-            std::fs::create_dir_all(&receipts).map_err(|e| e.to_string())?;
-            if !std::fs::symlink_metadata(&receipts).map_err(|e| e.to_string())?.is_dir() { return Err("Question attachment release history is unknown".into()); }
-            let receipt_path = receipts.join(Uuid::parse_str(&claim_id).map_err(|_| "Invalid question attachment claim")?.to_string());
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&receipt_path) {
-                Ok(mut receipt) => receipt.write_all(&released_record).and_then(|_| receipt.sync_all()).map_err(|e| e.to_string())?,
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && std::fs::read(&receipt_path).map_err(|e| e.to_string())? == released_record => {},
-                Err(error) => return Err(error.to_string()),
-            }
-            std::fs::remove_file(claim_path).map_err(|e| e.to_string())?;
-            return Ok(serde_json::json!({"state":"released"}));
-        }
-        let record: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("created")).map_err(|e| e.to_string())?).map_err(|_| "Question attachment receipt is corrupt")?;
-        validate_claimable(&dir, &record)?;
-        let name = record["name"].as_str().ok_or("Question attachment receipt is corrupt")?;
         let path = dir.join("content").join(name);
         let quarantine = dir.join("releasing");
-        if !definitely_absent(&quarantine)? { return Err("Question attachment release requires recovery".into()); }
-        let mut tombstone = std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join("released")).map_err(|e| e.to_string())?;
-        tombstone.write_all(&released_record).and_then(|_| tombstone.sync_all()).map_err(|e| e.to_string())?;
-        drop(tombstone);
-        std::fs::rename(&path, &quarantine).map_err(|e| e.to_string())?;
-        use sha2::{Digest, Sha256};
-        let check = std::fs::symlink_metadata(&quarantine).and_then(|info| {
-            if !info.is_file() || info.len() > MAX_ATTACHMENT_EMBED_BYTES { return Err(std::io::Error::other("Unknown file")); }
-            std::fs::read(&quarantine)
-        });
-        if record["file_identity"].as_str() != Some(directory_identity(&quarantine)?.as_str()) {
-            let _ = std::fs::rename(&quarantine, &path);
-            return Err("Question attachment file identity changed during release".into());
+        if definitely_absent(&path)? && definitely_absent(&quarantine)? {
+            return Ok(serde_json::json!({"state":"released"}));
         }
-        if !matches!(check, Ok(ref bytes) if record["content_hash"].as_str() == Some(format!("{:x}", Sha256::digest(bytes)).as_str())) {
-            let _ = std::fs::rename(&quarantine, &path);
-            return Err("Question attachment changed during release".into());
+        if !definitely_absent(&quarantine)? {
+            if !definitely_absent(&path)? {
+                return Err("Question attachment recovery is ambiguous".into());
+            }
+            let info = std::fs::symlink_metadata(&quarantine).map_err(|e| e.to_string())?;
+            if !info.is_file() || info.len() > MAX_ATTACHMENT_EMBED_BYTES {
+                return Err("Question attachment recovery is ambiguous".into());
+            }
+            if record["file_identity"].as_str() != Some(directory_identity(&quarantine)?.as_str()) {
+                return Err("Question attachment recovery is ambiguous".into());
+            }
+            use sha2::{Digest, Sha256};
+            let saved = std::fs::read(&quarantine).map_err(|e| e.to_string())?;
+            if record["content_hash"].as_str()
+                != Some(format!("{:x}", Sha256::digest(&saved)).as_str())
+            {
+                return Err("Question attachment recovery is ambiguous".into());
+            }
+            std::fs::rename(&quarantine, &path).map_err(|e| e.to_string())?;
         }
-        if let Err(error) = std::fs::remove_file(&quarantine) {
-            let _ = std::fs::rename(&quarantine, &path);
-            return Err(error.to_string());
+        std::fs::remove_file(dir.join("released")).map_err(|e| e.to_string())?;
+    }
+    let claim_name = Uuid::parse_str(claim_id)
+        .map_err(|_| "Invalid question attachment claim")?
+        .to_string();
+    let previous_release = dir.join("released-claims").join(&claim_name);
+    if !definitely_absent(&previous_release)? {
+        if !std::fs::symlink_metadata(dir.join("released-claims"))
+            .map_err(|e| e.to_string())?
+            .is_dir()
+            || !std::fs::symlink_metadata(&previous_release)
+                .map_err(|e| e.to_string())?
+                .is_file()
+            || std::fs::read(&previous_release).map_err(|e| e.to_string())? != released_record
+        {
+            return Err("Question attachment release belongs to another owner".into());
         }
-        let _ = std::fs::remove_file(claim_path);
-        Ok(serde_json::json!({"state":"released"}))
-        })
-    }).await
+        if definitely_absent(&dir.join("claims").join(&claim_name))? {
+            return Ok(serde_json::json!({"state":"released"}));
+        }
+    }
+    verify_claim(dir, claim_id, issuer, session_id)?;
+    let claims = dir.join("claims");
+    let mut count = 0usize;
+    for entry in std::fs::read_dir(&claims).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if !entry.file_type().map_err(|e| e.to_string())?.is_file()
+            || Uuid::parse_str(&entry.file_name().to_string_lossy()).is_err()
+        {
+            return Err("Question attachment claims are unknown".into());
+        }
+        count += 1;
+    }
+    let retained = match std::fs::symlink_metadata(dir.join("retained")) {
+        Ok(_) => true,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error.to_string()),
+    };
+    let claim_path = claims.join(&claim_name);
+    // Without a `created` receipt the save never started or was interrupted (the operation
+    // lock rules out one in progress). Release the claim, so the question can still be
+    // skipped; when it was the last claim, the interrupted save's files go too, so no copy
+    // of a file the owner removed stays in app data. Removed first, so a failed release
+    // retries the cleanup.
+    let unreceipted = definitely_absent(&dir.join("created"))?;
+    if unreceipted && count == 1 && !retained {
+        discard_unreceipted_save(dir)?;
+    }
+    if count > 1 || retained || unreceipted {
+        let receipts = dir.join("released-claims");
+        std::fs::create_dir_all(&receipts).map_err(|e| e.to_string())?;
+        if !std::fs::symlink_metadata(&receipts)
+            .map_err(|e| e.to_string())?
+            .is_dir()
+        {
+            return Err("Question attachment release history is unknown".into());
+        }
+        let receipt_path = receipts.join(&claim_name);
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&receipt_path)
+        {
+            Ok(mut receipt) => receipt
+                .write_all(&released_record)
+                .and_then(|_| receipt.sync_all())
+                .map_err(|e| e.to_string())?,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::AlreadyExists
+                    && std::fs::read(&receipt_path).map_err(|e| e.to_string())?
+                        == released_record => {}
+            Err(error) => return Err(error.to_string()),
+        }
+        std::fs::remove_file(claim_path).map_err(|e| e.to_string())?;
+        return Ok(serde_json::json!({"state":"released"}));
+    }
+    let record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("created")).map_err(|e| e.to_string())?)
+            .map_err(|_| "Question attachment receipt is corrupt")?;
+    validate_claimable(dir, &record)?;
+    let name = record["name"]
+        .as_str()
+        .ok_or("Question attachment receipt is corrupt")?;
+    let path = dir.join("content").join(name);
+    let quarantine = dir.join("releasing");
+    if !definitely_absent(&quarantine)? {
+        return Err("Question attachment release requires recovery".into());
+    }
+    let mut tombstone = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dir.join("released"))
+        .map_err(|e| e.to_string())?;
+    tombstone
+        .write_all(&released_record)
+        .and_then(|_| tombstone.sync_all())
+        .map_err(|e| e.to_string())?;
+    drop(tombstone);
+    std::fs::rename(&path, &quarantine).map_err(|e| e.to_string())?;
+    use sha2::{Digest, Sha256};
+    let check = std::fs::symlink_metadata(&quarantine).and_then(|info| {
+        if !info.is_file() || info.len() > MAX_ATTACHMENT_EMBED_BYTES {
+            return Err(std::io::Error::other("Unknown file"));
+        }
+        std::fs::read(&quarantine)
+    });
+    if record["file_identity"].as_str() != Some(directory_identity(&quarantine)?.as_str()) {
+        let _ = std::fs::rename(&quarantine, &path);
+        return Err("Question attachment file identity changed during release".into());
+    }
+    if !matches!(check, Ok(ref bytes) if record["content_hash"].as_str() == Some(format!("{:x}", Sha256::digest(bytes)).as_str()))
+    {
+        let _ = std::fs::rename(&quarantine, &path);
+        return Err("Question attachment changed during release".into());
+    }
+    if let Err(error) = std::fs::remove_file(&quarantine) {
+        let _ = std::fs::rename(&quarantine, &path);
+        return Err(error.to_string());
+    }
+    let _ = std::fs::remove_file(claim_path);
+    Ok(serde_json::json!({"state":"released"}))
+}
+
+/// Removes the regular files an interrupted save left (`pending`, `created.tmp`, `content/*`).
+/// Anything that is not a regular file is left alone for inspection.
+fn discard_unreceipted_save(dir: &Path) -> Result<(), String> {
+    let content = dir.join("content");
+    if !definitely_absent(&content)?
+        && std::fs::symlink_metadata(&content)
+            .map_err(|e| e.to_string())?
+            .is_dir()
+    {
+        for entry in std::fs::read_dir(&content).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if std::fs::symlink_metadata(&path)
+                .map_err(|e| e.to_string())?
+                .is_file()
+            {
+                std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+            }
+        }
+        // Still holds whatever was not a regular file; then it stays.
+        let _ = std::fs::remove_dir(&content);
+    }
+    for marker in ["created.tmp", "pending"] {
+        let path = dir.join(marker);
+        if !definitely_absent(&path)?
+            && std::fs::symlink_metadata(&path)
+                .map_err(|e| e.to_string())?
+                .is_file()
+        {
+            std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
 }
