@@ -1265,15 +1265,24 @@ fn machine_rpc_for_consumer(
                         &ws_fingerprint(machine),
                     )
                     .map_err(|error| error.to_string())?;
-                    let pending = with_current_ws_machine(app, state, machine, || {
-                        state.ws.begin_request(
-                            &route,
-                            consumer,
-                            method,
-                            params.clone(),
-                            RequestOptions::default(),
-                        )
-                    });
+                    // A lane in reconnect backoff would hold the request for its whole
+                    // admission budget before the HTTP fallback below runs.
+                    let pending = if state.ws.route_retrying(&route) {
+                        Err(WsFailure::local(
+                            "RPC_WS_UNAVAILABLE",
+                            "Host connection is reconnecting before dispatch",
+                        ))
+                    } else {
+                        with_current_ws_machine(app, state, machine, || {
+                            state.ws.begin_request(
+                                &route,
+                                consumer,
+                                method,
+                                params.clone(),
+                                RequestOptions::default(),
+                            )
+                        })
+                    };
                     match pending.and_then(|pending| pending.wait()) {
                         Ok(reply) => {
                             let (value, guard) = reply.into_guarded_result();

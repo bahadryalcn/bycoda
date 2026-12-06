@@ -1515,6 +1515,25 @@ impl HostWsBroker {
         });
     }
 
+    /// True while the route's lane waits to redial after a failed attempt. A request queued
+    /// then waits out its whole admission budget, so callers with an HTTP fallback use it
+    /// instead of queueing behind the backoff.
+    pub fn route_retrying(&self, route: &NativeRoute) -> bool {
+        let connections = self
+            .connections
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        connections.get(&route.key).is_some_and(|handle| {
+            matches!(
+                handle.shared.last_state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .as_ref(),
+                Some(NativeEvent::State { phase, .. }) if phase == "retry-wait"
+            )
+        })
+    }
+
     /// A successful owner-requested identity probe may retry a blocked lane.
     /// Healthy sockets and unrelated native authority lanes keep their lifetimes.
     /// Requests from the retired lane are never replayed.
