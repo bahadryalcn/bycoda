@@ -64,6 +64,8 @@ export function createAccountController(deps: AccountControllerDeps) {
   // True when the credential store holds a session that start-up could not confirm (offline,
   // service error, no usable cache). `revalidate` retries it instead of staying signed out.
   let unverifiedSession = false;
+  /** Reads the phase after an await without TypeScript's stale narrowing of `state`. */
+  const getPhase = (): AccountState["phase"] => state.phase;
 
   const dispatch = (event: AccountEvent) => {
     const next = accountReducer(state, event);
@@ -367,7 +369,8 @@ export function createAccountController(deps: AccountControllerDeps) {
           await handleFailure(error);
         }
         if (epoch !== sessionEpoch) return;
-        if (state.phase === "starting") dispatch({ type: "no-session" });
+        // `dispatch` and `verify` replaced `state`; the narrowing to "signed-out" above is stale.
+        if (getPhase() === "starting") dispatch({ type: "no-session" });
         else unverifiedSession = false;
         return;
       }

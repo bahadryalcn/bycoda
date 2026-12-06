@@ -2481,7 +2481,7 @@ function overrideChords(command: string, shortcut: string): string[] {
 function overrideLabel(command: string, shortcut: string): string {
   const chords = overrideChords(command, shortcut);
   return chords.length > 1
-    ? `${storedShortcutLabel(chords[0]!)} … ${storedShortcutLabel(chords.at(-1)!)}`
+    ? `${storedShortcutLabel(chords[0]!)} … ${storedShortcutLabel(chords[chords.length - 1]!)}`
     : storedShortcutLabel(shortcut);
 }
 
