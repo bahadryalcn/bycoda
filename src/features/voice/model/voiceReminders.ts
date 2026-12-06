@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dateTimeFormat } from "../../../shared/lib/intl";
 import {
   ASSISTANT_REMINDER_MAX_AHEAD_MS,
   type AssistantReminder,
@@ -52,7 +53,7 @@ export function voiceClock(now = Date.now()) {
   return {
     epochMs: now,
     localTime: new Date(now).toString(),
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeZone: dateTimeFormat().resolvedOptions().timeZone,
   };
 }
 
