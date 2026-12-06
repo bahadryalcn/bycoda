@@ -1152,7 +1152,10 @@ fn a_machine_with_two_addresses_dials_the_one_that_answers_first() {
         ["me@127.0.0.1", "me@nowhere.invalid"]
     );
     // The other address checks the host key filed for the saved one.
-    assert_eq!(order[0].host_key_alias.as_deref(), Some("nowhere.invalid"));
+    assert_eq!(
+        order[0].host_key_alias.as_deref(),
+        Some(format!("[nowhere.invalid]:{port}").as_str())
+    );
     assert_eq!(order[1].host_key_alias, None);
     assert!(order.iter().all(|dial| dial.alternate.is_none()));
 
@@ -1170,6 +1173,23 @@ fn a_machine_with_two_addresses_dials_the_one_that_answers_first() {
         ..target
     };
     assert_eq!(dial_order(&blank).len(), 1);
+}
+
+#[test]
+fn the_known_host_name_follows_how_openssh_files_a_non_default_port() {
+    assert_eq!(
+        known_host_key_name_from_config("hostname box.example\nport 2222\n").as_deref(),
+        Some("[box.example]:2222")
+    );
+    assert_eq!(
+        known_host_key_name_from_config("hostname box.example\nport 22\n").as_deref(),
+        Some("box.example")
+    );
+    assert_eq!(
+        known_host_key_name_from_config("hostname box.example\nport 2222\nhostkeyalias home\n")
+            .as_deref(),
+        Some("home")
+    );
 }
 
 #[test]

@@ -155,20 +155,29 @@ fn rank_dials(
 }
 
 /// The name ssh files the primary address's host key under: its
-/// HostKeyAlias when the config sets one, else the host name it dials.
+/// HostKeyAlias when the config sets one (used verbatim by ssh), else the host
+/// name it dials, written `[host]:port` for any port but 22 as OpenSSH files it.
 fn known_host_key_name(primary: &SshTarget, deadline: Option<Instant>) -> Option<String> {
-    let output = ssh_config_dump_until(primary, deadline)?;
+    known_host_key_name_from_config(&ssh_config_dump_until(primary, deadline)?)
+}
+
+fn known_host_key_name_from_config(output: &str) -> Option<String> {
     let mut hostname = None;
+    let mut port = None;
     for line in output.lines() {
         match line.split_once(' ') {
             Some(("hostkeyalias", value)) if !value.trim().eq_ignore_ascii_case("none") => {
                 return Some(value.trim().to_string());
             }
             Some(("hostname", value)) => hostname = Some(value.trim().to_string()),
+            Some(("port", value)) => port = value.trim().parse::<u16>().ok(),
             _ => {}
         }
     }
-    hostname
+    hostname.map(|host| match port {
+        Some(port) if port != 22 => format!("[{host}]:{port}"),
+        _ => host,
+    })
 }
 
 /// Accepts an empty alternate as none; otherwise it must be a valid target too.
