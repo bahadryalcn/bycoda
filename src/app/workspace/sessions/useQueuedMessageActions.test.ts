@@ -66,6 +66,7 @@ async function queueHarness(
   busy: boolean,
   submit: Submit,
   patch: Partial<Session> = {},
+  others: Session[] = [],
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const initial = {
@@ -75,7 +76,7 @@ async function queueHarness(
     queuedMessages: [{ id: "head", text: "Saved task", attachments: [] }],
     ...patch,
   };
-  resetSessionsStore([initial]);
+  resetSessionsStore([initial, ...others]);
   const enqueue = vi.fn();
   let actions!: ReturnType<typeof useQueuedMessageActions>;
   function Harness() {
@@ -517,6 +518,54 @@ it("keeps retrying repeated safe deferrals with capped backoff without removing 
     expect(submit).toHaveBeenCalledTimes(8);
     expect(getSessions()[0].queueStatus).toBe("active");
     expect(getSessions()[0].queuedMessages?.map((message) => message.id)).toEqual(["head"]);
+  } finally {
+    await harness.cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it("keeps one chat's backoff wake-up when another chat schedules a shorter retry", async () => {
+  vi.useFakeTimers();
+  const other = { ...newSession("codex", "/fake"), queueStatus: "active" as const };
+  let otherCalls = 0;
+  const submit = vi.fn<Submit>((sessionId) => {
+    if (sessionId !== other.id) return Promise.reject(new QueueNotReadyError("Not ready"));
+    otherCalls += 1;
+    return otherCalls === 1 ? Promise.reject(new QueueNotReadyError("Not ready")) : true;
+  });
+  const harness = await queueHarness("active", false, submit, {}, [other]);
+  const calls = (id: string) => submit.mock.calls.filter(([sessionId]) => sessionId === id).length;
+  // A wake-up re-renders when its act ends; the dispatch it schedules runs on the next one.
+  const step = async (ms: number) => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+  };
+  try {
+    // The first chat is deferred at 0, 2 and 6 s: its next try is due at 14 s.
+    for (const delay of [10, 2_000, 4_000]) await step(delay);
+    expect(calls(harness.id)).toBe(3);
+    // The second chat queues a row, is deferred once (retry in 2 s), then accepted.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+      setSessions((prev) =>
+        prev.map((entry) =>
+          entry.id === other.id
+            ? { ...entry, queuedMessages: [{ id: "b", text: "Other", attachments: [] }] }
+            : entry,
+        ),
+      );
+    });
+    await step(10);
+    await step(2_100);
+    expect(calls(other.id)).toBe(2);
+    expect(calls(harness.id)).toBe(3);
+    // Nothing else changes, yet the first chat is offered again once its backoff ends.
+    await step(6_000);
+    expect(calls(harness.id)).toBe(4);
   } finally {
     await harness.cleanup();
     vi.useRealTimers();
