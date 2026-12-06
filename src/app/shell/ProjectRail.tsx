@@ -1539,7 +1539,7 @@ function RemoteProjectSuggestion({
         data-remote-project-id={project.projectId}
         data-multi-selected={selected || undefined}
         tooltip={project.name}
-        tooltipDetails={[remoteOnlyProjectHint(project, match), waiting && t("Waiting")]}
+        tooltipDetails={[remoteOnlyProjectHint(project, match, t), waiting && t("Waiting")]}
         tooltipSide="right"
         tooltipWide
         aria-label={waiting ? t("{p0}, {p1}", { p0: openLabel, p1: t("Waiting") }) : openLabel}

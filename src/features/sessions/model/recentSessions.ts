@@ -1,5 +1,5 @@
 export { formatRecentRelative as formatRelative } from "../../../shared/i18n/format";
-import { t } from "../../../shared/i18n";
+import type { t } from "../../../shared/i18n";
 import { sessionTurnStatus, type SessionTurnStatus } from "./sessionIssue";
 import {
   isListedConversation,
@@ -86,8 +86,9 @@ export const DEFAULT_RECENT_SESSION_COUNT: RecentSessionCount = 3;
 /** Rows returned by the recent-session store query. */
 export const RECENT_SESSION_FETCH_LIMIT = 100;
 
-export function recentCountLabel(count: RecentSessionCount): string {
-  return count === 50 ? t("All recent") : t("Last {p0}", { p0: count });
+/** `translate` is the caller's `useT()`, so the label follows a language change. */
+export function recentCountLabel(count: RecentSessionCount, translate: typeof t): string {
+  return count === 50 ? translate("All recent") : translate("Last {p0}", { p0: count });
 }
 
 export type RecentSessionsPrefs = {

@@ -27,6 +27,7 @@ import {
   type RelativeTimeOptions,
 } from "./format";
 import type { Locale } from "./languages";
+import { numberFormat } from "./numberFormat";
 
 /**
  * Formatters of the app language returned by `useFormat()`. Same results as the module
@@ -37,6 +38,11 @@ export type BoundFormat = {
   /** App language this object was bound for. */
   readonly locale: Locale;
   readonly formatNumber: typeof formatNumber;
+  /** `formatNumber` split into `Intl.NumberFormat` parts, for per-digit rendering. */
+  readonly formatNumberToParts: (
+    value: number,
+    options?: Intl.NumberFormatOptions,
+  ) => Intl.NumberFormatPart[];
   readonly formatDate: typeof formatDate;
   /** `now` is required (epoch ms): pass a clock value from state, never `Date.now()` in render. */
   readonly formatRelativeTime: (
@@ -81,6 +87,7 @@ export function boundFormat(): BoundFormat {
     current = Object.freeze({
       locale,
       formatNumber: (value, options) => formatNumber(value, options),
+      formatNumberToParts: (value, options) => numberFormat(locale, options).formatToParts(value),
       formatDate: (value, options) => formatDate(value, options),
       formatRelativeTime: (value, options) => formatRelativeTime(value, options),
       formatBytes: (bytes, options) => formatBytes(bytes, options),

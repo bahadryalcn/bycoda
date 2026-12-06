@@ -846,12 +846,15 @@ function TitleBarComponent({
   const layoutAnchorRef = useRef<HTMLDivElement | null>(null);
   const layoutMenuItems = layout
     ? [
-        ...buildLayoutMenuItems({
-          current: layout.current,
-          canArrange: layout.canArrange,
-          splitRightShortcut: splitRightShortcut ?? undefined,
-          splitDownShortcut: splitDownShortcut ?? undefined,
-        }),
+        ...buildLayoutMenuItems(
+          {
+            current: layout.current,
+            canArrange: layout.canArrange,
+            splitRightShortcut: splitRightShortcut ?? undefined,
+            splitDownShortcut: splitDownShortcut ?? undefined,
+          },
+          t,
+        ),
         ...(layout.onToggleMaximize
           ? [
               { kind: "sep" as const },

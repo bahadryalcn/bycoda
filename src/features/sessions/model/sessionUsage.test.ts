@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatDuration } from "../../../shared/i18n/format";
 import {
   formatApiTime,
   formatCost,
@@ -77,9 +78,9 @@ describe("formatCost", () => {
 
 describe("formatApiTime", () => {
   it("scales from seconds to hours", () => {
-    expect(formatApiTime(9_600)).toBe("10s");
-    expect(formatApiTime(125_000)).toBe("2m 05s");
-    expect(formatApiTime(3_780_000)).toBe("1h 03m");
+    expect(formatApiTime(9_600, { formatDuration })).toBe("10s");
+    expect(formatApiTime(125_000, { formatDuration })).toBe("2m 05s");
+    expect(formatApiTime(3_780_000, { formatDuration })).toBe("1h 03m");
   });
 });
 

@@ -1,7 +1,6 @@
 "use client";
 
-import { formatNumber, getLocale, useT } from "../../../i18n";
-import { numberFormat } from "../../../i18n/numberFormat";
+import { useFormat, useT, type BoundFormat } from "../../../i18n";
 
 import {
   useEffect,
@@ -197,11 +196,15 @@ function Swap({
 
 type Part = { key: string; digit: number } | { key: string; text: string };
 /** Split a number into columns keyed by place value, so 9.8 → 10.4 keeps the ones column the ones column and a new tens column slides in. */
-function partsFor(value: number, decimals: number): Part[] {
-  const parts = numberFormat(getLocale(), {
+function partsFor(
+  value: number,
+  decimals: number,
+  { formatNumberToParts }: Pick<BoundFormat, "formatNumberToParts">,
+): Part[] {
+  const parts = formatNumberToParts(value, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
-  }).formatToParts(value);
+  });
   let place = parts.reduce(
       (count, part) => count + (part.type === "integer" ? part.value.length : 0),
       0,
@@ -294,12 +297,13 @@ function Ticker({
   decimals: number;
   reduced: boolean;
 }) {
+  const format = useFormat();
   const [trend, setTrend] = useState({ value, direction: 1 });
   if (trend.value !== value) setTrend({ value, direction: value > trend.value ? 1 : -1 });
   return (
     <span className={styles.ticker} aria-hidden="true">
       <AnimatePresence initial={false}>
-        {partsFor(value, decimals).map((part) =>
+        {partsFor(value, decimals, format).map((part) =>
           "digit" in part ? (
             <Column
               key={part.key}
@@ -394,6 +398,7 @@ export function UsageMeter({
   warnAt = 0.9,
 }: UsageMeterProps) {
   const t = useT();
+  const { formatNumber } = useFormat();
   const { reduced, hydrated } = useReducedMotionSafe();
   const root = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);

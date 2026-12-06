@@ -1,4 +1,4 @@
-import { useT } from "../../shared/i18n";
+import { useFormat, useT } from "../../shared/i18n";
 import {
   formatReleaseDate,
   presentReleaseNotes,
@@ -22,8 +22,9 @@ type Props = {
 };
 
 export function WhatsNewBody({ version }: { version: string }) {
+  const t = useT();
   const notes = presentReleaseNotes(version);
-  const title = releaseNotesTitleForName(version, useAppName());
+  const title = releaseNotesTitleForName(version, useAppName(), t);
   if (!notes?.markdown) return null;
   return (
     <article aria-label={title}>
@@ -34,9 +35,10 @@ export function WhatsNewBody({ version }: { version: string }) {
 
 export function WhatsNewDialog({ version, onClose }: Props) {
   const t = useT();
+  const format = useFormat();
   const name = useAppName();
   const notes = presentReleaseNotes(version);
-  const date = notes?.date ? formatReleaseDate(notes.date) : null;
+  const date = notes?.date ? formatReleaseDate(notes.date, format) : null;
   // Features added since the user last looked can be pointed out in the app itself.
   const hasHighlights = usePendingHighlights().length > 0;
   const releaseUrl = PRODUCT_IDENTITY.releaseNotesUrl;

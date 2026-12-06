@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { withRoomPrivacyMutation } from "../../group-lock/model/roomPrivacyProjection";
-import { t } from "../../../shared/i18n";
+import type { t } from "../../../shared/i18n";
 import { pathKey } from "../../../shared/lib/paths";
 import { openRemoteProject, parseRemotePath } from "../../connections/model/remoteProjects";
 import { fileAutomatically, loadProjectGroups } from "../../projects/public/projectGroups";
@@ -91,14 +91,18 @@ export function remoteOpenMatchIn(
   return target ? { target, path: project.path } : undefined;
 }
 
-/** Tooltip for a project that is only on another machine. */
+/** Tooltip for a project that is only on another machine; `translate` is the caller's `useT()`. */
 export function remoteOnlyProjectHint(
   project: RemoteOnlyProject,
   match: RemoteOpenMatch | undefined,
+  translate: typeof t,
 ): string {
   if (match)
-    return t("{p0} on {p1}. Click to open it there.", { p0: match.path, p1: match.target.name });
-  return t(
+    return translate("{p0} on {p1}. Click to open it there.", {
+      p0: match.path,
+      p1: match.target.name,
+    });
+  return translate(
     "{p0} is on a machine that is not connected to this one. Add that machine under Machines to open it.",
     { p0: project.path },
   );

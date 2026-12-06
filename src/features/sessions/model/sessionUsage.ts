@@ -67,8 +67,9 @@ export function formatCostWith(costUsd: number, format: Pick<BoundFormat, "forma
   return format.formatNumber(costUsd, USD);
 }
 
-export function formatApiTime(ms: number): string {
-  return formatDuration(Math.round(ms / 1000) * 1000);
+/** Rounded to whole seconds; a component passes its `useFormat()` to re-render on change. */
+export function formatApiTime(ms: number, format: Pick<BoundFormat, "formatDuration">): string {
+  return format.formatDuration(Math.round(ms / 1000) * 1000);
 }
 
 export function sessionUsageTooltip(usage: SessionUsage): {
@@ -77,6 +78,6 @@ export function sessionUsageTooltip(usage: SessionUsage): {
 } {
   return {
     headline: `Total cost: ${formatCost(usage.costUsd)}`,
-    details: usage.apiMs > 0 ? [`API time: ${formatApiTime(usage.apiMs)}`] : [],
+    details: usage.apiMs > 0 ? [`API time: ${formatApiTime(usage.apiMs, { formatDuration })}`] : [],
   };
 }

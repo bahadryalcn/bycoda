@@ -1,6 +1,8 @@
 import bundledChangelog from "../../../CHANGELOG.md?raw";
-import { formatDate, t } from "../../shared/i18n";
+import { t, type BoundFormat } from "../../shared/i18n";
 import { appName } from "../../shared/lib/appName";
+
+type Translate = typeof t;
 
 export type ReleaseNotesTabSource = {
   version: string;
@@ -12,12 +14,16 @@ export type ReleaseNotesDocument = {
 };
 
 export function releaseNotesTitle(version: string): string {
-  return releaseNotesTitleForName(version, appName());
+  return releaseNotesTitleForName(version, appName(), t);
 }
 
-/** Release title using the caller's reactive product name. */
-export function releaseNotesTitleForName(version: string, name: string): string {
-  return t("What's new in {p0}", { p0: `${name} ${version}` });
+/** Release title using the caller's reactive product name and `useT()` translator. */
+export function releaseNotesTitleForName(
+  version: string,
+  name: string,
+  translate: Translate,
+): string {
+  return translate("What's new in {p0}", { p0: `${name} ${version}` });
 }
 
 export function releaseNotesForVersion(
@@ -75,7 +81,11 @@ export function presentReleaseNotes(
   };
 }
 
-export function formatReleaseDate(iso: string): string {
+/** `format` is the caller's `useFormat()` in render, so the date follows a language change. */
+export function formatReleaseDate(
+  iso: string,
+  { formatDate }: Pick<BoundFormat, "formatDate">,
+): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match) return iso;
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];

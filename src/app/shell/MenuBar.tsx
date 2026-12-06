@@ -442,12 +442,15 @@ const MemoMenuBar = memo(function MenuBar({
           kind: "item",
           id: "layout_menu",
           label: t("Layout"),
-          submenu: buildLayoutMenuItems({
-            current: layout.current,
-            canArrange: layout.canArrange,
-            splitRightShortcut: shortcut("Pane: Split Right", `${MOD}D`),
-            splitDownShortcut: shortcut("Pane: Split Down", `${MOD}${SHIFT}D`),
-          }),
+          submenu: buildLayoutMenuItems(
+            {
+              current: layout.current,
+              canArrange: layout.canArrange,
+              splitRightShortcut: shortcut("Pane: Split Right", `${MOD}D`),
+              splitDownShortcut: shortcut("Pane: Split Down", `${MOD}${SHIFT}D`),
+            },
+            t,
+          ),
         },
       ]
     : [];

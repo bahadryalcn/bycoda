@@ -309,11 +309,15 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
     setQuery("");
     setOpen(true);
     clearing.current = true;
+    // A catch rather than `finally`, and no `?.` inside: React Compiler lowers neither in a try.
+    const input = inputRef.current;
     try {
-      inputRef.current?.focus();
-    } finally {
+      if (input) input.focus();
+    } catch (error) {
       clearing.current = false;
+      throw error;
     }
+    clearing.current = false;
   };
 
   const openMenu = () => {

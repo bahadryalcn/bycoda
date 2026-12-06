@@ -1,4 +1,4 @@
-import { t } from "../../shared/i18n";
+import type { t } from "../../shared/i18n";
 import type { ExplorerMenuItem } from "../../features/files/ui/ExplorerMenu";
 import {
   LAYOUT_PRESETS,
@@ -6,8 +6,9 @@ import {
   type LayoutPreset,
 } from "../../features/workspace/model/layoutPresets";
 
-export function layoutNeedsSplitHint(): string {
-  return t("Split a pane first (Ctrl+D) or drop a session onto a pane edge");
+/** `translate` is the caller's `useT()` in render, so the wording follows a language change. */
+export function layoutNeedsSplitHint(translate: typeof t): string {
+  return translate("Split a pane first (Ctrl+D) or drop a session onto a pane edge");
 }
 
 const PRESET_PREFIX = "layout:";
@@ -39,28 +40,34 @@ export type LayoutMenuOptions = {
   withDescriptions?: boolean;
 };
 
-/** Items of the Layout menu, shared by the title bar and the menu bar. */
-export function buildLayoutMenuItems({
-  current,
-  canArrange,
-  withSplits = true,
-  splitRightShortcut,
-  splitDownShortcut,
-  withDescriptions = false,
-}: LayoutMenuOptions): ExplorerMenuItem[] {
+/**
+ * Items of the Layout menu, shared by the title bar and the menu bar. `translate` is the
+ * caller's `useT()`, so the menu follows a language change.
+ */
+export function buildLayoutMenuItems(
+  {
+    current,
+    canArrange,
+    withSplits = true,
+    splitRightShortcut,
+    splitDownShortcut,
+    withDescriptions = false,
+  }: LayoutMenuOptions,
+  translate: typeof t,
+): ExplorerMenuItem[] {
   const items: ExplorerMenuItem[] = [];
   if (withSplits) {
     items.push(
       {
         kind: "item",
         id: SPLIT_RIGHT_ID,
-        label: t("Split Right"),
+        label: translate("Split Right"),
         shortcut: splitRightShortcut,
       },
       {
         kind: "item",
         id: SPLIT_DOWN_ID,
-        label: t("Split Down"),
+        label: translate("Split Down"),
         shortcut: splitDownShortcut,
       },
       { kind: "sep" },
@@ -74,7 +81,7 @@ export function buildLayoutMenuItems({
       description: withDescriptions
         ? canArrange
           ? preset.description
-          : t("Create {p0} panes, keeping the current session", {
+          : translate("Create {p0} panes, keeping the current session", {
               p0: suggestedPaneCount(preset.id),
             })
         : undefined,
@@ -83,8 +90,8 @@ export function buildLayoutMenuItems({
       title: canArrange
         ? preset.description
         : preset.id === "equalize"
-          ? layoutNeedsSplitHint()
-          : t("Create {p0} panes, keeping the current session", {
+          ? layoutNeedsSplitHint(translate)
+          : translate("Create {p0} panes, keeping the current session", {
               p0: suggestedPaneCount(preset.id),
             }),
     });

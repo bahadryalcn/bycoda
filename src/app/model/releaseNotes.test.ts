@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import packageJson from "../../../package.json?raw";
 
-import { formatDate, setLanguagePreference } from "../../shared/i18n";
+import { formatDate, setLanguagePreference, t } from "../../shared/i18n";
 
 vi.mock("../../shared/lib/appName", () => ({ appName: () => "Test Product Native" }));
 import {
@@ -119,7 +119,7 @@ describe("presentReleaseNotes", () => {
 
 describe("formatReleaseDate", () => {
   it("formats a changelog ISO date", () => {
-    expect(formatReleaseDate("2026-09-01")).toBe(
+    expect(formatReleaseDate("2026-09-01", { formatDate })).toBe(
       formatDate(new Date(Date.UTC(2026, 8, 1)), {
         day: "numeric",
         month: "short",
@@ -132,22 +132,22 @@ describe("formatReleaseDate", () => {
   it("follows the app locale instead of English month names", async () => {
     await setLanguagePreference("tr");
     try {
-      expect(formatReleaseDate("2026-09-01")).toContain("Eyl");
-      expect(releaseNotesTitleForName("1.0.0", "App")).toBe("App 1.0.0 sürümündeki yenilikler");
+      expect(formatReleaseDate("2026-09-01", { formatDate })).toContain("Eyl");
+      expect(releaseNotesTitleForName("1.0.0", "App", t)).toBe("App 1.0.0 sürümündeki yenilikler");
     } finally {
       await setLanguagePreference("en");
     }
   });
 
   it.each(["soon", "2026-13-01", "2026-09-1"])("leaves invalid date %j alone", (value) => {
-    expect(formatReleaseDate(value)).toBe(value);
+    expect(formatReleaseDate(value, { formatDate })).toBe(value);
   });
 });
 
 it.each(["0.1.2", "", "Unreleased", "  version  "])(
   "keeps the explicit-name title identical for %j",
   (version) => {
-    expect(releaseNotesTitleForName(version, "Test Product Native")).toBe(
+    expect(releaseNotesTitleForName(version, "Test Product Native", t)).toBe(
       releaseNotesTitle(version),
     );
   },

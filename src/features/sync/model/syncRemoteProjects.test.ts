@@ -7,6 +7,7 @@ import {
 } from "../../projects/model/recents";
 import { remoteProjectFor } from "../../connections/model/remoteProjects";
 import { pathKey } from "../../../shared/lib/paths";
+import { t } from "../../../shared/i18n";
 import { loadCustomTabGroupLabels, loadTabGroupLabels } from "../../workspace/model/tabGroups";
 import { captureLocalAppearanceChanges } from "./syncAppearance";
 import { markPulled, takeOutbox } from "./syncPeerState";
@@ -93,7 +94,7 @@ describe("remoteOpenMatch and remoteOnlyProjectHint", () => {
     const pc = target("env-2").value;
     const match = remoteOpenMatch(project, [target("env-9").value, pc]);
     expect(match).toEqual({ target: pc, path: "C:/code/app" });
-    expect(remoteOnlyProjectHint(project, match)).toBe(
+    expect(remoteOnlyProjectHint(project, match, t)).toBe(
       "C:/code/app on Windows PC. Click to open it there.",
     );
   });
@@ -103,7 +104,7 @@ describe("remoteOpenMatch and remoteOnlyProjectHint", () => {
     expect(remoteOpenMatch(project, [target("env-9").value])).toBeUndefined();
     const { hostEnvironmentId: _host, ...hostless } = project;
     expect(remoteOpenMatch(hostless, [target("env-2").value])).toBeUndefined();
-    expect(remoteOnlyProjectHint(project, undefined)).toBe(
+    expect(remoteOnlyProjectHint(project, undefined, t)).toBe(
       "C:/code/app is on a machine that is not connected to this one. Add that machine under Machines to open it.",
     );
   });
