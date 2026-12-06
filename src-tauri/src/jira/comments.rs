@@ -134,6 +134,10 @@ pub(super) fn validate_document(document: &Value) -> Result<(), String> {
         ) {
             return false;
         }
+        // ADF allows `rule` only directly under `doc`, not in a blockquote or list item.
+        if kind == "rule" && depth != 1 {
+            return false;
+        }
         if kind == "text"
             && !value
                 .get("text")
@@ -239,5 +243,7 @@ mod tests {
         assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"rule"}]})).is_ok());
         assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"text","text":"---"}]})).is_err());
         assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"hardBreak"}]})).is_err());
+        assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"blockquote","content":[{"type":"rule"}]}]})).is_err());
+        assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"rule"}]}]}]})).is_err());
     }
 }

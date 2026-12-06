@@ -138,6 +138,18 @@ describe("Jira comment ADF", () => {
     ]);
   });
 
+  it("keeps a rule inside a quote or list item as text, since ADF allows rules only at the root", () => {
+    const types = (node: { type: string; content?: unknown[] }): string[] => [
+      node.type,
+      ...((node.content ?? []) as { type: string; content?: unknown[] }[]).flatMap(types),
+    ];
+    for (const markdown of ["> quote\n>\n> ---\n>\n> more", "- item\n\n  ---"]) {
+      const document = jiraCommentDocument(markdown);
+      expect(document.content?.flatMap(types)).not.toContain("rule");
+      expect(JSON.stringify(document)).toContain('"text":"---"');
+    }
+  });
+
   it("never emits executable link schemes or HTML nodes", () => {
     const document = jiraCommentDocument("[click](javascript:alert) <script>alert(1)</script>");
     expect(JSON.stringify(document)).not.toContain('"type":"link"');

@@ -104,7 +104,11 @@ export function jiraCommentDocument(markdown: string, images: JiraCommentImage[]
         close.from,
       );
     }
-    if (node.name === "HorizontalRule") return [{ type: "rule" }];
+    // ADF allows `rule` only directly under `doc`; inside a quote or list item it stays text.
+    if (node.name === "HorizontalRule")
+      return node.parent?.name === "Document"
+        ? [{ type: "rule" }]
+        : [{ type: "paragraph", content: text(source(node), marks) }];
     if (node.name.startsWith("ATXHeading") || node.name.startsWith("SetextHeading"))
       return heading(node, marks);
     if (node.name === "HardBreak") return [{ type: "hardBreak" }];
@@ -125,8 +129,7 @@ export function jiraCommentDocument(markdown: string, images: JiraCommentImage[]
       for (let child = node.firstChild; child; child = child.nextSibling)
         content.push(...blocks(convert(child, marks)));
       // Paragraph text between inline syntax nodes must remain intact.
-      if (node.name === "Paragraph")
-        return [{ type: "paragraph", content: children(node, marks) }];
+      if (node.name === "Paragraph") return [{ type: "paragraph", content: children(node, marks) }];
       // A list item needs a block child; `- ` alone has none.
       if (node.name === "ListItem" && !content.length)
         content.push({ type: "paragraph", content: [] });
