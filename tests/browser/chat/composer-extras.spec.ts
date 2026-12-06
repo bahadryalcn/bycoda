@@ -2508,29 +2508,27 @@ for (const status of ["ready", "signed-out", "draft"]) {
     const trigger = page.locator("[data-composer-model-controls] button[aria-haspopup]").first();
     await trigger.click();
     const panel = page.getByRole("dialog", { name: "Model and settings", exact: true });
+    await expect(panel.getByText("Claude Code", { exact: true })).toHaveCount(0);
     const menu = panel.locator("[data-model-account-menu]");
     const label =
       status === "ready"
         ? "Host default"
         : status === "draft"
-          ? "Accounts"
+          ? "Mac work"
           : "Unavailable Host account";
-    if (status === "draft") {
-      await expect(trigger).not.toHaveAccessibleName(/Account:/);
-      await expect(menu).toHaveAccessibleName(label);
-    } else {
-      await expect(trigger).toHaveAccessibleName(new RegExp(`Account: ${label}`));
-      await expect(menu).toHaveAccessibleName(`Account: ${label}`);
-    }
+    await expect(trigger).toHaveAccessibleName(new RegExp(`Account: ${label}`));
+    await expect(menu).toHaveAccessibleName(`Account: ${label}`);
     await menu.click();
     const list = panel.locator("[data-model-account-list]");
     const checked = list.getByRole("radio", { checked: true });
     await expect(list.getByRole("radio")).toHaveCount(status === "ready" ? 3 : 2);
-    if (status === "ready") {
-      await expect(checked).toHaveAccessibleName("Host default");
-    } else {
+    if (status === "signed-out") {
       await expect(checked).toHaveCount(0);
       await expect(menu).toHaveText(label);
+    } else if (status === "ready") {
+      await expect(checked).toHaveAccessibleName("Host default");
+    } else {
+      await expect(checked).toHaveText(/Mac work/);
     }
     await expect(list.getByRole("radio", { name: "work", exact: true })).toHaveCount(0);
     await list.getByRole("radio", { name: /^Mac work/ }).click();
