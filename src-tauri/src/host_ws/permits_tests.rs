@@ -33,6 +33,7 @@ impl PreparedQueue {
             control_bytes: Arc::new(AtomicUsize::new(0)),
             next_generation: broker.next_generation.clone(),
             last_state: Mutex::new(None),
+            retry_streak: std::sync::atomic::AtomicU32::new(0),
             logged: Mutex::default(),
             permits: Arc::new(Permits::new("env.1")),
             resume: Mutex::new(HashMap::new()),
@@ -81,6 +82,23 @@ impl PreparedQueue {
             bulk: None,
         }
     }
+}
+
+// #1845: only a lane that keeps failing sends requests to the HTTP fallback. The first
+// quick redial after an ordinary drop keeps them queued for the lane (a WS-only method
+// has no HTTP route, and a restarting Host answers again within the admission window).
+#[test]
+fn only_a_repeatedly_failing_lane_reports_retrying() {
+    let fixture = PreparedQueue::new();
+    let shared = &fixture.handle.shared;
+    assert!(!fixture.broker.route_retrying(&fixture.route));
+    shared.retry_wait(1, "unavailable", Duration::from_millis(250), 1);
+    assert!(!fixture.broker.route_retrying(&fixture.route));
+    shared.state(2, "connecting", None);
+    shared.retry_wait(2, "unavailable", Duration::from_millis(500), 2);
+    assert!(fixture.broker.route_retrying(&fixture.route));
+    shared.state(3, "ready", None);
+    assert!(!fixture.broker.route_retrying(&fixture.route));
 }
 
 #[test]

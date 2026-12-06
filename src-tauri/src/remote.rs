@@ -1280,14 +1280,7 @@ fn machine_rpc_for_consumer(
                         &ws_fingerprint(machine),
                     )
                     .map_err(|error| error.to_string())?;
-                    // A lane in reconnect backoff would hold the request for its whole
-                    // admission budget before the HTTP fallback below runs.
-                    let pending = if state.ws.route_retrying(&route) {
-                        Err(WsFailure::local(
-                            "RPC_WS_UNAVAILABLE",
-                            "Host connection is reconnecting before dispatch",
-                        ))
-                    } else {
+                    let ws_reply = || {
                         with_current_ws_machine(app, state, machine, || {
                             state.ws.begin_request(
                                 &route,
@@ -1297,29 +1290,51 @@ fn machine_rpc_for_consumer(
                                 RequestOptions::default(),
                             )
                         })
+                        .and_then(|pending| pending.wait())
                     };
-                    match pending.and_then(|pending| pending.wait()) {
-                        Ok(reply) => {
-                            let (value, guard) = reply.into_guarded_result();
-                            if let Some(retained) = retained {
-                                *retained
-                                    .lock()
-                                    .map_err(|_| "Native reply disclosure is unavailable")? =
-                                    Some(guard);
-                            } else {
-                                guard.check().map_err(native_ws_failure)?;
-                            }
-                            Ok(value)
+                    let accept = |reply: WsReply| -> Result<Value, String> {
+                        let (value, guard) = reply.into_guarded_result();
+                        if let Some(retained) = retained {
+                            *retained
+                                .lock()
+                                .map_err(|_| "Native reply disclosure is unavailable")? =
+                                Some(guard);
+                        } else {
+                            guard.check().map_err(native_ws_failure)?;
                         }
-                        // Compatibility fallbacks reuse the same params, so a durable commandId is unchanged.
-                        Err(error) if ws_failure_allows_http_fallback(&error) => rpc(
+                        Ok(value)
+                    };
+                    // Compatibility fallbacks reuse the same params, so a durable commandId is unchanged.
+                    let http = || {
+                        rpc(
                             endpoint,
                             &machine.token,
                             Some(&machine.environment_id),
                             method,
                             params.clone(),
-                        ),
-                        Err(error) => Err(native_ws_failure(error)),
+                        )
+                    };
+                    if state.ws.route_retrying(&route) {
+                        // A lane that keeps failing to connect would hold the request for its
+                        // whole admission budget, so HTTP goes first. A request HTTP proves it
+                        // never delivered (a refused connection while the Host restarts, or a
+                        // method with no HTTP route) still gets the lane's admission window.
+                        match http() {
+                            Err(error) if http_never_reached_owner(&error) => match ws_reply() {
+                                Ok(reply) => accept(reply),
+                                Err(ws_error) if ws_failure_allows_http_fallback(&ws_error) => {
+                                    Err(error)
+                                }
+                                Err(ws_error) => Err(native_ws_failure(ws_error)),
+                            },
+                            other => other,
+                        }
+                    } else {
+                        match ws_reply() {
+                            Ok(reply) => accept(reply),
+                            Err(error) if ws_failure_allows_http_fallback(&error) => http(),
+                            Err(error) => Err(native_ws_failure(error)),
+                        }
                     }
                 } else {
                     rpc(
@@ -1388,6 +1403,18 @@ fn ws_failure_allows_http_fallback(error: &WsFailure) -> bool {
                 error.code.as_str(),
                 "RPC_WS_DEADLINE" | "RPC_WS_UNAVAILABLE" | "RPC_WS_BLOCKED" | "RPC_WS_INTERRUPTED"
             ))
+}
+
+/// An HTTP failure that proves the Host never ran the request: the connection was refused
+/// (the Host is down or restarting), or the method has no HTTP owner route (WS-only).
+fn http_never_reached_owner(error: &str) -> bool {
+    [
+        CONNECTION_REFUSED,
+        transport_health::LOCAL_HOST_REFUSED,
+        transport_health::LOCAL_HOST_UPDATING,
+        "Host rejected request: Unsupported host method",
+    ]
+    .contains(&error)
 }
 
 /// Formats a WS failure the way the HTTP path reports a Host refusal, so the

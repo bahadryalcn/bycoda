@@ -914,6 +914,63 @@ fn a_host_that_accepts_a_command_then_disconnects_is_not_sent_it_again() {
     assert_eq!(delivered[0]["params"], command);
 }
 
+// #1845: a request sent over HTTP first because the WS lane keeps failing goes back to the
+// lane only when HTTP proves it never ran: a refused connection (Host restarting) or a
+// WS-only method such as `work.compose` that has no HTTP owner route.
+#[test]
+fn http_failures_that_prove_the_host_never_ran_the_request_go_back_to_the_ws_lane() {
+    use std::io::{BufRead, BufReader};
+    use std::{net::TcpListener, thread};
+
+    let refused = {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", listener.local_addr().unwrap())
+    };
+    let error =
+        super::rpc(&refused, "fixture", Some("env"), "work.compose", json!({})).unwrap_err();
+    assert!(super::http_never_reached_owner(&error), "{error}");
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        for answer in ["Unsupported host method", "Workspace is busy"] {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut size = 0;
+            loop {
+                let mut line = String::new();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    size = value.trim().parse::<usize>().unwrap();
+                }
+            }
+            let mut body = vec![0; size];
+            reader.read_exact(&mut body).unwrap();
+            let body = json!({ "error": answer }).to_string();
+            write!(
+                reader.get_mut(),
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+    });
+    let unsupported =
+        super::rpc(&endpoint, "fixture", Some("env"), "work.compose", json!({})).unwrap_err();
+    assert!(
+        super::http_never_reached_owner(&unsupported),
+        "{unsupported}"
+    );
+    // A Host that ran the method and refused it is a definitive answer, not a miss.
+    let refusal =
+        super::rpc(&endpoint, "fixture", Some("env"), "work.compose", json!({})).unwrap_err();
+    assert!(!super::http_never_reached_owner(&refusal), "{refusal}");
+    server.join().unwrap();
+}
+
 #[test]
 fn request_results_belong_to_the_original_saved_route() {
     let started = saved("route", "me@original");

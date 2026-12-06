@@ -503,7 +503,7 @@ pub(super) async fn worker(
             local_endpoints::contains(&shared.route.endpoint),
         );
         attempts = attempts.saturating_add(1);
-        shared.retry_wait(generation, category, delay);
+        shared.retry_wait(generation, category, delay, attempts);
         let delay = time::sleep(delay);
         tokio::pin!(delay);
         loop {
