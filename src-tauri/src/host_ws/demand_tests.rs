@@ -349,6 +349,7 @@ fn revoked_cohort_member_and_host_snapshot_force_fresh_baseline() {
         assert!(effects.notices.iter().all(|notice| match notice {
             Notice::Opened { member, .. }
             | Notice::Event { member, .. }
+            | Notice::Evicted { member, .. }
             | Notice::Rejected { member } => member != &members[1].0,
         }));
         assert_eq!(
@@ -386,6 +387,7 @@ fn closed_cohort_does_not_notify_absent_member() {
     assert!(closed.notices.iter().all(|notice| match notice {
         Notice::Opened { member, .. }
         | Notice::Event { member, .. }
+        | Notice::Evicted { member, .. }
         | Notice::Rejected { member } => member != &members[1].0,
     }));
 }
@@ -754,7 +756,7 @@ fn lagging_member_is_resynced_without_fabricating_its_ack() {
         union.acknowledge(&fast, &cursor(sequence)).unwrap();
     }
     let isolated = union.event(&event(&open, "delta", 6)).unwrap();
-    assert!(isolated.notices.iter().any(|notice| matches!(notice, Notice::Event { member, event } if member == &slow && event["params"]["kind"] == "resync-required")));
+    assert!(isolated.notices.iter().any(|notice| matches!(notice, Notice::Evicted { member, event } if member == &slow && event["params"]["kind"] == "resync-required")));
     let ack = operation(&isolated, OperationKind::Ack);
     assert_eq!(ack.params["cursor"], cursor(5));
     assert!(union.acknowledge(&slow, &cursor(6)).is_err());

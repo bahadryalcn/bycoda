@@ -216,6 +216,21 @@ impl Permits {
         }
         Self::prune(&mut state);
     }
+    /// Suspends one member until its next snapshot, leaving other members and
+    /// in-flight unary reads of the same target untouched. Returns whether the
+    /// member still belongs to the bound attempt.
+    pub fn suspend_member(&self, owner: &str, logical: &str, token: &str, target: &Value) -> bool {
+        let mut state = self.lock();
+        let Some(member) = state.members.get_mut(&(owner.into(), logical.into())) else {
+            return false;
+        };
+        if member.token != token || member.target != *target {
+            return false;
+        }
+        member.suspended = true;
+        member.resource.revoke();
+        true
+    }
     pub fn revoke_member(&self, owner: &str, logical: &str) {
         let mut state = self.lock();
         if let Some(member) = state.members.remove(&(owner.into(), logical.into())) {

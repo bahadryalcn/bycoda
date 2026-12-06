@@ -467,6 +467,18 @@ fn permits() -> Arc<Permits> {
 }
 
 #[test]
+fn suspending_one_evicted_member_keeps_the_other_window_receiving_deltas() {
+    let contracts = Contracts::get().unwrap();
+    let permits = permits();
+    let target = json!({"kind":"environment"});
+    assert!(permits.suspend_member("window.a", "logical.1", "open.1", &target));
+    let mut delta = event("logical.1", "stream.1", Value::Null);
+    delta["params"]["kind"] = json!("delta");
+    assert!(permits.stream(&contracts, "window.a", 7, &delta).is_err());
+    assert!(permits.stream(&contracts, "window.b", 7, &delta).is_ok());
+}
+
+#[test]
 fn a_renderer_descriptor_cannot_mint_authority_and_all_fields_and_owner_must_match() {
     let contracts = Contracts::get().unwrap();
     let permits = permits();

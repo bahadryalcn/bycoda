@@ -724,7 +724,12 @@ impl SubscriptionWork {
                             }
                         }
                     }
-                    Notice::Event { member, event } => {
+                    notice @ (Notice::Event { .. } | Notice::Evicted { .. }) => {
+                        let (member, event, isolated) = match notice {
+                            Notice::Event { member, event } => (member, event, false),
+                            Notice::Evicted { member, event } => (member, event, true),
+                            _ => unreachable!("only event notices reach this arm"),
+                        };
                         let Some((token, target, _, issuer)) = self.bindings.get(&member) else {
                             continue;
                         };
@@ -736,6 +741,7 @@ impl SubscriptionWork {
                                 &event,
                                 token,
                                 target,
+                                isolated,
                             )
                             .map_err(|category| (category, category != "overload"))?
                         {
@@ -1204,6 +1210,7 @@ impl SubscriptionWork {
                 let member = match notice {
                     Notice::Opened { member, .. }
                     | Notice::Event { member, .. }
+                    | Notice::Evicted { member, .. }
                     | Notice::Rejected { member } => member,
                 };
                 if let Some((_, target, _, _)) = self.bindings.get(member) {

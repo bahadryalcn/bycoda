@@ -738,10 +738,16 @@ impl Shared {
         event: &Value,
         token: &str,
         target: &Value,
+        isolated: bool,
     ) -> Result<bool, &'static str> {
         let consumers = self.consumers();
         if self.stop.load(Ordering::Acquire) || !consumers.contains_key(owner) {
             return Ok(false);
+        }
+        if isolated {
+            // A native per-member eviction suspends only the lagging member.
+            let logical = event["params"]["subscriptionId"].as_str().unwrap_or("");
+            return Ok(self.permits.suspend_member(owner, logical, token, target));
         }
         match self
             .permits

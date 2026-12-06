@@ -57,6 +57,9 @@ pub(super) struct Operation {
 pub(super) enum Notice {
     Opened { member: MemberId, stream: String },
     Event { member: MemberId, event: Value },
+    /// A native per-member `resync-required` for a lagging window. It must not
+    /// fence healthy members that share the Host target.
+    Evicted { member: MemberId, event: Value },
     Rejected { member: MemberId },
 }
 #[derive(Default, Debug)]
@@ -1008,7 +1011,7 @@ impl DemandUnion {
                         if member.waiting {
                             effects.notices.push(Notice::Rejected { member: id });
                         } else {
-                            effects.notices.push(Notice::Event {
+                            effects.notices.push(Notice::Evicted {
                                 event: Self::rewrite(demand, &id, &resync),
                                 member: id.clone(),
                             });
