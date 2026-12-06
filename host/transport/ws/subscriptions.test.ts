@@ -339,6 +339,7 @@ it("collection deletion invalidation retires old replay and in-flight reads with
   const held = deferred<{ revision: number; data: { sessions: string[] } }>();
   let reads = 0;
   const { hub } = fixture({
+    maxConcurrentReads: 1,
     load: async () => {
       reads++;
       if (reads === 1) return { revision: 1, data: { sessions: ["deleted"] } };
@@ -359,11 +360,12 @@ it("collection deletion invalidation retires old replay and in-flight reads with
   expect(watcher.events.at(-1)?.params.cursor.epoch).not.toBe(previous.epoch);
   hub.closeSubscription(watcher.owner.connectionId, "first");
   subscribe(hub, watcher.owner, "fresh", project, previous);
-  await settle();
-  expect(reads).toBe(2); // Non-cooperative old I/O still owns admission.
-  held.resolve({ revision: 1, data: { sessions: ["deleted"] } });
   await expectSnapshots(watcher.events, 2);
   expect(watcher.events.at(-1)?.params.data).toEqual({ sessions: [] });
+  const freshCount = watcher.events.length;
+  held.resolve({ revision: 1, data: { sessions: ["deleted"] } });
+  await settle();
+  expect(watcher.events).toHaveLength(freshCount);
   expect(JSON.stringify(watcher.events.slice(count))).not.toContain("deleted");
   expect(watcher.events.some((event) => event.params.kind === "closed")).toBe(false);
 });
