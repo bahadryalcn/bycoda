@@ -12,14 +12,20 @@ const OLD = { accessToken: "fake-old-access", refreshToken: "fake-old-refresh" }
 const NEW = { accessToken: "fake-new-access", refreshToken: "fake-new-refresh" };
 
 /** An account whose stored credential and account record both expire within the refresh window. */
-async function expiring(s: Fixture, name = "Account") {
-  const account = await s.account("x", [s.a.id], name);
-  s.tokens.set(account.id, { ...OLD, expiresAt: s.clock.value + 500 });
+async function expiring(
+  s: Fixture,
+  name = "Account",
+  platform: "x" | "facebook" | "instagram" = "x",
+  credential: { accessToken: string; refreshToken?: string } = OLD,
+  inMs = 500,
+) {
+  const account = await s.account(platform, [s.a.id], name);
+  s.tokens.set(account.id, { ...credential, expiresAt: s.clock.value + inMs });
   await s.store.db
     .prepare(
       "UPDATE social_records SET value=json_set(value,'$.expiresAt',?) WHERE kind='account' AND id=?",
     )
-    .run(s.clock.value + 500, account.id);
+    .run(s.clock.value + inMs, account.id);
   return account;
 }
 const renewed = (s: Fixture) => ({ ...NEW, expiresAt: s.clock.value + 3_600_000 });
@@ -336,5 +342,20 @@ describe("failed refresh backoff and repair (#1374)", () => {
       await ticking;
     }
     expect(s.send.mock.calls[0]?.[2]).toBe(NEW.accessToken);
+  });
+});
+
+describe("access-token renewal without a refresh token", () => {
+  it("renews a Facebook Page token, which has no refresh token", async () => {
+    const s = await fixture();
+    const account = await expiring(s, "Page", "facebook", { accessToken: OLD.accessToken });
+    s.social.refreshCredential = vi.fn(async () => ({
+      accessToken: NEW.accessToken,
+      expiresAt: s.clock.value + 3_600_000,
+    }));
+    await expect(s.social.credentialFor(account.id)).resolves.toMatchObject({
+      accessToken: NEW.accessToken,
+    });
+    expect(s.social.refreshCredential).toHaveBeenCalledOnce();
   });
 });

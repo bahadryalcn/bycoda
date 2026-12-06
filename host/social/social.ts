@@ -264,6 +264,9 @@ const SOCIAL_IDLE_TICK_MS = 30_000;
 /** Failed OAuth refreshes back off exponentially from the base to the cap per account. */
 const SOCIAL_REFRESH_RETRY_MS = 30_000;
 const SOCIAL_REFRESH_RETRY_MAX_MS = 15 * 60_000;
+/** Instagram and Facebook have no refresh token: their refresh hook renews the access token itself. */
+const renewsAccessToken = (platform: SocialAccount["platform"]) =>
+  platform === "instagram" || platform === "facebook";
 const SOCIAL_AUDIT_RETENTION_MS = 30 * 24 * 60 * 60_000;
 const SOCIAL_AUDIT_PRUNE_IDLE_MS = 60 * 60_000;
 // 5,000 rows held the database queue for 4.8 s on the first post-upgrade run.
@@ -5512,7 +5515,7 @@ export class SocialService implements SocialServiceApi {
         !account.connected ||
         account.paused ||
         account.connection === "browser" ||
-        (!credential.refreshToken && account.platform !== "instagram") ||
+        (!credential.refreshToken && !renewsAccessToken(account.platform)) ||
         account.executorId !== this.store.environmentId ||
         !enabledOAuthPlatform(account.platform)?.refresh
       )
