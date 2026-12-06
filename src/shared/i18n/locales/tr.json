@@ -15925,3 +15925,6 @@
   "Show all servers": "Tüm sunucuları göster",
   "{p0} checks passed": "{p0} kontrol geçti"
 }
+  "Cancel post": "Gönderiyi iptal et",
+  "The held post could not be changed. Try again.": "Bekletilen gönderi değiştirilemedi. Tekrar deneyin.",
+  "The campaign changed after this post was held. Review it in Content before approving.": "Bu gönderi bekletildikten sonra kampanya değişti. Onaylamadan önce İçerik bölümünde inceleyin.",

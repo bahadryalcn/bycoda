@@ -15925,3 +15925,6 @@
   "Show all servers": "Alle Server anzeigen",
   "{p0} checks passed": "{p0} Prüfungen bestanden"
 }
+  "Cancel post": "Beitrag abbrechen",
+  "The held post could not be changed. Try again.": "Der zurückgehaltene Beitrag konnte nicht geändert werden. Versuchen Sie es erneut.",
+  "The campaign changed after this post was held. Review it in Content before approving.": "Die Kampagne wurde geändert, nachdem dieser Beitrag zurückgehalten wurde. Prüfen Sie sie unter Inhalte, bevor Sie sie freigeben.",

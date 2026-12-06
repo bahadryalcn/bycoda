@@ -15,8 +15,11 @@ import { CollectionFooter } from "../../../../shared/ui/ContinuousList";
 import type { AiAction } from "../../model/autonomy";
 import type { SocialAccount, SocialJob } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
+import { Button } from "../../../../shared/ui/Button";
 import {
   appendUnique,
+  approveHeldCampaign,
+  heldForApproval,
   mergeActivity,
   readActions,
   readJobs,
@@ -105,6 +108,7 @@ export function ActivityHistory({ client, accounts, projectId }: ActivityHistory
   const { failureTitle, details, write } = useAccountWrite(
     t("The action could not be undone. Try again."),
   );
+  const heldWrite = useAccountWrite(t("The held post could not be changed. Try again."));
 
   // A new request object marks every reload as pending until its read settles.
   const request = useRequestToken([attempt, client, projectId]);
@@ -143,6 +147,17 @@ export function ActivityHistory({ client, accounts, projectId }: ActivityHistory
   }, [request, client, projectId]);
 
   const reload = () => setAttempt((value) => value + 1);
+  const heldBusy = (jobId: string) =>
+    heldWrite.is(`approve:${jobId}`) || heldWrite.is(`cancel:${jobId}`);
+  // The Host's owner gate decides; a settled change reloads the history to show the new status.
+  const settleHeld = (key: string, work: () => Promise<unknown>) =>
+    void heldWrite
+      .write(key, async () => {
+        await work();
+        return true;
+      })
+      .then((done) => done && reload())
+      .catch(() => undefined);
   const loadMore = () => {
     if (history.request !== request || moreLoading === request) return;
     const { jobsNext, actionsNext } = history;
@@ -196,6 +211,8 @@ export function ActivityHistory({ client, accounts, projectId }: ActivityHistory
         </InlineError>
       ) : failureTitle ? (
         <InlineError details={details}>{failureTitle}</InlineError>
+      ) : heldWrite.failureTitle ? (
+        <InlineError details={heldWrite.details}>{heldWrite.failureTitle}</InlineError>
       ) : null}
       {loading && !entries.length ? (
         <LoadingText delay={false} className="social-muted">
@@ -230,6 +247,39 @@ export function ActivityHistory({ client, accounts, projectId }: ActivityHistory
                       <InlineMessage tone="warning" live="off">
                         {reviewReasonText(job.reviewReason)}
                       </InlineMessage>
+                    ) : null}
+                    {heldForApproval(job) ? (
+                      <div className="social-field-row">
+                        {/* A held reply or message is approved with its draft in the Inbox. */}
+                        {job.campaignId ? (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            loading={heldWrite.is(`approve:${job.id}`)}
+                            disabled={heldBusy(job.id)}
+                            onClick={() =>
+                              settleHeld(`approve:${job.id}`, () =>
+                                approveHeldCampaign(client, job),
+                              )
+                            }
+                          >
+                            {t("Approve")}
+                          </Button>
+                        ) : null}
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          loading={heldWrite.is(`cancel:${job.id}`)}
+                          disabled={heldBusy(job.id)}
+                          onClick={() =>
+                            settleHeld(`cancel:${job.id}`, () =>
+                              client.request("jobs.cancel", { id: job.id }),
+                            )
+                          }
+                        >
+                          {t("Cancel post")}
+                        </Button>
+                      </div>
                     ) : null}
                     {job.error ? (
                       <ErrorDetails

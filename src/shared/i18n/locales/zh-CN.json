@@ -15925,3 +15925,6 @@
   "Show all servers": "显示所有服务器",
   "{p0} checks passed": "{p0} 项检查已通过"
 }
+  "Cancel post": "取消发布",
+  "The held post could not be changed. Try again.": "无法更改被暂缓的帖子。请重试。",
+  "The campaign changed after this post was held. Review it in Content before approving.": "此帖子被暂缓后活动已更改。请先在内容中查看再批准。",

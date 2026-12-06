@@ -15925,3 +15925,6 @@
   "Show all servers": "Mostrar todos los servidores",
   "{p0} checks passed": "{p0} comprobaciones superadas"
 }
+  "Cancel post": "Cancelar publicación",
+  "The held post could not be changed. Try again.": "No se pudo cambiar la publicación retenida. Inténtalo de nuevo.",
+  "The campaign changed after this post was held. Review it in Content before approving.": "La campaña cambió después de retener esta publicación. Revísala en Contenido antes de aprobarla.",

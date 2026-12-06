@@ -15925,3 +15925,6 @@
   "Show all servers": "Show all servers",
   "{p0} checks passed": "{p0} checks passed"
 }
+  "Cancel post": "Cancel post",
+  "The held post could not be changed. Try again.": "The held post could not be changed. Try again.",
+  "The campaign changed after this post was held. Review it in Content before approving.": "The campaign changed after this post was held. Review it in Content before approving.",
