@@ -34,13 +34,29 @@ export const BYKIT_PIN = Object.freeze({
   },
 });
 
+// Windows ARM64 runs the verified x64 Windows bykit.exe via Windows Prism emulation.
+export const BYKIT_TARGET_ALIASES = Object.freeze({
+  "win32-arm64": "win32-x64",
+});
+
+/** Resolves a Host target to its pinned release target (applying OS emulation aliases). */
+export function resolveBykitTarget(target, pin = BYKIT_PIN) {
+  return target in pin.targets ? target : (BYKIT_TARGET_ALIASES[target] ?? target);
+}
+
+/** True when a Host target has a pinned bykit release (directly or via alias). */
+export function hasBykitTarget(target, pin = BYKIT_PIN) {
+  return resolveBykitTarget(target, pin) in pin.targets;
+}
+
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 /** Release asset name and URL for one Host target. */
 export function bykitAsset(target, pin = BYKIT_PIN) {
-  const entry = pin.targets[target];
+  const resolved = resolveBykitTarget(target, pin);
+  const entry = pin.targets[resolved];
   if (!entry) throw new Error(`bykit has no release for host target ${target}`);
-  const windows = target.startsWith("win32-");
+  const windows = resolved.startsWith("win32-");
   const name = `bykit-v${pin.version}-${entry.triple}.${windows ? "zip" : "tar.gz"}`;
   return {
     name,

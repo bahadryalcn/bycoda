@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
 import { SelectTrigger } from "../../../../../shared/ui/Select";
@@ -9,6 +9,11 @@ import {
   SearchableSelect,
   type SearchableSelectOption,
 } from "../../../../../shared/ui/SearchableSelect";
+import {
+  BUNDLED_CODE_FONTS,
+  BUNDLED_INTERFACE_FONTS,
+  registerBundledFont,
+} from "../../../model/bundledFonts";
 import { SYSTEM_FONT, sanitizeCustomFontName } from "../../../model/fontPreference";
 import { useInstalledFonts } from "../../../model/installedFonts";
 import "./FontPicker.css";
@@ -42,8 +47,13 @@ export function FontPicker({
 }) {
   useLocale();
   const installed = useInstalledFonts();
+  const bundled = monospace ? BUNDLED_CODE_FONTS : BUNDLED_INTERFACE_FONTS;
   const families = monospace ? installed.monospace : installed.all;
   const [customDraft, setCustomDraft] = useState("");
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the document font set aware of built-in families previewed in this picker.
+  useEffect(() => {
+    for (const family of bundled) registerBundledFont(family);
+  }, [bundled]);
   const options = (() => {
     const rows: SearchableSelectOption[] = [
       leading
@@ -54,14 +64,27 @@ export function FontPicker({
           }
         : { value: SYSTEM_FONT, label: t("System default") },
     ];
-    for (const family of families)
+    const seen = new Set<string>();
+    for (const family of bundled) {
+      seen.add(family.toLowerCase());
+      rows.push({
+        value: family,
+        label: family,
+        group: t("Built-in"),
+        labelStyle: fontStack(family, monospace),
+      });
+    }
+    for (const family of families) {
+      if (seen.has(family.toLowerCase())) continue;
+      seen.add(family.toLowerCase());
       rows.push({
         value: family,
         label: family,
         group: t("Installed"),
         labelStyle: fontStack(family, monospace),
       });
-    if (value && value !== rows[0]!.value && !families.includes(value))
+    }
+    if (value && value !== rows[0]!.value && !seen.has(value.toLowerCase()))
       rows.push({
         value,
         label: value,

@@ -769,6 +769,14 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "editor open top workspace normal session pane beside chat",
   },
   {
+    id: "subagent-view",
+    section: "workspace",
+    get label() {
+      return t("Subagent view");
+    },
+    keywords: "subagent agent open tab sheet panel beside chat top bar workspace file",
+  },
+  {
     id: "streaming-text-mode",
     section: "appearance",
     get label() {
@@ -1407,6 +1415,7 @@ function settingsControlLabels(): Record<string, readonly string[]> {
     "file-access-permissions": [t("File access")],
     "import-history": [t("Import sessions from other coding agents")],
     "file-tabs": [t("Beside chat"), t("Top bar")],
+    "subagent-view": [t("Beside chat"), t("Top bar"), t("Sheet")],
     "collapsed-project-rail": [t("Icon rail"), t("Hidden")],
     "session-list": [
       t("Row density"),
@@ -1658,6 +1667,9 @@ const MODEL_CONTROLS_KEY = "bycoda.modelControls";
 const FILE_TAB_MODE_KEY = "bycoda.fileTabMode";
 const FILE_TAB_MODE_CHANGE_EVENT = "bycoda:file-tab-mode-change";
 
+const SUBAGENT_VIEW_MODE_KEY = "bycoda.subagentViewMode";
+const SUBAGENT_VIEW_MODE_CHANGE_EVENT = "bycoda:subagent-view-mode-change";
+
 const TAB_ANIMATIONS_ENABLED_KEY = "bycoda.tabAnimationsEnabled";
 
 const COLLAPSED_PROJECT_RAIL_MODE_KEY = "bycoda.collapsedProjectRailMode";
@@ -1691,6 +1703,36 @@ export function saveFileTabMode(value: FileTabMode) {
 
 export const subscribeFileTabMode = (onChange: () => void) =>
   subscribePreferenceChanges([FILE_TAB_MODE_KEY], FILE_TAB_MODE_CHANGE_EVENT, onChange);
+
+export type SubagentViewMode = "pane" | "workspace" | "sheet";
+
+export const SUBAGENT_VIEW_MODE_DEFAULT: SubagentViewMode = "pane";
+
+/** Choose how subagents open: beside chat as a tab, in the top bar, or in the classic sheet. */
+export function loadSubagentViewMode(): SubagentViewMode {
+  try {
+    const raw = localStorage.getItem(SUBAGENT_VIEW_MODE_KEY);
+    return raw === "pane" || raw === "workspace" || raw === "sheet"
+      ? raw
+      : SUBAGENT_VIEW_MODE_DEFAULT;
+  } catch {
+    return SUBAGENT_VIEW_MODE_DEFAULT;
+  }
+}
+
+export function saveSubagentViewMode(value: SubagentViewMode) {
+  try {
+    localStorage.setItem(SUBAGENT_VIEW_MODE_KEY, value);
+  } catch {
+    // private mode / quota
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(SUBAGENT_VIEW_MODE_CHANGE_EVENT));
+  }
+}
+
+export const subscribeSubagentViewMode = (onChange: () => void) =>
+  subscribePreferenceChanges([SUBAGENT_VIEW_MODE_KEY], SUBAGENT_VIEW_MODE_CHANGE_EVENT, onChange);
 
 export const TAB_ANIMATIONS_ENABLED_DEFAULT = false;
 

@@ -15,13 +15,65 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-function makeHostBundle(version: string, content: string): string {
+function makeHostBundle(
+  version: string,
+  content: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
   const folder = tempDir("bykit-host-");
-  const name = process.platform === "win32" ? "bykit.exe" : "bykit";
+  const name = platform === "win32" ? "bykit.exe" : "bykit";
   mkdirSync(join(folder, "bin"), { recursive: true });
   writeFileSync(join(folder, "bin", name), content, "utf8");
   writeFileSync(join(folder, "version.json"), JSON.stringify({ bykitVersion: version }), "utf8");
   return folder;
+}
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function makeWindowsZipArchive(content: string): {
+  assetName: string;
+  bytes: Buffer;
+  sha256: string;
+} {
+  const name = Buffer.from("bykit.exe", "utf8");
+  const data = Buffer.from(content, "utf8");
+  const checksum = crc32(data);
+  const local = Buffer.alloc(30 + name.length);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt32LE(checksum, 14);
+  local.writeUInt32LE(data.length, 18);
+  local.writeUInt32LE(data.length, 22);
+  local.writeUInt16LE(name.length, 26);
+  name.copy(local, 30);
+
+  const central = Buffer.alloc(46 + name.length);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4);
+  central.writeUInt16LE(20, 6);
+  central.writeUInt32LE(checksum, 16);
+  central.writeUInt32LE(data.length, 20);
+  central.writeUInt32LE(data.length, 24);
+  central.writeUInt16LE(name.length, 28);
+  name.copy(central, 46);
+
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(central.length, 12);
+  eocd.writeUInt32LE(local.length + data.length, 16);
+
+  const bytes = Buffer.concat([local, data, central, eocd]);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  return { assetName: "bykit-v0.4.0-x86_64-pc-windows-msvc.zip", bytes, sha256 };
 }
 
 function makeArchive(content: string): { assetName: string; bytes: Buffer; sha256: string } {
@@ -134,5 +186,53 @@ describe("BykitUpdater", () => {
     await expect(updater.checkNow()).rejects.toThrow(/checksum mismatch/);
     expect(managedBykitVersion(dataDir)).toBe("0.3.5");
     expect(readFileSync(managedBykitPath(dataDir)!, "utf8")).toBe("bundled-0.3.5");
+  });
+
+  it("downloads the x64 Windows archive on win32-arm64 and skips unsupported linux-arm64", async () => {
+    const dataDir = tempDir("bykit-data-arm64-");
+    const hostFolder = makeHostBundle("0.3.5", "bundled-0.3.5", "win32");
+    const { assetName, bytes, sha256 } = makeWindowsZipArchive("release-0.4.0-win64");
+    const requestedUrls: string[] = [];
+
+    const fetcher: typeof fetch = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.endsWith("/releases/latest")) return Response.json({ tag_name: "v0.4.0" });
+      if (url.endsWith("/SHA256SUMS")) return new Response(`${sha256}  ${assetName}\n`);
+      if (url.endsWith(`/${assetName}`)) return new Response(new Uint8Array(bytes));
+      return new Response("not found", { status: 404 });
+    };
+
+    const winArmUpdater = new BykitUpdater({
+      dataDir,
+      hostFolder,
+      platform: "win32",
+      arch: "arm64",
+      fetcher,
+      enabled: false,
+    });
+    expect(await winArmUpdater.checkNow()).toEqual({
+      updated: true,
+      version: "0.4.0",
+      reason: "updated",
+    });
+    expect(requestedUrls.some((url) => url.endsWith(`/${assetName}`))).toBe(true);
+    expect(managedBykitVersion(dataDir, "win32")).toBe("0.4.0");
+    expect(readFileSync(managedBykitPath(dataDir, "win32")!, "utf8")).toBe("release-0.4.0-win64");
+
+    const linuxArmFetcher = vi.fn<typeof fetch>();
+    const linuxArmUpdater = new BykitUpdater({
+      dataDir: tempDir("bykit-data-linux-arm64-"),
+      hostFolder: makeHostBundle("0.3.5", "bundled-0.3.5", "linux"),
+      platform: "linux",
+      arch: "arm64",
+      fetcher: linuxArmFetcher,
+      enabled: false,
+    });
+    expect(await linuxArmUpdater.checkNow()).toEqual({
+      updated: false,
+      reason: "unsupported-target",
+    });
+    expect(linuxArmFetcher).not.toHaveBeenCalled();
   });
 });

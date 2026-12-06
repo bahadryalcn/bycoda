@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { join, relative } from "node:path";
 import bycoda from "./bycoda/SKILL.md?raw";
 import bycodaWork from "./bycoda/references/work.md?raw";
 import bycodaWorkspace from "./bycoda/references/workspace.md?raw";
@@ -9,7 +9,9 @@ import bycodaInboxSocial from "./bycoda/references/inbox-social.md?raw";
 import bycodaLiveStream from "./bycoda/references/live-stream.md?raw";
 import bycodaSkillRouter from "./bycoda-skill-router/SKILL.md?raw";
 import bycodaMissingSkills from "./bycoda-skill-router/references/missing-skills.md?raw";
+import bykit from "./bykit/SKILL.md?raw";
 import { appSkillsRoot } from "../skills/skills";
+import { writeFileAtomicSync } from "../storage/atomic-write";
 
 /** App-owned skills bundled into the host, keyed by skill folder then relative path. */
 export const APP_SKILLS: Record<string, Record<string, string>> = {
@@ -24,6 +26,9 @@ export const APP_SKILLS: Record<string, Record<string, string>> = {
   "bycoda-skill-router": {
     "SKILL.md": bycodaSkillRouter,
     "references/missing-skills.md": bycodaMissingSkills,
+  },
+  bykit: {
+    "SKILL.md": bykit,
   },
 };
 
@@ -41,8 +46,7 @@ export function installAppSkills(home = homedir()): void {
         /* first install */
       }
       if (current === text) continue;
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, text);
+      writeFileAtomicSync(file, text, { mode: 0o644 });
     }
     for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
       if (!entry.isFile()) continue;

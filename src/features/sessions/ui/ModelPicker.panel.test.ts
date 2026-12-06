@@ -1426,4 +1426,184 @@ describe("model panel accounts", () => {
     await click(refreshBtn);
     expect(refresh).toHaveBeenCalledTimes(1);
   });
+
+  it("does not render the provider title above the model list for single-account or multi-account providers", async () => {
+    seedClaude();
+    setHarnessModels("codex", [
+      { id: "codex:gpt-5", harness: "codex", name: "GPT-5", nativeId: "gpt-5" },
+    ]);
+    setHarnessModels("grok", [
+      { id: "grok:grok-4.6", harness: "grok", name: "Grok 4.6", nativeId: "grok-4.6" },
+    ]);
+    const browserColumn = () => {
+      let node: HTMLElement | null = listbox();
+      while (node && !node.querySelector('input[aria-label="Search models"]')) {
+        node = node.parentElement;
+      }
+      return node!;
+    };
+    // Single-account providers: no provider title in header.
+    await openClaude();
+    expect(browserColumn().textContent).not.toContain("Claude Code");
+    await click(providerTab("Codex"));
+    expect(browserColumn().textContent).not.toContain("Codex");
+    await click(providerTab("Grok Build"));
+    expect(browserColumn().textContent).not.toContain("Grok Build");
+
+    // Multi-account providers: account control renders without a provider title beside it.
+    await act(async () => trigger().click());
+    addClaudeAccounts(["work"]);
+    await openClaude();
+    expect(accountMenu()).not.toBeNull();
+    expect(browserColumn().textContent).not.toContain("Claude Code");
+    await click(providerTab("Codex"));
+    expect(browserColumn().textContent).not.toContain("Codex");
+    await click(providerTab("Grok Build"));
+    expect(browserColumn().textContent).not.toContain("Grok Build");
+  });
+
+  it.each([
+    ["claude", "claude:opus-5.5", "Opus 5.5"],
+    ["codex", "codex:gpt-5", "GPT-5"],
+    ["grok", "grok:grok-4.6", "Grok 4.6"],
+  ] as const)(
+    "selects the marked default Host account immediately for %s when accountId is omitted and default is absent",
+    async (harness, model, name) => {
+      setHarnessModels(harness, [{ id: model, harness, name, nativeId: name.toLowerCase() }]);
+      const hostSource: ModelSource = {
+        ...LOCAL_MODEL_SOURCE,
+        accounts: {
+          [harness]: [
+            { id: "mac-personal", label: "Mac personal" },
+            { id: "mac-work", label: "Mac work", isDefault: true },
+          ],
+        },
+      };
+      await act(async () =>
+        root.render(
+          createElement(
+            ModelSourceContext.Provider,
+            { value: hostSource },
+            createElement(ModelPicker, {
+              harness,
+              model,
+              accountChoices: true,
+              values: {},
+              onChange: vi.fn(),
+              onSettingsChange: vi.fn(),
+            }),
+          ),
+        ),
+      );
+      expect(trigger().getAttribute("aria-label")).toContain("Account: Mac work");
+      await openPanel();
+      expect(accountMenu()!.textContent).toContain("Mac work");
+      expect(accountMenu()!.getAttribute("aria-label")).toBe("Account: Mac work");
+      await click(accountMenu()!);
+      const checked = accountRows().filter((row) => row.getAttribute("aria-checked") === "true");
+      expect(checked).toHaveLength(1);
+      expect(accountLabel(checked[0]!)).toBe("Mac work");
+    },
+  );
+
+  it("selects the first usable Host account across multi-account provider tabs when no default is marked", async () => {
+    seedClaude();
+    setHarnessModels("codex", [
+      { id: "codex:gpt-5", harness: "codex", name: "GPT-5", nativeId: "gpt-5" },
+    ]);
+    setHarnessModels("grok", [
+      { id: "grok:grok-4.6", harness: "grok", name: "Grok 4.6", nativeId: "grok-4.6" },
+    ]);
+    const hostSource: ModelSource = {
+      ...LOCAL_MODEL_SOURCE,
+      accounts: {
+        claude: [
+          { id: "claude-alpha", label: "Claude Alpha" },
+          { id: "claude-beta", label: "Claude Beta" },
+        ],
+        codex: [
+          { id: "codex-alpha", label: "Codex Alpha" },
+          { id: "codex-beta", label: "Codex Beta" },
+        ],
+        grok: [
+          { id: "grok-alpha", label: "Grok Alpha" },
+          { id: "grok-beta", label: "Grok Beta" },
+        ],
+      },
+    };
+    await act(async () =>
+      root.render(
+        createElement(
+          ModelSourceContext.Provider,
+          { value: hostSource },
+          createElement(ModelPicker, {
+            harness: "claude",
+            model: "claude:opus-5.5",
+            accountChoices: true,
+            values: {},
+            onChange: vi.fn(),
+            onSettingsChange: vi.fn(),
+          }),
+        ),
+      ),
+    );
+    expect(trigger().getAttribute("aria-label")).toContain("Account: Claude Alpha");
+    await openPanel();
+    expect(accountMenu()!.getAttribute("aria-label")).toBe("Account: Claude Alpha");
+    await click(accountMenu()!);
+    expect(
+      accountLabel(accountRows().find((row) => row.getAttribute("aria-checked") === "true")!),
+    ).toBe("Claude Alpha");
+
+    await click(providerTab("Codex"));
+    expect(accountMenu()!.getAttribute("aria-label")).toBe("Account: Codex Alpha");
+    await click(accountMenu()!);
+    expect(
+      accountLabel(accountRows().find((row) => row.getAttribute("aria-checked") === "true")!),
+    ).toBe("Codex Alpha");
+
+    await click(providerTab("Grok Build"));
+    expect(accountMenu()!.getAttribute("aria-label")).toBe("Account: Grok Alpha");
+    await click(accountMenu()!);
+    expect(
+      accountLabel(accountRows().find((row) => row.getAttribute("aria-checked") === "true")!),
+    ).toBe("Grok Alpha");
+  });
+
+  it("shows Unavailable Host account with no checked radio when explicit default account is absent", async () => {
+    seedClaude();
+    const hostSource: ModelSource = {
+      ...LOCAL_MODEL_SOURCE,
+      accounts: {
+        claude: [
+          { id: "mac-work", label: "Mac work", isDefault: true },
+          { id: "mac-personal", label: "Mac personal" },
+        ],
+      },
+    };
+    await act(async () =>
+      root.render(
+        createElement(
+          ModelSourceContext.Provider,
+          { value: hostSource },
+          createElement(ModelPicker, {
+            harness: "claude",
+            model: "claude:opus-5.5",
+            accountId: "default",
+            accountChoices: true,
+            values: {},
+            onChange: vi.fn(),
+            onSettingsChange: vi.fn(),
+          }),
+        ),
+      ),
+    );
+    expect(trigger().getAttribute("aria-label")).toContain("Account: Unavailable Host account");
+    await openPanel();
+    expect(accountMenu()!.getAttribute("aria-label")).toBe("Account: Unavailable Host account");
+    await click(accountMenu()!);
+    expect(accountRows().filter((row) => row.getAttribute("aria-checked") === "true")).toHaveLength(
+      0,
+    );
+  });
 });

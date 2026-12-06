@@ -87,6 +87,10 @@ import { FilePane } from "../../files/ui/FilePane";
 import { MediaVisibilityContext } from "../../files/model/mediaVisibility";
 import { SessionPane, type SessionPaneProps } from "../../sessions/ui/SessionPane";
 import {
+  SubagentTabActionsContext,
+  type SubagentTabActions,
+} from "../../sessions/public/SubagentTabView";
+import {
   paneBackgroundPlacement,
   syncPaneBackground,
   syncPaneBackgrounds,
@@ -675,300 +679,322 @@ function PaneTreeComponent({
     [setPaneDrag, t],
   );
 
+  const subagentTabActions: SubagentTabActions = {
+    onSubmit,
+    onStop,
+    onOpenDiff,
+    onDeleteQueuedMessage,
+    onEditQueuedMessage,
+    onQueuedMessageEditingChange,
+    onReorderQueuedMessages,
+    onSteerQueuedMessage,
+    onResumeQueue,
+  };
+
   return (
-    <div className="h-full min-h-0 min-w-0 overflow-hidden">
-      <div
-        ref={treeRef}
-        className="relative h-full min-h-0 min-w-0"
-        data-pane-maximized={maximum?.id}
-      >
-        {displayedLeaves.map((leaf) => {
-          const editorPane = editorPanes.find((pane) => pane.id === leaf.id);
-          const parked = previousPreview?.id === leaf.id;
-          const session = parked ? previousPreview : sessionById.get(leaf.id);
-          const dragging = drop?.fromId === leaf.id;
-          const groupSelected = leaves.find(
-            (pane) => pane.id === leaf.id || pane.tabIds?.includes(leaf.id),
-          );
-          const hidden = leaf.hidden || Boolean(maximum && groupSelected?.id !== maximum.id);
-          const canMaximize = (inSplit || maximum) && !hidden;
-          const rect = maximum ? { x: 0, y: 0, w: 1, h: 1 } : leaf.rect;
-          const onPaneDragStart = startPaneDrag;
-          const maximizeButton = canMaximize ? (
-            <Button
-              iconOnly
-              label={maximum ? t("Restore panel layout") : t("Maximize panel")}
-              variant="ghost"
-              motion="none"
-              type="button"
-              aria-pressed={Boolean(maximum)}
-              data-pane-maximize={leaf.id}
-              onClick={() => toggleMaximum(leaf.id)}
-            >
-              {maximum ? <Minimize2 className="icon-sm" /> : <Maximize2 className="icon-sm" />}
-            </Button>
-          ) : null;
-          return (
-            <div
-              key={leaf.id}
-              data-pane-leaf={parked ? undefined : leaf.id}
-              inert={parked || undefined}
-              aria-hidden={parked || undefined}
-              data-pane-background={paneBackgroundPlacement(rect)}
-              data-pane-id={hidden ? undefined : leaf.id}
-              data-pane-active={focusedId === leaf.id ? "true" : undefined}
-              // User interaction keeps a browsing tab; automatic composer focus does not.
-              onPointerDownCapture={() => {
-                if (!session) return;
-                if (focusedId !== session.id) onFocus(session.id);
-                onSessionInteraction?.(session.id);
-              }}
-              onKeyDownCapture={() => {
-                if (!session) return;
-                if (focusedId !== session.id) onFocus(session.id);
-                onSessionInteraction?.(session.id);
-              }}
-              onKeyUpCapture={(event) => {
-                if (event.key === "Tab" && session) onSessionInteraction?.(session.id);
-              }}
-              onInputCapture={() => session && onSessionInteraction?.(session.id)}
-              data-pane-can-maximize={canMaximize ? "true" : undefined}
-              className={`absolute ${hidden ? "hidden" : "flex"} min-h-0 min-w-0 flex-col overflow-hidden ${dragging ? "opacity-40" : ""}`}
-              // The new pane focuses its composer or editor while it is still
-              // offscreen, and focus scrolls this clip box to reveal it, which
-              // fights the slide. Scroll events land before paint, so undoing
-              // it here never shows.
-              onScroll={(event) => {
-                if (!entering.has(leaf.id)) return;
-                event.currentTarget.scrollLeft = 0;
-                event.currentTarget.scrollTop = 0;
-              }}
-              style={paneRectStyle(rect)}
-            >
-              {leaf.tabIds && leaf.tabIds.length > 1 ? (
-                <div
-                  {...surfaceAttributes(
-                    { frame: "pane", edge: "bottom" },
-                    "flex min-w-0 shrink-0 items-center",
-                  )}
-                >
-                  <div className="min-w-0 flex-1">
-                    <Tabs value={leaf.id} onValueChange={onFocus} panels="none">
-                      <TabList label={t("Pane sessions")} scroll="auto" className="shrink-0">
-                        {leaf.tabIds.map((id) => (
-                          <Tab
-                            key={id}
-                            value={id}
-                            type="button"
-                            data-pane-tab-id={id}
-                            truncate
-                            className="relative max-w-48 shrink-0"
-                            onClick={(event) => {
-                              event.preventDefault();
-                              onFocus(id);
-                            }}
-                            onKeyDown={(event) => {
-                              // Plain arrows, Home and End are the shared tab list's; Alt+Shift moves the pane.
-                              const delta =
-                                event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
-                              if (!event.altKey || !event.shiftKey || !delta) return;
-                              const ids = leaf.tabIds!;
-                              event.preventDefault();
-                              event.stopPropagation();
-                              const to = ids[(ids.indexOf(id) + delta + ids.length) % ids.length];
-                              onMovePane(id, to, "center", delta < 0 ? "before" : "after");
-                            }}
-                            onPointerDown={startPaneDrag}
-                            tooltip={
-                              sessionById.get(id)?.title ||
-                              editorPanes
-                                .find((pane) => pane.id === id)
-                                ?.files[0]?.path.split(/[\\/]/)
-                                .pop() ||
-                              t("Session")
-                            }
-                            tooltipWhen="overflow"
-                          >
-                            {sessionById.get(id)?.title ||
-                              editorPanes
-                                .find((pane) => pane.id === id)
-                                ?.files[0]?.path.split(/[\\/]/)
-                                .pop() ||
-                              t("Session")}
-                            {drop?.overId === id && drop.tabPosition ? (
-                              <span
-                                data-pane-tab-drop={drop.tabPosition}
-                                {...surfaceAttributes(
-                                  {
-                                    radius: "pill",
-                                    variant: drop.invalid ? "drop-blocked" : "drop-line",
-                                  },
-                                  `pointer-events-none absolute inset-y-0 w-(--ui-drop-line-size) ${drop.tabPosition === "before" ? "start-0" : "end-0"}`,
-                                )}
-                              />
-                            ) : null}
-                          </Tab>
-                        ))}
-                      </TabList>
-                    </Tabs>
-                  </div>
-                  {maximizeButton ? <span className="shrink-0 px-1">{maximizeButton}</span> : null}
-                </div>
-              ) : maximizeButton ? (
-                // A single-session pane has no header row of its own; the button floats at its end.
-                <span className="absolute top-1 end-2 z-1">{maximizeButton}</span>
-              ) : null}
-              <div
-                className="flex min-h-0 min-w-0 flex-1 flex-col"
-                data-pane-enter={entering.get(leaf.id)}
-                onAnimationEnd={(event) => {
-                  if (event.target !== event.currentTarget) return;
-                  if (!entering.has(leaf.id)) return;
-                  const next = new Map(entering);
-                  next.delete(leaf.id);
-                  setEntering(next);
-                }}
+    <SubagentTabActionsContext.Provider value={subagentTabActions}>
+      <div className="h-full min-h-0 min-w-0 overflow-hidden">
+        <div
+          ref={treeRef}
+          className="relative h-full min-h-0 min-w-0"
+          data-pane-maximized={maximum?.id}
+        >
+          {displayedLeaves.map((leaf) => {
+            const editorPane = editorPanes.find((pane) => pane.id === leaf.id);
+            const parked = previousPreview?.id === leaf.id;
+            const session = parked ? previousPreview : sessionById.get(leaf.id);
+            const dragging = drop?.fromId === leaf.id;
+            const groupSelected = leaves.find(
+              (pane) => pane.id === leaf.id || pane.tabIds?.includes(leaf.id),
+            );
+            const hidden = leaf.hidden || Boolean(maximum && groupSelected?.id !== maximum.id);
+            const canMaximize = (inSplit || maximum) && !hidden;
+            const rect = maximum ? { x: 0, y: 0, w: 1, h: 1 } : leaf.rect;
+            const onPaneDragStart = startPaneDrag;
+            const maximizeButton = canMaximize ? (
+              <Button
+                iconOnly
+                label={maximum ? t("Restore panel layout") : t("Maximize panel")}
+                variant="ghost"
+                motion="none"
+                type="button"
+                aria-pressed={Boolean(maximum)}
+                data-pane-maximize={leaf.id}
+                onClick={() => toggleMaximum(leaf.id)}
               >
-                <MediaVisibilityContext.Provider value={visible && !hidden}>
-                  {editorPane ? (
-                    <RecoveryBoundary
-                      resetKeys={[leaf.id, editorPane.activeFileId]}
-                      onBack={() => onCloseFile(editorPane.id, editorPane.activeFileId)}
-                    >
-                      <FilePane
-                        pane={editorPane}
-                        focused={focusedId === editorPane.id}
-                        visible={visible && !hidden}
-                        showTabs
-                        dirtyFileIds={dirtyFileIds}
-                        fileErrorCounts={fileErrorCounts}
-                        sessions={paneSessions.list}
-                        onFocus={onFocus}
-                        onSelectFile={onSelectFile}
-                        onCloseFile={onCloseFile}
-                        onCloseOtherFiles={onCloseOtherFiles}
-                        onOpenInNewWindow={onOpenInNewWindow}
-                        onPinFile={onPinFile}
-                        onReorderFiles={onReorderFiles}
-                        onMoveFile={onMoveFile}
-                        onDirtyChange={onFileDirtyChange}
-                        onErrorCountChange={onFileErrorCountChange}
-                        onOpenFile={onOpenFile}
-                        onUpdatePlan={onUpdatePlan}
-                        onBuildPlan={onBuildPlan}
-                        editorNavigation={editorNavigation}
-                        onPaneDragStart={onPaneDragStart}
-                        onTerminalMetaChange={onTerminalMetaChange}
-                      />
-                    </RecoveryBoundary>
-                  ) : session ? (
-                    <RecoveryBoundary
-                      resetKeys={[leaf.id, session.id]}
-                      onBack={() => onClose(session.id)}
-                    >
-                      <SessionPanePlacement
-                        session={session}
-                        parked={parked}
-                        preview={preview?.id === session.id}
-                        outlet={
-                          visible && !hidden && focusedId === session.id ? sessionOutlet : undefined
-                        }
+                {maximum ? <Minimize2 className="icon-sm" /> : <Maximize2 className="icon-sm" />}
+              </Button>
+            ) : null;
+            return (
+              <div
+                key={leaf.id}
+                data-pane-leaf={parked ? undefined : leaf.id}
+                inert={parked || undefined}
+                aria-hidden={parked || undefined}
+                data-pane-background={paneBackgroundPlacement(rect)}
+                data-pane-id={hidden ? undefined : leaf.id}
+                data-pane-active={focusedId === leaf.id ? "true" : undefined}
+                // User interaction keeps a browsing tab; automatic composer focus does not.
+                onPointerDownCapture={() => {
+                  if (!session) return;
+                  if (focusedId !== session.id) onFocus(session.id);
+                  onSessionInteraction?.(session.id);
+                }}
+                onKeyDownCapture={() => {
+                  if (!session) return;
+                  if (focusedId !== session.id) onFocus(session.id);
+                  onSessionInteraction?.(session.id);
+                }}
+                onKeyUpCapture={(event) => {
+                  if (event.key === "Tab" && session) onSessionInteraction?.(session.id);
+                }}
+                onInputCapture={() => session && onSessionInteraction?.(session.id)}
+                data-pane-can-maximize={canMaximize ? "true" : undefined}
+                className={`absolute ${hidden ? "hidden" : "flex"} min-h-0 min-w-0 flex-col overflow-hidden ${dragging ? "opacity-40" : ""}`}
+                // The new pane focuses its composer or editor while it is still
+                // offscreen, and focus scrolls this clip box to reveal it, which
+                // fights the slide. Scroll events land before paint, so undoing
+                // it here never shows.
+                onScroll={(event) => {
+                  if (!entering.has(leaf.id)) return;
+                  event.currentTarget.scrollLeft = 0;
+                  event.currentTarget.scrollTop = 0;
+                }}
+                style={paneRectStyle(rect)}
+              >
+                {leaf.tabIds && leaf.tabIds.length > 1 ? (
+                  <div
+                    {...surfaceAttributes(
+                      { frame: "pane", edge: "bottom" },
+                      "flex min-w-0 shrink-0 items-center",
+                    )}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <Tabs value={leaf.id} onValueChange={onFocus} panels="none">
+                        <TabList label={t("Pane sessions")} scroll="auto" className="shrink-0">
+                          {leaf.tabIds.map((id) => (
+                            <Tab
+                              key={id}
+                              value={id}
+                              type="button"
+                              data-pane-tab-id={id}
+                              truncate
+                              className="relative max-w-48 shrink-0"
+                              onClick={(event) => {
+                                event.preventDefault();
+                                onFocus(id);
+                              }}
+                              onKeyDown={(event) => {
+                                // Plain arrows, Home and End are the shared tab list's; Alt+Shift moves the pane.
+                                const delta =
+                                  event.key === "ArrowLeft"
+                                    ? -1
+                                    : event.key === "ArrowRight"
+                                      ? 1
+                                      : 0;
+                                if (!event.altKey || !event.shiftKey || !delta) return;
+                                const ids = leaf.tabIds!;
+                                event.preventDefault();
+                                event.stopPropagation();
+                                const to = ids[(ids.indexOf(id) + delta + ids.length) % ids.length];
+                                onMovePane(id, to, "center", delta < 0 ? "before" : "after");
+                              }}
+                              onPointerDown={startPaneDrag}
+                              tooltip={
+                                sessionById.get(id)?.title ||
+                                editorPanes
+                                  .find((pane) => pane.id === id)
+                                  ?.files[0]?.path.split(/[\\/]/)
+                                  .pop() ||
+                                t("Session")
+                              }
+                              tooltipWhen="overflow"
+                            >
+                              {sessionById.get(id)?.title ||
+                                editorPanes
+                                  .find((pane) => pane.id === id)
+                                  ?.files[0]?.path.split(/[\\/]/)
+                                  .pop() ||
+                                t("Session")}
+                              {drop?.overId === id && drop.tabPosition ? (
+                                <span
+                                  data-pane-tab-drop={drop.tabPosition}
+                                  {...surfaceAttributes(
+                                    {
+                                      radius: "pill",
+                                      variant: drop.invalid ? "drop-blocked" : "drop-line",
+                                    },
+                                    `pointer-events-none absolute inset-y-0 w-(--ui-drop-line-size) ${drop.tabPosition === "before" ? "start-0" : "end-0"}`,
+                                  )}
+                                />
+                              ) : null}
+                            </Tab>
+                          ))}
+                        </TabList>
+                      </Tabs>
+                    </div>
+                    {maximizeButton ? (
+                      <span className="shrink-0 px-1">{maximizeButton}</span>
+                    ) : null}
+                  </div>
+                ) : maximizeButton ? (
+                  // A single-session pane has no header row of its own; the button floats at its end.
+                  <span className="absolute top-1 end-2 z-1">{maximizeButton}</span>
+                ) : null}
+                <div
+                  className="flex min-h-0 min-w-0 flex-1 flex-col"
+                  data-pane-enter={entering.get(leaf.id)}
+                  onAnimationEnd={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (!entering.has(leaf.id)) return;
+                    const next = new Map(entering);
+                    next.delete(leaf.id);
+                    setEntering(next);
+                  }}
+                >
+                  <MediaVisibilityContext.Provider value={visible && !hidden}>
+                    {editorPane ? (
+                      <RecoveryBoundary
+                        resetKeys={[leaf.id, editorPane.activeFileId]}
+                        onBack={() => onCloseFile(editorPane.id, editorPane.activeFileId)}
                       >
-                        <SessionPane
-                          session={session}
-                          workspaceSwitchingSessionId={workspaceSwitchingSessionId}
-                          reviewUndoLocked={paneSessions.undoLocked.has(session.id)}
+                        <FilePane
+                          pane={editorPane}
+                          focused={focusedId === editorPane.id}
                           visible={visible && !hidden}
-                          focused={focusedId === session.id}
-                          addToChatTarget={addToChatSessionId === session.id}
-                          inSplit={inSplit}
-                          composerFocused={composerFocused}
-                          composerFocusToken={composerFocusToken}
-                          recents={recents}
-                          hideProjectPicker={hideProjectPicker}
+                          showTabs
+                          dirtyFileIds={dirtyFileIds}
+                          fileErrorCounts={fileErrorCounts}
+                          sessions={paneSessions.list}
                           onFocus={onFocus}
-                          onClose={onClose}
-                          onRemoteSnapshot={onRemoteSnapshot}
-                          onCwdChange={onCwdChange}
-                          onSessionMachineChange={onSessionMachineChange}
-                          onBranchChange={onBranchChange}
-                          onWorktreeChange={onWorktreeChange}
-                          onWorkspaceModeChange={onWorkspaceModeChange}
-                          onWorktreeBaseChange={onWorktreeBaseChange}
-                          onWorktreeBaseRemoteChange={onWorktreeBaseRemoteChange}
-                          onManageWorktrees={onManageWorktrees}
-                          onModelChange={onModelChange}
-                          onModelSettingsChange={onModelSettingsChange}
-                          onRuntimeModeChange={onRuntimeModeChange}
-                          onSaveDraft={onSaveDraft}
-                          onRemoveDraft={onRemoveDraft}
-                          onSubmit={onSubmit}
-                          onStop={onStop}
-                          onCompactContext={onCompactContext}
-                          onRewindMessage={onRewindMessage}
-                          onNewSession={onNewSession}
-                          onPlaceSessionInFolder={onPlaceSessionInFolder}
-                          onResumeProviderSession={onResumeProviderSession}
-                          onDeleteQueuedMessage={onDeleteQueuedMessage}
-                          onEditQueuedMessage={onEditQueuedMessage}
-                          onQueuedMessageEditingChange={onQueuedMessageEditingChange}
-                          onReorderQueuedMessages={onReorderQueuedMessages}
-                          onSteerQueuedMessage={onSteerQueuedMessage}
-                          onResumeQueue={onResumeQueue}
-                          onUsageLimitResume={onUsageLimitResume}
-                          onUsageLimitResumeAtReset={onUsageLimitResumeAtReset}
-                          onUsageLimitDismiss={onUsageLimitDismiss}
-                          onSelectProviderAccount={onSelectProviderAccount}
-                          onInboxCardDismiss={onInboxCardDismiss}
-                          onLinkedWorkItemUpdateCardDismiss={onLinkedWorkItemUpdateCardDismiss}
-                          onNoteCardDismiss={onNoteCardDismiss}
-                          onHandoffCardDismiss={onHandoffCardDismiss}
-                          onOpenLinkedWorkItem={onOpenLinkedWorkItem}
-                          onArchiveSession={onArchiveSession}
-                          onDeleteSession={onDeleteSession}
-                          onApproval={onApproval}
-                          onQuestionReply={onQuestionReply}
-                          onQuestionInteraction={onQuestionInteraction}
+                          onSelectFile={onSelectFile}
+                          onCloseFile={onCloseFile}
+                          onCloseOtherFiles={onCloseOtherFiles}
+                          onOpenInNewWindow={onOpenInNewWindow}
+                          onPinFile={onPinFile}
+                          onReorderFiles={onReorderFiles}
+                          onMoveFile={onMoveFile}
+                          onDirtyChange={onFileDirtyChange}
+                          onErrorCountChange={onFileErrorCountChange}
                           onOpenFile={onOpenFile}
-                          onOpenDiff={onOpenDiff}
-                          onOpenPlan={onOpenPlan}
+                          onUpdatePlan={onUpdatePlan}
                           onBuildPlan={onBuildPlan}
-                          onSecondOpinion={onSecondOpinion}
-                          onHandoff={onHandoff}
-                          onBranchFromReply={onBranchFromReply}
-                          onOpenBranchSource={onOpenBranchSource}
-                          onNewTerminal={onNewTerminal}
-                          onRunProjectAction={onRunProjectAction}
-                          onRunCode={onRunCode}
-                          onRunRemoteCode={onRunRemoteCode}
+                          editorNavigation={editorNavigation}
                           onPaneDragStart={onPaneDragStart}
-                          transcriptPool={transcriptPool}
+                          onTerminalMetaChange={onTerminalMetaChange}
                         />
-                      </SessionPanePlacement>
-                    </RecoveryBoundary>
-                  ) : null}
-                </MediaVisibilityContext.Provider>
+                      </RecoveryBoundary>
+                    ) : session ? (
+                      <RecoveryBoundary
+                        resetKeys={[leaf.id, session.id]}
+                        onBack={() => onClose(session.id)}
+                      >
+                        <SessionPanePlacement
+                          session={session}
+                          parked={parked}
+                          preview={preview?.id === session.id}
+                          outlet={
+                            visible && !hidden && focusedId === session.id
+                              ? sessionOutlet
+                              : undefined
+                          }
+                        >
+                          <SessionPane
+                            session={session}
+                            workspaceSwitchingSessionId={workspaceSwitchingSessionId}
+                            reviewUndoLocked={paneSessions.undoLocked.has(session.id)}
+                            visible={visible && !hidden}
+                            focused={focusedId === session.id}
+                            addToChatTarget={addToChatSessionId === session.id}
+                            inSplit={inSplit}
+                            composerFocused={composerFocused}
+                            composerFocusToken={composerFocusToken}
+                            recents={recents}
+                            hideProjectPicker={hideProjectPicker}
+                            onFocus={onFocus}
+                            onClose={onClose}
+                            onRemoteSnapshot={onRemoteSnapshot}
+                            onCwdChange={onCwdChange}
+                            onSessionMachineChange={onSessionMachineChange}
+                            onBranchChange={onBranchChange}
+                            onWorktreeChange={onWorktreeChange}
+                            onWorkspaceModeChange={onWorkspaceModeChange}
+                            onWorktreeBaseChange={onWorktreeBaseChange}
+                            onWorktreeBaseRemoteChange={onWorktreeBaseRemoteChange}
+                            onManageWorktrees={onManageWorktrees}
+                            onModelChange={onModelChange}
+                            onModelSettingsChange={onModelSettingsChange}
+                            onRuntimeModeChange={onRuntimeModeChange}
+                            onSaveDraft={onSaveDraft}
+                            onRemoveDraft={onRemoveDraft}
+                            onSubmit={onSubmit}
+                            onStop={onStop}
+                            onCompactContext={onCompactContext}
+                            onRewindMessage={onRewindMessage}
+                            onNewSession={onNewSession}
+                            onPlaceSessionInFolder={onPlaceSessionInFolder}
+                            onResumeProviderSession={onResumeProviderSession}
+                            onDeleteQueuedMessage={onDeleteQueuedMessage}
+                            onEditQueuedMessage={onEditQueuedMessage}
+                            onQueuedMessageEditingChange={onQueuedMessageEditingChange}
+                            onReorderQueuedMessages={onReorderQueuedMessages}
+                            onSteerQueuedMessage={onSteerQueuedMessage}
+                            onResumeQueue={onResumeQueue}
+                            onUsageLimitResume={onUsageLimitResume}
+                            onUsageLimitResumeAtReset={onUsageLimitResumeAtReset}
+                            onUsageLimitDismiss={onUsageLimitDismiss}
+                            onSelectProviderAccount={onSelectProviderAccount}
+                            onInboxCardDismiss={onInboxCardDismiss}
+                            onLinkedWorkItemUpdateCardDismiss={onLinkedWorkItemUpdateCardDismiss}
+                            onNoteCardDismiss={onNoteCardDismiss}
+                            onHandoffCardDismiss={onHandoffCardDismiss}
+                            onOpenLinkedWorkItem={onOpenLinkedWorkItem}
+                            onArchiveSession={onArchiveSession}
+                            onDeleteSession={onDeleteSession}
+                            onApproval={onApproval}
+                            onQuestionReply={onQuestionReply}
+                            onQuestionInteraction={onQuestionInteraction}
+                            onOpenFile={onOpenFile}
+                            onOpenDiff={onOpenDiff}
+                            onOpenPlan={onOpenPlan}
+                            onBuildPlan={onBuildPlan}
+                            onSecondOpinion={onSecondOpinion}
+                            onHandoff={onHandoff}
+                            onBranchFromReply={onBranchFromReply}
+                            onOpenBranchSource={onOpenBranchSource}
+                            onNewTerminal={onNewTerminal}
+                            onRunProjectAction={onRunProjectAction}
+                            onRunCode={onRunCode}
+                            onRunRemoteCode={onRunRemoteCode}
+                            onPaneDragStart={onPaneDragStart}
+                            transcriptPool={transcriptPool}
+                          />
+                        </SessionPanePlacement>
+                      </RecoveryBoundary>
+                    ) : null}
+                  </MediaVisibilityContext.Provider>
+                </div>
               </div>
-            </div>
-          );
-        })}
-        {sashes.map((sash) => (
-          <PaneSash
-            key={`${sash.splitId}:${sash.index}`}
-            sash={sash}
-            containerRef={treeRef}
-            onPreview={(ratio) =>
-              writeLayoutPreview(
-                treeRef.current,
-                setSplitRatio(layoutRef.current, sash.splitId, sash.index, ratio),
-              )
-            }
-            onCommit={(ratio) => onRatio(sash.splitId, sash.index, ratio)}
-            onCancel={() => writeLayoutPreview(treeRef.current, layoutRef.current)}
-          />
-        ))}
+            );
+          })}
+          {sashes.map((sash) => (
+            <PaneSash
+              key={`${sash.splitId}:${sash.index}`}
+              sash={sash}
+              containerRef={treeRef}
+              onPreview={(ratio) =>
+                writeLayoutPreview(
+                  treeRef.current,
+                  setSplitRatio(layoutRef.current, sash.splitId, sash.index, ratio),
+                )
+              }
+              onCommit={(ratio) => onRatio(sash.splitId, sash.index, ratio)}
+              onCancel={() => writeLayoutPreview(treeRef.current, layoutRef.current)}
+            />
+          ))}
+        </div>
       </div>
-    </div>
+    </SubagentTabActionsContext.Provider>
   );
 }
 

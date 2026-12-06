@@ -27,14 +27,21 @@ after 15 idle minutes or when the Host stops. It needs bundled bykit 0.2.4 or ne
 
 ## bykit
 
-The bykit startup hint tells agents to use an editor or `bykit edit`/`bykit replace`
-to preserve line endings. For large reads and output, agents can find command options
-with `bykit --help` and request only the page they need.
-The Host ships a pinned bykit, so no install is needed; agent sessions run the
-bundled copy ahead of any bykit you installed yourself. Your own terminals and
-shell are not changed.
+The bykit startup hint gives agents OS-tailored guidance (`Windows`, `macOS`, `Linux`)
+for code exploration, diffs, long command output, structured data and safe edits
+(`bykit edit`/`bykit replace` to preserve line endings), adapting when local CLI tools
+(`rg`, `jq`, `sqlite3`) are missing. Delegated coding subagents also receive compact
+bykit guidance, while advisors and chat-only children stay minimal. The bundled `bykit`
+app skill supplies command flags and examples on demand.
+
+The Host ships a pinned bykit across `win32-x64`, `win32-arm64` (x64 emulation),
+`darwin-arm64`, `darwin-x64` and `linux-x64`, so no install is needed; agent sessions
+run the bundled copy ahead of any bykit you installed yourself. Your own terminals and
+shell are not changed, and Bycoda never modifies workspace provider hook files
+automatically (you can opt into `bykit hook` manually per project if desired).
 **Tell agents to use bykit** in **Settings > Models > Providers** turns the instructions
-off or on for this computer's Host; the change applies from the next agent turn.
+off or on for this computer's Host (taking effect from the next agent turn), alongside
+the verified **Host bykit status** indicator.
 
 ## Tool defaults
 
@@ -755,12 +762,14 @@ the Host has written it there. If that turn ends first, it is not delivered, so 
 waits for an idle turn (or the parent's queue) and `steer` reports an error, and it
 never becomes a new turn on its own. A steer the Host could not confirm is shown as
 unknown and is never sent again.
-Open the subagent from its conversation card or Background work to see messages,
-delivery status and replies across rounds. Queued messages stay visible while they
-wait for the active turn. Provider acceptance confirms delivery to the provider;
-the conversation shows any answer the subagent produces.
-Drag the panel edge to resize it, or use Expand and Restore in its header. Open a
-nested subagent from the list at the top and use Back to return to its parent.
+Open the subagent from its conversation card, Background work, or the Session subagents menu to see messages,
+delivery status and replies across rounds. By default subagents open like a file tab beside the
+conversation, with **Add to chat** (both from the header and by selecting text). Change
+**Settings → Workspace → Subagent view** to open subagents **Beside chat**, in the **Top bar**, or
+in the classic slide-over **Sheet** (where **Open as tab** promotes a sheet into a tab). Queued
+messages stay visible while they wait for the active turn. Provider acceptance confirms delivery to
+the provider; the conversation shows any answer the subagent produces.
+Drag the pane or sheet edge to resize it, or use the pane maximize button / **Expand** and **Restore**. Open a nested subagent from the list at the top and use **Back** to return to its parent.
 The conversation composer sends to the open subagent. While an active turn supports
 Steer, choose Steer to reach that turn or Queue to wait. Use the attachment and
 skill controls supported by the conversation's owner. Provider-native agents that

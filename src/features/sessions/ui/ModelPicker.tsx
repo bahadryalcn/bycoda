@@ -80,6 +80,7 @@ import {
   type ModelAccountCatalog,
 } from "../model/accountModelChoices";
 import {
+  DEFAULT_PROVIDER_ACCOUNT_ID,
   defaultProviderAccountId,
   providerAccountColorValue,
   providerAccountLabel,
@@ -175,6 +176,16 @@ type Props = {
 type RecentMenu = { models: AccountModelChoice[]; initialId?: string };
 /** Keyboard chord on the model button that opens the recent-models quick switch. */
 const RECENT_MODELS_SHORTCUT = "alt+down";
+function resolvedDefaultAccountId(
+  profiles: readonly { id: string; isDefault?: boolean }[] | undefined,
+): string {
+  if (!profiles || profiles.length === 0) return DEFAULT_PROVIDER_ACCOUNT_ID;
+  return (
+    profiles.find((account) => account.isDefault)?.id ??
+    profiles.find((account) => account.id === DEFAULT_PROVIDER_ACCOUNT_ID)?.id ??
+    profiles[0]!.id
+  );
+}
 /** Account the provider tab `target` runs on: the one picked while browsing, else the current one, else its default. */
 function accountForTab(
   target: HarnessId,
@@ -188,8 +199,7 @@ function accountForTab(
     tabAccounts[target] ??
     (target === currentHarness && currentAccountId
       ? currentAccountId
-      : (profiles?.find((account) => account.isDefault)?.id ??
-        (profiles?.length === 1 ? profiles[0].id : "default")))
+      : resolvedDefaultAccountId(profiles))
   );
 }
 /**
@@ -296,9 +306,13 @@ export function ModelPicker({
     () => (supportsProviderAccounts(harness) ? defaultProviderAccountId(harness) : undefined),
     () => (supportsProviderAccounts(harness) ? defaultProviderAccountId(harness) : undefined),
   );
-  const implicitHostAccount = source.accounts !== undefined && accountId === undefined;
+  const explicitAccountId = accountId || undefined;
+  const implicitHostAccount = source.accounts !== undefined && explicitAccountId === undefined;
   const currentAccountId = supportsProviderAccounts(harness)
-    ? (accountId ?? (source.accounts === undefined ? localDefaultAccountId : "default"))
+    ? (explicitAccountId ??
+      (source.accounts === undefined
+        ? localDefaultAccountId
+        : resolvedDefaultAccountId(distinctProviderAccounts(source.accounts[harness] ?? []))))
     : undefined;
   const currentChoiceKey = modelChoiceKey({
     ...current,
@@ -360,7 +374,7 @@ export function ModelPicker({
   // Explicit field accounts can be shown without accountChoices. Missing accounts keep their warning.
   // oxlint-disable-next-line bycoda/compiler-owns-memo -- Reads the account store snapshot like triggerAccountLabel above; the compiler cannot prove that read pure, so the memo keeps the trigger from recomputing it each render.
   const fieldAccount = useMemo((): ModelTriggerBadgeData["account"] => {
-    const selectedAccountId = accountId ?? (accountChoices ? currentAccountId : undefined);
+    const selectedAccountId = explicitAccountId ?? (accountChoices ? currentAccountId : undefined);
     if (!field || inheritSelected || !selectedAccountId || !supportsProviderAccounts(harness))
       return undefined;
     if (source.accounts !== undefined) {
@@ -394,9 +408,11 @@ export function ModelPicker({
         : undefined;
     if (selectedAccountId !== defaultProviderAccountId(harness) && selectedAccountId !== "default")
       return { label: t("Removed account") };
-    return accountId ? { label: providerAccountLabel(harness, accountId) } : undefined;
+    return explicitAccountId
+      ? { label: providerAccountLabel(harness, explicitAccountId) }
+      : undefined;
   }, [
-    accountId,
+    explicitAccountId,
     accountChoices,
     accountsKnown,
     accountsSnapshot,
@@ -552,13 +568,6 @@ export function ModelPicker({
     ? modelAccountIdentityIn(harness, currentAccountId, accountCatalog)
     : undefined;
   const browsedAccountId = visibleTab === "favorites" ? "" : accountFor(visibleTab);
-  const panelAccountId =
-    implicitHostAccount &&
-    visibleTab === current.harness &&
-    browsedAccountId === "default" &&
-    !modelAccountIdentityIn(visibleTab, browsedAccountId, accountCatalog)
-      ? ""
-      : browsedAccountId;
   // Recent models that stopped being offered drop out of the open menu.
   const recentModels = useMemo(() => {
     return (recentMenu?.models ?? []).filter(
@@ -1138,7 +1147,7 @@ export function ModelPicker({
             ) : undefined
           }
           accountHarness={accountChoices && visibleTab !== "favorites" ? visibleTab : undefined}
-          accountId={panelAccountId}
+          accountId={browsedAccountId}
           accountUsage={accountUsage}
           accountListOpen={accountListOpen}
           onAccountListOpen={setAccountListOpen}
