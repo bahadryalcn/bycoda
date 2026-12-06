@@ -190,11 +190,14 @@ export function createAssistantChiefContext(
           unresolved.push(pin);
       } else {
         const receipt = await read<string>(`chiefAction:${pin.operationId}:${pin.index}`);
-        if (receipt !== "settled")
+        // An abandoned action belongs to an intent the supervisor already dropped.
+        if (receipt !== "settled" && receipt !== "abandoned")
           unresolved.push({ ...pin, status: receipt === "unknown" ? "unknown" : pin.status });
       }
     }
-    return { ...context, unresolved };
+    // Failed wakes never complete, so keep only the newest pins: older uncertain operations
+    // stay in History, and the list can never grow past the wake's limit for good.
+    return { ...context, unresolved: unresolved.slice(-MAX_UNRESOLVED) };
   }
   function prompt(input: Wake, context: Context) {
     return `${instructions}\nOwner-facing text (decision titles and questions) follows this style; the JSON shape and IDs never change. ${assistantStyleInstructions(input.profile)}\n${JSON.stringify(

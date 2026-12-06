@@ -6420,6 +6420,9 @@ export class HostAssistant {
             await this.store.db
               .prepare("DELETE FROM assistant_runtime WHERE id=?")
               .run(`chiefEvent:${id}`);
+          // The later actions of the dropped intent never run; their context pins settle.
+          for (let later = index + 1; later < intent!.actions!.length; later++)
+            await this.setRuntime(`chiefAction:${intent!.operationId}:${later}`, "abandoned");
           await this.setRuntime("chiefPendingIntent", null);
         }, "critical");
         return;

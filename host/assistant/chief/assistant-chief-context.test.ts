@@ -97,6 +97,37 @@ it("accepts a fenced reply and settles an unparsable one as a known empty decisi
   await expect(f.context.wake(f.input("next"))).resolves.toMatchObject({ actions: [] });
 });
 
+it("keeps reviewing after more failed wakes and dropped actions than the pin limit", async () => {
+  const f = await fixture();
+  await f.context.wake(f.input("first"));
+  const repository = new AssistantRepository(f.store);
+  await f.store.transaction(async () => {
+    const record = await repository.get<any>("runtime", "chiefContext:v1");
+    record.value.unresolved = [
+      ...Array.from({ length: 200 }, (_, index) => ({
+        operationId: `failed-${index}`,
+        index: -1,
+        status: "unknown",
+      })),
+      { operationId: "dropped-intent", index: 1, status: "proposed" },
+    ];
+    await repository.put("runtime", record, record.version);
+    await repository.put("runtime", {
+      id: "chiefAction:dropped-intent:1",
+      version: 0,
+      createdAt: 1,
+      updatedAt: 1,
+      value: "abandoned",
+    });
+  });
+  await expect(f.context.wake(f.input("after-failures"))).resolves.toMatchObject({ actions: [] });
+  const prompt = f.text.mock.calls.at(-1)![1];
+  expect(prompt).toContain("failed-199");
+  expect(prompt).not.toContain('"failed-0"');
+  expect(prompt).not.toContain("dropped-intent");
+  expect((await f.context.status()).unresolvedOperations).toBeLessThanOrEqual(128);
+});
+
 describe("durable Chief reasoning context", () => {
   it("renews before exceeding a provider-reported model window and keeps unresolved pins", async () => {
     const f = await fixture(),
