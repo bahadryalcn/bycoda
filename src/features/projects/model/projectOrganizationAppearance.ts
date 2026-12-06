@@ -176,7 +176,10 @@ export function prepareAppearanceChange(
     case "groupTag": {
       const groupId = change.kind === "groupTag" ? group(change.groupId).id : null;
       exact(change, groupId ? ["kind", "groupId", "tag"] : ["kind", "tag"]);
-      const tag = change.tag === null ? undefined : ModelRoutingScopeSchema.parse(change.tag);
+      const parsedTag = change.tag === null ? null : ModelRoutingScopeSchema.safeParse(change.tag);
+      if (parsedTag !== null && !parsedTag.success)
+        throw new Error("Use personal, work, or null for tag");
+      const tag = parsedTag === null ? undefined : parsedTag.data;
       if (groupId) return groupUpdate(groupId, (row) => ({ ...row, kind: tag }));
       return {
         save: () => {
@@ -247,7 +250,10 @@ export function prepareAppearanceChange(
     }
     case "sessionTag": {
       exact(change, ["kind", "sessionId", "tag"]);
-      const tag = change.tag === null ? undefined : ModelRoutingScopeSchema.parse(change.tag);
+      const parsedTag = change.tag === null ? null : ModelRoutingScopeSchema.safeParse(change.tag);
+      if (parsedTag !== null && !parsedTag.success)
+        throw new Error("Use personal, work, or null for tag");
+      const tag = parsedTag === null ? undefined : parsedTag.data;
       return sessionUpdate(session(change.sessionId), "tag", tag);
     }
     case "sessionRowBackground": {

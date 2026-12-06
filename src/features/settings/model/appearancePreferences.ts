@@ -13,6 +13,7 @@ import {
   resolveFontFamily,
   sanitizeCustomFontName,
 } from "./fontPreference";
+import { preloadBundledFont } from "./bundledFonts";
 import {
   FILE_REF_KINDS,
   FILE_REF_TONES,
@@ -350,6 +351,9 @@ export function applyAppearancePreferences(value: AppearancePreferences) {
     if (family === undefined) root.style.removeProperty(property);
     else root.style.setProperty(property, `"${family}", ${fallback}`);
   }
+  preloadBundledFont(resolveFontFamily(value.interfaceFont));
+  preloadBundledFont(resolveFontFamily(value.codeFont));
+  preloadBundledFont(terminalFontFamily(value));
   root.dataset.codeLigatures = value.codeLigatures ? "on" : "off";
   root.style.setProperty("--appearance-code-size", `${value.codeSize}px`);
   root.style.setProperty("--appearance-stroke-strength", `${(7 * value.contrast) / 100}%`);

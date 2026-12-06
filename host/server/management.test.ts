@@ -411,3 +411,140 @@ describe("inbox writes in a Full access coding session", () => {
     expect(await covers({ action: "labels", mode: "set" })).toBe(true);
   });
 });
+
+it("routes coding-session cross-project organization reads, patches and status with targetProjectCwd and strips originalInput", async () => {
+  const store = new HostStore(":memory:");
+  try {
+    const source = { id: "p-source", cwd: "/source-project", name: "Source" };
+    const target = { id: "p-target", cwd: "/target-project", name: "Target" };
+    const locked = { id: "p-locked", cwd: "/locked-project", name: "Locked" };
+    vi.spyOn(store, "project").mockImplementation(async (id) => {
+      if (id === source.id) return source;
+      if (id === target.id) return target;
+      if (id === locked.id) return locked;
+      throw new Error("Unknown project");
+    });
+    const sourceSession = {
+      id: "source-session",
+      cwd: source.cwd,
+      title: "Source",
+      harness: "codex" as const,
+      model: "gpt-5.4",
+      runtimeMode: "full-access" as const,
+      blocks: [],
+      updatedAt: 1,
+    };
+    const call = vi.fn(async (action: string, input: Record<string, unknown>) => {
+      if (action === "organization.visibleProjects") {
+        return {
+          coverage: "visible-desktop-projects",
+          environmentId: store.environmentId,
+          items: [
+            { cwd: source.cwd, name: "Source" },
+            { cwd: target.cwd, name: "Target" },
+          ],
+          total: 2,
+          nextOffset: null,
+        };
+      }
+      return { ok: true, action, input };
+    });
+    const runtime = createManagementRuntime({
+      conversationDesktop: { call, callAssistantThread: vi.fn() },
+      engine: { store },
+      visibleProjectForThread: vi.fn(),
+      tasks: { list: vi.fn(async () => []) },
+      epics: { list: vi.fn(async () => []) },
+      automations: {},
+      crews: {},
+      assistant: {
+        profile: async () => ({ criticalExclusions: [] }),
+        request: vi.fn(async () => ({})),
+        trackDirectWork: vi.fn(),
+      },
+      featureSession: vi.fn(async () => ({
+        projectId: source.id,
+        session: sourceSession,
+        revision: 1,
+        status: "idle" as const,
+      })),
+    } as never);
+    const principal = {
+      kind: "session" as const,
+      sessionId: sourceSession.id,
+      projectId: source.id,
+      provider: "codex" as const,
+    };
+
+    const read = await runtime.conversationManagement.call(
+      "projects.organization.read",
+      { projectId: target.id },
+      principal,
+      async () => true,
+    );
+    expect(read).toMatchObject({
+      ok: true,
+      action: "organization.read",
+      input: { sessionId: sourceSession.id, targetProjectCwd: target.cwd },
+    });
+
+    const patch = await runtime.conversationManagement.call(
+      "projects.organization.patch",
+      {
+        projectId: target.id,
+        requestId: "org-patch-1",
+        expectedRevision: "a".repeat(64),
+        change: { kind: "projectGroup", groupId: "group-1" },
+      },
+      principal,
+      async () => true,
+    );
+    expect(patch).toMatchObject({
+      state: "completed",
+      approvedBy: "sessionFullAccess",
+      result: {
+        ok: true,
+        action: "organization.patch",
+        input: {
+          sessionId: sourceSession.id,
+          operationId: "org-patch-1",
+          expectedRevision: "a".repeat(64),
+          targetProjectCwd: target.cwd,
+          change: { kind: "projectGroup", groupId: "group-1" },
+        },
+      },
+    });
+
+    const status = await runtime.conversationManagement.call(
+      "projects.organization.status",
+      {
+        projectId: target.id,
+        requestId: "org-patch-1",
+        originalInput: { change: { kind: "projectGroup", groupId: "group-1" } },
+      },
+      principal,
+      async () => true,
+    );
+    expect(status).toMatchObject({
+      ok: true,
+      action: "organization.status",
+      input: {
+        sessionId: sourceSession.id,
+        operationId: "org-patch-1",
+        targetProjectCwd: target.cwd,
+      },
+    });
+    expect((status as { input: Record<string, unknown> }).input.originalInput).toBeUndefined();
+
+    await expect(
+      runtime.conversationManagement.call(
+        "projects.organization.read",
+        { projectId: locked.id },
+        principal,
+        async () => true,
+      ),
+    ).rejects.toThrow("Project is not reachable");
+  } finally {
+    await store.close();
+  }
+});
