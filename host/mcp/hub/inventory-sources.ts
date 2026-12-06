@@ -1,6 +1,6 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseJsonc } from "../../usage/limits-opencode";
 import { parseTomlSubset } from "./toml";
 import { parse as parseYaml } from "yaml";
@@ -261,18 +261,52 @@ export async function readProjectMcpJson(
   return isObject(root) ? claudeServers(root.mcpServers, vars, "claude-project") : [];
 }
 
-/** Installed plugins first, then any synced manifests (bounded depth and count). */
+/** Claude settings files that can turn a plugin on or off, most specific first. */
+export function pluginSettingsFiles(pluginsDir: string, cwd?: string): string[] {
+  return [
+    ...(cwd
+      ? [join(cwd, ".claude", "settings.local.json"), join(cwd, ".claude", "settings.json")]
+      : []),
+    join(dirname(pluginsDir), "settings.json"),
+  ];
+}
+
+/** Whether a project/local-scope plugin entry belongs to `cwd` (its folder or a subfolder). */
+function pluginOwnsProject(entry: Record<string, unknown>, cwd: string): boolean {
+  if (typeof entry.projectPath !== "string" || !isAbsolute(entry.projectPath)) return false;
+  const child = relative(resolve(entry.projectPath), resolve(cwd));
+  return child !== ".." && !child.startsWith(`..${sep}`) && !isAbsolute(child);
+}
+
+/**
+ * Installed plugins first, then any synced manifests (bounded depth and count). Like Claude Code,
+ * a plugin turned off in `enabledPlugins` is skipped; without `cwd` only user-scope plugins are
+ * listed, with `cwd` only the project/local-scope plugins installed for that project.
+ */
 export async function discoverPluginManifests(
   pluginsDir: string,
+  cwd?: string,
 ): Promise<{ path: string; plugin: string; root: string }[]> {
   const found: { path: string; plugin: string; root: string }[] = [];
   const seen = new Set<string>();
   const installed = await readJson(join(pluginsDir, "installed_plugins.json"));
   const plugins = isObject(installed) && isObject(installed.plugins) ? installed.plugins : {};
+  const settings = await Promise.all(
+    pluginSettingsFiles(pluginsDir, cwd).map(async (path) => {
+      const root = await readJson(path);
+      return isObject(root) && isObject(root.enabledPlugins) ? root.enabledPlugins : {};
+    }),
+  );
+  const enabled = (key: string) =>
+    settings.map((values) => values[key]).find((value) => typeof value === "boolean") !== false;
   for (const [key, entries] of Object.entries(plugins)) {
+    if (!enabled(key)) continue;
     const list = Array.isArray(entries) ? entries : [entries];
     for (const entry of list) {
       if (!isObject(entry) || typeof entry.installPath !== "string") continue;
+      const projectScope = entry.scope === "project" || entry.scope === "local";
+      const userScope = entry.scope === undefined || entry.scope === "user";
+      if (cwd ? !projectScope || !pluginOwnsProject(entry, cwd) : !userScope) continue;
       const root = resolve(entry.installPath);
       const path = join(root, ".mcp.json");
       if (seen.has(path)) continue;
@@ -293,17 +327,19 @@ export async function discoverPluginManifests(
       }
     }
   };
-  await walk(join(pluginsDir, "synced"), 0, "synced");
+  if (!cwd) await walk(join(pluginsDir, "synced"), 0, "synced");
   return found;
 }
 
+/** Plugin servers; with `cwd`, those of plugins installed for that project only. */
 export async function readPluginServers(
   pluginsDir: string,
   vars: Record<string, string | undefined>,
   warn?: Warn,
+  cwd?: string,
 ): Promise<RawDefinition[]> {
   const out: RawDefinition[] = [];
-  for (const manifest of await discoverPluginManifests(pluginsDir)) {
+  for (const manifest of await discoverPluginManifests(pluginsDir, cwd)) {
     const root = await readJson(manifest.path, warn);
     if (!isObject(root)) continue;
     const servers = isObject(root.mcpServers) ? root.mcpServers : root;
@@ -312,7 +348,7 @@ export async function readPluginServers(
       const def = normalize(
         `plugin:${manifest.plugin}:${name}`,
         "claude",
-        "claude-plugin",
+        cwd ? "claude-project" : "claude-plugin",
         value,
         pluginVars,
       );
@@ -570,6 +606,18 @@ export async function inventorySourceFiles(
   cwd: string | undefined,
   accounts: AccountDirs,
 ): Promise<string[]> {
+  const pluginDirs = [files.pluginsDir, ...accounts.claude.map((dir) => join(dir, "plugins"))];
+  const manifests = (
+    await Promise.all(pluginDirs.map((dir) => discoverPluginManifests(dir, cwd)))
+  ).flat();
+  // A plugin turned on or off in a settings file changes which manifests are read.
+  const plugins = [
+    ...pluginDirs.flatMap((dir) => [
+      join(dir, "installed_plugins.json"),
+      ...pluginSettingsFiles(dir, cwd),
+    ]),
+    ...manifests.map((manifest) => manifest.path),
+  ];
   if (cwd)
     return [
       files.claudeConfig,
@@ -578,9 +626,8 @@ export async function inventorySourceFiles(
       codexProjectConfig(cwd),
       ...opencodeProjectConfigs(cwd),
       ...additionalProviderFiles(files, cwd).map(({ path }) => path),
+      ...plugins,
     ];
-  const pluginDirs = [files.pluginsDir, ...accounts.claude.map((dir) => join(dir, "plugins"))];
-  const manifests = (await Promise.all(pluginDirs.map(discoverPluginManifests))).flat();
   return [
     files.claudeConfig,
     files.codexConfig,
@@ -588,8 +635,7 @@ export async function inventorySourceFiles(
     ...(files.additionalOpencodeConfigs ?? []),
     ...accounts.claude.map((dir) => join(dir, ".claude.json")),
     ...[...accounts.codex, ...(accounts.grok ?? [])].map((dir) => join(dir, "config.toml")),
-    ...pluginDirs.map((dir) => join(dir, "installed_plugins.json")),
-    ...manifests.map((manifest) => manifest.path),
+    ...plugins,
     ...additionalProviderFiles(files).map(({ path }) => path),
   ];
 }

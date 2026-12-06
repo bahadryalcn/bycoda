@@ -352,6 +352,9 @@ export class McpInventory {
       sources = [
         ...claudeFiles.map((file) => readClaudeProjectServers(file, cwd, vars, warn)),
         readProjectMcpJson(cwd, vars, warn),
+        ...[this.files.pluginsDir, ...accounts.claude.map((dir) => join(dir, "plugins"))].map(
+          (dir) => readPluginServers(dir, vars, warn, cwd),
+        ),
         readCodexServers(codexProjectConfig(cwd), vars, "codex-project", warn),
         ...opencodeProjectConfigs(cwd).map((file) =>
           readOpencodeServers(file, vars, "opencode-project", warn),
