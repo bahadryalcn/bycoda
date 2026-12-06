@@ -1696,7 +1696,8 @@ async function readLargeRemoteText(
   if (info.size > limit)
     throw new Error(`${TOO_LARGE_TO_EDIT_PREFIX} (maximum ${limit / 1024 / 1024} MB).`);
   const isTransient = await transientRemoteFailure();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
+  // ignoreBOM keeps a leading byte-order mark in the text, so a save writes it back.
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   const parts: string[] = [];
   let received = 0;
   while (received < info.size) {
