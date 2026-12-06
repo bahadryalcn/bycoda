@@ -123,6 +123,7 @@ import {
   gitDiscardFiles,
   gitUnstageFiles,
   gitStageAll,
+  gitDiscardAll,
   gitDiscardFile,
   gitUnstageFile,
   notifyGitChanged,
@@ -307,6 +308,8 @@ beforeEach(() => {
   vi.mocked(gitStashList).mockReset().mockResolvedValue([]);
   vi.mocked(gitStashAction).mockReset().mockResolvedValue(undefined);
   vi.mocked(generateCommitMessage).mockReset();
+  vi.mocked(gitStageAll).mockReset().mockResolvedValue(undefined);
+  vi.mocked(gitDiscardAll).mockReset().mockResolvedValue(undefined);
   vi.mocked(gitStageFile).mockReset().mockResolvedValue(undefined);
   vi.mocked(gitStageFiles).mockReset().mockResolvedValue(undefined);
   vi.mocked(gitDiscardFiles).mockReset().mockResolvedValue(undefined);
@@ -2816,3 +2819,224 @@ it.each(["Keep my new draft", "  "])(
     expect(gitCommit).not.toHaveBeenCalled();
   },
 );
+
+describe("GitChangesPanel submodule pointer commits", () => {
+  async function renderWithSubmodules(cwd: string, paths = ["child"]) {
+    act(() =>
+      root.render(
+        createElement(GitChangesPanel, {
+          key: cwd,
+          cwd,
+          enabled: true,
+          submodules: { paths, onPointers: vi.fn() },
+          onOpenFile: vi.fn(),
+          onOpenAllChanges: vi.fn(),
+          onOpenCommit: vi.fn(),
+        }),
+      ),
+    );
+    await act(async () => {});
+  }
+
+  it.each(["button", "shortcut", "menu"] as const)(
+    "commits only a staged submodule pointer via %s without staging unrelated unstaged files",
+    async (trigger) => {
+      const cwd = `/repo-submodule-staged-${trigger}`;
+      vi.mocked(gitDiffIndex).mockResolvedValue(
+        index({
+          files: [
+            changedFile("child", { path: `${cwd}/child`, staged: true, unstaged: false }),
+            changedFile("unrelated.ts", { path: `${cwd}/unrelated.ts` }),
+            changedFile("untracked.ts", {
+              path: `${cwd}/untracked.ts`,
+              status: "untracked",
+            }),
+          ],
+        }),
+      );
+      vi.mocked(gitCommit).mockClear().mockResolvedValue(undefined);
+      await renderWithSubmodules(cwd);
+      await fillCommitMessage("Update child submodule");
+
+      if (trigger === "button") {
+        await act(async () => primaryAction().click());
+      } else if (trigger === "shortcut") {
+        const textarea = container.querySelector<HTMLTextAreaElement>("textarea")!;
+        await act(async () => {
+          textarea.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }),
+          );
+        });
+      } else {
+        await openBranchMenu();
+        const commitGroup = [
+          ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+        ].find((button) => button.textContent?.trim() === "Commit")!;
+        await act(async () => commitGroup.click());
+        await act(async () => {});
+        const submenu = [...document.querySelectorAll('[role="menu"]')].at(-1)!;
+        const smartCommit = [
+          ...submenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+        ].find((button) => button.textContent?.trim() === "Commit")!;
+        expect(smartCommit.disabled).toBe(false);
+        await act(async () => smartCommit.click());
+      }
+
+      expect(gitStageAll).not.toHaveBeenCalled();
+      expect(gitStageFiles).not.toHaveBeenCalled();
+      expect(gitCommit).toHaveBeenCalledWith(cwd, "Update child submodule", false, false);
+    },
+  );
+
+  it("does not stage filtered unstaged files when a submodule pointer is already staged", async () => {
+    const cwd = "/repo-submodule-filtered";
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({
+        files: [
+          changedFile("child", { path: `${cwd}/child`, staged: true, unstaged: false }),
+          changedFile("unrelated.ts", { path: `${cwd}/unrelated.ts` }),
+        ],
+      }),
+    );
+    vi.mocked(gitCommit).mockClear().mockResolvedValue(undefined);
+    await renderWithSubmodules(cwd);
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Filter changed files"]')!
+        .click();
+    });
+    const input = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "unrelated",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+
+    await fillCommitMessage("Commit staged pointer only");
+    await act(async () => primaryAction().click());
+
+    expect(gitStageAll).not.toHaveBeenCalled();
+    expect(gitStageFiles).not.toHaveBeenCalled();
+    expect(gitCommit).toHaveBeenCalledWith(cwd, "Commit staged pointer only", false, false);
+  });
+
+  it("enables Commit, Commit & Push, and Mod+Enter when a staged submodule pointer is the only change", async () => {
+    const cwd = "/repo-submodule-only-staged";
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({
+        remote: "origin",
+        upstream: "origin/feature/pull",
+        aheadOfDefault: 1,
+        files: [changedFile("child", { path: `${cwd}/child`, staged: true, unstaged: false })],
+      }),
+    );
+    vi.mocked(gitCommit).mockClear().mockResolvedValue(undefined);
+    await renderWithSubmodules(cwd);
+
+    expect(primaryAction().textContent?.trim()).toBe("Commit");
+    expect(primaryAction().disabled).toBe(true);
+    await fillCommitMessage("Bump child");
+    expect(primaryAction().disabled).toBe(false);
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Commit options"]')!.click();
+    });
+    const commitPush = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Commit & Push",
+    )!;
+    expect(commitPush.disabled).toBe(false);
+    await act(async () =>
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
+
+    const textarea = container.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }),
+      );
+    });
+
+    expect(gitStageAll).not.toHaveBeenCalled();
+    expect(gitCommit).toHaveBeenCalledWith(cwd, "Bump child", false, false);
+  });
+
+  it("enables Commit and stages all when an unstaged submodule pointer is the only change", async () => {
+    const cwd = "/repo-submodule-only-unstaged";
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({
+        files: [changedFile("child", { path: `${cwd}/child`, staged: false, unstaged: true })],
+      }),
+    );
+    vi.mocked(gitCommit).mockClear().mockResolvedValue(undefined);
+    await renderWithSubmodules(cwd);
+
+    await fillCommitMessage("Bump unstaged child");
+    expect(primaryAction().textContent?.trim()).toBe("Commit");
+    expect(primaryAction().disabled).toBe(false);
+
+    await act(async () => primaryAction().click());
+
+    expect(gitStageAll).toHaveBeenCalledExactlyOnceWith(cwd);
+    expect(gitCommit).toHaveBeenCalledWith(cwd, "Bump unstaged child", false, false);
+  });
+
+  it("discards an unstaged submodule pointer from header Discard All Changes", async () => {
+    const cwd = "/repo-submodule-discard-all";
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({
+        files: [changedFile("child", { path: `${cwd}/child`, staged: false, unstaged: true })],
+      }),
+    );
+    await renderWithSubmodules(cwd);
+
+    await openBranchMenu();
+    const changesGroup = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.trim() === "Changes")!;
+    await act(async () => changesGroup.click());
+    await act(async () => {});
+    const discardAll = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Discard All Changes",
+    )!;
+    expect(discardAll.disabled).toBe(false);
+    await act(async () => discardAll.click());
+
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(gitDiscardAll).toHaveBeenCalledExactlyOnceWith(cwd);
+  });
+
+  it("still stages all on explicit Commit All when a submodule pointer is staged", async () => {
+    const cwd = "/repo-submodule-commit-all";
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({
+        files: [
+          changedFile("child", { path: `${cwd}/child`, staged: true, unstaged: false }),
+          changedFile("other.ts", { path: `${cwd}/other.ts` }),
+        ],
+      }),
+    );
+    vi.mocked(gitCommit).mockClear().mockResolvedValue(undefined);
+    await renderWithSubmodules(cwd);
+    await fillCommitMessage("Commit everything");
+
+    await openBranchMenu();
+    const commitGroup = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Commit",
+    )!;
+    await act(async () => commitGroup.click());
+    await act(async () => {});
+    const commitAll = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Commit All",
+    )!;
+    await act(async () => commitAll.click());
+
+    expect(gitStageAll).toHaveBeenCalledExactlyOnceWith(cwd);
+    expect(gitCommit).toHaveBeenCalledWith(cwd, "Commit everything", false, false);
+  });
+});

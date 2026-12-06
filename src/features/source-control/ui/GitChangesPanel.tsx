@@ -857,6 +857,11 @@ function ChangedFiles({
     () => unstaged.filter((file) => file.relative.toLowerCase().includes(deferredFileQuery)),
     [unstaged, deferredFileQuery],
   );
+  // Repository-wide staging state includes submodule pointers shown on their own rows.
+  const hasStaged = files.some((file) => file.staged);
+  const hasUnstaged = files.some((file) => file.unstaged);
+  // The file filter only applies while a listed section renders its control.
+  const activeFileQuery = staged.length > 0 || unstaged.length > 0 ? deferredFileQuery : "";
   const fileFilter = (
     <Button
       size="xs"
@@ -909,7 +914,7 @@ function ChangedFiles({
   useEffect(() => () => prGeneration.current?.abort(), [cwd]);
   // Nothing staged: Commit takes every change, as the header menu's Commit does.
   const canCommit =
-    (staged.length > 0 || amend || unstaged.length > 0) &&
+    (hasStaged || amend || hasUnstaged) &&
     message.trim().length > 0 &&
     !busy &&
     !generating &&
@@ -1071,9 +1076,14 @@ function ChangedFiles({
   const runAll = async (action: "stage" | "unstage" | "discard") => {
     return withGitPanelRuntime(cwd, async () => {
       if (gitPanelRuntime(cwd).state.busy) return;
-      // A filter limits every bulk action to the rows on screen.
-      const targets = action === "unstage" ? visibleStaged : visibleUnstaged;
-      if (deferredFileQuery && targets.length === 0) return;
+      // A filter limits every bulk action to the rows on screen; otherwise bulk
+      // actions cover the whole repository, including submodule pointers.
+      const targets = activeFileQuery
+        ? action === "unstage"
+          ? visibleStaged
+          : visibleUnstaged
+        : files.filter((file) => (action === "unstage" ? file.staged : file.unstaged));
+      if (activeFileQuery && targets.length === 0) return;
       if (action === "discard") {
         const n = targets.length;
         if (n === 0) return;
@@ -1088,7 +1098,7 @@ function ChangedFiles({
       setGitFeedback(cwd, null);
       setBusy(action);
       const discarded = action === "discard" ? targets.map((file) => file.path) : undefined;
-      const shown = deferredFileQuery ? targets.map((file) => file.relative) : undefined;
+      const shown = activeFileQuery ? targets.map((file) => file.relative) : undefined;
       generationMutation.version++;
       if (index) showOptimistic(applyIndexAction(index, action, shown && new Set(shown)));
       try {
@@ -1189,7 +1199,7 @@ function ChangedFiles({
       // files the user did not stage.
       const stageAll =
         options?.scope === "all" ||
-        ((options?.scope ?? "smart") === "smart" && !amending && staged.length === 0);
+        ((options?.scope ?? "smart") === "smart" && !amending && !hasStaged);
       if (runtime.state.busy || runtime.state.generating || generateAbortRef.current) return;
       setGitFeedback(cwd, null);
       setBusy(createPr ? "pr" : "commit");
@@ -1199,7 +1209,7 @@ function ChangedFiles({
       let pushed = false;
       try {
         // A filter keeps the hidden files out of the commit.
-        const shown = deferredFileQuery ? visibleUnstaged.map((file) => file.relative) : undefined;
+        const shown = activeFileQuery ? visibleUnstaged.map((file) => file.relative) : undefined;
         if (stageAll) {
           if (!shown) await gitStageAll(cwd);
           else if (shown.length > 0) await gitStageFiles(cwd, shown);
