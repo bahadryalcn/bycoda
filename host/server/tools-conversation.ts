@@ -293,6 +293,7 @@ export async function dispatchConversationTools(
           boundPrincipal.sessionId,
           await dependencies.explicitSkillNames(boundPrincipal.sessionId),
           (await dependencies.featureMeta(boundPrincipal.sessionId)).session.harness,
+          (await dependencies.featureMeta(boundPrincipal.sessionId)).session.modelSettings,
         );
       else if (action === "skills.read")
         request.result = await readHarnessSkill(
@@ -308,6 +309,7 @@ export async function dispatchConversationTools(
           boundPrincipal.sessionId,
           await dependencies.explicitSkillNames(boundPrincipal.sessionId),
           (await dependencies.featureMeta(boundPrincipal.sessionId)).session.harness,
+          (await dependencies.featureMeta(boundPrincipal.sessionId)).session.modelSettings,
         );
       else if (action.startsWith("crews."))
         request.result = await dependencies.crews.call(action, args, projectId, boundPrincipal);

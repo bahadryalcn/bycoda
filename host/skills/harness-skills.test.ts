@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readHarnessSkill, searchHarnessSkills } from "./harness-skills";
+import { CREW_TOOLS_KEY } from "../../src/shared/model/host-contracts/delegation";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -111,4 +112,36 @@ it("ranks by task coverage and exposes same-name alternatives for comparison", a
   expect((await readHarnessSkill(cwd, { name: "review" }, home)).text).toBe("project review");
   const other = await readHarnessSkill(cwd, { name: "review", scope: "user" }, home);
   expect(other).toMatchObject({ text: "personal review", active: false });
+});
+
+it("applies a crew member's skills allowlist to search and read", async () => {
+  const { cwd, home, skill } = fixture();
+  skill("frontend-design", "---\ndescription: Design\n---\nallowed body");
+  skill("release-checklist", "---\ndescription: Release\n---\nsecret steps");
+  const settings = {
+    [CREW_TOOLS_KEY]: JSON.stringify({ preset: "code", skills: ["frontend-design"] }),
+  };
+  const found = await searchHarnessSkills(
+    cwd,
+    { query: "release" },
+    home,
+    undefined,
+    [],
+    undefined,
+    settings,
+  );
+  expect(found.skills.map((entry) => entry.name)).not.toContain("release-checklist");
+  await expect(
+    readHarnessSkill(cwd, { name: "release-checklist" }, home, undefined, [], undefined, settings),
+  ).rejects.toThrow("disabled for this conversation");
+  const allowed = await readHarnessSkill(
+    cwd,
+    { name: "frontend-design" },
+    home,
+    undefined,
+    [],
+    undefined,
+    settings,
+  );
+  expect(allowed.text).toContain("allowed body");
 });
