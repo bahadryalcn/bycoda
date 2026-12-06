@@ -48,9 +48,9 @@ export function useTitleTabActions(deps: TitleTabActionsDeps) {
         // multi-conversation path does.
         const id = sessionIds[0];
         const title = sessionsRef.current.find((session) => session.id === id)?.title;
-        void confirmSessionDelete({ count: 1, title }).then((confirmed) =>
-          confirmed ? onDeleteHistorySession(id) : undefined,
-        );
+        void confirmSessionDelete({ count: 1, title })
+          .then((confirmed) => (confirmed ? onDeleteHistorySession(id) : undefined))
+          .catch((error: unknown) => console.warn("Deleting the conversation failed", error));
       } else if (sessionIds.length > 1) {
         void onDeleteHistorySessions(sessionIds);
       }

@@ -45,3 +45,28 @@ it("asks before deleting the only conversation of a tab", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("reports a failed delete instead of leaving an unhandled rejection", async () => {
+  const failure = new Error("Host offline");
+  const onDeleteHistorySession = vi.fn().mockRejectedValue(failure);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const tab = { id: "tab", layout: { type: "leaf", id: "one" } } as unknown as WorkspaceTab;
+  const { actions, unmount } = mount({
+    tabsRef: { current: [tab] },
+    sessionsRef: { current: [{ id: "one", title: "Fix bug" } as Session] },
+    onArchiveHistorySessions: vi.fn(),
+    onDeleteHistorySession,
+    onDeleteHistorySessions: vi.fn(),
+  });
+  try {
+    confirm.confirmSessionDelete.mockResolvedValueOnce(true);
+    await act(async () => actions().onDeleteTitleTab("tab"));
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith("Deleting the conversation failed", failure),
+    );
+  } finally {
+    unmount();
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
