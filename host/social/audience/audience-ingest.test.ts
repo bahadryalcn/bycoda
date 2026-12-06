@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import type { CaptureRule } from "../../../src/features/social/model/audience";
+import { enrollmentId, enrollMembers, isEnrolled } from "../outreach/outreach-sequences";
 import type { Sequence } from "../../../src/features/social/model/outreach";
 import type { SocialInbound } from "../../../src/integrations/social/adapter";
 import { linkInboundToPeople } from "./audience-ingest";
@@ -199,5 +201,16 @@ describe("inbound people linking", () => {
     expect(page.items.map((item) => [item.status, item.stepIndex, item.nextAt])).toEqual([
       ["active", 0, NOW],
     ]);
+    // Starting the sequence on the rule's list never enrolls the captured person again.
+    const sequence = (await f.store.getRecord("sequence", "seq-1")) as Sequence;
+    const list = (await f.store.getList("list-kw"))!;
+    expect(await enrollMembers({ store: f.store, now: NOW }, sequence, list)).toBe(0);
+    expect((await f.store.listEnrollments({ sequenceId: "seq-1" })).items).toHaveLength(1);
+    // An enrollment a rule made under its former id also counts.
+    const person = "legacy-person";
+    const legacy = `enr-${createHash("sha256").update(`seq-1\u0000${person}`).digest("hex").slice(0, 40)}`;
+    await f.store.putEnrollment({ ...page.items[0]!, id: legacy, personId: person });
+    expect(await f.store.getEnrollment(enrollmentId("seq-1", person))).toBeUndefined();
+    expect(await isEnrolled(f.store, "seq-1", person)).toBe(true);
   });
 });
