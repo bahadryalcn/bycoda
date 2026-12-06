@@ -705,7 +705,7 @@ pub(crate) fn read_prefix(path: &Path, max: usize) -> std::io::Result<Vec<u8>> {
 /// Decodes the bytes from `read_prefix`, which can stop in the middle of a
 /// multi-byte character. Removes an incomplete character at the end.
 /// Rejects other invalid UTF-8.
-fn utf8_prefix(bytes: Vec<u8>) -> Option<String> {
+pub(crate) fn utf8_prefix(bytes: Vec<u8>) -> Option<String> {
     match String::from_utf8(bytes) {
         Ok(text) => Some(text),
         Err(err) if err.utf8_error().error_len().is_none() => {
