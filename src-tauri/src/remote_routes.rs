@@ -133,12 +133,57 @@ static WRITTEN: Mutex<u64> = Mutex::new(0);
 /// over, `None` once the saved route answered instead. Memory only.
 static ACCOUNT_IN_USE: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
 
+/// How long an account tunnel stays first for describe probes before the saved route is tried again.
+const SAVED_ROUTE_RETRY: Duration = Duration::from_secs(60);
+/// When each environment's saved route was last tried while an account tunnel was in use.
+static SAVED_PROBED: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+
 pub(crate) fn note_account_route(environment_id: &str, endpoint: Option<&str>) {
     let mut guard = ACCOUNT_IN_USE
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    let adopted = endpoint.is_some()
+        && guard
+            .iter()
+            .find(|(id, _)| id == environment_id)
+            .is_none_or(|(_, previous)| previous.is_none());
     guard.retain(|(id, _)| id != environment_id);
     guard.push((environment_id.to_string(), endpoint.map(str::to_string)));
+    drop(guard);
+    if adopted {
+        // The saved route just failed or was passed over: its next retry waits one interval.
+        mark_saved_probe(environment_id);
+    }
+}
+
+fn mark_saved_probe(environment_id: &str) {
+    let mut probed = SAVED_PROBED.lock().unwrap_or_else(PoisonError::into_inner);
+    probed.retain(|(id, _)| id != environment_id);
+    probed.push((environment_id.to_string(), Instant::now()));
+}
+
+/// Whether a describe probe should try the saved route before the account tunnel in use, so
+/// traffic returns to a direct route once it answers again. Due once per interval.
+pub(crate) fn saved_probe_due(environment_id: &str) -> bool {
+    let due = SAVED_PROBED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|(id, _)| id == environment_id)
+        .is_none_or(|(_, at)| at.elapsed() >= SAVED_ROUTE_RETRY);
+    if due {
+        mark_saved_probe(environment_id);
+    }
+    due
+}
+
+#[cfg(test)]
+pub(crate) fn backdate_saved_probe(environment_id: &str) {
+    let mut probed = SAVED_PROBED.lock().unwrap_or_else(PoisonError::into_inner);
+    probed.retain(|(id, _)| id != environment_id);
+    if let Some(past) = Instant::now().checked_sub(SAVED_ROUTE_RETRY + Duration::from_secs(1)) {
+        probed.push((environment_id.to_string(), past));
+    }
 }
 
 pub(crate) fn account_in_use(environment_id: &str) -> Option<String> {

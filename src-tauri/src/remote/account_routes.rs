@@ -74,7 +74,12 @@ pub(super) fn with_routes(
             .into_iter()
             .map(Some),
     );
-    if let Some(index) = active.as_ref().and_then(|active| {
+    // A describe probe retries the saved route once per interval even while a tunnel answers, so
+    // traffic returns to a direct route that works again; the probe falls back to the tunnel.
+    let probe_saved = active.is_some()
+        && method == "environment.describe"
+        && crate::remote_routes::saved_probe_due(&machine.environment_id);
+    if let Some(index) = active.as_ref().filter(|_| !probe_saved).and_then(|active| {
         routes
             .iter()
             .position(|route| route.as_ref() == Some(active))
@@ -145,6 +150,36 @@ mod tests {
         })
         .is_err());
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn describe_returns_to_the_saved_route_once_it_answers_again() {
+        let machine: StoredMachine = serde_json::from_value(json!({
+            "id":"saved-returns", "name":"test", "endpoint":"https://saved.example",
+            "environmentId":"saved-returns-env", "token":"unused"
+        }))
+        .unwrap();
+        let tunnel = "https://home.trycloudflare.com";
+        crate::remote_routes::learn_account_endpoint(&machine.environment_id, tunnel.into());
+        crate::remote_routes::note_account_route(&machine.environment_id, Some(tunnel));
+        // Within the retry interval the tunnel in use stays first.
+        let mut calls = Vec::new();
+        assert!(with_routes(&machine, "environment.describe", |route| {
+            calls.push(route.map(str::to_string));
+            Ok(json!({}))
+        })
+        .is_ok());
+        assert_eq!(calls, [Some(tunnel.into())]);
+        // Once the interval passed the saved route is probed first and takes the traffic back.
+        crate::remote_routes::backdate_saved_probe(&machine.environment_id);
+        calls.clear();
+        assert!(with_routes(&machine, "environment.describe", |route| {
+            calls.push(route.map(str::to_string));
+            Ok(json!({}))
+        })
+        .is_ok());
+        assert_eq!(calls, [None]);
+        assert_eq!(crate::remote_routes::account_in_use(&machine.environment_id), None);
     }
 
     #[test]
