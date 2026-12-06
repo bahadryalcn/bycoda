@@ -23,7 +23,9 @@ function Download-Bycoda([string] $Url, [string] $Destination) {
     $uri = [Uri] $Url
     for ($i = 0; $i -lt 10; $i++) {
       if ($uri.Scheme -ne 'https') { throw 'Host downloads require HTTPS.' }
-      $response = $client.GetAsync($uri).GetAwaiter().GetResult()
+      # Headers only: the client timeout then bounds the wait for the response, and the body
+      # below gives up only when no data arrives for 60 s, not after a fixed total time.
+      $response = $client.GetAsync($uri, [Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
       try {
         if ([int]$response.StatusCode -ge 300 -and [int]$response.StatusCode -lt 400) {
           if ($null -eq $response.Headers.Location) { throw 'Missing download redirect.' }
@@ -31,7 +33,17 @@ function Download-Bycoda([string] $Url, [string] $Destination) {
           continue
         }
         $null = $response.EnsureSuccessStatusCode()
-        [IO.File]::WriteAllBytes($Destination, $response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult())
+        $stream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+        $file = [IO.File]::Create($Destination)
+        try {
+          $buffer = New-Object byte[] 81920
+          while ($true) {
+            $read = $stream.ReadAsync($buffer, 0, $buffer.Length)
+            if (-not $read.Wait(60000)) { throw 'The download stalled.' }
+            if ($read.Result -le 0) { break }
+            $file.Write($buffer, 0, $read.Result)
+          }
+        } finally { $file.Dispose(); $stream.Dispose() }
         return
       } finally { $response.Dispose() }
     }

@@ -684,6 +684,10 @@ fn run_script_with_command(
     run_remote_command(target, script, job, askpass, command, &["sh", "-l", "-s"])
 }
 
+/// Whole-script limit for Host install and update over SSH. The downloads stop on stalls
+/// instead of total time, so a slow but steady link needs room for the transfer.
+const SCRIPT_DEADLINE: Duration = Duration::from_secs(900);
+
 fn run_remote_command(
     target: &SshTarget,
     script: String,
@@ -709,9 +713,16 @@ fn run_remote_command(
     let stdout = capture(pipes.0);
     let stderr = capture(pipes.1);
     let mut stdin = pipes.2;
+    // A script (install or update) downloads a package of tens of MB over the server's own link;
+    // the probe, which sends no script, only has to answer.
+    let budget = if script.is_empty() {
+        Duration::from_secs(300)
+    } else {
+        SCRIPT_DEADLINE
+    };
     // Detached on purpose: it ends once the child exits and its stdin closes.
     std::thread::spawn(move || stdin.write_all(script.as_bytes()));
-    let deadline = Instant::now() + Duration::from_secs(300);
+    let deadline = Instant::now() + budget;
     let result = loop {
         if job.cancelled.load(Ordering::Relaxed) || Instant::now() >= deadline {
             stop(&mut child);

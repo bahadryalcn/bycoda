@@ -24,7 +24,7 @@ if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
   trap 'exit 130' HUP INT TERM
   download() {
     if command -v curl >/dev/null 2>&1; then
-      curl --proto '=https' --proto-redir '=https' -fLsS --connect-timeout 15 --max-time 180 "$1" -o "$2"
+      curl --proto '=https' --proto-redir '=https' -fLsS --connect-timeout 15 --speed-limit 10240 --speed-time 60 "$1" -o "$2"
     elif command -v wget >/dev/null 2>&1; then
       wget --https-only --timeout=180 -q -O "$2" "$1"
     else
