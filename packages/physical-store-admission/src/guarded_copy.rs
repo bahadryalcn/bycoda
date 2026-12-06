@@ -22,6 +22,20 @@ fn read_full(reader: &mut impl Read, buffer: &mut [u8]) -> io::Result<usize> {
     Ok(filled)
 }
 
+/// FAT, exFAT and some network mounts refuse `chmod`; the copy then keeps the mode they report.
+fn tolerate_unstorable_mode(result: io::Result<()>) -> io::Result<()> {
+    #[cfg(unix)]
+    if let Err(error) = &result {
+        if matches!(
+            error.raw_os_error(),
+            Some(libc::EPERM | libc::ENOTSUP | libc::ENOSYS)
+        ) {
+            return Ok(());
+        }
+    }
+    result
+}
+
 fn names(dir: &Dir) -> io::Result<Vec<std::ffi::OsString>> {
     let mut result = dir
         .entries()?
@@ -135,7 +149,7 @@ fn copy_child(
                 .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
             dest.open_with(target, &options)?.into_std()
         };
-        handle.set_permissions(meta.permissions().into_std(&handle)?)?;
+        tolerate_unstorable_mode(handle.set_permissions(meta.permissions().into_std(&handle)?))?;
         if let Ok(modified) = meta.modified() {
             handle.set_times(std::fs::FileTimes::new().set_modified(modified.into_std()))?;
         }
@@ -205,7 +219,7 @@ fn copy_child(
         if meta.dev() != current.dev() || meta.ino() != current.ino() {
             return Err(io::Error::other("Source file replaced during copy"));
         }
-        output.set_permissions(before.permissions())?;
+        tolerate_unstorable_mode(output.set_permissions(before.permissions()))?;
         if let Ok(modified) = before.modified() {
             output.set_times(std::fs::FileTimes::new().set_modified(modified))?;
         }
