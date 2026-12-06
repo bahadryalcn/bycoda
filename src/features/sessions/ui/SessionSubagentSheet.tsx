@@ -580,15 +580,15 @@ export function SessionSubagentSheet({
             ? { name: delegatedAgentBlock(owner).text, open: () => delegated.open(owner.id) }
             : undefined
         }
+        // One structure whether or not a nested agent waits: the child's Host owner keeps its
+        // fiber, so its connection and composer are not remounted.
         requests={
-          nestedRequests.length ? (
+          nestedRequests.length || ownRequests ? (
             <>
               {nestedRequests}
               {ownRequests}
             </>
-          ) : (
-            (ownRequests ?? undefined)
-          )
+          ) : undefined
         }
         historySlot={ownRequests ? setHistoryTarget : undefined}
         cwd={child.cwd}

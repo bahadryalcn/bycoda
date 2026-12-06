@@ -3,6 +3,7 @@ import {
   act,
   Children,
   createElement,
+  Fragment,
   isValidElement,
   type ComponentProps,
   type ReactElement,
@@ -163,10 +164,18 @@ function lastSheet() {
   return fake.sheetProps[fake.sheetProps.length - 1] as {
     relay: SubagentRelay;
     composer?: ReactElement<ComponentProps<typeof SubagentChatComposer>>;
-    requests?: ReactElement<{ child: Session; composer?: { parentSessionId?: string } }>;
+    requests?: ReactElement<{ children: [ReactNode[], ReactElement | null] }>;
     onStop?: () => Promise<void>;
     onClose: () => void;
   };
+}
+
+/** The child's own Host owner, always the second slot of the sheet's requests fragment. */
+function ownRequests(sheet: Record<string, unknown> = lastSheet()) {
+  return (sheet.requests as ReturnType<typeof lastSheet>["requests"])?.props.children[1] as
+    | ReactElement<{ child: Session; composer?: { parentSessionId?: string } }>
+    | null
+    | undefined;
 }
 
 beforeEach(() => {
@@ -345,8 +354,10 @@ it("places the Host composer with its child owner and routes Stop there", async 
   const onStopSession = vi.fn();
   render(props({ onSubmitToSession, onStopSession, delegated: delegatedState("child-1") }));
   expect(lastSheet().composer).toBeUndefined();
-  expect(lastSheet().requests?.key).toBe("child-1");
-  expect(lastSheet().requests?.props).toMatchObject({
+  // Same fragment as when a nested agent waits, so the owner is never remounted.
+  expect(lastSheet().requests?.type).toBe(Fragment);
+  expect(ownRequests()?.key).toBe("child-1");
+  expect(ownRequests()?.props).toMatchObject({
     child: { id: "child-1" },
     composer: { name: expect.any(String) },
   });
@@ -412,7 +423,7 @@ it("connects a child Host owner only for its open panel or a pending Stop", () =
   render(props({ delegated: delegatedState("child-1", { agents }) }));
   const sheet = fake.sheetProps.at(-1)!;
   expect(sheet.agentRole).toBe("advisor");
-  expect((sheet.requests as { props: { child: Session } }).props.child.id).toBe("child-1");
+  expect(ownRequests(sheet)?.props.child.id).toBe("child-1");
   // Waiting and running children leave nothing in the parent pane.
   expect(fake.owners).toHaveLength(0);
   render(props({ delegated: delegatedState("child-1", { agents, isOpen: false }) }));
