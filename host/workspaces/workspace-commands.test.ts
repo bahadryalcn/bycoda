@@ -91,6 +91,26 @@ async function managedDeliverySetup(startMutation?: WorkspaceCommandDelivery["st
   return { commands, registry, service, project, tree, git, projects };
 }
 
+it("lists and diffs commit files with non-ASCII names by their real names", async () => {
+  const { commands, project, git } = await managedDeliverySetup();
+  const names = ["café.md", "日本語 notes.md", "plain.md"];
+  for (const name of names) await writeFile(join(project, name), `${name}\n`);
+  git(project, "add", "-A");
+  git(project, "commit", "-q", "-m", "names");
+  const sha = git(project, "rev-parse", "HEAD");
+  const files = (await commands.run("git_commit_files", { cwd: project, sha })) as Array<{
+    relative: string;
+    additions: number;
+  }>;
+  expect(files.map((file) => file.relative).sort()).toEqual([...names].sort());
+  expect(files.every((file) => file.additions === 1)).toBe(true);
+  expect(await commands.run("git_commit_file_diff", { cwd: project, sha, relative: "café.md" })).toMatchObject({
+    original: "",
+    current: "café.md\n",
+    status: "added",
+  });
+});
+
 it("generates commit context from working changes without staging and prefers a populated index", async () => {
   const { commands, tree, git } = await managedDeliverySetup();
   const tracked = join(tree, "tracked.txt");

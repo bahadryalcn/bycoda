@@ -1711,34 +1711,45 @@ export class WorkspaceCommands {
     );
     const range = parent ? [parent, sha] : ["--root", sha];
     const diffTree = (mode: string) =>
-      this.gitCommand(cwd, ["diff-tree", "--no-commit-id", "--no-renames", mode, "-r", ...range]);
+      // -z prints real, unquoted names; without it Git octal-escapes every non-ASCII byte.
+      this.gitCommand(cwd, [
+        "diff-tree",
+        "--no-commit-id",
+        "--no-renames",
+        mode,
+        "-r",
+        "-z",
+        ...range,
+      ]);
     const [names, stats] = await Promise.all([diffTree("--name-status"), diffTree("--numstat")]);
     const counts = new Map(
       stats
-        .split("\n")
+        .split("\0")
         .filter(Boolean)
-        .map((line) => {
-          const [added, removed, path] = line.split("\t");
+        .map((record) => {
+          const [added, removed, ...path] = record.split("\t");
           return [
-            path,
+            path.join("\t"),
             { additions: Number(added) || 0, deletions: Number(removed) || 0 },
           ] as const;
         }),
     );
-    return names
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => {
-        const [code, relativePath] = line.split("\t");
-        return {
-          path: relativePath,
-          relative: relativePath,
-          status: code === "A" ? "added" : code === "D" ? "deleted" : "modified",
-          ...(counts.get(relativePath) ?? { additions: 0, deletions: 0 }),
-          staged: false,
-          unstaged: false,
-        };
+    // Name-status records are a status field and then its path, both NUL-terminated.
+    const fields = names.split("\0");
+    const files = [];
+    for (let index = 0; index + 1 < fields.length; index += 2) {
+      const code = fields[index];
+      const relativePath = fields[index + 1];
+      files.push({
+        path: relativePath,
+        relative: relativePath,
+        status: code === "A" ? "added" : code === "D" ? "deleted" : "modified",
+        ...(counts.get(relativePath) ?? { additions: 0, deletions: 0 }),
+        staged: false,
+        unstaged: false,
       });
+    }
+    return files;
   }
 
   private async gitCommitFileDiff(cwd: unknown, shaInput: unknown, input: unknown) {
