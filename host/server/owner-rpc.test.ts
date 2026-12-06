@@ -150,6 +150,27 @@ it("logs only registered workspace command names on failed workspace calls", () 
   expect(JSON.stringify(fields("workspace.run", "read_text_file"))).not.toContain("private/path");
 });
 
+it("routes decisionModels.discovery.cancel to the decision models service", async () => {
+  const cancelDiscovery = vi.fn(() => ({ cancelled: true }));
+  const dependencies = {
+    heldPolls: new Map(),
+    engine: { store: { authenticated: async () => true } },
+    decisionModels: { cancelDiscovery },
+  };
+  const request = {
+    input: { method: "decisionModels.discovery.cancel" },
+    params: {},
+    result: undefined as unknown,
+    token: "token",
+    pollState: { revoked: false },
+    response: { once: () => undefined },
+    domainContext: { authorized: async () => true },
+  };
+  await dispatchOwnerRpc(dependencies as never, request as never);
+  expect(cancelDiscovery).toHaveBeenCalledOnce();
+  expect(request.result).toEqual({ cancelled: true });
+});
+
 it("keeps the plain threshold for calls that do not hold", () => {
   expect(slowRpcThresholdMs("sessions.desktopLive", { waitMs: 30_000 })).toBe(2_000);
   expect(slowRpcThresholdMs("git.action", {})).toBe(2_000);
