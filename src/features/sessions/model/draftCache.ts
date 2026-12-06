@@ -17,7 +17,7 @@
  * render and listens for changes to write them back.
  */
 import type { McpTag } from "./mcpPicker";
-import { canRestoreOver } from "./draftPersistence";
+import { canRestoreOver, droppedAttachmentsNotice } from "./draftPersistence";
 import type { Attachment } from "./session";
 import { rendererPersistenceDrain, type PersistenceWork } from "../data/persistenceDrain";
 
@@ -31,7 +31,8 @@ const modes = new Map<string, "save">();
 const workModes = new Map<string, ComposerWorkMode>();
 const sourceDraftIds = new Map<string, string>();
 const sourceDraftDigests = new Map<string, string>();
-const notices = new Map<string, string>();
+/** Names of attachments a restored draft lost; the sentence is built when shown, in the current language. */
+const droppedAttachments = new Map<string, string[]>();
 const listeners = new Set<(sessionId: string, work?: PersistenceWork) => void>();
 let revision = 0;
 const changedAt = new Map<string, number>();
@@ -152,9 +153,9 @@ export function setComposerAttachments(sessionId: string, files: Attachment[]): 
 
 /** A one-time line for the composer, e.g. that a restored draft lost an attachment. */
 export function takeComposerNotice(sessionId: string): string | undefined {
-  const notice = notices.get(sessionId);
-  notices.delete(sessionId);
-  return notice;
+  const dropped = droppedAttachments.get(sessionId);
+  droppedAttachments.delete(sessionId);
+  return dropped ? droppedAttachmentsNotice(dropped) || undefined : undefined;
 }
 
 /**
@@ -170,7 +171,7 @@ export function restoreComposerDraft(
     mode?: "save";
     sourceDraftId?: string;
     sourceDraftDigest?: string;
-    notice?: string;
+    droppedAttachments?: string[];
   },
   startedAt = revision,
   work?: PersistenceWork,
@@ -193,7 +194,7 @@ export function restoreComposerDraft(
   if (saved.sourceDraftId) sourceDraftIds.set(sessionId, saved.sourceDraftId);
   if (saved.sourceDraftId && saved.sourceDraftDigest)
     sourceDraftDigests.set(sessionId, saved.sourceDraftDigest);
-  if (saved.notice) notices.set(sessionId, saved.notice);
+  if (saved.droppedAttachments?.length) droppedAttachments.set(sessionId, saved.droppedAttachments);
   syncPresence(sessionId);
   return true;
 }
@@ -346,6 +347,6 @@ export function discardComposerDraft(sessionId: string, work?: PersistenceWork):
   workModes.delete(sessionId);
   sourceDraftIds.delete(sessionId);
   sourceDraftDigests.delete(sessionId);
-  notices.delete(sessionId);
+  droppedAttachments.delete(sessionId);
   changed(sessionId, work);
 }

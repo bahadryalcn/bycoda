@@ -16,7 +16,6 @@ import {
 import { draftFingerprint } from "../model/draftFingerprint";
 import { draftWritesFree } from "../model/draftHandover";
 import {
-  droppedAttachmentsNotice,
   composerDraftBytes,
   COMPOSER_DRAFT_MAX_BYTES,
   persistableDraft,
@@ -489,7 +488,7 @@ async function hydrateRow(
       if (
         restoreComposerDraft(
           sessionId,
-          { ...settled.draft, notice: droppedAttachmentsNotice(settled.dropped) },
+          { ...settled.draft, droppedAttachments: settled.dropped },
           startedAt,
           work,
         )
