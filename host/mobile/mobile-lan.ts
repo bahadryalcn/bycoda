@@ -22,6 +22,7 @@ import type { MobileTlsAuthority, MobileTlsMaterial } from "../security/mobile-t
 import {
   currentHostname,
   currentNetworkInterfaces,
+  invalidateNetworkInterfaces,
   type NetworkInterfaces,
   defaultRouteAddress,
   knownDefaultRouteAddress,
@@ -508,10 +509,19 @@ export class MobileLanAccess {
       const check = (async () => {
         const selected = this.saved?.address;
         if (!selected) return;
-        const current = this.saved?.interfaceName
-          ? addressForInterface(this.saved.interfaceName, this.accepts)
-          : selected;
-        const available = !!current && this.addresses().includes(current);
+        const lookup = () => {
+          const current = this.saved?.interfaceName
+            ? addressForInterface(this.saved.interfaceName, this.accepts)
+            : selected;
+          return { current, available: !!current && this.addresses().includes(current) };
+        };
+        let { current, available } = lookup();
+        if (!available) {
+          // The interface snapshot is cached for 30 s; one taken during a brief adapter gap
+          // must not count as a miss for the following polls. Misses are rare, so re-read.
+          invalidateNetworkInterfaces();
+          ({ current, available } = lookup());
+        }
         const active = this.gateway?.address();
         if (!available) {
           // A Wi-Fi roam or DHCP renewal drops the address for a moment. Closing the
