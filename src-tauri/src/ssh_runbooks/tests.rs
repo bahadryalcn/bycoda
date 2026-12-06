@@ -168,6 +168,19 @@ fn stale_revision_claim_leaves_no_execution_authority() {
     assert!(ledger.runs.is_empty());
 }
 #[test]
+fn deleting_a_runbook_recovers_runs_left_running_by_an_earlier_process() {
+    let path = ledger_file();
+    let book = save_at(&path, &draft(), None).unwrap();
+    claim_at(&path, &status(&book, "old-run")).unwrap();
+    with_ledger(&path, |ledger| {
+        ledger.runs.get_mut("old-run").unwrap()["createdAt"] = json!(0);
+        Ok(())
+    })
+    .unwrap();
+    with_ledger(&path, |ledger| remove(ledger, &book.id, book.revision)).unwrap();
+    assert!(run_at(&path, "old-run").unwrap().unwrap().finished());
+}
+#[test]
 fn recovery_settles_unknown_and_deletion_keeps_non_replay_identity_without_script() {
     let path = ledger_file();
     let book = save_at(&path, &draft(), None).unwrap();

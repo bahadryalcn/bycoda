@@ -313,6 +313,25 @@ fn remove(ledger: &mut Ledger, id: &str, expected: u64) -> Result<(), String> {
     if expected == 0 || expected > i64::MAX as u64 {
         return Err("Invalid runbook revision".into());
     }
+    // Runs claimed by an earlier process (quit or crash) can never finish and
+    // nothing else looks them up again, so settle them before the active check.
+    let dead: Vec<String> = ledger
+        .runs
+        .iter()
+        .filter(|(run_id, run)| {
+            run.get("automationId").and_then(Value::as_str) == Some(id)
+                && run.get("executor").and_then(Value::as_str) == Some("ssh")
+                && matches!(
+                    run.get("status").and_then(Value::as_str),
+                    Some("pending" | "running")
+                )
+                && claimed_before_process(ledger, run_id)
+        })
+        .map(|(run_id, _)| run_id.clone())
+        .collect();
+    for run_id in &dead {
+        recover_run(ledger, run_id)?;
+    }
     ensure_not_active(ledger, id)?;
     // Keep the owner of durable run-ID claims while removing its script.
     // Hidden identity tombstones cannot be reopened or recreated as runbooks.
