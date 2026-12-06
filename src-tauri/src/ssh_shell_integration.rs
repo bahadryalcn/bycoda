@@ -684,6 +684,18 @@ fn zsh_launcher(write_rc: &str) -> String {
 mod tests {
     use super::*;
     #[test]
+    fn integration_scripts_reproduce_the_login_initialisation_they_would_skip() {
+        let bash = ShellIntegration::for_shell("bash").unwrap().script();
+        for file in ["/etc/profile", ".bash_profile", ".bash_login", ".profile", ".bashrc"] {
+            assert!(bash.contains(file), "bash script must read {file}");
+        }
+        assert!(bash.contains("-l"), "old bash falls back to a login shell");
+        let zsh = ShellIntegration::for_shell("zsh").unwrap().script();
+        for file in ["/etc/zprofile", ".zprofile", "/etc/zshrc", ".zshrc", ".zlogin"] {
+            assert!(zsh.contains(file), "zsh script must read {file}");
+        }
+    }
+    #[test]
     fn automatic_bootstrap_detects_shell_and_keeps_nonce_scoped_protocol() {
         let mut shell = ShellIntegration::for_shell("auto").unwrap();
         let command = shell.remote_command();

@@ -7,7 +7,13 @@ else
     unset ZDOTDIR
 fi
 unset BYCODA_ZDOTDIR_SET BYCODA_ZDOTDIR_ORIGINAL
-[[ -r ${ZDOTDIR-$HOME}/.zshrc ]] && source "${ZDOTDIR-$HOME}/.zshrc"
+# The session is launched with -d (no global rc files) and a temporary ZDOTDIR, so
+# reproduce a login shell's initialisation in its normal order.
+for __bycoda_rc in "${ZDOTDIR-$HOME}/.zshenv" /etc/zprofile "${ZDOTDIR-$HOME}/.zprofile" \
+    /etc/zshrc "${ZDOTDIR-$HOME}/.zshrc" /etc/zlogin "${ZDOTDIR-$HOME}/.zlogin"; do
+    [[ -r $__bycoda_rc ]] && source "$__bycoda_rc"
+done
+unset __bycoda_rc
 
 __bycoda_user=$(id -un)
 __bycoda_host=$(hostname)

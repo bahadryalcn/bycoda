@@ -1,8 +1,23 @@
 # Session-only opt-in. No dotfile mutation, package install or input logging.
 if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4) )); then
     printf '\033]777;bycoda;__BYCODA_NONCE__;unavailable\007'
+    # Old bash cannot run the hooks: hand the session to an ordinary login shell
+    # instead of leaving a bare prompt without the user's profile.
+    exec "${SHELL:-/bin/sh}" -l
 else
-    [[ -r "$HOME/.bashrc" ]] && source "$HOME/.bashrc"
+    # The session starts non-login (--noprofile --rcfile), so reproduce login
+    # initialisation: /etc/profile, then the first user profile file, which normally
+    # sources ~/.bashrc. Without any profile file only ~/.bashrc applies.
+    [[ -r /etc/profile ]] && source /etc/profile
+    if [[ -r "$HOME/.bash_profile" ]]; then
+        source "$HOME/.bash_profile"
+    elif [[ -r "$HOME/.bash_login" ]]; then
+        source "$HOME/.bash_login"
+    elif [[ -r "$HOME/.profile" ]]; then
+        source "$HOME/.profile"
+    elif [[ -r "$HOME/.bashrc" ]]; then
+        source "$HOME/.bashrc"
+    fi
     __bycoda_user=$(id -un)
     __bycoda_host=$(hostname)
     __bycoda_prompt_seq=0
