@@ -195,6 +195,18 @@ describe("assistant PR watch", () => {
     expect((await f.watch.list())[0].unavailable).toBeUndefined();
   });
 
+  it("gives up at once when gh reports the pull request does not exist", async () => {
+    const f = await setup();
+    await f.add();
+    f.next.value = new Error(
+      "GraphQL: Could not resolve to a PullRequest with the number of 99999. (repository.pullRequest)",
+    );
+    f.advance();
+    await f.watch.tick();
+    expect((await f.watch.list())[0].unavailable).toBeDefined();
+    expect(f.sent).toHaveLength(1);
+  });
+
   it("gives up at once when GitHub auth is missing", async () => {
     const f = await setup();
     await f.add();

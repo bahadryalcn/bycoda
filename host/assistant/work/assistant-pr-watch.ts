@@ -40,7 +40,7 @@ type Notice = Pick<TrackedWorkNotification, "kind" | "body">;
 
 /** Definite gh answers that retrying cannot fix; network drops, timeouts and rate limits are not. */
 const PERMANENT =
-  /not logged|gh auth login|authentication (?:required|failed)|bad credentials|http 401|could not resolve to a (?:pull request|repository)|http 404/i;
+  /not logged|gh auth login|authentication (?:required|failed)|bad credentials|http 401|could not resolve to a (?:pull ?request|repository)|http 404/i;
 const retryDelay = (failures: number) =>
   Math.min(PR_WATCH_INTERVAL_MS * 2 ** Math.min(failures, 10), PR_WATCH_MAX_BACKOFF_MS);
 const REVIEW: Record<string, string> = {
