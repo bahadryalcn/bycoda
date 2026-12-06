@@ -17,6 +17,8 @@ mod guarded_metadata;
 pub mod guarded_move;
 pub mod guarded_move_paths;
 pub mod guarded_snapshot;
+#[cfg(unix)]
+mod guarded_xattr;
 mod os;
 mod rename_no_replace;
 pub mod rename_no_replace_at;

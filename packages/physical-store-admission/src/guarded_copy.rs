@@ -149,6 +149,19 @@ fn copy_child(
                 .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
             dest.open_with(target, &options)?.into_std()
         };
+        #[cfg(unix)]
+        {
+            use cap_fs_ext::OpenOptionsMaybeDirExt;
+            // Tags, quarantine and ACLs travel with the folder; `input` is an O_PATH handle on
+            // Linux, which cannot be queried, so reopen the source with read access.
+            let mut options = OpenOptions::new();
+            options
+                .read(true)
+                .maybe_dir(true)
+                .follow(FollowSymlinks::No);
+            let readable = source.open_with(name, &options)?.into_std();
+            crate::guarded_xattr::copy(&readable, &handle)?;
+        }
         tolerate_unstorable_mode(handle.set_permissions(meta.permissions().into_std(&handle)?))?;
         if let Ok(modified) = meta.modified() {
             handle.set_times(std::fs::FileTimes::new().set_modified(modified.into_std()))?;
@@ -219,6 +232,8 @@ fn copy_child(
         if meta.dev() != current.dev() || meta.ino() != current.ino() {
             return Err(io::Error::other("Source file replaced during copy"));
         }
+        #[cfg(unix)]
+        crate::guarded_xattr::copy(&input, &output)?;
         tolerate_unstorable_mode(output.set_permissions(before.permissions()))?;
         if let Ok(modified) = before.modified() {
             output.set_times(std::fs::FileTimes::new().set_modified(modified))?;
