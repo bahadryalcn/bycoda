@@ -51,5 +51,5 @@ export const providerName = (provider: TunnelProvider) =>
   provider === "ngrok"
     ? "ngrok"
     : provider === "tailscale"
-      ? "Tailscale Funnel (public)"
+      ? t("Tailscale Funnel (public)")
       : "Cloudflare";
