@@ -161,6 +161,59 @@ it("commits source and observation together; replay, ack and dedupe use durable 
     ).events,
   ).toEqual([]);
 });
+it("lets a new Chief task consumer below a raised floor resume there and deliver later events", async () => {
+  const { store, journal } = await fixture();
+  const expired = await store.transaction(() => journal.append(event));
+  await journal.pruneBefore(expired.sequence);
+  const later = await store.transaction(() =>
+    journal.append({ ...event, sourceId: "task-later", sourceRevision: "2" }),
+  );
+  // The same read the disclosure task poll makes for a project with no consumer row yet.
+  const read = () =>
+    journal.read(
+      "chief:task",
+      scope,
+      async () => true,
+      async (item) => item.source === "task",
+      () => true,
+      3,
+      3000,
+      "task",
+    );
+  const gap = await read();
+  expect(gap).toMatchObject({ status: "gap", cursor: 0, retainedAfter: expired.sequence });
+  if (gap.status !== "gap") throw new Error("expected a gap");
+  // A floor that moved again before the resume is reported, not skipped.
+  await expect(
+    journal.resumeAfterResnapshot(
+      "chief:task",
+      scope,
+      gap.retainedAfter - 1,
+      async () => true,
+      () => true,
+    ),
+  ).rejects.toThrow("retention changed");
+  await journal.resumeAfterResnapshot(
+    "chief:task",
+    scope,
+    gap.retainedAfter,
+    async () => true,
+    () => true,
+  );
+  const page = ok(await read());
+  expect(page.status).toBe("ok");
+  expect(page.events.map((item) => [item.sourceId, item.sequence])).toEqual([
+    ["task-later", later.sequence],
+  ]);
+  await journal.acknowledge(
+    "chief:task",
+    scope,
+    later.sequence,
+    async () => true,
+    () => true,
+  );
+  expect(ok(await read()).events).toEqual([]);
+});
 it("fails closed on revoked scope and requires resnapshot after retention gap", async () => {
   const { store, journal } = await fixture();
   const first = await store.transaction(() => journal.append(event));
