@@ -561,6 +561,29 @@ describe("durable assistant ownership and supervision", () => {
     await f.request({ op: "trash.restore", id: trash.id });
     expect(await f.service.instructions("voice")).toContain("Avoid forbidden fruit");
   });
+  it("turns a switched-off memory back on when the owner adds its text again", async () => {
+    const f = await setup();
+    const rule = {
+      op: "memory.save",
+      kind: "rule",
+      text: "Always answer in Turkish",
+      scope: "all",
+      source: "typed",
+      quote: "Always answer in Turkish",
+      forbiddenTerms: ["slang"],
+    };
+    const saved = (await f.request(rule)).memory!;
+    const off = (
+      await f.request({ ...rule, id: saved.id, expectedVersion: saved.version, active: false })
+    ).memory!;
+    expect(off.active).toBe(false);
+    const added = (
+      await f.request({ ...rule, text: "always answer in Turkish", forbiddenTerms: ["lol"] })
+    ).memory!;
+    expect(added).toMatchObject({ id: saved.id, active: true, forbiddenTerms: ["slang", "lol"] });
+    // Adding it once more changes nothing and reuses the entry.
+    expect((await f.request(rule)).memory!.version).toBe(added.version);
+  });
   it("deduplicates submitted jobs across restarts and stops linked epics before deletion", async () => {
     const submitted: string[] = [];
     const controls: string[] = [];

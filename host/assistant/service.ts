@@ -3755,25 +3755,42 @@ export class HostAssistant {
               entry.scope === input.scope &&
               entry.text.toLocaleLowerCase() === input.text.toLocaleLowerCase(),
           );
-          if (!input.id && duplicate) return { memory: duplicate };
-          const old = input.id
-            ? await this.repository.get<AssistantMemory>("memory", input.id)
-            : undefined;
+          // The owner adding an entry that already exists means it should apply: a switched-off
+          // duplicate turns back on and newly typed forbidden words are kept. Anyone else, or an
+          // add that changes nothing, reuses the existing entry as it is.
+          let reuse: AssistantMemory | undefined;
+          if (!input.id && duplicate) {
+            const terms = [
+              ...new Set([...duplicate.forbiddenTerms, ...(input.forbiddenTerms ?? [])]),
+            ].slice(0, 30);
+            if (
+              principal !== "owner" ||
+              (duplicate.active === (input.active ?? true) &&
+                terms.length === duplicate.forbiddenTerms.length)
+            )
+              return { memory: duplicate };
+            reuse = { ...duplicate, forbiddenTerms: terms };
+          }
+          const old =
+            reuse ??
+            (input.id ? await this.repository.get<AssistantMemory>("memory", input.id) : undefined);
           if (input.id && (!old || input.expectedVersion === undefined))
             throw new Error("Editing memory requires its current version.");
           if (principal !== "owner" && old && (old.kind !== "fact" || old.source !== "learned"))
             throw new Error("Learned facts cannot replace an owner's explicit memory.");
-          const item = {
-            ...(old ?? this.stamp()),
-            kind: input.kind,
-            text: input.text,
-            scope: input.scope,
-            source: input.source,
-            quote: input.quote ?? "",
-            active: input.active ?? true,
-            forbiddenTerms: input.forbiddenTerms ?? [],
-            updatedAt: this.now(),
-          };
+          const item = reuse
+            ? { ...reuse, active: input.active ?? true, updatedAt: this.now() }
+            : {
+                ...(old ?? this.stamp()),
+                kind: input.kind,
+                text: input.text,
+                scope: input.scope,
+                source: input.source,
+                quote: input.quote ?? "",
+                active: input.active ?? true,
+                forbiddenTerms: input.forbiddenTerms ?? [],
+                updatedAt: this.now(),
+              };
           const all = [...entries.filter((entry) => entry.id !== item.id), item];
           const rules = all.filter((entry) => entry.kind === "rule" && entry.active);
           if (rules.length > 40 || rules.reduce((sum, r) => sum + r.text.length, 0) > 4000)
@@ -3787,7 +3804,7 @@ export class HostAssistant {
           const memory = await this.repository.put(
             "memory",
             item,
-            input.id ? input.expectedVersion : 0,
+            reuse ? reuse.version : input.id ? input.expectedVersion : 0,
           );
           await this.activity(
             "memory.saved",
