@@ -8,8 +8,10 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{GetLastError, ERROR_HANDLE_EOF, ERROR_INSUFFICIENT_BUFFER},
     Security::{
-        GetKernelObjectSecurity, DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION,
-        OWNER_SECURITY_INFORMATION,
+        GetAce, GetAclInformation, GetKernelObjectSecurity, GetLengthSid,
+        GetSecurityDescriptorControl, GetSecurityDescriptorDacl, GetSecurityDescriptorGroup,
+        GetSecurityDescriptorOwner, ACE_HEADER, ACL, ACL_SIZE_INFORMATION,
+        DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
     },
     Storage::FileSystem::{FileStreamInfo, GetFileInformationByHandleEx, FILE_STREAM_INFO},
 };
@@ -30,7 +32,89 @@ unsafe extern "system" {
     ) -> i32;
 }
 
+/// What a move could actually lose: owner, group, whether the DACL is protected and the explicit
+/// (non-inherited) ACEs. Inherited ACEs are left out because the destination folder supplies
+/// them, as in any Windows move between folders with different inheritance (profile to another
+/// drive), and are never part of the file itself.
 pub(crate) fn security(file: &File) -> io::Result<Vec<u8>> {
+    let mut descriptor = raw_security(file)?;
+    let descriptor = descriptor.as_mut_ptr().cast::<core::ffi::c_void>();
+    let mut out = Vec::new();
+    for owner in [true, false] {
+        let mut sid: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut defaulted = 0;
+        let found = unsafe {
+            if owner {
+                GetSecurityDescriptorOwner(descriptor, &mut sid, &mut defaulted)
+            } else {
+                GetSecurityDescriptorGroup(descriptor, &mut sid, &mut defaulted)
+            }
+        };
+        if found == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let length = if sid.is_null() {
+            0
+        } else {
+            unsafe { GetLengthSid(sid) as usize }
+        };
+        out.extend_from_slice(&(length as u32).to_le_bytes());
+        if length != 0 {
+            out.extend_from_slice(unsafe { std::slice::from_raw_parts(sid.cast::<u8>(), length) });
+        }
+    }
+    let mut control = 0u16;
+    let mut revision = 0u32;
+    if unsafe { GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SE_DACL_PROTECTED: the DACL does not take ACEs from its parent.
+    out.push(u8::from(control & 0x1000 != 0));
+    let mut present = 0;
+    let mut acl: *mut ACL = std::ptr::null_mut();
+    let mut defaulted = 0;
+    if unsafe { GetSecurityDescriptorDacl(descriptor, &mut present, &mut acl, &mut defaulted) } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
+    out.push(u8::from(present != 0 && !acl.is_null()));
+    if present != 0 && !acl.is_null() {
+        let mut info = ACL_SIZE_INFORMATION {
+            AceCount: 0,
+            AclBytesInUse: 0,
+            AclBytesFree: 0,
+        };
+        // 2 is AclSizeInformation.
+        if unsafe {
+            GetAclInformation(
+                acl,
+                (&mut info as *mut ACL_SIZE_INFORMATION).cast(),
+                size_of::<ACL_SIZE_INFORMATION>() as u32,
+                2,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        for index in 0..info.AceCount {
+            let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
+            if unsafe { GetAce(acl, index, &mut ace) } == 0 || ace.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let header = unsafe { std::ptr::read_unaligned(ace.cast::<ACE_HEADER>()) };
+            // INHERITED_ACE
+            if header.AceFlags & 0x10 != 0 {
+                continue;
+            }
+            out.extend_from_slice(unsafe {
+                std::slice::from_raw_parts(ace.cast::<u8>(), header.AceSize as usize)
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn raw_security(file: &File) -> io::Result<Vec<u8>> {
     let flags = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
     let mut size = 0;
     unsafe {
