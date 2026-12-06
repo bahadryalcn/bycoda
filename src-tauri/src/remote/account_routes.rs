@@ -101,6 +101,10 @@ pub(super) fn with_routes(
         if failed {
             if let Some(endpoint) = &endpoint {
                 crate::remote_routes::retire_account_endpoint(&machine.environment_id, endpoint);
+            } else if probe_saved {
+                // A saved route that stays down is probed ever more rarely: each probe can hold
+                // this describe for a whole connect timeout before the tunnel answers.
+                crate::remote_routes::saved_probe_failed(&machine.environment_id);
             }
             // Only this probe is replayable here. Dispatched writes may have run.
             if method == "environment.describe" && index + 1 < count {
@@ -180,6 +184,51 @@ mod tests {
         .is_ok());
         assert_eq!(calls, [None]);
         assert_eq!(crate::remote_routes::account_in_use(&machine.environment_id), None);
+    }
+
+    #[test]
+    fn a_saved_route_that_stays_down_is_probed_ever_more_rarely() {
+        let machine: StoredMachine = serde_json::from_value(json!({
+            "id":"saved-down", "name":"test", "endpoint":"https://saved.example",
+            "environmentId":"saved-down-env", "token":"unused"
+        }))
+        .unwrap();
+        let env = machine.environment_id.clone();
+        let tunnel = "https://away.trycloudflare.com";
+        crate::remote_routes::learn_account_endpoint(&env, tunnel.into());
+        crate::remote_routes::note_account_route(&env, Some(tunnel));
+        let base = crate::remote_routes::saved_probe_wait_for_test(&env);
+        let describe = |calls: &mut Vec<Option<String>>, saved_answers: bool| {
+            with_routes(&machine, "environment.describe", |route| {
+                calls.push(route.map(str::to_string));
+                if route.is_none() && !saved_answers {
+                    Err("Machine is unreachable".into())
+                } else {
+                    Ok(json!({}))
+                }
+            })
+        };
+        // A due probe of the saved route fails and falls back to the tunnel; the wait doubles.
+        crate::remote_routes::backdate_saved_probe(&env);
+        let mut calls = Vec::new();
+        assert!(describe(&mut calls, false).is_ok());
+        assert_eq!(calls, [None, Some(tunnel.into())]);
+        assert_eq!(crate::remote_routes::saved_probe_wait_for_test(&env), base * 2);
+        // Within the longer wait the tunnel goes first, without the saved route's timeout.
+        calls.clear();
+        assert!(describe(&mut calls, false).is_ok());
+        assert_eq!(calls, [Some(tunnel.into())]);
+        crate::remote_routes::backdate_saved_probe(&env);
+        calls.clear();
+        assert!(describe(&mut calls, false).is_ok());
+        assert_eq!(crate::remote_routes::saved_probe_wait_for_test(&env), base * 4);
+        // Once the saved route answers again it takes the traffic back and the backoff resets.
+        crate::remote_routes::backdate_saved_probe(&env);
+        calls.clear();
+        assert!(describe(&mut calls, true).is_ok());
+        assert_eq!(calls, [None]);
+        assert_eq!(crate::remote_routes::account_in_use(&env), None);
+        assert_eq!(crate::remote_routes::saved_probe_wait_for_test(&env), base);
     }
 
     #[test]

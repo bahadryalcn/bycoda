@@ -135,8 +135,13 @@ static ACCOUNT_IN_USE: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::ne
 
 /// How long an account tunnel stays first for describe probes before the saved route is tried again.
 const SAVED_ROUTE_RETRY: Duration = Duration::from_secs(60);
-/// When each environment's saved route was last tried while an account tunnel was in use.
-static SAVED_PROBED: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+/// The longest wait between saved-route probes. Each failed probe doubles the wait up to this,
+/// because a probe of an unreachable saved route (an SSH dial) holds its describe for the whole
+/// connect timeout before the tunnel answers; away from home that must not happen every minute.
+const SAVED_ROUTE_RETRY_MAX: Duration = Duration::from_secs(16 * 60);
+/// When each environment's saved route was last tried while an account tunnel was in use, and
+/// how long to wait from then before the next try.
+static SAVED_PROBED: Mutex<Vec<(String, Instant, Duration)>> = Mutex::new(Vec::new());
 
 pub(crate) fn note_account_route(environment_id: &str, endpoint: Option<&str>) {
     let mut guard = ACCOUNT_IN_USE
@@ -152,38 +157,66 @@ pub(crate) fn note_account_route(environment_id: &str, endpoint: Option<&str>) {
     drop(guard);
     if adopted {
         // The saved route just failed or was passed over: its next retry waits one interval.
-        mark_saved_probe(environment_id);
+        mark_saved_probe(environment_id, SAVED_ROUTE_RETRY);
+    } else if endpoint.is_none() {
+        // The saved route answers: a later tunnel starts again from the shortest wait.
+        SAVED_PROBED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(id, _, _)| id != environment_id);
     }
 }
 
-fn mark_saved_probe(environment_id: &str) {
+fn mark_saved_probe(environment_id: &str, wait: Duration) {
     let mut probed = SAVED_PROBED.lock().unwrap_or_else(PoisonError::into_inner);
-    probed.retain(|(id, _)| id != environment_id);
-    probed.push((environment_id.to_string(), Instant::now()));
+    probed.retain(|(id, _, _)| id != environment_id);
+    probed.push((environment_id.to_string(), Instant::now(), wait));
+}
+
+fn saved_probe_wait(environment_id: &str) -> Duration {
+    SAVED_PROBED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|(id, _, _)| id == environment_id)
+        .map_or(SAVED_ROUTE_RETRY, |(_, _, wait)| *wait)
 }
 
 /// Whether a describe probe should try the saved route before the account tunnel in use, so
-/// traffic returns to a direct route once it answers again. Due once per interval.
+/// traffic returns to a direct route once it answers again. Due once per (backed-off) interval.
 pub(crate) fn saved_probe_due(environment_id: &str) -> bool {
     let due = SAVED_PROBED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .iter()
-        .find(|(id, _)| id == environment_id)
-        .is_none_or(|(_, at)| at.elapsed() >= SAVED_ROUTE_RETRY);
+        .find(|(id, _, _)| id == environment_id)
+        .is_none_or(|(_, at, wait)| at.elapsed() >= *wait);
     if due {
-        mark_saved_probe(environment_id);
+        mark_saved_probe(environment_id, saved_probe_wait(environment_id));
     }
     due
 }
 
+/// A due probe of the saved route did not answer: the next one waits twice as long, up to
+/// `SAVED_ROUTE_RETRY_MAX`, until the saved route answers again.
+pub(crate) fn saved_probe_failed(environment_id: &str) {
+    let wait = (saved_probe_wait(environment_id) * 2).min(SAVED_ROUTE_RETRY_MAX);
+    mark_saved_probe(environment_id, wait);
+}
+
 #[cfg(test)]
 pub(crate) fn backdate_saved_probe(environment_id: &str) {
+    let wait = saved_probe_wait(environment_id);
     let mut probed = SAVED_PROBED.lock().unwrap_or_else(PoisonError::into_inner);
-    probed.retain(|(id, _)| id != environment_id);
-    if let Some(past) = Instant::now().checked_sub(SAVED_ROUTE_RETRY + Duration::from_secs(1)) {
-        probed.push((environment_id.to_string(), past));
+    probed.retain(|(id, _, _)| id != environment_id);
+    if let Some(past) = Instant::now().checked_sub(wait + Duration::from_secs(1)) {
+        probed.push((environment_id.to_string(), past, wait));
     }
+}
+
+#[cfg(test)]
+pub(crate) fn saved_probe_wait_for_test(environment_id: &str) -> Duration {
+    saved_probe_wait(environment_id)
 }
 
 pub(crate) fn account_in_use(environment_id: &str) -> Option<String> {
