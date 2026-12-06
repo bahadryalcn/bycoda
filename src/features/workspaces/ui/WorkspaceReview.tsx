@@ -234,6 +234,7 @@ export function WorkspaceReview({
         detail: describeRemoteError(reason).details,
       });
       if (plan.action === "merge") clearPlan();
+      else forgetRefusedAttempt(reason);
     } finally {
       lock.current = false;
       setPending(null);
@@ -299,6 +300,19 @@ export function WorkspaceReview({
       setPending(null);
     }
   }
+  /**
+   * The Host answers "review again" only when it refused this plan before a push or pull request
+   * (stale or expired approval, changed source or target). Retrying the same token can never
+   * succeed, so the attempt is dropped and review, the fields and Back to review return; a lost
+   * response or a recorded, blocked publication keeps the attempt for reconciliation.
+   */
+  function forgetRefusedAttempt(reason: unknown) {
+    if (!/review again/i.test(describeRemoteError(reason).details)) return;
+    publicationAttempt.current = null;
+    savePublication(workspace, "attempt", null);
+    setReceipt(null);
+    clearPlan();
+  }
   async function reconcilePublication() {
     if (!publicationAttempt.current || lock.current) return;
     lock.current = true;
@@ -311,6 +325,7 @@ export function WorkspaceReview({
         title: t("Couldn’t check publication status"),
         detail: describeRemoteError(reason).details,
       });
+      forgetRefusedAttempt(reason);
     } finally {
       lock.current = false;
       setPending(null);

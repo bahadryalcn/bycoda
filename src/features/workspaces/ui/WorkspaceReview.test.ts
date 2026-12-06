@@ -448,3 +448,33 @@ it("keeps the PR draft and reconciles an uncertain publication with the original
   expect(container.textContent).toContain("Pull request created.");
   expect(localStorage.getItem("bycoda.workspace-publication.attempt.env.owned")).toBeNull();
 });
+
+it("returns to review when the Host refuses a publication attempt before recording it", async () => {
+  const publication = {
+    repository: "owner/repo",
+    remote: "origin",
+    baseBranchRef: "refs/heads/main",
+    headBranchRef: workspace.branchRef,
+    title: "Reviewed change",
+    body: "",
+  };
+  localStorage.setItem("bycoda.workspace-publication.draft.env.owned", JSON.stringify(publication));
+  localStorage.setItem(
+    "bycoda.workspace-publication.attempt.env.owned",
+    JSON.stringify({ plan: { ...plan, action: "publish", publication }, key: "stale-key" }),
+  );
+  vi.mocked(workspaceRequest).mockImplementation(async (method) => {
+    if (method === "workspaces.get") return workspace as never;
+    if (method === "workspaces.delivery.review") return plan as never;
+    if (method === "workspaces.delivery.publish")
+      throw new Error("Delivery approval expired or changed; review again");
+    throw new Error(method);
+  });
+  await renderReview();
+  await act(async () => button("Check publication status").click());
+  expect(container.textContent).toContain("Couldn’t check publication status");
+  expect(localStorage.getItem("bycoda.workspace-publication.attempt.env.owned")).toBeNull();
+  expect(button("Check publication status")).toBeUndefined();
+  expect(button("Review publication")).toBeDefined();
+  expect(button("Back to review")).toBeDefined();
+});
