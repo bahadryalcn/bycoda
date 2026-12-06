@@ -3340,14 +3340,19 @@ fn take_untracked_lines(root: &Path) -> UntrackedLines {
 }
 
 /// Keeps only the files this call saw, so the cache follows the untracked set.
-fn store_untracked_lines(root: &Path, seen: UntrackedLines) {
+fn store_untracked_lines(root: &Path, mut seen: UntrackedLines) {
     if seen.is_empty() {
         return;
     }
+    // Weigh what each entry holds, not 128 bytes per spare bucket: a map of ~29,000 files had
+    // 57,344 buckets, weighed over the limit and was never cached, so every refresh re-read
+    // every untracked file.
+    seen.shrink_to_fit();
+    let entry = std::mem::size_of::<(PathBuf, (u64, Option<SystemTime>, i64))>() + 1;
     let weight = seen
         .keys()
-        .fold(seen.capacity().saturating_mul(128), |total, path| {
-            total.saturating_add(path.capacity().saturating_mul(2))
+        .fold(seen.len().saturating_mul(entry), |total, path| {
+            total.saturating_add(path.capacity())
         });
     if let Ok(mut guard) = GIT_UNTRACKED_LINES_CACHE.lock() {
         guard.get_or_insert_with(GitStatusCache::new).insert(
@@ -14807,6 +14812,16 @@ mod tests {
         );
         store_untracked_lines(&repo.0, oversized_untracked);
         assert!(take_untracked_lines(&repo.0).is_empty());
+        let many_untracked = (0..30_000)
+            .map(|index| {
+                let path = repo
+                    .0
+                    .join(format!("node_modules/package-{index}/lib/index.js"));
+                (path, (1, None, 1))
+            })
+            .collect::<UntrackedLines>();
+        store_untracked_lines(&repo.0, many_untracked);
+        assert_eq!(take_untracked_lines(&repo.0).len(), 30_000);
         forget_git_prefix(&repo.0);
         if let Ok(mut cache) = GIT_NUMSTAT_CACHE.lock() {
             if let Some(cache) = cache.as_mut() {
