@@ -59,6 +59,35 @@ describe("NeedsHumanQueue", () => {
     await queue.resolve("n1", owner);
     await queue.resolve("n1", owner);
     expect(onResolved).toHaveBeenCalledTimes(1);
+    expect(onResolved).toHaveBeenCalledWith(expect.objectContaining({ id: "n1" }), owner);
     expect(await queue.list()).toHaveLength(0);
+  });
+
+  it("resolves sibling open items for the same job while keeping other items open", async () => {
+    const onResolved = vi.fn();
+    let next = 0;
+    const queue = new NeedsHumanQueue(
+      memorySettings(),
+      () => 10,
+      () => `n${++next}`,
+      { onResolved },
+    );
+    const first = await queue.open(input);
+    const sibling = await queue.open({ ...input, kind: "verification" });
+    const otherJob = await queue.open({ ...input, jobId: "job-2" });
+    const noJob = await queue.open({
+      accountId: "acc",
+      kind: "login",
+      url: "https://x.example/login",
+    });
+
+    await queue.resolve(first.id, owner);
+
+    expect((await queue.list()).map((item) => item.id)).toEqual([otherJob.id, noJob.id]);
+    expect(onResolved).toHaveBeenCalledTimes(1);
+
+    // Resolving the already-resolved sibling does not trigger onResolved a second time.
+    await queue.resolve(sibling.id, owner);
+    expect(onResolved).toHaveBeenCalledTimes(1);
   });
 });

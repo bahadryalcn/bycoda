@@ -1,5 +1,6 @@
 import type { SocialActionModule, SocialActionContext } from "../core/social-actions";
 import type { SocialPlatform } from "../../../src/features/social/model/social";
+import { onNeedsHumanResolved } from "../execution/social-human-review";
 import { readBrowserSettings, writeBrowserSettings } from "./browser-settings";
 import { RecipeHealing } from "./healing";
 import { NeedsHumanQueue } from "./needs-human";
@@ -75,8 +76,9 @@ export const browserLayerActions: SocialActionModule = {
     readOnly: false,
     ownerOnly: true,
     run: async (ctx, input) => {
-      // shortcut: the resumed job (review -> queued) is wired by the Social service; this only records "done".
-      await new NeedsHumanQueue(ctx.store).resolve(requireId(input.id), ctx.principal);
+      await new NeedsHumanQueue(ctx.store, ctx.now, undefined, {
+        onResolved: onNeedsHumanResolved(ctx.service),
+      }).resolve(requireId(input.id), ctx.principal);
       return {};
     },
   },
