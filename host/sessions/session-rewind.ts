@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type {
   ManagedWorkspace,
@@ -89,6 +89,23 @@ export interface DurableRewindOperation extends WorkspaceRewindOperation {
 }
 type ApplyRequest = WorkspaceRpcRequest<"sessions.rewind.apply">;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+/** A plan expires after 60 s; its file is kept a little longer, then pruned. */
+const PLAN_FILE_RETENTION_MS = 5 * 60_000;
+
+/** Paths whose fingerprint differs between two snapshots, sorted; linear in the file count. */
+export function changedPaths(
+  current: readonly { path: string; fingerprint: string }[],
+  target: readonly { path: string; fingerprint: string }[],
+): string[] {
+  const currentByPath = new Map(current.map((entry) => [entry.path, entry.fingerprint]));
+  const targetByPath = new Map(target.map((entry) => [entry.path, entry.fingerprint]));
+  const changed = new Set<string>();
+  for (const [path, fingerprint] of currentByPath)
+    if (targetByPath.get(path) !== fingerprint) changed.add(path);
+  for (const [path, fingerprint] of targetByPath)
+    if (currentByPath.get(path) !== fingerprint) changed.add(path);
+  return [...changed].sort();
+}
 
 export function rewindAuthorityGeneration(value: unknown): number | undefined {
   if (value === undefined) return;
@@ -145,6 +162,19 @@ export class GitSessionRewindService implements SessionRewindService {
   }
   private planPath(token: string) {
     return join(this.options.root, "plans", `${refComponent(token)}.json`);
+  }
+  /** Plan files carry a full workspace snapshot and are only read within the plan's 60 s. */
+  private async pruneStalePlans() {
+    const directory = join(this.options.root, "plans");
+    const names = await readdir(directory).catch(() => [] as string[]);
+    await Promise.all(
+      names.map(async (name) => {
+        if (!name.endsWith(".json")) return;
+        const file = join(directory, name);
+        const modified = await stat(file).then((info) => info.mtimeMs).catch(() => Date.now());
+        if (Date.now() - modified > PLAN_FILE_RETENTION_MS) await rm(file, { force: true });
+      }),
+    ).catch(() => undefined);
   }
   async plan(request: WorkspaceRpcRequest<"sessions.rewind.plan">): Promise<SessionRewindPlan> {
     const generation = rewindAuthorityGeneration(request.authorityGeneration);
@@ -212,17 +242,7 @@ export class GitSessionRewindService implements SessionRewindService {
           }
           await this.assertAuthority(request);
           const current = await this.options.history.capture(workspace);
-          const affectedPaths = [
-            ...new Set(
-              [...current.paths, ...target.paths]
-                .filter(
-                  (entry) =>
-                    current.paths.find((path) => path.path === entry.path)?.fingerprint !==
-                    target.paths.find((path) => path.path === entry.path)?.fingerprint,
-                )
-                .map((entry) => entry.path),
-            ),
-          ].sort();
+          const affectedPaths = changedPaths(current.paths, target.paths);
           const affectedCommits = (
             await gitText(workspace.path, ["rev-list", `${target.head}...${current.head}`])
           )
@@ -263,6 +283,7 @@ export class GitSessionRewindService implements SessionRewindService {
             merged: workspace.state === "merged",
           };
           await this.assertAuthority(request);
+          await this.pruneStalePlans();
           await durableWrite(
             this.planPath(plan.token),
             JSON.stringify({ plan, target, undoTranscriptRescueId } satisfies PlanRecord),
