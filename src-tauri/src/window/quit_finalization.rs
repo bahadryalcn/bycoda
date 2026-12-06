@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, EventTarget, Manager, WebviewWindow};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 /// What the run that finalizes does once the windows saved and work stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +19,14 @@ enum Finish {
 }
 
 impl Finish {
+    fn accept_label(self) -> &'static str {
+        match self {
+            Finish::Exit => "Quit",
+            Finish::Restart => "Restart",
+            Finish::InstallUpdate => "Install update",
+        }
+    }
+
     fn from_stored(value: u8) -> Self {
         match value {
             1 => Finish::Restart,
@@ -120,19 +129,35 @@ fn start_run(app: &AppHandle, finish: Finish) {
         // A dock-only app must still be able to ask before interrupting its Host. A window
         // opened here cannot exist before this main-thread call returns, so the decision runs
         // off the main thread (the activity read is a blocking HTTP call).
+        if WINDOWLESS_QUIT_ASKING.swap(true, Ordering::SeqCst) {
+            // A repeated tray Quit or window close joins the question already on screen.
+            return;
+        }
         let app = app.clone();
         std::thread::spawn(move || {
-            match no_window_quit(&crate::host_lifecycle::quit_activity()) {
-                NoWindowQuit::Finalize => {
-                    store_finish(finish);
-                    confirm_quit(app);
-                }
-                NoWindowQuit::ShowWork => {
-                    // The Host is busy or unreadable: show a window instead of stopping its
-                    // work; quitting again from it runs the regular poll and confirmation.
-                    log::info!("quit deferred: the owned Host has work and no window is open");
-                    let _ = super::show_hidden_or_open_new(&app);
-                }
+            let _asking = WindowlessQuitAsking;
+            let activity = crate::host_lifecycle::quit_activity();
+            let confirmed = match no_window_quit(&activity) {
+                NoWindowQuit::Finalize => true,
+                // The Host is busy or unreadable: ask natively, since no page can answer.
+                NoWindowQuit::Ask => app
+                    .dialog()
+                    .message(windowless_quit_message(&activity))
+                    .title("bycoda")
+                    .kind(MessageDialogKind::Warning)
+                    .buttons(MessageDialogButtons::OkCancelCustom(
+                        finish.accept_label().to_owned(),
+                        "Keep running".to_owned(),
+                    ))
+                    .blocking_show(),
+            };
+            if confirmed {
+                store_finish(finish);
+                confirm_quit(app);
+            } else {
+                // Keep the work and show it, so the app is not left running without a window.
+                log::info!("windowless quit declined: the owned Host keeps its work");
+                let _ = super::show_hidden_or_open_new(&app);
             }
         });
         return;
@@ -160,19 +185,54 @@ fn start_run(app: &AppHandle, finish: Finish) {
     watch_stage(app, id, Stage::Polling, POLL_TIMEOUT);
 }
 
+/// Set while a windowless quit reads the Host's activity or waits on its native question.
+static WINDOWLESS_QUIT_ASKING: AtomicBool = AtomicBool::new(false);
+/// Clears `WINDOWLESS_QUIT_ASKING` however the asking thread ends.
+struct WindowlessQuitAsking;
+impl Drop for WindowlessQuitAsking {
+    fn drop(&mut self) {
+        WINDOWLESS_QUIT_ASKING.store(false, Ordering::SeqCst);
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum NoWindowQuit {
     Finalize,
-    ShowWork,
+    Ask,
 }
 
-/// Quit with no workspace window and an owned Host: stop it only when it reports no work.
+/// Quit with no workspace window and an owned Host: stop it without asking only when it
+/// reports no work.
 fn no_window_quit(activity: &crate::host_lifecycle::Activity) -> NoWindowQuit {
     if activity.count() == 0 && !activity.unknown {
         NoWindowQuit::Finalize
     } else {
-        NoWindowQuit::ShowWork
+        NoWindowQuit::Ask
     }
+}
+
+/// The native confirmation for a windowless quit, naming the work that would stop.
+fn windowless_quit_message(activity: &crate::host_lifecycle::Activity) -> String {
+    if activity.unknown {
+        return "bycoda could not check whether its Host is running work. Agents, terminals and automations it runs will stop.".into();
+    }
+    let counted = |count: u32, one: &str, many: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        _ => Some(format!("{count} {many}")),
+    };
+    let work: Vec<String> = [
+        counted(activity.sessions, "agent", "agents"),
+        counted(activity.shells, "terminal", "terminals"),
+        counted(activity.automations, "automation", "automations"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    format!(
+        "bycoda's Host is still running {}. It will stop.",
+        work.join(", ")
+    )
 }
 
 /// Persist already happened in JS. Show windows so window-state doesn't save hidden.
@@ -257,11 +317,31 @@ mod tests {
             automations: 1,
             ..Activity::default()
         };
-        assert_eq!(no_window_quit(&busy), NoWindowQuit::ShowWork);
+        assert_eq!(no_window_quit(&busy), NoWindowQuit::Ask);
         let unknown = Activity {
             unknown: true,
             ..Activity::default()
         };
-        assert_eq!(no_window_quit(&unknown), NoWindowQuit::ShowWork);
+        assert_eq!(no_window_quit(&unknown), NoWindowQuit::Ask);
+    }
+
+    #[test]
+    fn a_windowless_quit_names_the_work_it_would_stop() {
+        use crate::host_lifecycle::Activity;
+        let busy = Activity {
+            sessions: 2,
+            automations: 1,
+            ..Activity::default()
+        };
+        assert_eq!(
+            windowless_quit_message(&busy),
+            "bycoda's Host is still running 2 agents, 1 automation. It will stop."
+        );
+        let unknown = Activity {
+            unknown: true,
+            ..Activity::default()
+        };
+        assert!(windowless_quit_message(&unknown).contains("could not check"));
+        assert_eq!(Finish::Restart.accept_label(), "Restart");
     }
 }
