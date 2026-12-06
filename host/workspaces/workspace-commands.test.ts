@@ -411,6 +411,24 @@ it("copies a folder with its relative symbolic links unchanged", async () => {
   expect(await readFile(join(copy, "current", "index.html"), "utf8")).toBe("page");
 });
 
+// #1526: deleting a CLAUDE.md link to AGENTS.md deleted AGENTS.md.
+it("deletes, renames and moves a symbolic link itself, never its target", async () => {
+  const { projects, commands } = await setup();
+  const cwd = projects[104].cwd;
+  const target = join(cwd, "AGENTS.md");
+  await writeFile(target, "rules");
+  await mkdir(join(cwd, "docs"), { recursive: true });
+  await symlink("AGENTS.md", join(cwd, "CLAUDE.md"), "file");
+  await commands.run("rename_path", { path: join(cwd, "CLAUDE.md"), name: "GEMINI.md" });
+  expect(await readlink(join(cwd, "GEMINI.md"))).toBe("AGENTS.md");
+  await commands.run("move_path", { from: join(cwd, "GEMINI.md"), destParent: join(cwd, "docs") });
+  expect(await readlink(join(cwd, "docs", "GEMINI.md"))).toBe("AGENTS.md");
+  await symlink("AGENTS.md", join(cwd, "CLAUDE.md"), "file");
+  await commands.run("delete_path", { path: join(cwd, "CLAUDE.md") });
+  await expect(readlink(join(cwd, "CLAUDE.md"))).rejects.toThrow();
+  expect(await readFile(target, "utf8")).toBe("rules");
+});
+
 it("does not mistake an existing hard-link name for a case-insensitive spelling alias", async () => {
   const { projects, commands } = await setup();
   const cwd = projects[104].cwd;

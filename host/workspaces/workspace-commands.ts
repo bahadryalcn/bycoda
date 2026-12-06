@@ -897,6 +897,25 @@ export class WorkspaceCommands {
     return { root, path: await existingPath(root, rel, allowRoot) };
   }
 
+  /** The entry itself for delete, rename and move: only its folder is resolved, so a
+   * symbolic link or junction is acted on, never the file or folder it points to. */
+  private async existingEntry(input: unknown) {
+    if (typeof input !== "string" || !isAbsolute(input)) throw new Error("Invalid workspace path");
+    const entry = resolve(input);
+    const link = await lstat(entry).then(
+      (stats) => stats.isSymbolicLink(),
+      () => false,
+    );
+    // Anything else keeps the full resolution, which also refuses a nested project's root.
+    if (!link) return await this.existing(input);
+    const { root, relative: rel } = await this.locate(dirname(entry));
+    const path = workspacePath(root, resolve(await existingPath(root, rel, true), basename(entry)));
+    if ((await this.store.projects()).some((project) => resolve(project.cwd) === path))
+      throw new Error("Path is outside the workspace");
+    await lstat(path);
+    return { root, path };
+  }
+
   private async listDir(input: unknown): Promise<FsEntry[]> {
     const { root, relative: rel } = await this.locate(input);
     const entries = await listHostFiles(root, rel);
@@ -1281,7 +1300,7 @@ export class WorkspaceCommands {
   ): Promise<string> {
     if (typeof name !== "string" || !name.trim() || /^[\\/]/.test(name) || name.includes("\0"))
       throw new Error("A file or folder name must be provided.");
-    const { root, path: from } = await this.existing(input);
+    const { root, path: from } = await this.existingEntry(input);
     const target = joined(dirname(input as string), name);
     // Canonicalize the parent only: resolving an existing case-insensitive leaf
     // would replace the requested spelling with the source's current spelling.
@@ -1322,20 +1341,21 @@ export class WorkspaceCommands {
     expectedHash?: unknown,
     authorized?: () => Promise<boolean>,
   ): Promise<void> {
-    const { root, path } = await this.existing(input);
+    const { root, path } = await this.existingEntry(input);
     await this.verifyExpectedPath(root, input, path, expectedHash);
     if (authorized && !(await authorized())) throw new Error("Room file authority revoked.");
     await rm(path, { recursive: true });
     invalidateHostFilePaths(root);
   }
 
-  private async destination(from: unknown, destParent: unknown) {
-    const source = await this.existing(from);
+  /** `entry`: a move takes a link itself; a copy still copies what the link points to. */
+  private async destination(from: unknown, destParent: unknown, entry = false) {
+    const source = entry ? await this.existingEntry(from) : await this.existing(from);
     const parent = await this.existing(destParent, true);
     if (!(await stat(parent.path)).isDirectory())
       throw new Error(`${String(destParent)} is not a folder`);
     if (
-      (await stat(source.path)).isDirectory() &&
+      (await lstat(source.path)).isDirectory() &&
       !relative(source.path, parent.path).startsWith("..")
     )
       throw new Error("Cannot paste a folder into itself.");
@@ -1384,7 +1404,7 @@ export class WorkspaceCommands {
     expectedHash?: unknown,
     authorized?: () => Promise<boolean>,
   ): Promise<string | { path: string; recoveryPath: string; receiptPath: string }> {
-    const { root, source, parent } = await this.destination(from, destParent);
+    const { root, source, parent } = await this.destination(from, destParent, true);
     const name = basename(source);
     const to = resolve(parent, name);
     if (to === source) return from as string;
