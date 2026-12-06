@@ -198,4 +198,12 @@ export const TOOL_SETTINGS_INDEX: SettingsEntry[] = [
     },
     keywords: "bykit agent instructions files search edit scripts command line",
   },
+  {
+    id: "bykit-status",
+    section: "providers",
+    get label() {
+      return t("Host bykit status");
+    },
+    keywords: "bykit host status readiness version profile bundled path",
+  },
 ];
