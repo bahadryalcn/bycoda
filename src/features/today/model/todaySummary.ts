@@ -117,8 +117,24 @@ export function dailyNoteTitle(date: Date): string {
   return `Daily summary ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/**
+ * A note is renamed after the first level-one heading of its body, which would hide the dated
+ * title the day's note is found by; generated headings therefore start at level two.
+ */
+function demoteTitleHeadings(text: string): string {
+  let inFence = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      if (/^\s*```/.test(line)) inFence = !inFence;
+      return inFence ? line : line.replace(/^( {0,3})#(?=[ \t])/, "$1##");
+    })
+    .join("\n");
+}
+
 /** One note per local day: the first save creates it, later saves append. */
-export async function saveDailyNote(api: DailyNoteApi, text: string, now: Date): Promise<void> {
+export async function saveDailyNote(api: DailyNoteApi, entry: string, now: Date): Promise<void> {
+  const text = demoteTitleHeadings(entry);
   const title = dailyNoteTitle(now);
   const existing = await api.find(title);
   const note = existing ? await api.read(existing.id) : null;

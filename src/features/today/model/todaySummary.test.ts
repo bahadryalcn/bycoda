@@ -111,6 +111,16 @@ describe("daily note", () => {
     update: vi.fn(async () => ({})),
   });
 
+  it("demotes a level-one heading so the note keeps its dated title", async () => {
+    const notes = api(false);
+    await saveDailyNote(notes, "# Work log\n- a\n```\n# code\n```", day);
+    expect(notes.create).toHaveBeenCalledWith({
+      title: "Daily summary 2026-11-04",
+      body: "## Work log\n- a\n```\n# code\n```",
+      tags: ["daily-summary"],
+    });
+  });
+
   it("creates the day's note once", async () => {
     const notes = api(false);
     await saveDailyNote(notes, "text", day);
