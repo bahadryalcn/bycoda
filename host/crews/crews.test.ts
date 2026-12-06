@@ -460,6 +460,16 @@ describe("host crews", () => {
       ),
     );
     expect((await f.service.list(f.project.id)).runs[0].messages).toHaveLength(9);
+    // The stored text is trimmed; an identical retry with surrounding whitespace still replays.
+    for (let attempt = 0; attempt < 2; attempt += 1)
+      expect(
+        await f.service.call(
+          "crews.request",
+          { runId: "run", requestId: "padded", text: "Need access.\n" },
+          f.project.id,
+          f.principal,
+        ),
+      ).toMatchObject({ id: "padded", text: "Need access." });
   });
   it("does not turn a transient coordinator read failure into a missing-session pause", async () => {
     const f = await setup();

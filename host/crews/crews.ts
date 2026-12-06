@@ -1456,7 +1456,11 @@ export class HostCrews {
         const id = message(input.requestId, 100);
         const existing = run.messages.find((m) => m.id === id);
         if (existing) {
-          if (existing.from !== (principal?.sessionId ?? "owner") || existing.text !== input.text)
+          // The stored text is trimmed, so compare the retry the same way.
+          if (
+            existing.from !== (principal?.sessionId ?? "owner") ||
+            existing.text !== message(input.text)
+          )
             throw new Error("Request ID was reused with different input");
           return existing;
         }
