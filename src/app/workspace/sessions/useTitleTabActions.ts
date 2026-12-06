@@ -1,4 +1,5 @@
 import { useCallback, type MutableRefObject } from "react";
+import { confirmSessionDelete } from "../../../features/sessions/model/confirmSessionDelete";
 import { type Session } from "../../../features/sessions/model/session";
 import { leafIds, type WorkspaceTab } from "../../../features/workspace/model/layout";
 import type { useHistorySessionArchive } from "./useHistorySessionArchive";
@@ -43,12 +44,18 @@ export function useTitleTabActions(deps: TitleTabActionsDeps) {
     (tabId: string) => {
       const sessionIds = sessionIdsInTitleTab(tabId);
       if (sessionIds.length === 1) {
-        void onDeleteHistorySession(sessionIds[0]);
+        // This path has no dialog of its own (only the worktree offer), so ask here as the
+        // multi-conversation path does.
+        const id = sessionIds[0];
+        const title = sessionsRef.current.find((session) => session.id === id)?.title;
+        void confirmSessionDelete({ count: 1, title }).then((confirmed) =>
+          confirmed ? onDeleteHistorySession(id) : undefined,
+        );
       } else if (sessionIds.length > 1) {
         void onDeleteHistorySessions(sessionIds);
       }
     },
-    [onDeleteHistorySession, onDeleteHistorySessions, sessionIdsInTitleTab],
+    [onDeleteHistorySession, onDeleteHistorySessions, sessionIdsInTitleTab, sessionsRef],
   );
 
   return { onArchiveTitleTab, onDeleteTitleTab };
