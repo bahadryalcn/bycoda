@@ -28,6 +28,10 @@ export type AssistantQuestionStatus = {
 /** A conservative escalation filter, never a permission or semantic-safety grant. */
 const ownerTopic =
   /(?:\b(?:approv\w*|permission\w*|authoriz\w*|privileg\w*|credential\w*|password\w*|secret\w*|token\w*|api[ -]?key|sudo|admin\w*|install\w*|uninstall\w*|delet\w*|remov\w*|publish\w*|deploy\w*|push\w*|merg\w*|send\w*|email\w*|payment\w*|purchas\w*|pay|buy|upload\w*|network\w*)\b|izin|onay|yetki|parola|şifre|kimlik bilg|gizli|yükle|kurulum|sil(?:me|mek|meli|insin|eyim|in|ebilir\w*)?\b|yayın|gönder|birleştir|ödeme|satın)/iu;
+/** Tests the text as written and Turkish-lowercased: `i` flag folding maps neither İ to i nor I to ı. */
+export function mentionsOwnerTopic(text: string): boolean {
+  return ownerTopic.test(text) || ownerTopic.test(text.toLocaleLowerCase("tr"));
+}
 export const assistantQuestionToken = hostQuestionToken;
 function questionReason(
   record: HostSession,
@@ -73,7 +77,7 @@ function questionReason(
   )
     return "This question exceeds the bounded routine-answer policy.";
   const source = JSON.stringify({ title: question.title, questions: question.questions });
-  if (ownerTopic.test(source))
+  if (mentionsOwnerTopic(source))
     return "This question concerns authority, publication, credentials, sending or destructive changes. Ask the owner.";
   return;
 }
@@ -231,7 +235,7 @@ export function validateAssistantQuestionReply(
       throw new Error("Choose only exact canonical question options.");
     if (
       custom !== undefined &&
-      (!item.allowCustom || !custom.trim() || custom.length > 1000 || ownerTopic.test(custom))
+      (!item.allowCustom || !custom.trim() || custom.length > 1000 || mentionsOwnerTopic(custom))
     )
       throw new Error("This custom answer needs owner review.");
     if (
@@ -240,7 +244,7 @@ export function validateAssistantQuestionReply(
         !selected.length ||
         !note.trim() ||
         note.length > 1000 ||
-        ownerTopic.test(note))
+        mentionsOwnerTopic(note))
     )
       throw new Error("This question note needs owner review.");
     if (!selected.length && !custom?.trim())
