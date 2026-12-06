@@ -298,13 +298,6 @@
   margin-block-end: var(--space-1);
 }
 
-/* The open run's trail: one full-width area after the cards, whichever card owns it. */
-.cardTrail {
-  grid-column: 1 / -1;
-  order: 1;
-  min-inline-size: 0;
-}
-
 .cardState {
   display: flex;
   min-inline-size: 0;

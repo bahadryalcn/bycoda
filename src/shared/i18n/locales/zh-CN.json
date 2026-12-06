@@ -15808,5 +15808,14 @@
   "Import error": "导入错误",
   "Server scope": "服务器范围",
   "Show all servers": "显示所有服务器",
-  "{p0} checks passed": "{p0} 项检查已通过"
+  "{p0} checks passed": "{p0} 项检查已通过",
+  "Open as tab": "作为标签页打开",
+  "Open this advisor in a workspace tab": "在工作区标签页中打开此顾问",
+  "Quote into chat": "引用到对话",
+  "Open this subagent in a workspace tab": "在工作区标签页中打开此子代理",
+  "This subagent is no longer in the session.": "此子代理已不在会话中。",
+  "Open the session that started it to see its activity.": "打开启动它的会话以查看其活动。",
+  "Subagent view": "子代理视图",
+  "Sheet": "侧边抽屉",
+  "Choose how subagents open: as a tab beside chat, in the top bar, or in the classic slide-over sheet.": "选择子代理的打开方式：在对话旁作为标签页、在顶部栏中，或使用经典侧边抽屉。"
 }

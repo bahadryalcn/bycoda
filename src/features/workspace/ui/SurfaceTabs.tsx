@@ -19,6 +19,7 @@ import {
   isReleaseNotesTab,
   isReviewTab,
   isSessionChangesTab,
+  isSubagentTab,
   isTerminalTab,
   type FilePaneTab,
   type PaneEdge,
@@ -45,6 +46,7 @@ import { FileActionError } from "../../files/ui/FileActionError";
 import { FileTypeIcon } from "../../files/ui/FileTypeIcon";
 import { useRemoteFolderBrowser } from "../../files/ui/useRemoteFolderBrowser";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
+import { SubagentTabIcon } from "../../sessions/public/SubagentTabView";
 import { TabLabel } from "../../../shared/ui/TabLabel";
 import { isRemoteProjectPath } from "../../projects/model/recents";
 import { adjacentItemId } from "../model/tabKeys";
@@ -276,6 +278,18 @@ export function surfaceTabPresentation(
       iconName: "AGENT",
       get tooltip() {
         return translate("{p0} · orchestration agent", { p0: name });
+      },
+    };
+  }
+
+  if (isSubagentTab(file)) {
+    const name = file.subagent.title.trim() || file.path.trim() || translate("Subagent");
+    return {
+      name,
+      label: name,
+      iconName: "AGENT",
+      get tooltip() {
+        return translate("Subagent: {p0}", { p0: name });
       },
     };
   }
@@ -611,6 +625,7 @@ export function SurfaceTabs({
             const review = isReviewTab(file) && !changes;
             const terminal = isTerminalTab(file);
             const agent = isAgentTab(file) ? file.agent : null;
+            const subagent = isSubagentTab(file) ? file.subagent : null;
             const { label, iconName, tooltip } = presentationOf(file);
             const tab = (
               <ActionHost
@@ -728,7 +743,11 @@ export function SurfaceTabs({
                     dirty ? `${tooltip} (${t("Unsaved changes")})` : tooltip,
                     errors,
                   )}
-                  tooltipWhen={isPlanTab(file) && !dirty && !errors ? "overflow" : "always"}
+                  tooltipWhen={
+                    (isPlanTab(file) || isSubagentTab(file)) && !dirty && !errors
+                      ? "overflow"
+                      : "always"
+                  }
                   onClick={(event) => {
                     // Selection stays here: a drag's trailing click must not select.
                     event.preventDefault();
@@ -742,6 +761,8 @@ export function SurfaceTabs({
                     <Terminal className="icon-sm shrink-0" strokeWidth={1.75} />
                   ) : agent ? (
                     <HarnessIcon harness={agent.harness} className="icon-sm shrink-0" />
+                  ) : subagent ? (
+                    <SubagentTabIcon subagent={subagent} />
                   ) : changes || commit || review ? (
                     <GitCompare className="icon-sm shrink-0" strokeWidth={1.75} />
                   ) : (

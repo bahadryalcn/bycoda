@@ -5,13 +5,18 @@ import { errorText } from "../../../shared/lib/errors";
 import {
   FILE_TAB_MODE_DEFAULT,
   LIVE_AGENTS_ENABLED_DEFAULT,
+  SUBAGENT_VIEW_MODE_DEFAULT,
   loadFileTabMode,
   subscribeFileTabMode,
   loadLiveAgentsEnabled,
   subscribeLiveAgentsEnabled,
+  loadSubagentViewMode,
+  subscribeSubagentViewMode,
   saveFileTabMode,
   saveLiveAgentsEnabled,
+  saveSubagentViewMode,
   type FileTabMode,
+  type SubagentViewMode,
 } from "../model/settings";
 import {
   Group,
@@ -143,6 +148,10 @@ export function WorkspacePage({ children }: { children?: ReactNode }) {
     loadFileTabMode,
     subscribeFileTabMode,
   );
+  const [subagentViewMode, setSubagentViewMode] = useStoredPreferenceState(
+    loadSubagentViewMode,
+    subscribeSubagentViewMode,
+  );
   const { commit, pending, feedback } = useConfirmedPreferences();
 
   const onLiveAgentsEnabled = (next: boolean) => {
@@ -161,6 +170,15 @@ export function WorkspacePage({ children }: { children?: ReactNode }) {
         setFileTabMode(loadFileTabMode());
       },
       verify: () => loadFileTabMode() === next,
+    });
+  };
+  const onSubagentViewMode = (next: SubagentViewMode) => {
+    commit("subagent-view", {
+      write: () => {
+        saveSubagentViewMode(next);
+        setSubagentViewMode(loadSubagentViewMode());
+      },
+      verify: () => loadSubagentViewMode() === next,
     });
   };
 
@@ -194,6 +212,43 @@ export function WorkspacePage({ children }: { children?: ReactNode }) {
               },
             ]}
             onChange={onFileTabMode}
+          />
+        </Row>
+        <Row
+          id="subagent-view"
+          label={t("Subagent view")}
+          info={t(
+            "Choose how subagents open: as a tab beside chat, in the top bar, or in the classic slide-over sheet.",
+          )}
+          modified={subagentViewMode !== SUBAGENT_VIEW_MODE_DEFAULT && !pending("subagent-view")}
+          onReset={() => onSubagentViewMode(SUBAGENT_VIEW_MODE_DEFAULT)}
+          feedback={feedback("subagent-view")}
+        >
+          <Segmented
+            label={t("Subagent view")}
+            value={subagentViewMode}
+            disabled={pending("subagent-view")}
+            options={[
+              {
+                value: "pane",
+                get label() {
+                  return t("Beside chat");
+                },
+              },
+              {
+                value: "workspace",
+                get label() {
+                  return t("Top bar");
+                },
+              },
+              {
+                value: "sheet",
+                get label() {
+                  return t("Sheet");
+                },
+              },
+            ]}
+            onChange={onSubagentViewMode}
           />
         </Row>
       </Group>

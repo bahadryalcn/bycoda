@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { APPEARANCE_DEFAULTS } from "./appearancePreferences";
+import { BUNDLED_CODE_FONTS, BUNDLED_FONT_FACES, BUNDLED_INTERFACE_FONTS } from "./bundledFonts";
 import { isMonospaceFamily } from "./installedFonts";
 import {
   SYSTEM_FONT,
@@ -33,5 +34,26 @@ describe("font preferences", () => {
     expect(isMonospaceFamily("Consolas", fixed)).toBe(true);
     expect(isMonospaceFamily("Segoe UI", proportional)).toBe(false);
     expect(isMonospaceFamily("Broken", () => 0)).toBe(false);
+  });
+
+  it("bundles essential interface and code fonts with Turkish latin-ext coverage", () => {
+    const covers = (range: string, codePoint: number) =>
+      range.split(",").some((part) => {
+        const [start, end = start] = part.trim().replace(/^U\+/, "").split("-");
+        return codePoint >= parseInt(start!, 16) && codePoint <= parseInt(end!, 16);
+      });
+    const turkish = [..."ğüşıöçĞÜŞİÖÇ"].map((char) => char.codePointAt(0)!);
+    expect(BUNDLED_INTERFACE_FONTS).toContain("Inter");
+    expect(BUNDLED_CODE_FONTS).toContain("JetBrains Mono");
+    for (const family of [...BUNDLED_INTERFACE_FONTS, ...BUNDLED_CODE_FONTS]) {
+      const faces = BUNDLED_FONT_FACES[family];
+      expect(faces, family).toBeDefined();
+      for (const codePoint of turkish) {
+        expect(
+          faces!.some((face) => covers(face.unicodeRange, codePoint)),
+          family,
+        ).toBe(true);
+      }
+    }
   });
 });

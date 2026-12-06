@@ -36,6 +36,7 @@ export async function operatorCovers(
     return false;
   const { action, input } = operation;
   if (action !== "projects.organization.patch") return false;
+  if (input.projectId !== undefined && input.projectId !== source.projectId) return false;
   const change = input.change as { kind?: unknown } | null | undefined;
   if (typeof change?.kind !== "string" || !FOLDER_CHANGES.has(change.kind)) return false;
   // The run may have stopped, or an agent's message may have joined it, while this waited.

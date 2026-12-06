@@ -47,17 +47,27 @@ const rows = () =>
     group?: string;
   }[];
 
-it("offers the system default, then installed fonts, in the current language", () => {
+it("offers the system default, built-in fonts, then installed fonts, in the current language", () => {
   const render = () =>
     root.render(
       createElement(FontPicker, { label: "Interface font", value: "System", onChange: vi.fn() }),
     );
   act(render);
-  expect(rows().map((row) => row.value)).toEqual(["System", "Cascadia Code", "Segoe UI"]);
+  expect(rows().map((row) => row.value)).toEqual([
+    "System",
+    "Inter",
+    "Geist",
+    "DM Sans",
+    "Plus Jakarta Sans",
+    "Cascadia Code",
+    "Segoe UI",
+  ]);
   expect(host.textContent).toContain("en:System default");
+  expect(host.textContent).toContain("en:Built-in");
   state.locale = "tr";
   act(render);
   expect(host.textContent).toContain("tr:System default");
+  expect(host.textContent).toContain("tr:Built-in");
   expect(host.textContent).toContain("tr:Installed");
 });
 
@@ -74,6 +84,10 @@ it("lists only fixed-pitch fonts for code and keeps a saved font that is not ins
   );
   expect(rows()).toEqual([
     expect.objectContaining({ value: "System" }),
+    expect.objectContaining({ value: "JetBrains Mono", group: "en:Built-in" }),
+    expect.objectContaining({ value: "Geist Mono", group: "en:Built-in" }),
+    expect.objectContaining({ value: "Fira Code", group: "en:Built-in" }),
+    expect.objectContaining({ value: "Source Code Pro", group: "en:Built-in" }),
     expect.objectContaining({ value: "Cascadia Code", group: "en:Installed" }),
     expect.objectContaining({ value: "Berkeley Mono", group: "en:Custom" }),
   ]);
@@ -93,5 +107,12 @@ it("replaces the system default with the leading choice", () => {
       }),
     ),
   );
-  expect(rows().map((row) => row.value)).toEqual(["__same", "Cascadia Code"]);
+  expect(rows().map((row) => row.value)).toEqual([
+    "__same",
+    "JetBrains Mono",
+    "Geist Mono",
+    "Fira Code",
+    "Source Code Pro",
+    "Cascadia Code",
+  ]);
 });

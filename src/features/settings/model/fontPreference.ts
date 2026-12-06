@@ -1,7 +1,7 @@
 /**
  * Appearance font preferences. A stored font is "System" (the platform default stack in
- * src/styles/index.css) or the family name of a font installed on this computer; the app bundles
- * no fonts. A family that is not installed falls back to the platform default in CSS.
+ * src/styles/index.css), one of the essential bundled fonts in bundledFonts.ts, or the family
+ * name of a font installed on this computer. Uninstalled non-bundled families fall back in CSS.
  */
 export const SYSTEM_FONT = "System";
 
