@@ -28,7 +28,11 @@ vi.mock("./appRequest", async (original) => ({
 }));
 vi.mock("../../../features/group-lock/model/groupLock", async (original) => ({
   ...(await original<typeof import("../../../features/group-lock/model/groupLock")>()),
-  getGroupLockView: () => ({ lock: { lockedProjectKeys: mocks.locked } }),
+  getGroupLockView: () => ({
+    groups: [],
+    assignments: {},
+    lock: { lockedProjectKeys: mocks.locked, lockedGroupIds: new Set<string>() },
+  }),
 }));
 vi.mock("./useHistorySourceRegistration", () => ({ useHistorySourceRegistration: () => {} }));
 import { useAppControlRequests, type AppControlRequestDeps } from "./useAppControlRequests";
@@ -394,6 +398,73 @@ it("delivers control to the intended window and disposes a late registration", a
     });
   } finally {
     await act(async () => first.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("uses preflight authorization for Room ui.tools.open so render failures do not start the effect", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let deliver!: (event: { payload: unknown }) => void;
+  mocks.label = "main";
+  mocks.listen.mockImplementation(async (_event: string, callback: typeof deliver) => {
+    deliver = callback;
+    return vi.fn();
+  });
+  mocks.invoke.mockReset().mockImplementation(async (method) => {
+    if (method === "control_desktop_authorize_effect") return true;
+  });
+  const openPanel = vi.fn(async () => {
+    throw new Error("Room browser source changed.");
+  });
+  const unregister = registerToolsUiControl(openPanel);
+  const { buildMobileProjectDirectory } =
+    await import("../../../features/projects/model/mobileProjectDirectory");
+  const prevProjects = localStorage.getItem("bycoda.recentProjects");
+  localStorage.setItem("bycoda.recentProjects", JSON.stringify([{ path: "/shop", openedAt: 1 }]));
+  expect(buildMobileProjectDirectory().projects.some((p) => p.cwd === "/shop")).toBe(true);
+  const deps = {
+    launchQuickSessionRef: { current: vi.fn() },
+    openChatRef: { current: vi.fn() },
+  } as unknown as AppControlRequestDeps;
+  function Harness() {
+    useAppControlRequests(deps);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Harness)));
+    deliver({
+      payload: {
+        id: "room-open-1",
+        namespace: "assistant-ui",
+        threadId: "thread-1",
+        environmentId: "host-1",
+        projectId: "proj-1",
+        targetProjectCwd: "/shop",
+        action: "ui.tools.open",
+        input: { tab: "browser", projectHost: true },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(mocks.invoke).toHaveBeenCalledWith("control_reply", {
+        id: "room-open-1",
+        response: { ok: false, error: "Room browser source changed." },
+      }),
+    );
+    const authCalls = mocks.invoke.mock.calls.filter(
+      ([method]) => method === "control_desktop_authorize_effect",
+    );
+    expect(authCalls).toEqual([
+      [
+        "control_desktop_authorize_effect",
+        { id: "room-open-1", action: "ui.tools.open", preflight: true },
+      ],
+    ]);
+  } finally {
+    if (prevProjects === null) localStorage.removeItem("bycoda.recentProjects");
+    else localStorage.setItem("bycoda.recentProjects", prevProjects);
+    await act(async () => root.unmount());
+    unregister();
     vi.unstubAllGlobals();
   }
 });

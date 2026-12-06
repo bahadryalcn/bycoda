@@ -15,6 +15,7 @@ vi.mock("../../../features/group-lock/model/groupLock", () => ({
   getGroupLockView: () => ({ lock: { lockedProjectKeys: mocks.locked } }),
 }));
 vi.mock("./appRequest", () => ({
+  AppRequestRefusedError: class extends Error {},
   AppRequestUnknownError: class extends Error {},
   sendAppRequest: mocks.send,
   readAppRequest: mocks.read,
@@ -30,7 +31,7 @@ vi.mock("../../../features/connections/model/sessionMachineTarget", () => ({
   remoteSessionProject: mocks.remote,
 }));
 
-import { AppRequestUnknownError } from "./appRequest";
+import { AppRequestRefusedError, AppRequestUnknownError } from "./appRequest";
 import { readRoomSubmission, submitRoomSession } from "./roomSessionSubmit";
 
 const target = { projectCwd: "C:/shop", valid: () => true };
@@ -171,4 +172,37 @@ it("reads a submission from the Host and never sends", async () => {
   mocks.read.mockRejectedValue(new Error("offline"));
   expect(await readRoomSubmission(lookup, target, allowed)).toMatchObject({ state: "unknown" });
   expect(mocks.send).not.toHaveBeenCalled();
+});
+
+it("keeps preflight authorization separate from dispatch admission", async () => {
+  const calls: (boolean | undefined)[] = [];
+  const authorize = vi.fn(async (preflight?: boolean) => {
+    calls.push(preflight);
+    return true;
+  });
+  mocks.send.mockImplementationOnce(async ({ admit }) => {
+    await admit("preflight");
+    throw new Error("Session is busy or has an unsent draft.");
+  });
+  await expect(submitRoomSession(input, target, authorize)).rejects.toThrow(
+    "Session is busy or has an unsent draft.",
+  );
+  expect(calls.length).toBeGreaterThan(0);
+  expect(calls.every((preflight) => preflight === true)).toBe(true);
+
+  calls.length = 0;
+  let valid = true;
+  const raceAuthorize = vi.fn(async (preflight?: boolean) => {
+    calls.push(preflight);
+    if (preflight === false) valid = false;
+    return true;
+  });
+  mocks.send.mockImplementationOnce(async ({ admit }) => {
+    await admit("dispatch");
+    return { alreadyRecorded: false, draft: false };
+  });
+  await expect(
+    submitRoomSession(input, { ...target, valid: () => valid }, raceAuthorize),
+  ).rejects.toBeInstanceOf(AppRequestRefusedError);
+  expect(calls[calls.length - 1]).toBe(false);
 });

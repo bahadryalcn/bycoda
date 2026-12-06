@@ -5,7 +5,12 @@ import type { Session } from "../../../features/sessions/model/session";
 import { orchestrator } from "../../../features/orchestration/model/orchestration";
 import { getSession } from "../../../features/sessions/data/sessionStore";
 import { sessionsRef } from "../../../features/sessions/model/sessionsStore";
-import { AppRequestUnknownError, readAppRequest, sendAppRequest } from "./appRequest";
+import {
+  AppRequestRefusedError,
+  AppRequestUnknownError,
+  readAppRequest,
+  sendAppRequest,
+} from "./appRequest";
 import { hasOtherOwner, isChatLocked } from "./appAccess";
 
 type RoomTarget = { projectCwd: string; valid: () => boolean };
@@ -30,10 +35,15 @@ function roomMayUse(session: Session, projectCwd: string): boolean {
 
 async function roomAdmission(
   target: RoomTarget | undefined,
-  authorize: () => Promise<boolean>,
+  authorize: (preflight?: boolean) => Promise<boolean>,
+  preflight = false,
 ): Promise<RoomTarget> {
-  if (!target || !target.valid() || !(await authorize()) || !target.valid())
+  if (!target || !target.valid() || !(await authorize(preflight)))
     throw new Error("Assistant Room target or authority is unavailable.");
+  if (!target.valid())
+    throw preflight
+      ? new Error("Assistant Room target or authority is unavailable.")
+      : new AppRequestRefusedError("Assistant Room target or authority is unavailable.");
   return target;
 }
 
@@ -47,7 +57,7 @@ const findSession = async (id: string) =>
 export async function submitRoomSession(
   input: Record<string, unknown>,
   room: RoomTarget | undefined,
-  authorize: () => Promise<boolean>,
+  authorize: (preflight?: boolean) => Promise<boolean>,
   open?: (sessionId: string) => Promise<boolean>,
 ) {
   const { requestId, sessionId, text } = input;
@@ -62,9 +72,9 @@ export async function submitRoomSession(
     text.length > 16000
   )
     throw new Error("Invalid Room session submission.");
-  const target = await roomAdmission(room, authorize);
+  const target = await roomAdmission(room, authorize, true);
   const session = await findSession(sessionId);
-  await roomAdmission(target, authorize);
+  await roomAdmission(target, authorize, true);
   if (!session || session.id !== sessionId || !roomMayUse(session, target.projectCwd))
     throw new Error("Session is unavailable as a local desktop target.");
   const { alreadyRecorded } = await sendAppRequest({
@@ -76,12 +86,18 @@ export async function submitRoomSession(
     open,
     // Only for a new message: one that the Host already took keeps its answer.
     allows: (host) => roomMayUse(host, target.projectCwd) && !hasOtherOwner(host),
-    admit: async () => {
-      await roomAdmission(target, authorize);
+    admit: async (phase) => {
       // Its own folder can be locked although the Room's project is not.
       const current = sessionsRef.current.find((entry) => entry.id === session.id) ?? session;
       if (!roomMayUse(current, target.projectCwd))
         throw new Error("Session is unavailable as a local desktop target.");
+      const preflight = phase !== "dispatch";
+      await roomAdmission(target, authorize, preflight);
+      const after = sessionsRef.current.find((entry) => entry.id === session.id) ?? session;
+      if (!roomMayUse(after, target.projectCwd))
+        throw preflight
+          ? new Error("Session is unavailable as a local desktop target.")
+          : new AppRequestRefusedError("Session is unavailable as a local desktop target.");
     },
   });
   // The message is recorded, but a Room that lost its authority may not learn that.
