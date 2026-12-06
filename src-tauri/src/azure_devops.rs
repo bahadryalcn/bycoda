@@ -1799,24 +1799,77 @@ fn azure_get_bytes(config: &AzureDevOpsConfig, path: &str) -> Result<(Vec<u8>, b
     Ok((bytes, truncated))
 }
 
+/// Streams the whole response and keeps only its final `max_bytes`, for a log whose
+/// end matters; `true` when earlier bytes were dropped.
+fn azure_get_tail(
+    config: &AzureDevOpsConfig,
+    path: &str,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, bool), String> {
+    let url = format!("{}{}", config.url.trim_end_matches('/'), path);
+    let response = azure_ok_response(
+        azure_agent()
+            .get(&url)
+            .set("Authorization", &basic_auth(&config.token))
+            .set("Accept", "text/plain")
+            .set("User-Agent", USER_AGENT)
+            .call(),
+    )?;
+    let status = response.status();
+    let (bytes, cut) = read_tail(response.into_reader(), max_bytes)
+        .map_err(|_| "Azure DevOps returned an unreadable response".to_string())?;
+    if !(200..300).contains(&status) {
+        return Err(azure_http_error(status, &String::from_utf8_lossy(&bytes)));
+    }
+    Ok((bytes, cut))
+}
+
+/// Reads `reader` to its end holding at most about `2 * max_bytes`, and returns the
+/// final `max_bytes` and whether anything before them was dropped.
+fn read_tail(mut reader: impl Read, max_bytes: usize) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut tail = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    let mut cut = false;
+    loop {
+        let read = reader.read(&mut chunk)?;
+        if read == 0 {
+            break;
+        }
+        tail.extend_from_slice(&chunk[..read]);
+        if tail.len() > 2 * max_bytes {
+            tail.drain(..tail.len() - max_bytes);
+            cut = true;
+        }
+    }
+    if tail.len() > max_bytes {
+        tail.drain(..tail.len() - max_bytes);
+        cut = true;
+    }
+    Ok((tail, cut))
+}
+
+fn azure_ok_response(
+    result: Result<ureq::Response, ureq::Error>,
+) -> Result<ureq::Response, String> {
+    match result {
+        Ok(response) => Ok(response),
+        Err(ureq::Error::Status(401, _) | ureq::Error::Status(403, _)) => {
+            Err("Azure DevOps personal access token is invalid or lacks permission".into())
+        }
+        Err(ureq::Error::Status(404, _)) => Err("Azure DevOps did not find that item".into()),
+        Err(ureq::Error::Status(status, response)) => {
+            let body = response.into_string().unwrap_or_default();
+            Err(azure_http_error(status, &body))
+        }
+        Err(_) => Err("Could not reach Azure DevOps".into()),
+    }
+}
+
 fn read_azure_bytes(
     result: Result<ureq::Response, ureq::Error>,
     max_bytes: Option<usize>,
 ) -> Result<(Vec<u8>, u16, bool), String> {
-    let response = match result {
-        Ok(response) => response,
-        Err(ureq::Error::Status(401, _) | ureq::Error::Status(403, _)) => {
-            return Err("Azure DevOps personal access token is invalid or lacks permission".into());
-        }
-        Err(ureq::Error::Status(404, _)) => {
-            return Err("Azure DevOps did not find that item".into());
-        }
-        Err(ureq::Error::Status(status, response)) => {
-            let body = response.into_string().unwrap_or_default();
-            return Err(azure_http_error(status, &body));
-        }
-        Err(_) => return Err("Could not reach Azure DevOps".into()),
-    };
+    let response = azure_ok_response(result)?;
     let status = response.status();
     let truncated = response
         .header("x-ms-continuationtoken")
