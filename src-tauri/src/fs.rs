@@ -4984,6 +4984,8 @@ pub(crate) fn git_github_work_item_thread_for_token(
     } else {
         GITHUB_ISSUE_THREAD_QUERY
     };
+    // `-f` keeps owner and name strings: `-F` would turn a numeric repository such as `2048` into a
+    // JSON number, which GitHub rejects for a `String!` variable.
     let owner_field = format!("owner={owner}");
     let name_field = format!("name={name}");
     let number_field = format!("number={number}");
@@ -4992,9 +4994,9 @@ pub(crate) fn git_github_work_item_thread_for_token(
         "graphql",
         "-f",
         &format!("query={query}"),
-        "-F",
+        "-f",
         &owner_field,
-        "-F",
+        "-f",
         &name_field,
         "-F",
         &number_field,
