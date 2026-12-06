@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { ensureVoicePython } from "./voice-python-install";
 import { cudaTorchIndexes, detectNvidiaGpu, type NvidiaGpu } from "./voice-gpu";
-import { VoiceModelsService } from "./voice-models";
+import { folderBytes, VoiceModelsService } from "./voice-models";
 import {
   inspectVoiceRuntime,
   voiceRuntimeConfig,
@@ -22,7 +22,21 @@ export type VoiceSetupStatus = {
   detail?: string;
 };
 
-type Run = (program: string, args: string[], signal: AbortSignal) => Promise<string>;
+type RunOptions = {
+  /**
+   * Folders whose growth proves a command is still downloading. Without a terminal pip and
+   * the Hugging Face hub print nothing while one large file arrives.
+   */
+  watch?: readonly string[];
+  /** Temporary folder for the command, so pip's in-progress downloads land in `watch`. */
+  tmpdir?: string;
+};
+type Run = (
+  program: string,
+  args: string[],
+  signal: AbortSignal,
+  options?: RunOptions,
+) => Promise<string>;
 type Dependencies = {
   inspect: (value?: unknown) => Promise<VoiceRuntimeStatus>;
   run: Run;
@@ -98,7 +112,13 @@ const GPU_INSTALL_FAILED =
   "GPU support could not be installed. Choose CPU or Automatic in voice settings, or try again.";
 
 /** Replaces the CPU-only PyTorch wheel with the newest CUDA build this driver supports. */
-async function installCudaTorch(python: string, gpu: NvidiaGpu, run: Run, signal: AbortSignal) {
+async function installCudaTorch(
+  python: string,
+  gpu: NvidiaGpu,
+  run: Run,
+  signal: AbortSignal,
+  options: RunOptions,
+) {
   for (const index of cudaTorchIndexes(gpu.cuda)) {
     signal.throwIfAborted();
     try {
@@ -134,6 +154,7 @@ async function installCudaTorch(python: string, gpu: NvidiaGpu, run: Run, signal
           `torch==${version}`,
         ],
         signal,
+        options,
       );
       return;
     } catch {
@@ -144,14 +165,17 @@ async function installCudaTorch(python: string, gpu: NvidiaGpu, run: Run, signal
   throw new Error(GPU_INSTALL_FAILED);
 }
 
-/** A setup command is killed after this long without any output (a stalled link). */
+/** A setup command is killed after this long without output or download growth (a stalled link). */
 const SETUP_IDLE_TIMEOUT_MS = 30 * 60_000;
 /** Ceiling for one setup command, matching the model manager's overall download cap. */
 const SETUP_MAX_TIMEOUT_MS = 6 * 60 * 60_000;
+/** How often the watched download folders are measured. */
+const SETUP_PROGRESS_POLL_MS = 30_000;
 
 /** Shell-free, bounded, cancellable child commands. Pip never targets system Python. */
-const run: Run = (program, args, signal) =>
+export const runSetupCommand: Run = (program, args, signal, options = {}) =>
   new Promise((resolve, reject) => {
+    const { tmpdir, watch = [] } = options;
     const child = spawn(program, args, {
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
@@ -164,6 +188,7 @@ const run: Run = (program, args, signal) =>
         // Use the standard resumable HTTP transport. XET repeatedly failed to
         // start large model transfers on the verified macOS setup path.
         HF_HUB_DISABLE_XET: "1",
+        ...(tmpdir ? { TMPDIR: tmpdir, TEMP: tmpdir, TMP: tmpdir } : {}),
       },
     });
     const outputDecoder = new StringDecoder("utf8");
@@ -173,6 +198,7 @@ const run: Run = (program, args, signal) =>
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let hardTimer: ReturnType<typeof setTimeout> | undefined;
+    let progress: ReturnType<typeof setInterval> | undefined;
     const kill = () => {
       if (!child.pid) return;
       if (process.platform === "win32") {
@@ -191,6 +217,7 @@ const run: Run = (program, args, signal) =>
       settled = true;
       clearTimeout(timer);
       clearTimeout(hardTimer);
+      clearInterval(progress);
       signal.removeEventListener("abort", abort);
       if (error) reject(error);
       else resolve(output);
@@ -203,8 +230,8 @@ const run: Run = (program, args, signal) =>
       kill();
       finish(new Error("Installation timed out. Check your connection and try again."));
     };
-    // Stop a stalled command, not a slow one: any output renews the idle wait, and a hard cap
-    // still bounds a command that keeps printing forever.
+    // Stop a stalled command, not a slow one: any output or download growth renews the idle
+    // wait, and a hard cap still bounds a command that keeps going forever.
     timer = setTimeout(timeout, SETUP_IDLE_TIMEOUT_MS);
     hardTimer = setTimeout(timeout, SETUP_MAX_TIMEOUT_MS);
     const renewIdle = () => {
@@ -212,6 +239,27 @@ const run: Run = (program, args, signal) =>
       clearTimeout(timer);
       timer = setTimeout(timeout, SETUP_IDLE_TIMEOUT_MS);
     };
+    if (watch.length) {
+      let measuring = false;
+      let last: number | undefined;
+      progress = setInterval(() => {
+        if (measuring) return;
+        measuring = true;
+        void Promise.all(watch.map(folderBytes))
+          .then((sizes) => {
+            const total = sizes.reduce((sum, size) => sum + size, 0);
+            // Finished temporary files disappear, so compare with the previous sample only.
+            if (last !== undefined && total > last) renewIdle();
+            last = total;
+          })
+          // A folder that is mid-write only skips one sample.
+          .catch(() => undefined)
+          .finally(() => {
+            measuring = false;
+          });
+      }, SETUP_PROGRESS_POLL_MS);
+      progress.unref?.();
+    }
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) abort();
     child.stdout.on("data", (chunk: Buffer) => {
@@ -240,7 +288,7 @@ export class VoiceSetupService {
   constructor(dependencies: Partial<Dependencies> = {}) {
     this.dependencies = {
       inspect: inspectVoiceRuntime,
-      run,
+      run: runSetupCommand,
       mkdir: (path) => mkdir(path, { recursive: true }),
       home: homedir(),
       platform: process.platform,
@@ -324,6 +372,11 @@ export class VoiceSetupService {
       await run(found.python, ["-m", "venv", directory], signal);
     }
     stage("packages");
+    // Pip downloads into its temporary folder and the hub into the model folders; their growth
+    // keeps a silent multi-gigabyte download (a CUDA wheel, VoxCPM2 weights) from timing out.
+    const tmpdir = join(directory, "tmp");
+    await mkdir(tmpdir);
+    const pipProgress: RunOptions = { tmpdir, watch: [tmpdir] };
     await run(
       python,
       [
@@ -343,6 +396,7 @@ export class VoiceSetupService {
               ["supertonic==1.3.1"]),
       ],
       signal,
+      pipProgress,
     );
     // Recognition uses the GPU through CTranslate2, independent of the voice engine.
     let gpuFound = false;
@@ -357,7 +411,7 @@ export class VoiceSetupService {
         if (current.accelerated === false) {
           stage("gpu");
           try {
-            await installCudaTorch(python, gpu, run, signal);
+            await installCudaTorch(python, gpu, run, signal, pipProgress);
           } catch (cause) {
             // Automatic mode still finishes with a working CPU voice.
             if (config.device === "gpu" || signal.aborted) throw cause;
@@ -384,6 +438,7 @@ export class VoiceSetupService {
         ...(gpuFound ? [join(directory, "models", "whisper-large-v3-turbo")] : []),
       ],
       signal,
+      { watch: [join(directory, "models")] },
     );
     const downloaded = voiceRuntimeConfig(JSON.parse(output.trim().split(/\r?\n/).at(-1) ?? ""));
     stage("checking");
