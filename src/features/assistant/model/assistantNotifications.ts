@@ -17,6 +17,11 @@ type Ports = {
   storage?: Pick<Storage, "getItem" | "setItem">;
 };
 const KEY = "bycoda.assistant.notification-ack-pending.v1";
+const MAX_DELIVERIES_PER_CHECK = 5;
+const PROJECTLESS_DESKTOP_KINDS: ReadonlySet<AssistantNotification["kind"]> = new Set([
+  "budget.exhausted",
+  "reminder",
+]);
 
 /** Persist successful native outcomes before retrying a failed Host acknowledgement. */
 /** The only snapshot fields delivery reads, so callers can pass a narrow selection. */
@@ -76,20 +81,32 @@ export class AssistantNotificationDelivery {
       const handled = new Set(this.delivered);
       for (const id of Array.from(this.delivered)) await this.acknowledge(id);
       if (!snapshot.profile.enabled || !snapshot.profile.setupComplete) return;
-      for (const candidate of (snapshot.notifications ?? []).slice(0, 5)) {
+      const projectPaths = new Map<string, Promise<string | undefined>>();
+      const resolveProjectPath = (id: string) => {
+        let pending = projectPaths.get(id);
+        if (!pending) {
+          pending = this.ports.projectPath(id);
+          projectPaths.set(id, pending);
+        }
+        return pending;
+      };
+      let deliveredCount = 0;
+      for (const candidate of snapshot.notifications ?? []) {
+        if (deliveredCount >= MAX_DELIVERIES_PER_CHECK) break;
         if (!candidate.eligible || handled.has(candidate.id)) continue;
         const notification = await this.ports.current(candidate.id);
         if (!notification?.eligible) continue;
         const projectIds =
           notification.projectIds ??
           (notification.projectId ? [notification.projectId] : undefined);
-        if (!projectIds && notification.kind !== "budget.exhausted") continue;
-        const paths = await Promise.all((projectIds ?? []).map((id) => this.ports.projectPath(id)));
+        if (!projectIds && !PROJECTLESS_DESKTOP_KINDS.has(notification.kind)) continue;
+        const paths = await Promise.all((projectIds ?? []).map(resolveProjectPath));
         if (paths.some((path) => !path)) continue;
         const verifiedPaths = paths as string[];
         // Lead ownership can change while resolving an authoritative project.
         if (!(await this.ports.lead())) return;
         if (!(await this.ports.deliver(notification, verifiedPaths[0], verifiedPaths))) continue;
+        deliveredCount++;
         this.delivered.add(notification.id);
         this.save();
         await this.acknowledge(notification.id);
