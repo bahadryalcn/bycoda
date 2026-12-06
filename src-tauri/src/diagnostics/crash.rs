@@ -1,13 +1,14 @@
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 const MESSAGE_LIMIT: usize = 2000;
 const BACKTRACE_LIMIT: usize = 20_000;
 static CRASH_PATH: OnceLock<PathBuf> = OnceLock::new();
 /// Set once this process wrote a marker, so a clean exit can tell a recovered panic from a crash.
-static WROTE_MARKER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WROTE_MARKER: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,11 +73,22 @@ fn record(info: &std::panic::PanicHookInfo<'_>) {
         app_version: env!("CARGO_PKG_VERSION").to_string(),
     };
     if let Ok(raw) = serde_json::to_vec(&marker) {
-        if write_atomic(path, &raw).is_ok() {
-            WROTE_MARKER.store(true, std::sync::atomic::Ordering::SeqCst);
-        }
+        write_marker(path, &raw, &WROTE_MARKER);
     }
     super::file_log::flush();
+}
+
+/// Writes this process's marker unless an earlier run's unreported marker is on disk: a
+/// panic this process may survive must not replace it, or the clean exit would delete it.
+pub(super) fn write_marker(path: &Path, raw: &[u8], wrote: &AtomicBool) -> bool {
+    if !wrote.load(Ordering::SeqCst) && path.exists() {
+        return false;
+    }
+    let written = write_atomic(path, raw).is_ok();
+    if written {
+        wrote.store(true, Ordering::SeqCst);
+    }
+    written
 }
 
 fn now_rfc3339() -> String {
@@ -131,8 +143,12 @@ pub(super) fn installed_path() -> Option<&'static PathBuf> {
 /// background thread) is not a crash, so its marker is removed. A marker from an earlier run
 /// that the user has not answered yet stays.
 pub(crate) fn clear_recovered_on_exit() {
-    if WROTE_MARKER.swap(false, std::sync::atomic::Ordering::SeqCst) {
-        let _ = remove_marker(CRASH_PATH.get().map(PathBuf::as_path));
+    clear_recovered(CRASH_PATH.get().map(PathBuf::as_path), &WROTE_MARKER);
+}
+
+pub(super) fn clear_recovered(path: Option<&Path>, wrote: &AtomicBool) {
+    if wrote.swap(false, Ordering::SeqCst) {
+        let _ = remove_marker(path);
     }
 }
 
