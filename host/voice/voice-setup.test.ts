@@ -392,7 +392,14 @@ it("keeps a silent command alive while its download grows and stops one that sta
     const outcome = expect(stalled).rejects.toThrow("timed out");
     await vi.advanceTimersByTimeAsync(31 * 60_000);
     await outcome;
-    expect(children[1].kill).toHaveBeenCalled();
+    // Windows stops the whole process tree with taskkill; elsewhere the child is signalled.
+    if (process.platform === "win32")
+      expect(spawn).toHaveBeenLastCalledWith(
+        "taskkill",
+        ["/PID", "4242", "/T", "/F"],
+        expect.objectContaining({ windowsHide: true }),
+      );
+    else expect(children[1].kill).toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
   }
