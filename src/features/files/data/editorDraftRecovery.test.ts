@@ -532,6 +532,13 @@ describe("local Native editor recovery catalog and copy", () => {
     expect(f.puts()).toHaveLength(1);
   });
 
+  it("releases settled preparations so restores repeated over time never hit the table capacity", async () => {
+    const f = fixture();
+    for (let n = 0; n < 70; n++)
+      await f.prepareEditorDraftRestore(f.locator, { documentId: crypto.randomUUID() });
+    expect(f.observation().preparations).toBeLessThanOrEqual(64);
+  });
+
   it("joins concurrent requests for the same target and bounds their waiter reactions", async () => {
     const f = fixture();
     const held = f.holdRead();

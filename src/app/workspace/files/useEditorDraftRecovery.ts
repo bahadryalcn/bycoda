@@ -107,6 +107,11 @@ export function useEditorDraftRecovery(dependencies: Dependencies) {
         intention = undefined;
       }
       if (!intention) {
+        // Restored tabs that were closed since no longer need their remembered target.
+        if (intentions.current.size >= 64)
+          for (const [other, value] of intentions.current)
+            if (value.opened && !value.pending && !latest.current.isTargetOpen(value.documentId))
+              intentions.current.delete(other);
         if (intentions.current.size >= 64) {
           setErrors((previous) => new Set(previous).add(key));
           return Promise.reject(new Error("Recovery capacity reached"));

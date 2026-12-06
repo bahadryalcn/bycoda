@@ -126,6 +126,8 @@ type Entry = {
   ownerEpoch?: string;
   readEpoch?: string;
   accepted: boolean;
+  /** Bytes charged to the prepared-record budget for `record`. */
+  charge?: number;
   rejectedCapture?: boolean;
   pending?: Promise<PreparedEditorDraftRestore>;
   result?: PreparedEditorDraftRestore;
@@ -340,6 +342,18 @@ function implement(options: Options, state: Runtime) {
       }),
     );
   }
+  /**
+   * Releases the oldest preparations with no work in flight (and their byte charge) until
+   * `enough()` holds, so restores repeated over a window's life never exhaust the budget.
+   */
+  function evictSettled(enough: () => boolean, keep?: Entry) {
+    for (const [id, candidate] of state.entries) {
+      if (enough()) return;
+      if (candidate === keep || candidate.pending) continue;
+      state.retainedBytes -= candidate.charge ?? 0;
+      state.entries.delete(id);
+    }
+  }
   async function prepareActual(entry: Entry): Promise<PreparedEditorDraftRestore> {
     if (!entry.record) {
       const { record, ownerEpoch } = await readActual(entry.source);
@@ -349,9 +363,11 @@ function implement(options: Options, state: Runtime) {
           (record.payload.serializedText?.length ?? 0)) *
           2 +
         1024;
+      evictSettled(() => state.retainedBytes + charge <= MAX_PREPARED_BYTES, entry);
       if (state.retainedBytes + charge > MAX_PREPARED_BYTES)
         throw new EditorDraftRecoveryError("capacity");
       state.retainedBytes += charge;
+      entry.charge = charge;
       entry.record = record;
       entry.readEpoch = ownerEpoch;
     }
@@ -473,6 +489,7 @@ function implement(options: Options, state: Runtime) {
     if (entry && JSON.stringify(entry.source) !== JSON.stringify(source))
       throw new EditorDraftRecoveryError("target-conflict");
     if (!entry) {
+      evictSettled(() => state.entries.size < 64);
       if (state.entries.size >= 64) throw new EditorDraftRecoveryError("capacity");
       entry = { source, documentId, accepted: false };
       state.entries.set(documentId, entry);
