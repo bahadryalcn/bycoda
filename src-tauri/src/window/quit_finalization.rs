@@ -54,11 +54,27 @@ fn start_run(app: &AppHandle, restart: bool) {
         log::info!("quit request skipped during WebView2 recovery");
         return;
     }
-    let mut labels = workspace_labels(app);
+    let labels = workspace_labels(app);
     if labels.is_empty() && crate::host_lifecycle::owned_pid().is_some() {
-        // A dock-only app must still be able to ask before interrupting its Host.
-        let _ = super::show_hidden_or_open_new(app);
-        labels = workspace_labels(app);
+        // A dock-only app must still be able to ask before interrupting its Host. A window
+        // opened here cannot exist before this main-thread call returns, so the decision runs
+        // off the main thread (the activity read is a blocking HTTP call).
+        let app = app.clone();
+        std::thread::spawn(move || {
+            match no_window_quit(&crate::host_lifecycle::quit_activity()) {
+                NoWindowQuit::Finalize => {
+                    RESTART.store(restart, Ordering::SeqCst);
+                    confirm_quit(app);
+                }
+                NoWindowQuit::ShowWork => {
+                    // The Host is busy or unreadable: show a window instead of stopping its
+                    // work; quitting again from it runs the regular poll and confirmation.
+                    log::info!("quit deferred: the owned Host has work and no window is open");
+                    let _ = super::show_hidden_or_open_new(&app);
+                }
+            }
+        });
+        return;
     }
     if labels.is_empty() {
         RESTART.store(restart, Ordering::SeqCst);
@@ -81,6 +97,21 @@ fn start_run(app: &AppHandle, restart: bool) {
     // ast-grep-ignore: rust-emit-broadcast -- the quit poll must reach every workspace window
     let _ = app.emit(QUIT_POLL, id);
     watch_stage(app, id, Stage::Polling, POLL_TIMEOUT);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum NoWindowQuit {
+    Finalize,
+    ShowWork,
+}
+
+/// Quit with no workspace window and an owned Host: stop it only when it reports no work.
+fn no_window_quit(activity: &crate::host_lifecycle::Activity) -> NoWindowQuit {
+    if activity.count() == 0 && !activity.unknown {
+        NoWindowQuit::Finalize
+    } else {
+        NoWindowQuit::ShowWork
+    }
 }
 
 /// Persist already happened in JS. Show windows so window-state doesn't save hidden.
@@ -127,5 +158,21 @@ mod tests {
         let finalizing = AtomicBool::new(false);
         assert!(begin_finalization(&finalizing));
         assert!(!begin_finalization(&finalizing));
+    }
+
+    #[test]
+    fn a_windowless_quit_stops_the_host_only_when_it_reports_no_work() {
+        use crate::host_lifecycle::Activity;
+        assert_eq!(no_window_quit(&Activity::default()), NoWindowQuit::Finalize);
+        let busy = Activity {
+            automations: 1,
+            ..Activity::default()
+        };
+        assert_eq!(no_window_quit(&busy), NoWindowQuit::ShowWork);
+        let unknown = Activity {
+            unknown: true,
+            ..Activity::default()
+        };
+        assert_eq!(no_window_quit(&unknown), NoWindowQuit::ShowWork);
     }
 }
