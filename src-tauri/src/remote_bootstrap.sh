@@ -26,7 +26,7 @@ if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
     if command -v curl >/dev/null 2>&1; then
       curl --proto '=https' --proto-redir '=https' -fLsS --connect-timeout 15 --speed-limit 10240 --speed-time 60 "$1" -o "$2"
     elif command -v wget >/dev/null 2>&1; then
-      wget --https-only --timeout=180 -q -O "$2" "$1"
+      wget --https-only --timeout=180 -nv -O "$2" "$1"
     else
       echo 'Install curl or wget on this host and reconnect.' >&2; exit 1
     fi
@@ -34,7 +34,7 @@ if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
   if [ -n "$ARCHIVE" ]; then
     cp "$ARCHIVE" "$TMP/$FILE" && cp "$ARCHIVE.sha256" "$TMP/checksum" || { echo 'The bundled bycoda Host package is missing.' >&2; exit 1; }
   elif ! download "$RELEASE/$FILE" "$TMP/$FILE" || ! download "$RELEASE/$FILE.sha256" "$TMP/checksum"; then
-    echo "The bycoda Host package for version $VERSION is unavailable. Install a bycoda release that includes host packages." >&2; exit 1
+    echo "Could not download the bycoda Host package for version $VERSION from $RELEASE. Check that this server can reach it over HTTPS (proxy, firewall, DNS), or that this bycoda release includes host packages." >&2; exit 1
   fi
   EXPECTED=$(awk 'NR == 1 {print $1}' "$TMP/checksum")
   case "$EXPECTED" in *[!0-9a-f]*|'') echo 'Invalid host package checksum.' >&2; exit 1 ;; esac
