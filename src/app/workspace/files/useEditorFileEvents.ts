@@ -5,6 +5,7 @@ import {
   findSurfacePane,
   isFilesystemTab,
   pinEditorFile,
+  rebaseTerminalFile,
   selectPaneTab,
   surfacePanes,
   withSurfacePanes,
@@ -47,6 +48,15 @@ export function useEditorFileEvents(deps: EditorFileEventDeps): EditorFileEvents
                 ...(isFilesystemTab(file) ? { path: rebasePath(file.path, from, to) } : {}),
               })),
             })),
+            // Terminals keep their folder, or a respawned shell would start in the home directory.
+            ...(tab.terminalPanes
+              ? {
+                  terminalPanes: tab.terminalPanes.map((pane) => ({
+                    ...pane,
+                    files: pane.files.map((file) => rebaseTerminalFile(file, from, to)),
+                  })),
+                }
+              : {}),
           };
         }),
       );

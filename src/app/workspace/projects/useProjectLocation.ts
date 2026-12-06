@@ -19,6 +19,7 @@ import { synchronizeProjectLocation } from "../../../features/projects/model/pro
 import { folderRenameError } from "../../../features/projects/model/projectFolderRename";
 import { notifyDirsChanged } from "../../../features/files/model/fileTree";
 import { renamePath } from "../../../platform/tauri/fs";
+import { rebaseTerminalFile } from "../../../features/workspace/model/layout";
 import { isEqualOrInside, pathKey } from "../../../shared/lib/paths";
 import { t } from "../../../shared/i18n";
 import type { SidebarTabId } from "../../../features/settings/model/appearance";
@@ -101,7 +102,16 @@ export function useProjectLocationChange({
         setProjectCwd(to);
       }
       const nextDocks = projectTerminalsRef.current.map((dock) =>
-        sameProjectPath(dock.projectPath, from) ? { ...dock, projectPath: to } : dock,
+        sameProjectPath(dock.projectPath, from)
+          ? {
+              ...dock,
+              projectPath: to,
+              pane: {
+                ...dock.pane,
+                files: dock.pane.files.map((file) => rebaseTerminalFile(file, from, to)),
+              },
+            }
+          : dock,
       );
       projectTerminalsRef.current = nextDocks;
       setProjectTerminals(nextDocks);

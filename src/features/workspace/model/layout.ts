@@ -6,7 +6,7 @@ import {
   type TerminalMetaPatch,
 } from "../../terminal/model/terminalTab";
 import type { HarnessId } from "../../sessions/model/session";
-import { pathKey } from "../../../shared/lib/paths";
+import { pathKey, rebasePath } from "../../../shared/lib/paths";
 import {
   integrationLabel,
   type ChatIntegrationTarget,
@@ -393,6 +393,20 @@ export function newTerminalFile(
     terminal: true,
     ...(shellProfile ? { shellProfile } : {}),
   };
+}
+
+/**
+ * A terminal whose folder moved: its `cwd`/`projectCwd` follow the folder (a missing cwd would
+ * open the shell in the home directory), and a default title follows the new folder name.
+ * Other tabs and terminals outside the moved folder are returned unchanged.
+ */
+export function rebaseTerminalFile(file: FilePaneTab, from: string, to: string): FilePaneTab {
+  if (!isTerminalTab(file)) return file;
+  const cwd = rebasePath(file.cwd, from, to);
+  const projectCwd = file.projectCwd ? rebasePath(file.projectCwd, from, to) : undefined;
+  if (cwd === file.cwd && projectCwd === file.projectCwd) return file;
+  const path = file.path === defaultTerminalTitle(file.cwd) ? defaultTerminalTitle(cwd) : file.path;
+  return { ...file, path, cwd, ...(projectCwd ? { projectCwd } : {}) };
 }
 
 export function newTerminalWorkspaceTab(file: FilePaneTab): WorkspaceTab {
