@@ -139,14 +139,16 @@ export async function deletePerson(ctx: SocialActionContext, input: Record<strin
   for (const handle of person.handles) {
     const contact = await ctx.service.contact(handle.contactId);
     if (!contact) continue;
-    // Overwrites name and tags; opt-out cancels queued outreach to the contact.
-    await ctx.service.upsertContact(ctx.principal, {
+    // Withdraws consent, which cancels queued outreach to the contact; the upsert keeps fields it
+    // is not given, so the erase then clears name, tags, profile URL, language and history.
+    const withdrawn = await ctx.service.upsertContact(ctx.principal, {
       accountId: contact.accountId,
       platformId: contact.platformId,
       name: "Deleted contact",
       tags: [],
       consent: { allowed: false, source: "deleted", at: ctx.now() },
     });
+    await ctx.service.eraseContact(withdrawn);
     contacts++;
   }
   return { deleted: true, contacts };

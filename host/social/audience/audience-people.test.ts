@@ -139,7 +139,12 @@ describe("autonomy gate for non-owner writes", () => {
 describe("delete, merge and matching", () => {
   it("requires the confirmation word and leaves a suppression tombstone and an erased contact", async () => {
     const f = await fixture();
-    const contact = contactOf("acc-x", "u1", { name: "Ada" });
+    const contact = contactOf("acc-x", "u1", {
+      name: "Ada",
+      profileUrl: "https://x.com/ada",
+      language: "en",
+      history: [{ at: NOW, action: "replied" }] as never,
+    });
     f.contacts.set(contact.id, contact);
     await f.store.putPerson(
       person("p-a", {
@@ -158,7 +163,11 @@ describe("delete, merge and matching", () => {
     expect(await f.store.getPerson("p-a")).toBeUndefined();
     const tombstones = await f.store.findSuppressions({ platform: "x", platformId: "u1" });
     expect(tombstones.map((item) => item.reason)).toEqual(["deleted"]);
-    expect(f.contacts.get(contact.id)?.name).toBe("Deleted contact");
+    const erased = f.contacts.get(contact.id);
+    expect(erased?.name).toBe("Deleted contact");
+    expect(erased?.profileUrl).toBeUndefined();
+    expect(erased?.language).toBeUndefined();
+    expect(erased?.history).toEqual([]);
   });
 
   it("merges people that share an exact e-mail on an owner update", async () => {
