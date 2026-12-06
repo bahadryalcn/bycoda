@@ -543,9 +543,16 @@ export class SocialHttp {
     }
     if (parsed.hostname === "businessapi.snapchat.com" && value?.request_status === "ERROR")
       snapchatResponseError(value);
+    // X v2 reads can partially succeed: a 200 carries `data` for the available items and
+    // `errors` for the rest, and the X adapters report that as partial coverage.
+    const xPartial =
+      parsed.hostname === "api.x.com" &&
+      (options.method ?? "GET") === "GET" &&
+      value.data !== undefined &&
+      value.data !== null;
     if (
       (value.error && !(parsed.hostname === "open.tiktokapis.com" && value.error.code === "ok")) ||
-      value.errors?.length ||
+      (value.errors?.length && !xPartial) ||
       value.request_status === "ERROR"
     )
       throw new SocialPlatformError("rejected");
