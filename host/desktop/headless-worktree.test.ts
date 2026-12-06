@@ -190,6 +190,31 @@ it("surfaces the editors refusal instead of the generic terminal message", async
   );
 });
 
+it("stops waiting for a closed window's lease answer once it has been silent past the grace", async () => {
+  let at = 1_000_000;
+  const live = new DesktopLive(() => at, false, undefined);
+  const main = { clientId: "main", sessions: [] };
+  live.beat(main);
+  live.beat({ clientId: "window-1", sessions: [] });
+  at += 30_000;
+  live.beat(main);
+  await expect(live.withRemovalLease("early", "/repo", async () => {})).rejects.toThrow(
+    "native terminal usage",
+  );
+  at += 100_000;
+  live.beat(main);
+  const removal = live.withRemovalLease("job", "/repo", async (assertLease) => assertLease());
+  await vi.waitFor(() => {
+    const job = live.removalLeaseBeat(main).jobs.find((entry) => entry.path);
+    expect(job).toBeDefined();
+    live.removalLeaseBeat({
+      ...main,
+      removalLeaseReplies: [{ id: job!.id, release: false, granted: true }],
+    });
+  });
+  await expect(removal).resolves.toBeUndefined();
+});
+
 it("accepts a terminal-only grant: editors are the Host's own check, not the desktop's claim", async () => {
   await expect(attendedLease({ granted: true })).resolves.toBeUndefined();
 });
