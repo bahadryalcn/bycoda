@@ -44,6 +44,33 @@ it("runs a tick rescheduled from inside a write after that write's scope closed"
     await s.social.stop();
   }
 });
+it("arms the next tick while a slow draft generation is still running", async () => {
+  const s = await fixture();
+  await s.account("facebook");
+  let release!: (generated: boolean) => void;
+  const generating = vi
+    .spyOn(
+      s.social as unknown as { generateQueuedDraft(): Promise<boolean> },
+      "generateQueuedDraft",
+    )
+    .mockImplementation(() => new Promise<boolean>((resolve) => (release = resolve)));
+  const scheduler = s.social as unknown as { scheduleTick(delay: number): void };
+  const schedule = vi.spyOn(scheduler, "scheduleTick");
+  const tick = vi.spyOn(s.social, "tick");
+  await s.social.start();
+  try {
+    await vi.waitFor(() => expect(generating).toHaveBeenCalledTimes(1));
+    // Dispatch ended: the next timer tick is armed although the generation has not finished.
+    await vi.waitFor(() => expect(schedule.mock.calls.some(([delay]) => delay > 0)).toBe(true));
+    let settled = false;
+    void tick.mock.results[0]!.value.then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+  } finally {
+    release(false);
+    await s.social.stop();
+  }
+});
 it("pages owned publications by indexed identity without loading full account history", async () => {
   const s = await fixture();
   const account = await s.account("facebook");

@@ -5729,7 +5729,9 @@ export class SocialService implements SocialServiceApi {
     });
   }
   /** Runs a tick after `delay`, then schedules the next from what that tick found:
-   * every 5 s while there is work, backing off to `SOCIAL_IDLE_TICK_MS` when idle. */
+   * every 5 s while there is work, backing off to `SOCIAL_IDLE_TICK_MS` when idle. The next
+   * tick is armed once dispatch ends, not after the tick's background polls, outreach and
+   * generation, so a slow model call never holds due posts back. */
   private scheduleTick(delay: number): void {
     if (this.disposing) return;
     clearTimeout(this.timer);
@@ -5738,18 +5740,24 @@ export class SocialService implements SocialServiceApi {
     const token = ++this.tickToken;
     const fire = () => {
       this.tickActive = false;
-      void this.tick()
+      let armed = false;
+      const arm = async () => {
+        if (armed) return;
+        armed = true;
+        const stale = () =>
+          token !== this.tickToken || this.disposing || epoch !== this.backgroundEpoch;
+        if (stale()) return;
+        this.idleTicks = this.tickActive ? 0 : this.idleTicks + 1;
+        const next = await this.nextDelay();
+        // A write may have rescheduled while the delay was read; that newer, sooner tick wins.
+        if (stale()) return;
+        this.scheduleTick(next);
+      };
+      const armLogged = () =>
+        void arm().catch((error) => console.error("Social scheduling failed:", error));
+      void this.tick(armLogged)
         .catch((error) => console.error("Social scheduling failed:", error))
-        .then(async () => {
-          const stale = () =>
-            token !== this.tickToken || this.disposing || epoch !== this.backgroundEpoch;
-          if (stale()) return;
-          this.idleTicks = this.tickActive ? 0 : this.idleTicks + 1;
-          const next = await this.nextDelay();
-          // A write may have rescheduled while the delay was read; that newer, sooner tick wins.
-          if (stale()) return;
-          this.scheduleTick(next);
-        });
+        .then(armLogged);
     };
     // `this.timer` stays set while a tick runs: it also tells snapshots the scheduler is online.
     // A write's `wake()` reschedules from inside that write's database scope. The tick must not
@@ -5844,9 +5852,10 @@ export class SocialService implements SocialServiceApi {
       return false;
     }
   }
-  tick(): Promise<void> {
+  /** Resolves after the tick's background work too; `dispatched` runs once dispatch ended. */
+  tick(dispatched?: () => void): Promise<void> {
     if (this.disposing) return Promise.resolve();
-    const pending = this.tickOwned();
+    const pending = this.tickOwned(dispatched);
     this.activeTicks.add(pending);
     void pending.then(
       () => this.activeTicks.delete(pending),
@@ -5854,7 +5863,7 @@ export class SocialService implements SocialServiceApi {
     );
     return pending;
   }
-  private async tickOwned(): Promise<void> {
+  private async tickOwned(dispatched?: () => void): Promise<void> {
     await this.ready;
 
     if (this.disposing) return;
@@ -6020,6 +6029,8 @@ export class SocialService implements SocialServiceApi {
       await this.processPublishingPlans();
     } finally {
       this.busy = false;
+      // Arm the next timer tick now: it can admit newly due jobs while this one waits.
+      dispatched?.();
       // Every exit, including failed dispatch preparation, joins work already
       // admitted by this tick before terminal disposal can release the Store.
       await Promise.allSettled(background);
