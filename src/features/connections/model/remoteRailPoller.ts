@@ -7,7 +7,11 @@ import {
 } from "../../../shared/lib/foregroundPolling";
 import type { HostSessionSummary } from "./protocol";
 import { subscribeMachineFocused } from "./machineFocus";
-import { machineStatusPollDelay, withBackoffJitter } from "./remotePollingPolicy";
+import {
+  machineStatusPollDelay,
+  remoteBackoffDelay,
+  withBackoffJitter,
+} from "./remotePollingPolicy";
 
 /** At most this many session-list requests of one rail are in flight. */
 export const RAIL_POLL_CONCURRENCY = 4;
@@ -19,6 +23,9 @@ export const RAIL_WAKE_RECHECK_MS = 15_000;
 
 /** A load that has not settled by then counts as a failure, so a stuck read cannot hold its slot. */
 export const RAIL_LOAD_TIMEOUT_MS = 30_000;
+
+/** Consecutive failures a target counts up to; at this cap it is treated as down. */
+const MAX_FAILURES = 4;
 
 export interface SlotLimiter {
   acquire: () => Promise<void>;
@@ -108,15 +115,14 @@ export function startRailPoller<T>(options: {
       options.foregroundMs ?? (running ? 4_000 : 5_000),
       running,
     );
-    return state.failures
-      ? Math.max(
-          foreground,
-          withBackoffJitter(
-            machineStatusPollDelay(state.failures, options.environmentId?.(state.target)),
-            options.random,
-          ),
-        )
-      : foreground;
+    if (!state.failures) return foreground;
+    // One failed read of a reachable machine (a timeout, a busy reply) keeps the short backoff;
+    // only a target that stays down to the failure cap slows to the machine's status cadence.
+    const backoff =
+      state.failures >= MAX_FAILURES
+        ? machineStatusPollDelay(state.failures, options.environmentId?.(state.target))
+        : remoteBackoffDelay(state.failures);
+    return Math.max(foreground, withBackoffJitter(backoff, options.random));
   };
   const clear = (state: TargetState) => {
     if (state.timer !== undefined) {
@@ -173,7 +179,7 @@ export function startRailPoller<T>(options: {
         state.failures = 0;
         options.onResult(state.target, list);
       } else {
-        state.failures = Math.min(4, state.failures + 1);
+        state.failures = Math.min(MAX_FAILURES, state.failures + 1);
         options.onError?.(state.target, cause ?? new Error("Session list unavailable"));
       }
     }

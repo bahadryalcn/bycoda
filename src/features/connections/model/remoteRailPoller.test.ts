@@ -205,7 +205,7 @@ it("backs off a failing target by its own failures while a healthy one keeps its
   stop();
 });
 
-it("retries a failing target on an unfocused machine only every few minutes, and at once on focus", async () => {
+it("retries a failing target on an unfocused machine only every few minutes once it stays down, and at once on focus", async () => {
   vi.useFakeTimers();
   const load = vi.fn(async () => {
     throw new Error("offline");
@@ -219,11 +219,19 @@ it("retries a failing target on an unfocused machine only every few minutes, and
   });
   await vi.advanceTimersByTimeAsync(0);
   expect(load).toHaveBeenCalledTimes(1);
+  // The first failures keep the short backoff (6 s, 12 s, 24 s) even on an unfocused machine.
+  await vi.advanceTimersByTimeAsync(6_000);
+  expect(load).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(12_000);
+  expect(load).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(24_000);
+  expect(load).toHaveBeenCalledTimes(4);
+  // At the failure cap it waits for the machine's unfocused status cadence.
   await vi.advanceTimersByTimeAsync(4 * 60_000);
-  expect(load).toHaveBeenCalledTimes(1);
+  expect(load).toHaveBeenCalledTimes(4);
   const release = focusMachine("env-down");
   await vi.advanceTimersByTimeAsync(0);
-  expect(load).toHaveBeenCalledTimes(2);
+  expect(load).toHaveBeenCalledTimes(5);
   release();
   stop();
 });
