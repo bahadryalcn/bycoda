@@ -15,7 +15,7 @@ import { describeLocalError } from "../../connections/public/remoteFailure";
 import { isProjectLocked } from "../../group-lock/public/projectLock";
 import { logNotification } from "../model/notificationLog";
 import {
-  knownNotificationProject,
+  sessionNotificationProject,
   subscribeNotificationProjects,
 } from "../model/notificationProjects";
 import {
@@ -150,7 +150,7 @@ export function useSessionReminders(
   const due = useMemo(
     () =>
       reminders.filter((reminder) => {
-        const project = knownNotificationProject(reminder.cwd);
+        const project = sessionNotificationProject(reminder.cwd);
         if (!project || reminder.dueAt > now) return false;
         const rule = getProjectNotificationRule(project.id, "reminders");
         return rule.enabled && reminder.dueAt > rule.after;

@@ -7,6 +7,7 @@ import {
   inboxNotificationProjectId,
   rememberInboxNotificationProjects,
   knownNotificationProject,
+  sessionNotificationProject,
   knownNotificationProjectSelection,
   loadNotificationProjects,
   rememberNotificationProjects,
@@ -18,6 +19,15 @@ import {
 } from "./notificationProjects";
 
 beforeEach(() => localStorage.clear());
+
+it("gives chats without a project a stable notification subject", () => {
+  expect(knownNotificationProject("~")).toBeUndefined();
+  expect(sessionNotificationProject("~")).toMatchObject({
+    id: "bycoda-projectless-sessions",
+    name: "No project",
+  });
+  expect(sessionNotificationProject("/work/app")).toEqual(knownNotificationProject("/work/app"));
+});
 
 it("reads labels once per inbox batch and never for local notification IDs", () => {
   const item = { provider: "github", repo: "acme/app", url: "", projectPath: "/work/app" } as const;

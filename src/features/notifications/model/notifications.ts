@@ -24,7 +24,7 @@ import {
 import { loadNotificationEvents } from "./notificationEvents";
 import { logNotification } from "./notificationLog";
 import { allowsProjectNotification, type NotificationSubject } from "./notificationPreferences";
-import { knownNotificationProject } from "./notificationProjects";
+import { knownNotificationProject, sessionNotificationProject } from "./notificationProjects";
 import { reminderKey, type DueReminder } from "./reminderNotification";
 import { socialWaitingVisibility, type SocialWaitingItem } from "./socialWaiting";
 import { SOCIAL_PLATFORM_NAMES } from "../../social/public/waiting";
@@ -218,7 +218,7 @@ function attentionKind(event: NotificationEvent): AttentionKind {
 }
 
 function notificationProjectName(session: Session): string {
-  return knownNotificationProject(session.cwd)?.name ?? projectName(session.cwd);
+  return sessionNotificationProject(session.cwd)?.name ?? projectName(session.cwd);
 }
 
 const EVENT_CATEGORY = {
@@ -265,7 +265,7 @@ export async function notifySession(
   // A finished or failed discussion stays quiet. One that asks something is announced.
   if (isHiddenDiscussion(session)) return false;
   const occurredAt = Date.now();
-  const project = knownNotificationProject(session.cwd);
+  const project = sessionNotificationProject(session.cwd);
   if (!project) return false;
   return notifyProjectSession(session, event, sessionVisible, {
     projectId: project.id,
@@ -657,7 +657,7 @@ async function announceFinished(session: Session, sessionVisible: boolean): Prom
   )
     return;
   const occurredAt = Date.now();
-  const project = knownNotificationProject(session.cwd);
+  const project = sessionNotificationProject(session.cwd);
   if (!project) return;
   const subject: NotificationSubject = {
     projectId: project.id,

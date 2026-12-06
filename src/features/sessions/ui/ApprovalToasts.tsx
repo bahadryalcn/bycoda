@@ -31,7 +31,7 @@ import {
   subscribeNotificationPreferences,
 } from "../../notifications/model/notificationPreferences";
 import {
-  knownNotificationProject,
+  sessionNotificationProject,
   subscribeNotificationProjects,
 } from "../../notifications/model/notificationProjects";
 import { useProjectNotificationPreferences } from "../../notifications/hooks/useProjectNotificationPreferences";
@@ -127,7 +127,7 @@ function eligibleNoticeKeys(
       .filter((notice) => {
         if (isProjectLockedIn(lock, notice.session.cwd) || dismissed.has(noticeKey(notice)))
           return false;
-        const project = knownNotificationProject(notice.session.cwd);
+        const project = sessionNotificationProject(notice.session.cwd);
         return (
           project &&
           allowsProjectNotification({
