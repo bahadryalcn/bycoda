@@ -37,6 +37,7 @@ import {
 } from "../workspaces/workspace-paths";
 
 const gitEnv = { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
+const INSPECTION_MAX_BUFFER = 32 * 1024 * 1024;
 const bufferedOptions = (cwd: string, mutation = false) => ({
   cwd,
   windowsHide: true,
@@ -523,8 +524,14 @@ export async function inspectHostWorktreeRemoval(
   )
     throw new Error("Choose an absolute worktree path");
   const path = await canonicalWorkspaceEntry(requested);
+  // The index and file listings grow with the repository, so they get the whole-tree cap.
   const git = async (args: string[], directory = path) =>
-    (await hostGitExec.exec("git", args, bufferedOptions(directory))).stdout;
+    (
+      await hostGitExec.exec("git", args, {
+        ...bufferedOptions(directory),
+        maxBuffer: INSPECTION_MAX_BUFFER,
+      })
+    ).stdout;
   // Use the raw registration. The picker resolves aliases for display.
   const trees = parse(await git(LIST_ARGS, cwd));
   const main = trees[0];

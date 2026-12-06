@@ -10,6 +10,7 @@ import {
   createHostWorktree,
   hostWorktrees,
   hostWorktreesWithState,
+  inspectHostWorktreeRemoval,
   invalidateHostWorktrees,
   renameHostWorktreeBranch,
   resolveHostWorktreeAsync,
@@ -378,5 +379,33 @@ it("keeps interactive worktree reads out of the pending background lane", async 
     await Promise.allSettled([background]);
     exec.mockRestore();
     invalidateHostWorktrees(cwd);
+  }
+});
+
+it("inspects a worktree removal with a buffer cap that fits a large index listing", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "bycoda-host-removal-"));
+  const tree = `${cwd}-linked`;
+  const git = (...args: string[]) => execFileSync("git", args, { cwd });
+  git("init", "-q");
+  git("checkout", "-q", "-b", "main");
+  writeFileSync(join(cwd, "file.txt"), "initial\n");
+  git("add", "file.txt");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "initial");
+  git("worktree", "add", "-q", "-b", "linked", tree);
+  const exec = vi.spyOn(hostGitExec, "exec");
+  try {
+    await inspectHostWorktreeRemoval(
+      cwd,
+      tree,
+      async () => ({ sessionIds: [], hasTerminals: false, hasAgents: false }),
+      async () => "fingerprint",
+    );
+    const caps = exec.mock.calls.map((call) => (call[2] as { maxBuffer?: number }).maxBuffer ?? 0);
+    expect(caps.length).toBeGreaterThan(0);
+    expect(Math.min(...caps)).toBeGreaterThanOrEqual(16 * 1024 * 1024);
+  } finally {
+    exec.mockRestore();
+    rmSync(tree, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
   }
 });
