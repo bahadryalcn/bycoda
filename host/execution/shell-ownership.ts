@@ -16,6 +16,8 @@ type Owner = {
   failure?: string;
   physicalIdentity?: ShellPhysicalIdentity;
   workspaceActivityId?: string;
+  /** Wall-clock time of the reservation; proves a row without a process identity predates a reboot. */
+  reservedAt?: number;
 };
 const canonical = (cwd: string) =>
   process.platform === "win32" ? resolve(cwd).toLowerCase() : resolve(cwd);
@@ -35,12 +37,25 @@ async function rows(store: HostStore): Promise<Owner[]> {
     return value;
   });
 }
+/** An earlier Host's row may have outlived its command since startup; recheck before it blocks. */
+async function rowsAfterRecheck(
+  store: HostStore,
+  matches: (owner: Owner) => boolean,
+): Promise<Owner[]> {
+  const current = (await rows(store)).filter(matches);
+  if (!current.some((owner) => owner.instance !== INSTANCE && !held.has(owner.id))) return current;
+  await reconcileShellOwnership(store);
+  return (await rows(store)).filter(matches);
+}
 export async function assertShellOwnershipAvailable(store: HostStore, cwd: string): Promise<void> {
-  const original = (await rows(store)).find(
-    (owner) =>
-      owner.cwd === canonical(cwd) &&
-      (owner.failure || held.has(owner.id) || owner.instance !== INSTANCE),
-  );
+  const original = (
+    await rowsAfterRecheck(
+      store,
+      (owner) =>
+        owner.cwd === canonical(cwd) &&
+        Boolean(owner.failure || held.has(owner.id) || owner.instance !== INSTANCE),
+    )
+  )[0];
   if (original)
     throw new Error(
       `Command tree retirement is unverified (${original.kind} ${original.ownerId}, operation ${original.id}). Inspect Host diagnostics before retrying.`,
@@ -57,10 +72,12 @@ function processAlive(pid: number): boolean {
 }
 
 /**
- * Host startup: retires the ownership rows of earlier Host processes whose command tree is
- * proven gone, because it started before this boot or none of its recorded processes (the
- * command, its process group, its termination helper, its Host) still runs. A row without a
- * recorded process identity, or one whose process may still run, keeps blocking.
+ * Retires the ownership rows of earlier Host processes whose command tree is proven gone,
+ * because it started before this boot or none of its recorded processes (the command, its
+ * process group, its termination helper, its Host) still runs. A row without a recorded
+ * process identity is retired only when it was reserved before this boot. Any other row,
+ * or one whose process may still run, keeps blocking. Runs at Host startup and again
+ * whenever such a row is about to block, since a command can outlive a crashed Host.
  */
 export async function reconcileShellOwnership(
   store: HostStore,
@@ -78,8 +95,17 @@ export async function reconcileShellOwnership(
     } catch {
       continue;
     }
-    const identity = owner?.physicalIdentity;
-    if (!identity || owner.instance === INSTANCE || held.has(owner.id)) continue;
+    if (!owner?.id || owner.instance === INSTANCE || held.has(owner.id)) continue;
+    const identity = owner.physicalIdentity;
+    if (!identity) {
+      // The Host stopped between reservation and spawn observation: only a reboot proves it gone.
+      if (!(typeof owner.reservedAt === "number" && owner.reservedAt < bootedAt)) continue;
+      const removed = await store.db
+        .prepare("DELETE FROM metadata WHERE key=? AND value=?")
+        .run(String(entry.key), String(entry.value));
+      retired += Number(removed.changes);
+      continue;
+    }
     const processes = [
       identity.pid,
       process.platform === "win32" ? undefined : -identity.pid,
@@ -100,7 +126,10 @@ export async function hasShellPhysicalOwner(
   kind: Owner["kind"],
   ownerId: string,
 ): Promise<boolean> {
-  return (await rows(store)).some((owner) => owner.kind === kind && owner.ownerId === ownerId);
+  return (
+    (await rowsAfterRecheck(store, (owner) => owner.kind === kind && owner.ownerId === ownerId))
+      .length > 0
+  );
 }
 /** Persist before spawn. Unknown owners survive task edits, deletion and Host restart. */
 export async function reserveShellOwnership(
@@ -119,6 +148,7 @@ export async function reserveShellOwnership(
     ownerId,
     command,
     ...(workspaceActivityId ? { workspaceActivityId } : {}),
+    reservedAt: Date.now(),
   };
   let raw = JSON.stringify(owner);
   await store.transaction(async () => {

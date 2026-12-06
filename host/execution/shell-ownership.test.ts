@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -57,7 +58,8 @@ it("retains exact original operation and PID evidence after failed termination a
 it("restart treats an unacknowledged original owner as unknown instead of retiring it", async () => {
   const { store, cwd } = await fixture();
   const original = await reserveShellOwnership(store, cwd, "session", "session-one", "command");
-  await original.observe({ pid: 42, hostPid: 84, spawnObservedAt: 123 });
+  // A live process observed during this boot: the restarted Host cannot prove it gone.
+  await original.observe({ pid: process.pid, hostPid: 84, spawnObservedAt: Date.now() });
   vi.resetModules();
   const restarted = await import("./shell-ownership");
   await expect(restarted.assertShellOwnershipAvailable(store, cwd)).rejects.toThrow(original.id);
@@ -69,20 +71,57 @@ it("startup retires an earlier Host's owner only once its command tree is proven
   const gone = await reserveShellOwnership(store, cwd, "session", "gone", "command");
   await gone.observe({ pid: 42, hostPid: 84, spawnObservedAt: 2_000 });
   const running = await reserveShellOwnership(store, join(cwd, "a"), "task", "running", "check");
-  await running.observe({ pid: 43, hostPid: 84, spawnObservedAt: 2_000 });
+  // Later checks use real liveness, so the "running" command is this live test process.
+  await running.observe({ pid: process.pid, hostPid: 84, spawnObservedAt: Date.now() });
   const beforeBoot = await reserveShellOwnership(store, join(cwd, "b"), "task", "old", "check");
-  await beforeBoot.observe({ pid: 43, hostPid: 84, spawnObservedAt: 500 });
+  await beforeBoot.observe({ pid: process.pid, hostPid: 84, spawnObservedAt: 500 });
   await beforeBoot.unknown("taskkill failed");
   await reserveShellOwnership(store, join(cwd, "c"), "session", "unobserved", "command");
   vi.resetModules();
   const restarted = await import("./shell-ownership");
-  const alive = (pid: number) => Math.abs(pid) === 43;
+  const alive = (pid: number) => Math.abs(pid) === process.pid;
   expect(await restarted.reconcileShellOwnership(store, alive, bootedAt)).toBe(2);
   await expect(restarted.assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
   expect(await restarted.hasShellPhysicalOwner(store, "task", "old")).toBe(false);
   // A process that may still run, or one never observed, keeps its folder fenced.
   expect(await restarted.hasShellPhysicalOwner(store, "task", "running")).toBe(true);
   expect(await restarted.hasShellPhysicalOwner(store, "session", "unobserved")).toBe(true);
+});
+it("rechecks an earlier Host's owner when it would block, after its command outlived startup", async () => {
+  const { store, cwd } = await fixture();
+  // A real process id that has exited by the time the later check runs.
+  const exited = spawnSync(process.execPath, ["-e", ""]).pid;
+  const original = await reserveShellOwnership(store, cwd, "task", "survivor", "command");
+  await original.observe({ pid: exited, hostPid: exited, spawnObservedAt: Date.now() });
+  vi.resetModules();
+  const restarted = await import("./shell-ownership");
+  // At startup the detached command still ran, so the row was kept.
+  expect(await restarted.reconcileShellOwnership(store, () => true, 0)).toBe(0);
+  expect(await restarted.hasShellPhysicalOwner(store, "task", "survivor")).toBe(false);
+  await expect(restarted.assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
+});
+it("retires an earlier Host's owner without a process identity only once it predates this boot", async () => {
+  const { store, cwd } = await fixture();
+  const original = await reserveShellOwnership(store, cwd, "session", "unobserved", "command");
+  await store.db.prepare("INSERT INTO metadata(key,value) VALUES (?,?)").run(
+    "shell-physical-owner.v1:legacy",
+    JSON.stringify({
+      id: "legacy",
+      instance: "older-host",
+      cwd: join(cwd, "legacy"),
+      kind: "task",
+      ownerId: "legacy",
+      command: "check",
+    }),
+  );
+  vi.resetModules();
+  const restarted = await import("./shell-ownership");
+  expect(await restarted.reconcileShellOwnership(store, () => false, 0)).toBe(0);
+  await expect(restarted.assertShellOwnershipAvailable(store, cwd)).rejects.toThrow(original.id);
+  expect(await restarted.reconcileShellOwnership(store, () => false, Date.now() + 1_000)).toBe(1);
+  await expect(restarted.assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
+  // A row with no reservation time cannot prove its age and keeps blocking.
+  expect(await restarted.hasShellPhysicalOwner(store, "task", "legacy")).toBe(true);
 });
 it("verified completion releases only its original receipt", async () => {
   const { store, cwd } = await fixture();
