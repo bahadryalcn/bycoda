@@ -17,6 +17,7 @@ import {
   isReleaseNotesTab,
   isReviewTab,
   isSessionChangesTab,
+  isSubagentTab,
   isTerminalTab,
   type EditorPane,
   type FilePaneTab,
@@ -34,6 +35,7 @@ import { Play } from "../../../shared/ui/icons";
 import { BuildTargetButton } from "../../sessions/public/SecondOpinionButton";
 import { loadDiffViewer, subscribeDiffViewer } from "../../settings/public/settings";
 import { AgentTabView } from "../../sessions/public/AgentTabView";
+import { SubagentTabView } from "../../sessions/public/SubagentTabView";
 import { usePaneSession } from "../../sessions/public/sessionsStore";
 import { MarkdownPreview } from "../../sessions/public/AgentMarkdown";
 import { BinaryFileView } from "./BinaryFileView";
@@ -252,6 +254,15 @@ function FilePaneComponent({
                   focused={focused && file.id === pane.activeFileId}
                   onOpenFile={onOpenFile}
                 />
+              ) : isSubagentTab(file) ? (
+                <SubagentTabView
+                  fileId={file.id}
+                  target={file.subagent}
+                  cwd={file.cwd}
+                  projectCwd={file.projectCwd}
+                  visible={visible && file.id === pane.activeFileId}
+                  onOpenFile={onOpenFile}
+                />
               ) : isPlanTab(file) ? (
                 <PlanSurface
                   file={file}
@@ -343,8 +354,12 @@ export const FilePane = memo(FilePaneComponent, (previous, next) => {
   }
 
   for (const file of next.pane.files) {
-    // Plans and agent tabs both read a live session object from this pane.
-    const sessionId = file.plan?.sessionId ?? file.agent?.sessionId;
+    // Plans, orchestration agent tabs and subagent tabs read live sessions.
+    const sessionId =
+      file.plan?.sessionId ??
+      file.agent?.sessionId ??
+      file.subagent?.childSessionId ??
+      file.subagent?.parentSessionId;
     if (!sessionId) continue;
     const before = previous.sessions.find((session) => session.id === sessionId);
     const after = next.sessions.find((session) => session.id === sessionId);

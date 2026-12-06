@@ -15806,5 +15806,14 @@
   "Import error": "Import error",
   "Server scope": "Server scope",
   "Show all servers": "Show all servers",
-  "{p0} checks passed": "{p0} checks passed"
+  "{p0} checks passed": "{p0} checks passed",
+  "Open as tab": "Open as tab",
+  "Open this advisor in a workspace tab": "Open this advisor in a workspace tab",
+  "Quote into chat": "Quote into chat",
+  "Open this subagent in a workspace tab": "Open this subagent in a workspace tab",
+  "This subagent is no longer in the session.": "This subagent is no longer in the session.",
+  "Open the session that started it to see its activity.": "Open the session that started it to see its activity.",
+  "Subagent view": "Subagent view",
+  "Sheet": "Sheet",
+  "Choose how subagents open: as a tab beside chat, in the top bar, or in the classic slide-over sheet.": "Choose how subagents open: as a tab beside chat, in the top bar, or in the classic slide-over sheet."
 }

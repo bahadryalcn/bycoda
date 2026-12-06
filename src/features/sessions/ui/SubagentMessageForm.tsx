@@ -6,7 +6,6 @@ import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { SUBAGENT_MESSAGE_LIMIT } from "../../../shared/model/host-contracts/subagent-message";
 import { sessionWorkCwd, type Session } from "../model/session";
@@ -49,7 +48,7 @@ export function SubagentChatComposer({
   const t = useT();
   const draft = useSessionComposerDraft(session.id);
   return (
-    <div className="shrink-0 px-2 pb-2">
+    <div className="shrink-0 px-4 pt-1 pb-3">
       <Composer
         {...controls}
         key={session.id}
@@ -145,11 +144,6 @@ export function SubagentMessageForm({ name, relay }: { name: string; relay: Suba
             }
           }}
         />
-        {relay.blockedReason ? (
-          <Text as="p" size="caption" tone="secondary">
-            {relay.blockedReason}
-          </Text>
-        ) : null}
         {relay.status === "refused" ? (
           <InlineError details={relay.reason}>
             {t("The message was not added. Your text is kept here.")}
@@ -187,19 +181,14 @@ export function SubagentMessageForm({ name, relay }: { name: string; relay: Suba
                     : ""
           }
         />
-        {relay.blockedReason ? null : (
-          <Text as="p" size="caption" tone="secondary">
-            {t("The main agent passes this message on. Delivery cannot be guaranteed.")}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Text as="p" size="caption" tone="muted" className="min-w-0 flex-1">
+            {relay.blockedReason ??
+              t("The main agent passes this message on. Delivery cannot be guaranteed.")}
           </Text>
-        )}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <InfoTooltip className="me-auto" label={t("How messaging works")}>
-            {t(
-              "The provider can refuse a message, for example for a Claude subagent you stopped. Replies appear in the main conversation.",
-            )}
-          </InfoTooltip>
           <Button
             type="submit"
+            size="sm"
             variant="primary"
             disabled={!canSend}
             disabledReason={

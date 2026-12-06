@@ -18,9 +18,11 @@ export {
   loadRemoteAutoReconnect,
   loadResumeAtReset,
   loadStreamingTextMode,
+  loadSubagentViewMode,
   loadUsageLimitFailover,
   saveDiffLayout,
   saveInlineBlame,
+  saveSubagentViewMode,
   shortcutMatches,
   storedKeybinding,
   subscribeAutosave,
@@ -34,9 +36,10 @@ export {
   subscribeNotesEnabled,
   subscribeRemoteAutoReconnect,
   subscribeStreamingTextMode,
+  subscribeSubagentViewMode,
   validateKeybindingShortcut,
 } from "../model/settings";
-export type { DiffLayout } from "../model/settings";
+export type { DiffLayout, SubagentViewMode } from "../model/settings";
 export {
   canonicalHoldKey,
   holdKeyFromModifiers,

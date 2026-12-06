@@ -531,24 +531,13 @@ for (const theme of ["light", "dark"])
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`/tests/browser/chat/subagent-relay.html?inline-status&theme=${theme}`);
-      // The row is one step trigger: chrome ink at rest, body ink on hover (shared Disclosure step).
-      const label = page.locator('summary[aria-label$="\'s work"]').first();
-      const before = await label.evaluate((node) => getComputedStyle(node).color);
-      await label.hover();
-      const actual = await label.evaluate((node) => {
-        const p = document.createElement("span");
-        p.style.color = "var(--transcript-ink-chrome-active, var(--foreground))";
-        node.appendChild(p);
-        const expected = getComputedStyle(p).color;
-        p.remove();
-        return { actual: getComputedStyle(node).color, expected };
-      });
-      expect(actual.actual).toBe(actual.expected);
+      // Each subagent row is a direct open trigger (opens tab or sheet; never expands inline).
+      const row = page.locator("button[data-subagent-open]").first();
+      await expect(row).toBeVisible();
+      await row.hover();
       await page.screenshot({
         path: `temp/verification/session-last-interactions/subagent-${theme}-${width}.png`,
       });
-      await page.mouse.move(0, 0);
-      await expect(label).toHaveCSS("color", before);
     });
   }
 
