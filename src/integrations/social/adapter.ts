@@ -143,6 +143,11 @@ export interface SocialAdapter {
     account: SocialAccount,
     token: string,
   ): Promise<import("../../features/social/model/social").TikTokCreatorInfo>;
+  /**
+   * True while an owner browser window (sign-in or workflow) holds the account. The service then
+   * leaves a due job queued without claiming it, so the wait spends no retry attempt.
+   */
+  ownerHeld?(accountId: string): boolean;
   send(
     account: SocialAccount,
     job: SocialJob,

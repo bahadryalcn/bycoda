@@ -4981,6 +4981,34 @@ describe("multi-platform browser dispatch", () => {
       platformId: "persisted-web-post",
     });
   });
+  it("leaves a web post queued without spending attempts while an owner window holds the account", async () => {
+    const send = vi.fn<SocialAdapter["send"]>(async () => ({ platformId: "web-post" }));
+    let held = true;
+    const s = await fixture(undefined, {
+      send,
+      poll: vi.fn(async () => ({ events: [] })),
+      ownerHeld: () => held,
+    });
+    const account = await webAccount(s, "facebook");
+    const campaign = await s.campaign([account]);
+    await s.enable();
+    await s.call("campaigns.schedule", { id: campaign.id });
+    // Longer than the retry cap would allow if every wait counted as a failed attempt.
+    for (let tick = 0; tick < 12; tick++) {
+      s.clock.value += 60_001;
+      await s.social.tick();
+    }
+    expect(send).not.toHaveBeenCalled();
+    expect((await s.call<SocialJob[]>("jobs.status"))[0]).toMatchObject({
+      status: "queued",
+      attempts: 0,
+    });
+    held = false;
+    s.clock.value += 60_001;
+    await s.social.tick();
+    expect(send).toHaveBeenCalledOnce();
+    expect((await s.call<SocialJob[]>("jobs.status"))[0]).toMatchObject({ status: "succeeded" });
+  });
   it("keeps the approval gate on a web campaign rather than treating login as send approval", async () => {
     const send = vi.fn<SocialAdapter["send"]>();
     const s = await fixture(undefined, { send, poll: vi.fn(async () => ({ events: [] })) });

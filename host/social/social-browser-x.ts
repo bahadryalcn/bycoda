@@ -1329,6 +1329,14 @@ export class XBrowserSessions {
   ): Promise<T> {
     return this.platforms.youtubeOperation(account, run, options);
   }
+  /** An owner workflow window or a sign-in currently holds the account's browser. */
+  private ownerHeld(accountId: string): boolean {
+    return (
+      this.workflows.hasActive(accountId) ||
+      this.platforms.waiting(accountId) ||
+      ["waiting", "checking"].includes(this.logins.get(accountId)?.status ?? "")
+    );
+  }
   adapter(): SocialAdapter {
     const platforms = this.platforms.adapter();
     return {
@@ -1361,14 +1369,12 @@ export class XBrowserSessions {
           );
         });
       },
+      ownerHeld: (accountId) => this.ownerHeld(accountId),
       send: (account, job, token, media, checkpoint, beforeSubmit) => {
         // An owner-held window keeps the account lock for up to 20 minutes. Waiting on it
         // would stall the sequential send loop for every other account, so retry later instead.
-        if (
-          this.workflows.hasActive(account.id) ||
-          this.platforms.waiting(account.id) ||
-          ["waiting", "checking"].includes(this.logins.get(account.id)?.status ?? "")
-        )
+        // The service checks ownerHeld before it claims a job; this covers a window opened since.
+        if (this.ownerHeld(account.id))
           return Promise.reject(new SocialPlatformError("rate_limit", this.now() + 60000));
         return account.platform === "x"
           ? this.exclusive(

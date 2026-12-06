@@ -6147,7 +6147,11 @@ export class SocialService implements SocialServiceApi {
       }
     }
     const cooldown = Number((await this.setting(`rate:${account.id}`)) ?? 0);
-    if (cooldown > this.now() || (await holdExhaustedRetry(this, job))) return false;
+    if (cooldown > this.now()) return false;
+    // An owner browser window holds the account: wait unclaimed, so the wait costs no attempt.
+    if (account.connection === "browser" && this.browserAdapter?.ownerHeld?.(account.id))
+      return false;
+    if (await holdExhaustedRetry(this, job)) return false;
     const claimed = await this.transaction(async () => {
       const current = await this.job(id);
       if (current.status !== "queued") return false;
