@@ -1226,3 +1226,31 @@ describe("suggestion isolation", () => {
       expect(s.social.isTool(`social.${name}`)).toBe(false);
   });
 });
+
+describe("outreach personalization", () => {
+  it("reaches the model for an email sender, which has no social account", async () => {
+    const generator = vi.fn<SocialTextGenerator>(async () => '{"text":"Hi Ada"}');
+    const s = await fixture(generator);
+    await s.setAgent();
+    // Email steps pass an email-account id; it must not be looked up as a social account.
+    await expect(
+      s.social.personalizeOutreach("prompt", AbortSignal.timeout(1000), "email-account-1"),
+    ).resolves.toBe('{"text":"Hi Ada"}');
+    expect(generator).toHaveBeenCalledWith(AGENT, "prompt", expect.anything(), undefined);
+  });
+
+  it("uses the social sender's platform agent and refuses when no agent is chosen", async () => {
+    const generator = vi.fn<SocialTextGenerator>(async () => "{}");
+    const s = await fixture(generator);
+    const account = await s.account("x");
+    await expect(
+      s.social.personalizeOutreach("prompt", AbortSignal.timeout(1000), account.id),
+    ).rejects.toThrow("No text agent is chosen");
+    const platformAgent = { provider: "codex", model: "x-model" } as const;
+    await s.call("policy.save", {
+      policies: { global: {}, platforms: { x: { agent: platformAgent } } },
+    });
+    await s.social.personalizeOutreach("prompt", AbortSignal.timeout(1000), account.id);
+    expect(generator).toHaveBeenCalledWith(platformAgent, "prompt", expect.anything(), undefined);
+  });
+});

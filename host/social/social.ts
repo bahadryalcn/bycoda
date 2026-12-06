@@ -959,6 +959,25 @@ export class SocialService implements SocialServiceApi {
   async policy(account: SocialAccount, rule?: SocialRule): Promise<SocialPolicy> {
     return effectiveSocialPolicy(await this.policies(), account.platform, rule?.agent);
   }
+  /** Writes one personalized outreach message. A social sender's policy chooses the agent; an
+   * email account (or no sender) has no platform policy and uses the global agent. */
+  async personalizeOutreach(
+    prompt: string,
+    signal: AbortSignal,
+    accountId: string | undefined,
+  ): Promise<string> {
+    const row = accountId
+      ? await this.store.db
+          .prepare("SELECT value FROM social_records WHERE kind='account' AND id=?")
+          .get(accountId)
+      : undefined;
+    const agent = row
+      ? (await this.policy(JSON.parse(String(row.value)) as SocialAccount)).agent
+      : (await this.policies()).global.agent;
+    if (!agent || !this.generateText)
+      throw new Error("No text agent is chosen for outreach personalization.");
+    return await this.generateText(agent, prompt, signal, currentSocialTextInvocation());
+  }
   async assertLength(
     account: SocialAccount,
     kind: "content" | "comment" | "message",
@@ -3373,6 +3392,17 @@ export class SocialService implements SocialServiceApi {
                       ? "cancelled"
                       : "draft";
         return [campaign.id, status];
+      }),
+    );
+    // The combined state ranks failed and paused above queued or sent jobs, so it cannot tell
+    // the editor whether campaigns.save would refuse the campaign; this flag can.
+    snapshot.campaignLocks = Object.fromEntries(
+      campaigns.map((campaign) => {
+        const counts = campaignCounts.get(campaign.id) ?? {};
+        return [
+          campaign.id,
+          !!(counts.queued || counts.running || counts.succeeded || counts.review),
+        ];
       }),
     );
     return { cursor, unchanged: false, snapshot };
@@ -5960,18 +5990,8 @@ export class SocialService implements SocialServiceApi {
           now: () => this.now(),
           shouldStop: () => this.disposing || epoch !== this.backgroundEpoch,
           emailSecrets: osSecretValues(this.directory, this.store.environmentId),
-          personalize: async (prompt, signal, accountId) => {
-            // The sending account's policy chooses the agent; a missing one stops the model path.
-            const policy = accountId ? await this.policy(await this.account(accountId)) : undefined;
-            if (!policy?.agent || !this.generateText)
-              throw new Error("No text agent is chosen for outreach personalization.");
-            return await this.generateText(
-              policy.agent,
-              prompt,
-              signal,
-              currentSocialTextInvocation(),
-            );
-          },
+          personalize: async (prompt, signal, accountId) =>
+            await this.personalizeOutreach(prompt, signal, accountId),
         })
           .catch((error) =>
             console.error(
