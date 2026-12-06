@@ -94,7 +94,7 @@ export function ErrorDetails({
               className="shrink-0"
               label={t("Copy details")}
               resetKeys={[detail]}
-              onCopy={() => navigator.clipboard.writeText(detail)}
+              text={detail}
             />
           </div>
           {children}
