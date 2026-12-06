@@ -280,7 +280,7 @@ export function GitActionsMenu({
     dialog: Omit<Extract<Dialog, { kind: "pick" }>, "kind" | "items">,
   ) => {
     try {
-      const items = await withGitOperation(cwd, "Loading Git options…", load);
+      const items = await withGitOperation(cwd, t("Loading Git options…"), load);
       setDialog({ kind: "pick", items, ...dialog });
     } catch (error) {
       setGitFeedback(cwd, {

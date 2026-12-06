@@ -261,7 +261,7 @@ export function BranchPicker({
     setBusy(true);
     setError(null);
     try {
-      await withGitOperation(cwd, "Switching branch…", () => applySwitch(pending));
+      await withGitOperation(cwd, t("Switching branch…"), () => applySwitch(pending));
       finishSwitch();
     } catch (err) {
       const message = failMessage(err);
@@ -288,7 +288,7 @@ export function BranchPicker({
     setBlockedBusy(kind);
     setBlockedError(null);
     try {
-      await withGitOperation(cwd, "Preparing branch switch…", async () => {
+      await withGitOperation(cwd, t("Preparing branch switch…"), async () => {
         await work();
         await applySwitch(blocked);
       });
@@ -501,7 +501,7 @@ export function BranchPicker({
                       setFetching(true);
                       setError(null);
                       try {
-                        await withGitOperation(cwd, "Fetching…", () => gitFetch(cwd));
+                        await withGitOperation(cwd, t("Fetching…"), () => gitFetch(cwd));
                         notifyGitChanged(cwd, "refs");
                       } catch (err) {
                         setError({ title: t("Couldn’t fetch"), details: failMessage(err) });

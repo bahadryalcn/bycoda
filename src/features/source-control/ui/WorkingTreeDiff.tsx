@@ -170,7 +170,7 @@ export function WorkingTreeDiff({ cwd, focusPath, focusKind, focusRequest }: Pro
           setBusyId(id);
           setMutationError(null);
           try {
-            if ((await withGitOperation(cwd, "Updating diff…", action)) !== false) {
+            if ((await withGitOperation(cwd, t("Updating diff…"), action)) !== false) {
               invalidateGitIndex(cwd);
               notifyGitChangedWith(cwd, "index", { paths: [path] });
               // Our own action: show its result without the debounce.

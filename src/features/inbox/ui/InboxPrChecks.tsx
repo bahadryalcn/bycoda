@@ -21,7 +21,7 @@ import { Select } from "../../../shared/ui/Select";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Tab } from "../../../shared/ui/Tabs";
 import { useTooltip, Tooltip } from "../../../shared/ui/Tooltip";
-import { fetchCheckDetails, hasCheckDetails } from "../model/prChecks";
+import { fetchCheckDetails, hasCheckDetails, localizeCheckNotice } from "../model/prChecks";
 import { useT, useFormat } from "../../../shared/i18n";
 import { CheckRepairForm, type CheckRepair } from "./CheckRepairForm";
 import {
@@ -467,7 +467,7 @@ function PrCheckRow({
           <LiveText
             tone="secondary"
             className="mt-3 block empty:hidden"
-            text={details.notice ?? ""}
+            text={details.notice ? localizeCheckNotice(details.notice, t) : ""}
           />
         </>
       ) : null}

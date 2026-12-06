@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { fetchCheckDetails, fetchPrChecks, hasCheckDetails } from "./prChecks";
+import { fetchCheckDetails, fetchPrChecks, hasCheckDetails, localizeCheckNotice } from "./prChecks";
 import { filterCodeHostScopes, readHiddenScopes, saveHiddenScopes } from "./codeHostScopes";
 import { buildCiRepairRequest } from "./ciRepair";
 import type { InboxItem } from "./githubTasks";
@@ -145,4 +145,12 @@ it("Instance origin normalize edilir, self-hosted base pathname case korunur", (
   saveHiddenScopes("gitlab", "https://GIT.example/GitLab/", ["12"]);
   expect(readHiddenScopes("gitlab", "https://git.example/GitLab")).toEqual(["12"]);
   expect(readHiddenScopes("gitlab", "https://git.example/gitlab/")).toEqual([]);
+});
+
+it("translates each known check notice inside a joined notice and keeps unknown ones", () => {
+  const upper = (message: string) => message.toUpperCase();
+  expect(localizeCheckNotice("Job log truncated. A failing task log is unavailable.", upper)).toBe(
+    "JOB LOG TRUNCATED. A FAILING TASK LOG IS UNAVAILABLE.",
+  );
+  expect(localizeCheckNotice("script_failure", upper)).toBe("script_failure");
 });

@@ -38,7 +38,7 @@ type Load =
  * Resolving happens in the editor or from the row; nothing here writes.
  */
 export function GitConflictCompare({ cwd, relative, onClose }: Props) {
-  useLocale();
+  const locale = useLocale();
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const shownCentrally = useConnectionErrorShownCentrally(
     load.status === "error" ? load.message : undefined,
@@ -70,7 +70,8 @@ export function GitConflictCompare({ cwd, relative, onClose }: Props) {
 
   const comparisons = useMemo(
     () => (load.status === "ready" ? comparisonsFor(load.stages) : null),
-    [load],
+    // Translated labels follow the Git interface language.
+    [load, locale],
   );
   const selected = comparisons?.find((entry) => entry.id === pair);
   const compareOption = (entry: Comparison) => ({

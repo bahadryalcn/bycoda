@@ -37,7 +37,7 @@ export function GitOperationBanner({ cwd, operation, conflictCount, onChanged }:
 
   const run = async (work: () => Promise<unknown>) => {
     try {
-      await withGitOperation(cwd, `Updating ${label.toLowerCase()}…`, work);
+      await withGitOperation(cwd, t("Updating {p0}…", { p0: label.toLowerCase() }), work);
     } catch (error) {
       setGitFeedback(cwd, {
         kind: "error",
