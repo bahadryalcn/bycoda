@@ -16,6 +16,8 @@ const GIT_DIFF_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(test)]
 mod comment_tests;
 mod mention_search;
+#[cfg(test)]
+mod wit_batch_tests;
 const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
 /// Per-file content cap for hunk generation; larger files stay listed.
 const MAX_DIFF_FILE_BYTES: usize = 512 * 1024;
@@ -747,16 +749,18 @@ fn azure_fetch_wit_batch(
         "System.TeamProject",
     ]
     .join(",");
-    let path = format!(
-        "/_apis/wit/workitems?ids={joined}&fields={fields}&$expand=relations&api-version={API_VERSION}"
-    );
+    let path =
+        format!("/_apis/wit/workitems?ids={joined}&fields={fields}&api-version={API_VERSION}");
     let response = azure_get(config, &path)?;
     let rows = response
         .value
         .get("value")
         .and_then(Value::as_array)
         .ok_or_else(|| "Azure DevOps did not return work items".to_string())?;
-    let mut items: Vec<AzureDevOpsWorkItem> = rows.iter().filter_map(parse_wit).collect();
+    let mut items: Vec<AzureDevOpsWorkItem> = rows
+        .iter()
+        .filter_map(|row| parse_wit(row, &config.url))
+        .collect();
     items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     Ok(items)
 }
@@ -911,7 +915,7 @@ fn parse_pr_thread(
     })
 }
 
-fn parse_wit(row: &Value) -> Option<AzureDevOpsWorkItem> {
+fn parse_wit(row: &Value, base_url: &str) -> Option<AzureDevOpsWorkItem> {
     let number = row.get("id").and_then(Value::as_i64)?;
     if number <= 0 {
         return None;
@@ -922,10 +926,10 @@ fn parse_wit(row: &Value) -> Option<AzureDevOpsWorkItem> {
         kind: "issue".into(),
         number,
         title: string_field(fields, "System.Title").unwrap_or_default(),
-        url: row
-            .get("_links")
-            .and_then(|links| links.get("html"))
-            .and_then(|html| string_field(html, "href"))
+        // Batch reads with `fields=` omit `_links`, so fall back to the
+        // standard web URL built from the organization URL and team project.
+        url: wit_link(row)
+            .or_else(|| wit_url_from_parts(&project, base_url, number))
             .unwrap_or_default(),
         state: normalize_wit_state(&string_field(fields, "System.State").unwrap_or_default()),
         updated_at: string_field(fields, "System.ChangedDate")
@@ -1523,6 +1527,28 @@ fn pr_url_from_parts(repo: &str, base_url: &str, number: i64) -> Option<String> 
         "{base}/{}/_git/{}/pullrequest/{number}",
         project.trim(),
         repo_name.trim()
+    ))
+}
+
+fn wit_link(row: &Value) -> Option<String> {
+    row.get("_links")
+        .and_then(|links| links.get("html"))
+        .and_then(|html| string_field(html, "href"))
+        .filter(|href| !href.is_empty())
+}
+
+fn wit_url_from_parts(project: &str, base_url: &str, number: i64) -> Option<String> {
+    let base = base_url.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return None;
+    }
+    let project = project.trim();
+    if project.is_empty() {
+        return Some(format!("{base}/_workitems/edit/{number}"));
+    }
+    Some(format!(
+        "{base}/{}/_workitems/edit/{number}",
+        encode_segment(project)
     ))
 }
 
@@ -2380,9 +2406,10 @@ mod tests {
             },
             "_links": { "html": { "href": "https://dev.azure.com/acme/_workitems/edit/193" } }
         });
-        let item = parse_wit(&row).unwrap();
+        let item = parse_wit(&row, "https://dev.azure.com/acme").unwrap();
         assert_eq!(item.kind, "issue");
         assert_eq!(item.number, 193);
+        assert_eq!(item.url, "https://dev.azure.com/acme/_workitems/edit/193");
         assert_eq!(item.state, "open");
         assert_eq!(item.repo, "platform");
         assert_eq!(item.labels.len(), 2);
