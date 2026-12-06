@@ -342,17 +342,30 @@ function implement(options: Options, state: Runtime) {
       }),
     );
   }
+  function release(documentId: string, entry: Entry) {
+    state.retainedBytes -= entry.charge ?? 0;
+    state.entries.delete(documentId);
+  }
   /**
-   * Releases the oldest preparations with no work in flight (and their byte charge) until
-   * `enough()` holds, so restores repeated over a window's life never exhaust the budget.
+   * Releases settled preparations (and their byte charge) until `enough()` holds, so restores
+   * repeated over a window's life never exhaust the budget. Preparations that failed before
+   * their copy was admitted go first, finished ones (oldest first) only after them: a
+   * finished one answers a repeated Open of a tab that is still open. One whose copy was
+   * admitted but not finished is kept, since its retry resumes that same copy.
    */
   function evictSettled(enough: () => boolean, keep?: Entry) {
-    for (const [id, candidate] of state.entries) {
-      if (enough()) return;
-      if (candidate === keep || candidate.pending) continue;
-      state.retainedBytes -= candidate.charge ?? 0;
-      state.entries.delete(id);
-    }
+    for (const finished of [false, true])
+      for (const [id, candidate] of state.entries) {
+        if (enough()) return;
+        if (candidate === keep || candidate.pending || !!candidate.result !== finished) continue;
+        if (!finished && candidate.accepted) continue;
+        release(id, candidate);
+      }
+  }
+  /** The restored tab of `documentId` is gone: its preparation is never asked for again. */
+  function releaseEditorDraftRestore(documentId: string) {
+    const entry = state.entries.get(documentId);
+    if (entry && !entry.pending) release(documentId, entry);
   }
   async function prepareActual(entry: Entry): Promise<PreparedEditorDraftRestore> {
     if (!entry.record) {
@@ -516,6 +529,7 @@ function implement(options: Options, state: Runtime) {
     readEditorDraftRecovery,
     hideEditorDraftRecovery,
     prepareEditorDraftRestore,
+    releaseEditorDraftRestore,
     observation: () =>
       Object.freeze({
         qualified: false as const,
@@ -534,3 +548,4 @@ export const listEditorDraftRecovery = recovery.listEditorDraftRecovery;
 export const readEditorDraftRecovery = recovery.readEditorDraftRecovery;
 export const hideEditorDraftRecovery = recovery.hideEditorDraftRecovery;
 export const prepareEditorDraftRestore = recovery.prepareEditorDraftRestore;
+export const releaseEditorDraftRestore = recovery.releaseEditorDraftRestore;

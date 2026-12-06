@@ -539,6 +539,34 @@ describe("local Native editor recovery catalog and copy", () => {
     expect(f.observation().preparations).toBeLessThanOrEqual(64);
   });
 
+  it("keeps a finished preparation over failed ones and answers its repeated Open", async () => {
+    const f = fixture();
+    const first = crypto.randomUUID();
+    const prepared = await f.prepareEditorDraftRestore(f.locator, { documentId: first });
+    f.transform(() => ({ version: 1, qualified: false, record: null }));
+    for (let n = 0; n < 63; n++)
+      await expect(
+        f.prepareEditorDraftRestore(f.locator, { documentId: crypto.randomUUID() }),
+      ).rejects.toBeDefined();
+    f.transform((value) => value);
+    await f.prepareEditorDraftRestore(f.locator, { documentId: crypto.randomUUID() });
+    expect(f.observation().preparations).toBe(64);
+    // Its tab is still open: Open again returns the same copy instead of a target conflict.
+    await expect(f.prepareEditorDraftRestore(f.locator, { documentId: first })).resolves.toBe(
+      prepared,
+    );
+  });
+
+  it("releases the preparation of a closed restored tab with its byte charge", async () => {
+    const f = fixture();
+    const first = crypto.randomUUID();
+    await f.prepareEditorDraftRestore(f.locator, { documentId: first });
+    const charged = f.observation().retainedBytes;
+    expect(charged).toBeGreaterThan(0);
+    f.releaseEditorDraftRestore(first);
+    expect(f.observation()).toMatchObject({ preparations: 0, retainedBytes: 0 });
+  });
+
   it("joins concurrent requests for the same target and bounds their waiter reactions", async () => {
     const f = fixture();
     const held = f.holdRead();
