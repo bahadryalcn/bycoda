@@ -1078,29 +1078,19 @@ fn resume_core(
                     .into(),
             );
         }
-        let expected = hash_checked(&verified.0, None, Some(operation))?;
         let result = (|| {
-            run_file(
-                app,
-                endpoint,
-                operation,
-                format!(
-                    "reget {} {}\nbye\n",
-                    quote_path(&record.remote_path)?,
-                    wire_path(partial)?
-                ),
-                "resume download",
-                Some(total),
-                false,
-                record.partial_bytes,
-            )?;
-            if hash_checked(partial, None, Some(operation))? != expected {
-                return Err(
-                    "Remote content changed during resumed transfer; publication refused".into(),
-                );
+            // The verification copy is already the complete remote file and its prefix
+            // matches the saved partial, so publish it instead of fetching the tail
+            // again; finishing the publication removes the old partial.
+            if fs::symlink_metadata(&verified.0)
+                .map_err(|_| "Verified download copy is missing")?
+                .len()
+                != total
+            {
+                return Err("Remote content changed during resumed transfer; publication refused".into());
             }
             operation.check()?;
-            publish_local(operation, partial, Path::new(&record.local_path))?;
+            publish_local(operation, &verified.0, Path::new(&record.local_path))?;
             finish_publication(app, &mut record, operation, total);
             Ok(())
         })();
