@@ -4924,7 +4924,21 @@ query InboxPullRequestThread($owner: String!, $name: String!, $number: Int!) {
           id
           isResolved
           path
-          comments(first: 8) {
+          root: comments(first: 1) {
+            totalCount
+            nodes {
+              id
+              author { login }
+              body
+              createdAt
+              url
+              path
+              line
+              originalLine
+              isMinimized
+            }
+          }
+          comments(last: 8) {
             totalCount
             nodes {
               id
@@ -5401,6 +5415,9 @@ struct GithubGraphqlReviewThread {
     is_resolved: bool,
     #[serde(default)]
     path: String,
+    /// The thread's first comment; `comments` holds its newest ones.
+    #[serde(default)]
+    root: GithubGraphqlNodes<GithubGraphqlComment>,
     #[serde(default)]
     comments: GithubGraphqlNodes<GithubGraphqlComment>,
 }
@@ -5477,12 +5494,10 @@ fn parse_github_work_item_thread(json: &str, kind: &str) -> Result<GitHubWorkIte
                 .filter_map(github_review_comment),
         );
         truncated |= github_nodes_truncated(&pull.review_threads);
-        comments.extend(
-            pull.review_threads
-                .nodes
-                .into_iter()
-                .filter_map(github_review_thread),
-        );
+        for mut thread in pull.review_threads.nodes {
+            truncated |= github_join_thread_root(&mut thread);
+            comments.extend(github_review_thread(thread));
+        }
     } else {
         let Some(issue) = repository.issue else {
             return Err(graphql_error.unwrap_or_else(|| "GitHub issue not found".into()));
@@ -5603,6 +5618,20 @@ fn github_review_comment(review: GithubGraphqlReview) -> Option<GitHubWorkItemCo
         thread_id: String::new(),
         replies: Vec::new(),
     })
+}
+
+/// Puts the thread's first comment before its newest ones (a short thread lists it in both) and
+/// reports whether replies between them were left out.
+fn github_join_thread_root(thread: &mut GithubGraphqlReviewThread) -> bool {
+    let newest = std::mem::take(&mut thread.comments.nodes);
+    let mut joined: Vec<GithubGraphqlComment> = std::mem::take(&mut thread.root.nodes);
+    for comment in newest {
+        if comment.id.is_empty() || !joined.iter().any(|seen| seen.id == comment.id) {
+            joined.push(comment);
+        }
+    }
+    thread.comments.nodes = joined;
+    github_nodes_truncated(&thread.comments)
 }
 
 fn github_review_thread(thread: GithubGraphqlReviewThread) -> Option<GitHubWorkItemComment> {
@@ -12970,6 +12999,53 @@ mod tests {
         assert_eq!(thread.comments[1].replies[0].thread_id, "PRRT_1");
         assert_eq!(thread.comments[2].kind, "review");
         assert_eq!(thread.comments[2].state, "APPROVED");
+    }
+
+    #[test]
+    fn parse_github_work_item_thread_keeps_a_long_review_thread_root_and_newest_replies() {
+        let comment = |id: &str| {
+            format!(
+                r#"{{"id": "{id}", "author": {{"login": "lin"}}, "body": "{id}", "createdAt": "2026-08-31T11:30:00Z", "isMinimized": false}}"#
+            )
+        };
+        let thread = |root: &str, newest: &[&str], total: usize| {
+            let newest = newest.iter().map(|id| comment(id)).collect::<Vec<_>>();
+            format!(
+                r#"{{"id": "PRRT_1", "isResolved": false, "path": "src/app.ts",
+                    "root": {{"totalCount": {total}, "nodes": [{}]}},
+                    "comments": {{"totalCount": {total}, "nodes": [{}]}}}}"#,
+                comment(root),
+                newest.join(",")
+            )
+        };
+        let pull = |thread: String| {
+            format!(
+                r#"{{"data": {{"repository": {{"pullRequest": {{
+                    "reviewThreads": {{"totalCount": 1, "nodes": [{thread}]}}}}}}}}}}"#
+            )
+        };
+        let long = parse_github_work_item_thread(
+            &pull(thread(
+                "C1",
+                &["C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12"],
+                12,
+            )),
+            "pr",
+        )
+        .unwrap();
+        assert!(long.truncated);
+        let replies = long.comments[0]
+            .replies
+            .iter()
+            .map(|reply| reply.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(long.comments[0].id, "C1");
+        assert_eq!(replies.first(), Some(&"C5"));
+        assert_eq!(replies.last(), Some(&"C12"));
+        let short =
+            parse_github_work_item_thread(&pull(thread("C1", &["C1", "C2"], 2)), "pr").unwrap();
+        assert!(!short.truncated);
+        assert_eq!(short.comments[0].replies.len(), 1);
     }
 
     #[test]
