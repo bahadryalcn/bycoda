@@ -254,15 +254,13 @@ export type AutomationDraft = {
   enabled: boolean;
 };
 
-export const AUTOMATION_WEEKDAYS = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-] as const;
+/** Day numbers as stored: 0 is Sunday. */
+export const AUTOMATION_WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const;
+
+/** The weekday's full name in the app language. 2023-01-01 was a Sunday. */
+export function automationWeekdayName(day: number): string {
+  return formatDate(new Date(2023, 0, 1 + (((day % 7) + 7) % 7 || 0)), { weekday: "long" });
+}
 
 export function createAutomationTrigger(
   kind: AutomationTriggerKind,
@@ -374,7 +372,7 @@ export function nextRunPreview(at: number): string {
     dateTimeFormat(getLocale(), { timeZoneName: "short" })
       .formatToParts(date)
       .find((part) => part.type === "timeZoneName")?.value ?? gmtOffsetLabel(date);
-  return `Next run ${day}, ${time} ${zone}`;
+  return t("Next run {p0}", { p0: `${day}, ${time} ${zone}` });
 }
 
 export function automationScheduleLabel(
@@ -386,15 +384,14 @@ export function automationScheduleLabel(
       p0: formatDate(automation.hostRunAt, { dateStyle: "medium", timeStyle: "short" }),
     });
   if (automation.hostTrigger?.kind === "continuous")
-    return `Continuous · ${automation.hostTrigger.minimumGapMinutes} min`;
+    return `${t("Continuous")} · ${t("{p0} min", { p0: automation.hostTrigger.minimumGapMinutes })}`;
   if (automation.hostTrigger?.kind === "event") return hostEventLabel(automation.hostTrigger.event);
   const time = formatClock(automation.time);
-  if (automation.scheduleKind === "hourly") {
-    return `Hourly at :${String(automation.minute).padStart(2, "0")}`;
-  }
-  if (automation.scheduleKind === "daily") return `Daily at ${time}`;
-  if (automation.scheduleKind === "weekdays") return `Weekdays at ${time}`;
-  return `${AUTOMATION_WEEKDAYS[automation.dayOfWeek] ?? "Weekly"} at ${time}`;
+  if (automation.scheduleKind === "hourly")
+    return t("Hourly at :{p0}", { p0: String(automation.minute).padStart(2, "0") });
+  if (automation.scheduleKind === "daily") return t("Daily at {p0}", { p0: time });
+  if (automation.scheduleKind === "weekdays") return t("Weekdays at {p0}", { p0: time });
+  return t("Weekly on {p0} at {p1}", { p0: automationWeekdayName(automation.dayOfWeek), p1: time });
 }
 
 export function newAutomationDraft(

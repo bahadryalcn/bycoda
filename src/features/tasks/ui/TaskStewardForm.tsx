@@ -10,7 +10,7 @@ import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Surface } from "../../../shared/ui/Surface";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { TimePicker } from "../../../shared/ui/TimePicker";
-import { AUTOMATION_WEEKDAYS } from "../../automations/public/automations";
+import { AUTOMATION_WEEKDAYS, automationWeekdayName } from "../../automations/public/automations";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import type { RemoteMachine } from "../../connections/public/protocol";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
@@ -274,9 +274,9 @@ export function StewardForm({
                       searchable={false}
                       label={t("Day of week")}
                       value={String(draft.dayOfWeek)}
-                      options={AUTOMATION_WEEKDAYS.map((day, index) => ({
-                        value: String(index),
-                        label: day,
+                      options={AUTOMATION_WEEKDAYS.map((day) => ({
+                        value: String(day),
+                        label: automationWeekdayName(day),
                       }))}
                       onChange={(value) => update("dayOfWeek", Number(value))}
                     />
