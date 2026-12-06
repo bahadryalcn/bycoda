@@ -534,8 +534,12 @@ it("classifies the exact capacity wait separately from unknown coordinator dispa
     unstarted: true,
   });
   await storage.save({ ...work, state: "unknown", reserved: true, dispatchStarted: true });
+  const list = vi.spyOn(WorkStorage.prototype, "list");
   expect(await crewCoordinatorWorkWait(f.store, run)).toEqual({
     reason: "Coordinator dispatch outcome is unknown; waiting for recovery.",
     unstarted: false,
   });
+  // The exact occurrence is read by its key, never by parsing the whole Work history.
+  expect(list).not.toHaveBeenCalled();
+  list.mockRestore();
 }, 90000);

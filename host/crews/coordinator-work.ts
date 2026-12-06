@@ -71,13 +71,11 @@ export async function crewCoordinatorLaunchPending(
 
 /** Classify only the exact persisted coordinator occurrence, retaining unknown dispatch. */
 export async function crewCoordinatorWorkWait(store: HostStore, run: CrewRun) {
-  const records = await getSessionWork(store).list();
-  const work = records.find(
-    (item) =>
-      item.source.kind === "crew.coordinator" &&
-      item.source.id === run.id &&
-      item.source.occurrence === String(launchGeneration(run) ?? run.id),
-  );
+  const work = await getSessionWork(store).findBySource({
+    kind: "crew.coordinator",
+    id: run.id,
+    occurrence: String(launchGeneration(run) ?? run.id),
+  });
   if (!work || work.receipt || work.state === "completed" || work.stopRequested) return undefined;
   return {
     reason:

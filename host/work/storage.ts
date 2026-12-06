@@ -17,6 +17,9 @@ const RESERVED = "json_extract(value,'$.reserved')";
 const COMPLETED = `json_extract(value,'$.state') = 'completed' AND ${RESERVED} = 0`;
 const UPDATED_AT = "json_extract(value,'$.updatedAt')";
 const SOURCE_ID = "json_extract(value,'$.source.id')";
+const RECEIPT_SESSION = "json_extract(value,'$.receipt.sessionId')";
+const RECEIPT_RUN = "json_extract(value,'$.receipt.runId')";
+const RECEIPT = `${RECEIPT_SESSION}, ${RECEIPT_RUN}`;
 const WORK_COLUMNS =
   "sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, source_key TEXT NOT NULL UNIQUE, value TEXT NOT NULL";
 
@@ -58,6 +61,8 @@ export class WorkStorage {
         CREATE INDEX IF NOT EXISTS work_queue_completed ON work_queue (${UPDATED_AT}) WHERE ${COMPLETED};
         CREATE INDEX IF NOT EXISTS work_queue_source_id ON work_queue (${SOURCE_ID});
         CREATE INDEX IF NOT EXISTS work_history_source_id ON work_history (${SOURCE_ID});
+        CREATE INDEX IF NOT EXISTS work_queue_receipt ON work_queue (${RECEIPT});
+        CREATE INDEX IF NOT EXISTS work_history_receipt ON work_history (${RECEIPT});
       `);
     });
   }
@@ -82,7 +87,7 @@ export class WorkStorage {
   /** The record whose run is exactly this receipt. */
   async findByReceipt(sessionId: string, runId: string): Promise<WorkRecord | undefined> {
     const [work] = await this.listWhere(
-      "json_extract(value,'$.receipt.sessionId') = ? AND json_extract(value,'$.receipt.runId') = ?",
+      `${RECEIPT_SESSION} = ? AND ${RECEIPT_RUN} = ?`,
       sessionId,
       runId,
     );

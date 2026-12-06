@@ -70,4 +70,13 @@ it("finds Work by occurrence, source id and receipt without listing the whole hi
   expect((await storage.findByReceipt("session", "run"))?.id).toBe(archived.id);
   expect(await storage.findByReceipt("session", "other-run")).toBeUndefined();
   expect(list).not.toHaveBeenCalled();
+  // The receipt lookup is indexed in both tables, not a scan of every record.
+  for (const table of ["work_queue", "work_history"]) {
+    const plan = await store.db
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT value FROM ${table} WHERE json_extract(value,'$.receipt.sessionId') = ? AND json_extract(value,'$.receipt.runId') = ?`,
+      )
+      .all("session", "run");
+    expect(plan.map((row) => String(row.detail)).join("\n")).toContain(`${table}_receipt`);
+  }
 });

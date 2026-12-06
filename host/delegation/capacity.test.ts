@@ -61,9 +61,13 @@ it.each(["absent", "waiting", "unknown", "retired"])(
       if (scenario === "unknown")
         await storage.save({ ...child, state: "unknown", reserved: true, dispatchStarted: true });
     }
+    // Exact-key lookups only; the critical transaction never parses the whole history.
+    const list = vi.spyOn(WorkStorage.prototype, "list");
     expect(await refuseSingleSlotChild(store, record)).toBe(
       scenario === "absent" || scenario === "waiting",
     );
+    expect(list).not.toHaveBeenCalled();
+    list.mockRestore();
     if (child)
       expect((await storage.get(child.id)).state).toBe(
         scenario === "waiting" ? "completed" : "unknown",
