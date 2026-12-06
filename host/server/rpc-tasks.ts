@@ -3,7 +3,12 @@ import type { OwnerRpcRequest } from "./owner-rpc-context";
 export async function handleTasksRpc(
   dependencies: Pick<
     ServerBindings,
-    "automationsService" | "sprintsService" | "tasksService" | "epicsService" | "stewardsService"
+    | "automationsService"
+    | "sprintsService"
+    | "tasksService"
+    | "epicsService"
+    | "workService"
+    | "stewardsService"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
@@ -279,6 +284,7 @@ export async function handleTasksRpc(
       );
       break;
 
+    case "epics.finalReview.recheck":
     case "epics.final-review.recheck":
       request.result = await dependencies.epicsService.recheckFinalReview(
         request.params,
@@ -286,6 +292,13 @@ export async function handleTasksRpc(
         {
           legacy: true,
         },
+      );
+      break;
+
+    case "work.compose":
+      request.result = await dependencies.workService.compose(
+        request.params,
+        request.domainContext,
       );
       break;
 

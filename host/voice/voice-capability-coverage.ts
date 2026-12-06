@@ -325,11 +325,9 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "tasks.reorder",
       "tasks.notes.read",
       "tasks.notes.resolve",
-      // The one create call for a task, an epic or a repeat (project threads only).
-      "work.compose",
     ],
     remaining:
-      "No auto-merge or publication; exact reviewed global execution settings. work.compose stays in the thread's project with a pool model and native review of the exact draft; a scheduled Room run tracks the composed task, epic or repeat as its own child for Stop. Deletion, transfer, queue changes and review recheck use the same native review, task versions and durable receipts as other Room work writes. Resolving a review note is natively reviewed with the exact note and task version.",
+      "No auto-merge or publication; exact reviewed global execution settings. Deletion, transfer, queue changes and review recheck use the same native review, task versions and durable receipts as other Room work writes. Resolving a review note is natively reviewed with the exact note and task version.",
   },
   terminals: {
     tools: ["terminals.list", "terminals.write"],
@@ -346,6 +344,14 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
   voice: {
     tools: ["preferences.patch"],
     remaining: "Native voice protocol owns opt-in capture and setup/install gates.",
+  },
+  work: {
+    tools: [
+      // The one create call for a task, an epic or a repeat (project threads only).
+      "work.compose",
+    ],
+    remaining:
+      "work.compose stays in the thread's project with a pool model and native review of the exact draft; a scheduled Room run tracks the composed task, epic or repeat as its own child for Stop. Direct auto-merge or publication remains outside voice.",
   },
   workspace: {
     tools: [

@@ -3,7 +3,11 @@ import { DEVICE_PROOF_CAPABILITY } from "../../src/integrations/device-proof";
 import { HOST_MODEL_ROUTING } from "../../src/shared/model/host-contracts/model-routing";
 import { HOST_PROVIDER_DEFAULTS } from "../../src/shared/model/host-contracts/provider-defaults";
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/projectless-sessions";
+import { SIDE_THREADS_CAPABILITY } from "../../src/shared/model/host-contracts/side-threads";
+import { SUBAGENT_MESSAGE_CAPABILITY } from "../../src/shared/model/host-contracts/subagent-message";
+import { WORK_COMPOSE_CAPABILITY } from "../../src/shared/model/host-contracts/work-draft";
 import { attachDevServerTunnel, TUNNEL_CAPABILITY } from "../dev-servers/dev-server-tunnel";
+import { agentDefaultsCapabilities } from "../settings-defaults/archive-capability";
 import { hostBulkDependencies } from "../transport/http/bulk";
 import { attachHostWebSocketTransport } from "../transport/ws/server";
 import { requestingDeviceName } from "../desktop/remoteActivity";
@@ -53,6 +57,7 @@ export function createWebsocketRuntime(
       // The phone's background voice socket has no HTTP fallback: without this its spoken
       // message ("assistant.request") is refused as incompatible before it is ever sent.
       "assistant.v1",
+      "desktop.control.v1",
       "native.services.v1",
       "native.workspaces.v1",
       "native.services.delivery.v1",
@@ -67,6 +72,10 @@ export function createWebsocketRuntime(
       "sessions.approvalOccurrence.v1",
       "sessions.approvalGrants.v1",
       "sessions.desktopControlReceipts.v1",
+      SIDE_THREADS_CAPABILITY,
+      SUBAGENT_MESSAGE_CAPABILITY,
+      "secrets.remoteAnswer.v1",
+      ...agentDefaultsCapabilities(),
       PROJECTLESS_SESSIONS_CAPABILITY,
       "transport.ws.queue.v2",
       "transport.ws.files.v2",
@@ -76,6 +85,9 @@ export function createWebsocketRuntime(
       "transport.ws.notes.v2",
       "transport.ws.tasks.v2",
       "transport.ws.epics.v2",
+      WORK_COMPOSE_CAPABILITY,
+      "transport.ws.stewards.v2",
+      "transport.ws.crews.v2",
       "transport.ws.devServers.v2",
       "transport.ws.sprints.v2",
       "transport.ws.automations.v2",
