@@ -6448,6 +6448,9 @@ export class HostAssistant {
     for (const sessionId of sessions) {
       let record;
       try {
+        // Cheap state-row reads first: only a running session's transcript is loaded.
+        if ((await this.store.sessionStatus(sessionId)) !== "running") continue;
+        if (!(await this.store.sessionRunId(sessionId))) continue;
         record = await this.store.session(sessionId);
       } catch {
         continue;
