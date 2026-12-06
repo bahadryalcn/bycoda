@@ -54,6 +54,8 @@ export function refusesPhoneOnTunnel(
   return async (token) => !phonesAllowed() && (await deviceKind(token)) === "phone";
 }
 
+export const TUNNEL_KEEP_ALIVE_MS = 95_000;
+
 /**
  * A second loopback listener that public tunnels forward to. It runs no handler of its
  * own: requests and upgrades go to the main Host server, with the socket recorded as
@@ -68,6 +70,9 @@ export function createTunnelIngress(
   isPhoneCredential: (token: string) => Promise<boolean>,
 ) {
   const server = createServer(options);
+  // Node's 5 s default would close pooled origin connections of cloudflared, ngrok and
+  // Funnel (which keep them about 90 s) just as a request is written to them.
+  server.keepAliveTimeout = TUNNEL_KEEP_ALIVE_MS;
   // Accepted upgrades (long-lived sockets) with the credential that opened them.
   const upgraded = new Map<Socket, string>();
   const phone = async (request: IncomingMessage) => {
@@ -118,6 +123,9 @@ export function createTunnelIngress(
     );
   });
   return {
+    get keepAliveTimeout() {
+      return server.keepAliveTimeout;
+    },
     /** Listens on a fresh loopback port alongside the Host; the port stays for its lifetime. */
     listen(): Promise<void> {
       return new Promise<void>((resolve, reject) => {
