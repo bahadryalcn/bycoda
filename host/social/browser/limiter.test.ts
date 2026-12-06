@@ -59,13 +59,24 @@ it("keeps the gap and daily count across limiter instances when the store is sha
   const { store, settings } = fakeStore();
   const first = new BrowserSendLimiter({ store, now: () => T0 });
   await first.record("account-a");
-  expect(settings.get("rate:account-a")).toBe(String(T0));
+  expect(settings.get("browser-send:last:account-a")).toBe(String(T0));
 
   const restarted = new BrowserSendLimiter({ store, now: () => T0 + 5_000 });
   await expect(restarted.reserve("account-a")).rejects.toMatchObject({
     code: "rate_limit",
     retryAt: T0 + 30_000,
   });
+});
+
+it("does not read the dispatcher's rate cooldown deadline as the last send", async () => {
+  const { store, settings } = fakeStore();
+  const time = clock(T0);
+  const limiter = new BrowserSendLimiter({ store, now: time.now });
+  await limiter.record("account-a");
+  // The dispatcher stores its cooldown deadline (send time + 30 s) in the same settings table.
+  settings.set("rate:account-a", String(T0 + 30_000));
+  time.set(T0 + 35_000);
+  await expect(limiter.reserve("account-a")).resolves.toBeUndefined();
 });
 
 it("refuses sends after the daily cap and resets at the next UTC day", async () => {

@@ -27,7 +27,9 @@ const dayKey = (at: number): string => {
   return iso.slice(0, 10);
 };
 const nextDayStart = (at: number) => (Math.floor(at / DAY_MS) + 1) * DAY_MS;
-const lastSendKey = (accountId: string) => `rate:${accountId}`;
+// Not `rate:<id>`: the dispatcher keeps its cooldown deadline there, which this limiter would
+// read as a send made at that (future) time and refuse every retry.
+const lastSendKey = (accountId: string) => `browser-send:last:${accountId}`;
 
 /**
  * Per-account pacing and daily cap for browser sends. `reserve` refuses before any external action;
