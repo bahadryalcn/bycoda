@@ -1,11 +1,15 @@
 //! Extended attributes for the guarded copier: Finder tags, the quarantine flag and resource forks
 //! on macOS, `user.*` attributes and POSIX ACLs on Linux. A move that dropped them would delete
 //! the only copy that still has them, as `mv` and Finder never do.
+//!
+//! macOS ACLs and BSD file flags are not extended attributes: `listxattr` does not name them, so
+//! they are not carried here.
 use std::{fs::File, io};
 
-/// Copies the attributes the platform lets a user program carry from `from` to `to`. A destination
-/// filesystem that cannot store attributes at all (FAT, exFAT, some network mounts) keeps none,
-/// like `mv` onto such a volume; every other failure is returned so the move is refused.
+/// Copies the attributes the platform lets a user program carry from `from` to `to`. An attribute
+/// the destination cannot store (every attribute on FAT, exFAT and some network mounts, ACLs on a
+/// mount without ACL support) is left behind like `mv` leaves it, and the others are still copied;
+/// every other failure is returned so the move is refused.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn copy(from: &File, to: &File) -> io::Result<()> {
     use std::os::fd::AsRawFd;
@@ -18,13 +22,25 @@ pub(crate) fn copy(from: &File, to: &File) -> io::Result<()> {
             continue;
         };
         if let Err(error) = sys::set(target, &name, &value) {
-            if sys::unsupported(&error) {
-                return Ok(());
+            if not_carried(name.to_bytes(), &error) {
+                continue;
             }
             return Err(error);
         }
     }
     Ok(())
+}
+
+/// Whether a failure to set `name` leaves only that attribute behind instead of refusing the move.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn not_carried(name: &[u8], error: &io::Error) -> bool {
+    if sys::unsupported(error) {
+        return true;
+    }
+    // Other protected `com.apple.*` attributes are the system's to write, not the user's data.
+    cfg!(target_os = "macos")
+        && name.starts_with(b"com.apple.")
+        && matches!(error.raw_os_error(), Some(libc::EPERM | libc::EACCES))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -38,10 +54,18 @@ fn wanted(name: &[u8]) -> bool {
     name.starts_with(b"user.") || name.starts_with(b"system.posix_acl_")
 }
 
-/// The OS maintains `com.apple.provenance` itself and refuses to let programs set it.
+/// Attributes the OS maintains itself and refuses to let programs set: the provenance and
+/// sandbox-access (`macl`) records and the SIP marker. Copying tools skip them too.
+#[cfg(target_os = "macos")]
+const SYSTEM_MANAGED: [&[u8]; 3] = [
+    b"com.apple.provenance",
+    b"com.apple.macl",
+    b"com.apple.rootless",
+];
+
 #[cfg(target_os = "macos")]
 fn wanted(name: &[u8]) -> bool {
-    name != b"com.apple.provenance"
+    !SYSTEM_MANAGED.contains(&name)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -82,8 +106,12 @@ mod sys {
     #[cfg(target_os = "macos")]
     const MISSING: c_int = libc::ENOATTR;
 
+    /// macOS reports `ENOTSUP`; Linux's `EOPNOTSUPP` has the same value there.
     pub(super) fn unsupported(error: &io::Error) -> bool {
-        error.raw_os_error() == Some(libc::ENOTSUP)
+        matches!(
+            error.raw_os_error(),
+            Some(code) if code == libc::ENOTSUP || code == libc::EOPNOTSUPP
+        )
     }
 
     /// Names of every attribute on the open file.
@@ -162,8 +190,31 @@ mod sys {
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
-    use super::{copy, sys};
-    use std::{ffi::CString, os::fd::AsRawFd};
+    use super::{copy, not_carried, sys, wanted};
+    use std::{ffi::CString, io, os::fd::AsRawFd};
+
+    #[test]
+    fn an_attribute_the_destination_cannot_store_is_skipped_not_fatal() {
+        let unsupported = io::Error::from_raw_os_error(libc::ENOTSUP);
+        let denied = io::Error::from_raw_os_error(libc::EPERM);
+        #[cfg(target_os = "linux")]
+        {
+            assert!(not_carried(b"system.posix_acl_access", &unsupported));
+            assert!(!not_carried(b"user.x", &denied));
+            assert!(!wanted(b"security.selinux"));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            assert!(not_carried(b"com.apple.FinderInfo", &unsupported));
+            assert!(not_carried(b"com.apple.lastuseddate#PS", &denied));
+            assert!(!not_carried(b"com.bycoda.tag", &denied));
+            assert!(!wanted(b"com.apple.macl"));
+            assert!(!wanted(b"com.apple.rootless"));
+            assert!(wanted(b"com.apple.quarantine"));
+        }
+        let full = io::Error::from_raw_os_error(libc::ENOSPC);
+        assert!(!not_carried(b"user.x", &full));
+    }
 
     #[test]
     fn copies_user_attributes_between_files() {
