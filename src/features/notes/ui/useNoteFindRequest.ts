@@ -35,7 +35,12 @@ export function useNoteFindRequest({
     const frame = requestAnimationFrame(() => {
       const view = editorViewRef.current;
       if (!view) return;
-      const search = new SearchQuery({ search: findRequest.query, caseSensitive: false });
+      // Literal, like the library search and the find panel: `\t` or `\n` must not become escapes.
+      const search = new SearchQuery({
+        search: findRequest.query,
+        caseSensitive: false,
+        literal: true,
+      });
       view.dispatch({ effects: setSearchQuery.of(search) });
       const cursor = search.getCursor(view.state.doc);
       const match = cursor.next();
