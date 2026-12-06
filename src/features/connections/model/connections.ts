@@ -33,6 +33,7 @@ import {
 } from "../../../shared/model/host-contracts/projectless-sessions";
 import { resetSessionSyncGatesForTests, runSessionSync } from "./coldSyncGate";
 import {
+  createRailSessionsProjector,
   railEntryAfterFailure,
   railSessions,
   untrustedRailList,
@@ -287,6 +288,21 @@ export function remoteMachinesAdvertising(capability: string): RemoteMachine[] {
       !isLocalSyncMachine(machine) &&
       cachedRemoteCapabilities(machine.environmentId)?.includes(capability) === true,
   );
+}
+
+/** The capabilities the session list effects read, for the environments they reach, so a
+ * capability change on an unrelated machine restarts none of their channels or reads. */
+export function sessionCapabilityKey(environmentIds: readonly (string | undefined)[]): string {
+  return environmentIds
+    .map((environmentId) => {
+      const advertised = environmentId ? cachedRemoteCapabilities(environmentId) : undefined;
+      return [
+        environmentId,
+        advertised?.includes("machine.changes"),
+        advertised?.includes("transport.ws.sessions.v2"),
+      ].join(":");
+    })
+    .join("\n");
 }
 
 export function subscribeRemoteCapabilities(listener: () => void): () => void {
@@ -1646,8 +1662,9 @@ export function useRemoteProjectSessions(
   const verifiedProject = useRef(project);
   const [refresh, setRefresh] = useState(0);
   const refreshList = useCallback(() => setRefresh((value) => value + 1), []);
-  const [capabilityVersion, setCapabilityVersion] = useState(0);
+  const [, setCapabilityVersion] = useState(0);
   useEffect(() => subscribeRemoteCapabilities(() => setCapabilityVersion((v) => v + 1)), []);
+  const capabilityKey = sessionCapabilityKey([remote?.environmentId]);
   useEffect(() => {
     if (!remote) return;
     const changed = () => setRefresh((value) => value + 1);
@@ -1805,7 +1822,7 @@ export function useRemoteProjectSessions(
       disposed = true;
       stopFallback();
     };
-  }, [project, remote?.projectId, machine?.id, refresh, capabilityVersion, readable]);
+  }, [project, remote?.projectId, machine?.id, refresh, capabilityKey, readable]);
   // Effects run after render. Never expose the previous project's cards with
   // the new project's click handlers during that transition.
   const current = sessionList.project === project;
@@ -1969,8 +1986,9 @@ export function useRemoteRailSessions(
   const [snapshot, setSnapshot] = useState<ReturnType<typeof useRemoteRailSessions>>(() =>
     cachedRailSnapshot(listedProjects),
   );
-  const [capabilityVersion, setCapabilityVersion] = useState(0);
+  const [, setCapabilityVersion] = useState(0);
   useEffect(() => subscribeRemoteCapabilities(() => setCapabilityVersion((v) => v + 1)), []);
+  const capabilityKey = sessionCapabilityKey(machines.map((machine) => machine.environmentId));
   useEffect(() => {
     const targets = (key ? key.split("\n") : []).flatMap((project) => {
       const remote = railProject(project);
@@ -1986,16 +2004,15 @@ export function useRemoteRailSessions(
     // The cached list may be old: nothing in it counts as running until the host says so. A
     // project whose machine is not known yet keeps its cached list too.
     const lists = cachedRailLists(projectKeys);
-    let shown = "";
+    const projectRows = createRailSessionsProjector();
     const publish = () => {
-      const next = {
-        sessions: railSessions(lists),
-        freshProjects: [...lists].filter(([, entry]) => entry.fresh).map(([project]) => project),
-      };
-      const serialized = JSON.stringify(next);
-      if (serialized === shown) return;
-      shown = serialized;
-      setSnapshot(next);
+      // Only a project whose list or freshness moved is rebuilt; a failure count alone is not shown.
+      const { sessions, changed } = projectRows(lists);
+      if (!changed) return;
+      setSnapshot({
+        sessions,
+        freshProjects: [...lists].filter(([, entry]) => entry.fresh).map(([name]) => name),
+      });
     };
     publish();
     const save = (project: string, next: HostSessionSummary[]) => {
@@ -2142,6 +2159,6 @@ export function useRemoteRailSessions(
       limiters.forEach((slots) => slots.drain());
       cleanups.forEach((cleanup) => cleanup());
     };
-  }, [key, localProjectIds, machines, capabilityVersion]);
+  }, [key, localProjectIds, machines, capabilityKey]);
   return snapshot;
 }

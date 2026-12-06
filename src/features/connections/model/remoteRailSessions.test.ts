@@ -5,6 +5,7 @@ import { pathKey } from "../../../shared/lib/paths";
 import { workingProjectPaths } from "../../sessions/model/liveAgents";
 import type { HostSessionSummary } from "./protocol";
 import {
+  createRailSessionsProjector,
   listedTabState,
   localWaitingAgents,
   nextRemoteUnseenFinished,
@@ -405,4 +406,25 @@ it("waits for a run of timeouts before a machine's list stops counting as live",
   entry = railEntryAfterFailure(entry, timeout);
   expect(entry.fresh).toBe(false);
   expect(entry.list[0]?.status).toBe("idle");
+});
+
+it("rebuilds only the project that changed and reports no change for an unchanged rail", () => {
+  const row = (id: string) => ({ id, status: "idle", updatedAt: 1, title: id }) as HostSessionSummary;
+  const a = [row("a")];
+  const b = [row("b")];
+  const lists = new Map([
+    ["a", { list: a, fresh: true }],
+    ["b", { list: b, fresh: true }],
+  ]);
+  const projector = createRailSessionsProjector();
+  const first = projector(lists);
+  expect(first.changed).toBe(true);
+  // A failure count (not part of the entry the rail shows) or an identical poll changes nothing.
+  const same = projector(new Map(lists));
+  expect(same.changed).toBe(false);
+  expect(same.sessions[0]).toBe(first.sessions[0]);
+  const next = projector(new Map([...lists, ["b", { list: [row("b"), row("c")], fresh: true }]]));
+  expect(next.changed).toBe(true);
+  expect(next.sessions[0]).toBe(first.sessions[0]);
+  expect(next.sessions).toHaveLength(3);
 });
