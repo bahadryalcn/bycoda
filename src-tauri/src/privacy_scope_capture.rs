@@ -451,4 +451,15 @@ mod tests {
         let mut unix = vec!["/home/Owner/repo".to_owned()];
         assert!(admit_visible_target(&mut unix, "/home/owner/repo").is_err());
     }
+    /// #1527: Room browser, notification and workspace gates match the Host's backslash cwd.
+    #[test]
+    fn visible_projects_include_matches_host_backslash_spelling() {
+        let scope = json!({ "visibleProjects": [{ "cwd": "C:/Users/me/repo" }] });
+        assert!(visible_projects_include(&scope, r"C:\Users\me\repo"));
+        assert!(!visible_projects_include(
+            &scope,
+            r"C:\Users\me\repo-private"
+        ));
+        assert!(!visible_projects_include(&json!({}), r"C:\Users\me\repo"));
+    }
 }

@@ -80,11 +80,11 @@ pub fn control_room_browser_panel_request(
     let _permit = crate::conversation_tools_bridge::privacy_scope_capture::begin_effect()?;
     let snapshot = crate::control::privacy_scope_admission_pinned(&app, &window, &owner)?;
     crate::privacy_projection::scope_projection_metadata(&app, &owner, &snapshot)?;
-    if !snapshot["visibleProjects"].as_array().is_some_and(|items| {
-        items
-            .iter()
-            .any(|item| item["cwd"].as_str() == Some(project_cwd.as_str()))
-    }) {
+    // Path identity, not spelling: the Host's Windows cwd uses backslashes, the window's slashes.
+    if !crate::conversation_tools_bridge::privacy_scope_capture::visible_projects_include(
+        &snapshot,
+        &project_cwd,
+    ) {
         return Err("Room browser project is unavailable or private".into());
     }
     check()?;

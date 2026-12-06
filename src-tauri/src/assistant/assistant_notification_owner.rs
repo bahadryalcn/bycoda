@@ -107,13 +107,15 @@ pub(super) fn call(
     let permit = crate::conversation_tools_bridge::privacy_scope_capture::begin_effect()?;
     let scope = crate::control::privacy_scope_admission_pinned(app, &webview, &issuer)?;
     crate::privacy_projection::scope_projection_metadata(app, &issuer, &scope)?;
-    let visible = scope["visibleProjects"]
+    scope["visibleProjects"]
         .as_array()
         .ok_or("Invalid notification project scope")?;
-    if paths
-        .iter()
-        .any(|path| !visible.iter().any(|v| v["cwd"].as_str() == Some(*path)))
-    {
+    // Path identity, not spelling: the Host's Windows cwd uses backslashes, the window's slashes.
+    if paths.iter().any(|path| {
+        !crate::conversation_tools_bridge::privacy_scope_capture::visible_projects_include(
+            &scope, path,
+        )
+    }) {
         return Err("Notification project is unavailable or private".into());
     }
     check()?;
