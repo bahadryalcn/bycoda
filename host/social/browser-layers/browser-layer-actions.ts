@@ -1,5 +1,6 @@
 import type { SocialActionModule, SocialActionContext } from "../core/social-actions";
 import type { SocialPlatform } from "../../../src/features/social/model/social";
+import { onNeedsHumanResolved } from "../execution/social-human-review";
 import { readBrowserSettings, writeBrowserSettings } from "./browser-settings";
 import { RecipeHealing } from "./healing";
 import { NeedsHumanQueue } from "./needs-human";
@@ -75,17 +76,9 @@ export const browserLayerActions: SocialActionModule = {
     readOnly: false,
     ownerOnly: true,
     run: async (ctx, input) => {
-      // "I'm done" resumes the held job: its other open items close too, then the job goes back
-      // to the queue once and runs again through the normal gates.
-      const queue = new NeedsHumanQueue(ctx.store, Date.now, undefined, {
-        onResolved: async (item) => {
-          if (!item.jobId) return;
-          for (const sibling of await queue.list())
-            if (sibling.jobId === item.jobId) await queue.resolve(sibling.id, ctx.principal);
-          await ctx.service.requeueForHuman(ctx.principal, item.jobId);
-        },
-      });
-      await queue.resolve(requireId(input.id), ctx.principal);
+      await new NeedsHumanQueue(ctx.store, ctx.now, undefined, {
+        onResolved: onNeedsHumanResolved(ctx.service),
+      }).resolve(requireId(input.id), ctx.principal);
       return {};
     },
   },

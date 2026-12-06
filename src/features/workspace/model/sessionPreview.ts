@@ -2,11 +2,12 @@ import {
   getComposerAttachments,
   getComposerDraft,
   getComposerMcpTags,
+  hasUnsentComposerDraft,
 } from "../../sessions/model/draftCache";
 import { getSessions } from "../../sessions/model/sessionsStore";
 import type { Session } from "../../sessions/model/session";
-import { sameProjectPath } from "../../projects/model/recents";
 import { isBlankSession } from "../../projects/public/projectReturn";
+import { sameProjectPath } from "../../projects/model/recents";
 import { leafIds, newTab, type WorkspaceTab } from "./layout";
 
 export function hasSessionDraft(id: string): boolean {
@@ -42,9 +43,26 @@ export function sessionNeedsKeptTab(session: Session | undefined): boolean {
   );
 }
 
-/** A pane another conversation may take over: blank, with no unsent text or attachments. */
+/**
+ * Whether a blank pane holds no unsent composer draft, queued turn, or seeded
+ * card and can safely be replaced by an opened conversation, dragged tab, or
+ * terminal.
+ */
 export function isReplaceableBlankSession(session: Session | undefined): boolean {
-  return !!session && isBlankSession(session) && !hasSessionDraft(session.id);
+  if (!session || !isBlankSession(session)) return false;
+  return (
+    !sessionNeedsKeptTab(session) &&
+    !hasUnsentComposerDraft(session.id) &&
+    !session.queuedMessages?.length &&
+    !session.blocks.some((block) => block.notice === "error") &&
+    !session.historyLoading &&
+    !session.providerSessionId &&
+    !session.composerSeed &&
+    !session.inboxAsk &&
+    !session.inboxCard &&
+    !session.noteCard &&
+    !session.handoffCard
+  );
 }
 
 export function normalizeSessionPreview(tab: WorkspaceTab): WorkspaceTab {

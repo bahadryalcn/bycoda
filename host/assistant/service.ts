@@ -1,5 +1,8 @@
 import {
+  PENDING_NOTIFICATION_TTL_MS,
   readAssistantNotifications,
+  retireJobNotifications,
+  retireStaleNotifications,
   type PendingNotification,
 } from "./notifications/assistant-notifications";
 import { taskNeedsInput } from "../../src/shared/model/host-contracts/task-stop";
@@ -134,6 +137,7 @@ import {
   type AssistantQuestionStatus,
 } from "./core/assistant-questions";
 import { parseChiefReadRequests, type ChiefReadRequest } from "./chief/assistant-chief-reads";
+import { retireChiefContextOperation } from "./chief/assistant-chief-context";
 import { appendAssistantDailyNote } from "./work/assistant-daily-note";
 import * as jobLog from "./work/assistant-job-activity";
 import { readAssistantTrash } from "./work/assistant-trash";
@@ -500,8 +504,6 @@ export class HostAssistant {
   private readonly jobHolds = new Map<string, number>();
   /** Held jobs whose epic control already ran in one of those requests: their hold is never lifted. */
   private readonly jobControlStarted = new Set<string>();
-  /** A stored Chief capacity refusal was already retried by this Host process. */
-  private chiefCapacityRetried = false;
   readonly ready: Promise<void>;
   private readonly repository: AssistantRepository;
   private readonly queue = new AssistantRequestQueue();
@@ -837,11 +839,12 @@ export class HostAssistant {
   }
   async observedNotificationTargets(): Promise<{ id: string; projectId: string }[]> {
     await this.ready;
+    const cutoff = this.now() - PENDING_NOTIFICATION_TTL_MS;
     const rows = await this.store.db
       .prepare(
-        "SELECT n.value FROM assistant_runtime n WHERE n.id>='notification:' AND n.id<'notification;' AND n.deleted_at IS NULL AND json_extract(n.value,'$.value.acknowledgedAt') IS NULL AND json_extract(n.value,'$.value.supersededBy') IS NULL AND json_extract(n.value,'$.value.kind') IN ('task.done','task.needsInput') AND NOT EXISTS (SELECT 1 FROM assistant_runtime i WHERE i.id='observed-notification-intent:' || json_extract(n.value,'$.value.id') AND json_extract(i.value,'$.value.state') IN ('accepted','suppressed')) ORDER BY n.updated_at,n.id LIMIT 20",
+        "SELECT n.value FROM assistant_runtime n WHERE n.id>='notification:' AND n.id<'notification;' AND n.deleted_at IS NULL AND json_extract(n.value,'$.value.acknowledgedAt') IS NULL AND json_extract(n.value,'$.value.supersededBy') IS NULL AND coalesce(json_extract(n.value,'$.value.createdAt'), n.updated_at) > ? AND json_extract(n.value,'$.value.kind') IN ('task.done','task.needsInput') AND NOT EXISTS (SELECT 1 FROM assistant_runtime i WHERE i.id='observed-notification-intent:' || json_extract(n.value,'$.value.id') AND json_extract(i.value,'$.value.state') IN ('accepted','suppressed')) ORDER BY n.updated_at DESC, n.id DESC LIMIT 20",
       )
-      .all();
+      .all(cutoff);
     return rows
       .map((row) => (JSON.parse(String(row.value)) as Runtime).value as PendingNotification)
       .filter((item): item is PendingNotification & { projectId: string } => !!item.projectId)
@@ -5348,10 +5351,9 @@ export class HostAssistant {
         this.owner(principal);
         await this.store.transaction(async () => {
           await this.setRuntime("paused", false);
-          if (
-            (await this.runtime<ChiefIntent | null>("chiefPendingIntent", null))?.status ===
-            "unknown"
-          ) {
+          const pending = await this.runtime<ChiefIntent | null>("chiefPendingIntent", null);
+          if (pending?.status === "unknown") {
+            await retireChiefContextOperation(this.repository, pending.operationId, this.now());
             await this.setRuntime("chiefPendingIntent", null);
             await this.activity(
               "chief.reviewResumed",
@@ -5372,6 +5374,8 @@ export class HostAssistant {
             "An existing supervisor action must be inspected; it cannot be replayed by retrying a review.",
           );
         await this.store.transaction(async () => {
+          if (intent?.status === "unknown")
+            await retireChiefContextOperation(this.repository, intent.operationId, this.now());
           await this.setRuntime("chiefPendingIntent", null);
           await this.setRuntime("chiefRetry", { after: 0, attempts: 0 });
           await this.activity(
@@ -5487,6 +5491,7 @@ export class HostAssistant {
               job.version,
             );
             await this.repository.trash("jobs", id, next.version, this.now());
+            await retireJobNotifications(this.store.db, id, this.now());
             await this.activity(
               "job.deletedWithTasks",
               "The reviewed job and task metadata were deleted. Sessions, branches and working files were retained.",
@@ -5599,7 +5604,10 @@ export class HostAssistant {
               };
       const next = await this.repository.put<AssistantJob>("jobs", value, expectedVersion);
       await this.activity(`job.${action}`, `Job ${action} acknowledged.`, { jobId: job.id });
-      if (action === "delete") await this.repository.trash("jobs", id, next.version, this.now());
+      if (action === "delete") {
+        await this.repository.trash("jobs", id, next.version, this.now());
+        await retireJobNotifications(this.store.db, id, this.now());
+      }
       return next;
     }, "critical");
   }
@@ -6103,10 +6111,7 @@ export class HostAssistant {
       profile.chiefExecution ?? profile.execution,
     ]);
     if (intent?.status === "capacity") {
-      // Unchanged capacity waits, except once per Host start: the context may have shrunk since
-      // (pins are trimmed, events settled), and a Host that stalled before that fix must recover.
-      if (intent.capacityKey === capacityKey && this.chiefCapacityRetried) return;
-      this.chiefCapacityRetried = true;
+      if (intent.capacityKey === capacityKey) return;
       await this.store.transaction(() => this.setRuntime("chiefPendingIntent", null), "critical");
       intent = null;
     }
@@ -6275,6 +6280,7 @@ export class HostAssistant {
           await this.setRuntime("chiefIntent", intent);
         }, "critical");
       }
+      let proposedActionCount = 0;
       try {
         if (!intent?.input)
           throw Object.assign(new Error("Interrupted legacy reasoning has no retained input."), {
@@ -6289,6 +6295,7 @@ export class HostAssistant {
             this.reason((signal) => this.ports.chiefWake!({ ...intent!.input!, signal })),
           )
           .finally(() => (this.chiefTurn = false));
+        proposedActionCount = result.actions?.length ?? 0;
         const actions = (result.actions ?? [])
           .slice(0, 10)
           .map((candidate) => AssistantRequestValidationSchema.parse(candidate));
@@ -6343,8 +6350,6 @@ export class HostAssistant {
           "code" in error &&
           error.code === "ASSISTANT_CHIEF_CONTEXT_TOO_LARGE"
         ) {
-          // This process just measured it; only a capacity change or the next start retries.
-          this.chiefCapacityRetried = true;
           await this.store.transaction(async () => {
             await this.settleChiefUsage(intent!.day, intent!.tokenCap, 0, false);
             await this.setRuntime("chiefPendingIntent", {
@@ -6384,6 +6389,8 @@ export class HostAssistant {
         // The utility model has no Host actions. Its uncertain token reservation
         // stays charged; the durable events can be reconsidered after backoff.
         await this.store.transaction(async () => {
+          if (proposedActionCount > 0)
+            await this.abandonChiefActions(intent!.operationId, 0, proposedActionCount);
           await this.setRuntime("chiefPendingIntent", null);
           await this.setRuntime("chiefRetry", {
             after: this.now() + Math.min(1800000, 60000 * 2 ** Math.min(retry.attempts, 5)),
@@ -6429,20 +6436,18 @@ export class HostAssistant {
       if (this.emergencyStop || this.closing) return;
       const receiptKey = `chiefAction:${intent.operationId}:${index}`;
       const state = await this.runtime<string | null>(receiptKey, null);
-      if (state === "settled") continue;
+      if (state === "settled" || state === "abandoned") continue;
       if (state === "unknown") {
         await this.store.transaction(async () => {
           await this.activity(
             "chief.actionUnknown",
             "A supervisor action has an uncertain outcome. Inspect the linked job before issuing another instruction.",
           );
+          await this.abandonChiefActions(intent!.operationId, index, intent!.actions?.length ?? 0);
           for (const id of intent!.eventIds)
             await this.store.db
               .prepare("DELETE FROM assistant_runtime WHERE id=?")
               .run(`chiefEvent:${id}`);
-          // The later actions of the dropped intent never run; their context pins settle.
-          for (let later = index + 1; later < intent!.actions!.length; later++)
-            await this.setRuntime(`chiefAction:${intent!.operationId}:${later}`, "abandoned");
           await this.setRuntime("chiefPendingIntent", null);
         }, "critical");
         return;
@@ -6467,6 +6472,13 @@ export class HostAssistant {
         tokens: intent!.tokens ?? intent!.tokenCap,
       });
     }, "critical");
+  }
+  private async abandonChiefActions(operationId: string, fromIndex: number, count: number) {
+    for (let index = fromIndex; index < count; index++) {
+      const key = `chiefAction:${operationId}:${index}`;
+      if ((await this.runtime<string | null>(key, null)) !== "settled")
+        await this.setRuntime(key, "abandoned");
+    }
   }
   private async syncKeepAwake() {
     if (!this.ports.keepAwake) return;
@@ -6631,6 +6643,7 @@ export class HostAssistant {
         }
       }
       await purgeOrphanedMessageRuntime(this.store.db, this.now() - 7 * DAY);
+      await retireStaleNotifications(this.store.db, this.now());
       await this.threadSummaries.reclaim();
       await this.pruneReceipts();
       await this.setRuntime("cleanupAt", this.now() + HOUR);

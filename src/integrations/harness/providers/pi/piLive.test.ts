@@ -87,6 +87,7 @@ import {
 import { OMP_FLAVOR, PI_FLAVOR } from "./piFlavor";
 import { respondApproval } from "./piFamily";
 import { writeChild } from "../../core/child";
+import { withSkillPolicy } from "../../core/skillPolicy";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -947,50 +948,203 @@ describe("Pi live session", () => {
     await stopSession(flavor, sessionId);
   });
 
-  // Only Pi probes its skill catalog; Oh My Pi restrictions are instruction-level (no probe).
-  it.each([PI_FLAVOR])(
-    "cancels %s restricted skill preparation and its isolated probe",
-    async (flavor) => {
-      const catalog = deferred<Record<string, unknown>>();
-      mocks.request.mockReturnValueOnce(catalog.promise);
-      const sessionId = `${flavor.id}-held-skills`;
-      const events: HarnessEvent[] = [];
-      const work = sendTurn(flavor, {
-        sessionId,
-        cwd: "/repo",
-        model: `${flavor.id}:default`,
-        runtimeMode: "supervised",
-        onEvent: (event) => events.push(event),
-        text: "never sent",
-        attachments: [],
-        skillPolicy: { disabledNames: ["fixture-disabled"], disabledPaths: [] },
-      });
-      const rejected = expect(work).rejects.toThrow("startup cancelled");
-      await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1));
-      const probe = mocks.spawnChild.mock.calls[0][0];
-      expect(probe).toMatch(/^bycoda-.*-skills-/);
-      const killed = deferred<void>();
-      mocks.killChild.mockImplementation((id: string) =>
-        id === probe ? killed.promise : Promise.resolve(),
-      );
-      let stopped = false;
-      const stop = stopSession(flavor, sessionId).then(() => {
-        stopped = true;
-      });
-      try {
-        await rejected;
-        await vi.waitFor(() => expect(mocks.killChild).toHaveBeenCalledWith(probe));
-        expect(stopped).toBe(false);
-      } finally {
-        killed.resolve();
-        await stop;
+  it("cancels Pi restricted skill preparation and its isolated probe", async () => {
+    const catalog = deferred<Record<string, unknown>>();
+    mocks.request.mockReturnValueOnce(catalog.promise);
+    const sessionId = "pi-held-skills";
+    const events: HarnessEvent[] = [];
+    const work = sendTurn(PI_FLAVOR, {
+      sessionId,
+      cwd: "/repo",
+      model: "pi:default",
+      runtimeMode: "supervised",
+      onEvent: (event) => events.push(event),
+      text: "never sent",
+      attachments: [],
+      skillPolicy: { disabledNames: ["fixture-disabled"], disabledPaths: [] },
+    });
+    const rejected = expect(work).rejects.toThrow("startup cancelled");
+    await vi.waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1));
+    const probe = mocks.spawnChild.mock.calls[0][0];
+    expect(probe).toMatch(/^bycoda-pi-skills-/);
+    const killed = deferred<void>();
+    mocks.killChild.mockImplementation((id: string) =>
+      id === probe ? killed.promise : Promise.resolve(),
+    );
+    let stopped = false;
+    const stop = stopSession(PI_FLAVOR, sessionId).then(() => {
+      stopped = true;
+    });
+    try {
+      await rejected;
+      await vi.waitFor(() => expect(mocks.killChild).toHaveBeenCalledWith(probe));
+      expect(stopped).toBe(false);
+    } finally {
+      killed.resolve();
+      await stop;
+    }
+    catalog.resolve({ data: { commands: [] } });
+    await Promise.resolve();
+    expect(mocks.spawnChild).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([]);
+  });
+
+  it("starts omp cleanly under skill restrictions without probing or passing --skill", async () => {
+    const sessionId = "omp-restricted-skills";
+    const base = {
+      sessionId,
+      cwd: "/repo",
+      model: "omp:default",
+      runtimeMode: "supervised" as const,
+      attachments: [],
+      onEvent: () => undefined,
+    };
+    const promptCommands = () =>
+      mocks.request.mock.calls
+        .map(([command]) => command)
+        .filter((command) => command.type === "prompt");
+
+    const restrictedInput = withSkillPolicy(
+      "omp",
+      { ...base, text: "Inspect the repo" },
+      { disabledNames: ["good-css"], disabledPaths: ["/skills/claude-only/SKILL.md"] },
+    );
+    const first = sendTurn(OMP_FLAVOR, restrictedInput);
+    await vi.waitFor(() => expect(promptCommands()).toHaveLength(1));
+    mocks.frames.at(-1)!({ type: "agent_end" });
+    await first;
+
+    expect(mocks.spawnChild).toHaveBeenCalledTimes(1);
+    const [childId, , args] = mocks.spawnChild.mock.calls[0];
+    expect(childId).toBe(sessionId);
+    expect(args).not.toContain("--no-skills");
+    expect(args).not.toContain("--skill");
+    expect(
+      mocks.request.mock.calls.some(
+        ([command]) => command.type === "get_available_commands" || command.type === "get_commands",
+      ),
+    ).toBe(false);
+    expect(promptCommands()[0].message).toContain('Disabled skill names: ["good-css"].');
+    expect(promptCommands()[0].message).toContain(
+      'Disabled skill paths: ["/skills/claude-only/SKILL.md"].',
+    );
+
+    // Changing skillPolicy reuses the live omp process and delivers updated instructions.
+    const unrestrictedInput = withSkillPolicy(
+      "omp",
+      { ...base, text: "Continue" },
+      { disabledNames: [], disabledPaths: [] },
+    );
+    const second = sendTurn(OMP_FLAVOR, unrestrictedInput);
+    await vi.waitFor(() => expect(promptCommands()).toHaveLength(2));
+    mocks.frames.at(-1)!({ type: "agent_end" });
+    await second;
+
+    expect(mocks.spawnChild).toHaveBeenCalledTimes(1);
+    expect(promptCommands()[1].message).toContain("replaces older bycoda restrictions");
+    await forgetSession(OMP_FLAVOR, sessionId);
+  });
+
+  it("probes stock Pi skill paths, passes --no-skills and --skill, and rebinds on policy change", async () => {
+    const sessionId = "pi-restricted-skills";
+    mocks.request.mockImplementation(async (command: Record<string, unknown>) => {
+      if (command.type === "get_commands") {
+        return {
+          data: {
+            commands: [
+              {
+                source: "skill",
+                name: "skill:good-css",
+                sourceInfo: { path: "/skills/good-css/SKILL.md" },
+              },
+              {
+                source: "skill",
+                name: "skill:review",
+                sourceInfo: { path: "/package/review/SKILL.md" },
+              },
+            ],
+          },
+        };
       }
-      catalog.resolve({ data: { commands: [] } });
-      await Promise.resolve();
-      expect(mocks.spawnChild).toHaveBeenCalledTimes(1);
-      expect(events).toEqual([]);
-    },
-  );
+      if (command.type === "get_state") {
+        return { data: { sessionId: "pi_session", model: { contextWindow: 200_000 } } };
+      }
+      return { data: {} };
+    });
+    const base = {
+      sessionId,
+      cwd: "/repo",
+      model: "pi:default",
+      runtimeMode: "supervised" as const,
+      text: "Check code",
+      attachments: [],
+      onEvent: () => undefined,
+    };
+    const promptCommands = () =>
+      mocks.request.mock.calls
+        .map(([command]) => command)
+        .filter((command) => command.type === "prompt");
+
+    const first = sendTurn(PI_FLAVOR, {
+      ...base,
+      skillPolicy: { disabledNames: ["good-css"], disabledPaths: [] },
+    });
+    await vi.waitFor(() => expect(promptCommands()).toHaveLength(1));
+    // startLive creates the live PiRpc (index 0) before allowedPiSkillPaths creates the probe PiRpc (index 1).
+    mocks.frames[0]!({ type: "agent_end" });
+    await first;
+
+    expect(mocks.spawnChild).toHaveBeenCalledTimes(2);
+    expect(mocks.spawnChild.mock.calls[0][0]).toMatch(/^bycoda-pi-skills-/);
+    expect(mocks.spawnChild.mock.calls[1][0]).toBe(sessionId);
+    expect(mocks.spawnChild.mock.calls[1][2]).toEqual(
+      expect.arrayContaining(["--no-skills", "--skill", "/package/review/SKILL.md"]),
+    );
+    expect(mocks.spawnChild.mock.calls[1][2]).not.toContain("/skills/good-css/SKILL.md");
+
+    const second = sendTurn(PI_FLAVOR, {
+      ...base,
+      skillPolicy: { disabledNames: [], disabledPaths: [] },
+    });
+    await vi.waitFor(() => expect(promptCommands()).toHaveLength(2));
+    mocks.frames.at(-1)!({ type: "agent_end" });
+    await second;
+
+    expect(mocks.spawnChild).toHaveBeenCalledTimes(3);
+    expect(mocks.spawnChild.mock.calls[2][2]).toEqual(
+      expect.arrayContaining(["--session", "pi_session"]),
+    );
+    expect(mocks.spawnChild.mock.calls[2][2]).not.toContain("--no-skills");
+    expect(mocks.spawnChild.mock.calls[2][2]).not.toContain("--skill");
+    await forgetSession(PI_FLAVOR, sessionId);
+  });
+
+  it("refuses stock Pi startup when get_commands omits skill paths under a skill policy", async () => {
+    mocks.request.mockImplementation(async (command: Record<string, unknown>) => {
+      if (command.type === "get_commands") {
+        return {
+          data: {
+            commands: [{ source: "skill", name: "skill:review" }],
+          },
+        };
+      }
+      return { data: {} };
+    });
+    await expect(
+      sendTurn(PI_FLAVOR, {
+        sessionId: "pi-missing-skill-paths",
+        cwd: "/repo",
+        model: "pi:default",
+        runtimeMode: "supervised",
+        text: "Check code",
+        attachments: [],
+        onEvent: () => undefined,
+        skillPolicy: { disabledNames: ["good-css"], disabledPaths: [] },
+      }),
+    ).rejects.toThrow("does not report skill paths");
+    expect(mocks.spawnChild).toHaveBeenCalledTimes(1);
+    expect(mocks.spawnChild.mock.calls[0][0]).toMatch(/^bycoda-pi-skills-/);
+  });
 
   it("does not reuse the old context window after an OMP provider config model change", async () => {
     const events: HarnessEvent[] = [];

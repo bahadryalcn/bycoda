@@ -1,9 +1,10 @@
 import { createHash, randomUUID, type Hash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, readlink, mkdtemp, writeFile, rm } from "node:fs/promises";
+import { lstat, readlink, mkdtemp, rm } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import { join, relative, isAbsolute } from "node:path";
 import { tmpdir } from "node:os";
+import { writeFileAtomic } from "../storage/atomic-write";
 import { hostGitExec } from "./git-exec-pool";
 import { hostGitRepositoryKey, withHostGitMutation } from "./git-mutations";
 import type { GhRuntime } from "./gh-runtime";
@@ -463,6 +464,7 @@ export class HostBranchDeliveryService implements BranchDeliveryService {
   ) {
     if (plan.expiresAt < this.now()) throw new Error("Delivery approval expired; review again");
     if (!request.idempotencyKey.trim()) throw new Error("Idempotency key required");
+    await this.workspace(request.workspaceId, request.expectedRevision);
     const operation: DeliveryOperation = {
       ...request,
       id: randomUUID(),
@@ -608,19 +610,64 @@ export class HostBranchDeliveryService implements BranchDeliveryService {
         if (operation.pendingEffect) return operation.publication!;
       }
       if (operation) {
-        // A recorded operation keeps its reservation, so its client must keep the key: only a
-        // refusal before anything is recorded (plan, begin) may tell it to review again.
-        const recorded = operation;
-        await this.workspace(request.workspaceId, request.expectedRevision)
-          .then((workspace) => this.revalidate(plan, workspace))
-          .catch((error: unknown) => {
+        try {
+          await this.revalidate(
+            plan,
+            await this.workspace(request.workspaceId, request.expectedRevision),
+          );
+        } catch (error) {
+          // A recorded operation still holds its reservation, so distinguish it from a
+          // pre-operation "; review again" refusal that leaves nothing recorded on the Host.
+          const message = error instanceof Error ? error.message : String(error);
+          if (message.endsWith("; review again"))
             throw new Error(
-              `Recorded publication ${recorded.id} cannot resume because the workspace changed; it stays held for reconciliation`,
-              { cause: error },
+              `${message.slice(0, -"; review again".length)}; start over before reviewing again`,
             );
-          });
+          throw error;
+        }
       } else operation = await this.begin(request, plan);
       return this.runPublication(operation);
+    });
+  }
+  async abandonPublication(
+    request: WorkspaceRpcRequest<"workspaces.delivery.publish.abandon">,
+    owner: WorkspaceOwnerAuthorization,
+  ): Promise<BranchPublicationReceipt> {
+    const duplicate = await this.duplicate(request, "publish");
+    const target =
+      duplicate?.plan.targetDirectory ??
+      (await this.dependencies.targetDirectory(await this.workspace(request.workspaceId)));
+    return withHostGitMutation(target, async () => {
+      const current = await this.duplicate(request, "publish");
+      if (!current) {
+        const cached = this.plans.get(request.planToken);
+        if (cached && cached.action === "publish" && cached.workspaceId === request.workspaceId) {
+          await this.dependencies.authorize(owner, cached);
+          this.plans.delete(request.planToken);
+        }
+        return {
+          operationId: "",
+          workspaceId: request.workspaceId,
+          status: "abandoned",
+        };
+      }
+      await this.dependencies.authorize(owner, current.plan);
+      if (current.phase === "complete") return current.publication!;
+      current.publication = {
+        ...(current.publication ?? {
+          operationId: current.id,
+          workspaceId: current.workspaceId,
+        }),
+        status: "abandoned",
+      };
+      current.pendingEffect = undefined;
+      current.resumePhase = undefined;
+      current.error = undefined;
+      await this.save(current, "complete");
+      this.plans.delete(current.plan.token);
+      if (current.reservationId)
+        await this.dependencies.reservations.release(current.reservationId);
+      return current.publication;
     });
   }
   private async runPublication(operation: DeliveryOperation): Promise<BranchPublicationReceipt> {
@@ -790,7 +837,7 @@ export class GitHubDeliveryPublication implements DeliveryPublicationAdapter {
   ): Promise<BranchPrReceipt> {
     const scratch = await mkdtemp(join(tmpdir(), "bycoda-pr-body-"));
     const bodyFile = join(scratch, "body.txt");
-    await writeFile(bodyFile, plan.publication.body, "utf8");
+    await writeFileAtomic(bodyFile, plan.publication.body);
     try {
       await this.ghCommand(cwd, [
         "pr",

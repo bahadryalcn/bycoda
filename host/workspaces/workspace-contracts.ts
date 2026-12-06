@@ -306,7 +306,7 @@ export interface BranchPublicationReceipt {
   /** Preserve push receipt even when PR creation fails; resume/reconcile, never blindly republish. */
   push?: BranchPushReceipt;
   pullRequest?: BranchPrReceipt;
-  status: "complete" | "pending" | "blocked";
+  status: "complete" | "pending" | "blocked" | "abandoned";
 }
 export interface WorkspaceDeliveryOperation extends WorkspaceOperationBase<
   "delivery",

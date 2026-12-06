@@ -1,4 +1,5 @@
 import { asRecord } from "../../../../shared/lib/records";
+import { truncateGraphemes } from "../../../../shared/lib/text/truncate";
 import { retryAtFromDelay } from "../../core/retryAt";
 import type { Attachment, TurnMetrics } from "../../../../features/sessions/model/session";
 import {
@@ -167,6 +168,7 @@ export function buildPiSpawnArgs(
     (input.chatOnlyCwd && `${input.chatOnlyCwd.replace(/[\\/]+$/, "")}/.bycoda-pi-sessions`);
   if (sessionDir) args.push("--session-dir", sessionDir);
   if (!input.isolated && !input.chatOnlyCwd && input.skillPaths) {
+    if (flavor.id !== "pi") throw new Error("Explicit skill paths require stock Pi.");
     args.push("--no-skills");
     for (const path of input.skillPaths) args.push("--skill", path);
   }
@@ -772,8 +774,7 @@ export function summarizeToolRequest(toolName: string, input: Record<string, unk
   if (path) return `${toolName}: ${path}`;
   try {
     const serialized = JSON.stringify(input);
-    if (serialized.length <= 400) return `${toolName}: ${serialized}`;
-    return `${toolName}: ${serialized.slice(0, 397)}...`;
+    return `${toolName}: ${truncateGraphemes(serialized, 400, "...")}`;
   } catch {
     return toolName;
   }

@@ -70,6 +70,17 @@ it("does not click Save after the current account identity changes", async () =>
   await expect(s.actions.update({ bio: "New" }, {})).rejects.toThrow("Identity changed");
   expect(s.page.click).not.toHaveBeenCalled();
 });
+it("refuses to click Save when fill() fails to clear a pre-filled field", async () => {
+  const s = fixture();
+  const originalFill = vi.mocked(s.page.fill).getMockImplementation()!;
+  vi.mocked(s.page.fill).mockImplementationOnce(async (selector, value) => {
+    await originalFill(selector, `Old bi${value}`);
+  });
+  await expect(s.actions.update({ bio: "New bio" }, {})).rejects.toMatchObject({
+    code: "unsupported",
+  });
+  expect(s.page.click).not.toHaveBeenCalled();
+});
 it("follows only the resolved numeric target, is idempotent, and requires visible acknowledgement", async () => {
   const s = fixture();
   s.until

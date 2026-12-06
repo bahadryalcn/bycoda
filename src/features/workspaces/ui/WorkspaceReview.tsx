@@ -26,7 +26,11 @@ import {
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { Heading } from "../../../shared/ui/Heading";
-import { describeRemoteError, presentRemoteError } from "../../connections/public/remoteFailure";
+import {
+  describeRemoteError,
+  isTransientTransportError,
+  presentRemoteError,
+} from "../../connections/public/remoteFailure";
 import { hostLifetimeDeadline, remainingUntil } from "../../../shared/lib/time/hostLifetime";
 import { monotonicNow } from "../../../shared/lib/time/timestamps";
 import { shortSha } from "../../../shared/lib/shortSha";
@@ -42,6 +46,14 @@ type PublicationAttempt = {
   plan: Extract<BranchDeliveryPlan, { action: "publish" }>;
   key: string;
 };
+const PRE_OPERATION_PUBLISH_REJECTION =
+  /^(?:(?:Workspace changed|Delivery state changed|Source state changed|Source branch changed|Publication destination changed|Delivery approval expired(?: or changed)?); review again|Workspace revision changed\.|Workspace is still in use or activity is unknown\.)$/;
+function isUnrecordedPublicationRejection(error: unknown): boolean {
+  const detail = describeRemoteError(error)
+    .details.replace(/^(?:Error:\s*)?(?:Host rejected request:\s*)?(?:RPC_WS_REMOTE:\s*)?/i, "")
+    .trim();
+  return PRE_OPERATION_PUBLISH_REJECTION.test(detail);
+}
 const publicationStorageKey = (workspace: ManagedWorkspace, kind: string) =>
   `bycoda.workspace-publication.${kind}.${workspace.environmentId}.${workspace.id}`;
 function savedPublication<T>(workspace: ManagedWorkspace, kind: string): T | null {
@@ -99,16 +111,23 @@ export function WorkspaceReview({
   );
   const [receipt, setReceipt] = useState<BranchPublicationReceipt | null>(null);
   const [diffCommit, setDiffCommit] = useState<string | null>(null);
+  const [reconcileFailed, setReconcileFailed] = useState(false);
   const lock = useRef(false);
-  const publicationAttempt = useRef<PublicationAttempt | null>(
+  const [publicationAttempt, setPublicationAttempt] = useState<PublicationAttempt | null>(() =>
     savedPublication<PublicationAttempt>(workspace, "attempt"),
   );
-  // Persist the draft so closing the review does not discard publication edits.
+  const publicationAttemptRef = useRef<PublicationAttempt | null>(publicationAttempt);
+  function updatePublicationAttempt(next: PublicationAttempt | null) {
+    publicationAttemptRef.current = next;
+    setPublicationAttempt(next);
+    savePublication(workspace, "attempt", next);
+  }
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs publication draft edits to localStorage so closing the review preserves them
   useEffect(() => {
     savePublication(workspace, "draft", publication);
   }, [workspace.id, workspace.environmentId, publication]);
   const [now, setNow] = useState(() => monotonicNow());
-  // Recheck the Host plan lifetime after the window regains focus or visibility.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs local expiry timer and window focus/visibility listeners with the active Host plan deadline
   useEffect(() => {
     if (!plan) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -127,7 +146,7 @@ export function WorkspaceReview({
       document.removeEventListener("visibilitychange", check);
     };
   }, [plan]);
-  // Read publication capabilities for the active workspace's Host.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads Host publication capabilities for the active workspace context on mount/context change
   useEffect(() => {
     let live = true;
     void getWorkspaceCapabilities(context)
@@ -198,9 +217,9 @@ export function WorkspaceReview({
       setPending(null);
     }
   }
-  // Prepare the initial merge review unless there is a publication to reconcile.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- requests initial Host merge review on mount unless a stored publication attempt needs reconciliation
   useEffect(() => {
-    if (!publicationAttempt.current) void review("merge");
+    if (!publicationAttemptRef.current) void review("merge");
   }, [workspace.id]);
 
   async function deliver() {
@@ -218,13 +237,21 @@ export function WorkspaceReview({
     setError(null);
     const attempt = { plan, key: workspaceOperationKey() };
     if (plan.action === "publish") {
-      publicationAttempt.current = { plan, key: attempt.key };
-      savePublication(workspace, "attempt", publicationAttempt.current);
+      setReconcileFailed(false);
+      updatePublicationAttempt({ plan, key: attempt.key });
     }
     try {
       await apply(attempt);
     } catch (reason) {
-      // Keep the original token and operation key for publication reconciliation.
+      if (plan.action === "publish" && isUnrecordedPublicationRejection(reason)) {
+        // The Host rejected before saving an operation for this key, so clearing it
+        // cannot trigger a duplicate push or PR.
+        updatePublicationAttempt(null);
+        setReconcileFailed(false);
+        setReceipt(null);
+        clearPlan();
+      }
+      // Otherwise keep the original token and operation key for publication reconciliation.
       // A lost response must never generate a second push or PR intent.
       setError({
         title:
@@ -234,7 +261,6 @@ export function WorkspaceReview({
         detail: describeRemoteError(reason).details,
       });
       if (plan.action === "merge") clearPlan();
-      else forgetRefusedAttempt(reason);
     } finally {
       lock.current = false;
       setPending(null);
@@ -260,10 +286,16 @@ export function WorkspaceReview({
       const result = await workspaceRequest("workspaces.delivery.publish", params, context);
       setReceipt(result);
       if (result.status === "complete") {
-        publicationAttempt.current = null;
-        savePublication(workspace, "attempt", null);
+        updatePublicationAttempt(null);
+        setReconcileFailed(false);
         clearPlan();
         setMessage({ tone: "success", text: t("Pull request created.") });
+      } else if (result.status === "abandoned") {
+        updatePublicationAttempt(null);
+        setReconcileFailed(false);
+        setReceipt(null);
+        clearPlan();
+        setMessage(null);
       } else {
         setMessage({
           tone: "warning",
@@ -300,40 +332,76 @@ export function WorkspaceReview({
       setPending(null);
     }
   }
-  /**
-   * The Host answers "review again" only when it refused this plan before recording an operation
-   * (stale or expired approval, changed source or target); a recorded operation that can no
-   * longer resume says it stays held instead. Retrying the same token can never succeed, so the
-   * attempt is dropped and review, the fields and Back to review return; a lost response or a
-   * recorded, blocked publication keeps the attempt for reconciliation.
-   */
-  function forgetRefusedAttempt(reason: unknown) {
-    if (!/review again/i.test(describeRemoteError(reason).details)) return;
-    publicationAttempt.current = null;
-    savePublication(workspace, "attempt", null);
-    setReceipt(null);
-    clearPlan();
-  }
   async function reconcilePublication() {
-    if (!publicationAttempt.current || lock.current) return;
+    const current = publicationAttemptRef.current;
+    if (!current || lock.current) return;
     lock.current = true;
     setPending("publish");
     setError(null);
     try {
-      await apply(publicationAttempt.current);
+      await apply(current);
     } catch (reason) {
+      if (isUnrecordedPublicationRejection(reason)) {
+        updatePublicationAttempt(null);
+        setReconcileFailed(false);
+        setReceipt(null);
+        clearPlan();
+      } else if (!isTransientTransportError(reason)) {
+        setReconcileFailed(true);
+      }
       setError({
         title: t("Couldn’t check publication status"),
         detail: describeRemoteError(reason).details,
       });
-      forgetRefusedAttempt(reason);
+    } finally {
+      lock.current = false;
+      setPending(null);
+    }
+  }
+  async function abandonPublication() {
+    const current = publicationAttemptRef.current;
+    if (!current || lock.current) return;
+    lock.current = true;
+    setPending("abandon");
+    setError(null);
+    try {
+      const result = await workspaceRequest(
+        "workspaces.delivery.publish.abandon",
+        {
+          workspaceId: workspace.id,
+          expectedRevision: current.plan.expectedRevision,
+          idempotencyKey: current.key,
+          planToken: current.plan.token,
+        },
+        context,
+      );
+      if (result.status === "complete") {
+        setReceipt(result);
+        updatePublicationAttempt(null);
+        setReconcileFailed(false);
+        clearPlan();
+        setMessage({ tone: "success", text: t("Pull request created.") });
+      } else {
+        updatePublicationAttempt(null);
+        setReconcileFailed(false);
+        setReceipt(null);
+        clearPlan();
+        setMessage(null);
+      }
+      await refreshWorkspace();
+    } catch (reason) {
+      setError({
+        title: t("Couldn’t reset publication"),
+        detail: describeRemoteError(reason).details,
+      });
     } finally {
       lock.current = false;
       setPending(null);
     }
   }
   const expired = !!plan && plan.expiresAt <= now;
-  const attempted = !!publicationAttempt.current;
+  const attempted = !!publicationAttempt;
+  const canAbandonAttempt = attempted && (receipt?.status === "blocked" || reconcileFailed);
   const executionCwd =
     context.cwd && parseRemotePath(context.cwd)
       ? remotePath(workspace.environmentId, workspace.path)
@@ -351,9 +419,29 @@ export function WorkspaceReview({
             {t("Close")}
           </Button>
           {attempted ? (
-            <Button loading={pending === "publish"} onClick={() => void reconcilePublication()}>
-              {t("Check publication status")}
-            </Button>
+            <>
+              {canAbandonAttempt && (
+                <Button
+                  variant="secondary"
+                  loading={pending === "abandon"}
+                  disabled={!!pending && pending !== "abandon"}
+                  disabledReason={
+                    pending ? t("Wait for the current operation to finish") : undefined
+                  }
+                  onClick={() => void abandonPublication()}
+                >
+                  {t("Start over")}
+                </Button>
+              )}
+              <Button
+                loading={pending === "publish"}
+                disabled={!!pending && pending !== "publish"}
+                disabledReason={pending ? t("Wait for the current operation to finish") : undefined}
+                onClick={() => void reconcilePublication()}
+              >
+                {t("Check publication status")}
+              </Button>
+            </>
           ) : (
             <>
               <Button

@@ -5775,11 +5775,22 @@ pub(crate) fn git_github_pr_diff_for_token(
             None => gh_run(root, args, empty),
         }
     };
+    git_github_pr_diff_with(root, repo, number, full_context, run)
+}
+
+fn git_github_pr_diff_with(
+    root: &Path,
+    repo: &str,
+    number: i64,
+    full_context: bool,
+    mut run: impl FnMut(&[&str], bool) -> Result<String, String>,
+) -> Result<GitHubPrDiff, String> {
     if number <= 0 {
         return Err("Invalid pull request number".into());
     }
     let (owner, name) = split_github_repo(repo)?;
     let repo = format!("{owner}/{name}");
+    let pr_number = number;
     let number = number.to_string();
     let fields = if full_context {
         "files,additions,deletions,baseRefOid,headRefOid"
@@ -5797,13 +5808,21 @@ pub(crate) fn git_github_pr_diff_for_token(
         .unwrap_or("")
         .to_string();
     validate_reviewed_head(&diff.head_oid)?;
+    let mut used_gh_diff = !full_context;
     let (patch, truncated) = if full_context {
-        let (base, head) = parse_github_pr_oids(&json)?;
-        git_diff_full_context(root, &base, &head)?
+        match parse_github_pr_oids(&json).and_then(|(base, head)| {
+            git_diff_full_context_for_pr(root, &base, &head, Some(pr_number))
+        }) {
+            Ok(result) => result,
+            Err(_) => {
+                used_gh_diff = true;
+                (run(&["pr", "diff", &number, "--repo", &repo], true)?, false)
+            }
+        }
     } else {
         (run(&["pr", "diff", &number, "--repo", &repo], true)?, false)
     };
-    if !full_context {
+    if used_gh_diff {
         let current = run(
             &[
                 "pr",
@@ -5986,10 +6005,23 @@ fn github_check_conclusion_state(value: &str) -> String {
     }
 }
 
+#[cfg(test)]
 fn git_diff_full_context(root: &Path, base: &str, head: &str) -> Result<(String, bool), String> {
-    ensure_git_commit(root, base)?;
-    ensure_git_commit(root, head)?;
-    ensure_merge_base(root, base, head)?;
+    git_diff_full_context_for_pr(root, base, head, None)
+}
+
+fn git_diff_full_context_for_pr(
+    root: &Path,
+    base: &str,
+    head: &str,
+    pr_number: Option<i64>,
+) -> Result<(String, bool), String> {
+    let pr_head_ref = pr_number
+        .filter(|&n| n > 0)
+        .map(|n| format!("refs/pull/{n}/head"));
+    ensure_git_commit_with_ref(root, base, None)?;
+    ensure_git_commit_with_ref(root, head, pr_head_ref.as_deref())?;
+    ensure_merge_base(root, base, head, pr_head_ref.as_deref())?;
     let context = format!("-U{PR_FULL_CONTEXT_LINES}");
     let three_dot = format!("{base}...{head}");
     let (bytes, truncated) = git_output_capped(
@@ -6013,12 +6045,22 @@ fn git_diff_full_context(root: &Path, base: &str, head: &str) -> Result<(String,
     Ok((String::from_utf8_lossy(&bytes).into_owned(), false))
 }
 
-fn ensure_merge_base(root: &Path, base: &str, head: &str) -> Result<(), String> {
+fn is_shallow_repository(root: &Path) -> bool {
+    git_stdout(root, &["rev-parse", "--is-shallow-repository"]).as_deref() == Some("true")
+}
+
+fn ensure_merge_base(
+    root: &Path,
+    base: &str,
+    head: &str,
+    head_ref: Option<&str>,
+) -> Result<(), String> {
     if merge_base_exists(root, base, head) {
         return Ok(());
     }
-    // `--deepen` in a full clone would cut the history of every branch at a new boundary.
-    if !git_is_shallow(root) {
+    // Never pass --deepen in a non-shallow clone: it writes .git/shallow and
+    // truncates the user's local branch history.
+    if !is_shallow_repository(root) {
         return Err(format!(
             "Cannot find a merge base for {base} and {head}. Fetch more history and try again."
         ));
@@ -6029,6 +6071,21 @@ fn ensure_merge_base(root: &Path, base: &str, head: &str) -> Result<(), String> 
             if merge_base_exists(root, base, head) {
                 return Ok(());
             }
+            if is_shallow_repository(root) {
+                deepen_git_ref(root, &remote, deepen, head, head_ref);
+                if merge_base_exists(root, base, head) {
+                    return Ok(());
+                }
+            }
+            if is_shallow_repository(root) {
+                deepen_git_ref(root, &remote, deepen, base, None);
+                if merge_base_exists(root, base, head) {
+                    return Ok(());
+                }
+            }
+            if !is_shallow_repository(root) {
+                break;
+            }
         }
     }
     Err(format!(
@@ -6036,26 +6093,60 @@ fn ensure_merge_base(root: &Path, base: &str, head: &str) -> Result<(), String> 
     ))
 }
 
-fn git_is_shallow(root: &Path) -> bool {
-    git_run(root, &["rev-parse", "--is-shallow-repository"]).is_some_and(|out| out.trim() == "true")
+fn deepen_git_ref(root: &Path, remote: &str, deepen: &str, oid: &str, fallback_ref: Option<&str>) {
+    if git_checked(
+        root,
+        &["fetch", "--no-tags", "--deepen", deepen, remote, oid],
+    )
+    .is_ok()
+    {
+        return;
+    }
+    if let Some(fallback_ref) = fallback_ref {
+        let _ = git_checked(
+            root,
+            &[
+                "fetch",
+                "--no-tags",
+                "--deepen",
+                deepen,
+                remote,
+                fallback_ref,
+            ],
+        );
+    }
 }
 
 fn merge_base_exists(root: &Path, base: &str, head: &str) -> bool {
     git_output(root, &["merge-base", base, head]).is_some()
 }
 
+#[cfg(test)]
 fn ensure_git_commit(root: &Path, oid: &str) -> Result<(), String> {
+    ensure_git_commit_with_ref(root, oid, None)
+}
+
+fn ensure_git_commit_with_ref(
+    root: &Path,
+    oid: &str,
+    fallback_ref: Option<&str>,
+) -> Result<(), String> {
     let spec = format!("{oid}^{{commit}}");
     if git_output(root, &["cat-file", "-e", &spec]).is_some() {
         return Ok(());
     }
     if let Some(remote) = github_fetch_remote(root) {
-        // `--depth` in a full clone writes .git/shallow and makes the user's whole clone shallow;
-        // only an already shallow clone fetches the commit alone.
-        if git_is_shallow(root) {
-            git_checked(root, &["fetch", "--no-tags", "--depth", "1", &remote, oid])?;
+        // Only pass --depth 1 when the repository is already shallow; in a full
+        // clone, --depth writes .git/shallow and turns the whole clone shallow.
+        let shallow = is_shallow_repository(root);
+        let first = fetch_git_ref(root, &remote, oid, shallow);
+        if git_output(root, &["cat-file", "-e", &spec]).is_some() {
+            return Ok(());
+        }
+        if let Some(fallback_ref) = fallback_ref {
+            fetch_git_ref(root, &remote, fallback_ref, shallow)?;
         } else {
-            git_checked(root, &["fetch", "--no-tags", &remote, oid])?;
+            first?;
         }
     }
     if git_output(root, &["cat-file", "-e", &spec]).is_some() {
@@ -6064,6 +6155,17 @@ fn ensure_git_commit(root: &Path, oid: &str) -> Result<(), String> {
     Err(format!(
         "Missing git commit {oid}. Fetch the pull request refs and try again."
     ))
+}
+
+fn fetch_git_ref(root: &Path, remote: &str, target: &str, shallow: bool) -> Result<(), String> {
+    if shallow {
+        git_checked(
+            root,
+            &["fetch", "--no-tags", "--depth", "1", remote, target],
+        )
+    } else {
+        git_checked(root, &["fetch", "--no-tags", remote, target])
+    }
 }
 
 fn github_fetch_remote(root: &Path) -> Option<String> {
@@ -13763,9 +13865,274 @@ mod tests {
         assert!(git_output(&local.0, &["cat-file", "-e", &spec]).is_none());
         ensure_git_commit(&local.0, &oid).unwrap();
         assert!(git_output(&local.0, &["cat-file", "-e", &spec]).is_some());
-        // A full clone must never be turned shallow by a pull request diff.
-        assert!(!git_is_shallow(&local.0));
-        assert!(!local.0.join(".git/shallow").exists());
+        assert!(!is_shallow_repository(&local.0));
+        assert!(!local.0.join(".git").join("shallow").exists());
+    }
+
+    #[test]
+    fn git_diff_full_context_keeps_full_clone_unshallow_and_preserves_history() {
+        let origin = tmp("git-full-context-no-shallow-origin");
+        let seed = tmp("git-full-context-no-shallow-seed");
+        let local = tmp("git-full-context-no-shallow-local");
+        let original = (1..=30)
+            .map(|i| format!("line-{i}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        if !git(&origin.0, &["init", "--bare"])
+            || !git(&origin.0, &["symbolic-ref", "HEAD", "refs/heads/main"])
+            || !init_git_commit(&seed.0, &[("app.txt", &original)])
+        {
+            return;
+        }
+        let mut legacy_fork = String::new();
+        for i in 2..=65 {
+            assert!(git(
+                &seed.0,
+                &["commit", "--allow-empty", "-m", &format!("main-{i}")],
+            ));
+            if i == 5 {
+                legacy_fork = git_stdout(&seed.0, &["rev-parse", "HEAD"]).unwrap();
+                assert!(git(&seed.0, &["branch", "legacy"]));
+            }
+        }
+        assert!(git(&seed.0, &["checkout", "legacy"]));
+        commit_file(&seed.0, "legacy.txt", "old branch\n", "legacy work");
+        assert!(git(&seed.0, &["checkout", "main"]));
+        let origin_url = origin.0.to_string_lossy().into_owned();
+        assert!(git(&seed.0, &["remote", "add", "origin", &origin_url]));
+        assert!(git(&seed.0, &["push", "origin", "main", "legacy"]));
+
+        // Clone as a normal full repository before the PR commit exists on origin.
+        assert!(git(
+            &origin.0,
+            &[
+                "clone",
+                "--no-local",
+                &origin_url,
+                &local.0.to_string_lossy(),
+            ],
+        ));
+        assert!(git(
+            &local.0,
+            &["branch", "--track", "legacy", "origin/legacy"],
+        ));
+
+        // Create an unfetched PR head commit on origin branched from main~2.
+        assert!(git(&seed.0, &["checkout", "-b", "pr-branch", "main~2"]));
+        let updated = original.replace("line-25", "LINE-25");
+        let head = commit_file(&seed.0, "app.txt", &updated, "pr change");
+        assert!(git(&seed.0, &["push", "origin", "HEAD:refs/pull/42/head"]));
+        assert!(git(&seed.0, &["checkout", "main"]));
+        let base = git_stdout(&local.0, &["rev-parse", "main"]).unwrap();
+
+        assert_eq!(
+            git_stdout(&local.0, &["rev-parse", "--is-shallow-repository"]).as_deref(),
+            Some("false")
+        );
+        assert!(!local.0.join(".git").join("shallow").exists());
+        assert_eq!(
+            git_stdout(&local.0, &["rev-list", "--count", "main"]).as_deref(),
+            Some("65")
+        );
+        assert_eq!(
+            git_stdout(&local.0, &["merge-base", "main", "legacy"]).as_deref(),
+            Some(legacy_fork.as_str())
+        );
+        let head_spec = format!("{head}^{{commit}}");
+        assert!(git_output(&local.0, &["cat-file", "-e", &head_spec]).is_none());
+
+        let (patch, truncated) =
+            git_diff_full_context_for_pr(&local.0, &base, &head, Some(42)).unwrap();
+        assert!(!truncated);
+        assert!(
+            patch.contains("line-1"),
+            "expected distant context in patch:\n{patch}"
+        );
+        assert!(patch.contains("LINE-25"), "expected changed line:\n{patch}");
+
+        assert_eq!(
+            git_stdout(&local.0, &["rev-parse", "--is-shallow-repository"]).as_deref(),
+            Some("false"),
+            "full clone must not be converted into a shallow repository"
+        );
+        assert!(
+            !local.0.join(".git").join("shallow").exists(),
+            ".git/shallow must not be created in a full clone"
+        );
+        assert_eq!(
+            git_stdout(&local.0, &["rev-list", "--count", "main"]).as_deref(),
+            Some("65"),
+            "main commit history must not be truncated"
+        );
+        assert_eq!(
+            git_stdout(&local.0, &["merge-base", "main", "legacy"]).as_deref(),
+            Some(legacy_fork.as_str()),
+            "merge base with older branch must be preserved"
+        );
+    }
+
+    #[test]
+    fn git_diff_full_context_fetches_pr_ref_when_raw_oid_is_not_advertised() {
+        let origin = tmp("git-full-context-pr-ref-origin");
+        let seed = tmp("git-full-context-pr-ref-seed");
+        let local = tmp("git-full-context-pr-ref-local");
+        let original = (1..=30)
+            .map(|i| format!("line-{i}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        if !git(&origin.0, &["init", "--bare"])
+            || !git(&origin.0, &["symbolic-ref", "HEAD", "refs/heads/main"])
+            || !init_git_commit(&seed.0, &[("app.txt", &original)])
+        {
+            return;
+        }
+        let origin_url = origin.0.to_string_lossy().into_owned();
+        assert!(git(&seed.0, &["remote", "add", "origin", &origin_url]));
+        assert!(git(&seed.0, &["push", "origin", "main"]));
+        assert!(git(
+            &origin.0,
+            &[
+                "clone",
+                "--no-local",
+                &origin_url,
+                &local.0.to_string_lossy(),
+            ],
+        ));
+        let base = git_stdout(&local.0, &["rev-parse", "main"]).unwrap();
+
+        // Push a two-commit PR to refs/pull/9/head and request the non-tip first commit;
+        // default git-upload-pack rejects raw non-tip OID fetches, exercising the PR-ref fallback.
+        assert!(git(&seed.0, &["checkout", "-b", "pr-branch"]));
+        let updated = original.replace("line-20", "LINE-20");
+        let target_head = commit_file(&seed.0, "app.txt", &updated, "first pr commit");
+        commit_file(&seed.0, "extra.txt", "follow-up\n", "second pr commit");
+        assert!(git(&seed.0, &["push", "origin", "HEAD:refs/pull/9/head"]));
+
+        let (patch, truncated) =
+            git_diff_full_context_for_pr(&local.0, &base, &target_head, Some(9)).unwrap();
+        assert!(!truncated);
+        assert!(patch.contains("line-1"));
+        assert!(patch.contains("LINE-20"));
+        assert!(!is_shallow_repository(&local.0));
+        assert!(!local.0.join(".git").join("shallow").exists());
+    }
+
+    #[test]
+    fn git_diff_full_context_works_in_already_shallow_clone() {
+        let origin = tmp("git-full-context-shallow-origin");
+        let seed = tmp("git-full-context-shallow-seed");
+        let shallow = tmp("git-full-context-shallow-local");
+        let original = (1..=30)
+            .map(|i| format!("line-{i}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        if !git(&origin.0, &["init", "--bare"])
+            || !git(&origin.0, &["symbolic-ref", "HEAD", "refs/heads/main"])
+            || !init_git_commit(&seed.0, &[("app.txt", &original)])
+        {
+            return;
+        }
+        for i in 2..=12 {
+            assert!(git(
+                &seed.0,
+                &["commit", "--allow-empty", "-m", &format!("main-{i}")],
+            ));
+        }
+        let origin_url = origin.0.to_string_lossy().into_owned();
+        assert!(git(&seed.0, &["remote", "add", "origin", &origin_url]));
+        assert!(git(&seed.0, &["push", "origin", "main"]));
+
+        // Clone shallowly with --depth 1 before the PR commit exists on origin.
+        assert!(git(
+            &origin.0,
+            &[
+                "clone",
+                "--no-local",
+                "--depth",
+                "1",
+                &origin_url,
+                &shallow.0.to_string_lossy(),
+            ],
+        ));
+        assert!(is_shallow_repository(&shallow.0));
+
+        assert!(git(&seed.0, &["checkout", "-b", "pr-branch", "main~2"]));
+        let updated = original.replace("line-25", "LINE-25");
+        let head = commit_file(&seed.0, "app.txt", &updated, "pr change");
+        assert!(git(&seed.0, &["push", "origin", "HEAD:refs/pull/7/head"]));
+        let base = git_stdout(&shallow.0, &["rev-parse", "main"]).unwrap();
+
+        let (patch, truncated) =
+            git_diff_full_context_for_pr(&shallow.0, &base, &head, Some(7)).unwrap();
+        assert!(!truncated);
+        assert!(
+            patch.contains("line-1"),
+            "expected distant context in shallow clone patch:\n{patch}"
+        );
+        assert!(patch.contains("LINE-25"), "expected changed line:\n{patch}");
+    }
+
+    #[test]
+    fn git_github_pr_diff_falls_back_to_gh_diff_when_full_context_cannot_fetch() {
+        let local = tmp("git-full-context-fallback-local");
+        if !init_git_commit(&local.0, &[("app.txt", "alpha\n")]) {
+            return;
+        }
+        let base = git_stdout(&local.0, &["rev-parse", "HEAD"]).unwrap();
+        let missing_head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let pr_view_json = format!(
+            r#"{{"additions":1,"deletions":1,"files":[{{"path":"app.txt","additions":1,"deletions":1}}],"baseRefOid":"{base}","headRefOid":"{missing_head}"}}"#
+        );
+        let mut calls = Vec::new();
+        let diff = git_github_pr_diff_with(&local.0, "acme/web", 42, true, |args, _empty| {
+            calls.push(args.iter().map(|s| (*s).to_string()).collect::<Vec<_>>());
+            match args {
+                ["pr", "view", "42", "--repo", "acme/web", "--json", "files,additions,deletions,baseRefOid,headRefOid"] => {
+                    Ok(pr_view_json.clone())
+                }
+                ["pr", "diff", "42", "--repo", "acme/web"] => {
+                    Ok("diff --git a/app.txt b/app.txt\n--- a/app.txt\n+++ b/app.txt\n@@ -1 +1 @@\n-alpha\n+beta\n".into())
+                }
+                ["pr", "view", "42", "--repo", "acme/web", "--json", "headRefOid"] => {
+                    Ok(format!(r#"{{"headRefOid":"{missing_head}"}}"#))
+                }
+                other => Err(format!("unexpected gh call: {other:?}")),
+            }
+        })
+        .unwrap();
+
+        assert_eq!(diff.head_oid, missing_head);
+        assert!(!diff.truncated);
+        assert!(diff.patch.contains("+beta"));
+        assert_eq!(
+            calls.len(),
+            3,
+            "fallback must fetch gh pr diff and re-verify headRefOid"
+        );
+        assert!(!is_shallow_repository(&local.0));
+        assert!(!local.0.join(".git").join("shallow").exists());
+
+        // A head change detected after falling back to gh pr diff must still be rejected.
+        let raced = git_github_pr_diff_with(&local.0, "acme/web", 42, true, |args, _empty| {
+            match args {
+                ["pr", "view", "42", "--repo", "acme/web", "--json", "files,additions,deletions,baseRefOid,headRefOid"] => {
+                    Ok(pr_view_json.clone())
+                }
+                ["pr", "diff", "42", "--repo", "acme/web"] => Ok("patch".into()),
+                ["pr", "view", "42", "--repo", "acme/web", "--json", "headRefOid"] => {
+                    Ok(r#"{"headRefOid":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}"#.into())
+                }
+                other => Err(format!("unexpected gh call: {other:?}")),
+            }
+        })
+        .unwrap_err();
+        assert!(
+            raced.contains("Pull request head changed"),
+            "expected head-change error on fallback, got {raced}"
+        );
     }
 
     #[test]

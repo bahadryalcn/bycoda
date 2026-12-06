@@ -21,20 +21,6 @@ export function enrollmentId(sequenceId: string, personId: string): string {
   return `enr-${createHash("sha256").update(`${sequenceId}\n${personId}`).digest("hex").slice(0, 40)}`;
 }
 
-/** Whether the person is enrolled, also under the id capture rules used before they shared
- * `enrollmentId`, so neither path enrolls a person twice. */
-export async function isEnrolled(
-  store: Pick<SocialAudienceStore, "getEnrollment">,
-  sequenceId: string,
-  personId: string,
-): Promise<boolean> {
-  const legacy = `enr-${createHash("sha256").update(`${sequenceId}\u0000${personId}`).digest("hex").slice(0, 40)}`;
-  return (
-    !!(await store.getEnrollment(enrollmentId(sequenceId, personId))) ||
-    !!(await store.getEnrollment(legacy))
-  );
-}
-
 /** Personal WhatsApp runs through the browser and is not allowed for bulk outreach (bug B11). */
 export function isPersonalWhatsApp(account: { platform: string; connection?: string }): boolean {
   return account.platform === "whatsapp" && account.connection === "browser";
@@ -188,8 +174,8 @@ export async function enrollMembers(
     const page = await memberPage(deps.store, list, cursor);
     for (const personId of page.ids) {
       if (++scanned > MAX_ENROLL_SCAN) return enrolled;
+      if (await deps.store.findEnrollment(sequence.id, personId)) continue;
       const id = enrollmentId(sequence.id, personId);
-      if (await isEnrolled(deps.store, sequence.id, personId)) continue;
       const blocked = (await deps.store.findSuppressions({ personId })).some(
         (row) => row.channel === "all",
       );

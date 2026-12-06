@@ -9,6 +9,11 @@ import type { StoreDatabase } from "../../store-db";
 import { assistantNotificationUrgent } from "../work/assistant-job-holds";
 import type { FollowedWork } from "../work/assistant-tracked-work";
 
+const DAY = 86_400_000;
+/** Pending notifications expire after seven days, matching Assistant trash retention. */
+export const PENDING_NOTIFICATION_TTL_MS = 7 * DAY;
+const RETIRE_BATCH = 1000;
+
 export type PendingNotification = Omit<AssistantNotification, "eligible" | "deferredReason"> & {
   acknowledgedAt?: number;
   supersededBy?: string;
@@ -27,27 +32,112 @@ type NotificationPorts = {
   safeOutput(text: string): Promise<string>;
 };
 
-/** A pending notification no channel delivered within this time is stale and no longer served. */
-export const ASSISTANT_NOTIFICATION_LIFETIME_MS = 7 * 86_400_000;
+/** Retires pending notifications belonging to a deleted job so they no longer occupy the pending window. */
+export async function retireJobNotifications(
+  db: Pick<StoreDatabase, "prepare">,
+  jobId: string,
+  now: number,
+): Promise<number> {
+  const result = await db
+    .prepare(
+      `UPDATE assistant_runtime
+       SET value = json_set(value, '$.value.supersededBy', 'job:deleted', '$.updatedAt', ?, '$.version', version + 1),
+           version = version + 1,
+           updated_at = ?
+       WHERE id >= 'notification:' AND id < 'notification;'
+         AND deleted_at IS NULL
+         AND json_extract(value, '$.value.acknowledgedAt') IS NULL
+         AND json_extract(value, '$.value.supersededBy') IS NULL
+         AND json_extract(value, '$.value.jobId') = ?`,
+    )
+    .run(now, now, jobId);
+  return Number(result?.changes ?? 0);
+}
 
 /**
- * Current pending notifications with their source, task identity and delivery policy revalidated:
- * the newest 100 within their lifetime, oldest first. Rows no channel can deliver (held by policy,
- * refused on the desktop) expire instead of filling the list phone push and Telegram read.
+ * Retires stale pending notifications past their lifetime or linked to deleted/purged jobs.
+ * Rows are marked with `supersededBy` rather than deleted so deterministic `notification:*`
+ * keys keep preventing duplicate re-enqueueing on replay.
  */
+export async function retireStaleNotifications(
+  db: Pick<StoreDatabase, "prepare">,
+  now: number,
+): Promise<number> {
+  const cutoff = now - PENDING_NOTIFICATION_TTL_MS;
+  const expired = await db
+    .prepare(
+      `UPDATE assistant_runtime
+       SET value = json_set(value, '$.value.supersededBy', 'expired', '$.updatedAt', ?, '$.version', version + 1),
+           version = version + 1,
+           updated_at = ?
+       WHERE id IN (
+         SELECT id FROM assistant_runtime
+         WHERE id >= 'notification:' AND id < 'notification;'
+           AND deleted_at IS NULL
+           AND json_extract(value, '$.value.acknowledgedAt') IS NULL
+           AND json_extract(value, '$.value.supersededBy') IS NULL
+           AND coalesce(json_extract(value, '$.value.createdAt'), updated_at) <= ?
+         ORDER BY updated_at, id
+         LIMIT ${RETIRE_BATCH}
+       )`,
+    )
+    .run(now, now, cutoff);
+  const deletedJobs = await db
+    .prepare(
+      `UPDATE assistant_runtime
+       SET value = json_set(value, '$.value.supersededBy', 'job:deleted', '$.updatedAt', ?, '$.version', version + 1),
+           version = version + 1,
+           updated_at = ?
+       WHERE id IN (
+         SELECT id FROM assistant_runtime
+         WHERE id >= 'notification:' AND id < 'notification;'
+           AND deleted_at IS NULL
+           AND json_extract(value, '$.value.acknowledgedAt') IS NULL
+           AND json_extract(value, '$.value.supersededBy') IS NULL
+           AND json_extract(value, '$.value.jobId') IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM assistant_jobs j
+             WHERE j.id = json_extract(assistant_runtime.value, '$.value.jobId')
+               AND j.deleted_at IS NULL
+           )
+         ORDER BY updated_at, id
+         LIMIT ${RETIRE_BATCH}
+       )`,
+    )
+    .run(now, now);
+  return Number(expired?.changes ?? 0) + Number(deletedJobs?.changes ?? 0);
+}
+
+/** Current pending notifications with their source, task identity and delivery policy revalidated. */
 export async function readAssistantNotifications(
   profile: AssistantProfile,
   ports: NotificationPorts,
 ): Promise<AssistantNotification[]> {
-  const rows = (
-    await ports.db
-      .prepare(
-        "SELECT value FROM assistant_runtime WHERE id>='notification:' AND id<'notification;' AND deleted_at IS NULL AND json_extract(value,'$.value.acknowledgedAt') IS NULL AND json_extract(value,'$.value.supersededBy') IS NULL AND (?=1 OR json_extract(value,'$.value.kind') NOT IN ('task.done','task.needsInput')) AND COALESCE(json_extract(value,'$.value.createdAt'),0)>=? ORDER BY updated_at DESC,id DESC LIMIT 100",
-      )
-      .all(ports.taskNotificationAllowed ? 1 : 0, ports.now() - ASSISTANT_NOTIFICATION_LIFETIME_MS)
-  ).reverse();
+  const now = ports.now();
+  const cutoff = now - PENDING_NOTIFICATION_TTL_MS;
+  const rows = await ports.db
+    .prepare(
+      `SELECT value FROM assistant_runtime
+       WHERE id>='notification:' AND id<'notification;'
+         AND deleted_at IS NULL
+         AND json_extract(value,'$.value.acknowledgedAt') IS NULL
+         AND json_extract(value,'$.value.supersededBy') IS NULL
+         AND coalesce(json_extract(value,'$.value.createdAt'), updated_at) > ?
+         AND (
+           json_extract(value,'$.value.jobId') IS NULL
+           OR EXISTS (
+             SELECT 1 FROM assistant_jobs j
+             WHERE j.id = json_extract(assistant_runtime.value,'$.value.jobId')
+               AND j.deleted_at IS NULL
+           )
+         )
+         AND (?=1 OR json_extract(value,'$.value.kind') NOT IN ('task.done','task.needsInput'))
+       ORDER BY updated_at DESC, id DESC
+       LIMIT 100`,
+    )
+    .all(cutoff, ports.taskNotificationAllowed ? 1 : 0);
   const presence = await ports.presence(),
-    hour = new Date(ports.now()).getHours();
+    hour = new Date(now).getHours();
   const quiet =
     profile.quietStart !== profile.quietEnd &&
     (profile.quietStart < profile.quietEnd
@@ -62,6 +152,7 @@ export async function readAssistantNotifications(
         followed,
         ...value
       } = (JSON.parse(row.value) as { value: PendingNotification }).value;
+      if (value.createdAt <= cutoff) return null;
       if (value.kind === "task.done" || value.kind === "task.needsInput") {
         if (
           !value.projectId ||

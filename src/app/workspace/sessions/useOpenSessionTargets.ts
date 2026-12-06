@@ -77,7 +77,6 @@ export function useOpenSessionTargets({
       tabsRef.current.find((entry) => entry.id === activeTabIdRef.current) ?? tabsRef.current[0];
     if (!tab) return false;
 
-    // A new chat holding typed text or attachments is kept: the conversation opens elsewhere.
     const paneId = isReplaceableBlankSession(
       sessionsRef.current.find((entry) => entry.id === tab.focusedId),
     )

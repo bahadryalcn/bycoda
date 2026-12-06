@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createHash } from "node:crypto";
 import type { CaptureRule } from "../../../src/features/social/model/audience";
-import { enrollmentId, enrollMembers, isEnrolled } from "../outreach/outreach-sequences";
 import type { Sequence } from "../../../src/features/social/model/outreach";
 import type { SocialInbound } from "../../../src/integrations/social/adapter";
+import { hash } from "../core/social-helpers";
+import { enrollMembers, enrollmentId } from "../outreach/outreach-sequences";
 import { linkInboundToPeople } from "./audience-ingest";
 import { personIdFor } from "./audience-person";
 import { account, contactOf, fixture, NOW } from "./audience-test-support";
@@ -198,19 +198,148 @@ describe("inbound people linking", () => {
       [contact],
     );
     const page = await f.store.listEnrollments({ sequenceId: "seq-1" });
-    expect(page.items.map((item) => [item.status, item.stepIndex, item.nextAt])).toEqual([
-      ["active", 0, NOW],
+    expect(page.items.map((item) => [item.id, item.status, item.stepIndex, item.nextAt])).toEqual([
+      [enrollmentId("seq-1", personIdFor("acc-x", "u1")), "active", 0, NOW],
     ]);
-    // Starting the sequence on the rule's list never enrolls the captured person again.
-    const sequence = (await f.store.getRecord("sequence", "seq-1")) as Sequence;
-    const list = (await f.store.getList("list-kw"))!;
+  });
+
+  it("does not duplicate enrollments between capture rules and enrollMembers in either order", async () => {
+    const f = await fixture();
+    const list = {
+      id: "list-kw",
+      name: "All",
+      kind: "static" as const,
+      projectIds: ["p1"],
+      createdAt: NOW,
+    };
+    const sequence: Sequence = {
+      id: "seq-1",
+      name: "Follow up",
+      listId: "list-kw",
+      steps: [
+        {
+          id: "s1",
+          channel: "dm",
+          accountId: "acc-x",
+          delayHours: 0,
+          template: "Hi {name}",
+          personalize: false,
+        },
+      ],
+      status: "draft",
+      stopOnReply: true,
+      pacing: { perHour: 10, perDay: 50, warmupDays: 0 },
+      createdAt: NOW,
+    };
+    await f.store.putList(list);
+    await f.store.putRecord("sequence", sequence.id, sequence);
+    await f.store.putRecord(
+      "capture-rule",
+      "r-seq",
+      rule("r-seq", { targetListId: "list-kw", action: { kind: "enroll", sequenceId: "seq-1" } }),
+    );
+
+    // Order 1: capture rule enrolls first, then enrollMembers runs when the sequence starts.
+    await linkInboundToPeople(
+      { store: f.store, now: NOW },
+      account(),
+      [comment("e1", "hi")],
+      [contact],
+    );
+    const firstPersonId = personIdFor("acc-x", "u1");
     expect(await enrollMembers({ store: f.store, now: NOW }, sequence, list)).toBe(0);
-    expect((await f.store.listEnrollments({ sequenceId: "seq-1" })).items).toHaveLength(1);
-    // An enrollment a rule made under its former id also counts.
-    const person = "legacy-person";
-    const legacy = `enr-${createHash("sha256").update(`seq-1\u0000${person}`).digest("hex").slice(0, 40)}`;
-    await f.store.putEnrollment({ ...page.items[0]!, id: legacy, personId: person });
-    expect(await f.store.getEnrollment(enrollmentId("seq-1", person))).toBeUndefined();
-    expect(await isEnrolled(f.store, "seq-1", person)).toBe(true);
+    expect((await f.store.listEnrollments({ sequenceId: "seq-1" })).items.map((e) => e.id)).toEqual(
+      [enrollmentId("seq-1", firstPersonId)],
+    );
+
+    // Order 2: enrollMembers enrolls a second person first, then capture rule matches them.
+    const secondContact = contactOf("acc-x", "u2", { name: "Bo" });
+    const secondPersonId = personIdFor("acc-x", "u2");
+    await f.store.putPerson({
+      id: secondPersonId,
+      name: "Bo",
+      handles: [
+        { accountId: "acc-x", platform: "x", platformId: "u2", contactId: secondContact.id },
+      ],
+      emails: [],
+      tags: [],
+      notes: "",
+      stage: "new",
+      source: "manual",
+      projectIds: ["p1"],
+      consent: { basis: "none" },
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    await f.store.addMembers("list-kw", [secondPersonId], { source: "test", at: NOW });
+    expect(await enrollMembers({ store: f.store, now: NOW }, sequence, list)).toBe(1);
+    await linkInboundToPeople(
+      { store: f.store, now: NOW },
+      account(),
+      [{ ...comment("e2", "hi"), contactId: secondContact.id, contactName: "Bo" }],
+      [secondContact],
+    );
+    const all = (await f.store.listEnrollments({ sequenceId: "seq-1" })).items;
+    expect(all.filter((e) => e.personId === secondPersonId)).toHaveLength(1);
+    expect(all).toHaveLength(2);
+  });
+
+  it("skips capture-rule and start enrollment when a legacy NUL-hashed enrollment already exists", async () => {
+    const f = await fixture();
+    const list = {
+      id: "list-kw",
+      name: "All",
+      kind: "static" as const,
+      projectIds: ["p1"],
+      createdAt: NOW,
+    };
+    const sequence: Sequence = {
+      id: "seq-1",
+      name: "Follow up",
+      listId: "list-kw",
+      steps: [
+        {
+          id: "s1",
+          channel: "dm",
+          accountId: "acc-x",
+          delayHours: 0,
+          template: "Hi {name}",
+          personalize: false,
+        },
+      ],
+      status: "draft",
+      stopOnReply: true,
+      pacing: { perHour: 10, perDay: 50, warmupDays: 0 },
+      createdAt: NOW,
+    };
+    await f.store.putList(list);
+    await f.store.putRecord("sequence", sequence.id, sequence);
+    await f.store.putRecord(
+      "capture-rule",
+      "r-seq",
+      rule("r-seq", { targetListId: "list-kw", action: { kind: "enroll", sequenceId: "seq-1" } }),
+    );
+    const personId = personIdFor("acc-x", "u1");
+    const legacyId = `enr-${hash(`seq-1\u0000${personId}`).slice(0, 40)}`;
+    await f.store.putEnrollment({
+      id: legacyId,
+      sequenceId: "seq-1",
+      personId,
+      stepIndex: 0,
+      status: "active",
+      nextAt: NOW,
+      updatedAt: NOW,
+    });
+
+    await linkInboundToPeople(
+      { store: f.store, now: NOW },
+      account(),
+      [comment("e1", "hi")],
+      [contact],
+    );
+    expect(await enrollMembers({ store: f.store, now: NOW }, sequence, list)).toBe(0);
+    expect((await f.store.listEnrollments({ sequenceId: "seq-1" })).items.map((e) => e.id)).toEqual(
+      [legacyId],
+    );
   });
 });

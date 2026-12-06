@@ -93,6 +93,14 @@ it("keeps enabled native/package skills and refuses an incomplete restricted cat
   expect(() => allowedPiSkillPathsFromData({}, policy)).toThrow("cannot apply");
 });
 
+it("refuses skill path probing for omp without spawning a probe", async () => {
+  await expect(
+    allowedPiSkillPaths(OMP_FLAVOR, "/repo", { disabledNames: ["good-css"], disabledPaths: [] }),
+  ).rejects.toThrow("requires stock Pi");
+  expect(mocks.spawnChild).not.toHaveBeenCalled();
+  expect(mocks.request).not.toHaveBeenCalled();
+});
+
 type Deferred<T> = {
   promise: Promise<T>;
   resolve: (value: T) => void;
@@ -315,14 +323,6 @@ describe("piSkillsFromRpcData", () => {
 });
 
 describe("discoverPiSkills", () => {
-  it("gives Oh My Pi no native skill list, since it reports no paths and has no --skill flag", async () => {
-    const spawned = mocks.spawnChild.mock.calls.length;
-    await expect(
-      allowedPiSkillPaths(OMP_FLAVOR, "/repo", { disabledNames: ["x"], disabledPaths: [] }),
-    ).resolves.toBeUndefined();
-    expect(mocks.spawnChild).toHaveBeenCalledTimes(spawned);
-  });
-
   it("cancels a held restricted catalog RPC and cleans up its isolated child", async () => {
     const response = deferred<Record<string, unknown>>();
     const controller = new AbortController();

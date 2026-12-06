@@ -98,6 +98,7 @@ const AUDIENCE_DDL = `
   CREATE TABLE IF NOT EXISTS social_enrollments (id TEXT PRIMARY KEY, sequence_id TEXT NOT NULL, person_id TEXT NOT NULL, status TEXT NOT NULL, next_at INTEGER, value TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS social_enrollments_due ON social_enrollments(status, next_at);
   CREATE INDEX IF NOT EXISTS social_enrollments_sequence ON social_enrollments(sequence_id, id);
+  CREATE INDEX IF NOT EXISTS social_enrollments_sequence_person ON social_enrollments(sequence_id, person_id);
   CREATE TABLE IF NOT EXISTS social_suppressions (id TEXT PRIMARY KEY, person_id TEXT, platform TEXT, platform_id TEXT, email TEXT, channel TEXT NOT NULL, value TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS social_suppressions_person ON social_suppressions(person_id);
   CREATE INDEX IF NOT EXISTS social_suppressions_handle ON social_suppressions(platform, platform_id);
@@ -654,6 +655,19 @@ export class SocialAudienceStore {
     const row = await this.store.db
       .prepare("SELECT value FROM social_enrollments WHERE id=?")
       .get(id);
+    return row ? parse<SequenceEnrollment>(row) : undefined;
+  }
+
+  /** Any existing enrollment for this person in this sequence, regardless of id format. */
+  async findEnrollment(
+    sequenceId: string,
+    personId: string,
+  ): Promise<SequenceEnrollment | undefined> {
+    const row = await this.store.db
+      .prepare(
+        "SELECT value FROM social_enrollments WHERE sequence_id=? AND person_id=? ORDER BY id LIMIT 1",
+      )
+      .get(sequenceId, personId);
     return row ? parse<SequenceEnrollment>(row) : undefined;
   }
 

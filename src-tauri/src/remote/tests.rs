@@ -1706,6 +1706,7 @@ fn session_managed_owner_rpc_allowlist_excludes_trusted_native_protocol() {
         "workspaces.delivery.review",
         "workspaces.delivery.merge",
         "workspaces.delivery.publish",
+        "workspaces.delivery.publish.abandon",
         "workspaces.cleanup.plan",
         "workspaces.cleanup.apply",
         "workspaces.cleanup.status",

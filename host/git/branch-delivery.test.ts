@@ -539,23 +539,6 @@ describe("publication receipts", () => {
     );
     expect(r.publication.push).toHaveBeenCalledTimes(1);
   });
-  it("never tells the client to review again for a recorded publication that holds its reservation", async () => {
-    const r = await publicationFixture();
-    vi.mocked(r.publication.push).mockRejectedValueOnce(
-      new DeliveryEffectNotAppliedError("push rejected before applying"),
-    );
-    expect((await r.service.publish(r.mutation(r.plan.token, "publish"), owner)).status).toBe(
-      "blocked",
-    );
-    vi.mocked(r.publication.fingerprint).mockResolvedValue("different destination");
-    const error = await r.service.publish(r.mutation(r.plan.token, "publish"), owner).then(
-      () => null,
-      (reason: Error) => reason,
-    );
-    expect(error?.message).toContain("stays held for reconciliation");
-    expect(error?.message).not.toMatch(/review again/i);
-    expect(r.reservations.release).not.toHaveBeenCalled();
-  });
   it("refuses changed publication destinations and changed idempotency payloads", async () => {
     const r = await publicationFixture();
     vi.mocked(r.publication.fingerprint).mockResolvedValue("different destination");
@@ -570,5 +553,85 @@ describe("publication receipts", () => {
     await expect(
       r.service.publish({ ...r.mutation(r.plan.token, "publish"), planToken: "another" }, owner),
     ).rejects.toThrow("different delivery");
+  });
+  it("abandons a blocked publication, releases its reservation, and allows a fresh publish or merge", async () => {
+    const r = await publicationFixture();
+    vi.mocked(r.publication.createPr).mockRejectedValueOnce(new Error("mistyped repository"));
+    const blocked = await r.service.publish(r.mutation(r.plan.token, "publish-blocked"), owner);
+    expect(blocked.status).toBe("blocked");
+    expect(blocked.push?.sourceHead).toBe(r.sourceHead);
+    expect(r.reservations.release).not.toHaveBeenCalled();
+
+    const abandoned = await r.service.abandonPublication(
+      r.mutation(r.plan.token, "publish-blocked"),
+      owner,
+    );
+    expect(abandoned.status).toBe("abandoned");
+    expect(abandoned.push?.sourceHead).toBe(r.sourceHead);
+    expect(r.reservations.release).toHaveBeenCalledWith("reservation");
+    const saved = [...r.operations.values()][0];
+    expect(saved.phase).toBe("complete");
+
+    // Replaying the abandoned idempotency key never pushes or creates a PR again.
+    expect(await r.service.publish(r.mutation(r.plan.token, "publish-blocked"), owner)).toEqual(
+      abandoned,
+    );
+    expect(r.publication.push).toHaveBeenCalledTimes(1);
+    expect(r.publication.createPr).toHaveBeenCalledTimes(1);
+
+    // Fresh review and merge succeeds cleanly once the blocked publication is settled.
+    const mergePlan = await r.review();
+    const merged = await r.service.merge(r.mutation(mergePlan.token, "fresh-merge"), owner);
+    expect(merged.sourceHead).toBe(r.sourceHead);
+  });
+  it("preserves an already completed publication receipt when abandonPublication is called", async () => {
+    const r = await publicationFixture();
+    const completed = await r.service.publish(r.mutation(r.plan.token, "publish-done"), owner);
+    expect(completed.status).toBe("complete");
+
+    const result = await r.service.abandonPublication(
+      r.mutation(r.plan.token, "publish-done"),
+      owner,
+    );
+    expect(result).toEqual(completed);
+    expect(result.status).toBe("complete");
+  });
+  it("settles an unrecorded publication attempt as abandoned and invalidates its cached plan", async () => {
+    const r = await publicationFixture();
+    await expect(
+      r.service.abandonPublication(r.mutation(r.plan.token, "never-recorded"), {
+        ownerId: "agent",
+        authorizationId: "forged",
+      }),
+    ).rejects.toThrow("Unauthorized");
+
+    const result = await r.service.abandonPublication(
+      r.mutation(r.plan.token, "never-recorded"),
+      owner,
+    );
+    expect(result).toEqual({
+      operationId: "",
+      workspaceId: "workspace",
+      status: "abandoned",
+    });
+    await expect(
+      r.service.publish(r.mutation(r.plan.token, "never-recorded"), owner),
+    ).rejects.toThrow("Delivery approval expired or changed; review again");
+  });
+  it("distinguishes drift on a recorded blocked operation from a pre-operation review-again rejection", async () => {
+    const r = await publicationFixture();
+    vi.mocked(r.publication.createPr).mockRejectedValueOnce(
+      new DeliveryEffectNotAppliedError("PR validation rejected before creation"),
+    );
+    const blocked = await r.service.publish(r.mutation(r.plan.token, "publish-drift"), owner);
+    expect(blocked.status).toBe("blocked");
+
+    // Mutate source after the operation was already recorded and blocked.
+    r.write("shared.txt", "dirty after block\n", r.source);
+    await expect(
+      r.service.publish(r.mutation(r.plan.token, "publish-drift"), owner),
+    ).rejects.toThrow("Source state changed; start over before reviewing again");
+    expect(r.operations.size).toBe(1);
+    expect([...r.operations.values()][0].phase).toBe("blocked");
   });
 });

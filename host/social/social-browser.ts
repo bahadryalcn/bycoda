@@ -399,7 +399,7 @@ export function systemBrowserLauncher(executable = findBrowser()): BrowserLaunch
       // Closing the window may leave the browser running in the background, so
       // the page target going away also counts as closed.
       const closed = new Promise<void>((resolve) => {
-        void connected.closed.then(resolve);
+        void connected.closed.then(resolve, () => resolve());
         connected.on((method, params) => {
           if (
             (method === "Target.detachedFromTarget" && params.sessionId === sessionId) ||
@@ -438,6 +438,7 @@ export function cdpPage(
   cdp: Cdp,
   sessionId: string,
   send: <T = any>(method: string, params?: Record<string, unknown>) => Promise<T>,
+  platform?: NodeJS.Platform,
 ): BrowserPage {
   const evaluate = async <T>(expression: string): Promise<T> => {
     const result = await send<{
@@ -500,17 +501,17 @@ export function cdpPage(
     },
     async fill(selector, text) {
       await this.click(selector);
-      const mac = process.platform === "darwin";
-      const modifiers = mac ? 4 : 2;
+      const isMac = (platform ?? process.platform) === "darwin";
+      const modifiers = isMac ? 4 : 2;
+      // macOS Chromium routes Cmd+A through AppKit menus, which CDP key events bypass;
+      // pass Blink's selectAll editing command explicitly so select-all runs on macOS Hosts.
       await send("Input.dispatchKeyEvent", {
         type: "keyDown",
         key: "a",
         code: "KeyA",
         windowsVirtualKeyCode: 65,
         modifiers,
-        // macOS leaves Cmd+A to the browser menu, which injected keys never reach; without the
-        // editing command nothing is selected and Backspace removes only the last character.
-        ...(mac ? { commands: ["selectAll"] } : {}),
+        ...(isMac ? { commands: ["selectAll"] } : {}),
       });
       await send("Input.dispatchKeyEvent", {
         type: "keyUp",
@@ -600,7 +601,7 @@ export function cdpPage(
         requests.clear();
         finish(undefined);
       };
-      void cdp.closed.then(stop);
+      void cdp.closed.then(stop, stop);
       return {
         async body(timeoutMs) {
           let timer: ReturnType<typeof setTimeout> | undefined;

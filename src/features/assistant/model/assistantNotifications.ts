@@ -3,7 +3,6 @@ import type {
   AssistantRequest,
   AssistantSnapshot,
 } from "../../../shared/model/host-contracts/assistant";
-import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 
 type Ports = {
   request(input: AssistantRequest): Promise<unknown>;
@@ -12,19 +11,17 @@ type Ports = {
     projectPath?: string,
     projectPaths?: string[],
   ): Promise<boolean>;
-  /** Project id to path for every project the Host knows; read at most once per check. */
-  projectPaths(): Promise<ReadonlyMap<string, string>>;
+  projectPath(id: string): Promise<string | undefined>;
   lead(): Promise<boolean>;
   current(id: string): Promise<AssistantNotification | undefined>;
   storage?: Pick<Storage, "getItem" | "setItem">;
-  now?: () => number;
 };
 const KEY = "bycoda.assistant.notification-ack-pending.v1";
-/** Banners one check shows at most. */
-const DELIVERIES_PER_CHECK = 5;
-/** How long a row the desktop refused (event category off, muted or removed project) is passed
- * over before it is tried again, so a changed setting still lets it through. */
-export const REFUSED_NOTIFICATION_RETRY_MS = 5 * 60_000;
+const MAX_DELIVERIES_PER_CHECK = 5;
+const PROJECTLESS_DESKTOP_KINDS: ReadonlySet<AssistantNotification["kind"]> = new Set([
+  "budget.exhausted",
+  "reminder",
+]);
 
 /** Persist successful native outcomes before retrying a failed Host acknowledgement. */
 /** The only snapshot fields delivery reads, so callers can pass a narrow selection. */
@@ -46,8 +43,6 @@ export function currentNotification(snapshot: AssistantSnapshot | null | undefin
 
 export class AssistantNotificationDelivery {
   private delivered = new Set<string>();
-  /** Rows this desktop could not show, with the monotonic time of the refusal. */
-  private refused = new Map<string, number>();
   private running = false;
   constructor(private ports: Ports) {
     try {
@@ -86,50 +81,32 @@ export class AssistantNotificationDelivery {
       const handled = new Set(this.delivered);
       for (const id of Array.from(this.delivered)) await this.acknowledge(id);
       if (!snapshot.profile.enabled || !snapshot.profile.setupComplete) return;
-      let shown = 0;
-      const now = (this.ports.now ?? monotonicNow)();
-      const eligible = (snapshot.notifications ?? []).filter((candidate) => candidate.eligible);
-      const present = new Set(eligible.map((candidate) => candidate.id));
-      for (const [id, at] of this.refused)
-        if (!present.has(id) || elapsedSince(at, now) >= REFUSED_NOTIFICATION_RETRY_MS)
-          this.refused.delete(id);
-      // Every eligible row is examined (the Host caps the list), so refused rows at the head
-      // cannot keep later ones from the desktop.
-      const candidates = eligible.filter(
-        (candidate) => !handled.has(candidate.id) && !this.refused.has(candidate.id),
-      );
-      let projects: ReadonlyMap<string, string> | undefined;
-      for (const candidate of candidates) {
-        if (shown >= DELIVERIES_PER_CHECK) break;
+      const projectPaths = new Map<string, Promise<string | undefined>>();
+      const resolveProjectPath = (id: string) => {
+        let pending = projectPaths.get(id);
+        if (!pending) {
+          pending = this.ports.projectPath(id);
+          projectPaths.set(id, pending);
+        }
+        return pending;
+      };
+      let deliveredCount = 0;
+      for (const candidate of snapshot.notifications ?? []) {
+        if (deliveredCount >= MAX_DELIVERIES_PER_CHECK) break;
+        if (!candidate.eligible || handled.has(candidate.id)) continue;
         const notification = await this.ports.current(candidate.id);
         if (!notification?.eligible) continue;
         const projectIds =
           notification.projectIds ??
           (notification.projectId ? [notification.projectId] : undefined);
-        // Budget alerts, reminders and Room automation reports (kind `reminder`) belong to no
-        // project; any other project-less notification may be an unscoped private summary.
-        if (
-          !projectIds &&
-          notification.kind !== "budget.exhausted" &&
-          notification.kind !== "reminder"
-        ) {
-          this.refused.set(candidate.id, now);
-          continue;
-        }
-        if (projectIds?.length && !projects) projects = await this.ports.projectPaths();
-        const paths = (projectIds ?? []).map((id) => projects?.get(id));
-        if (paths.some((path) => !path)) {
-          this.refused.set(candidate.id, now);
-          continue;
-        }
+        if (!projectIds && !PROJECTLESS_DESKTOP_KINDS.has(notification.kind)) continue;
+        const paths = await Promise.all((projectIds ?? []).map(resolveProjectPath));
+        if (paths.some((path) => !path)) continue;
         const verifiedPaths = paths as string[];
         // Lead ownership can change while resolving an authoritative project.
         if (!(await this.ports.lead())) return;
-        if (!(await this.ports.deliver(notification, verifiedPaths[0], verifiedPaths))) {
-          this.refused.set(candidate.id, now);
-          continue;
-        }
-        shown++;
+        if (!(await this.ports.deliver(notification, verifiedPaths[0], verifiedPaths))) continue;
+        deliveredCount++;
         this.delivered.add(notification.id);
         this.save();
         await this.acknowledge(notification.id);

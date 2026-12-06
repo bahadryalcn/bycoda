@@ -27,8 +27,7 @@ const dayKey = (at: number): string => {
   return iso.slice(0, 10);
 };
 const nextDayStart = (at: number) => (Math.floor(at / DAY_MS) + 1) * DAY_MS;
-// Not `rate:<id>`: the dispatcher keeps its cooldown deadline there, which this limiter would
-// read as a send made at that (future) time and refuse every retry.
+/** Separate from SocialService's `rate:<id>` cooldown deadline; stores the last send timestamp. */
 const lastSendKey = (accountId: string) => `browser-send:last:${accountId}`;
 
 /**

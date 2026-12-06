@@ -389,6 +389,7 @@ const handlers: Record<
   "workspaces.delivery.review": handleWorkspacesRpc,
   "workspaces.delivery.merge": handleWorkspacesRpc,
   "workspaces.delivery.publish": handleWorkspacesRpc,
+  "workspaces.delivery.publish.abandon": handleWorkspacesRpc,
   "workspaces.storage.status": handleWorkspacesRpc,
   "workspaces.bootstrap.prepare": handleWorkspacesRpc,
   "workspaces.bootstrap.status": handleWorkspacesRpc,

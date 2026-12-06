@@ -1,11 +1,29 @@
 import type { SocialJob } from "../../../src/features/social/model/social";
 import { SocialPlatformError } from "../../../src/integrations/social/adapter";
-import { NeedsHumanQueue } from "../browser-layers/needs-human";
+import { NeedsHumanQueue, type NeedsHumanHooks } from "../browser-layers/needs-human";
 import { UnexpectedScreen, type NeedsHumanKind } from "../browser-layers/types";
 import type { SocialServiceInternals } from "../core/social-internals";
+import type { SocialServiceApi } from "../core/social-service-api";
 
 /** Review reasons that mean "a person must look at the page". The Host never retries these jobs. */
 export const HUMAN_REVIEW_REASONS = ["needs_human", "unexpected_screen"] as const;
+
+export const SOCIAL_JOB_NOT_FOUND_MESSAGE = "Social job not found.";
+export const JOB_NOT_WAITING_FOR_HUMAN_MESSAGE = "This job is not waiting for a person.";
+
+export class SocialJobNotFoundError extends Error {
+  constructor() {
+    super(SOCIAL_JOB_NOT_FOUND_MESSAGE);
+    this.name = "SocialJobNotFoundError";
+  }
+}
+
+export class JobNotWaitingForHumanError extends Error {
+  constructor() {
+    super(JOB_NOT_WAITING_FOR_HUMAN_MESSAGE);
+    this.name = "JobNotWaitingForHumanError";
+  }
+}
 
 /**
  * Holds a job whose browser page needs a person: an unrecognized screen, or a captcha, verification
@@ -53,10 +71,39 @@ export async function holdForHuman(
  */
 export function requeueJobForHuman(job: SocialJob, now: number): SocialJob {
   if (job.status !== "review" || !HUMAN_REVIEW_REASONS.includes(job.reviewReason as never))
-    throw new Error("This job is not waiting for a person.");
+    throw new JobNotWaitingForHumanError();
   job.status = "queued";
   delete job.reviewReason;
   delete job.error;
   job.scheduledAt = now;
   return job;
+}
+
+function isStaleHumanReviewError(error: unknown): boolean {
+  return (
+    error instanceof JobNotWaitingForHumanError ||
+    error instanceof SocialJobNotFoundError ||
+    (error instanceof Error &&
+      (error.message === JOB_NOT_WAITING_FOR_HUMAN_MESSAGE ||
+        error.message === SOCIAL_JOB_NOT_FOUND_MESSAGE))
+  );
+}
+
+/**
+ * Wires NeedsHumanHooks.onResolved so completing a waiting browser item moves its held job from
+ * human review back to queued. Items with no jobId or whose job was already requeued, moved out
+ * of human review, or removed resolve cleanly without failing.
+ */
+export function onNeedsHumanResolved(
+  service: Pick<SocialServiceApi, "requeueForHuman">,
+): NonNullable<NeedsHumanHooks["onResolved"]> {
+  return async (item, principal) => {
+    if (!item.jobId) return;
+    try {
+      await service.requeueForHuman(principal, item.jobId);
+    } catch (error) {
+      if (isStaleHumanReviewError(error)) return;
+      throw error;
+    }
+  };
 }

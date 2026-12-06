@@ -62,9 +62,9 @@ import { FACEBOOK_PRIVATE_REPLY_WINDOW_MS } from "../../src/integrations/social/
 import { isPermanentRefreshFailure } from "./oauth/refresh-error";
 import { readInboxSettings } from "./inbox/inbox-settings";
 import {
-  HUMAN_REVIEW_REASONS,
   holdForHuman,
   requeueJobForHuman,
+  SocialJobNotFoundError,
 } from "./execution/social-human-review";
 import { osSecretValues } from "../secrets/secret-store";
 import { storeXLiveKey } from "./core/x-live-key";
@@ -1275,7 +1275,7 @@ export class SocialService implements SocialServiceApi {
   }
   private async job(id: string): Promise<SocialJob> {
     const row = await this.store.db.prepare("SELECT value FROM social_jobs_all WHERE id=?").get(id);
-    if (!row) throw new Error("Social job not found.");
+    if (!row) throw new SocialJobNotFoundError();
     return JSON.parse(String(row.value)) as SocialJob;
   }
   async writeJob(job: SocialJob): Promise<SocialJob> {
@@ -5061,13 +5061,9 @@ export class SocialService implements SocialServiceApi {
   }
   async requeueForHuman(p: SocialPrincipal, jobId: string): Promise<SocialJob> {
     this.owner(p);
-    return await this.transaction(async () => {
-      const job = await this.job(jobId);
-      // A repeated "I'm done" finds the job already requeued (or since sent): nothing to resume.
-      if (job.status !== "review" || !HUMAN_REVIEW_REASONS.includes(job.reviewReason as never))
-        return job;
-      return await this.writeJob(requeueJobForHuman(job, this.now()));
-    });
+    return await this.transaction(
+      async () => await this.writeJob(requeueJobForHuman(await this.job(jobId), this.now())),
+    );
   }
   private async createRule(
     p: SocialPrincipal,

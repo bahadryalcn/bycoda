@@ -28,16 +28,14 @@ function notificationStorage() {
   }
 }
 
-// Reads: profile.enabled, profile.setupComplete and every eligible notification's id (the Host
-// caps the list). Held rows never take a delivery slot, and the pump passes over rows this desktop
-// refused, so neither can keep later ones from the desktop.
-function selectDelivery(state: AssistantClientState): AssistantNotificationInput | null {
+// Reads: profile.enabled, profile.setupComplete and every eligible notification's id.
+export function selectDelivery(state: AssistantClientState): AssistantNotificationInput | null {
   const snapshot = state.snapshot;
   if (!snapshot) return null;
   return {
     profile: { enabled: snapshot.profile.enabled, setupComplete: snapshot.profile.setupComplete },
     notifications: (snapshot.notifications ?? [])
-      .filter(({ eligible }) => eligible)
+      .filter((notification) => notification.eligible)
       .map(({ id, eligible }) => ({ id, eligible })),
   };
 }
@@ -57,13 +55,10 @@ export function AssistantNotifications() {
       lead: isLeadWindow,
       current: async (id) => currentNotification(latestAssistantSnapshot(), id),
       storage: notificationStorage(),
-      projectPaths: async () =>
-        new Map(
-          ((await assistantRequest({ op: "projects.list" })).projects ?? []).map((project) => [
-            project.id,
-            project.path,
-          ]),
-        ),
+      projectPath: async (id) =>
+        (await assistantRequest({ op: "projects.list" })).projects?.find(
+          (project) => project.id === id,
+        )?.path,
       deliver: (notification, projectPath, projectPaths) =>
         notifyAssistant({
           title: notification.title,
@@ -84,6 +79,7 @@ export function AssistantNotifications() {
     });
   // Delivery and acknowledgement retries run on every snapshot change, heartbeat included,
   // so they follow the store instead of this bridge's narrower render selection.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribes to the external Assistant snapshot store to pump native notifications while mounted.
   useEffect(() => {
     const check = (input: AssistantNotificationInput | null) => {
       if (input) void pump.current!.check(input).catch(() => undefined);
@@ -94,6 +90,7 @@ export function AssistantNotifications() {
   const ready = snapshot?.profile.enabled === true && snapshot.profile.setupComplete;
   // Effect reason: the daily-summary schedule and its due-time check. It re-runs when the
   // Assistant becomes ready, so a late snapshot is picked up without a polling interval (#315).
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Holds the daily-summary due-time timer, visibilitychange listener, and settings subscription until unmount.
   useEffect(() => {
     let cancelled = false,
       timer: ReturnType<typeof setTimeout> | undefined,

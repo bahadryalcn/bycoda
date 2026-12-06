@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SocialActionContext, SocialActionSpec } from "../core/social-actions";
+import { hash } from "../core/social-helpers";
+import { applyRule } from "../audience/audience-rules";
 import type { SocialPrincipal } from "../social";
 import { outreachActions } from "./outreach-actions";
 import { enrollmentId } from "./outreach-sequences";
@@ -196,6 +198,92 @@ describe("sequences.start", () => {
     );
     await audience.putRecord("sequence", sequence.id, sequence);
     await expect(run("sequences.start", OWNER, { sequenceId: "seq-1" })).rejects.toThrow("project");
+  });
+
+  it("does not re-enroll a person enrolled by a capture rule when starting or resuming", async () => {
+    const { audience } = fixture;
+    const person = personFor("p1", "acc-x", "fan-1", "contact-1");
+    await audience.putPerson(person);
+    await leadsList([]);
+    const sequence = sequenceWith(
+      [
+        {
+          id: "s1",
+          channel: "dm",
+          accountId: "acc-x",
+          delayHours: 0,
+          template: "Hi {name}",
+          personalize: false,
+        },
+      ],
+      { status: "draft" },
+    );
+    await audience.putRecord("sequence", sequence.id, sequence);
+    await applyRule(
+      { store: audience, now: NOW },
+      {
+        id: "r-seq",
+        name: "Commenters",
+        enabled: true,
+        source: { kind: "own_post_comments", accountId: "acc-x" },
+        filter: {},
+        targetListId: "list-1",
+        action: { kind: "enroll", sequenceId: "seq-1" },
+        createdAt: NOW,
+      },
+      person,
+    );
+
+    const started = (await run("sequences.start", OWNER, { sequenceId: "seq-1" })) as {
+      enrolled: number;
+    };
+    expect(started.enrolled).toBe(0);
+    await run("sequences.pause", OWNER, { sequenceId: "seq-1" });
+    const resumed = (await run("sequences.start", OWNER, { sequenceId: "seq-1" })) as {
+      enrolled: number;
+    };
+    expect(resumed.enrolled).toBe(0);
+    expect(
+      (await audience.listEnrollments({ sequenceId: "seq-1" })).items.map((e) => e.id),
+    ).toEqual([enrollmentId("seq-1", "p1")]);
+  });
+
+  it("does not re-enroll a person who already has a legacy NUL-hashed enrollment", async () => {
+    const { audience } = fixture;
+    await audience.putPerson(personFor("p1", "acc-x", "fan-1", "contact-1"));
+    await leadsList(["p1"]);
+    const sequence = sequenceWith(
+      [
+        {
+          id: "s1",
+          channel: "dm",
+          accountId: "acc-x",
+          delayHours: 0,
+          template: "Hi {name}",
+          personalize: false,
+        },
+      ],
+      { status: "draft" },
+    );
+    await audience.putRecord("sequence", sequence.id, sequence);
+    const legacyId = `enr-${hash("seq-1\u0000p1").slice(0, 40)}`;
+    await audience.putEnrollment({
+      id: legacyId,
+      sequenceId: "seq-1",
+      personId: "p1",
+      stepIndex: 0,
+      status: "active",
+      nextAt: NOW,
+      updatedAt: NOW,
+    });
+
+    const started = (await run("sequences.start", OWNER, { sequenceId: "seq-1" })) as {
+      enrolled: number;
+    };
+    expect(started.enrolled).toBe(0);
+    expect(
+      (await audience.listEnrollments({ sequenceId: "seq-1" })).items.map((e) => e.id),
+    ).toEqual([legacyId]);
   });
 });
 
