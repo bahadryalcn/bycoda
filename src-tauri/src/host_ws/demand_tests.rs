@@ -558,7 +558,9 @@ fn an_open_after_the_last_close_reopens_when_the_upstream_close_completes() {
     let close_op = operation(&close, OperationKind::Close);
     let (b, joined) = union.open("a", &params("b", "s")).unwrap();
     assert!(joined.operations.is_empty());
-    let done = union.complete(&close_op, &json!({})).unwrap();
+    let done = union
+        .complete(&close_op, &json!({"accepted":true}))
+        .unwrap();
     let reopen = operation(&done, OperationKind::Open);
     union
         .complete(
