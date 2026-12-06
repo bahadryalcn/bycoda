@@ -124,6 +124,33 @@ describe("draftFromCampaign", () => {
     expect(draft.when).toBe("now");
   });
 
+  it("takes the video size from a Snapchat variant even when a TikTok variant sorts first", () => {
+    const media = [{ kind: "video" as const, uploadId: "v1" }];
+    const base = campaign();
+    const draft = draftFromCampaign({
+      ...base,
+      variants: [
+        { ...base.variants[0]!, accountId: "t1", media, tiktok: tiktokOptions },
+        {
+          ...base.variants[0]!,
+          accountId: "s1",
+          media,
+          snapchat: {
+            durationSeconds: 30,
+            width: 1080,
+            height: 1920,
+          } as SocialCampaign["variants"][number]["snapchat"],
+        },
+      ],
+    });
+    expect(draft.media[0]!.probe).toEqual({
+      durationSeconds: 30,
+      width: 1080,
+      height: 1920,
+      restored: true,
+    });
+  });
+
   it("keeps the TikTok choices but moves the video length to the media probe", () => {
     const draft = draftFromCampaign(
       campaign({ tiktok: tiktokOptions, media: [{ kind: "video", uploadId: "v1" }] }),
@@ -134,7 +161,7 @@ describe("draftFromCampaign", () => {
       allowComment: true,
     });
     expect(draft.platform.x1!.tiktok).not.toHaveProperty("durationSeconds");
-    expect(draft.media[0]!.probe).toEqual({ durationSeconds: 42 });
+    expect(draft.media[0]!.probe).toEqual({ durationSeconds: 42, restored: true });
   });
 
   it("restores a Facebook Reel with its size, length and frame rate", () => {
@@ -145,7 +172,12 @@ describe("draftFromCampaign", () => {
       }),
     );
     expect(draft.platform.x1!.facebook).toEqual({ target: "reel", frameRate: 30 });
-    expect(draft.media[0]!.probe).toEqual({ durationSeconds: 30, width: 1080, height: 1920 });
+    expect(draft.media[0]!.probe).toEqual({
+      durationSeconds: 30,
+      width: 1080,
+      height: 1920,
+      restored: true,
+    });
   });
 
   it("copies YouTube options and gives images no video probe", () => {

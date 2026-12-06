@@ -13,7 +13,16 @@ import type { InstagramPublishOptions } from "../../../../integrations/social/ad
 import { hasXPostExtras, type XPostExtras } from "../../../../integrations/social/x-publish";
 
 /** Read from the local file before upload (video only). Never sent to the Host. */
-export type MediaProbe = { durationSeconds?: number; width?: number; height?: number };
+export type MediaProbe = {
+  durationSeconds?: number;
+  width?: number;
+  height?: number;
+  /**
+   * Set on a reopened saved post: the probe is rebuilt from whichever variants kept a size or
+   * length, so missing values mean "not stored", not "unreadable", and must not block publishing.
+   */
+  restored?: true;
+};
 
 /** One attached file. `media` is exactly what the Host variant receives. */
 export type ContentMedia = {
@@ -303,26 +312,21 @@ export function draftFromCampaign(
   }
   // The media is one file shared by every variant, so its size and length come from whichever
   // variant carries them, not necessarily the first (a YouTube variant carries none).
-  const sized =
-    campaign.variants.find((variant) => variant.facebook?.target === "reel") ??
-    campaign.variants.find((variant) => variant.tiktok);
+  // Each field comes from the first variant that stored it (TikTok keeps only the length).
+  const reel = campaign.variants.find((variant) => variant.facebook?.target === "reel")?.facebook;
+  const tiktok = campaign.variants.find((variant) => variant.tiktok)?.tiktok;
   const snapchat = campaign.variants.find((variant) => variant.snapchat)?.snapchat;
-  const probe: MediaProbe | undefined =
-    sized?.facebook?.target === "reel"
-      ? {
-          durationSeconds: sized.facebook.durationSeconds,
-          width: sized.facebook.width,
-          height: sized.facebook.height,
-        }
-      : sized?.tiktok
-        ? { durationSeconds: sized.tiktok.durationSeconds }
-        : snapchat
-          ? {
-              durationSeconds: snapchat.durationSeconds,
-              width: snapchat.width,
-              height: snapchat.height,
-            }
-          : undefined;
+  const sources: MediaProbe[] = [reel?.target === "reel" ? reel : undefined, snapchat, tiktok].filter(
+    (source): source is MediaProbe => !!source,
+  );
+  const stored = (pick: "durationSeconds" | "width" | "height") =>
+    sources.map((source) => source[pick]).find((value) => typeof value === "number" && value > 0);
+  const probe: MediaProbe = {
+    durationSeconds: stored("durationSeconds"),
+    width: stored("width"),
+    height: stored("height"),
+    restored: true,
+  };
   const scheduled = first?.scheduledAt;
   const draft: ContentDraft = {
     campaignId: campaign.id,

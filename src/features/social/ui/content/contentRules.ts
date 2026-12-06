@@ -158,6 +158,11 @@ function isInstagramStory(account: SocialAccount, draft: ContentDraft): boolean 
   return usesInstagramApi(account) && draft.platform[account.id]?.instagram?.format === "story";
 }
 
+/** A reopened saved post whose variants never stored the video's size or length: unknown, not unreadable. */
+function hasUnstoredProbe(probe: MediaProbe | undefined): boolean {
+  return !!probe?.restored && (!probe.durationSeconds || !probe.width || !probe.height);
+}
+
 function videoProbe(media: ContentMedia[]): MediaProbe | undefined {
   return media.find((item) => item.media.kind === "video")?.probe;
 }
@@ -263,6 +268,7 @@ function facebookProblems(
     const probe = attachment?.probe;
     if (
       attachment?.media.kind === "video" &&
+      !hasUnstoredProbe(probe) &&
       (!probe?.durationSeconds ||
         probe.durationSeconds < 3 ||
         probe.durationSeconds > 60 ||
@@ -349,7 +355,7 @@ export function youtubeProblems(options: PlatformDraft["youtube"], probe?: Media
   if (!options?.privacy) problems.push(t("Choose YouTube privacy."));
   if (options?.madeForKids === undefined)
     problems.push(t("Say whether the video is made for kids."));
-  if (options?.format === "short") {
+  if (options?.format === "short" && !hasUnstoredProbe(probe)) {
     if (!probe?.durationSeconds || !probe.width || !probe.height) {
       problems.push(t("Shorts need readable video dimensions and duration."));
     } else if (probe.durationSeconds > 180 || probe.width > probe.height) {

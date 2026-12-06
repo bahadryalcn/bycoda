@@ -362,6 +362,8 @@ describe("YouTube and Reddit", () => {
       youtubeProblems(options, { width: 1080, height: 1920, durationSeconds: 181 }),
     ).toHaveLength(1);
     expect(youtubeProblems(options)).toHaveLength(1);
+    // A reopened saved Short never stored its size, which is not the same as unreadable.
+    expect(youtubeProblems(options, { restored: true })).toEqual([]);
   });
   it("requires a title up to 100 characters, privacy and an answer on made-for-kids", () => {
     expect(youtubeProblems({})).toHaveLength(3);
