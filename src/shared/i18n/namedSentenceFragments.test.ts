@@ -30,6 +30,7 @@ const SURFACES = [
   "features/inbox/ui/CheckEvidence.tsx",
   "features/automations/ui/TriggerEditor.tsx",
   "features/tasks/ui/EpicCard.tsx",
+  "features/group-lock/ui/SetLockPasswordDialog.tsx",
 ];
 
 const FRAGMENTS = [
@@ -62,6 +63,8 @@ const FRAGMENTS = [
   " is still running in this project.",
   " more annotations",
   "Show ",
+  "This hides locked groups inside ",
+  ". It does not encrypt your project files, the session database, or the Claude Code and Codex transcripts on disk; anyone with access to this computer's files can still read them.",
 ];
 
 const MESSAGES = [
@@ -90,6 +93,7 @@ const MESSAGES = [
   "Show {p0} more annotation",
   "Show {p0} more annotations",
   "Next run {p0}",
+  "This hides locked groups inside {p0}. It does not encrypt your project files, the session database, or the Claude Code and Codex transcripts on disk; anyone with access to this computer's files can still read them.",
 ];
 
 const LOCALES = ["de", "en", "es", "fr", "ja", "pt", "tr", "zh-CN"];
