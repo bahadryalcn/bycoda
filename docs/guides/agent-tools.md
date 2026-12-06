@@ -27,14 +27,21 @@ after 15 idle minutes or when the Host stops. It needs bundled bykit 0.2.4 or ne
 
 ## bykit
 
-The bykit startup hint tells agents to use an editor or `bykit edit`/`bykit replace`
-to preserve line endings. For large reads and output, agents can find command options
-with `bykit --help` and request only the page they need.
-The Host ships a pinned bykit, so no install is needed; agent sessions run the
-bundled copy ahead of any bykit you installed yourself. Your own terminals and
-shell are not changed.
+The bykit startup hint gives agents OS-tailored guidance (`Windows`, `macOS`, `Linux`)
+for code exploration, diffs, long command output, structured data and safe edits
+(`bykit edit`/`bykit replace` to preserve line endings), adapting when local CLI tools
+(`rg`, `jq`, `sqlite3`) are missing. Delegated coding subagents also receive compact
+bykit guidance, while advisors and chat-only children stay minimal. The bundled `bykit`
+app skill supplies command flags and examples on demand.
+
+The Host ships a pinned bykit across `win32-x64`, `win32-arm64` (x64 emulation),
+`darwin-arm64`, `darwin-x64` and `linux-x64`, so no install is needed; agent sessions
+run the bundled copy ahead of any bykit you installed yourself. Your own terminals and
+shell are not changed, and Bycoda never modifies workspace provider hook files
+automatically (you can opt into `bykit hook` manually per project if desired).
 **Tell agents to use bykit** in **Settings > Models > Providers** turns the instructions
-off or on for this computer's Host; the change applies from the next agent turn.
+off or on for this computer's Host (taking effect from the next agent turn), alongside
+the verified **Host bykit status** indicator.
 
 ## Tool defaults
 
