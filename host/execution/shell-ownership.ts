@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { uptime } from "node:os";
 import { resolve } from "node:path";
 import type { HostStore } from "../store";
 import type { ShellPhysicalIdentity } from "../../src/features/sessions/model/shellRun";
@@ -44,6 +45,55 @@ export async function assertShellOwnershipAvailable(store: HostStore, cwd: strin
     throw new Error(
       `Command tree retirement is unverified (${original.kind} ${original.ownerId}, operation ${original.id}). Inspect Host diagnostics before retrying.`,
     );
+}
+/** A process id names a running process; EPERM means it runs under another user. */
+function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * Host startup: retires the ownership rows of earlier Host processes whose command tree is
+ * proven gone, because it started before this boot or none of its recorded processes (the
+ * command, its process group, its termination helper, its Host) still runs. A row without a
+ * recorded process identity, or one whose process may still run, keeps blocking.
+ */
+export async function reconcileShellOwnership(
+  store: HostStore,
+  alive: (pid: number) => boolean = processAlive,
+  bootedAt = Date.now() - uptime() * 1000,
+): Promise<number> {
+  let retired = 0;
+  const entries = await store.db
+    .prepare("SELECT key, value FROM metadata WHERE key GLOB ?")
+    .all(`${PREFIX}*`);
+  for (const entry of entries) {
+    let owner: Owner;
+    try {
+      owner = JSON.parse(String(entry.value)) as Owner;
+    } catch {
+      continue;
+    }
+    const identity = owner?.physicalIdentity;
+    if (!identity || owner.instance === INSTANCE || held.has(owner.id)) continue;
+    const processes = [
+      identity.pid,
+      process.platform === "win32" ? undefined : -identity.pid,
+      identity.helperPid,
+      identity.hostPid === process.pid ? undefined : identity.hostPid,
+    ].filter((pid): pid is number => typeof pid === "number" && pid !== 0);
+    const beforeBoot = identity.spawnObservedAt < bootedAt;
+    if (!beforeBoot && processes.some((pid) => alive(pid))) continue;
+    const removed = await store.db
+      .prepare("DELETE FROM metadata WHERE key=? AND value=?")
+      .run(String(entry.key), String(entry.value));
+    retired += Number(removed.changes);
+  }
+  return retired;
 }
 export async function hasShellPhysicalOwner(
   store: HostStore,

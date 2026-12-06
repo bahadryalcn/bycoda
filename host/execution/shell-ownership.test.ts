@@ -63,6 +63,27 @@ it("restart treats an unacknowledged original owner as unknown instead of retiri
   await expect(restarted.assertShellOwnershipAvailable(store, cwd)).rejects.toThrow(original.id);
   expect(await restarted.hasShellPhysicalOwner(store, "session", "session-one")).toBe(true);
 });
+it("startup retires an earlier Host's owner only once its command tree is proven gone", async () => {
+  const { store, cwd } = await fixture();
+  const bootedAt = 1_000;
+  const gone = await reserveShellOwnership(store, cwd, "session", "gone", "command");
+  await gone.observe({ pid: 42, hostPid: 84, spawnObservedAt: 2_000 });
+  const running = await reserveShellOwnership(store, join(cwd, "a"), "task", "running", "check");
+  await running.observe({ pid: 43, hostPid: 84, spawnObservedAt: 2_000 });
+  const beforeBoot = await reserveShellOwnership(store, join(cwd, "b"), "task", "old", "check");
+  await beforeBoot.observe({ pid: 43, hostPid: 84, spawnObservedAt: 500 });
+  await beforeBoot.unknown("taskkill failed");
+  await reserveShellOwnership(store, join(cwd, "c"), "session", "unobserved", "command");
+  vi.resetModules();
+  const restarted = await import("./shell-ownership");
+  const alive = (pid: number) => Math.abs(pid) === 43;
+  expect(await restarted.reconcileShellOwnership(store, alive, bootedAt)).toBe(2);
+  await expect(restarted.assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
+  expect(await restarted.hasShellPhysicalOwner(store, "task", "old")).toBe(false);
+  // A process that may still run, or one never observed, keeps its folder fenced.
+  expect(await restarted.hasShellPhysicalOwner(store, "task", "running")).toBe(true);
+  expect(await restarted.hasShellPhysicalOwner(store, "session", "unobserved")).toBe(true);
+});
 it("verified completion releases only its original receipt", async () => {
   const { store, cwd } = await fixture();
   const original = await reserveShellOwnership(store, cwd, "task", "task-one", "command");

@@ -191,7 +191,11 @@ import {
 } from "./engine-support/event-batch";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments/attachments";
 import { runHostShell } from "./execution/shell";
-import { assertShellOwnershipAvailable, reserveShellOwnership } from "./execution/shell-ownership";
+import {
+  assertShellOwnershipAvailable,
+  reconcileShellOwnership,
+  reserveShellOwnership,
+} from "./execution/shell-ownership";
 import { isTaskWorktreeRemoving } from "./tasks/task-worktree-cleanup";
 import { prepareHostSkillPrompt } from "./skills/prompt-skills";
 import {
@@ -1670,6 +1674,11 @@ export class HostEngine {
   private async initialize(managedOnly = false): Promise<void> {
     await this.store.ready;
     const store = this.store;
+    // A `!command` or task check that a stopped Host left behind must not fence its folder forever.
+    if (!managedOnly)
+      await reconcileShellOwnership(store).catch((error) =>
+        console.warn("Could not reconcile shell ownership:", error),
+      );
     const exactGitRewind = await this.exactGitRewindEnabled();
     // Provider dispatch is not transactional with SQLite. Never replay a send
     // automatically after a crash; its external effects may already exist.
