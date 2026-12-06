@@ -539,6 +539,22 @@ describe("publication receipts", () => {
     );
     expect(r.publication.push).toHaveBeenCalledTimes(1);
   });
+  it("never tells the client to review again for a recorded publication that holds its reservation", async () => {
+    const r = await publicationFixture();
+    vi.mocked(r.publication.push).mockRejectedValueOnce(
+      new DeliveryEffectNotAppliedError("push rejected before applying"),
+    );
+    expect((await r.service.publish(r.mutation(r.plan.token, "publish"), owner)).status).toBe(
+      "blocked",
+    );
+    vi.mocked(r.publication.fingerprint).mockResolvedValue("different destination");
+    const error = await r.service
+      .publish(r.mutation(r.plan.token, "publish"), owner)
+      .then(() => null, (reason: Error) => reason);
+    expect(error?.message).toContain("stays held for reconciliation");
+    expect(error?.message).not.toMatch(/review again/i);
+    expect(r.reservations.release).not.toHaveBeenCalled();
+  });
   it("refuses changed publication destinations and changed idempotency payloads", async () => {
     const r = await publicationFixture();
     vi.mocked(r.publication.fingerprint).mockResolvedValue("different destination");

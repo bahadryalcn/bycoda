@@ -301,10 +301,11 @@ export function WorkspaceReview({
     }
   }
   /**
-   * The Host answers "review again" only when it refused this plan before a push or pull request
-   * (stale or expired approval, changed source or target). Retrying the same token can never
-   * succeed, so the attempt is dropped and review, the fields and Back to review return; a lost
-   * response or a recorded, blocked publication keeps the attempt for reconciliation.
+   * The Host answers "review again" only when it refused this plan before recording an operation
+   * (stale or expired approval, changed source or target); a recorded operation that can no
+   * longer resume says it stays held instead. Retrying the same token can never succeed, so the
+   * attempt is dropped and review, the fields and Back to review return; a lost response or a
+   * recorded, blocked publication keeps the attempt for reconciliation.
    */
   function forgetRefusedAttempt(reason: unknown) {
     if (!/review again/i.test(describeRemoteError(reason).details)) return;

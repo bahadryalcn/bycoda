@@ -607,12 +607,19 @@ export class HostBranchDeliveryService implements BranchDeliveryService {
         await this.recoverPublication(operation);
         if (operation.pendingEffect) return operation.publication!;
       }
-      if (operation)
-        await this.revalidate(
-          plan,
-          await this.workspace(request.workspaceId, request.expectedRevision),
-        );
-      else operation = await this.begin(request, plan);
+      if (operation) {
+        // A recorded operation keeps its reservation, so its client must keep the key: only a
+        // refusal before anything is recorded (plan, begin) may tell it to review again.
+        const recorded = operation;
+        await this.workspace(request.workspaceId, request.expectedRevision)
+          .then((workspace) => this.revalidate(plan, workspace))
+          .catch((error: unknown) => {
+            throw new Error(
+              `Recorded publication ${recorded.id} cannot resume because the workspace changed; it stays held for reconciliation`,
+              { cause: error },
+            );
+          });
+      } else operation = await this.begin(request, plan);
       return this.runPublication(operation);
     });
   }
