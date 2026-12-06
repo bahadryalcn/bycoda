@@ -468,7 +468,7 @@ export async function verify(context: TaskContext, task: HostTask): Promise<void
         (identity) => physicalOwner.observe(identity),
       );
       if (result.terminationFailed) {
-        await physicalOwner.unknown(result.terminationFailed);
+        await physicalOwner.unknown(result.terminationFailed, result.physicalIdentity);
         const latest = await context.find(id);
         if (latest)
           await context.block(

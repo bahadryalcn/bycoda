@@ -89,7 +89,17 @@ export function runHostShell(
       const stderrDecoder = new StringDecoder("utf8");
       let timedOut = false;
       let settled = false;
+      let childExited = false;
       let terminationFailed: string | undefined;
+      const isProcessGone = (pid: number | undefined): boolean => {
+        if (!pid) return true;
+        try {
+          process.kill(pid, 0);
+          return false;
+        } catch (error) {
+          return (error as NodeJS.ErrnoException).code === "ESRCH";
+        }
+      };
       child.stdout.on("data", (chunk: Buffer) => {
         if (!settled) stdout.append(stdoutDecoder.write(chunk));
       });
@@ -142,7 +152,9 @@ export function runHostShell(
                   complete(`Could not terminate the command tree: ${error.message}`);
                 })
                 .on("close", (code) => {
-                  if (code === 0) complete();
+                  // Windows taskkill exits 128 when the target process has already exited.
+                  if (code === 0 || (code === 128 && (childExited || isProcessGone(child.pid))))
+                    complete();
                   else {
                     const message = `Command tree termination failed (exit ${code}); verification remains locked.`;
                     complete(message);
@@ -240,8 +252,17 @@ export function runHostShell(
             });
           });
       }
-      child.on("error", (error) => finish(null, error.message));
-      child.on("close", (code) => finish(code));
+      child.on("exit", () => {
+        childExited = true;
+      });
+      child.on("error", (error) => {
+        childExited = true;
+        finish(null, error.message);
+      });
+      child.on("close", (code) => {
+        childExited = true;
+        finish(code);
+      });
     });
   }
 }
