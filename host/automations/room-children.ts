@@ -659,11 +659,26 @@ export class RoomAutomationChildren {
           await dependencies.automations.stopRun(child.id, run.id);
     }
   }
-  async stop(occurrence: string): Promise<void> {
-    this.stopped.add(occurrence);
-    await this.store.db
-      .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
-      .run(`room-child-stop:${occurrence}`, JSON.stringify({ occurrence }));
+  /** True when the occurrence is a Room automation run that already finished. */
+  private async settled(occurrence: string): Promise<boolean> {
+    const row = await this.store.db
+      .prepare("SELECT value FROM automation_runs WHERE id=?")
+      .get(occurrence);
+    if (!row) return false;
+    const run = JSON.parse(String(row.value)) as HostAutomationRun;
+    return !["pending", "running"].includes(run.status);
+  }
+  /**
+   * Stops the occurrence's current children. `fence` also refuses their future runs for good;
+   * Pause all leaves finished occurrences unfenced so the work they set up runs after Resume.
+   */
+  async stop(occurrence: string, fence = true): Promise<void> {
+    if (fence) {
+      this.stopped.add(occurrence);
+      await this.store.db
+        .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
+        .run(`room-child-stop:${occurrence}`, JSON.stringify({ occurrence }));
+    }
     const errors: unknown[] = [];
     for (const child of (await this.rows()).filter((item) => item.occurrence === occurrence)) {
       try {
@@ -699,9 +714,13 @@ export class RoomAutomationChildren {
       ...(await this.terminals.occurrences()),
       ...(await this.ssh.occurrences()),
     ]);
-    for (const occurrence of occurrences) this.stopped.add(occurrence);
+    // A finished occurrence's children are stopped now but stay admissible after Resume all.
+    const fenced = new Set<string>();
+    for (const occurrence of occurrences)
+      if (!(await this.settled(occurrence))) fenced.add(occurrence);
+    for (const occurrence of fenced) this.stopped.add(occurrence);
     await this.store.transaction(async () => {
-      for (const occurrence of occurrences)
+      for (const occurrence of fenced)
         await this.store.db
           .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
           .run(`room-child-stop:${occurrence}`, JSON.stringify({ occurrence }));
@@ -709,7 +728,7 @@ export class RoomAutomationChildren {
     const errors: unknown[] = [];
     for (const occurrence of occurrences) {
       try {
-        await this.stop(occurrence);
+        await this.stop(occurrence, fenced.has(occurrence));
       } catch (error) {
         errors.push(error);
       }

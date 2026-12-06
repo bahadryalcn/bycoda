@@ -276,6 +276,55 @@ it("tracks a work.compose task and repeat by the id the thread compose assigns",
   expect(f.stopRun).toHaveBeenCalledExactlyOnceWith(automationId, run.id);
 });
 
+it("Pause all stops a finished occurrence's automation runs but admits its later runs", async () => {
+  const f = await fixture();
+  const automationId = threadComposeRecordId("room", "project", "compose-repeat");
+  const operation: RoomManagementCall = {
+    ...call("work.compose"),
+    requestId: "compose-repeat",
+    input: { draft: { shape: "task", when: { kind: "repeat" } } },
+  };
+  const automation = { id: automationId, projectId: "project", createdAt: 1 } as HostAutomation;
+  await f.children.withChild(
+    operation,
+    parent,
+    async () => true,
+    async () => {
+      await f.store.db
+        .prepare("INSERT INTO automations VALUES(?,?)")
+        .run(automationId, JSON.stringify(automation));
+      const key = `voice-work:${createHash("sha256")
+        .update(JSON.stringify([operation.threadId, operation.projectId, operation.requestId]))
+        .digest("hex")}`;
+      await f.store.db.prepare("INSERT INTO metadata(key,value) VALUES(?,?)").run(
+        key,
+        JSON.stringify({
+          status: "completed",
+          ownership: {
+            kind: "automation",
+            id: automationId,
+            threadId: "room",
+            projectId: "project",
+            state: "completed",
+            entityCreatedAt: 1,
+          },
+          result: { kind: "automation", id: automationId },
+        }),
+      );
+      return { kind: "automation", id: automationId };
+    },
+  );
+  await f.store.db
+    .prepare("INSERT INTO automation_runs VALUES(?,?,?)")
+    .run(parent.occurrence, "room-automation", JSON.stringify({ status: "succeeded" }));
+  const current = { id: "current", automationId, status: "running" } as HostAutomationRun;
+  f.runs.mockResolvedValue([current]);
+  await f.children.stopAll();
+  expect(f.stopRun).toHaveBeenCalledExactlyOnceWith(automationId, current.id);
+  const later = { id: "later", automationId, status: "pending" } as HostAutomationRun;
+  expect(await f.children.automationAllowed(automation, later)).toBe(true);
+});
+
 it("runNow binds one exact automation run while preserving unrelated owner schedules and runs", async () => {
   const f = await fixture();
   const automation = {
