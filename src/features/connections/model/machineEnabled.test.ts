@@ -2,6 +2,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import {
+  forgetDisabledMachine,
   isMachineEnabled,
   isMachineTurningOff,
   loadDisabledMachines,
@@ -66,6 +67,14 @@ it("reads a machine as turning off until native confirms, and retries a failed s
     vi.useRealTimers();
     delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   }
+});
+
+it("forgets the off entry of a removed machine and leaves the others", () => {
+  setMachineEnabled("env-gone", false);
+  setMachineEnabled("env-kept", false);
+  forgetDisabledMachine("env-gone");
+  forgetDisabledMachine("env-never-off");
+  expect(loadDisabledMachines()).toEqual(["env-kept"]);
 });
 
 it("synchronizes disabled environments to native transport admission", async () => {
