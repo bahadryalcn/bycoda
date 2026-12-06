@@ -6528,8 +6528,26 @@ fn next_git_wait_poll(poll: Duration) -> Duration {
     (poll * 2).min(GIT_WAIT_POLL_MAX)
 }
 
+/// How long a command that runs commit hooks or waits for a signer may run: a slow pre-commit
+/// check or an open passphrase prompt must not be cut off like a read-only command.
+const GIT_HOOK_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
 fn git_is_network_command(args: &[&str]) -> bool {
     matches!(args.first().copied(), Some("push" | "pull" | "fetch"))
+}
+
+fn git_command_timeout(args: &[&str]) -> Duration {
+    if git_is_network_command(args) {
+        return GIT_NETWORK_TIMEOUT;
+    }
+    let mut command = args;
+    while let ["-c", _, rest @ ..] = command {
+        command = rest;
+    }
+    match command.first().copied() {
+        Some("commit" | "merge" | "rebase" | "cherry-pick" | "revert" | "am") => GIT_HOOK_TIMEOUT,
+        _ => GIT_LOCAL_TIMEOUT,
+    }
 }
 
 /// `Command::output` with a deadline: the child is killed when it passes.
@@ -6773,12 +6791,8 @@ fn git_checked_once(root: &Path, args: &[&str]) -> Result<(), String> {
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0");
     let _turn = GIT_SPAWN_GATE.enter();
-    let output = if git_is_network_command(args) {
-        output_with_timeout(&mut cmd, GIT_NETWORK_TIMEOUT)
-    } else {
-        output_with_timeout(&mut cmd, GIT_LOCAL_TIMEOUT)
-    }
-    .map_err(|e| e.to_string())?;
+    let output =
+        output_with_timeout(&mut cmd, git_command_timeout(args)).map_err(|e| e.to_string())?;
     if output.status.success() {
         return Ok(());
     }
@@ -8334,12 +8348,6 @@ fn skip_walk_dir_name(name: &str) -> bool {
             | ".yarn"
             | ".pnpm-store"
     )
-}
-
-fn path_has_skipped_dir(relative: &str) -> bool {
-    relative
-        .split(std::path::is_separator)
-        .any(skip_walk_dir_name)
 }
 
 /// Directories the OS guards behind a consent prompt. macOS pops "would like to
@@ -13782,6 +13790,24 @@ mod tests {
         let shim = PathBuf::from("C:/scoop/shims/git.exe");
         assert!(direct_git_from([PathBuf::from("C:/scoop/shims")], |path| path == shim).is_none());
         assert!(direct_git_from([PathBuf::from("C:/Windows")], |_| false).is_none());
+    }
+
+    #[test]
+    fn git_commands_that_run_hooks_get_the_long_deadline() {
+        assert_eq!(
+            git_command_timeout(&["commit", "-m", "x"]),
+            GIT_HOOK_TIMEOUT
+        );
+        assert_eq!(
+            git_command_timeout(&["-c", "core.editor=true", "rebase", "--continue"]),
+            GIT_HOOK_TIMEOUT
+        );
+        assert_eq!(
+            git_command_timeout(&["merge", "--no-edit", "main"]),
+            GIT_HOOK_TIMEOUT
+        );
+        assert_eq!(git_command_timeout(&["push"]), GIT_NETWORK_TIMEOUT);
+        assert_eq!(git_command_timeout(&["add", "--", "a"]), GIT_LOCAL_TIMEOUT);
     }
 
     #[test]
