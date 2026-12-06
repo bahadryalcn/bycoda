@@ -267,6 +267,15 @@ const SOCIAL_REFRESH_RETRY_MAX_MS = 15 * 60_000;
 /** Instagram and Facebook have no refresh token: their refresh hook renews the access token itself. */
 const renewsAccessToken = (platform: SocialAccount["platform"]) =>
   platform === "instagram" || platform === "facebook";
+/**
+ * How long before expiry a refresh starts. A refresh token outlives its access token, so a minute
+ * is enough; an access token can only renew itself while valid, so those platforms renew a week
+ * ahead and keep retrying, through Host downtime, until it expires.
+ */
+const REFRESH_TOKEN_LEAD_MS = 60_000;
+const ACCESS_TOKEN_RENEWAL_LEAD_MS = 7 * 24 * 60 * 60_000;
+const refreshLeadMs = (renewsItself: boolean) =>
+  renewsItself ? ACCESS_TOKEN_RENEWAL_LEAD_MS : REFRESH_TOKEN_LEAD_MS;
 const SOCIAL_AUDIT_RETENTION_MS = 30 * 24 * 60 * 60_000;
 const SOCIAL_AUDIT_PRUNE_IDLE_MS = 60 * 60_000;
 // 5,000 rows held the database queue for 4.8 s on the first post-upgrade run.
@@ -5919,6 +5928,18 @@ export class SocialService implements SocialServiceApi {
           now: () => this.now(),
           shouldStop: () => this.disposing || epoch !== this.backgroundEpoch,
           emailSecrets: osSecretValues(this.directory, this.store.environmentId),
+          personalize: async (prompt, signal, accountId) => {
+            // The sending account's policy chooses the agent; a missing one stops the model path.
+            const policy = accountId ? await this.policy(await this.account(accountId)) : undefined;
+            if (!policy?.agent || !this.generateText)
+              throw new Error("No text agent is chosen for outreach personalization.");
+            return await this.generateText(
+              policy.agent,
+              prompt,
+              signal,
+              currentSocialTextInvocation(),
+            );
+          },
         })
           .catch((error) =>
             console.error(
