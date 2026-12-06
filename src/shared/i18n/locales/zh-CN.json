@@ -7780,6 +7780,7 @@
   "The previous follow-up is still being delivered. Your message stays queued and will be sent when it finishes.": "上一条消息仍在发送中。您的消息会留在队列中，完成后发送。",
   "Earlier messages could not be loaded. Reopen this chat to retry.": "无法加载更早的消息。请重新打开此聊天以重试。",
   "Earlier messages could not be loaded.": "无法加载更早的消息。",
+  "The conversation changed while loading. Try again to continue from its current version.": "对话在加载期间发生了变化。请重试，以从其当前版本继续。",
   "This conversation could not be loaded.": "无法加载此对话。",
   "Waiting for {p0}…": "正在等待 {p0}…",
   "Background tone": "背景色调",

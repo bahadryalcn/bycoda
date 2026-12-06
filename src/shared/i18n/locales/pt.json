@@ -7780,6 +7780,7 @@
   "The previous follow-up is still being delivered. Your message stays queued and will be sent when it finishes.": "A mensagem anterior ainda está sendo entregue. Sua mensagem fica na fila e será enviada quando terminar.",
   "Earlier messages could not be loaded. Reopen this chat to retry.": "Não foi possível carregar as mensagens anteriores. Reabra este chat para tentar novamente.",
   "Earlier messages could not be loaded.": "Não foi possível carregar as mensagens anteriores.",
+  "The conversation changed while loading. Try again to continue from its current version.": "A conversa mudou durante o carregamento. Tente novamente para continuar a partir da versão atual.",
   "This conversation could not be loaded.": "Não foi possível carregar esta conversa.",
   "Waiting for {p0}…": "Aguardando {p0}…",
   "Background tone": "Tom do fundo",

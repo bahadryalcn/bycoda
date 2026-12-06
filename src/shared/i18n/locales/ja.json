@@ -7780,6 +7780,7 @@
   "The previous follow-up is still being delivered. Your message stays queued and will be sent when it finishes.": "前のメッセージを送信中です。このメッセージはキューに残り、完了後に送信されます。",
   "Earlier messages could not be loaded. Reopen this chat to retry.": "以前のメッセージを読み込めませんでした。このチャットを開き直して再試行してください。",
   "Earlier messages could not be loaded.": "以前のメッセージを読み込めませんでした。",
+  "The conversation changed while loading. Try again to continue from its current version.": "読み込み中に会話が変更されました。もう一度試すと、現在のバージョンから続行できます。",
   "This conversation could not be loaded.": "この会話を読み込めませんでした。",
   "Waiting for {p0}…": "{p0} を待機中…",
   "Background tone": "背景のトーン",

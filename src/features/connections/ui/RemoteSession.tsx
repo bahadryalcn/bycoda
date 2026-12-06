@@ -5778,7 +5778,9 @@ function ConnectedRemoteSession({
       if (!stillCurrent()) return 0;
       if (!next) {
         setRemoteHistoryError(
-          "The conversation changed while loading. Try again to continue from its current version.",
+          t(
+            "The conversation changed while loading. Try again to continue from its current version.",
+          ),
         );
         setRefresh((value) => value + 1);
         return 0;

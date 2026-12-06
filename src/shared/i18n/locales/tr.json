@@ -7782,6 +7782,7 @@
   "The previous follow-up is still being delivered. Your message stays queued and will be sent when it finishes.": "Önceki mesaj hâlâ teslim ediliyor. Mesajınız kuyrukta kalır ve bittiğinde gönderilir.",
   "Earlier messages could not be loaded. Reopen this chat to retry.": "Önceki mesajlar yüklenemedi. Yeniden denemek için bu sohbeti tekrar açın.",
   "Earlier messages could not be loaded.": "Önceki mesajlar yüklenemedi.",
+  "The conversation changed while loading. Try again to continue from its current version.": "Sohbet yüklenirken değişti. Güncel sürümünden devam etmek için tekrar dene.",
   "This conversation could not be loaded.": "Bu konuşma yüklenemedi.",
   "Waiting for {p0}…": "{p0} bekleniyor…",
   "Background tone": "Arka plan tonu",

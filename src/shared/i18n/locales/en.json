@@ -8002,6 +8002,7 @@
   "The previous follow-up is still being delivered. Your message stays queued and will be sent when it finishes.": "The previous follow-up is still being delivered. Your message stays queued and will be sent when it finishes.",
   "Earlier messages could not be loaded. Reopen this chat to retry.": "Earlier messages could not be loaded. Reopen this chat to retry.",
   "Earlier messages could not be loaded.": "Earlier messages could not be loaded.",
+  "The conversation changed while loading. Try again to continue from its current version.": "The conversation changed while loading. Try again to continue from its current version.",
   "This conversation could not be loaded.": "This conversation could not be loaded.",
   "Waiting for {p0}…": "Waiting for {p0}…",
   "Background tone": "Background tone",
