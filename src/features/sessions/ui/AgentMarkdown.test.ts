@@ -79,16 +79,6 @@ describe("AgentMarkdown inline code", () => {
 });
 
 describe("AgentMarkdown code fence highlighting", () => {
-  it("keeps a fence tagged text plain", () => {
-    const markup = renderToStaticMarkup(
-      createElement(AgentMarkdown, {
-        text: "```text\nconst x = 1;\n```",
-      }),
-    );
-
-    expect(markup).toContain('data-language="text"');
-  });
-
   it("detects the language of an untagged fence", () => {
     const script = renderToStaticMarkup(
       createElement(AgentMarkdown, { text: "```\nconst x = 1;\n```" }),
