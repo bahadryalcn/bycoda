@@ -2035,6 +2035,7 @@ export function useRemoteRailSessions(
         startRailPoller({
           targets: fallback,
           refreshEvent: REMOTE_HISTORY_CHANGE,
+          environmentId: ({ machine }) => machine.environmentId,
           load: ({ machine, remote }, force) =>
             sharedSessionLists.load(machine.id, remote.projectId, force),
           onResult: ({ project }, next) => save(project, next),
@@ -2046,8 +2047,8 @@ export function useRemoteRailSessions(
           },
         }),
       );
-    // One limiter per machine, as for the fallback poller: a rail with many projects on one
-    // machine must not open that many parallel reads over its single link.
+    // One limiter per machine (the fallback poller shares one for all its targets): a rail with
+    // many projects on one machine must not open that many parallel reads over its single link.
     let disposed = false;
     const limiters = new Map<string, SlotLimiter>();
     for (const target of capable) {

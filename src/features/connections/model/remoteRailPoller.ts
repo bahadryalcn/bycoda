@@ -6,7 +6,8 @@ import {
   subscribeForegroundPolling,
 } from "../../../shared/lib/foregroundPolling";
 import type { HostSessionSummary } from "./protocol";
-import { remoteBackoffDelay, withBackoffJitter } from "./remotePollingPolicy";
+import { subscribeMachineFocused } from "./machineFocus";
+import { machineStatusPollDelay, withBackoffJitter } from "./remotePollingPolicy";
 
 /** At most this many session-list requests of one rail are in flight. */
 export const RAIL_POLL_CONCURRENCY = 4;
@@ -73,6 +74,9 @@ export function startRailPoller<T>(options: {
   loadTimeoutMs?: number;
   random?: () => number;
   refreshEvent?: string;
+  /** The machine a target reads from: a failing target on a machine nobody works in is then
+   * retried as rarely as the machine's own status check, not every 30 s. */
+  environmentId?: (target: T) => string | undefined;
 }): () => void {
   const limit = options.concurrency ?? RAIL_POLL_CONCURRENCY;
   let stopped = false;
@@ -105,7 +109,13 @@ export function startRailPoller<T>(options: {
       running,
     );
     return state.failures
-      ? Math.max(foreground, withBackoffJitter(remoteBackoffDelay(state.failures), options.random))
+      ? Math.max(
+          foreground,
+          withBackoffJitter(
+            machineStatusPollDelay(state.failures, options.environmentId?.(state.target)),
+            options.random,
+          ),
+        )
       : foreground;
   };
   const clear = (state: TargetState) => {
@@ -204,6 +214,15 @@ export function startRailPoller<T>(options: {
       }
     wasVisible = visible;
   });
+  // A machine the user starts working in is checked at once, not after its quiet interval.
+  const stopFocusWatch = options.environmentId
+    ? subscribeMachineFocused((environmentId) => {
+        for (const state of states) {
+          if (state.failures === 0 || state.running || !active()) continue;
+          if (options.environmentId?.(state.target) === environmentId) schedule(state, 0);
+        }
+      })
+    : undefined;
   const onNetwork = (event: Event) => wake(event.type === "online");
   const onRefresh = () => wake(true);
   if (typeof window !== "undefined") {
@@ -220,6 +239,7 @@ export function startRailPoller<T>(options: {
       if (options.refreshEvent) window.removeEventListener(options.refreshEvent, onRefresh);
     }
     stopWatching();
+    stopFocusWatch?.();
     // Let queued polls run to their `stopped` check instead of leaving them pending.
     drain();
     timers.forEach(clearTimeout);

@@ -5,6 +5,7 @@ import {
   createSlotLimiter,
   startRailPoller,
 } from "./remoteRailPoller";
+import { focusMachine } from "./machineFocus";
 import type { HostSessionSummary } from "./protocol";
 
 afterEach(() => {
@@ -201,6 +202,29 @@ it("backs off a failing target by its own failures while a healthy one keeps its
   await vi.advanceTimersByTimeAsync(1);
   expect(calls.down).toBe(3);
   expect(calls.ok).toBe(4);
+  stop();
+});
+
+it("retries a failing target on an unfocused machine only every few minutes, and at once on focus", async () => {
+  vi.useFakeTimers();
+  const load = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  const stop = startRailPoller({
+    targets: ["down"],
+    load,
+    onResult: () => undefined,
+    environmentId: () => "env-down",
+    random: () => 0.5,
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(load).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(4 * 60_000);
+  expect(load).toHaveBeenCalledTimes(1);
+  const release = focusMachine("env-down");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(load).toHaveBeenCalledTimes(2);
+  release();
   stop();
 });
 
