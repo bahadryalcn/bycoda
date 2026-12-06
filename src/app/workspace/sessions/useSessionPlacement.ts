@@ -17,7 +17,7 @@ import {
 } from "../../model/sessionWindowOwnership";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { forgetHarnessSession } from "../../../integrations/harness";
-import { isBlankSession } from "../../../features/projects/model/projectReturn";
+import { isReplaceableBlankSession } from "../../../features/workspace/model/sessionPreview";
 import {
   applyPlaceSessionOnPane,
   applyPlaceTabOnPane,
@@ -193,7 +193,7 @@ export function useSessionPlacement({
 
         const replaceTarget =
           !leafIds(tab.layout).includes(sessionId) &&
-          isBlankSession(sessionsRef.current.find((entry) => entry.id === targetId));
+          isReplaceableBlankSession(sessionsRef.current.find((entry) => entry.id === targetId));
 
         const result = applyPlaceSessionOnPane({
           tabs: tabsRef.current,
@@ -257,7 +257,7 @@ export function useSessionPlacement({
         return;
       }
       const blankTarget = sessionsRef.current.find(
-        (session) => session.id === targetId && isBlankSession(session),
+        (session) => session.id === targetId && isReplaceableBlankSession(session),
       );
       const result = applyPlaceTabOnPane({
         tabs: tabsRef.current,

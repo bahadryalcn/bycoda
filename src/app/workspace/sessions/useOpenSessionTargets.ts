@@ -3,7 +3,7 @@ import type { PrivacyMutationToken } from "../../../features/group-lock/model/ro
 import type { setSessions } from "../../../features/sessions/model/sessionsStore";
 import { type Session } from "../../../features/sessions/model/session";
 import { forgetHarnessSession } from "../../../integrations/harness";
-import { isBlankSession } from "../../../features/projects/model/projectReturn";
+import { isReplaceableBlankSession } from "../../../features/workspace/model/sessionPreview";
 import { looksLikeProject, sameProjectPath } from "../../../features/projects/model/recents";
 import {
   focusedWorkspaceTabCwd,
@@ -77,10 +77,13 @@ export function useOpenSessionTargets({
       tabsRef.current.find((entry) => entry.id === activeTabIdRef.current) ?? tabsRef.current[0];
     if (!tab) return false;
 
-    const paneId = isBlankSession(sessionsRef.current.find((entry) => entry.id === tab.focusedId))
+    // A new chat holding typed text or attachments is kept: the conversation opens elsewhere.
+    const paneId = isReplaceableBlankSession(
+      sessionsRef.current.find((entry) => entry.id === tab.focusedId),
+    )
       ? tab.focusedId
       : leafIds(tab.layout).find((id) =>
-          isBlankSession(sessionsRef.current.find((entry) => entry.id === id)),
+          isReplaceableBlankSession(sessionsRef.current.find((entry) => entry.id === id)),
         );
     if (!paneId || paneId === session.id) return false;
     // A blank pane belongs to its own project; a session from another one

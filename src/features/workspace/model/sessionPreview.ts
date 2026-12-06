@@ -6,6 +6,7 @@ import {
 import { getSessions } from "../../sessions/model/sessionsStore";
 import type { Session } from "../../sessions/model/session";
 import { sameProjectPath } from "../../projects/model/recents";
+import { isBlankSession } from "../../projects/model/projectReturn";
 import { leafIds, newTab, type WorkspaceTab } from "./layout";
 
 export function hasSessionDraft(id: string): boolean {
@@ -39,6 +40,11 @@ export function sessionNeedsKeptTab(session: Session | undefined): boolean {
     !!session &&
     (session.busy || hasSessionDraft(session.id) || session.blocks.some((block) => block.draft))
   );
+}
+
+/** A pane another conversation may take over: blank, with no unsent text or attachments. */
+export function isReplaceableBlankSession(session: Session | undefined): boolean {
+  return !!session && isBlankSession(session) && !hasSessionDraft(session.id);
 }
 
 export function normalizeSessionPreview(tab: WorkspaceTab): WorkspaceTab {
