@@ -9,6 +9,7 @@ import {
   DeliveryEffectNotAppliedError,
   type DeliveryPublicationAdapter,
 } from "./branch-delivery";
+import { hostGitExec } from "./git-exec-pool";
 import { hostGitRepositoryKey } from "./git-mutations";
 import type { ManagedWorkspace, WorkspaceOperation } from "../workspaces/workspace-contracts";
 import type {
@@ -338,6 +339,28 @@ describe("SHA-bound branch delivery", () => {
     expect(plan.overlappingPaths).toContain("private.txt");
     await expect(r.service.merge(r.mutation(plan.token), owner)).rejects.toThrow("overlaps");
     expect(readFileSync(join(r.cwd, "private.txt"), "utf8")).toBe("private owner bytes\n");
+  });
+  it("lists ignored files under a large branch's paths in short command lines", async () => {
+    const r = await fixture();
+    r.write(".gitignore", "private-*.txt\n");
+    r.git("add", ".gitignore");
+    r.git("commit", "-qm", "ignore private files");
+    r.write("private-1049.txt", "private owner bytes\n");
+    r.run(r.source, "merge", "-q", "main");
+    for (let index = 0; index < 1050; index++)
+      r.write(`private-${index}.txt`, `source ${index}\n`, r.source);
+    r.run(r.source, "add", "-f", ".");
+    r.run(r.source, "commit", "-qm", "add many files");
+    const exec = vi.spyOn(hostGitExec, "exec");
+    try {
+      const plan = await r.review();
+      expect(plan.overlappingPaths).toContain("private-1049.txt");
+      const listings = exec.mock.calls.filter(([, args]) => args.includes("--ignored"));
+      expect(listings.length).toBeGreaterThan(1);
+      for (const [, args] of listings) expect(args.length).toBeLessThanOrEqual(106);
+    } finally {
+      exec.mockRestore();
+    }
   });
   it("checks expiry and fresh state after reservation acquisition", async () => {
     const r = await fixture();
