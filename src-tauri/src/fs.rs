@@ -1420,15 +1420,22 @@ pub async fn git_commit_files(cwd: String, sha: String) -> Result<Vec<GitChanged
         .map_err(|e| e.to_string())?
 }
 
-/// Parent vs commit contents for one path in a historical commit.
+/// Parent vs commit contents for one path in a historical commit. `relative` is relative to the
+/// project folder, or to the repository's top level with `repo_relative`.
 #[tauri::command]
 pub async fn git_commit_file_diff(
     cwd: String,
     sha: String,
     relative: String,
+    repo_relative: Option<bool>,
 ) -> Result<GitFileDiff, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        git_commit_file_diff_for(&expand_home(&cwd), &sha, &relative)
+        git_commit_file_diff_at(
+            &expand_home(&cwd),
+            &sha,
+            &relative,
+            repo_relative.unwrap_or(false),
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3937,19 +3944,32 @@ fn git_commit_files_for(root: &Path, sha: &str) -> Result<Vec<GitChangedFile>, S
     Ok(out)
 }
 
+#[cfg(test)]
 fn git_commit_file_diff_for(root: &Path, sha: &str, relative: &str) -> Result<GitFileDiff, String> {
+    git_commit_file_diff_at(root, sha, relative, false)
+}
+
+/// `repo_relative`: `relative` is relative to the repository's top level (a CI annotation
+/// path) instead of the project folder, which may be a repository subfolder.
+fn git_commit_file_diff_at(
+    root: &Path,
+    sha: &str,
+    relative: &str,
+    repo_relative: bool,
+) -> Result<GitFileDiff, String> {
     let relative = resolve_repo_path(root, relative)?;
     if !git_is_work_tree(root) {
         return Err("Not a git repository".into());
     }
     let sha = git_peel_commit(root, sha)?;
     let parent = git_stdout(root, &["rev-parse", "--verify", &format!("{sha}^")]);
-    // `./`: `relative` is relative to the project folder, which may be a repository subfolder.
+    // `<rev>:./<path>` resolves from the project folder, `<rev>:<path>` from the top level.
+    let from = if repo_relative { "" } else { "./" };
     let original_side = match &parent {
-        Some(parent) => DiffSide::from_blob(root, &format!("{parent}:./{relative}")),
+        Some(parent) => DiffSide::from_blob(root, &format!("{parent}:{from}{relative}")),
         None => DiffSide::missing(),
     };
-    let current_side = DiffSide::from_blob(root, &format!("{sha}:./{relative}"));
+    let current_side = DiffSide::from_blob(root, &format!("{sha}:{from}{relative}"));
     let binary = original_side.binary || current_side.binary;
     let too_large = original_side.large || current_side.large;
     let status = if original_side.is_empty() && !current_side.is_empty() {
@@ -11777,6 +11797,11 @@ mod tests {
         assert_eq!(diff.original, "alpha\n");
         assert_eq!(diff.current, "beta\n");
         assert_eq!(diff.path, path_to_js(&app.join("a.txt")));
+        // A CI annotation names the file from the repository's top level.
+        let annotated = git_commit_file_diff_at(&app, sha, "app/a.txt", true).unwrap();
+        assert_eq!(annotated.current, "beta\n");
+        let elsewhere = git_commit_file_diff_at(&app, sha, "other/o.txt", true).unwrap();
+        assert_eq!(elsewhere.current, "changed\n");
     }
 
     #[test]

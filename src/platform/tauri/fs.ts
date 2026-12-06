@@ -550,12 +550,22 @@ export function gitCommitMessage(cwd: string, sha: string): Promise<string> {
   return invoke<string>("git_commit_message", { cwd, sha });
 }
 
+/**
+ * `relative` is relative to the project folder, which may be a repository subfolder;
+ * `repoRelative` reads it from the repository's top level instead (a CI annotation path).
+ */
 export function gitCommitFileDiff(
   cwd: string,
   sha: string,
   relative: string,
+  options: { repoRelative?: boolean } = {},
 ): Promise<GitFileDiff> {
-  return invoke<GitFileDiff>("git_commit_file_diff", { cwd, sha, relative });
+  return invoke<GitFileDiff>("git_commit_file_diff", {
+    cwd,
+    sha,
+    relative,
+    ...(options.repoRelative ? { repoRelative: true } : {}),
+  });
 }
 
 export function gitStageContents(
