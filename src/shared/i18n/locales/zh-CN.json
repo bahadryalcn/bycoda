@@ -1,4 +1,10 @@
 {
+  "This publishes the listed local commits to the listed remote branch. It never forces, deletes or rewrites remote history; an uncertain result is never retried.": "这会将列出的本地提交发布到列出的远程分支。它不会强制推送，也不会删除或改写远程历史；结果不确定时也绝不重试。",
+  "This merges the listed source branch into the current branch (fast-forward or merge commit only). A conflict aborts the merge and restores the checkout.": "这会将列出的源分支合并到当前分支（仅限快进或合并提交）。发生冲突时会中止合并并恢复检出内容。",
+  "This sends the exact reviewed draft to an external recipient. Review the account, recipient, complete message and media above. Approval applies only to this operation; a queued job is not proof of delivery.": "这会将已审阅的草稿原样发送给外部收件人。请检查上方的账号、收件人、完整消息和媒体。批准仅适用于此操作；排队的任务并不代表已送达。",
+  "This starts broadcasting the active OBS scene to the destination configured in OBS. It can disclose video and audio outside bycoda.": "这会开始将当前的 OBS 场景推送到 OBS 中配置的目的地。视频和音频可能会在 bycoda 之外公开。",
+  "This starts a public broadcast of the listed OBS scene to every listed Social account at once. It can disclose video and audio outside bycoda. Approval applies to this operation only.": "这会将列出的 OBS 场景同时公开直播到列出的所有 Social 账号。视频和音频可能会在 bycoda 之外公开。批准仅适用于此操作。",
+  "This controls a Host pipe shell. Its launch directory is not a sandbox; accepted input may continue running after Room closes. Command completion is not observed.": "这会控制 Host 的管道 shell。其启动目录不是沙盒；已接受的输入可能在 Room 关闭后继续运行。不会监测命令是否完成。",
   "Split Right": "向右拆分",
   "Split Down": "向下拆分",
   "Every pane side by side": "所有窗格并排显示",

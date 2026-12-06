@@ -1,4 +1,10 @@
 {
+  "This publishes the listed local commits to the listed remote branch. It never forces, deletes or rewrites remote history; an uncertain result is never retried.": "一覧のローカルコミットを、一覧のリモートブランチに公開します。強制プッシュ、リモート履歴の削除や書き換えは行いません。結果が不確かな場合も再試行しません。",
+  "This merges the listed source branch into the current branch (fast-forward or merge commit only). A conflict aborts the merge and restores the checkout.": "一覧のソースブランチを現在のブランチにマージします（早送りまたはマージコミットのみ）。競合が起きるとマージは中止され、チェックアウトが元に戻ります。",
+  "This sends the exact reviewed draft to an external recipient. Review the account, recipient, complete message and media above. Approval applies only to this operation; a queued job is not proof of delivery.": "確認済みの下書きをそのまま外部の宛先に送信します。上のアカウント、宛先、メッセージ全文、メディアを確認してください。承認はこの操作にのみ適用されます。キューに入ったジョブは配信の証明ではありません。",
+  "This starts broadcasting the active OBS scene to the destination configured in OBS. It can disclose video and audio outside bycoda.": "アクティブな OBS シーンを、OBS で設定した配信先に配信し始めます。映像と音声が bycoda の外部に公開される可能性があります。",
+  "This starts a public broadcast of the listed OBS scene to every listed Social account at once. It can disclose video and audio outside bycoda. Approval applies to this operation only.": "一覧の OBS シーンを、一覧のすべての Social アカウントに同時に公開配信し始めます。映像と音声が bycoda の外部に公開される可能性があります。承認はこの操作にのみ適用されます。",
+  "This controls a Host pipe shell. Its launch directory is not a sandbox; accepted input may continue running after Room closes. Command completion is not observed.": "Host のパイプシェルを操作します。起動ディレクトリはサンドボックスではありません。受け付けた入力は Room を閉じた後も実行され続ける場合があります。コマンドの完了は監視されません。",
   "Split Right": "右に分割",
   "Split Down": "下に分割",
   "Every pane side by side": "すべてのペインを横に並べる",
