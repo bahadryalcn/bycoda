@@ -359,6 +359,17 @@ export function WorktreesPage({
                           .then(
                             (review) => {
                               if (reviewRequest.current !== request) return;
+                              // The Host refuses these removals for a remote client, so say why
+                              // now instead of offering a delete that can only fail.
+                              try {
+                                checkRemoteWorktreeRemoval(review);
+                              } catch (blocked) {
+                                setError({
+                                  title: t("Couldn’t review the worktree for removal"),
+                                  details: presentRemoteError(blocked, { explicit: true }),
+                                });
+                                return;
+                              }
                               setRemoteReview({
                                 project,
                                 review,
