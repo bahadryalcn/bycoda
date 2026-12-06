@@ -60,6 +60,16 @@ describe("AI plan run", () => {
     expect(result.results[0]).toMatchObject({ stepId: "s2", status: "queued" });
   });
 
+  it("replaces a held step's queued row when the approved step runs", async () => {
+    const kit = makeKit();
+    await savePlan(kit.ctx, plan("owner", [SEND]));
+    await runPlan(kit.ctx, { planId: PLAN_ID, approvedStepIds: [] });
+    await runPlan(kit.ctx, { planId: PLAN_ID, approvedStepIds: [] });
+    expect([...kit.actions.values()].map((row) => row.status)).toEqual(["queued"]);
+    await runPlan(kit.ctx, { planId: PLAN_ID, approvedStepIds: ["s2"] });
+    expect([...kit.actions.values()].map((row) => row.status)).toEqual(["done"]);
+  });
+
   it("blocks an AI principal's step when the account is on suggest, and never dispatches it", async () => {
     const kit = makeKit({ principal: AI_PRINCIPAL });
     await savePlan(kit.ctx, plan(AI_PRINCIPAL.actorId, [SEND]));

@@ -99,6 +99,9 @@ async function finish(
       input: step.input,
       at: ctx.now(),
     }),
+    // A stable id per step: a later outcome replaces an earlier held or failed row instead of
+    // leaving it counted as pending.
+    id: `plan:${plan.id}:${step.id}`,
     planId: plan.id,
   });
   return { stepId: step.id, status, ...(message ? { message } : {}) };
