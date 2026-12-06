@@ -1096,7 +1096,7 @@ export async function createExtraWorktree(input: {
   const { repository, path, branch, observer = {} } = input;
   await withHostGitMutation(repository, async () => {
     const listed = await registrations(repository);
-    const known =listed.find((tree) => workspacePathKey(tree.path) === workspacePathKey(path));
+    const known = listed.find((tree) => workspacePathKey(tree.path) === workspacePathKey(path));
     const ours = input.journal.some(
       (record) => workspacePathKey(record.path) === workspacePathKey(path),
     );
