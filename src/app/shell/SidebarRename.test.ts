@@ -1871,7 +1871,7 @@ describe("sidebar session GitHub links", () => {
       card().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
     );
     const edit = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
-      (item) => item.textContent === "Edit GitHub issue or PR link…",
+      (item) => item.textContent === "Edit GitHub link…",
     )!;
     act(() => edit.click());
 
