@@ -754,3 +754,27 @@ it("rechecks grant revocation after the engine queue while preserving owner draf
   ).toBe("Do not send or erase this draft");
   expect(f.turns).toHaveLength(0);
 });
+
+it("reads a supervised transcript's usage again only after the session changed", async () => {
+  const f = await setup(true);
+  f.setEnabled(true);
+  await f.enroll();
+  const read = f.ports.manualUsage!;
+  const usage = vi.fn(read);
+  f.ports.manualUsage = usage;
+  await f.assistant.tick();
+  expect(usage).toHaveBeenCalledTimes(1);
+  await f.assistant.tick();
+  expect(usage).toHaveBeenCalledTimes(1);
+  const record = await f.store.session(f.sessionId);
+  await f.store.save(
+    {
+      ...record,
+      revision: record.revision + 1,
+      session: { ...record.session, title: "Changed manual fixture" },
+    },
+    { type: "fixture.title" },
+  );
+  await f.assistant.tick();
+  expect(usage).toHaveBeenCalledTimes(2);
+});

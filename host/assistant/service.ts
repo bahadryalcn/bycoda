@@ -5859,6 +5859,8 @@ export class HostAssistant {
       });
     }
   }
+  /** Session revision each grant's usage was last completely reconciled at. */
+  private readonly manualUsageRevisions = new Map<string, string>();
   private async manualTick(
     profile: AssistantProfile,
   ): Promise<{ digest: Record<string, unknown>[]; incomplete: boolean }> {
@@ -5870,14 +5872,26 @@ export class HostAssistant {
       if (this.closing || this.emergencyStop) break;
       try {
         if (this.ports.manualUsage) {
-          const usage = await this.ports.manualUsage(grant);
-          incomplete ||= usage.incomplete;
-          await this.store.transaction(
-            () => this.reconcileWorkerTurns({ supervisionId: grant.id }, usage.turns),
-            "critical",
-          );
+          // An unchanged transcript has no new usage: skip loading and walking it (and evicting
+          // open conversations from the session cache) on every tick.
+          const state = await this.store.db
+            .prepare("SELECT revision,updated_at FROM session_state WHERE id=?")
+            .get(grant.sessionId);
+          const revision = state ? `${state.revision}:${state.updated_at}` : undefined;
+          if (revision === undefined || this.manualUsageRevisions.get(grant.id) !== revision) {
+            const usage = await this.ports.manualUsage(grant);
+            incomplete ||= usage.incomplete;
+            await this.store.transaction(
+              () => this.reconcileWorkerTurns({ supervisionId: grant.id }, usage.turns),
+              "critical",
+            );
+            if (revision !== undefined && !usage.incomplete)
+              this.manualUsageRevisions.set(grant.id, revision);
+            else this.manualUsageRevisions.delete(grant.id);
+          }
         }
       } catch {
+        this.manualUsageRevisions.delete(grant.id);
         incomplete = true;
       }
       if (!grant.active || !policy.enabled || !policy.projectIds.includes(grant.source.projectId))
