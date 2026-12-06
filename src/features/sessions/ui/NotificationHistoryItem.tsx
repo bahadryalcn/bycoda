@@ -3,7 +3,7 @@ import { Timestamp } from "../../../shared/ui/Timestamp";
 import { createContext, createElement, use, useRef, useState, type ComponentType } from "react";
 import { useT } from "../../../shared/i18n";
 import { pathKey, prettyCwd, projectName } from "../../../shared/lib/paths";
-import { ActionHost, InlineAction, actionContentAttributes } from "../../../shared/ui/ActionHost";
+import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
 import { Toast } from "../../../shared/ui/ToastRegion";
 import { Button } from "../../../shared/ui/Button";
 import { StatusDot } from "../../../shared/ui/StatusDot";
@@ -220,18 +220,17 @@ export function HistoryItem({
             </Text>
           ) : null}
         </span>
-        <Text
-          as="span"
-          size="micro"
-          tone="muted"
-          weight="regular"
-          {...actionContentAttributes(
-            { phase: "rest", hide: "opacity", display: "block" },
-            "notification-history-time",
-          )}
-        >
-          <Timestamp value={entry.occurredAt} format="relative" relativeStyle="narrow" />
-        </Text>
+        {!(expanded && count > 1) ? (
+          <Text
+            as="span"
+            size="micro"
+            tone="muted"
+            weight="regular"
+            className="notification-history-time"
+          >
+            <Timestamp value={entry.occurredAt} format="relative" relativeStyle="narrow" />
+          </Text>
+        ) : null}
       </Button>
       <span className="notification-history-actions-inline" data-no-drag="">
         {unread ? (
