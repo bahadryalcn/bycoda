@@ -7,6 +7,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  readlink,
   realpath,
   rename,
   rm,
@@ -385,6 +386,30 @@ it.each([false, true])(
     );
   },
 );
+
+it("keeps a leading byte-order mark through a read and a save", async () => {
+  const { projects, commands } = await setup();
+  const path = join(projects[104].cwd, "bom.ps1");
+  await writeFile(path, Buffer.from([0xef, 0xbb, 0xbf, ...Buffer.from("Write-Host 'Größe'\n")]));
+  const text = String(await commands.run("read_text_file", { path }));
+  expect(text.startsWith("﻿")).toBe(true);
+  await commands.run("write_text_file", { path, content: `${text}# edited\n` });
+  const saved = await readFile(path);
+  expect([...saved.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+});
+
+it("copies a folder with its relative symbolic links unchanged", async () => {
+  const { projects, commands } = await setup();
+  const cwd = projects[104].cwd;
+  const site = join(cwd, "site");
+  await mkdir(join(site, "v2"), { recursive: true });
+  await writeFile(join(site, "v2", "index.html"), "page");
+  await symlink("v2", join(site, "current"), "dir");
+  await commands.run("copy_path", { from: site, destParent: cwd });
+  const copy = join(cwd, "site copy");
+  expect(await readlink(join(copy, "current"))).toBe("v2");
+  expect(await readFile(join(copy, "current", "index.html"), "utf8")).toBe("page");
+});
 
 it("does not mistake an existing hard-link name for a case-insensitive spelling alias", async () => {
   const { projects, commands } = await setup();

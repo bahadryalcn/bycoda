@@ -948,7 +948,8 @@ export class WorkspaceCommands {
     const decode = (bytes: Buffer) => {
       if (bytes.includes(0)) throw new Error("Binary files cannot be edited.");
       try {
-        return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        // ignoreBOM keeps a leading byte-order mark in the text, so a save writes it back.
+        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
       } catch {
         throw new Error("File is not valid UTF-8.");
       }
@@ -1365,7 +1366,13 @@ export class WorkspaceCommands {
       }
       await this.verifyExpectedPath(root, from, source, expectedHash);
       if (authorized && !(await authorized())) throw new Error("Room file authority revoked.");
-      await cp(source, to, { recursive: true, errorOnExist: true, force: false });
+      // verbatimSymlinks keeps relative link targets as written, so the copy stays self-contained.
+      await cp(source, to, {
+        recursive: true,
+        errorOnExist: true,
+        force: false,
+        verbatimSymlinks: true,
+      });
       invalidateHostFilePaths(root);
       return joined(destParent as string, candidate);
     }
