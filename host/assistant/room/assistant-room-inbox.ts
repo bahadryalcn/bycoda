@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { parseRemoteInboxOperation } from "../../../src/features/inbox/model/remoteInbox";
 import { roomOperationInput } from "./assistant-room-operation-input";
+import { scrubRuntimeLogText } from "../../execution/runtime-logs";
 
 export type RoomInboxSource = {
   environmentId: string;
@@ -16,9 +17,24 @@ type Receipt = {
   accountProof?: string;
   /** Pinned by a native board snapshot or carrying only connection state, not a discovery. */
   direct?: true;
-  state: "pending" | "completed" | "uncertain";
+  state: "pending" | "completed" | "uncertain" | "failed";
   result?: unknown;
+  /** Scrubbed reason of a failed read; a failed write stays uncertain. */
+  error?: string;
 };
+/** Reads change nothing, so their failure is a known "nothing happened", not an unknown effect. */
+const READS = new Set([
+  "inbox.providers.list",
+  "inbox.providers.connections",
+  "inbox.details",
+  "inbox.thread",
+  "inbox.reviewContext",
+  "inbox.jira.boards",
+  "inbox.jira.board",
+  "inbox.jira.transitions",
+]);
+const failureMessage = (reason: unknown) =>
+  scrubRuntimeLogText(reason instanceof Error ? reason.message : String(reason), 500);
 /** Room tools that need no prior discovery; native pins Jira board work to its snapshot. */
 const DIRECT: Partial<Record<string, string>> = {
   "inbox.providers.connections": "providers",
@@ -95,6 +111,8 @@ export class AssistantRoomInbox {
         )
       )
         throw new Error("Original Inbox source identity changed.");
+      if (receipt.state === "failed")
+        return { requestId: originalId, state: "failed", error: receipt.error ?? "" };
       if (receipt.state !== "completed") return { requestId: originalId, state: "uncertain" };
       if (receipt.direct)
         return { requestId: originalId, state: "completed", result: receipt.result };
@@ -237,7 +255,12 @@ export class AssistantRoomInbox {
         const completed: Receipt = { ...receipt, state: "completed", result };
         await this.ports.write(key, completed);
         return { requestId: originalId, state: "completed", result };
-      } catch {
+      } catch (reason) {
+        if (READS.has(action)) {
+          const error = failureMessage(reason);
+          await this.ports.write(key, { ...receipt, state: "failed", error });
+          return { requestId: originalId, state: "failed", error };
+        }
         await this.ports.write(key, { ...receipt, state: "uncertain" });
         return { requestId: originalId, state: "uncertain" };
       }
