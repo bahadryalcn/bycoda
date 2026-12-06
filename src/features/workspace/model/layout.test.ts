@@ -6,10 +6,13 @@ import {
   isChangesTab,
   isCommitTab,
   isFilesystemTab,
+  isPreviewableTab,
   isReleaseNotesTab,
   isReviewTab,
   isSessionChangesTab,
+  isSubagentTab,
   isTerminalTab,
+  isVirtualDocumentTab,
   layoutLeaves,
   layoutSashes,
   leaf,
@@ -22,6 +25,7 @@ import {
   newPlanTab,
   newReleaseNotesWorkspaceTab,
   newSessionChangesTab,
+  newSubagentTab,
   newTab,
   newTerminalFile,
   newTerminalWorkspaceTab,
@@ -33,6 +37,8 @@ import {
   movePane,
   openChangesTab,
   openCommitTab,
+  openSubagentTab,
+  switchSubagentTab,
   openEditorTab,
   openSessionChangesTab,
   pinEditorFile,
@@ -770,5 +776,74 @@ describe("restartTerminalTabInProject", () => {
     expect(pane.activeFileId).toBe(pane.files[0].id);
     // The replacement has no other folder to fall back to, so a second refusal stops here.
     expect(restartTerminalTabInProject(next, pane.files[0].id)).toBe(next);
+  });
+});
+
+describe("subagent tabs", () => {
+  it("opens a subagent tab beside chat and switches siblings in place by default", () => {
+    const first = newSubagentTab("/repo", {
+      parentSessionId: "s1",
+      childSessionId: "c1",
+      title: "issue-1508",
+      harness: "claude",
+    });
+    const second = newSubagentTab("/repo", {
+      parentSessionId: "s1",
+      childSessionId: "c2",
+      title: "issue-1521",
+      harness: "claude",
+    });
+
+    expect(isSubagentTab(first)).toBe(true);
+    expect(isVirtualDocumentTab(first)).toBe(true);
+    expect(isPreviewableTab(first)).toBe(false);
+
+    const opened = openSubagentTab(newTab("s1"), first);
+    expect(opened.editorPanes).toHaveLength(1);
+    expect(opened.editorPanes[0].files).toHaveLength(1);
+    expect(opened.editorPanes[0].files[0].subagent?.childSessionId).toBe("c1");
+
+    const switched = openSubagentTab(opened, second);
+    expect(switched.editorPanes[0].files).toHaveLength(1);
+    expect(switched.editorPanes[0].files[0].path).toBe("issue-1521");
+    expect(switched.editorPanes[0].files[0].subagent?.childSessionId).toBe("c2");
+
+    const separate = openSubagentTab(switched, first, { reuseParent: false });
+    expect(separate.editorPanes[0].files).toHaveLength(2);
+    expect(separate.editorPanes[0].activeFileId).toBe(first.id);
+  });
+
+  it("switches a subagent tab in place or focuses an existing sibling tab without duplicating", () => {
+    const first = newSubagentTab("/repo", {
+      parentSessionId: "s1",
+      blockId: "b1",
+      title: "Worker 1",
+    });
+    const second = newSubagentTab("/repo", {
+      parentSessionId: "s1",
+      blockId: "b2",
+      title: "Worker 2",
+    });
+    const third = {
+      parentSessionId: "s1",
+      blockId: "b3",
+      title: "Worker 3",
+    };
+
+    const tab = openSubagentTab(openSubagentTab(newTab("s1"), first), second, {
+      reuseParent: false,
+    });
+    const file1 = tab.editorPanes[0].files[0];
+    const file2 = tab.editorPanes[0].files[1];
+
+    const updated = switchSubagentTab([tab], file2.id, third);
+    expect(updated[0].editorPanes[0].files).toHaveLength(2);
+    expect(updated[0].editorPanes[0].files[1].path).toBe("Worker 3");
+    expect(updated[0].editorPanes[0].activeFileId).toBe(file2.id);
+
+    // Switching file2 to file1's target focuses file1 instead of duplicating it.
+    const focused = switchSubagentTab(updated, file2.id, first.subagent);
+    expect(focused[0].editorPanes[0].files).toHaveLength(2);
+    expect(focused[0].editorPanes[0].activeFileId).toBe(file1.id);
   });
 });

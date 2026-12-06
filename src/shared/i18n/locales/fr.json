@@ -15953,5 +15953,14 @@
   "The held post could not be changed. Try again.": "La publication retenue n'a pas pu être modifiée. Réessayez.",
   "The campaign changed after this post was held. Review it in Content before approving.": "La campagne a changé après la mise en attente de cette publication. Vérifiez-la dans Contenu avant de l'approuver.",
   "Show all servers": "Afficher tous les serveurs",
-  "{p0} checks passed": "{p0} vérifications réussies"
+  "{p0} checks passed": "{p0} vérifications réussies",
+  "Open as tab": "Ouvrir en onglet",
+  "Open this advisor in a workspace tab": "Ouvrir ce conseiller dans un onglet de l'espace de travail",
+  "Quote into chat": "Citer dans le chat",
+  "Open this subagent in a workspace tab": "Ouvrir ce sous-agent dans un onglet de l'espace de travail",
+  "This subagent is no longer in the session.": "Ce sous-agent n'est plus dans la session.",
+  "Open the session that started it to see its activity.": "Ouvrez la session qui l'a démarré pour voir son activité.",
+  "Subagent view": "Affichage des sous-agents",
+  "Sheet": "Panneau latéral",
+  "Choose how subagents open: as a tab beside chat, in the top bar, or in the classic slide-over sheet.": "Choisissez comment ouvrir les sous-agents : en onglet à côté du chat, dans la barre supérieure ou dans le panneau latéral classique."
 }

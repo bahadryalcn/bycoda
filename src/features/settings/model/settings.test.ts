@@ -15,6 +15,7 @@ import {
   DIFF_VIEWER_DEFAULT,
   FORMAT_ON_SAVE_DEFAULT,
   FILE_TAB_MODE_DEFAULT,
+  SUBAGENT_VIEW_MODE_DEFAULT,
   CREW_SCENE_ENABLED_DEFAULT,
   KEYBINDINGS,
   LIVE_AGENTS_ENABLED_DEFAULT,
@@ -28,6 +29,7 @@ import {
   prepareKeybindingOverride,
   loadFormatOnSave,
   loadFileTabMode,
+  loadSubagentViewMode,
   loadCrewSceneEnabled,
   loadLiveAgentsEnabled,
   loadNotesEnabled,
@@ -44,6 +46,7 @@ import {
   saveDiffViewer,
   saveFormatOnSave,
   saveFileTabMode,
+  saveSubagentViewMode,
   saveCrewSceneEnabled,
   saveLiveAgentsEnabled,
   saveNotesEnabled,
@@ -948,5 +951,42 @@ describe("settings search", () => {
     expect(all.length).toBeGreaterThan(8);
     expect(all.length).toBeLessThanOrEqual(SETTINGS_SEARCH_LIMIT);
     expect(searchSettings("e", SETTINGS_SEARCH_LIMIT + 1000).length).toBeGreaterThan(all.length);
+  });
+
+  it("finds the subagent view setting in workspace settings", () => {
+    expect(searchSettings("subagent view")[0]).toMatchObject({
+      section: "workspace",
+      settingId: "subagent-view",
+      label: "Subagent view",
+    });
+  });
+});
+
+describe("subagent view mode setting", () => {
+  const SUBAGENT_VIEW_MODE_KEY = "bycoda.subagentViewMode";
+
+  beforeEach(mockLocalStorage);
+  afterEach(() => {
+    localStorage.removeItem(SUBAGENT_VIEW_MODE_KEY);
+  });
+
+  it("opens subagents beside chat by default", () => {
+    expect(SUBAGENT_VIEW_MODE_DEFAULT).toBe("pane");
+    expect(loadSubagentViewMode()).toBe("pane");
+  });
+
+  it("persists pane, workspace, and legacy sheet modes and ignores invalid values", () => {
+    saveSubagentViewMode("workspace");
+    expect(localStorage.getItem(SUBAGENT_VIEW_MODE_KEY)).toBe("workspace");
+    expect(loadSubagentViewMode()).toBe("workspace");
+
+    saveSubagentViewMode("sheet");
+    expect(loadSubagentViewMode()).toBe("sheet");
+
+    saveSubagentViewMode("pane");
+    expect(loadSubagentViewMode()).toBe("pane");
+
+    localStorage.setItem(SUBAGENT_VIEW_MODE_KEY, "unknown");
+    expect(loadSubagentViewMode()).toBe("pane");
   });
 });

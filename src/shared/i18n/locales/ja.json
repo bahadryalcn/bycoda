@@ -15953,5 +15953,14 @@
   "The held post could not be changed. Try again.": "保留中の投稿を変更できませんでした。もう一度お試しください。",
   "The campaign changed after this post was held. Review it in Content before approving.": "この投稿が保留された後にキャンペーンが変更されました。承認する前にコンテンツで確認してください。",
   "Show all servers": "すべてのサーバーを表示",
-  "{p0} checks passed": "{p0} 件のチェックに合格"
+  "{p0} checks passed": "{p0} 件のチェックに合格",
+  "Open as tab": "タブで開く",
+  "Open this advisor in a workspace tab": "このアドバイザーをワークスペースタブで開く",
+  "Quote into chat": "チャットに引用",
+  "Open this subagent in a workspace tab": "このサブエージェントをワークスペースタブで開く",
+  "This subagent is no longer in the session.": "このサブエージェントはセッションに存在しません。",
+  "Open the session that started it to see its activity.": "アクティビティを確認するには、開始元のセッションを開いてください。",
+  "Subagent view": "サブエージェントの表示",
+  "Sheet": "シート",
+  "Choose how subagents open: as a tab beside chat, in the top bar, or in the classic slide-over sheet.": "サブエージェントの開き方を選択します：チャットの横のタブ、トップバー、または従来のスライドオーバーシート。"
 }

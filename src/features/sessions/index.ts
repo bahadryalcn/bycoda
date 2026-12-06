@@ -117,6 +117,7 @@ export type * as uiAgentMarkdownApi from "./public/AgentMarkdown";
 export type * as uiComposerMarkdownApi from "./public/ComposerMarkdown";
 export type * as uiAccessPickerApi from "./public/AccessPicker";
 export type * as uiAgentTabViewApi from "./public/AgentTabView";
+export type * as uiSubagentTabViewApi from "./public/SubagentTabView";
 export type * as uiDeliveryReviewChoiceApi from "./public/DeliveryReviewChoice";
 export type * as uiHarnessIconApi from "./public/HarnessIcon";
 export type * as uiModelLabelApi from "./public/ModelLabel";

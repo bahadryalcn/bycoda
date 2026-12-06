@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ComponentProps } from "react";
+import { loadSubagentViewMode } from "../../settings/public/settings";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { t, useT } from "../../../shared/i18n";
 import { Text } from "../../../shared/ui/Text";
@@ -58,7 +59,7 @@ import { NestedSubagentList } from "./NestedSubagentList";
 
 const NO_BLOCKS: Block[] = [];
 
-function isHostChild(
+export function isHostChild(
   session: NonNullable<ReturnType<typeof useSession>>,
   readBinding: ReturnType<typeof useHostSessionBindingReader>,
 ): boolean {
@@ -69,7 +70,7 @@ function isHostChild(
   }
 }
 
-function canOwnDelegatedSession(
+export function canOwnDelegatedSession(
   session: NonNullable<ReturnType<typeof useSession>>,
   readHostBinding: ReturnType<typeof useHostSessionBindingReader>,
   remoteBindings: ReturnType<typeof useRemoteSessionBindings>,
@@ -89,7 +90,7 @@ function canOwnDelegatedSession(
  * remote project's environment with the session it is paired to. Anything unreadable
  * reads as no authority, never as another one.
  */
-function receiptAuthority(
+export function receiptAuthority(
   session: NonNullable<ReturnType<typeof useSession>>,
   readHostBinding: ReturnType<typeof useHostSessionBindingReader>,
   remoteBindings: ReturnType<typeof useRemoteSessionBindings>,
@@ -118,7 +119,7 @@ function readyOwner(id: string) {
   return captured?.current() && captured.actions.approvalSource?.() ? captured : undefined;
 }
 
-function stopChild(id: string, fallback: (sessionId: string) => unknown): unknown {
+export function stopChild(id: string, fallback: (sessionId: string) => unknown): unknown {
   const child = getSessions().find((session) => session.id === id);
   if (!child) throw new Error(t("This local conversation is unavailable or inaccessible."));
   if (!isHostChild(child, hostSessionBinding)) return fallback(id);
@@ -215,15 +216,22 @@ export function useDelegatedSheet({
   onStopSession,
   onSubmitToSession,
   closeNative,
+  onOpenDelegatedTab,
 }: {
   sessionId: string;
   blocks: Block[];
   onStopSession: (sessionId: string) => unknown;
   onSubmitToSession: SubmitToSession;
   closeNative: () => void;
+  onOpenDelegatedTab?: (childId: string) => void;
 }) {
   const [childId, setChildId] = useState<string | undefined>(undefined);
   const [isOpen, setOpen] = useState(false);
+  const openDelegatedTab = useStableCallback((id: string) => {
+    if (!onOpenDelegatedTab) return false;
+    onOpenDelegatedTab(id);
+    return true;
+  });
   // Host children whose Stop needs their owner: it connects only for that request.
   const [stopping, setStopping] = useState<readonly string[]>([]);
   const agents = useDelegatedDockAgents(sessionId, blocks);
@@ -237,10 +245,14 @@ export function useDelegatedSheet({
   const open = useCallback(
     (id: string) => {
       closeNative();
+      if (loadSubagentViewMode() !== "sheet" && openDelegatedTab(id)) {
+        setOpen(false);
+        return;
+      }
       setChildId(id);
       setOpen(true);
     },
-    [closeNative],
+    [closeNative, openDelegatedTab],
   );
   const close = useCallback(() => setOpen(false), []);
   useEffect(() => {
@@ -300,6 +312,7 @@ export function useDockActions({
   onSubmitToSession,
   native,
   btwOpen,
+  onOpenDelegatedTab,
 }: {
   sessionId: string;
   blocks: Block[];
@@ -311,6 +324,7 @@ export function useDockActions({
   native: { open: (blockId: string) => void; close: () => void };
   /** A side question takes over the pane: only one sheet over it at a time. */
   btwOpen: boolean;
+  onOpenDelegatedTab?: (childId: string) => void;
 }) {
   const { open: openNative, close: closeNative } = native;
   const delegated = useDelegatedSheet({
@@ -319,6 +333,7 @@ export function useDockActions({
     onStopSession: onStop,
     onSubmitToSession,
     closeNative,
+    onOpenDelegatedTab,
   });
   const { open: openChild, close: closeChild } = delegated;
   useEffect(() => {
@@ -377,6 +392,7 @@ export function SessionSubagentSheet({
   onLoadRemoteBlock,
   onOpenFile,
   onOpenDiff,
+  onOpenAsTab,
   modelSettings,
 }: {
   visible: boolean;
@@ -403,6 +419,7 @@ export function SessionSubagentSheet({
   onLoadRemoteBlock?: (blockId: string, revision: number) => Promise<void> | void;
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
+  onOpenAsTab?: (target: { block?: Block; childSessionId?: string }) => void;
 }) {
   const translate = useT();
   const advisorModel = useAdvisorModelName(modelSettings);
@@ -491,6 +508,14 @@ export function SessionSubagentSheet({
           visible={visible}
           cwd={cwd}
           onClose={native.close}
+          onOpenAsTab={
+            onOpenAsTab
+              ? () => {
+                  native.close();
+                  onOpenAsTab({ block: currentBlock });
+                }
+              : undefined
+          }
           onOpenFile={onOpenFile}
         />
       </>
@@ -507,6 +532,14 @@ export function SessionSubagentSheet({
           visible={visible}
           cwd={cwd}
           onClose={native.close}
+          onOpenAsTab={
+            onOpenAsTab
+              ? () => {
+                  native.close();
+                  onOpenAsTab({ block: currentBlock });
+                }
+              : undefined
+          }
           onStop={native.stopRun && callId ? () => native.stopRun!(callId) : undefined}
           onShowInTranscript={(blockId) => {
             native.close();
@@ -593,6 +626,14 @@ export function SessionSubagentSheet({
         historySlot={ownRequests ? setHistoryTarget : undefined}
         cwd={child.cwd}
         onClose={delegated.close}
+        onOpenAsTab={
+          onOpenAsTab
+            ? () => {
+                delegated.close();
+                onOpenAsTab({ childSessionId: child.id });
+              }
+            : undefined
+        }
         onShowInTranscript={
           // A subagent's own subagent has no row in this transcript.
           owner

@@ -1925,22 +1925,23 @@ function Workspace({
     setRecents,
   });
 
-  const { onOpenFile, onOpenPlan, onOpenIntegration } = useEditorFileOpen({
-    activeTabId,
-    activateTab,
-    insertBesideActive,
-    gitCwdRef,
-    sidebarCwdRef,
-    activeTabIdRef,
-    tabsRef,
-    sessionsRef,
-    setTabs,
-    setActiveTabId,
-    setProjectTerminalFocused,
-    setComposerFocused,
-    setEditorNavigation,
-    editorNavigationToken,
-  });
+  const { onOpenFile, onOpenPlan, onOpenIntegration, onOpenSubagent, onSwitchSubagentTab } =
+    useEditorFileOpen({
+      activeTabId,
+      activateTab,
+      insertBesideActive,
+      gitCwdRef,
+      sidebarCwdRef,
+      activeTabIdRef,
+      tabsRef,
+      sessionsRef,
+      setTabs,
+      setActiveTabId,
+      setProjectTerminalFocused,
+      setComposerFocused,
+      setEditorNavigation,
+      editorNavigationToken,
+    });
 
   const editorRecoveryRoots = [
     ...recents
@@ -3469,6 +3470,8 @@ function Workspace({
                           composerFocusToken={composerFocusToken}
                           onSelectFileSurface={onSelectFileSurface}
                           onOpenIntegration={onOpenIntegration}
+                          onOpenSubagent={onOpenSubagent}
+                          onSwitchSubagentTab={onSwitchSubagentTab}
                           onCloseFile={onCloseFile}
                           onCloseOtherFiles={onCloseOtherFiles}
                           onOpenFileInNewWindow={onOpenFileInNewWindow}

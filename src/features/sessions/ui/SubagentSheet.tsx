@@ -24,7 +24,9 @@ import {
   ArrowLeft,
   CornerDownRight,
   Maximize2,
+  MessageSquarePlus,
   Minimize2,
+  PanelRight,
   Square,
 } from "../../../shared/ui/icons";
 import { CopyButton } from "../../../shared/ui/CopyButton";
@@ -47,6 +49,8 @@ import { blockForStep } from "../model/agentStepBlocks";
 import { sessionToolFilePaths } from "../model/sessionToolPaths";
 import { TranscriptToolPaths } from "./TranscriptToolPaths";
 import { AgentMarkdown } from "./AgentMarkdown";
+import { SurfaceSelection } from "./SurfaceSelection";
+import { requestAddToChat } from "../model/quoteDraft";
 import { VIEW_SUBAGENT_EVENT } from "./subagentFocus";
 import { useStopRequests } from "./useStopRequests";
 import { useRemoteBlockLoad } from "./useRemoteBlockLoad";
@@ -56,6 +60,7 @@ import { InlineError } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Sheet } from "../../../shared/ui/Sheet";
 import styles from "./SubagentSheet.module.css";
+import { loadSubagentViewMode } from "../../settings/public/settings";
 import { useSubagentModelName } from "../model/reactiveReads";
 import { SubagentMessageForm, type SubagentRelay } from "./SubagentMessageForm";
 import {
@@ -77,14 +82,38 @@ const AGENT_PANEL_RESIZE = { min: 360, max: 1200, defaultSize: 544 };
  * block answers `requestViewSubagent`; panes that do not have it ignore it, so
  * one request opens one panel and asking for another agent swaps the content.
  */
-export function useSubagentSheet(blocks: Block[], visible: boolean) {
+export function useSubagentSheet(
+  blocks: Block[],
+  visible: boolean,
+  onOpenSubagentTab?: (block: Block) => void,
+) {
   const [openId, setOpenId] = useState<string | null>(null);
   const blocksRef = useRef(blocks);
   useLayoutEffect(() => {
     blocksRef.current = blocks;
   }, [blocks]);
+  const openSubagentTab = useStableCallback((block: Block) => {
+    if (!onOpenSubagentTab) return false;
+    onOpenSubagentTab(block);
+    return true;
+  });
   // Focus returns to the opener in the shared `Sheet` when this panel closes.
-  const open = useCallback((blockId: string) => setOpenId(blockId), []);
+  const open = useCallback(
+    (blockId: string) => {
+      const target = blocksRef.current.find((entry) => entry.id === blockId);
+      if (
+        target &&
+        (isSubagentBlock(target) || isAdvisorBlock(target)) &&
+        loadSubagentViewMode() !== "sheet" &&
+        openSubagentTab(target)
+      ) {
+        setOpenId(null);
+        return;
+      }
+      setOpenId(blockId);
+    },
+    [openSubagentTab],
+  );
   const close = () => setOpenId(null);
 
   useEffect(() => {
@@ -114,6 +143,21 @@ function setFollowing(following: { current: boolean }, value: boolean) {
 /** Steps shown at first, and added by each "Show earlier steps". */
 const STEP_PAGE = 60;
 
+/** Best text from a subagent run to quote into the parent chat composer. */
+export function subagentQuoteText(block: Block, name: string): string {
+  const report = subagentReport(block)?.trim();
+  if (report) return `${name}:\n${report}`;
+  const steps = block.agentRun?.steps ?? [];
+  for (let index = steps.length - 1; index >= 0; index--) {
+    const step = steps[index];
+    if (step.kind === "message" && step.text.trim()) return `${name}:\n${step.text.trim()}`;
+  }
+  const detail = block.tool?.detail?.trim();
+  if (detail) return `${name}:\n${detail}`;
+  const prompt = block.agentRun?.prompt?.trim();
+  return prompt ? `${name}:\n${prompt}` : "";
+}
+
 /**
  * One subagent's run in a sheet over the session pane, read as a conversation:
  * the prompt it was given, what it said, each call with what it returned, and
@@ -127,6 +171,7 @@ export function SubagentSheet({
   visible,
   cwd,
   onClose,
+  onOpenAsTab,
   onStop,
   onShowInTranscript,
   onLoadRemoteBlock,
@@ -146,6 +191,8 @@ export function SubagentSheet({
   visible: boolean;
   cwd?: string;
   onClose: () => void;
+  /** Promotes this subagent from the slide-over sheet into a file-like workspace tab. */
+  onOpenAsTab?: () => void;
   /** Present when the harness can stop this one run without the whole turn. */
   onStop?: () => Promise<void>;
   /** Returns false when the block could not be found; the sheet then stays open. Absent for a delegated child, which is not in the transcript. */
@@ -190,6 +237,8 @@ export function SubagentSheet({
     ...(parentToolPaths?.() ?? []),
   ]);
 
+  const quoteText = command ? "" : subagentQuoteText(block, name);
+
   return (
     <TranscriptToolPaths.Provider value={toolPaths}>
       <Sheet
@@ -216,6 +265,18 @@ export function SubagentSheet({
         onClose={onClose}
         headerActions={
           <>
+            {!command && onOpenAsTab ? (
+              <Button
+                iconOnly
+                size="sm"
+                variant="ghost"
+                label={t("Open as tab")}
+                tooltip={t("Open this subagent in a workspace tab")}
+                onClick={onOpenAsTab}
+              >
+                <PanelRight className="icon-sm" aria-hidden />
+              </Button>
+            ) : null}
             {!command ? (
               <Button
                 iconOnly
@@ -243,6 +304,20 @@ export function SubagentSheet({
                 onClick={back.open}
               >
                 <ArrowLeft className="icon-sm" aria-hidden />
+              </Button>
+            ) : null}
+            {quoteText ? (
+              <Button
+                iconOnly
+                size="sm"
+                variant="ghost"
+                type="button"
+                label={t("Add to chat")}
+                tooltip={t("Quote into chat")}
+                className="shrink-0"
+                onClick={() => requestAddToChat(quoteText, "quote")}
+              >
+                <MessageSquarePlus className="icon-sm" aria-hidden />
               </Button>
             ) : null}
             <CopyTranscriptButton block={block} busy={busy} status={runLabelWith(block, busy, t)} />
@@ -321,6 +396,7 @@ export function SubagentSheet({
             block={block}
             steps={steps}
             running={running}
+            visible={visible}
             cwd={cwd}
             historySlot={historySlot}
             onLoadRemoteBlock={onLoadRemoteBlock}
@@ -595,14 +671,16 @@ function CommandDetails({
  * the confirmation resets after the copy settles, and a failure stays visible
  * until retried.
  */
-function CopyTranscriptButton({
+export function CopyTranscriptButton({
   block,
   busy,
   status,
+  size,
 }: {
   block: Block;
   busy: boolean;
   status: string;
+  size?: "sm" | "md";
 }) {
   const t = useT();
   const command = !isSubagentBlock(block);
@@ -620,6 +698,7 @@ function CopyTranscriptButton({
   return (
     <CopyButton
       iconOnly
+      size={size}
       className="shrink-0"
       type="button"
       label={label}
@@ -734,10 +813,11 @@ const SheetStep = memo(function SheetStep({
 });
 
 /** Keyed by run, so each agent starts pinned to its newest step. */
-function SubagentTrail({
+export function SubagentTrail({
   block,
   steps,
   running,
+  visible: trailVisible = true,
   cwd,
   historySlot,
   onLoadRemoteBlock,
@@ -747,6 +827,7 @@ function SubagentTrail({
   block: Block;
   steps: AgentStep[];
   running: boolean;
+  visible?: boolean;
   cwd?: string;
   historySlot?: (element: HTMLDivElement | null) => void;
   onLoadRemoteBlock?: (blockId: string, revision: number) => Promise<void> | void;
@@ -799,132 +880,143 @@ function SubagentTrail({
   const following = useFollowBottom(scroller, true, steps, 32, false, report);
 
   return (
-    <ScrollArea
-      gutter="stable"
-      ref={scroller}
-      data-subagent-trail
-      className="min-h-0 flex-1 overflow-y-auto overscroll-none"
+    <SurfaceSelection
+      active={trailVisible}
+      context={block.id}
+      cwd={cwd}
+      className="flex min-h-0 flex-1 flex-col"
     >
-      <div data-chat-column className="mx-auto flex w-full min-w-0 flex-col gap-1 px-4 py-3">
-        {historySlot ? (
-          <div
-            ref={historySlot}
-            data-subagent-history
-            className="flex flex-col gap-1 empty:hidden"
-          />
-        ) : null}
-        {prompt ? <PromptCard prompt={prompt} /> : null}
-        {remote ? (
-          remoteStatus === "pending" ? (
-            <LoadingText delay={false}>{t("Loading full output…")}</LoadingText>
-          ) : remoteStatus === "failed" ? (
-            <InlineError
-              retry={
-                canLoadRemote
-                  ? { onRetry: retryRemote, label: t("Retry"), pending: false }
-                  : undefined
+      <ScrollArea
+        gutter="stable"
+        ref={scroller}
+        data-subagent-trail
+        className="min-h-0 flex-1 overflow-y-auto overscroll-none"
+      >
+        <div data-chat-column className="mx-auto flex w-full min-w-0 flex-col gap-1 px-4 py-3">
+          {historySlot ? (
+            <div
+              ref={historySlot}
+              data-subagent-history
+              className="flex flex-col gap-1 empty:hidden"
+            />
+          ) : null}
+          {prompt ? <PromptCard prompt={prompt} /> : null}
+          {remote ? (
+            remoteStatus === "pending" ? (
+              <LoadingText delay={false}>{t("Loading full output…")}</LoadingText>
+            ) : remoteStatus === "failed" ? (
+              <InlineError
+                retry={
+                  canLoadRemote
+                    ? { onRetry: retryRemote, label: t("Retry"), pending: false }
+                    : undefined
+                }
+              >
+                {t("Could not load the full output.")}
+              </InlineError>
+            ) : null
+          ) : null}
+          {subagents.length > 0 ? (
+            <section aria-label={t("Subagents")}>
+              <SectionLabel>
+                {t("Subagents · {p0} running · {p1} past", {
+                  p0: activeSubagents,
+                  p1: subagents.length - activeSubagents,
+                })}
+              </SectionLabel>
+              {subagents.map((step) => (
+                <SheetStep
+                  key={step.id}
+                  step={step}
+                  live={running}
+                  cwd={cwd}
+                  onOpenFile={onOpenFile}
+                  onOpenDiff={onOpenDiff}
+                />
+              ))}
+            </section>
+          ) : null}
+          {visible.length === 0 && !report && subagents.length === 0 && !unlinkedInputs.length ? (
+            <Text as="p" size="caption" tone="secondary" className="pt-1">
+              {running
+                ? t("Waiting for the first step.")
+                : t("This agent did not report any steps.")}
+            </Text>
+          ) : null}
+          {earlier.map((group) => (
+            <Disclosure
+              key={group.round}
+              data-timeline-round={group.round}
+              variant="row"
+              open={openRounds.includes(group.round)}
+              onOpenChange={(open) =>
+                setOpenRounds((rounds) =>
+                  open
+                    ? rounds.includes(group.round)
+                      ? rounds
+                      : [...rounds, group.round]
+                    : rounds.filter((entry) => entry !== group.round),
+                )
+              }
+              summary={
+                <span className="flex min-w-0 flex-col">
+                  <Text weight="medium">{t("Round {p0}", { p0: group.round })}</Text>
+                  <Text size="caption" tone="secondary" truncate>
+                    {roundSummary(group.steps)}
+                  </Text>
+                </span>
               }
             >
-              {t("Could not load the full output.")}
-            </InlineError>
-          ) : null
-        ) : null}
-        {subagents.length > 0 ? (
-          <section aria-label={t("Subagents")}>
-            <SectionLabel>
-              {t("Subagents · {p0} running · {p1} past", {
-                p0: activeSubagents,
-                p1: subagents.length - activeSubagents,
-              })}
-            </SectionLabel>
-            {subagents.map((step) => (
-              <SheetStep
-                key={step.id}
-                step={step}
-                live={running}
-                cwd={cwd}
-                onOpenFile={onOpenFile}
-                onOpenDiff={onOpenDiff}
-              />
-            ))}
-          </section>
-        ) : null}
-        {visible.length === 0 && !report && subagents.length === 0 && !unlinkedInputs.length ? (
-          <Text as="p" size="caption" tone="secondary" className="pt-1">
-            {running ? t("Waiting for the first step.") : t("This agent did not report any steps.")}
-          </Text>
-        ) : null}
-        {earlier.map((group) => (
-          <Disclosure
-            key={group.round}
-            data-timeline-round={group.round}
-            variant="row"
-            open={openRounds.includes(group.round)}
-            onOpenChange={(open) =>
-              setOpenRounds((rounds) =>
-                open
-                  ? rounds.includes(group.round)
-                    ? rounds
-                    : [...rounds, group.round]
-                  : rounds.filter((entry) => entry !== group.round),
-              )
-            }
-            summary={
-              <span className="flex min-w-0 flex-col">
-                <Text weight="medium">{t("Round {p0}", { p0: group.round })}</Text>
-                <Text size="caption" tone="secondary" truncate>
-                  {roundSummary(group.steps)}
-                </Text>
-              </span>
-            }
-          >
-            {openRounds.includes(group.round)
-              ? group.steps.map((step) => (
-                  <SheetStep
-                    key={step.id}
-                    step={step}
-                    live={false}
-                    cwd={cwd}
-                    onOpenFile={onOpenFile}
-                    onOpenDiff={onOpenDiff}
-                  />
-                ))
-              : null}
-          </Disclosure>
-        ))}
-        {rounds ? (
-          <div data-timeline-round={rounds[rounds.length - 1].round}>
-            <SectionLabel>{t("Round {p0}", { p0: rounds[rounds.length - 1].round })}</SectionLabel>
-          </div>
-        ) : null}
-        {hidden > 0 ? (
-          <Button
-            variant="ghost"
-            type="button"
-            onClick={() => {
-              setFollowing(following, false);
-              setShown((count) => count + STEP_PAGE);
-            }}
-            className="self-start"
-          >
-            {t("Show earlier steps ({p0})", { p0: hidden })}
-          </Button>
-        ) : null}
-        {visible.map((step) => (
-          <SheetStep
-            key={step.id}
-            step={step}
-            live={running}
-            cwd={cwd}
-            onOpenFile={onOpenFile}
-            onOpenDiff={onOpenDiff}
-          />
-        ))}
-        <SubagentReport block={block} cwd={cwd} onOpenFile={onOpenFile} className="mt-3" />
-        {unlinkedInputs.map(({ step, input }) => (
-          <TimelineInput key={step.id} step={step} input={input} />
-        ))}
-      </div>
-    </ScrollArea>
+              {openRounds.includes(group.round)
+                ? group.steps.map((step) => (
+                    <SheetStep
+                      key={step.id}
+                      step={step}
+                      live={false}
+                      cwd={cwd}
+                      onOpenFile={onOpenFile}
+                      onOpenDiff={onOpenDiff}
+                    />
+                  ))
+                : null}
+            </Disclosure>
+          ))}
+          {rounds ? (
+            <div data-timeline-round={rounds[rounds.length - 1].round}>
+              <SectionLabel>
+                {t("Round {p0}", { p0: rounds[rounds.length - 1].round })}
+              </SectionLabel>
+            </div>
+          ) : null}
+          {hidden > 0 ? (
+            <Button
+              variant="ghost"
+              type="button"
+              onClick={() => {
+                setFollowing(following, false);
+                setShown((count) => count + STEP_PAGE);
+              }}
+              className="self-start"
+            >
+              {t("Show earlier steps ({p0})", { p0: hidden })}
+            </Button>
+          ) : null}
+          {visible.map((step) => (
+            <SheetStep
+              key={step.id}
+              step={step}
+              live={running}
+              cwd={cwd}
+              onOpenFile={onOpenFile}
+              onOpenDiff={onOpenDiff}
+            />
+          ))}
+          <SubagentReport block={block} cwd={cwd} onOpenFile={onOpenFile} className="mt-3" />
+          {unlinkedInputs.map(({ step, input }) => (
+            <TimelineInput key={step.id} step={step} input={input} />
+          ))}
+        </div>
+      </ScrollArea>
+    </SurfaceSelection>
   );
 }

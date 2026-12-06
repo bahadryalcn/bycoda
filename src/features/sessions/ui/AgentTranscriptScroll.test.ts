@@ -44,8 +44,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("subagent scrolling", () => {
-  it("follows growing content to the bottom with only one live scroll window", () => {
+describe("subagent click behavior", () => {
+  it("opens the subagent view directly instead of expanding an inline scroll window inside chat", () => {
     const blocks: Block[] = [
       { id: "user", role: "user", text: "Investigate auth" },
       {
@@ -64,62 +64,21 @@ describe("subagent scrolling", () => {
               toolKind: "read",
               status: "completed",
             })),
-            {
-              id: "last",
-              kind: "tool",
-              text: "Run check",
-              toolKind: "shell",
-              status: "in_progress",
-              preview: {
-                kind: "read",
-                output: "Last line of output",
-                contentOnly: true,
-              },
-            },
           ],
         },
       },
     ];
+    const opened: string[] = [];
+    const onView = (event: Event) => opened.push(String((event as CustomEvent).detail ?? ""));
+    window.addEventListener("bycoda:view-subagent", onView);
     act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
-    const button = container.querySelector<HTMLButtonElement>(
-      'summary[aria-label="Show Auth review\'s work"]',
-    );
+    const button = container.querySelector<HTMLButtonElement>("button[data-subagent-open]");
     expect(button).not.toBeNull();
     act(() => button!.click());
-    // A live group stays folded until the reader opens it.
+    window.removeEventListener("bycoda:view-subagent", onView);
+    expect(opened).toEqual(["spawn"]);
     expect(container.querySelector(".zen-phase-live")).toBeNull();
-    const phase = container.querySelector<HTMLElement>('summary[aria-label^="Show the steps for"]');
-    expect(phase).not.toBeNull();
-    act(() => phase!.click());
-    const scroller = container.querySelector<HTMLDivElement>(".zen-phase-live")!;
-    expect(scroller).not.toBeNull();
-    expect(scroller.parentElement?.closest(".zen-phase-live")).toBeNull();
-    let height = 600;
-    let top = 0;
-    Object.defineProperties(scroller, {
-      scrollHeight: { get: () => height },
-      clientHeight: { get: () => 280 },
-      scrollTop: {
-        get: () => top,
-        set: (value: number) => {
-          top = Math.max(0, Math.min(value, height - 280));
-        },
-      },
-    });
-    const observer = observers.find((item) => item.targets.includes(scroller.firstElementChild!))!;
-    expect(observer).toBeDefined();
-    act(() => observer.resize());
-    expect(top).toBe(320);
-    // A row expansion or a markdown layout change resizes this inner body.
-    height = 900;
-    act(() => observer.resize());
-    expect(top).toBe(620);
-    // Reading older work must pause automatic following.
-    act(() => scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })));
-    top = 300;
-    height = 1000;
-    act(() => observer.resize());
-    expect(top).toBe(300);
+    expect(container.querySelector("[data-subagent-trail]")).toBeNull();
   });
 });
 

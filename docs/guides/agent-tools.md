@@ -755,12 +755,14 @@ the Host has written it there. If that turn ends first, it is not delivered, so 
 waits for an idle turn (or the parent's queue) and `steer` reports an error, and it
 never becomes a new turn on its own. A steer the Host could not confirm is shown as
 unknown and is never sent again.
-Open the subagent from its conversation card or Background work to see messages,
-delivery status and replies across rounds. Queued messages stay visible while they
-wait for the active turn. Provider acceptance confirms delivery to the provider;
-the conversation shows any answer the subagent produces.
-Drag the panel edge to resize it, or use Expand and Restore in its header. Open a
-nested subagent from the list at the top and use Back to return to its parent.
+Open the subagent from its conversation card, Background work, or the Session subagents menu to see messages,
+delivery status and replies across rounds. By default subagents open like a file tab beside the
+conversation, with **Add to chat** (both from the header and by selecting text). Change
+**Settings → Workspace → Subagent view** to open subagents **Beside chat**, in the **Top bar**, or
+in the classic slide-over **Sheet** (where **Open as tab** promotes a sheet into a tab). Queued
+messages stay visible while they wait for the active turn. Provider acceptance confirms delivery to
+the provider; the conversation shows any answer the subagent produces.
+Drag the pane or sheet edge to resize it, or use the pane maximize button / **Expand** and **Restore**. Open a nested subagent from the list at the top and use **Back** to return to its parent.
 The conversation composer sends to the open subagent. While an active turn supports
 Steer, choose Steer to reach that turn or Queue to wait. Use the attachment and
 skill controls supported by the conversation's owner. Provider-native agents that

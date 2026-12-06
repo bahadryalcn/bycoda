@@ -15953,5 +15953,14 @@
   "The held post could not be changed. Try again.": "No se pudo cambiar la publicación retenida. Inténtalo de nuevo.",
   "The campaign changed after this post was held. Review it in Content before approving.": "La campaña cambió después de retener esta publicación. Revísala en Contenido antes de aprobarla.",
   "Show all servers": "Mostrar todos los servidores",
-  "{p0} checks passed": "{p0} comprobaciones superadas"
+  "{p0} checks passed": "{p0} comprobaciones superadas",
+  "Open as tab": "Abrir como pestaña",
+  "Open this advisor in a workspace tab": "Abrir este asesor en una pestaña del espacio de trabajo",
+  "Quote into chat": "Citar en el chat",
+  "Open this subagent in a workspace tab": "Abrir este subagente en una pestaña del espacio de trabajo",
+  "This subagent is no longer in the session.": "Este subagente ya no está en la sesión.",
+  "Open the session that started it to see its activity.": "Abre la sesión que lo inició para ver su actividad.",
+  "Subagent view": "Vista de subagentes",
+  "Sheet": "Panel lateral",
+  "Choose how subagents open: as a tab beside chat, in the top bar, or in the classic slide-over sheet.": "Elige cómo se abren los subagentes: como pestaña junto al chat, en la barra superior o en el panel lateral clásico."
 }
