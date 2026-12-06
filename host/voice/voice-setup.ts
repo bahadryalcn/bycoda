@@ -144,6 +144,11 @@ async function installCudaTorch(python: string, gpu: NvidiaGpu, run: Run, signal
   throw new Error(GPU_INSTALL_FAILED);
 }
 
+/** A setup command is killed after this long without any output (a stalled link). */
+const SETUP_IDLE_TIMEOUT_MS = 30 * 60_000;
+/** Ceiling for one setup command, matching the model manager's overall download cap. */
+const SETUP_MAX_TIMEOUT_MS = 6 * 60 * 60_000;
+
 /** Shell-free, bounded, cancellable child commands. Pip never targets system Python. */
 const run: Run = (program, args, signal) =>
   new Promise((resolve, reject) => {
@@ -166,6 +171,8 @@ const run: Run = (program, args, signal) =>
     let output = "";
     let stderr = "";
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let hardTimer: ReturnType<typeof setTimeout> | undefined;
     const kill = () => {
       if (!child.pid) return;
       if (process.platform === "win32") {
@@ -183,6 +190,7 @@ const run: Run = (program, args, signal) =>
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      clearTimeout(hardTimer);
       signal.removeEventListener("abort", abort);
       if (error) reject(error);
       else resolve(output);
@@ -191,17 +199,28 @@ const run: Run = (program, args, signal) =>
       kill();
       finish(new Error("Installation stopped."));
     };
-    const timer = setTimeout(() => {
+    const timeout = () => {
       kill();
       finish(new Error("Installation timed out. Check your connection and try again."));
-    }, 30 * 60_000);
+    };
+    // Stop a stalled command, not a slow one: any output renews the idle wait, and a hard cap
+    // still bounds a command that keeps printing forever.
+    timer = setTimeout(timeout, SETUP_IDLE_TIMEOUT_MS);
+    hardTimer = setTimeout(timeout, SETUP_MAX_TIMEOUT_MS);
+    const renewIdle = () => {
+      if (settled) return;
+      clearTimeout(timer);
+      timer = setTimeout(timeout, SETUP_IDLE_TIMEOUT_MS);
+    };
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) abort();
     child.stdout.on("data", (chunk: Buffer) => {
+      renewIdle();
       // Keep a bounded tail; only the fixed download script's final JSON is read.
       output = (output + outputDecoder.write(chunk)).slice(-32_000);
     });
     child.stderr.on("data", (chunk: Buffer) => {
+      renewIdle();
       stderr = (stderr + errorDecoder.write(chunk)).slice(-32_000);
     });
     child.on("error", () => finish(new Error("The voice installer could not start.")));
