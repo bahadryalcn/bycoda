@@ -11,8 +11,24 @@ import {
   expandSkillGroupTokens,
   skillGroupInsertion,
   skillGroupPickerItems,
+  withUniqueSkillGroupInvocations,
 } from "./skillGroupPicker";
 import type { Skill } from "./skills";
+it("gives AI-proposed groups commands no other group uses", () => {
+  const proposal = [
+    { name: "testing", skillNames: ["a"] },
+    { name: "", skillNames: ["b"] },
+    { name: "", skillNames: ["c"] },
+    { name: "docs", skillNames: ["d"] },
+  ];
+  expect(
+    withUniqueSkillGroupInvocations(proposal, [
+      { name: "testing" },
+      { name: "x", invocation: "group-skills" },
+    ]).map((group) => group.invocation),
+  ).toEqual(["group-testing-2", "group-skills-2", "group-skills-3", undefined]);
+  expect(withUniqueSkillGroupInvocations(proposal, [])[0]).toBe(proposal[0]);
+});
 it("inserts one group token while skipping missing, disabled and hidden skills", async () => {
   localStorage.clear();
   const group = createSkillGroup({ name: "Build", skillNames: ["a", "b", "c", "missing"] });

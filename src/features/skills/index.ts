@@ -24,6 +24,7 @@ export {
   skillGroupMembers,
   skillGroupInvocation,
   skillGroupPickerItems,
+  withUniqueSkillGroupInvocations,
   skillGroupInsertion,
 } from "./model/skillGroupPicker";
 export type { SkillGroupPickerItem } from "./model/skillGroupPicker";

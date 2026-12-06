@@ -15,6 +15,7 @@ import {
   listSkillGroups,
   replaceAllSkillGroups,
   appendSkillGroups,
+  withUniqueSkillGroupInvocations,
   type GroupingSkill,
   type SkillGroupInput,
 } from "../index";
@@ -56,8 +57,8 @@ export function AutoGroupDialog({ cwd, skills }: { cwd: string; skills: Grouping
   const apply = (merge: boolean) => {
     if (!proposal) return;
     try {
-      if (merge) appendSkillGroups(proposal);
-      else replaceAllSkillGroups(proposal);
+      if (merge) appendSkillGroups(withUniqueSkillGroupInvocations(proposal, listSkillGroups()));
+      else replaceAllSkillGroups(withUniqueSkillGroupInvocations(proposal, []));
       setProposal(null);
       setError(null);
     } catch (cause) {
