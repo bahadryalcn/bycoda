@@ -64,6 +64,7 @@ export type SocialWorkspace = {
   retry(): void;
   shellFor(machineId: string): SocialShellState;
   projectFor(machineId: string): string | undefined;
+  projectsFor(machineId: string): HostProject[];
 };
 
 /**
@@ -227,6 +228,10 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
     },
     [hosts, machines, cwd, folder],
   );
+  const projectsFor = useCallback(
+    (id: string): HostProject[] => (hosts[id] ?? EMPTY_HOST).projects,
+    [hosts],
+  );
 
   const selectHost = useCallback(
     (id: string) => {
@@ -276,5 +281,6 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
     retry,
     shellFor,
     projectFor,
+    projectsFor,
   };
 }

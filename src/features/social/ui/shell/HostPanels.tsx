@@ -28,6 +28,7 @@ export type HostPanelsProps = {
   target?: unknown;
   visited: SocialScreenId[];
   projectId?: string;
+  projects: SocialScreenProps["projects"];
   shellState: SocialShellState;
   onNavigate: SocialScreenProps["onNavigate"];
 };
@@ -46,6 +47,7 @@ export function HostPanels({
   target,
   visited,
   projectId,
+  projects,
   shellState,
   onNavigate,
 }: HostPanelsProps) {
@@ -64,6 +66,7 @@ export function HostPanels({
                 client={client}
                 machineId={machineId}
                 projectId={projectId}
+                projects={projects}
                 shellState={shellState}
                 active={current}
                 target={id === screen ? target : undefined}

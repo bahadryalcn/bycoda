@@ -18,6 +18,7 @@ import { Select } from "../../../../shared/ui/Select";
 import { PlatformIcon } from "../common/PlatformIcon";
 import { errorMessage } from "./audienceModel";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
+import type { HostProject } from "../../../connections/public/protocol";
 import {
   IMPORT_FIELDS,
   IMPORT_MAX_BYTES,
@@ -60,6 +61,8 @@ export type ImportDialogProps = {
   lists: readonly SocialList[];
   /** The project the Audience screen shows; the default for an account granted to several. */
   projectId?: string;
+  /** The Host's projects, to name the granted ones; an unknown one shows its id. */
+  projects?: readonly HostProject[];
   onClose: () => void;
   onImported: (result: ImportResult) => void;
 };
@@ -87,6 +90,7 @@ export function ImportDialog({
   accounts,
   lists,
   projectId,
+  projects = [],
   onClose,
   onImported,
 }: ImportDialogProps) {
@@ -282,7 +286,10 @@ export function ImportDialog({
                 disabled={importing}
                 options={[
                   { value: "", label: t("Choose a project") },
-                  ...granted.map((id) => ({ value: id, label: id })),
+                  ...granted.map((id) => ({
+                    value: id,
+                    label: projects.find((item) => item.id === id)?.name || id,
+                  })),
                 ]}
                 onValueChange={setProjectChoice}
               />

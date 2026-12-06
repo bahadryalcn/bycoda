@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HostProject } from "../../../connections/public/protocol";
 import { ImportDialog } from "./ImportDialog";
 import {
   ACCOUNT,
@@ -38,13 +39,14 @@ function chooseFile(name: string, content: string) {
 
 function renderDialog(
   mock: ClientMock,
-  extra: { account?: typeof ACCOUNT; projectId?: string } = {},
+  extra: { account?: typeof ACCOUNT; projectId?: string; projects?: HostProject[] } = {},
 ) {
   host.render(
     createElement(ImportDialog, {
       client: asClient(mock),
       accounts: [extra.account ?? ACCOUNT],
       projectId: extra.projectId,
+      projects: extra.projects,
       lists: [],
       onClose: vi.fn(),
       onImported: vi.fn(),
@@ -129,6 +131,17 @@ describe("ImportDialog", () => {
         content: JSON.stringify([{ platformId: "1", name: "Ada", projectIds: ["p2"] }]),
       }),
     );
+  });
+
+  it("names the granted projects by their Host names", async () => {
+    const shared = { ...ACCOUNT, grants: { p1: [], p2: [] } } as unknown as typeof ACCOUNT;
+    const projects = [{ id: "p2", name: "Spring launch" }] as HostProject[];
+    renderDialog(clientMock(), { account: shared, projectId: "p2", projects });
+    await flush();
+    chooseFile("people.csv", "platformId,name\n1,Ada");
+    await flush();
+    await flush();
+    expect(bodyText()).toContain("Spring launch");
   });
 
   it("refuses a file type it cannot read", async () => {
