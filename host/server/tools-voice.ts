@@ -434,11 +434,15 @@ async function dispatchVoiceTools(
         deviceHash: request.tokenHash,
         authorized: authorizeGlobal,
       };
+      // Remote and social relays name their operation inside the input and refuse any other
+      // dispatch id, so that id wins over the voice envelope's.
       const requestId =
-        call.requestId ??
-        (call.action !== "inbox.result" && typeof call.input.requestId === "string"
+        voiceRoomRelayAction(call.action) && typeof call.input.requestId === "string"
           ? call.input.requestId
-          : randomUUID());
+          : (call.requestId ??
+            (call.action !== "inbox.result" && typeof call.input.requestId === "string"
+              ? call.input.requestId
+              : randomUUID()));
       const output = await dependencies.assistantPorts.roomManagement!(
         {
           threadId: call.threadId!,
