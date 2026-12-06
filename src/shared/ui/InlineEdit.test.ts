@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { InlineEdit } from "./InlineEdit";
+import { Modal } from "./Modal";
 import type { NativeInputObserver, NativeInputRead } from "../lib/native-input-observer";
 let root: Root;
 let container: HTMLDivElement;
@@ -110,6 +111,40 @@ it("cancels a normal non-composing Escape without saving", async () => {
   await escape(input);
   expect(container.querySelector("input")).toBeNull();
   expect(save).not.toHaveBeenCalled();
+});
+
+it("cancels the edit instead of closing a surrounding dialog on Escape", async () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const onClose = vi.fn();
+  const onSave = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(Modal, {
+        title: "Settings",
+        onClose,
+        children: createElement(InlineEdit, { value: "Original", label: "Note title", onSave }),
+      }),
+    ),
+  );
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label^="Note title:"]')!.click(),
+  );
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Note title"]')!;
+  await act(async () =>
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    ),
+  );
+  expect(onClose).not.toHaveBeenCalled();
+  expect(onSave).not.toHaveBeenCalled();
+  expect(document.querySelector('input[aria-label="Note title"]')).toBeNull();
 });
 
 it.each([false, true])(

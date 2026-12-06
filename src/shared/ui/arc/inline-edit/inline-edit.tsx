@@ -884,6 +884,8 @@ function InlineEditControl({
     "aria-label": label,
     "aria-invalid": error ? true : undefined,
     "aria-describedby": describedBy(editHintId),
+    // Escape cancels this edit, as the hint says, before a dialog around it would close.
+    "data-owns-escape": "true",
     autoComplete: "off",
     spellCheck: variant === "body",
   };
