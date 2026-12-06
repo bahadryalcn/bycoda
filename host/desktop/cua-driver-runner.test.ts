@@ -393,6 +393,17 @@ it("waits through verify_state and drags or hovers at element centres", async ()
       { element: { selector: { role: "CheckBox", label_contains: "Word wrap" }, enabled: true } },
     ],
   });
+  // Another control with the same role and label never satisfies a wait on this row.
+  const other = toggleClient({ value: false }, 9);
+  await run(other, ["snapshot", "--app", "notepad"]);
+  const elsewhere = await run(other, [
+    "wait",
+    "--element=@c1-s0000000b:3",
+    "--app=notepad",
+    "--predicate=enabled",
+  ]);
+  expect(elsewhere.envelope.ok).toBe(false);
+  expect(elsewhere.envelope.error.code).toBe("state_unknown");
   await run(client, ["--headed", "hover", "--timeout-ms", "5000", "--", "@c1-s0000000b:3"]);
   expect(client.calls.at(-1)).toEqual({
     name: "move_cursor",

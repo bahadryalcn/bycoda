@@ -512,7 +512,19 @@ export function createCuaDriverRunner(
           const expect: Record<string, boolean> =
             predicate === "enabled" ? { enabled: true } : { exists: true };
           const timeout = Math.min(10000, Math.max(0, Number(flag(rest, "timeout")) || 0));
-          const { status } = await verify(target, expect, timeout);
+          // The selector matches by role and label, so without either it names no element.
+          if (!target.element.role && !target.element.label)
+            throw new CommandError(
+              "state_unknown",
+              "The element has no role or label to wait on; take a snapshot and wait on another element.",
+            );
+          const { status, index } = await verify(target, expect, timeout);
+          // A same-named control elsewhere must not satisfy a wait on this exact row.
+          if (status === "satisfied" && index !== target.row)
+            throw new CommandError(
+              "state_unknown",
+              "The state could not be read for this exact element.",
+            );
           if (status !== "satisfied")
             throw new CommandError(
               "timeout",
