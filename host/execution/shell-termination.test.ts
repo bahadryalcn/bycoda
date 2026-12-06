@@ -85,6 +85,51 @@ describe.runIf(process.platform === "win32")("failed Windows command-tree retire
     killer.emit("close", 0);
     expect(await pending).toEqual({ output: "", exitCode: null, timedOut: false });
   });
+  it("treats taskkill exit 128 as clean completion when the child already exited", async () => {
+    const original = child(),
+      killer = child(),
+      controller = new AbortController();
+    vi.mocked(spawn)
+      .mockReturnValueOnce(original as never)
+      .mockReturnValueOnce(killer as never);
+    const pending = runHostShell("/repo", "long command", 60_000, undefined, controller.signal);
+    original.emit("exit", 0);
+    controller.abort();
+    killer.emit("close", 128);
+    original.emit("close", 0);
+    expect(await pending).toEqual({ output: "", exitCode: null, timedOut: false });
+  });
+  it("treats taskkill exit 128 as clean completion when probing the child PID reports ESRCH", async () => {
+    const original = child(),
+      killer = child(),
+      controller = new AbortController();
+    vi.mocked(spawn)
+      .mockReturnValueOnce(original as never)
+      .mockReturnValueOnce(killer as never);
+    vi.spyOn(process, "kill").mockImplementationOnce(() => {
+      throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+    });
+    const pending = runHostShell("/repo", "long command", 60_000, undefined, controller.signal);
+    controller.abort();
+    killer.emit("close", 128);
+    original.emit("close", 0);
+    expect(await pending).toEqual({ output: "", exitCode: null, timedOut: false });
+  });
+  it("still reports termination failure on taskkill exit 128 when the child is not proven gone", async () => {
+    const original = child(),
+      killer = child(),
+      controller = new AbortController();
+    vi.mocked(spawn)
+      .mockReturnValueOnce(original as never)
+      .mockReturnValueOnce(killer as never);
+    vi.spyOn(process, "kill").mockImplementationOnce(() => true);
+    const pending = runHostShell("/repo", "long command", 60_000, undefined, controller.signal);
+    controller.abort();
+    killer.emit("close", 128);
+    const result = await pending;
+    expect(result.exitCode).toBeNull();
+    expect(result.terminationFailed).toContain("exit 128");
+  });
   it("resolves an unexpected completion observer failure as retained physical uncertainty", async () => {
     const original = child();
     vi.mocked(spawn).mockReturnValueOnce(original as never);
