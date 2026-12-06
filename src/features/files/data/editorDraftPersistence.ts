@@ -1106,7 +1106,8 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
     async flush() {
       await flushJobs();
       for (const doc of documents.values()) {
-        if (doc.error) throw doc.error;
+        // A closed document never writes again, so its error cannot clear and holds nothing open.
+        if (doc.error && !doc.disposed) throw doc.error;
         // Too large for a copy: the Host cannot see this open text, so it must not be removed.
         if (doc.uncopied && !doc.disposed) throw new EditorDraftPersistenceError("capacity");
       }

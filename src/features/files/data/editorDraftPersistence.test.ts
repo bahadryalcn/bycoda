@@ -535,6 +535,16 @@ describe("Native editor full capture ownership", () => {
     expect(f.doc.observe().error).toBeUndefined();
   });
 
+  it("ignores the draft error of a closed document when flushing the whole manager", async () => {
+    const f = nativeFixture();
+    const rejected = f.doc.capture({ ...input("invalid"), eol: "bad" as any });
+    await f.doc.ready;
+    await expect(rejected.persisted).rejects.toMatchObject({ code: "invalid-capture" });
+    await expect(f.manager.flush()).rejects.toMatchObject({ code: "invalid-capture" });
+    f.doc.dispose();
+    await expect(f.manager.flush()).resolves.toBeUndefined();
+  });
+
   it("skips an oversized capture without raising a draft error", async () => {
     const f = nativeFixture();
     await f.doc.ready;
