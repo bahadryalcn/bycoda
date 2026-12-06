@@ -74,7 +74,9 @@ export function buildLayoutMenuItems({
       description: withDescriptions
         ? canArrange
           ? preset.description
-          : t("Create {p0} panes, keeping the current session", { p0: suggestedPaneCount(preset.id) })
+          : t("Create {p0} panes, keeping the current session", {
+              p0: suggestedPaneCount(preset.id),
+            })
         : undefined,
       checked: canArrange && current === preset.id,
       disabled: !canArrange && preset.id === "equalize",
@@ -82,7 +84,9 @@ export function buildLayoutMenuItems({
         ? preset.description
         : preset.id === "equalize"
           ? layoutNeedsSplitHint()
-          : t("Create {p0} panes, keeping the current session", { p0: suggestedPaneCount(preset.id) }),
+          : t("Create {p0} panes, keeping the current session", {
+              p0: suggestedPaneCount(preset.id),
+            }),
     });
   }
   return items;

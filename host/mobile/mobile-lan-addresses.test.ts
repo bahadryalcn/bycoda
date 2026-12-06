@@ -26,9 +26,7 @@ vi.mock("node:os", async (original) => ({
     virbr0: [
       { address: "192.168.122.1", netmask: "255.255.255.0", family: "IPv4", internal: false },
     ],
-    vmnet8: [
-      { address: "172.16.12.1", netmask: "255.255.255.0", family: "IPv4", internal: false },
-    ],
+    vmnet8: [{ address: "172.16.12.1", netmask: "255.255.255.0", family: "IPv4", internal: false }],
   }),
 }));
 

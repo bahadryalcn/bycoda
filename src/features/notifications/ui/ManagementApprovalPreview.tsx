@@ -79,7 +79,9 @@ export function ManagementApprovalPreview({
   );
   return (
     <Text as="div" size="body" tone="inherit" className="flex min-w-0 flex-col gap-3">
-      {details.notice ? <Alert tone="warning">{ownerApprovalNotice(t, details.notice)}</Alert> : null}
+      {details.notice ? (
+        <Alert tone="warning">{ownerApprovalNotice(t, details.notice)}</Alert>
+      ) : null}
       <DescriptionList size="sm">
         <DescriptionItem term={t("Project")} truncate={project.kind !== "path"} monospace>
           {project.kind === "path" ? (

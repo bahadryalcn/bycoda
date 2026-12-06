@@ -478,7 +478,12 @@ export function newPiTurnUsage(): PiTurnUsage {
   return { done: {}, current: null, finalized: false };
 }
 
-const SUMMED_TOKENS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
+const SUMMED_TOKENS = [
+  "inputTokens",
+  "outputTokens",
+  "cacheReadTokens",
+  "cacheWriteTokens",
+] as const;
 
 function sumMetrics(a: TurnMetrics, b: TurnMetrics | null): TurnMetrics {
   const total: TurnMetrics = {};

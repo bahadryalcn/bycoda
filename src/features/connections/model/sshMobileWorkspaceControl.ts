@@ -321,7 +321,8 @@ export function createSshMobileWorkspaceControl(overrides: Partial<Deps> = {}) {
     }
     for (const [key, entry] of workspaces) {
       if (workspaces.size < 128) break;
-      if (entry.state !== "closed" && entry.state !== "failed" && entry.state !== "exited") continue;
+      if (entry.state !== "closed" && entry.state !== "failed" && entry.state !== "exited")
+        continue;
       workspaces.delete(key);
       for (const [requestKey, attempt] of attempts)
         if (attempt.workspaceId === key) attempts.delete(requestKey);

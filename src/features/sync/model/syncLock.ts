@@ -2,7 +2,10 @@ import {
   applyRemoteLockRecord,
   subscribeLockRecordChanges,
 } from "../../group-lock/model/groupLock";
-import { groupLockSettingsReadable, parseGroupLockSettings } from "../../group-lock/model/lockSettings";
+import {
+  groupLockSettingsReadable,
+  parseGroupLockSettings,
+} from "../../group-lock/model/lockSettings";
 import { parsePasswordRecord } from "../../group-lock/model/passwordRecord";
 import { hasPendingOp, loadPeerState, queueLocalChange } from "./syncPeerState";
 import type { SyncLockValue, SyncRecord } from "./syncProtocol";

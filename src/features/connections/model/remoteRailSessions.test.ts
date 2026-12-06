@@ -409,7 +409,8 @@ it("waits for a run of timeouts before a machine's list stops counting as live",
 });
 
 it("rebuilds only the project that changed and reports no change for an unchanged rail", () => {
-  const row = (id: string) => ({ id, status: "idle", updatedAt: 1, title: id }) as HostSessionSummary;
+  const row = (id: string) =>
+    ({ id, status: "idle", updatedAt: 1, title: id }) as HostSessionSummary;
   const a = [row("a")];
   const b = [row("b")];
   const lists = new Map([

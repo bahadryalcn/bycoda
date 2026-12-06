@@ -615,8 +615,7 @@ fn publish_download_with(
     destination: &Path,
     link: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
 ) -> Result<(), String> {
-    const REFUSED: &str =
-        "Could not publish download without overwriting; choose a new filename";
+    const REFUSED: &str = "Could not publish download without overwriting; choose a new filename";
     let error = match link(temporary, destination) {
         Ok(()) => return Ok(()),
         Err(error) => error,
@@ -1017,8 +1016,9 @@ mod tests {
         let destination = root.join("destination");
         fs::write(&staged, "new download").unwrap();
         fs::write(&destination, "owner contents").unwrap();
-        let unsupported =
-            |_: &Path, _: &Path| -> std::io::Result<()> { Err(std::io::Error::other("no hard links")) };
+        let unsupported = |_: &Path, _: &Path| -> std::io::Result<()> {
+            Err(std::io::Error::other("no hard links"))
+        };
         assert!(publish_download_with(&staged, &destination, unsupported).is_err());
         assert_eq!(fs::read_to_string(&destination).unwrap(), "owner contents");
         let fresh = root.join("new-name");

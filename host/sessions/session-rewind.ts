@@ -171,7 +171,9 @@ export class GitSessionRewindService implements SessionRewindService {
       names.map(async (name) => {
         if (!name.endsWith(".json")) return;
         const file = join(directory, name);
-        const modified = await stat(file).then((info) => info.mtimeMs).catch(() => Date.now());
+        const modified = await stat(file)
+          .then((info) => info.mtimeMs)
+          .catch(() => Date.now());
         if (Date.now() - modified > PLAN_FILE_RETENTION_MS) await rm(file, { force: true });
       }),
     ).catch(() => undefined);

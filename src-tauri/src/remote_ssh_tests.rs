@@ -1207,10 +1207,15 @@ fn a_machine_with_two_addresses_dials_the_one_that_answers_first() {
 
 #[test]
 fn powershell_literals_double_every_single_quote_character() {
-    assert_eq!(powershell_quote("Ana\u{2019}s Mac"), "'Ana\u{2019}\u{2019}s Mac'");
+    assert_eq!(
+        powershell_quote("Ana\u{2019}s Mac"),
+        "'Ana\u{2019}\u{2019}s Mac'"
+    );
     assert_eq!(powershell_quote("it's"), "'it''s'");
-    assert!(pairing_script(HostPlatform::Windows, "bycoda on Ana\u{2019}s Mac", "key")
-        .contains("'bycoda on Ana\u{2019}\u{2019}s Mac'"));
+    assert!(
+        pairing_script(HostPlatform::Windows, "bycoda on Ana\u{2019}s Mac", "key")
+            .contains("'bycoda on Ana\u{2019}\u{2019}s Mac'")
+    );
 }
 
 #[test]
@@ -1410,10 +1415,18 @@ fn remote_platform_probe_handles_cmd_powershell_and_unix() {
     );
     assert!(parse_platform("unrecognized shell").is_err());
     // A csh-family login shell refuses the cross-shell probe; the sh probe is its fallback.
-    assert!(csh_rejected_probe("SSH setup failed: Bad : modifier in $ ('O')."));
-    assert!(csh_rejected_probe("SSH setup failed: Unknown variable modifier."));
-    assert!(csh_rejected_probe("SSH setup failed: OS: Undefined variable."));
-    assert!(!csh_rejected_probe("SSH setup failed: Permission denied (publickey)."));
+    assert!(csh_rejected_probe(
+        "SSH setup failed: Bad : modifier in $ ('O')."
+    ));
+    assert!(csh_rejected_probe(
+        "SSH setup failed: Unknown variable modifier."
+    ));
+    assert!(csh_rejected_probe(
+        "SSH setup failed: OS: Undefined variable."
+    ));
+    assert!(!csh_rejected_probe(
+        "SSH setup failed: Permission denied (publickey)."
+    ));
     assert_eq!(
         parse_platform("BYCODA_PLATFORM unix\n").unwrap(),
         HostPlatform::Unix

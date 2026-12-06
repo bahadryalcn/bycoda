@@ -2495,7 +2495,7 @@ function defaultShortcutsFor(command: string): string[] {
   let rest = row.keys;
   const modifiers: string[] = [];
   // Strip in any order: macOS writes Full Screen as "⌃⌘F", Control before Command.
-  for (let found = true; found; ) {
+  for (let found = true; found;) {
     found = false;
     for (const [display, modifier] of DISPLAY_MODIFIERS) {
       if (rest.startsWith(display)) {
@@ -2548,7 +2548,9 @@ function validateShortcut(command: string, shortcut: string): string {
   if (!canonical) throw new Error(t("That combination is not a valid shortcut"));
   requireGlobal(command, isGlobalShortcut(canonical));
   if (command === ACTIVATE_RANGE_COMMAND && !/Digit[1-8]$/.test(canonical)) {
-    throw new Error(t("{p0} needs a number key from 1 to 8", { p0: keybindingActionLabel(command) }));
+    throw new Error(
+      t("{p0} needs a number key from 1 to 8", { p0: keybindingActionLabel(command) }),
+    );
   }
   return canonical;
 }

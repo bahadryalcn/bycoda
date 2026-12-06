@@ -9,10 +9,7 @@ function isOwnerBusy(error: unknown): boolean {
 
 /** What a refused cycle begin or completion means for the person; owner codes are for
  * programs. Any other failure keeps its own message after `outcome`. */
-export function syncOwnerFailureText(
-  error: unknown,
-  outcome = t("Sync could not start"),
-): string {
+export function syncOwnerFailureText(error: unknown, outcome = t("Sync could not start")): string {
   const message = errorText(error);
   if (isOwnerBusy(message)) return t("Another window is still finishing a sync. It will retry.");
   if (message.includes("SYNC_OWNER_UNKNOWN"))

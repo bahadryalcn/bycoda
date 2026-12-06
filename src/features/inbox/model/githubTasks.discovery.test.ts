@@ -49,7 +49,16 @@ it("does not send remote machine paths to local GitHub discovery", async () => {
 
 it("ignores ineligible remembered folders while keeping operational failures visible", async () => {
   const result = await listInboxItems(
-    ["G:/plain", "G:/no-remote", "G:/gitlab", "G:/signed-out", "G:/gone", "G:/denied", "G:/offline", "G:/web"].map((path) => ({
+    [
+      "G:/plain",
+      "G:/no-remote",
+      "G:/gitlab",
+      "G:/signed-out",
+      "G:/gone",
+      "G:/denied",
+      "G:/offline",
+      "G:/web",
+    ].map((path) => ({
       path,
     })),
     query,

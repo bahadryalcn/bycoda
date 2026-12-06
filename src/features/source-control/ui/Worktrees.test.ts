@@ -1331,9 +1331,7 @@ it("says what blocks a connected machine's worktree removal instead of opening t
         createElement(WorktreesPage, { cwd: "remote://machine/repo", onRemove: vi.fn() }),
       ),
     );
-    await act(async () =>
-      worktreeDelete(container, '[aria-label="Delete feature"]')!.click(),
-    );
+    await act(async () => worktreeDelete(container, '[aria-label="Delete feature"]')!.click());
     expect(reviewRemoteWorktreeRemoval).toHaveBeenCalled();
     expect(container.textContent).toContain(
       "This worktree can’t be removed yet. Push or merge its 3 unpublished commits first.",

@@ -23,9 +23,18 @@ it("keeps typed prompts and tool results", () => {
   expect(isReplayableRecord(user("Fix the failing test"))).toBe(true);
   expect(
     isReplayableRecord(
-      user([{ type: "tool_result", tool_use_id: "t", content: "<system-reminder>x</system-reminder>" }], {
-        isMeta: true,
-      }),
+      user(
+        [
+          {
+            type: "tool_result",
+            tool_use_id: "t",
+            content: "<system-reminder>x</system-reminder>",
+          },
+        ],
+        {
+          isMeta: true,
+        },
+      ),
     ),
   ).toBe(true);
 });
@@ -33,7 +42,9 @@ it("keeps typed prompts and tool results", () => {
 it("shows a slash command wrapper as the command the owner typed", () => {
   expect(
     userPromptText(
-      user("<command-message>model</command-message>\n<command-name>/model</command-name>\n<command-args>opus</command-args>"),
+      user(
+        "<command-message>model</command-message>\n<command-name>/model</command-name>\n<command-args>opus</command-args>",
+      ),
     ),
   ).toEqual({ text: "/model opus", attachments: [] });
 });

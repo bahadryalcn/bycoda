@@ -7,12 +7,7 @@ import { SocialStatusDot } from "../common/SocialStatusDot";
 import { Button } from "../../../../shared/ui/Button";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Select } from "../../../../shared/ui/Select";
-import type {
-  SocialAccount,
-  SocialCampaign,
-  SocialJob,
-  SocialSnapshot,
-} from "../../model/social";
+import type { SocialAccount, SocialCampaign, SocialJob, SocialSnapshot } from "../../model/social";
 import type { SocialProgram } from "../../model/socialProgram";
 import { PlatformMark } from "../common/PlatformIcon";
 import { ContentStateDot, type ContentState } from "./ContentStatus";

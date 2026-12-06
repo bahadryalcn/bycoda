@@ -105,7 +105,9 @@ it("lists and diffs commit files with non-ASCII names by their real names", asyn
   }>;
   expect(files.map((file) => file.relative).sort()).toEqual([...names].sort());
   expect(files.every((file) => file.additions === 1)).toBe(true);
-  expect(await commands.run("git_commit_file_diff", { cwd: project, sha, relative: "café.md" })).toMatchObject({
+  expect(
+    await commands.run("git_commit_file_diff", { cwd: project, sha, relative: "café.md" }),
+  ).toMatchObject({
     original: "",
     current: "café.md\n",
     status: "added",

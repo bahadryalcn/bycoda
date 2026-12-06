@@ -485,7 +485,9 @@ export function draftProblems(input: RuleInput): Problem[] {
     });
     const platform = draft.platform[account.id];
     const story = isInstagramStory(account, draft);
-    const count = story ? 0 : characterCount(account, draft.text.trim(), withUtm(link, draft.utm), {
+    const count = story
+      ? 0
+      : characterCount(account, draft.text.trim(), withUtm(link, draft.utm), {
           reel: draft.platform[account.id]?.facebook?.target === "reel",
         });
     if (limit !== undefined && count > limit)

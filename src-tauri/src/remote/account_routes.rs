@@ -183,7 +183,10 @@ mod tests {
         })
         .is_ok());
         assert_eq!(calls, [None]);
-        assert_eq!(crate::remote_routes::account_in_use(&machine.environment_id), None);
+        assert_eq!(
+            crate::remote_routes::account_in_use(&machine.environment_id),
+            None
+        );
     }
 
     #[test]
@@ -213,7 +216,10 @@ mod tests {
         let mut calls = Vec::new();
         assert!(describe(&mut calls, false).is_ok());
         assert_eq!(calls, [None, Some(tunnel.into())]);
-        assert_eq!(crate::remote_routes::saved_probe_wait_for_test(&env), base * 2);
+        assert_eq!(
+            crate::remote_routes::saved_probe_wait_for_test(&env),
+            base * 2
+        );
         // Within the longer wait the tunnel goes first, without the saved route's timeout.
         calls.clear();
         assert!(describe(&mut calls, false).is_ok());
@@ -221,7 +227,10 @@ mod tests {
         crate::remote_routes::backdate_saved_probe(&env);
         calls.clear();
         assert!(describe(&mut calls, false).is_ok());
-        assert_eq!(crate::remote_routes::saved_probe_wait_for_test(&env), base * 4);
+        assert_eq!(
+            crate::remote_routes::saved_probe_wait_for_test(&env),
+            base * 4
+        );
         // Once the saved route answers again it takes the traffic back and the backoff resets.
         crate::remote_routes::backdate_saved_probe(&env);
         calls.clear();

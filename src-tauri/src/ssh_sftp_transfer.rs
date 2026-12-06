@@ -1087,7 +1087,9 @@ fn resume_core(
                 .len()
                 != total
             {
-                return Err("Remote content changed during resumed transfer; publication refused".into());
+                return Err(
+                    "Remote content changed during resumed transfer; publication refused".into(),
+                );
             }
             operation.check()?;
             publish_local(operation, &verified.0, Path::new(&record.local_path))?;

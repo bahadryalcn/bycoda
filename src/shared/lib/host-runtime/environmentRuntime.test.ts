@@ -119,9 +119,7 @@ describe("stream payload deadline", () => {
   it("grows with the number of chunks between the default and the transfer lifetime", () => {
     expect(streamBulkTimeoutMs({ totalBytes: 11, chunkBytes: 65_536 })).toBe(12_000);
     expect(streamBulkTimeoutMs({ totalBytes: 1024 * 1024, chunkBytes: 65_536 })).toBe(48_000);
-    expect(streamBulkTimeoutMs({ totalBytes: 64 * 1024 * 1024, chunkBytes: 65_536 })).toBe(
-      110_000,
-    );
+    expect(streamBulkTimeoutMs({ totalBytes: 64 * 1024 * 1024, chunkBytes: 65_536 })).toBe(110_000);
   });
 });
 

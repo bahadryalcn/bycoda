@@ -231,7 +231,8 @@ export function SshServerEditor({
               clearDraft();
               onClose();
             } else if (saved) {
-              if (server) savedGenerations.set(server.id, (savedGenerations.get(server.id) ?? 0) + 1);
+              if (server)
+                savedGenerations.set(server.id, (savedGenerations.get(server.id) ?? 0) + 1);
               onSaved?.(saved);
             }
             if (!onConnect) clearDraft();

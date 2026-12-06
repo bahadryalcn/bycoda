@@ -45,8 +45,8 @@ export function metaPublishingIssue(
         : // An Instagram image may keep its upload id beside the Host's public URL: the id holds the
           // file in custody until the send, and Meta fetches the URL.
           !https(item.url) ||
-            (!!item.uploadId && !(platform === "instagram" && item.kind === "image")) ||
-            (item.kind !== "image" && item.kind !== "video"),
+          (!!item.uploadId && !(platform === "instagram" && item.kind === "image")) ||
+          (item.kind !== "image" && item.kind !== "video"),
     )
   )
     return "Meta API publishing requires public HTTPS image or video URLs.";

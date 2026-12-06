@@ -38,7 +38,9 @@ const kindInfoTable = (): Record<ConflictRowKind, KindInfo> => ({
   "deleted-by-them": {
     letter: "UD",
     label: t("Deleted by incoming"),
-    title: t("Deleted by them: the incoming branch deleted this file, the current branch changed it"),
+    title: t(
+      "Deleted by them: the incoming branch deleted this file, the current branch changed it",
+    ),
   },
   "added-by-us": {
     letter: "AU",
@@ -214,9 +216,7 @@ export function commitBlockedMessage(conflicts: readonly { relative: string }[])
   const names = conflicts.slice(0, NAMED_FILES).map((conflict) => conflict.relative);
   const more = conflicts.length - names.length;
   const list =
-    more > 0
-      ? t("{p0} and {p1} more", { p0: names.join(", "), p1: more })
-      : names.join(", ");
+    more > 0 ? t("{p0} and {p1} more", { p0: names.join(", "), p1: more }) : names.join(", ");
   return conflicts.length === 1
     ? t("Resolve the merge conflict before committing: {p0}", { p0: list })
     : t("Resolve {p0} merge conflicts before committing: {p1}", {

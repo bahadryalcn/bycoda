@@ -374,7 +374,7 @@ export function createAccountController(deps: AccountControllerDeps) {
         else unverifiedSession = false;
         return;
       }
-      if (!isSignedIn(state) ||!state.stale || now() - lastRevalidate < REVALIDATE_MS) return;
+      if (!isSignedIn(state) || !state.stale || now() - lastRevalidate < REVALIDATE_MS) return;
       lastRevalidate = now();
       try {
         await verify(false);

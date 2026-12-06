@@ -273,7 +273,9 @@ async function publishPreviewFeed(token, candidate, packages) {
   for (const stale of assets.filter((asset) => asset.name === `${PREVIEW_FEED_ASSET}.next`))
     await mutate(token, `repos/${repository}/releases/assets/${stale.id}`, "DELETE");
   const changelog = await sourceChangelog(token, candidate);
-  const bytes = Buffer.from(JSON.stringify(updaterMetadata(candidate, packages, changelog), null, 2));
+  const bytes = Buffer.from(
+    JSON.stringify(updaterMetadata(candidate, packages, changelog), null, 2),
+  );
   const next = await uploadAsset(token, repository, feed.id, `${PREVIEW_FEED_ASSET}.next`, bytes);
   if (current) await mutate(token, `repos/${repository}/releases/assets/${current.id}`, "DELETE");
   await mutate(token, `repos/${repository}/releases/assets/${next.id}`, "PATCH", {

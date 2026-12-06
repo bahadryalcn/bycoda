@@ -1189,9 +1189,13 @@ fn rpc_transport_failure(error: &ureq::Transport, method: &str) -> String {
 /// VPN switch) times out or is cut instead of being refused; the tunnel probe decides.
 fn tunnel_may_be_silent(error: &str) -> bool {
     error.starts_with("The host request did not complete")
-        && ["[RPC_TIMEOUT]", "[RPC_HOST_UNAVAILABLE]", "[RPC_CONNECTION_INTERRUPTED]"]
-            .iter()
-            .any(|code| error.contains(code))
+        && [
+            "[RPC_TIMEOUT]",
+            "[RPC_HOST_UNAVAILABLE]",
+            "[RPC_CONNECTION_INTERRUPTED]",
+        ]
+        .iter()
+        .any(|code| error.contains(code))
 }
 
 /// Only a failed address lookup or proxy connection proves the request body was never

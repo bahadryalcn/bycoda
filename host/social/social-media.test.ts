@@ -202,11 +202,7 @@ describe("Owner-only host video ingestion", () => {
     let clock = 1_000_000;
     const uploads = new SocialVideoUploads(directory, () => clock);
     const piece = Buffer.alloc(1, 1).toString("base64");
-    const { uploadId } = await uploads.call(
-      "owner",
-      { mode: "begin", size: 60 * 1024 ** 3 },
-      true,
-    );
+    const { uploadId } = await uploads.call("owner", { mode: "begin", size: 60 * 1024 ** 3 }, true);
     for (let offset = 0; offset < 12; offset++) {
       clock += 29 * minute;
       await uploads.call("owner", { mode: "chunk", uploadId, offset, base64: piece });

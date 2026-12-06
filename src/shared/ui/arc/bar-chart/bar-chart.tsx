@@ -796,7 +796,10 @@ export function BarChart({
   const summary = [
     `${label}, ${period}. ${averageLabel} ${formatValue(average)}${suffix}.`,
     highest
-      ? t("Highest {p0}, {p1}.", { p0: highest.label, p1: `${formatValue(highest.value)}${suffix}` })
+      ? t("Highest {p0}, {p1}.", {
+          p0: highest.label,
+          p1: `${formatValue(highest.value)}${suffix}`,
+        })
       : "",
     lowest && lowest !== highest
       ? t("Lowest {p0}, {p1}.", { p0: lowest.label, p1: `${formatValue(lowest.value)}${suffix}` })

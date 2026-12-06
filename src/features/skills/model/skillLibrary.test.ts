@@ -66,8 +66,9 @@ describe("skill library", () => {
 
   it("reports group members missing only when every list has loaded and lacks them", () => {
     expect(missingGroupMembers(["brandkit", "nope"], lists)).toEqual(["nope"]);
-    expect(missingGroupMembers(["brandkit", "nope"], [lists[0], { machine: tailm, skills: null }]))
-      .toEqual([]);
+    expect(
+      missingGroupMembers(["brandkit", "nope"], [lists[0], { machine: tailm, skills: null }]),
+    ).toEqual([]);
     expect(missingGroupMembers(["nope"], [{ machine: null, skills: null }])).toEqual([]);
     expect(missingGroupMembers(["nope"], [lists[0], { ...lists[1], truncated: true }])).toEqual([]);
   });

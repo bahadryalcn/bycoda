@@ -836,7 +836,11 @@ fn a_tunnel_host_refusal_keeps_an_ambiguous_request_outcome_unknown() {
 // refusing them, and only "Machine is unreachable" used to probe it.
 #[test]
 fn timed_out_or_cut_requests_probe_the_tunnel() {
-    for silent in ["RPC_TIMEOUT", "RPC_HOST_UNAVAILABLE", "RPC_CONNECTION_INTERRUPTED"] {
+    for silent in [
+        "RPC_TIMEOUT",
+        "RPC_HOST_UNAVAILABLE",
+        "RPC_CONNECTION_INTERRUPTED",
+    ] {
         let error = format!("The host request did not complete [{silent}] (projects.list).");
         assert!(super::tunnel_may_be_silent(&error), "{error}");
     }

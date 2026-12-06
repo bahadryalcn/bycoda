@@ -93,9 +93,9 @@ it("reports a failed provider read with its reason instead of an unknown outcome
     execute,
   });
   const input = { provider: "github", requestId: "list" };
-  expect(
-    await inbox.call("inbox.providers.list", input, source, "list", async () => true),
-  ).toEqual({ requestId: "list", state: "failed", error: "gh: not logged in" });
+  expect(await inbox.call("inbox.providers.list", input, source, "list", async () => true)).toEqual(
+    { requestId: "list", state: "failed", error: "gh: not logged in" },
+  );
   expect(
     await inbox.call("inbox.result", { requestId: "list" }, source, "read", async () => true),
   ).toEqual({ requestId: "list", state: "failed", error: "gh: not logged in" });

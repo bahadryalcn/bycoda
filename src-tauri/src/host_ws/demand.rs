@@ -55,12 +55,23 @@ pub(super) struct Operation {
 }
 #[derive(Debug)]
 pub(super) enum Notice {
-    Opened { member: MemberId, stream: String },
-    Event { member: MemberId, event: Value },
+    Opened {
+        member: MemberId,
+        stream: String,
+    },
+    Event {
+        member: MemberId,
+        event: Value,
+    },
     /// A native per-member `resync-required` for a lagging window. It must not
     /// fence healthy members that share the Host target.
-    Evicted { member: MemberId, event: Value },
-    Rejected { member: MemberId },
+    Evicted {
+        member: MemberId,
+        event: Value,
+    },
+    Rejected {
+        member: MemberId,
+    },
 }
 #[derive(Default, Debug)]
 pub(super) struct Effects {

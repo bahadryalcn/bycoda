@@ -548,9 +548,10 @@ describe("publication receipts", () => {
       "blocked",
     );
     vi.mocked(r.publication.fingerprint).mockResolvedValue("different destination");
-    const error = await r.service
-      .publish(r.mutation(r.plan.token, "publish"), owner)
-      .then(() => null, (reason: Error) => reason);
+    const error = await r.service.publish(r.mutation(r.plan.token, "publish"), owner).then(
+      () => null,
+      (reason: Error) => reason,
+    );
     expect(error?.message).toContain("stays held for reconciliation");
     expect(error?.message).not.toMatch(/review again/i);
     expect(r.reservations.release).not.toHaveBeenCalled();

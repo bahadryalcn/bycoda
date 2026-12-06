@@ -1357,27 +1357,33 @@ function ChangedFiles({
     return withGitPanelRuntime(cwd, async () => {
       let remainingPush = push;
       try {
-        await withGitOperation(cwd, push ? t("Pushing…") : t("Creating pull request…"), async () => {
-          const current = await gitDiffIndex(cwd);
-          if (current.branch !== branch)
-            throw new Error(t("The branch changed. Review the current branch before publishing."));
-          if (remainingPush) {
-            await gitPush(cwd);
-            remainingPush = false;
-          }
-          if (createPr) {
-            const existing = await gitPrStatus(cwd);
-            if (existing?.state === "open")
-              setGitFeedback(cwd, {
-                kind: "success",
-                get title() {
-                  return t("Pull request already exists");
-                },
-                url: existing.url,
-              });
-            else await openCreatedPr(commitSummary);
-          }
-        });
+        await withGitOperation(
+          cwd,
+          push ? t("Pushing…") : t("Creating pull request…"),
+          async () => {
+            const current = await gitDiffIndex(cwd);
+            if (current.branch !== branch)
+              throw new Error(
+                t("The branch changed. Review the current branch before publishing."),
+              );
+            if (remainingPush) {
+              await gitPush(cwd);
+              remainingPush = false;
+            }
+            if (createPr) {
+              const existing = await gitPrStatus(cwd);
+              if (existing?.state === "open")
+                setGitFeedback(cwd, {
+                  kind: "success",
+                  get title() {
+                    return t("Pull request already exists");
+                  },
+                  url: existing.url,
+                });
+              else await openCreatedPr(commitSummary);
+            }
+          },
+        );
       } catch (error) {
         setGitFeedback(cwd, {
           kind: "warning",

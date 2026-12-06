@@ -266,7 +266,9 @@ export function localPlan({
     (file) => !web.includes(file) && !host.includes(file) && !scriptsTests.includes(file),
   );
   if (unrun.length)
-    deferred.push(`${unrun.length} selected test files have no local runner here: ${unrun.join(", ")}`);
+    deferred.push(
+      `${unrun.length} selected test files have no local runner here: ${unrun.join(", ")}`,
+    );
   if (tests.size > selected.length)
     deferred.push(
       `${tests.size - selected.length} adjacent test files exceed --max-tests=${limit}; CI still owns complete suites`,

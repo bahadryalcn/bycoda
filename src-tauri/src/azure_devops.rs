@@ -2580,7 +2580,8 @@ mod tests {
 
     #[test]
     fn counts_hunk_lines_that_start_with_double_markers() {
-        let output = "--- a/a.sql\n+++ b/a.sql\n@@ -1,2 +1,2 @@\n--- old comment\n+++ new\n-x\n+y\n";
+        let output =
+            "--- a/a.sql\n+++ b/a.sql\n@@ -1,2 +1,2 @@\n--- old comment\n+++ new\n-x\n+y\n";
         let (additions, deletions, _, _) = parse_git_diff_hunks(output);
         assert_eq!((additions, deletions), (2, 2));
     }

@@ -18,7 +18,10 @@ export function documentSizeProblem(file: File): string | undefined {
 
 /** Why a video cannot be uploaded, or undefined when its size is fine. */
 export function videoSizeProblem(file: File, youtubeAccountId?: string): string | undefined {
-  if (file.size >= 12 && file.size <= (youtubeAccountId ? YOUTUBE_MAX_VIDEO_BYTES : SOCIAL_VIDEO_MAX_BYTES))
+  if (
+    file.size >= 12 &&
+    file.size <= (youtubeAccountId ? YOUTUBE_MAX_VIDEO_BYTES : SOCIAL_VIDEO_MAX_BYTES)
+  )
     return undefined;
   return youtubeAccountId
     ? t("MP4 or WebM videos for YouTube can be at most 256 GiB.")

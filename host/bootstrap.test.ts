@@ -173,7 +173,11 @@ it.skipIf(process.platform === "win32")(
     expect(folders).toHaveLength(2);
     // A failed service install rolls back to the previous runtime instead of leaving the candidate.
     expect(readFileSync(join(base, "runtime-path"), "utf8").trim()).toBe(previous);
-    const candidate = join(base, "runtime", stagedFolders.find((name) => name.includes("-package-"))!);
+    const candidate = join(
+      base,
+      "runtime",
+      stagedFolders.find((name) => name.includes("-package-"))!,
+    );
     expect(existsSync(previous)).toBe(true);
     expect((await run(true, true, env)).code).not.toBe(0);
     expect(readdirSync(join(base, "runtime")).sort()).toEqual(folders);

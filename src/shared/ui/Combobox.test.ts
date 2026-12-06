@@ -31,7 +31,9 @@ it("clearing an unfocused free-entry field leaves it empty instead of refilling 
         }),
       ),
     );
-    const clear = container.querySelector<HTMLButtonElement>('button[aria-label="Clear selection"]')!;
+    const clear = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Clear selection"]',
+    )!;
     await act(async () => clear.click());
     expect(onValueChange).toHaveBeenCalledWith("");
     expect(container.querySelector("input")!.value).toBe("");

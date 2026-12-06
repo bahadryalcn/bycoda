@@ -17,12 +17,9 @@ export type TypeaheadStep = {
 };
 
 /** Extend the typed buffer with `key` and say how a list should search it. */
-export function typeaheadStep(
-  previous: TypeaheadBuffer,
-  key: string,
-  now: number,
-): TypeaheadStep {
-  const text = (now - previous.at < TYPEAHEAD_RESET_MS ? previous.text : "") + key.toLocaleLowerCase();
+export function typeaheadStep(previous: TypeaheadBuffer, key: string, now: number): TypeaheadStep {
+  const text =
+    (now - previous.at < TYPEAHEAD_RESET_MS ? previous.text : "") + key.toLocaleLowerCase();
   const cycling = [...text].every((letter) => letter === text[0]);
   const query = cycling ? text[0]! : text;
   return { buffer: { text: query, at: now }, query, firstOffset: cycling ? 1 : 0 };
