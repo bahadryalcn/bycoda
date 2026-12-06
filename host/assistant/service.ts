@@ -1,5 +1,8 @@
 import {
+  PENDING_NOTIFICATION_TTL_MS,
   readAssistantNotifications,
+  retireJobNotifications,
+  retireStaleNotifications,
   type PendingNotification,
 } from "./notifications/assistant-notifications";
 import { taskNeedsInput } from "../../src/shared/model/host-contracts/task-stop";
@@ -831,11 +834,12 @@ export class HostAssistant {
   }
   async observedNotificationTargets(): Promise<{ id: string; projectId: string }[]> {
     await this.ready;
+    const cutoff = this.now() - PENDING_NOTIFICATION_TTL_MS;
     const rows = await this.store.db
       .prepare(
-        "SELECT n.value FROM assistant_runtime n WHERE n.id>='notification:' AND n.id<'notification;' AND n.deleted_at IS NULL AND json_extract(n.value,'$.value.acknowledgedAt') IS NULL AND json_extract(n.value,'$.value.supersededBy') IS NULL AND json_extract(n.value,'$.value.kind') IN ('task.done','task.needsInput') AND NOT EXISTS (SELECT 1 FROM assistant_runtime i WHERE i.id='observed-notification-intent:' || json_extract(n.value,'$.value.id') AND json_extract(i.value,'$.value.state') IN ('accepted','suppressed')) ORDER BY n.updated_at,n.id LIMIT 20",
+        "SELECT n.value FROM assistant_runtime n WHERE n.id>='notification:' AND n.id<'notification;' AND n.deleted_at IS NULL AND json_extract(n.value,'$.value.acknowledgedAt') IS NULL AND json_extract(n.value,'$.value.supersededBy') IS NULL AND coalesce(json_extract(n.value,'$.value.createdAt'), n.updated_at) > ? AND json_extract(n.value,'$.value.kind') IN ('task.done','task.needsInput') AND NOT EXISTS (SELECT 1 FROM assistant_runtime i WHERE i.id='observed-notification-intent:' || json_extract(n.value,'$.value.id') AND json_extract(i.value,'$.value.state') IN ('accepted','suppressed')) ORDER BY n.updated_at DESC, n.id DESC LIMIT 20",
       )
-      .all();
+      .all(cutoff);
     return rows
       .map((row) => (JSON.parse(String(row.value)) as Runtime).value as PendingNotification)
       .filter((item): item is PendingNotification & { projectId: string } => !!item.projectId)
@@ -5426,6 +5430,7 @@ export class HostAssistant {
               job.version,
             );
             await this.repository.trash("jobs", id, next.version, this.now());
+            await retireJobNotifications(this.store.db, id, this.now());
             await this.activity(
               "job.deletedWithTasks",
               "The reviewed job and task metadata were deleted. Sessions, branches and working files were retained.",
@@ -5534,7 +5539,10 @@ export class HostAssistant {
               };
       const next = await this.repository.put<AssistantJob>("jobs", value, expectedVersion);
       await this.activity(`job.${action}`, `Job ${action} acknowledged.`, { jobId: job.id });
-      if (action === "delete") await this.repository.trash("jobs", id, next.version, this.now());
+      if (action === "delete") {
+        await this.repository.trash("jobs", id, next.version, this.now());
+        await retireJobNotifications(this.store.db, id, this.now());
+      }
       return next;
     }, "critical");
   }
@@ -6540,6 +6548,7 @@ export class HostAssistant {
         }
       }
       await purgeOrphanedMessageRuntime(this.store.db, this.now() - 7 * DAY);
+      await retireStaleNotifications(this.store.db, this.now());
       await this.threadSummaries.reclaim();
       await this.pruneReceipts();
       await this.setRuntime("cleanupAt", this.now() + HOUR);

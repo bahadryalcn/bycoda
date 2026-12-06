@@ -22,10 +22,18 @@ const snapshot = {
 beforeEach(() => localStorage.clear());
 function fixture() {
   const request = vi.fn(async () => ({ ok: true })),
-    deliver = vi.fn(async () => true),
+    deliver = vi.fn(
+      async (
+        _notification: AssistantNotification,
+        _projectPath?: string,
+        _projectPaths?: string[],
+      ) => true,
+    ),
     lead = vi.fn(async () => true),
     projectPath = vi.fn(async (_id: string): Promise<string | undefined> => "/work/app"),
-    current = vi.fn(async () => notification);
+    current = vi.fn(
+      async (_id: string): Promise<AssistantNotification | undefined> => notification,
+    );
   const ports = { request, deliver, lead, projectPath, current, storage: localStorage };
   return { ...ports, ports, pump: new AssistantNotificationDelivery(ports) };
 }
@@ -110,4 +118,129 @@ it("resolves every contributing project and does not deliver a partial or unknow
   legacy.current.mockResolvedValue(summary);
   await legacy.pump.check({ ...snapshot, notifications: [summary] });
   expect(legacy.deliver).not.toHaveBeenCalled();
+});
+
+it("delivers project-less reminders on desktop and acknowledges them", async () => {
+  const f = fixture();
+  const reminder: AssistantNotification = {
+    id: "reminder:1",
+    kind: "reminder",
+    title: "Reminder",
+    body: "Call Sam",
+    createdAt: 2,
+    eligible: true,
+    deferredReason: null,
+  };
+  f.current.mockResolvedValue(reminder);
+  await f.pump.check({ ...snapshot, notifications: [reminder] });
+  expect(f.deliver).toHaveBeenCalledWith(reminder, undefined, []);
+  expect(f.request).toHaveBeenCalledWith({ op: "notifications.ack", id: "reminder:1" });
+});
+
+it("does not let five ineligible, refused, or undeliverable notifications block a sixth deliverable banner", async () => {
+  const f = fixture();
+  const items: AssistantNotification[] = [
+    ...Array.from({ length: 5 }, (_, i) => ({
+      ...notification,
+      id: `ineligible-${i}`,
+      eligible: false,
+      deferredReason: "settings" as const,
+    })),
+    ...Array.from({ length: 5 }, (_, i) => ({
+      ...notification,
+      id: `muted-${i}`,
+      projectId: "muted-project",
+      eligible: true,
+      deferredReason: null,
+    })),
+    ...Array.from({ length: 5 }, (_, i) => ({
+      ...notification,
+      id: `missing-project-${i}`,
+      projectId: "gone-project",
+      eligible: true,
+      deferredReason: null,
+    })),
+    ...Array.from({ length: 5 }, (_, i) => ({
+      ...notification,
+      id: `legacy-briefing-${i}`,
+      kind: "briefing" as const,
+      projectId: undefined,
+      eligible: true,
+      deferredReason: null,
+    })),
+    {
+      ...notification,
+      id: "urgent-failure",
+      kind: "job.failed",
+      projectId: "project-one",
+      eligible: true,
+      deferredReason: null,
+    },
+  ];
+  const byId = new Map(items.map((item) => [item.id, item]));
+  f.current.mockImplementation(async (id: string) => byId.get(id));
+  f.projectPath.mockImplementation(async (id: string) =>
+    id === "gone-project" ? undefined : `/work/${id}`,
+  );
+  f.deliver.mockImplementation(async (item: AssistantNotification) => item.id === "urgent-failure");
+
+  await f.pump.check({ ...snapshot, notifications: items });
+
+  expect(f.deliver).toHaveBeenCalledWith(byId.get("urgent-failure"), "/work/project-one", [
+    "/work/project-one",
+  ]);
+  // Only the actually delivered notification is acknowledged; muted/refused rows stay pending for phone/Telegram.
+  expect(f.request).toHaveBeenCalledTimes(1);
+  expect(f.request).toHaveBeenCalledWith({ op: "notifications.ack", id: "urgent-failure" });
+  // Per-check projectPath cache avoids repeating RPCs for the same projectId.
+  expect(f.projectPath).toHaveBeenCalledTimes(3);
+});
+
+it("still caps actual desktop deliveries at five per check", async () => {
+  const f = fixture();
+  const items: AssistantNotification[] = Array.from({ length: 7 }, (_, i) => ({
+    ...notification,
+    id: `deliverable-${i}`,
+    eligible: true,
+    deferredReason: null,
+  }));
+  const byId = new Map(items.map((item) => [item.id, item]));
+  f.current.mockImplementation(async (id: string) => byId.get(id));
+
+  await f.pump.check({ ...snapshot, notifications: items });
+  expect(f.deliver).toHaveBeenCalledTimes(5);
+  expect(f.request).toHaveBeenCalledTimes(5);
+
+  await f.pump.check({ ...snapshot, notifications: items.slice(5) });
+  expect(f.deliver).toHaveBeenCalledTimes(7);
+  expect(f.request).toHaveBeenCalledTimes(7);
+});
+
+it("does not let five already-delivered notifications awaiting ack retry block a sixth new banner", async () => {
+  const f = fixture();
+  const pendingAck = Array.from({ length: 5 }, (_, i) => ({
+    ...notification,
+    id: `pending-ack-${i}`,
+    eligible: true,
+    deferredReason: null,
+  }));
+  const sixth: AssistantNotification = {
+    ...notification,
+    id: "sixth-new",
+    kind: "job.failed",
+    eligible: true,
+    deferredReason: null,
+  };
+  const all = [...pendingAck, sixth];
+  const byId = new Map(all.map((item) => [item.id, item]));
+  f.current.mockImplementation(async (id: string) => byId.get(id));
+  // First check delivers the 5 items while Host ack is temporarily failing.
+  f.request.mockRejectedValue(new Error("Host offline"));
+  await f.pump.check({ ...snapshot, notifications: pendingAck });
+  expect(f.deliver).toHaveBeenCalledTimes(5);
+
+  // Next check retries ack (still failing), skips the 5 already-delivered items, and still delivers the 6th.
+  await f.pump.check({ ...snapshot, notifications: all });
+  expect(f.deliver).toHaveBeenCalledTimes(6);
+  expect(f.deliver).toHaveBeenLastCalledWith(sixth, "/work/app", ["/work/app"]);
 });

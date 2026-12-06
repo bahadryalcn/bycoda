@@ -17,7 +17,8 @@ vi.mock("../../notifications/hooks/useBackgroundNotifications", () => ({
   isLeadWindow: mock.lead,
 }));
 vi.mock("../../notifications/model/notifications", () => ({ notifyAssistant: vi.fn() }));
-import { AssistantNotifications } from "./AssistantNotifications";
+import { AssistantNotifications, selectDelivery } from "./AssistantNotifications";
+import type { AssistantClientState } from "../model/assistantClient";
 import {
   saveDailySummaryEnabled,
   saveDailySummaryTime,
@@ -104,3 +105,34 @@ it.each(["visible", "hidden"] as const)(
     }
   },
 );
+it("selectDelivery filters ineligible rows and keeps eligible rows beyond the first five", () => {
+  const notifications = [
+    ...Array.from({ length: 6 }, (_, i) => ({
+      id: `deferred-${i}`,
+      kind: "job.done" as const,
+      title: "Done",
+      body: "Deferred",
+      createdAt: i,
+      eligible: false,
+      deferredReason: "settings" as const,
+    })),
+    ...Array.from({ length: 6 }, (_, i) => ({
+      id: `eligible-${i}`,
+      kind: "job.failed" as const,
+      title: "Failed",
+      body: "Urgent",
+      createdAt: 10 + i,
+      eligible: true,
+      deferredReason: null,
+    })),
+  ];
+  const selected = selectDelivery({
+    snapshot: {
+      profile: { enabled: true, setupComplete: true },
+      notifications,
+    },
+  } as unknown as AssistantClientState);
+  expect(selected?.notifications).toEqual(
+    Array.from({ length: 6 }, (_, i) => ({ id: `eligible-${i}`, eligible: true })),
+  );
+});
