@@ -2523,8 +2523,8 @@ function SidebarComponent({
                   kind: "item" as const,
                   id: "link-work-item",
                   label: menuSessions[0]?.linkedWorkItem
-                    ? "Edit GitHub issue or PR link…"
-                    : "Link GitHub issue or PR…",
+                    ? `${t("Edit GitHub link")}…`
+                    : `${t("Link GitHub issue or PR")}…`,
                 },
               ]
             : []),
