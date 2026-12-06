@@ -39,6 +39,7 @@ import { reviewerReply } from "./review-outcomes";
 import { ownerNotice, reviewRerunCount } from "./review-outcomes";
 import { MAX_REVIEW_RERUNS, OWNER_NOTICE_LIMIT, REVIEW_RERUN_NOTICE } from "./constants";
 import type { TaskContext } from "./context";
+import { truncateCodeUnits } from "../../src/shared/lib/text/truncate";
 export async function settleVerification(
   context: TaskContext,
   task: HostTask,
@@ -159,10 +160,12 @@ export async function settleVerification(
     if (incomplete.length)
       review = {
         verdict: "fail",
-        note: `Acceptance evidence is incomplete: ${incomplete
-          .map((criterion) => `#${criterion.criterionIndex + 1} ${criterion.criterion}`)
-          .join("; ")
-          .slice(0, 2000)}`,
+        note: `Acceptance evidence is incomplete: ${truncateCodeUnits(
+          incomplete
+            .map((criterion) => `#${criterion.criterionIndex + 1} ${criterion.criterion}`)
+            .join("; "),
+          2000,
+        )}`,
       };
   }
   const verification: TaskVerification = {
