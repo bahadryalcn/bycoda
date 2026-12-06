@@ -443,13 +443,28 @@ impl OutputWait {
     ) -> Result<std::io::Result<std::process::Output>, mpsc::RecvTimeoutError> {
         self.receiver.recv_timeout(timeout)
     }
+    /// A deadline is a stop request, never an unbounded join: a descendant that left the
+    /// child's process group (`setsid`) keeps a pipe open out of reach of the stop signals.
+    /// Past `OUTPUT_DRAIN_DEADLINE` the worker is left to reap the child once that pipe closes.
     fn stop_and_drain(&self) {
         let _ = self.owner.request_stop();
-        if let Some(worker) = self.worker.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let _ = worker.join();
+        let Some(worker) = self.worker.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return;
+        };
+        let deadline = Instant::now() + OUTPUT_DRAIN_DEADLINE;
+        while !worker.is_finished() {
+            if Instant::now() >= deadline {
+                log::warn!("A child's output stayed open after it was stopped; not waiting for it");
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
         }
+        let _ = worker.join();
     }
 }
+
+/// Covers the stop's SIGTERM and the SIGKILL that follows it 2 s later.
+const OUTPUT_DRAIN_DEADLINE: Duration = Duration::from_secs(5);
 impl Drop for OutputWait {
     fn drop(&mut self) {
         self.stop_and_drain();
@@ -2051,9 +2066,14 @@ static LOGIN_SHELL_ENV: LoginShellCache = LoginShellCache::new();
 
 const LOGIN_SHELL_RETRY_AFTER: Duration = Duration::from_secs(300);
 
+/// How long a caller waits for another caller's read before it goes on without the login
+/// environment: the read's own timeout plus its bounded drain, with a margin.
+const LOGIN_SHELL_WAIT: Duration = Duration::from_secs(15);
+
 struct LoginShellCache {
     state: Mutex<LoginShellState>,
     ready: Condvar,
+    wait: Duration,
 }
 
 enum LoginShellState {
@@ -2065,9 +2085,14 @@ enum LoginShellState {
 
 impl LoginShellCache {
     const fn new() -> Self {
+        Self::with_wait(LOGIN_SHELL_WAIT)
+    }
+
+    const fn with_wait(wait: Duration) -> Self {
         Self {
             state: Mutex::new(LoginShellState::Unread),
             ready: Condvar::new(),
+            wait,
         }
     }
 
@@ -2086,13 +2111,22 @@ impl LoginShellCache {
         load: impl FnOnce() -> HashMap<String, String>,
     ) -> Option<String> {
         let mut state = self.state.lock().ok()?;
+        let mut deadline = None;
         loop {
             match &*state {
                 LoginShellState::Loaded(env) => return env_value(env, name),
                 LoginShellState::Failed(at) if at.elapsed() < retry_after => return None,
                 // Single flight: wait for the running read instead of starting
-                // a second shell. The loader is bounded by its own timeout.
-                LoginShellState::Loading => state = self.ready.wait(state).ok()?,
+                // a second shell, but never longer than `wait`: a stuck read
+                // degrades to no login environment instead of blocking every caller.
+                LoginShellState::Loading => {
+                    let until = *deadline.get_or_insert_with(|| Instant::now() + self.wait);
+                    let remaining = until.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        return None;
+                    }
+                    state = self.ready.wait_timeout(state, remaining).ok()?.0;
+                }
                 LoginShellState::Unread | LoginShellState::Failed(_) => break,
             }
         }
@@ -2307,6 +2341,32 @@ mod login_shell_cache_tests {
             panic!("must not reload")
         });
         assert_eq!(after, None);
+    }
+
+    #[test]
+    fn a_stuck_read_never_blocks_other_callers_past_their_wait() {
+        let cache = Arc::new(LoginShellCache::with_wait(Duration::from_millis(50)));
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let loader = {
+            let cache = cache.clone();
+            thread::spawn(move || {
+                cache.get("PATH", LOGIN_SHELL_RETRY_AFTER, move || {
+                    started_tx.send(()).unwrap();
+                    release_rx.recv().unwrap();
+                    path_env("/login/bin")
+                })
+            })
+        };
+        started_rx.recv().unwrap();
+        let waited = Instant::now();
+        let fallback = cache.get("PATH", LOGIN_SHELL_RETRY_AFTER, || {
+            panic!("must not start a second read")
+        });
+        assert_eq!(fallback, None);
+        assert!(waited.elapsed() < Duration::from_secs(5));
+        release_tx.send(()).unwrap();
+        assert_eq!(loader.join().unwrap().as_deref(), Some("/login/bin"));
     }
 }
 #[cfg(unix)]
