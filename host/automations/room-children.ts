@@ -731,8 +731,31 @@ export class RoomAutomationChildren {
         "Room Stop retains children with unproven retirement; other owned occurrences were fenced.",
       );
   }
+  /**
+   * Lifts stop fences an earlier Pause all wrote for occurrences that had already finished. An
+   * owner Stop cancels its run, so a finished run that was not cancelled never had a Stop of its
+   * own; its children stay admissible like those of any finished occurrence.
+   */
+  private async liftFinishedFences(): Promise<void> {
+    const rows = await this.store.db
+      .prepare(
+        "SELECT m.key AS key, r.value AS run FROM metadata m JOIN automation_runs r ON r.id=substr(m.key,17) WHERE m.key>='room-child-stop:' AND m.key<'room-child-stop;'",
+      )
+      .all();
+    for (const row of rows) {
+      const run = JSON.parse(String(row.run)) as HostAutomationRun;
+      if (["pending", "running", "cancelled"].includes(run.status) || run.cancellationRequested)
+        continue;
+      await this.store.db.prepare("DELETE FROM metadata WHERE key=?").run(String(row.key));
+    }
+  }
   async recover(): Promise<void> {
     const errors: unknown[] = [];
+    try {
+      await this.liftFinishedFences();
+    } catch (error) {
+      errors.push(error);
+    }
     try {
       await this.sessions.recover();
     } catch (error) {

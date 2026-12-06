@@ -351,6 +351,31 @@ it("Pause all stops a finished occurrence's automation runs but admits its later
   expect(f.stopRun).toHaveBeenCalledExactlyOnceWith(automationId, current.id);
   const later = { id: "later", automationId, status: "pending" } as HostAutomationRun;
   expect(await f.children.automationAllowed(automation, later)).toBe(true);
+  // A fence an earlier Pause all wrote for this finished occurrence is lifted on recovery.
+  await f.store.db
+    .prepare("INSERT INTO metadata(key,value) VALUES(?,?)")
+    .run(`room-child-stop:${parent.occurrence}`, JSON.stringify({ occurrence: parent.occurrence }));
+  expect(await f.children.automationAllowed(automation, later)).toBe(false);
+  await f.children.recover();
+  expect(await f.children.automationAllowed(automation, later)).toBe(true);
+});
+
+it("keeps the fence of an occurrence the owner stopped through recovery", async () => {
+  const f = await fixture();
+  await f.store.db
+    .prepare("INSERT INTO automation_runs VALUES(?,?,?)")
+    .run(
+      parent.occurrence,
+      "room-automation",
+      JSON.stringify({ status: "cancelled", cancellationRequested: true }),
+    );
+  await f.children.stop(parent.occurrence);
+  await f.children.recover();
+  expect(
+    await f.store.db
+      .prepare("SELECT 1 FROM metadata WHERE key=?")
+      .get(`room-child-stop:${parent.occurrence}`),
+  ).toBeTruthy();
 });
 
 it("runNow binds one exact automation run while preserving unrelated owner schedules and runs", async () => {
