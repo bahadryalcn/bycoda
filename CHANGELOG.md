@@ -7,9 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.50]
+
+### Added
+
+- Source Control shows checks for the current branch's pull request above the commit graph.
+- Usage shows Antigravity quota information.
+
 ### Changed
 
 - Bundled Bykit updated to 0.4.1 (multi-file `read`, `refs`, `deps` tsconfig aliases & dynamic imports, `read --rev`, `diff A..B`/`--conflicts`, `history -S`, `run --grep`/`--tail`/`--detach`, `check --changed`, `wait --match`/`pid:N`, 6-agent hooks, C#/Kotlin/Swift/SQL/CSS outlines, `doctor`, `capabilities`, and `BYKIT_SESSION`/`BYKIT_EVENTS`/`BYKIT_READ_ONLY` governance).
+- Merged worktrees are cleaned up automatically when their retention policy allows it.
+
+### Fixed
+
+- All sessions stays open when selected, preserves existing rows through Host disconnects, and recovers sessions with no project.
+- Notification history keeps timestamps and actions aligned, and empty session layouts fit narrower windows.
+- Source Control commit checks include submodule pointers, and browser inspection attachments accept the fields produced by the existing tool.
 
 ## [0.7.49]
 
