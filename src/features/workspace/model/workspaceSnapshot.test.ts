@@ -13,6 +13,7 @@ import {
   newEditorWorkspaceTab,
   newReleaseNotesWorkspaceTab,
   newSessionChangesTab,
+  newSubagentTab,
   newTab,
   newTerminalFile,
   newIntegrationTab,
@@ -406,6 +407,24 @@ describe("collectWorkspaceSnapshot", () => {
     expect(panes.map((pane) => pane.id)).toEqual(["e2"]);
     expect(panes[0]!.files.map((entry) => entry.path)).toEqual(["/tmp/a/README.md"]);
     expect(panes[0]!.activeFileId).toBe(file.id);
+    expect(leafIds(snapshot.tabs[0]!.layout)).toEqual(["s1"]);
+  });
+
+  it("drops transient subagent tabs while keeping the owning chat", () => {
+    const sub = newSubagentTab("/tmp/a", {
+      parentSessionId: "s1",
+      childSessionId: "child-1",
+      title: "issue-1521",
+      harness: "claude",
+    });
+    const tab = {
+      ...newTab("s1"),
+      id: "t1",
+      layout: splitPane(newTab("s1").layout, "s1", "right", "e1"),
+      editorPanes: [{ id: "e1", files: [sub], activeFileId: sub.id }],
+    };
+    const snapshot = collectWorkspaceSnapshot([tab], [], "t1", "/tmp/a", new Map());
+    expect(snapshot.tabs[0]!.editorPanes).toEqual([]);
     expect(leafIds(snapshot.tabs[0]!.layout)).toEqual(["s1"]);
   });
 

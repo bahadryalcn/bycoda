@@ -646,10 +646,10 @@ describe("AgentTranscript collapsed work", () => {
     );
 
     expect(markup).toContain("Inspect auth");
-    // The run's state line names the failure; the reason follows in its report.
+    // The run's state line names the failure; the reason stays visible on the row while clicking opens its tab/sheet.
     expect(markup).toContain("Failed");
     expect(markup).toContain("Child process disconnected");
-    expect(markup).toContain("Hide Inspect auth&#x27;s work");
+    expect(markup).toContain("Open Inspect auth in its own panel");
 
     const settledMarkup = render([
       { id: "user", role: "user", text: "Delegate this", startedAt: 1_000 },
@@ -667,7 +667,7 @@ describe("AgentTranscript collapsed work", () => {
       { id: "answer", role: "assistant", text: "I could not finish." },
     ]);
     expect(settledMarkup).toContain("Child process disconnected");
-    expect(settledMarkup).toContain("Hide Inspect auth&#x27;s work");
+    expect(settledMarkup).toContain("Open Inspect auth in its own panel");
   });
 
   it("gives each running subagent its own row above the work that folds", () => {
@@ -729,7 +729,7 @@ describe("AgentTranscript collapsed work", () => {
     // on its own.
     expect(markup).not.toContain("shimmer-text");
     expect(markup).toContain('data-size="xs"');
-    expect(markup).toContain("Show Correctness review&#x27;s work");
+    expect(markup).toContain("Open Correctness review in its own panel");
     // The rows sit outside the fold, so they stay put as the work collapses.
     expect(markup).toContain("Both reviewers agree.");
   });
@@ -768,15 +768,13 @@ describe("AgentTranscript collapsed work", () => {
     expect(markup).not.toContain("Inspect the uncommitted diff.");
   });
 
-  it("groups an opened subagent's trail the way the main transcript does", () => {
+  it("keeps a failed subagent as a compact row in chat without dumping its steps inline", () => {
     const markup = render(
       [
         { id: "user", role: "user", text: "Review this", durationMs: 4_000 },
         {
           id: "a1",
           role: "tool",
-          // A failed run opens itself, which is the only way to see an open
-          // panel without a click.
           text: "Correctness review",
           tool: { callId: "agent-1", kind: "agent", status: "failed" },
           agentRun: {
@@ -793,23 +791,14 @@ describe("AgentTranscript collapsed work", () => {
       true,
     );
 
-    // The run's own words title a group, with the calls they introduced under
-    // it — not one flat dump of every step it took.
-    expect(markup).toContain("Reading the diff first.");
-    expect(markup).toContain("Show the steps for Reading the diff first.");
-    // The row itself carries the open state; it keeps no wash once open.
-    expect(markup).toContain('aria-expanded="true"');
-    // The panel opens straight onto its phases. A scroll window of its own
-    // here would nest one 17.5rem scroller inside the window each phase
-    // already keeps, and the inner one could never reach its last row.
-    expect(markup).toContain('data-open="true"><div class="flex min-w-0 flex-col pb-1">');
-    // A settled group stays folded behind its header, so opening a long run
-    // no longer dumps every call it made on screen at once.
-    expect(markup).toContain('class="zen-phase-body" data-open="false"');
+    expect(markup).toContain("Correctness review");
+    expect(markup).toContain("Failed");
+    expect(markup).toContain("Open Correctness review in its own panel");
+    expect(markup).not.toContain("Reading the diff first.");
     expect(markup).not.toContain("src/lib/session.ts");
   });
 
-  it("offers failed subagent tool results in the same error control as top-level tools", () => {
+  it("keeps failed subagent tool steps out of the main chat so clicking opens the subagent view", () => {
     const markup = render([
       { id: "user", role: "user", text: "Run tests" },
       {
@@ -833,8 +822,9 @@ describe("AgentTranscript collapsed work", () => {
       },
     ]);
 
-    // A failed command opens its output by itself; the reader's later toggle still wins.
-    expect(markup).toContain("Hide error details for npm test");
+    expect(markup).toContain("Failed");
+    expect(markup).toContain("Open Run tests in its own panel");
+    expect(markup).not.toContain("Hide error details for npm test");
   });
 
   it("counts a failed step on a folded subagent row, so it is not hidden", () => {
@@ -900,7 +890,7 @@ describe("AgentTranscript collapsed work", () => {
     expect(markup).toContain("Correctness review");
     expect(markup).toContain("1 step");
     expect(markup.replace(/<[^>]*>/g, "")).not.toContain("done");
-    expect(markup).toContain("Show Correctness review&#x27;s work");
+    expect(markup).toContain("Open Correctness review in its own panel");
   });
 
   it("places a session accessory after the latest reply and before its action row", () => {

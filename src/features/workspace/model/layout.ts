@@ -55,6 +55,15 @@ export type AgentTabSource = {
   harness: HarnessId;
 };
 
+/** One session subagent or advisor, opened like a file tab beside or above its chat. */
+export type SubagentTabSource = {
+  parentSessionId: string;
+  childSessionId?: string;
+  blockId?: string;
+  title: string;
+  harness?: HarnessId;
+};
+
 export type SessionChangesSource = {
   sessionId: string;
 };
@@ -86,6 +95,8 @@ export type FilePaneTab = {
   commit?: CommitTabSource;
   /** Read-only transcript of an orchestration worker. Live only — not persisted. */
   agent?: AgentTabSource;
+  /** Session subagent or advisor inspector tab. Live only — not persisted. */
+  subagent?: SubagentTabSource;
   terminal?: boolean;
   /** Terminal profile the shell started in, so a restored terminal reopens in it. */
   shellProfile?: string;
@@ -379,6 +390,21 @@ export function newAgentTab(title: string, cwd: string, agent: AgentTabSource): 
   return { id: crypto.randomUUID(), path: title, cwd, agent };
 }
 
+/** `path` carries the label: a subagent tab inspects a live child session or block. */
+export function newSubagentTab(
+  cwd: string,
+  subagent: SubagentTabSource,
+  projectCwd?: string,
+): FilePaneTab & { subagent: SubagentTabSource } {
+  return {
+    id: crypto.randomUUID(),
+    path: subagent.title,
+    cwd,
+    ...(projectCwd && projectCwd !== cwd ? { projectCwd } : {}),
+    subagent,
+  };
+}
+
 export function newTerminalFile(
   cwd: string,
   title?: string,
@@ -536,13 +562,20 @@ export function isAgentTab(file: FilePaneTab): file is FilePaneTab & { agent: Ag
   return !!file.agent;
 }
 
+export function isSubagentTab(
+  file: FilePaneTab,
+): file is FilePaneTab & { subagent: SubagentTabSource } {
+  return !!file.subagent;
+}
+
 export function isVirtualDocumentTab(file: FilePaneTab): boolean {
   return (
     !!file.integration ||
     isPlanTab(file) ||
     isReleaseNotesTab(file) ||
     isCommitTab(file) ||
-    isAgentTab(file)
+    isAgentTab(file) ||
+    isSubagentTab(file)
   );
 }
 
@@ -646,6 +679,7 @@ export function editorTabKey(file: FilePaneTab): string {
   }
   if (file.terminal) return `terminal:${file.id}`;
   if (file.agent) return `agent:${file.agent.sessionId}`;
+  if (file.subagent) return subagentTabKey(file.subagent);
   if (file.plan) return `plan:${file.plan.blockId}`;
   if (file.releaseNotes) return `release-notes:${file.releaseNotes.version}`;
   if (file.commit) return `commit:${file.cwd}:${file.commit.sha}`;
@@ -675,10 +709,136 @@ export function isPreviewableTab(file: FilePaneTab): boolean {
     !file.integration &&
     !file.terminal &&
     !file.agent &&
+    !file.subagent &&
     !file.plan &&
     !file.releaseNotes &&
     !file.changes
   );
+}
+
+export function subagentTabKey(subagent: SubagentTabSource): string {
+  return subagent.childSessionId
+    ? `subagent:child:${subagent.childSessionId}`
+    : `subagent:block:${subagent.parentSessionId}:${subagent.blockId ?? ""}`;
+}
+
+/**
+ * Open a subagent tab inside a workspace tab. Focuses an existing tab for the same
+ * subagent; otherwise, when `reuseParent` is set, switches an existing subagent tab
+ * for the same parent session in place so browsing sibling subagents stays clean.
+ */
+export function openSubagentTab(
+  tab: WorkspaceTab,
+  file: FilePaneTab & { subagent: SubagentTabSource },
+  options: { split?: "left" | "right"; reuseParent?: boolean } = {},
+): WorkspaceTab {
+  tab = isolateTerminalPanes(tab);
+  const key = editorTabKey(file);
+  const existingPane = tab.editorPanes.find((pane) =>
+    pane.files.some((entry) => editorTabKey(entry) === key),
+  );
+  const existingFile = existingPane?.files.find((entry) => editorTabKey(entry) === key);
+  if (existingPane && existingFile) {
+    return {
+      ...tab,
+      layout: selectPaneTab(tab.layout, existingPane.id),
+      focusedId: existingPane.id,
+      diffFocused: false,
+      editorPanes: tab.editorPanes.map((pane) =>
+        pane.id === existingPane.id
+          ? {
+              ...pane,
+              files: pane.files.map((entry) =>
+                entry === existingFile
+                  ? { ...entry, path: file.subagent.title, subagent: file.subagent }
+                  : entry,
+              ),
+              activeFileId: existingFile.id,
+            }
+          : pane,
+      ),
+    };
+  }
+  if (options.reuseParent !== false) {
+    const parentId = file.subagent.parentSessionId;
+    const siblingPane =
+      tab.editorPanes.find(
+        (pane) =>
+          pane.id === tab.focusedId &&
+          pane.files.some((entry) => entry.subagent?.parentSessionId === parentId),
+      ) ??
+      tab.editorPanes.find((pane) =>
+        pane.files.some((entry) => entry.subagent?.parentSessionId === parentId),
+      );
+    const siblingFile =
+      siblingPane?.files.find(
+        (entry) =>
+          entry.id === siblingPane.activeFileId && entry.subagent?.parentSessionId === parentId,
+      ) ?? siblingPane?.files.find((entry) => entry.subagent?.parentSessionId === parentId);
+    if (siblingPane && siblingFile) {
+      return {
+        ...tab,
+        layout: selectPaneTab(tab.layout, siblingPane.id),
+        focusedId: siblingPane.id,
+        diffFocused: false,
+        editorPanes: tab.editorPanes.map((pane) =>
+          pane.id === siblingPane.id
+            ? {
+                ...pane,
+                files: pane.files.map((entry) =>
+                  entry === siblingFile
+                    ? { ...entry, path: file.subagent.title, subagent: file.subagent }
+                    : entry,
+                ),
+                activeFileId: siblingFile.id,
+              }
+            : pane,
+        ),
+      };
+    }
+  }
+  return openEditorTab(tab, file, { split: options.split ?? "right", pin: true });
+}
+
+/** Switch which subagent an open subagent tab displays, focusing an existing sibling tab if open. */
+export function switchSubagentTab(
+  tabs: WorkspaceTab[],
+  fileId: string,
+  next: SubagentTabSource,
+): WorkspaceTab[] {
+  const nextKey = subagentTabKey(next);
+  let changed = false;
+  const updated = tabs.map((tab) => {
+    const pane = tab.editorPanes.find((entry) => entry.files.some((file) => file.id === fileId));
+    if (!pane) return tab;
+    const already = pane.files.find((file) => file.id !== fileId && editorTabKey(file) === nextKey);
+    changed = true;
+    return {
+      ...tab,
+      focusedId: pane.id,
+      diffFocused: false,
+      editorPanes: tab.editorPanes.map((entry) => {
+        if (entry.id !== pane.id) return entry;
+        if (already) {
+          return {
+            ...entry,
+            files: entry.files.map((file) =>
+              file === already ? { ...file, path: next.title, subagent: next } : file,
+            ),
+            activeFileId: already.id,
+          };
+        }
+        return {
+          ...entry,
+          files: entry.files.map((file) =>
+            file.id === fileId ? { ...file, path: next.title, subagent: next } : file,
+          ),
+          activeFileId: fileId,
+        };
+      }),
+    };
+  });
+  return changed ? updated : tabs;
 }
 
 function withoutPreview(file: FilePaneTab): FilePaneTab {

@@ -137,6 +137,9 @@ import { isOwnerStoppedLatestTurn, isTurnInterruptionNotice } from "../model/tur
 import { executionUserIndex } from "../model/executionTurn";
 import { useSubagentSheet } from "./SubagentSheet";
 import { SessionSubagentSheet, useDockActions } from "./SessionSubagentSheet";
+import { SubagentOpenContext } from "./SubagentOpenContext";
+import { delegatedAgentBlock } from "../model/delegatedAgents";
+import { isAdvisorBlock, subagentName } from "../model/transcriptActivity";
 import { subagentRelayBlock, subagentRelayBlockText } from "../model/subagentRelay";
 import { confirmSessionDelete } from "../model/confirmSessionDelete";
 import { useSubagentRelay } from "./useSubagentRelay";
@@ -218,7 +221,11 @@ import { remoteExecutionEnvironment } from "../../connections/public/sessionMach
 import { isBlankSession } from "../../projects/public/projectReturn";
 import { useProjectLinks } from "../../projects/public/projectRepositories";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
-import { sameOptionalSessionIgnoringStreamingText, usePaneSession } from "../model/sessionsStore";
+import {
+  getSessions,
+  sameOptionalSessionIgnoringStreamingText,
+  usePaneSession,
+} from "../model/sessionsStore";
 import { FLAT_TRANSCRIPT_GLASS } from "../model/transcriptGlass";
 import {
   LiveSessionBackground,
@@ -1113,7 +1120,39 @@ const LocalSessionPane = memo(function LocalSessionPane({
     attachments: Attachment[] = [],
     admission?: ParentAdmission,
   ) => rootMutation(() => onSubmitProp(sessionId, text, attachments, options), admission);
-  const subagentSheet = useSubagentSheet(stableBlocks, visible);
+  const subagentOpen = useContext(SubagentOpenContext);
+  const openNativeSubagentTab = subagentOpen
+    ? (block: Block, placement?: "pane" | "workspace") => {
+        subagentOpen.openTab({
+          parentSessionId: session.id,
+          blockId: block.id,
+          title: isAdvisorBlock(block) ? t("Advisor") : subagentName(block),
+          cwd: sessionWorkCwd(session),
+          projectCwd: session.cwd,
+          harness: session.harness,
+          placement,
+        });
+      }
+    : undefined;
+  const openDelegatedSubagentTab = subagentOpen
+    ? (childId: string, placement?: "pane" | "workspace") => {
+        const child = getSessions().find((entry) => entry.id === childId);
+        subagentOpen.openTab({
+          parentSessionId: session.id,
+          childSessionId: childId,
+          title: child ? delegatedAgentBlock(child).text : t("Subagent"),
+          cwd: child ? sessionWorkCwd(child) : sessionWorkCwd(session),
+          projectCwd: session.cwd,
+          harness: child?.runningModelTarget?.harness ?? child?.harness,
+          placement,
+        });
+      }
+    : undefined;
+  const subagentSheet = useSubagentSheet(
+    stableBlocks,
+    visible,
+    openNativeSubagentTab ? (block) => openNativeSubagentTab(block) : undefined,
+  );
   const closeSubagentSheet = subagentSheet.close;
   // Claude can end one task on its own; the others only end the whole turn.
   const perItemStop = canStopHarnessBackgroundWork(session.harness);
@@ -1134,6 +1173,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
     onSubmitToSession: submitToChild,
     native: subagentSheet,
     btwOpen: btw.open,
+    onOpenDelegatedTab: openDelegatedSubagentTab
+      ? (childId) => openDelegatedSubagentTab(childId)
+      : undefined,
   });
   const sessionSubagentRows = useMemo(
     () => sessionSubagents(stableBlocks, !!session.busy, delegatedAgents),
@@ -2610,6 +2652,14 @@ const LocalSessionPane = memo(function LocalSessionPane({
           onLoadRemoteBlock={onLoadRemoteBlock}
           onOpenFile={onOpenFile}
           onOpenDiff={onOpenDiff}
+          onOpenAsTab={
+            subagentOpen
+              ? ({ block, childSessionId }) => {
+                  if (childSessionId) openDelegatedSubagentTab?.(childSessionId, "pane");
+                  else if (block) openNativeSubagentTab?.(block, "pane");
+                }
+              : undefined
+          }
         />
       </div>
     </div>

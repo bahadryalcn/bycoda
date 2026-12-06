@@ -24,6 +24,11 @@ import { useT } from "../../../shared/i18n";
 import { Heading } from "../../../shared/ui/Heading";
 import { useCrewsPageOpen } from "../../../features/crews/model/crewsPage";
 import { ChatIntegrationOpenContext } from "../../../features/sessions/ui/ChatIntegrationOpenContext";
+import {
+  SubagentOpenContext,
+  type OpenSubagentTabRequest,
+  type SubagentTabTarget,
+} from "../../../features/sessions/ui/SubagentOpenContext";
 import type { ChatIntegrationTarget } from "../../../shared/model/integrationLinks";
 
 type DockProps = ComponentProps<typeof ProjectTerminalDock>;
@@ -91,6 +96,8 @@ export interface WorkspaceMainAreaProps {
   tabs: WorkspaceTab[];
   activeTabId: string;
   onOpenIntegration: (target: ChatIntegrationTarget, cwd?: string) => void;
+  onOpenSubagent: (request: OpenSubagentTabRequest) => void;
+  onSwitchSubagentTab: (fileId: string, next: SubagentTabTarget) => void;
   windowTransferPending: boolean;
   movingWindows: Set<string>;
   inboxViewOpen: boolean;
@@ -174,6 +181,8 @@ function WorkspaceMainAreaComponent({
   tabs,
   activeTabId,
   onOpenIntegration,
+  onOpenSubagent,
+  onSwitchSubagentTab,
   windowTransferPending,
   movingWindows,
   inboxViewOpen,
@@ -229,6 +238,7 @@ function WorkspaceMainAreaComponent({
     transcriptProtection,
     (a, b) => sameIds(a.protectedIds, b.protectedIds) && sameIds(a.knownIds, b.knownIds),
   );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs the imperative transcript pool's protected session ids with the current workspace tabs.
   useLayoutEffect(() => {
     transcriptPool?.setProtectedIds(protection.protectedIds, protection.knownIds);
   }, [transcriptPool, protection]);
@@ -258,6 +268,10 @@ function WorkspaceMainAreaComponent({
     ?.editorPanes.some((pane) =>
       pane.files.some((file) => file.id === pane.activeFileId && file.integration),
     );
+  const subagentOpenActions = {
+    openTab: onOpenSubagent,
+    switchTab: onSwitchSubagentTab,
+  };
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1">
       {/* The session workspace's one h1; a routed screen brings its own (NavigationBoundary). */}
@@ -333,56 +347,60 @@ function WorkspaceMainAreaComponent({
                         <ChatIntegrationOpenContext.Provider
                           value={routeOpen ? null : onOpenIntegration}
                         >
-                          <PaneTree
-                            {...sessionPaneProps}
-                            previewSessionId={tab.previewSessionId}
-                            sessionOutlet={
-                              voiceWorkspaceOutlet?.kind === "session"
-                                ? voiceWorkspaceOutlet
-                                : undefined
-                            }
-                            visible={tab.id === activeTabId && !inboxViewOpen}
-                            layout={tab.layout}
-                            maximizedPaneId={
-                              maximizedPane?.tabId === tab.id ? maximizedPane.paneId : null
-                            }
-                            onToggleMaximizePane={onToggleMaximizePane}
-                            editorPanes={tabPanes(tab)}
-                            dirtyFileIds={dirtyFiles}
-                            fileErrorCounts={fileErrorCounts}
-                            focusedId={
-                              tab.id === activeTabId &&
-                              !inboxViewOpen &&
-                              !tab.diffFocused &&
-                              !projectTerminalFocused
-                                ? tab.focusedId
-                                : ""
-                            }
-                            addToChatSessionId={
-                              tab.id === activeTabId ? activeSessionId : undefined
-                            }
-                            composerFocused={composerFocused && !projectTerminalFocused}
-                            composerFocusToken={composerFocusToken}
-                            onSelectFile={onSelectFileSurface}
-                            onCloseFile={onCloseFile}
-                            onCloseOtherFiles={onCloseOtherFiles}
-                            onOpenInNewWindow={onOpenFileInNewWindow}
-                            onPinFile={onPinFile}
-                            onReorderFiles={onReorderFiles}
-                            onFileDirtyChange={onFileDirtyChange}
-                            onFileErrorCountChange={onFileErrorCountChange}
-                            transcriptPool={transcriptPool}
-                            onRatio={(splitId, index, ratio) =>
-                              onRatio(tab.id, splitId, index, ratio)
-                            }
-                            editorNavigation={editorNavigation}
-                            onUpdatePlan={onUpdatePlan}
-                            onMovePane={onMovePane}
-                            onMoveFile={onMoveFileBetweenPanes}
-                            onDetachPane={onDetachPane}
-                            onPopOutPane={onPopOutPane}
-                            onTerminalMetaChange={onTerminalMetaChange}
-                          />
+                          <SubagentOpenContext.Provider
+                            value={routeOpen ? null : subagentOpenActions}
+                          >
+                            <PaneTree
+                              {...sessionPaneProps}
+                              previewSessionId={tab.previewSessionId}
+                              sessionOutlet={
+                                voiceWorkspaceOutlet?.kind === "session"
+                                  ? voiceWorkspaceOutlet
+                                  : undefined
+                              }
+                              visible={tab.id === activeTabId && !inboxViewOpen}
+                              layout={tab.layout}
+                              maximizedPaneId={
+                                maximizedPane?.tabId === tab.id ? maximizedPane.paneId : null
+                              }
+                              onToggleMaximizePane={onToggleMaximizePane}
+                              editorPanes={tabPanes(tab)}
+                              dirtyFileIds={dirtyFiles}
+                              fileErrorCounts={fileErrorCounts}
+                              focusedId={
+                                tab.id === activeTabId &&
+                                !inboxViewOpen &&
+                                !tab.diffFocused &&
+                                !projectTerminalFocused
+                                  ? tab.focusedId
+                                  : ""
+                              }
+                              addToChatSessionId={
+                                tab.id === activeTabId ? activeSessionId : undefined
+                              }
+                              composerFocused={composerFocused && !projectTerminalFocused}
+                              composerFocusToken={composerFocusToken}
+                              onSelectFile={onSelectFileSurface}
+                              onCloseFile={onCloseFile}
+                              onCloseOtherFiles={onCloseOtherFiles}
+                              onOpenInNewWindow={onOpenFileInNewWindow}
+                              onPinFile={onPinFile}
+                              onReorderFiles={onReorderFiles}
+                              onFileDirtyChange={onFileDirtyChange}
+                              onFileErrorCountChange={onFileErrorCountChange}
+                              transcriptPool={transcriptPool}
+                              onRatio={(splitId, index, ratio) =>
+                                onRatio(tab.id, splitId, index, ratio)
+                              }
+                              editorNavigation={editorNavigation}
+                              onUpdatePlan={onUpdatePlan}
+                              onMovePane={onMovePane}
+                              onMoveFile={onMoveFileBetweenPanes}
+                              onDetachPane={onDetachPane}
+                              onPopOutPane={onPopOutPane}
+                              onTerminalMetaChange={onTerminalMetaChange}
+                            />
+                          </SubagentOpenContext.Provider>
                         </ChatIntegrationOpenContext.Provider>
                       )}
                     </div>
