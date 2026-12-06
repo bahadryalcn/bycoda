@@ -139,6 +139,24 @@ it("looks up an explicitly selected remote branch without creating a worktree", 
   expect(workspaceRequest).toHaveBeenCalledTimes(1);
 });
 
+it("finds a base branch whose tip lies beyond the first history page", async () => {
+  const filler = Array.from({ length: 200 }, (_, index) => ({ sha: `filler-${index}`, refs: [] }));
+  vi.mocked(gitHistory).mockImplementation((async (
+    _cwd: string,
+    _limit: number,
+    _all: boolean,
+    skip = 0,
+  ) => ({
+    head: "main-sha",
+    commits:
+      skip === 0
+        ? filler
+        : [{ sha: "old-release-sha", refs: [{ name: "origin/old-release", kind: "remote" }] }],
+  })) as never);
+  const result = await loadWorkspaceCreation("/project", "origin/old-release");
+  expect(result.preview?.baseCommit).toBe("old-release-sha");
+});
+
 it("never presents an unavailable Git status as zero excluded paths", async () => {
   vi.mocked(fetchGitIndex).mockRejectedValue(new Error("Git status unavailable"));
   await expect(loadWorkspaceCreation("/project")).rejects.toThrow("Git status unavailable");

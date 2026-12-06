@@ -122,6 +122,10 @@ async function readWorkspacePolicy(cwd: string, choice?: WorkspaceMode): Promise
   return { policy: resolved.policy };
 }
 
+const HISTORY_PAGE = 200;
+/** Commits of the all-refs walk searched for a base branch tip before giving up. */
+const HISTORY_SEARCH_LIMIT = 10_000;
+
 async function readWorkspacePreview(
   cwd: string,
   selectedBase: string | undefined,
@@ -143,11 +147,13 @@ async function readWorkspacePreview(
     baseRef === "HEAD" || index.branch === normalized
       ? index.head || undefined
       : trees.worktrees.find((tree) => tree.branch === normalized)?.head;
-  if (!baseCommit) {
-    const history = await gitHistory(cwd, 200, true);
-    baseCommit = history.commits.find(
+  // A branch whose tip lies beyond the first page of the all-refs walk is found by paging on.
+  for (let skip = 0; !baseCommit && skip < HISTORY_SEARCH_LIMIT; skip += HISTORY_PAGE) {
+    const { commits } = await gitHistory(cwd, HISTORY_PAGE, true, skip);
+    baseCommit = commits.find(
       (commit) => commit.sha === baseRef || commit.refs.some((ref) => ref.name === normalized),
     )?.sha;
+    if (commits.length < HISTORY_PAGE) break;
   }
   if (!baseCommit)
     throw new Error(
