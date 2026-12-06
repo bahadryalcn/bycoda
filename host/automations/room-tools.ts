@@ -6,7 +6,10 @@ import type {
   RoomManagementResult,
 } from "../assistant/management/assistant-management-turn";
 import type { ServerBindings } from "../server/bindings";
-import { roomOperationReadOnly } from "../assistant/management/assistant-permissions";
+import {
+  preEffectError,
+  roomOperationReadOnly,
+} from "../assistant/management/assistant-permissions";
 import type { RoomAutomationChildren } from "./room-children";
 
 const uncertain = (value: unknown, depth = 0): boolean => {
@@ -129,7 +132,7 @@ export function roomAutomationTools(
       authorized: () => Promise<boolean>,
       signal: AbortSignal,
     ) {
-      if (!ports.roomManagement) throw new Error("Room tool dispatcher unavailable.");
+      if (!ports.roomManagement) throw preEffectError("Room tool dispatcher unavailable.");
       const owned = children?.supports(call.action);
       if (
         (call.family !== "social" && detachedWork.has(call.action) && !(children && owned)) ||

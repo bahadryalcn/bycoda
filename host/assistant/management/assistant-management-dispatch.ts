@@ -38,6 +38,7 @@ import { isRoomBrowserAction } from "../room/assistant-room-browser";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isLiveStreamConversationTool, isSocialLiveStreamTool } from "../../live-stream/tools";
 import { unwrapRoomNativeResult } from "../native/assistant-native-library-proof";
+import { markPreEffect } from "./assistant-permissions";
 
 const projectCaptures = new AsyncLocalStorage<{ open: boolean; projects: Map<string, string> }>();
 /** Called only by the trusted native-scope owner while its physical effect lease is held. */
@@ -293,37 +294,41 @@ export function createRoomManagementDispatcher(ports: {
       )
         throw new Error("Room thread identity or target changed.");
     };
-    if (
-      !call.threadId ||
-      !call.requestId ||
-      call.requestId.length > 200 ||
-      !call.input ||
-      typeof call.input !== "object" ||
-      Array.isArray(call.input)
-    )
-      throw new Error("Invalid Room management request.");
-    if (call.family === "conversation") {
-      if (isAssistantObservationAction(call.action))
-        validateAssistantObservationInput(call.action, call.input);
-      else validateConversationTool(call.action, call.input);
-    } else {
+    try {
       if (
-        !call.projectId &&
-        !(call.family === "social" && (call.accountId || call.action === "accounts.list"))
+        !call.threadId ||
+        !call.requestId ||
+        call.requestId.length > 200 ||
+        !call.input ||
+        typeof call.input !== "object" ||
+        Array.isArray(call.input)
       )
+        throw new Error("Invalid Room management request.");
+      if (call.family === "conversation") {
+        if (isAssistantObservationAction(call.action))
+          validateAssistantObservationInput(call.action, call.input);
+        else validateConversationTool(call.action, call.input);
+      } else {
+        if (
+          !call.projectId &&
+          !(call.family === "social" && (call.accountId || call.action === "accounts.list"))
+        )
+          throw new Error(
+            "Choose a visible project or authorized social account for this Room tool family.",
+          );
+        parseVoiceToolCall(call);
+      }
+      if (!roomManagementToolAllowed(call.family, call.action, call.projectId))
         throw new Error(
-          "Choose a visible project or authorized social account for this Room tool family.",
+          "This Room operation requires another owner workflow or an explicit project.",
         );
-      parseVoiceToolCall(call);
+      await check();
+      if (call.projectId && !(await ports.visibleProject(call.projectId, call.threadId, admission)))
+        throw new Error(PROJECT_NOT_VISIBLE);
+      await check();
+    } catch (error) {
+      throw markPreEffect(error);
     }
-    if (!roomManagementToolAllowed(call.family, call.action, call.projectId))
-      throw new Error(
-        "This Room operation requires another owner workflow or an explicit project.",
-      );
-    await check();
-    if (call.projectId && !(await ports.visibleProject(call.projectId, call.threadId, admission)))
-      throw new Error(PROJECT_NOT_VISIBLE);
-    await check();
     const captured = { open: true, projects: new Map<string, string>() };
     let raw: unknown;
     try {

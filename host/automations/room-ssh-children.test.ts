@@ -167,3 +167,25 @@ it("unknown Native process or I/O retirement remains held and never exposes outp
     .get();
   expect(JSON.parse(String(row!.value)).retired).toBeUndefined();
 });
+
+it("rethrows preEffect dispatch refusals immediately without polling Native SSH status", async () => {
+  const f = await fixture();
+  const refusal = Object.assign(new Error("Assistant permission does not allow this operation."), {
+    preEffect: true as const,
+  });
+  await expect(
+    f.children.withChild(
+      f.call,
+      f.parent,
+      new AbortController().signal,
+      async () => true,
+      async () => {
+        throw refusal;
+      },
+    ),
+  ).rejects.toBe(refusal);
+  expect(f.relay).not.toHaveBeenCalled();
+  expect(
+    await f.store.db.prepare("SELECT value FROM metadata WHERE key='room-ssh-child:request'").get(),
+  ).toBeUndefined();
+});
