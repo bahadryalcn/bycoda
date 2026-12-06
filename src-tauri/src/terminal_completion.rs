@@ -70,11 +70,7 @@ pub(crate) fn suggestions(shell: &str, prefix: &str) -> Vec<String> {
 /// The catalog is rebuilt by one request at a time and outside the lock (spawning the
 /// shell and walking PATH can take seconds); concurrent requests answer from the stale
 /// catalog, or with nothing, instead of waiting for it.
-fn suggestions_with(
-    shell: &str,
-    prefix: &str,
-    load: impl FnOnce(&str) -> Catalog,
-) -> Vec<String> {
+fn suggestions_with(shell: &str, prefix: &str, load: impl FnOnce(&str) -> Catalog) -> Vec<String> {
     if prefix.trim().is_empty() || !safe_line(prefix) {
         return Vec::new();
     }
