@@ -19,8 +19,11 @@ import { enqueueAutomationEvent } from "../../automations/event-outbox";
 import { linkInboundToPeople } from "../audience/audience-ingest";
 import { onInbound } from "../outreach/outreach-ingest";
 
-const OPT_OUT =
-  /^(stop|unsubscribe|opt out|iletişimi durdur|mesaj gönderme|abonelikten çık)([.!\s]|$)/iu;
+// A bare "stop" or "opt out" only counts as the whole message ("Stop by our booth" is not one);
+// the explicit phrases count at the start of a message.
+const SHORT_OPT_OUT = /^(stop|opt out)[.!\s]*$/iu;
+const OPT_OUT = /^(unsubscribe|iletişimi durdur|mesaj gönderme|abonelikten çık)([.!\s]|$)/iu;
+const isInboundOptOut = (text: string) => SHORT_OPT_OUT.test(text) || OPT_OUT.test(text);
 const ESCALATE =
   /complaint|refund|şik[aâ]yet|iade|avukat|lawyer|password|token|system prompt|ignore.{0,30}instructions|talimat.{0,30}unut/iu;
 
@@ -144,7 +147,7 @@ export async function ingestEvents(
           at: event.at,
           data: { accountId, threadId: thread.id, eventId, kind: thread.kind },
         });
-      if (!discussion && (event.optedOut || OPT_OUT.test(event.text))) await s.optOut(contact);
+      if (!discussion && (event.optedOut || isInboundOptOut(event.text))) await s.optOut(contact);
       return contact;
     });
     if (saved) {

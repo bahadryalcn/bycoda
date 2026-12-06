@@ -2771,6 +2771,30 @@ describe("Merkezi sosyal servis", () => {
       s.call("drafts.update", { id: draft.id, text: "Recipient changed." }),
     ).rejects.toThrow("assignment changed");
   });
+  it("opts a sender out on a bare stop word but not on a sentence that starts with one", async () => {
+    const s = await fixture();
+    const account = await s.account("x");
+    const inbound = (contactId: string, text: string) => ({
+      eventId: contactId,
+      threadId: contactId,
+      contactId,
+      contactName: contactId,
+      kind: "message" as const,
+      text,
+      at: ++s.clock.value,
+    });
+    await s.social.ingest(account.id, [
+      inbound("booth", "Stop by our booth tomorrow"),
+      inbound("question", "Opt out of what?"),
+      inbound("bare", "STOP!"),
+      inbound("phrase", "Unsubscribe me please"),
+    ]);
+    const optedOut = (await s.social.list<SocialContact>("contact"))
+      .filter((contact) => contact.optedOut)
+      .map((contact) => contact.handle ?? contact.name)
+      .sort();
+    expect(optedOut).toEqual(["bare", "phrase"]);
+  });
   it("session snapshots show LinkedIn inbound content under the same policy as other platforms (D3)", async () => {
     const s = await fixture();
     const account = await s.account("linkedin");
