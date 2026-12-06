@@ -1,5 +1,4 @@
 import { remoteRequest } from "../../connections/public/connections";
-import { isLocalSyncMachine } from "../../connections/public/localSync";
 import { type HostProject, type RemoteMachine } from "../../connections/public/protocol";
 
 import {
@@ -10,6 +9,7 @@ import {
 } from "../../automations/public/hostMachines";
 import {
   collectMachineResults,
+  machineDisplayName,
   type LastGoodLists,
   type MachineResult,
 } from "../../automations/model/machineResults";
@@ -53,7 +53,7 @@ export function boardEpicsFromHost(
   return epics.map((epic) => ({
     ...epic,
     machineId: machine.id,
-    machineName: isLocalSyncMachine(machine) ? "this computer" : machine.name,
+    machineName: machineDisplayName(machine),
     projects: epic.projectIds.flatMap((id) => {
       const project = projects.find((entry) => entry.id === id);
       return project

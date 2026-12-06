@@ -20,6 +20,7 @@ import {
 import {
   type MachineResult,
   failedMachineNames,
+  machineDisplayName,
   staleMachineNames,
 } from "../../automations/model/machineResults";
 import {
@@ -378,7 +379,7 @@ export function useTaskBoardQueries(
       });
     const unreachable = machines
       .filter((_, index) => message(descriptions[index]?.data?.error))
-      .map((machine) => (isLocalSyncMachine(machine) ? "this computer" : machine.name));
+      .map(machineDisplayName);
     const outdated = machines
       .filter(
         (_, index) =>
@@ -386,7 +387,7 @@ export function useTaskBoardQueries(
           !descriptions[index].data!.error &&
           !descriptions[index].data!.capabilities.includes(HOST_TASKS),
       )
-      .map((machine) => (isLocalSyncMachine(machine) ? "this computer" : machine.name));
+      .map(machineDisplayName);
     const failedResults = results.filter((result) => !!message(resultFailure(result)));
     const problems = failedResults.map(
       (result) => `${result.machineName}: ${message(resultFailure(result))}`,

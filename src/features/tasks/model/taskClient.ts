@@ -19,6 +19,7 @@ import {
 } from "../../automations/model/hostAutomationClient";
 import {
   collectMachineResults,
+  machineDisplayName,
   type LastGoodLists,
   type MachineResult,
 } from "../../automations/model/machineResults";
@@ -144,10 +145,19 @@ export function missingMachinesNotice(
   const parts: string[] = [];
   const unreachable = (names: string[], shown: boolean) => {
     if (!names.length) return;
-    const one = names.length === 1;
-    parts.push(
-      `${names.join(", ")} ${one ? "isn’t" : "aren’t"} reachable right now, so ${one ? "its" : "their"} tasks ${shown ? "may be out of date" : "aren’t shown"}.`,
-    );
+    const p0 = names.join(", ");
+    if (names.length === 1)
+      parts.push(
+        shown
+          ? t("{p0} isn’t reachable right now, so its tasks may be out of date.", { p0 })
+          : t("{p0} isn’t reachable right now, so its tasks aren’t shown.", { p0 }),
+      );
+    else
+      parts.push(
+        shown
+          ? t("{p0} aren’t reachable right now, so their tasks may be out of date.", { p0 })
+          : t("{p0} aren’t reachable right now, so their tasks aren’t shown.", { p0 }),
+      );
   };
   unreachable(
     reach.unreachable.filter((name) => !stale.includes(name)),
@@ -157,10 +167,14 @@ export function missingMachinesNotice(
     reach.unreachable.filter((name) => stale.includes(name)),
     true,
   );
-  if (reach.outdated.length)
+  if (reach.outdated.length) {
+    const p0 = reach.outdated.join(", ");
     parts.push(
-      `Update bycoda Host on ${reach.outdated.join(", ")} to see ${reach.outdated.length === 1 ? "its" : "their"} tasks.`,
+      reach.outdated.length === 1
+        ? t("Update bycoda Host on {p0} to see its tasks.", { p0 })
+        : t("Update bycoda Host on {p0} to see their tasks.", { p0 }),
     );
+  }
   return parts.length ? parts.join(" ") : null;
 }
 
@@ -270,7 +284,7 @@ export function boardTaskFromHost(machine: RemoteMachine, cwd: string, task: Hos
   return {
     ...task,
     machineId: machine.id,
-    machineName: isLocalSyncMachine(machine) ? "this computer" : machine.name,
+    machineName: machineDisplayName(machine),
     cwd,
   };
 }
