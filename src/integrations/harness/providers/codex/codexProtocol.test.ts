@@ -467,6 +467,13 @@ describe("mapCodexNotification", () => {
     expect(mapped.events).toEqual([{ type: "reasoning.delta", text: "thinking…" }]);
   });
 
+  it("separates reasoning summary parts with the newline the completion snapshot uses", () => {
+    const part = (summaryIndex: number) =>
+      mapCodexNotification("item/reasoning/summaryPartAdded", { summaryIndex }).events;
+    expect(part(0)).toEqual([]);
+    expect(part(1)).toEqual([{ type: "reasoning.delta", text: "\n" }]);
+  });
+
   it("ignores userMessage items echoed by Codex", () => {
     const started = mapCodexNotification("item/started", {
       item: {

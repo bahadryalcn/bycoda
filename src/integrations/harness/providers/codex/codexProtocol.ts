@@ -524,6 +524,14 @@ export function mapCodexNotification(
     return { events: [{ type: "message.delta", text: delta }] };
   }
 
+  if (method === "item/reasoning/summaryPartAdded") {
+    // The completed item joins summary parts with "\n"; stream the same
+    // separator so the completion snapshot reconciles instead of repeating.
+    const index = typeof rec.summaryIndex === "number" ? rec.summaryIndex : 0;
+    if (index <= 0) return { events: [] };
+    return { events: [{ type: "reasoning.delta", text: "\n" }] };
+  }
+
   if (method === "item/reasoning/summaryTextDelta") {
     const delta = streamTextDelta(rec.delta);
     if (!delta) return { events: [] };
