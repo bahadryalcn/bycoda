@@ -1,8 +1,9 @@
 import type { SocialAccount } from "./social";
 
 /**
- * API accounts are renewed by the Host's due-refresh sweep (it renews when `expiresAt <= now + 60s`);
- * only an expiry this old means the renewal had its chance and failed.
+ * API accounts are renewed by the Host's due-refresh sweep (refresh-token platforms when
+ * `expiresAt <= now + 60s`, Instagram and Facebook a week ahead, since their expired token cannot
+ * renew); only an expiry this old means the renewal had its chance and failed.
  */
 export const API_SIGN_IN_GRACE_MS = 15 * 60_000;
 

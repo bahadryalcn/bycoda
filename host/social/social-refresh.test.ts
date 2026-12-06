@@ -358,4 +358,24 @@ describe("access-token renewal without a refresh token", () => {
     });
     expect(s.social.refreshCredential).toHaveBeenCalledOnce();
   });
+
+  it("renews an Instagram token days before expiry and keeps it while a renewal fails", async () => {
+    const s = await fixture();
+    const days = 3 * 24 * 60 * 60_000;
+    const instagram = await expiring(s, "IG", "instagram", { accessToken: OLD.accessToken }, days);
+    const x = await expiring(s, "X", "x", OLD, days);
+    s.social.refreshCredential = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    // A failed early renewal still serves the valid token instead of reporting it expired.
+    await expect(s.social.credentialFor(instagram.id)).resolves.toMatchObject({
+      accessToken: OLD.accessToken,
+    });
+    expect(s.social.refreshCredential).toHaveBeenCalledOnce();
+    // A refresh-token platform still waits for the last minute.
+    await expect(s.social.credentialFor(x.id)).resolves.toMatchObject({
+      accessToken: OLD.accessToken,
+    });
+    expect(s.social.refreshCredential).toHaveBeenCalledOnce();
+  });
 });
