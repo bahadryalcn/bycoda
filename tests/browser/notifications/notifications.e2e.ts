@@ -197,7 +197,7 @@ for (const theme of ["dark", "light"]) {
 }
 
 for (const theme of ["dark", "light"]) {
-  for (const width of [390, 800, 1280]) {
+  for (const width of [320, 390, 800, 1280]) {
     test(`${theme} at ${width}px: compact requests and expandable history`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
@@ -258,7 +258,23 @@ for (const theme of ["dark", "light"]) {
       ).toHaveCount(0);
       const row = panel.locator(".notification-history-item").first();
       const rowToggle = row.locator(".notification-row-toggle");
+      const time = row.locator(".notification-history-time");
       await rowToggle.focus();
+      const markRead = row.getByRole("button", { name: "Mark read", exact: true });
+      const dismiss = row.getByRole("button", { name: "Dismiss", exact: true });
+      await expect(markRead).toBeVisible();
+      await expect(dismiss).toBeVisible();
+      const rowTimeBounds = await time.boundingBox();
+      const markReadBounds = await markRead.boundingBox();
+      const dismissBounds = await dismiss.boundingBox();
+      expect(rowTimeBounds!.x + rowTimeBounds!.width).toBeLessThanOrEqual(markReadBounds!.x);
+      expect(markReadBounds!.x + markReadBounds!.width).toBeLessThanOrEqual(dismissBounds!.x);
+      await expect(time).toHaveCSS("opacity", "1");
+      await row.hover();
+      await expect(time).toHaveCSS("opacity", "1");
+      await row.screenshot({
+        path: `temp/verification/2026-11-11-notification-center/row-${theme}-${width}.png`,
+      });
       await page.keyboard.press("Enter");
       await expect(row.locator(".notification-history-path")).toBeVisible();
       await page.keyboard.press("Enter");
@@ -266,7 +282,10 @@ for (const theme of ["dark", "light"]) {
       expect(await list.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       // A conversation that is gone says so in its row and keeps the panel open.
       const gone = panel.locator(".notification-history-item").filter({ hasText: "old-gone" });
+      await expect(gone.locator(".notification-history-count")).toHaveText("×2");
       await gone.locator(".notification-row-toggle").click();
+      await expect(gone.locator(".notification-history-arrivals li")).toHaveCount(2);
+      await expect(gone.locator(".notification-history-time")).toHaveCount(0);
       await gone.getByRole("button", { name: "Open", exact: true }).click();
       await expect(page.getByText("This conversation is no longer available.")).toBeVisible();
       // One entry leaves on its own; the row is still expanded from the failed open.
@@ -276,16 +295,27 @@ for (const theme of ["dark", "light"]) {
       await page.screenshot({
         path: `temp/verification/2026-11-11-notification-center/${theme}-${width}.png`,
       });
-      // The clear question replaces the toolbar in place; Cancel brings the toolbar back.
-      await toolbar.getByRole("button", { name: "Clear all", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Clear", exact: true })).toBeVisible();
-      await expect(toolbar).toHaveCount(0);
+      const header = panel.getByRole("heading", { name: "Notifications", exact: true });
+      const headerBounds = await header.boundingBox();
+      const listBounds = await list.boundingBox();
+      const clearTrigger = toolbar.getByRole("button", { name: "Clear all", exact: true });
+      await clearTrigger.click();
+      const confirmation = page.getByRole("dialog", { name: "Clear history?", exact: true });
+      await expect(confirmation.getByRole("button", { name: "Clear", exact: true })).toBeVisible();
+      await expect(toolbar).toBeVisible();
+      expect(await header.boundingBox()).toEqual(headerBounds);
+      expect(await list.boundingBox()).toEqual(listBounds);
       expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       await page.screenshot({
         path: `temp/verification/2026-11-11-notification-center/confirm-${theme}-${width}.png`,
       });
-      await page.getByRole("button", { name: "Cancel", exact: true }).click();
-      await expect(toolbar).toBeVisible();
+      await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(clearTrigger).toBeFocused();
+      await clearTrigger.click();
+      await page.keyboard.press("Escape");
+      await expect(confirmation).toHaveCount(0);
+      await expect(panel).toBeVisible();
+      await expect(clearTrigger).toBeFocused();
       const toggle = toolbar.getByRole("button", { name: "Show request popups", exact: true });
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
@@ -306,7 +336,7 @@ test("empty state, persisted preferences and clearing history", async ({ page })
     page.getByRole("region", { name: "Notifications", exact: true }).getByRole("article").first(),
   ).toBeVisible();
   await page.getByRole("button", { name: "Show request popups", exact: true }).click();
-  // Clearing asks in place, in the sheet header, and only empties it once the write is confirmed.
+  // Clearing only empties the list once the write is confirmed.
   await page.getByRole("button", { name: "Clear all", exact: true }).click();
   // A press right after the question opens is its own tail, not an answer.
   await page.waitForTimeout(400);
@@ -354,7 +384,7 @@ for (const theme of ["light", "dark"])
 
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800]) {
-    test(`header options share one icon row ${theme} ${width}`, async ({ page }) => {
+    test(`header options share one row ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`/tests/browser/notifications/notifications.html?theme=${theme}`);
@@ -362,7 +392,7 @@ for (const theme of ["light", "dark"])
       const settings = page.getByRole("group", { name: "Notification options", exact: true });
       const buttons = settings.getByRole("button");
       await expect(buttons.first()).toBeVisible();
-      // The options are icon buttons on one line: same top, same height, no wrapped row.
+      // The labeled toggle and the remaining toolbar buttons share one line.
       const boxes = await Promise.all((await buttons.all()).map(async (b) => b.boundingBox()));
       expect(boxes.length).toBeGreaterThanOrEqual(2);
       for (const box of boxes) {
