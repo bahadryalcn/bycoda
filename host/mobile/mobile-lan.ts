@@ -1,8 +1,8 @@
 import { createServer, request as httpRequest, type IncomingMessage } from "node:http";
 import { DEVICE_PROOF_HEADER, DEVICE_PROOF_MAX_BYTES } from "../../src/integrations/device-proof";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   isLanAddress,
   isTailnetAddress,
@@ -19,6 +19,7 @@ import { MOBILE_INGRESS_HEADER } from "../security/ingress";
 import { createMobileWssGateway } from "../security/mobile-wss";
 import { GATEWAY_ADMISSION, OVER_CAPACITY_HTTP_RESPONSE } from "../security/gateway-admission";
 import type { MobileTlsAuthority, MobileTlsMaterial } from "../security/mobile-tls";
+import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
 import {
   currentHostname,
   currentNetworkInterfaces,
@@ -399,33 +400,39 @@ export class MobileLanAccess {
   private readonly accepts: (address: string) => boolean;
   private readonly slotOffset: number;
 
+  private parseSaved(text: string): {
+    saved: SavedAccess;
+    identity: ReturnType<typeof createLanIdentity>;
+  } {
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      throw new Error("Invalid saved LAN access");
+    const saved = parsed as SavedAccess;
+    if (
+      typeof saved.enabled !== "boolean" ||
+      typeof saved.key !== "string" ||
+      (saved.address !== undefined &&
+        (typeof saved.address !== "string" || !this.accepts(saved.address))) ||
+      (saved.interfaceName !== undefined &&
+        (typeof saved.interfaceName !== "string" ||
+          !saved.interfaceName ||
+          saved.interfaceName.length > 256)) ||
+      (saved.port !== undefined &&
+        (!Number.isInteger(saved.port) || saved.port < 1 || saved.port > 65535)) ||
+      (saved.tlsPort !== undefined &&
+        (!Number.isInteger(saved.tlsPort) || saved.tlsPort < 1 || saved.tlsPort > 65535))
+    )
+      throw new Error("Invalid saved LAN access");
+    return { saved, identity: createLanIdentity(saved.key) };
+  }
   private load(): Promise<void> {
     if (this.loading) return this.loading;
     const attempt = (async () => {
-      let text: string;
-      try {
-        text = await readFile(this.file, "utf8");
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-        throw error;
-      }
-      const saved = JSON.parse(text) as SavedAccess;
-      if (
-        typeof saved.enabled !== "boolean" ||
-        typeof saved.key !== "string" ||
-        (saved.address !== undefined && !this.accepts(saved.address)) ||
-        (saved.interfaceName !== undefined &&
-          (typeof saved.interfaceName !== "string" ||
-            !saved.interfaceName ||
-            saved.interfaceName.length > 256)) ||
-        (saved.port !== undefined &&
-          (!Number.isInteger(saved.port) || saved.port < 1 || saved.port > 65535)) ||
-        (saved.tlsPort !== undefined &&
-          (!Number.isInteger(saved.tlsPort) || saved.tlsPort < 1 || saved.tlsPort > 65535))
-      )
-        throw new Error("Invalid saved LAN access");
-      this.identity = createLanIdentity(saved.key);
-      this.saved = saved;
+      const result = await readStateFile(this.file, (text) => this.parseSaved(text));
+      // Corrupt state is retained as an evidence copy; phone access starts disabled.
+      if (result.status !== "ok") return;
+      this.identity = result.value.identity;
+      this.saved = result.value.saved;
     })();
     this.loading = attempt;
     // A rejected load must not be cached forever; let a later call retry.
@@ -436,9 +443,7 @@ export class MobileLanAccess {
   }
   private async persist(saved: SavedAccess) {
     await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
-    const temp = `${this.file}.${randomUUID()}.tmp`;
-    await writeFile(temp, JSON.stringify(saved), { mode: 0o600, flag: "wx" });
-    await rename(temp, this.file);
+    await writeFileAtomic(this.file, JSON.stringify(saved), { mode: 0o600 });
     this.saved = saved;
   }
   async status({ includeNetworkHint = true } = {}): Promise<MobileAccessStatus> {
@@ -654,11 +659,11 @@ export class MobileLanAccess {
           const secure = wss;
           this.startTlsRenewal(secure, selected, tlsPort, material);
           wss.on("error", () => {
-            if (this.wssGateway === secure) void this.closeGateway();
+            if (this.wssGateway === secure) void this.closeGateway().catch(() => {});
           });
         }
         gateway.on("error", () => {
-          if (this.gateway === gateway) void this.closeGateway();
+          if (this.gateway === gateway) void this.closeGateway().catch(() => {});
         });
         return await this.status();
       } catch (error) {

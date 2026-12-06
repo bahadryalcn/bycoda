@@ -9,7 +9,7 @@ import {
   hkdfSync,
   randomBytes,
 } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -420,11 +420,12 @@ describe("encrypted mobile LAN access", () => {
     await disabled.close();
   });
 
-  it("retries a failed saved-state load and preserves the exact saved port when it is busy", async () => {
+  it("retries an unreadable saved-state load and preserves the exact saved port when it is busy", async () => {
     const folder = await mkdtemp(join(tmpdir(), "bycoda-mobile-lan-"));
     folders.push(folder);
     const file = join(folder, "mobile-lan.json");
-    await writeFile(file, "{not json");
+    // A directory at the target path causes EISDIR on readFile, which readStateFile rethrows.
+    await mkdir(file);
     const ports: number[] = [];
     const make: typeof createLanGateway = () => {
       const gateway = createServer();
@@ -455,6 +456,7 @@ describe("encrypted mobile LAN access", () => {
       make,
     );
     await expect(access.status()).rejects.toThrow();
+    await rm(file, { recursive: true, force: true });
     await writeFile(
       file,
       JSON.stringify({
@@ -473,6 +475,172 @@ describe("encrypted mobile LAN access", () => {
     });
     expect(status.endpoint).toBeUndefined();
     expect(JSON.parse(await readFile(file, "utf8")).port).toBe(43210);
+    await access.close();
+  });
+
+  it.each([
+    {
+      label: "empty mobile-lan.json",
+      filename: "mobile-lan.json",
+      mode: "lan" as const,
+      address: "192.168.1.20",
+      payload: "",
+    },
+    {
+      label: "truncated mobile-lan.json",
+      filename: "mobile-lan.json",
+      mode: "lan" as const,
+      address: "192.168.1.20",
+      payload: '{"enabled":true',
+    },
+    {
+      label: "invalid-shape mobile-lan.json",
+      filename: "mobile-lan.json",
+      mode: "lan" as const,
+      address: "192.168.1.20",
+      payload: JSON.stringify({ enabled: "yes", key: 123 }),
+    },
+    {
+      label: "invalid-key mobile-lan.json",
+      filename: "mobile-lan.json",
+      mode: "lan" as const,
+      address: "192.168.1.20",
+      payload: JSON.stringify({ enabled: true, key: "not-a-valid-key" }),
+    },
+    {
+      label: "empty mobile-tailnet.json",
+      filename: "mobile-tailnet.json",
+      mode: "tailscale" as const,
+      address: "100.64.0.10",
+      payload: "",
+    },
+    {
+      label: "corrupt mobile-tailnet.json",
+      filename: "mobile-tailnet.json",
+      mode: "tailscale" as const,
+      address: "100.64.0.10",
+      payload: "{not json",
+    },
+  ])(
+    "quarantines $label, treats phone access as disabled, and recovers on enable",
+    async ({ filename, mode, address, payload }) => {
+      const folder = await mkdtemp(join(tmpdir(), "bycoda-mobile-lan-"));
+      folders.push(folder);
+      const file = join(folder, filename);
+      await writeFile(file, payload);
+      const make: typeof createLanGateway = () => {
+        const gateway = createServer();
+        vi.spyOn(gateway, "listen").mockImplementation((...args: unknown[]) => {
+          (args.at(-1) as () => void)();
+          return gateway;
+        });
+        vi.spyOn(gateway, "address").mockReturnValue({
+          address,
+          port: 25010,
+          family: "IPv4",
+        });
+        return gateway;
+      };
+      const access = new MobileLanAccess(
+        file,
+        "pc",
+        () => 3776,
+        () => [address],
+        make,
+        undefined,
+        mode,
+      );
+      await expect(access.start()).resolves.toBeUndefined();
+      expect(await access.status()).toMatchObject({
+        mode,
+        state: "setup-required",
+        addresses: [address],
+      });
+      expect(await access.disable()).toMatchObject({
+        mode,
+        state: "setup-required",
+        addresses: [address],
+      });
+      const entries = await readdir(folder);
+      const evidence = entries.filter((name) => name.startsWith(`${filename}.corrupt-`));
+      expect(evidence).toHaveLength(1);
+      expect(await readFile(join(folder, evidence[0]), "utf8")).toBe(payload);
+
+      const enabled = await access.enable();
+      expect(enabled).toMatchObject({
+        mode,
+        state: "ready",
+        endpoint: `http://${address}:25010`,
+      });
+      const persisted = JSON.parse(await readFile(file, "utf8")) as {
+        enabled: boolean;
+        address: string;
+        port: number;
+        key: string;
+      };
+      expect(persisted).toMatchObject({ enabled: true, address, port: 25010 });
+      expect(typeof persisted.key).toBe("string");
+      expect((await readdir(folder)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+      await access.close();
+
+      // A fresh instance starts cleanly from the repaired state file.
+      const restarted = new MobileLanAccess(
+        file,
+        "pc",
+        () => 3776,
+        () => [address],
+        make,
+        undefined,
+        mode,
+      );
+      await restarted.start();
+      expect(await restarted.status()).toMatchObject({
+        mode,
+        state: "ready",
+        lanKey: enabled.lanKey,
+      });
+      await restarted.close();
+    },
+  );
+
+  it("persists state atomically with restrictive permissions and no leftover temp files", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "bycoda-mobile-lan-"));
+    folders.push(folder);
+    const stateDir = join(folder, "nested");
+    const file = join(stateDir, "mobile-lan.json");
+    const make: typeof createLanGateway = () => {
+      const gateway = createServer();
+      vi.spyOn(gateway, "listen").mockImplementation((...args: unknown[]) => {
+        (args.at(-1) as () => void)();
+        return gateway;
+      });
+      vi.spyOn(gateway, "address").mockReturnValue({
+        address: "192.168.1.20",
+        port: 25020,
+        family: "IPv4",
+      });
+      return gateway;
+    };
+    const access = new MobileLanAccess(
+      file,
+      "pc",
+      () => 3776,
+      () => ["192.168.1.20"],
+      make,
+    );
+    await access.enable();
+    await access.disable();
+    const saved = JSON.parse(await readFile(file, "utf8")) as {
+      enabled: boolean;
+      address: string;
+      port: number;
+    };
+    expect(saved).toMatchObject({ enabled: false, address: "192.168.1.20", port: 25020 });
+    expect(await readdir(stateDir)).toEqual(["mobile-lan.json"]);
+    if (process.platform !== "win32") {
+      expect((await stat(stateDir)).mode & 0o777).toBe(0o700);
+      expect((await stat(file)).mode & 0o777).toBe(0o600);
+    }
     await access.close();
   });
 
