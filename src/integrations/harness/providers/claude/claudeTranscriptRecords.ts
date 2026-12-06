@@ -18,7 +18,51 @@ export function isReplayableRecord(rec: Record<string, unknown>): boolean {
   if (type !== "user" && type !== "assistant") return false;
   // Subagent traffic is already represented by the Agent tool row on the
   // parent message; replaying it too would duplicate the work inline.
-  return rec.isSidechain !== true;
+  if (rec.isSidechain === true) return false;
+  return type !== "user" || !isNoticeRecord(rec);
+}
+
+/** Notices Claude Code stores with the user role that nobody typed (same list as the picker). */
+const NOTICE_PREFIXES = [
+  "<local-command",
+  "Caveat:",
+  "<system-reminder>",
+  "<task-notification",
+  "[Request interrupted",
+  "<bash-",
+];
+
+/** The text a plain user record starts with; undefined for tool results and non-text content. */
+function leadingText(rec: Record<string, unknown>): string | undefined {
+  const content = (rec.message as Record<string, unknown> | undefined)?.content;
+  if (typeof content === "string") return content.trim();
+  if (!Array.isArray(content)) return undefined;
+  const blocks = content as Array<Record<string, unknown>>;
+  if (blocks.some((block) => block?.type === "tool_result")) return undefined;
+  const first = blocks.find((block) => block?.type === "text");
+  return typeof first?.text === "string" ? first.text.trim() : undefined;
+}
+
+function isNoticeRecord(rec: Record<string, unknown>): boolean {
+  const content = (rec.message as Record<string, unknown> | undefined)?.content;
+  const hasToolResult =
+    Array.isArray(content) &&
+    (content as Array<Record<string, unknown>>).some((block) => block?.type === "tool_result");
+  if (hasToolResult) return false;
+  if (rec.isMeta === true) return true;
+  const text = leadingText(rec);
+  return !!text && NOTICE_PREFIXES.some((prefix) => text.startsWith(prefix));
+}
+
+/** `<command-name>/model</command-name><command-args>x</command-args>` as `/model x`. */
+function slashCommandPrompt(text: string): string | undefined {
+  if (!text.startsWith("<command-name>") && !text.startsWith("<command-message>")) return undefined;
+  const tag = (name: string) =>
+    text.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1]?.trim() ?? "";
+  const name = tag("command-name");
+  if (!name) return undefined;
+  const args = tag("command-args");
+  return args ? `${name} ${args}` : name;
 }
 
 /**
@@ -32,7 +76,9 @@ export function userPromptText(
   const message = rec.message as Record<string, unknown> | undefined;
   const content = message?.content;
   if (typeof content === "string")
-    return content.trim() ? { text: content.trim(), attachments: [] } : undefined;
+    return content.trim()
+      ? { text: slashCommandPrompt(content.trim()) ?? content.trim(), attachments: [] }
+      : undefined;
   if (!Array.isArray(content)) return undefined;
   const blocks = content as Array<Record<string, unknown>>;
   if (blocks.some((block) => block?.type === "tool_result")) return undefined;
@@ -81,7 +127,9 @@ export function userPromptText(
   ]
     .filter(Boolean)
     .join("\n");
-  return text || attachments.length ? { text, attachments } : undefined;
+  return text || attachments.length
+    ? { text: slashCommandPrompt(text) ?? text, attachments }
+    : undefined;
 }
 
 export function timestampOf(rec: Record<string, unknown>): number | undefined {
