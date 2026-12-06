@@ -2086,10 +2086,109 @@ export class HostEngine {
     }
   }
 
+  /**
+   * A title waits for a model reply, often for seconds. The caller holds only this
+   * conversation's operation key, never the writer: validation and the commit each take
+   * a short session scope, so other conversations' events and commands are not held behind
+   * the provider. The key still orders this conversation's sends, events and deletion.
+   */
   private async regenerateTitleCommand(
-    command: Extract<HostCommand, { type: "regenerateTitle" }>,
-    signature: string,
+    raw: unknown,
+    admission: EngineCommandAdmission | undefined,
   ): Promise<CommandReceipt> {
+    const prepared = await this.sessionScope(
+      String((raw as { sessionId: unknown }).sessionId),
+      () => this.prepareTitleRegeneration(raw, admission),
+    );
+    if (prepared.receipt) return prepared.receipt;
+    const { command, signature, original, value, message, provider, providerAccountId } = prepared;
+    const id = command.sessionId;
+    const activity = this.reserveProviderActivity(id, provider);
+    let generated;
+    let entered = false;
+    const utilityProof = utilityCompletionProof();
+    try {
+      await activity.start(() => this.executionActivity(value, "provider"), command.harness);
+      entered = true;
+      generated = await this.withProviderRun(
+        value,
+        (operationContext) =>
+          provider.generateTitle!({
+            sessionId: id,
+            cwd: value.session.cwd,
+            message,
+            model: command.model,
+            modelSettings: command.modelSettings,
+            providerAccountId,
+            operationContext,
+          }),
+        true,
+        utilityProof,
+      );
+      if (!utilityProof.completed) this.retainProvider(id, provider);
+    } catch (error) {
+      if (entered) this.retainProvider(id, provider);
+      activity.recordFailure(error);
+      throw error;
+    } finally {
+      void activity.retainWarm().catch((error) => activity.recordFailure(error));
+      activity.bookkeepingFinished();
+    }
+    if (!generated) {
+      throw new Error("Could not generate a conversation title. Try again.");
+    }
+    const title = generated.title;
+    return this.sessionScope(id, async () => {
+      if (this.closing) throw new Error("Host is stopping");
+      await this.store.db.checkAuthorization();
+      await this.store.assertAuthority(id, original.authorityGeneration);
+      await this.flush(id);
+      const current = await this.store.session(id);
+      await this.managedWorkspace(current);
+      if (current.session.title !== command.expectedTitle)
+        throw new Error("Conversation title changed. Try again.");
+      return this.store.transaction(async () => {
+        const saved = await this.save(
+          {
+            ...current,
+            session: {
+              ...current.session,
+              title: formatSessionTitle(current.session.harness, title),
+            },
+          },
+          { type: "session.regeneratedTitle", commandId: command.commandId },
+        );
+        const receipt = {
+          commandId: command.commandId,
+          sessionId: id,
+          revision: saved.revision,
+          ...(saved.authorityGeneration === undefined
+            ? {}
+            : { authorityGeneration: saved.authorityGeneration }),
+        };
+        await this.store.recordReceipt(signature, receipt);
+        const live = this.live.get(id);
+        if (live) live.value = saved;
+        return receipt;
+      }, "critical");
+    });
+  }
+
+  /** Validates a title command and reads its transcript inside one short session scope. */
+  private async prepareTitleRegeneration(
+    raw: unknown,
+    admission: EngineCommandAdmission | undefined,
+  ) {
+    const rawId = String((raw as { sessionId: unknown }).sessionId);
+    if (admission) await admission.check({ phase: "command", sessionId: rawId });
+    if (this.closing) throw new Error("Host is stopping");
+    const command = parseCommand(raw);
+    if (command.type !== "regenerateTitle") throw new Error("Invalid title command");
+    await this.store.assertAuthority(command.sessionId, command.authorityGeneration);
+    this.store.db.assertWriteAdmission();
+    const signature = createHash("sha256").update(JSON.stringify(command)).digest("hex");
+    const previous = await this.store.receipt(command.commandId, signature);
+    if (previous) return { receipt: previous };
     const id = command.sessionId;
     if (this.rewinding.has(id)) throw new Error("A conversation change is in progress");
     await this.flush(id);
@@ -2133,72 +2232,7 @@ export class HostEngine {
         cwd: workspace?.path ?? original.session.cwd,
       },
     };
-    const activity = this.reserveProviderActivity(id, provider);
-    let generated;
-    let entered = false;
-    const utilityProof = utilityCompletionProof();
-    try {
-      await activity.start(() => this.executionActivity(value, "provider"), command.harness);
-      entered = true;
-      generated = await this.withProviderRun(
-        value,
-        (operationContext) =>
-          provider.generateTitle!({
-            sessionId: id,
-            cwd: value.session.cwd,
-            message,
-            model: command.model,
-            modelSettings: command.modelSettings,
-            providerAccountId,
-            operationContext,
-          }),
-        true,
-        utilityProof,
-      );
-      if (!utilityProof.completed) this.retainProvider(id, provider);
-    } catch (error) {
-      if (entered) this.retainProvider(id, provider);
-      activity.recordFailure(error);
-      throw error;
-    } finally {
-      void activity.retainWarm().catch((error) => activity.recordFailure(error));
-      activity.bookkeepingFinished();
-    }
-    if (!generated) {
-      throw new Error("Could not generate a conversation title. Try again.");
-    }
-    if (this.closing) throw new Error("Host is stopping");
-    await this.store.db.checkAuthorization();
-    await this.store.assertAuthority(id, original.authorityGeneration);
-    await this.flush(id);
-    const current = await this.store.session(id);
-    await this.managedWorkspace(current);
-    if (current.session.title !== command.expectedTitle)
-      throw new Error("Conversation title changed. Try again.");
-    return this.store.transaction(async () => {
-      const saved = await this.save(
-        {
-          ...current,
-          session: {
-            ...current.session,
-            title: formatSessionTitle(current.session.harness, generated.title),
-          },
-        },
-        { type: "session.regeneratedTitle", commandId: command.commandId },
-      );
-      const receipt = {
-        commandId: command.commandId,
-        sessionId: id,
-        revision: saved.revision,
-        ...(saved.authorityGeneration === undefined
-          ? {}
-          : { authorityGeneration: saved.authorityGeneration }),
-      };
-      await this.store.recordReceipt(signature, receipt);
-      const live = this.live.get(id);
-      if (live) live.value = saved;
-      return receipt;
-    }, "critical");
+    return { command, signature, original, value, message, provider, providerAccountId };
   }
 
   async updateSession(
@@ -2737,6 +2771,9 @@ export class HostEngine {
       typeof raw === "object" && raw !== null && "sessionId" in raw
         ? String(raw.sessionId)
         : `create:${typeof raw === "object" && raw !== null && "commandId" in raw ? raw.commandId : newRequestId()}`;
+    // Waits for a model reply: hold this conversation's key, and the writer only briefly.
+    if ((raw as { type?: unknown } | null)?.type === "regenerateTitle")
+      return this.operations.run(operationKey, () => this.regenerateTitleCommand(raw, admission));
     return this.sessionScope(
       operationKey,
       // An owner can revoke a durable grant while an earlier session operation is pending.
@@ -2838,8 +2875,7 @@ export class HostEngine {
                 .catch(() => undefined)
             : undefined;
         if (command.type === "contextual") return await this.contextualCommand(command, signature);
-        if (command.type === "regenerateTitle")
-          return this.regenerateTitleCommand(command, signature);
+        if (command.type === "regenerateTitle") throw new Error("Invalid title command");
         const prepared =
           command.type === "create" ? await this.preparedCreation(early, command) : undefined;
         if (command.type !== "create" && this.rewinding.has(command.sessionId))
