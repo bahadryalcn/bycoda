@@ -687,7 +687,77 @@ fn management_approval_project(request: &Value) -> Result<ApprovalProject, Strin
     })
 }
 
-/// The input the owner reviews: written file content becomes a bounded preview with its size and digest.
+/// Pretty-printed size limit of the reviewed input in the approval text.
+const MANAGEMENT_REVIEW_BYTES: usize = 32000;
+
+/// A bounded preview of `text` with its full size and digest; the operation hash binds the full text.
+fn review_preview(text: &str, chars: usize) -> Value {
+    let preview: String = text.chars().take(chars).collect();
+    let digest = format!("{:x}", Sha256::digest(text.as_bytes()));
+    let size = text.len();
+    let truncated = preview.len() < size;
+    json!({ "preview": preview, "truncated": truncated, "bytes": size, "sha256": digest })
+}
+
+fn review_size(value: &Value) -> usize {
+    serde_json::to_string_pretty(value).map_or(usize::MAX, |text| text.len())
+}
+
+/// Every string longer than `chars` becomes a bounded preview.
+fn bound_review_strings(value: &Value, chars: usize) -> Value {
+    match value {
+        Value::String(text) if text.chars().count() > chars => review_preview(text, chars),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| bound_review_strings(item, chars))
+                .collect(),
+        ),
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, item)| (key.clone(), bound_review_strings(item, chars)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// A stored record reduced to the fields that identify and version it, plus a digest of the whole.
+fn summarize_review_record(bounded: &Value, original: &Value) -> Value {
+    match (bounded, original) {
+        (Value::Array(items), Value::Array(originals)) => Value::Array(
+            items
+                .iter()
+                .zip(originals)
+                .map(|(item, original)| summarize_review_record(item, original))
+                .collect(),
+        ),
+        (Value::Object(fields), _) => {
+            let mut summary = serde_json::Map::new();
+            for key in ["id", "title", "name", "status", "createdAt", "updatedAt"] {
+                if let Some(value) = fields.get(key) {
+                    summary.insert(key.into(), value.clone());
+                }
+            }
+            let digest = format!(
+                "{:x}",
+                Sha256::digest(
+                    serde_json::to_string(original)
+                        .unwrap_or_default()
+                        .as_bytes()
+                )
+            );
+            summary.insert("sha256".into(), json!(digest));
+            Value::Object(summary)
+        }
+        _ => bounded.clone(),
+    }
+}
+
+/// The input the owner reviews: written file content becomes a bounded preview with its size and
+/// digest. An input too large for the approval text shortens its long strings, then reduces the
+/// stored `current` record to its identity, revision and digest.
 fn management_review_input(action: &str, input: &Value) -> Result<Value, String> {
     if !input.is_object() {
         return Err("Management input required".into());
@@ -698,12 +768,19 @@ fn management_review_input(action: &str, input: &Value) -> Result<Value, String>
             .get("content")
             .and_then(Value::as_str)
             .ok_or("File content required")?;
-        let preview: String = content.chars().take(8000).collect();
-        let digest = format!("{:x}", Sha256::digest(content.as_bytes()));
-        let size = content.len();
-        let truncated = preview.len() < size;
-        review_input["content"] =
-            json!({ "preview": preview, "truncated": truncated, "bytes": size, "sha256": digest });
+        review_input["content"] = review_preview(content, 8000);
+    }
+    for chars in [2000, 400] {
+        if review_size(&review_input) <= MANAGEMENT_REVIEW_BYTES {
+            break;
+        }
+        review_input = bound_review_strings(&review_input, chars);
+    }
+    if review_size(&review_input) > MANAGEMENT_REVIEW_BYTES {
+        if let (Some(bounded), Some(original)) = (review_input.get("current"), input.get("current"))
+        {
+            review_input["current"] = summarize_review_record(bounded, original);
+        }
     }
     Ok(review_input)
 }
@@ -842,7 +919,7 @@ fn management_approval_message(request: &Value) -> Result<(String, String), Stri
     let review_input = management_review_input(action, &operation["input"])?;
     let details =
         serde_json::to_string_pretty(&review_input).map_err(|_| "Invalid management input")?;
-    if details.len() > 32000 {
+    if details.len() > MANAGEMENT_REVIEW_BYTES {
         return Err("Management approval is too large".into());
     }
     let cwd = match management_approval_project(request)? {
@@ -1799,6 +1876,24 @@ mod tests {
             inbox_approval_message(&json!({"action":"list","cwd":"/project"}), "/project").is_err()
         );
         assert!(inbox_approval_message(&json!({"action":"pr-action","cwd":"/project","item":{"provider":"jira","kind":"jira","number":7},"prAction":"merge"}), "/project").is_err());
+    }
+    /// #1658: large reviewed inputs are shortened for review instead of refused.
+    #[test]
+    fn management_approval_shortens_large_notes_and_current_records() {
+        let mut request = json!({
+            "action":"management.write.authorize", "threadId":"thread", "projectId":"project",
+            "cwd":"C:\\project", "environmentId":"host",
+            "input":{"operation":{"action":"notes.update", "input":{"requestId":"note","noteInput":{"id":"note","expectedUpdatedAt":42,"body":"会議".repeat(40000)}}, "operationHash":"a".repeat(64)}}
+        });
+        let (message, _) = management_approval_message(&request).unwrap();
+        assert!(message.contains("truncated") && message.contains("sha256"));
+        let tasks: Vec<Value> = (0..100)
+            .map(|index| json!({"id": format!("task-{index}"), "title": "Task", "status": "queued", "updatedAt": index, "prompt": "p".repeat(300), "attemptHistory": vec!["summary ".repeat(30); 20]}))
+            .collect();
+        request["input"]["operation"]["action"] = json!("tasks.reorder");
+        request["input"]["operation"]["input"] = json!({"requestId":"reorder", "ids": (0..100).map(|index| format!("task-{index}")).collect::<Vec<_>>(), "current": tasks});
+        let (message, _) = management_approval_message(&request).unwrap();
+        assert!(message.contains("task-99") && message.len() < 40000);
     }
     #[test]
     fn management_approval_is_exact_bounded_and_never_accepts_arbitrary_actions() {
