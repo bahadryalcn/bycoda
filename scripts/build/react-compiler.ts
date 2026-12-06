@@ -1,7 +1,7 @@
 import babel from "@rolldown/plugin-babel";
 import { reactCompilerPreset } from "@vitejs/plugin-react";
 import type { Logger } from "babel-plugin-react-compiler";
-import { reactCompilerGuard } from "./reactCompilerGuard";
+import { invalidateGuardModules, reactCompilerGuard } from "./reactCompilerGuard";
 
 // Babel Compiler 1.0 exposes diagnostics through logger; reportDiagnostics is
 // an option of the native OXC compiler, which this pipeline does not use.
@@ -46,5 +46,13 @@ export function reactCompiler() {
   return [
     compilerPass(INFERRED, [NODE_MODULES, WORKERS], "infer"),
     compilerPass(/[\\/]src[\\/].*\.[jt]sx?$/, [NODE_MODULES, WORKERS, INFERRED], "annotation"),
+    {
+      // The dev server and watch builds report each changed file; the guard drops its import
+      // analysis when one it read changed. A one-shot build sees no changes and never rechecks.
+      name: "bycoda-react-compiler-guard-invalidate",
+      watchChange(id: string) {
+        invalidateGuardModules(id);
+      },
+    },
   ];
 }

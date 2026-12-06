@@ -548,17 +548,21 @@ function fileSignature(file: string): string {
   return `${stat.mtimeMs}:${stat.size}`;
 }
 
-/** Forget every analysis when any analyzed file changed or vanished: taint flows through
- * imports, so one edited helper can change the verdict of modules that import it. */
-function dropStaleModules(): void {
-  for (const [file, signature] of signatures) {
+/** Forget every analysis when an analyzed or unparsable file changed or vanished: taint flows
+ * through imports, so one edited helper can change the verdict of modules that import it. The
+ * dev server and watch builds call this per changed file; a one-shot build never needs it. */
+export function invalidateGuardModules(changed: string): void {
+  // Vite ids use forward slashes on Windows; resolved imports use the native separator.
+  for (const file of new Set([changed, resolve(changed)])) {
+    const signature = signatures.get(file);
+    if (signature === undefined && !unparsable.has(file)) continue;
     let current = "";
     try {
       current = fileSignature(file);
     } catch {
       // Deleted or unreadable: stale.
     }
-    if (current === signature) continue;
+    if (signature !== undefined && current === signature) continue;
     modules.clear();
     signatures.clear();
     reasons.clear();
@@ -607,7 +611,6 @@ export function reactCompilerGuard({ annotation = false }: { annotation?: boolea
       Program(program, state) {
         const file = state.filename;
         if (!file) return;
-        dropStaleModules();
         if (annotation && !/["']use memo["']/.test(state.file.code)) return;
         const tainted = taint(file, program);
         const report = process.env.BYCODA_COMPILER_GUARD_REPORT === "1";
