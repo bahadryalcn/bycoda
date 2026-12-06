@@ -211,15 +211,24 @@ export function previewReleasesToPrune(releases, kept = PREVIEW_RELEASES_KEPT) {
     .slice(kept);
 }
 
+/** Looks the feed up by tag: it falls off any fixed-size page of the newest releases. */
+export async function findPreviewFeed(token, repository, request = api) {
+  try {
+    const feed = await request(token, `repos/${repository}/releases/tags/${PREVIEW_FEED_TAG}`);
+    return feed?.tag_name === PREVIEW_FEED_TAG ? feed : undefined;
+  } catch (error) {
+    if (/HTTP 404/.test(error instanceof Error ? error.message : "")) return undefined;
+    throw error;
+  }
+}
+
 /**
  * Rolling `updater-feed` prerelease. The new feed is uploaded beside the old one, then
  * swapped by rename, so the feed URL is missing only between a delete and a rename.
  */
 async function publishPreviewFeed(token, candidate, packages) {
   const { repository } = candidate;
-  const releases = await api(token, `repos/${repository}/releases?per_page=100`);
-  assert(Array.isArray(releases) && releases.length <= 100, "Malformed release history");
-  let feed = releases.find((entry) => entry.tag_name === PREVIEW_FEED_TAG);
+  let feed = await findPreviewFeed(token, repository);
   if (!feed)
     feed = await mutate(token, `repos/${repository}/releases`, "POST", {
       tag_name: PREVIEW_FEED_TAG,

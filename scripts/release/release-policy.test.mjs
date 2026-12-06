@@ -14,6 +14,7 @@ import {
 } from "./release-candidate.mjs";
 import {
   changelogNotes,
+  findPreviewFeed,
   previewReleasesToPrune,
   revalidateSource,
   shouldReplacePreviewFeed,
@@ -412,5 +413,25 @@ test("a preview only publishes the commit that is still the tip of main", async 
   await assert.rejects(
     previewSourceIsMainTip({ ...args, sha: tip, request: async () => ({}) }),
     /Malformed main branch reference/,
+  );
+});
+
+test("the preview feed is found by tag and a missing feed is not an error", async () => {
+  const routes = [];
+  const found = await findPreviewFeed("fixture", "owner/repo", async (_token, route) => {
+    routes.push(route);
+    return { tag_name: "updater-feed", id: 7 };
+  });
+  assert.equal(found.id, 7);
+  assert.deepEqual(routes, ["repos/owner/repo/releases/tags/updater-feed"]);
+  const missing = await findPreviewFeed("fixture", "owner/repo", async () => {
+    throw new Error("GitHub source-check request failed: HTTP 404");
+  });
+  assert.equal(missing, undefined);
+  await assert.rejects(
+    findPreviewFeed("fixture", "owner/repo", async () => {
+      throw new Error("GitHub source-check request failed: HTTP 500");
+    }),
+    /HTTP 500/,
   );
 });
