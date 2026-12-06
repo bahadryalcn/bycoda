@@ -4,7 +4,7 @@ import { PRODUCT_IDENTITY } from "../../shared/lib/productIdentity";
 import { confirmInApp } from "../../shared/model/appConfirm";
 import { getIdentifier, getVersion } from "@tauri-apps/api/app";
 import { message } from "@tauri-apps/plugin-dialog";
-import { relaunch } from "@tauri-apps/plugin-process";
+import { invoke } from "@tauri-apps/api/core";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import { checkForAppUpdate } from "../../features/settings/model/updateChannel";
 import { announceUpdateAvailable } from "../../features/settings/model/sounds";
@@ -287,7 +287,9 @@ async function installPendingUpdateOnce(
     rememberInstalledUpdate(update.version);
     pendingUpdate = null;
     try {
-      await relaunch();
+      // The save-and-confirm quit run flushes drafts and asks about terminals and dirty files;
+      // plugin-process relaunch exits immediately and skips all of it.
+      await invoke("request_app_restart");
     } catch (err) {
       const detail = errorText(err);
       const error = t("The update was installed. Restart the app manually to finish.\n\n{p0}", {

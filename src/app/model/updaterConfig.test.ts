@@ -25,7 +25,7 @@ vi.mock("../../features/settings/model/updateChannel", () => ({
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ ask, message }));
 vi.mock("../../shared/ui/ToastRegion", () => ({ toast: { show: toastShow } }));
-vi.mock("@tauri-apps/plugin-process", () => ({ relaunch }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: relaunch }));
 vi.mock("../../features/settings/model/sounds", () => ({
   announceUpdateAvailable: vi.fn(),
 }));

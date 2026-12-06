@@ -23,7 +23,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 }));
 vi.mock("../../shared/ui/ToastRegion", () => ({ toast: { show: mocks.toastShow } }));
 vi.mock("../../shared/model/appConfirm", () => ({ confirmInApp: mocks.ask }));
-vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: mocks.relaunch }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.relaunch }));
 vi.mock("../../features/settings/model/updateChannel", () => ({ checkForAppUpdate: mocks.check }));
 vi.mock("../../features/settings/model/sounds", () => ({
   announceUpdateAvailable: mocks.announce,
@@ -100,6 +100,7 @@ describe("installPendingUpdate", () => {
     expect(mocks.ask).not.toHaveBeenCalled();
     expect(mocks.downloadAndInstall).toHaveBeenCalledOnce();
     expect(mocks.relaunch).toHaveBeenCalledOnce();
+    expect(mocks.relaunch).toHaveBeenCalledWith("request_app_restart");
   });
 
   it("keeps markdown release notes out of the plain confirmation message and sizes the modal for them", async () => {
