@@ -251,6 +251,11 @@ export async function prepareCuaDriver(options = {}, deps = {}) {
     );
     signal.throwIfAborted();
     await mkdir(dirname(plan.bundleDir), { recursive: true });
+    // A damaged bundle (a quarantined or changed file) cannot be renamed over: move it aside
+    // into the work folder, which is removed below. A missing folder needs nothing.
+    await rename(plan.bundleDir, join(work, "stale")).catch((error) => {
+      if (error?.code !== "ENOENT") throw error;
+    });
     await rename(staged, plan.bundleDir);
     progress("ready");
     return verifyBundle(plan.bundleDir, plan);
