@@ -240,9 +240,18 @@ mod tests {
 
     #[test]
     fn accepts_rules_and_rejects_inline_nodes_at_the_root() {
-        assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"rule"}]})).is_ok());
-        assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"text","text":"---"}]})).is_err());
-        assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"hardBreak"}]})).is_err());
+        assert!(
+            validate_document(&json!({"type":"doc","version":1,"content":[{"type":"rule"}]}))
+                .is_ok()
+        );
+        assert!(validate_document(
+            &json!({"type":"doc","version":1,"content":[{"type":"text","text":"---"}]})
+        )
+        .is_err());
+        assert!(validate_document(
+            &json!({"type":"doc","version":1,"content":[{"type":"hardBreak"}]})
+        )
+        .is_err());
         assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"blockquote","content":[{"type":"rule"}]}]})).is_err());
         assert!(validate_document(&json!({"type":"doc","version":1,"content":[{"type":"bulletList","content":[{"type":"listItem","content":[{"type":"rule"}]}]}]})).is_err());
     }
