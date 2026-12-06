@@ -53,7 +53,8 @@ const previewSchema = {
       type: "integer",
       minimum: 240,
       maximum: 1600,
-      description: "CSS pixels. Default 728, the transcript width. Use about 390 for phones.",
+      description:
+        "CSS pixels. Default 728, the transcript width. Use about 390 for phones.",
     },
     appearance: {
       type: "string",
@@ -70,7 +71,8 @@ const renderSchema = {
     ...source,
     height: {
       ...height,
-      description: "Frame height in CSS pixels. Use contentHeight from visuals.preview.",
+      description:
+        "Frame height in CSS pixels. Use contentHeight from visuals.preview.",
     },
   },
   required: ["title", "height"],
@@ -96,7 +98,11 @@ const backgroundSchema = {
       description:
         "To revise an existing saved design, use its id from visuals.background and its expectedUpdatedAt. Omit both to save a new design.",
     },
-    expectedUpdatedAt: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    expectedUpdatedAt: {
+      type: "integer",
+      minimum: 0,
+      maximum: Number.MAX_SAFE_INTEGER,
+    },
   },
   required: ["title", "target", "confirmed"],
   additionalProperties: false,
@@ -141,7 +147,11 @@ export function describeVisualConversationTool(action: string) {
 /** The Host's optional preview browser: the pinned runtime in host/browser/browser-runtime.ts. */
 export type VisualPreviewBrowser = {
   load: BrowserLoader;
-  status(): Promise<{ installed: boolean; installing: boolean; lastError?: string }>;
+  status(): Promise<{
+    installed: boolean;
+    installing: boolean;
+    lastError?: string;
+  }>;
   setup(): Promise<unknown>;
 };
 
@@ -163,30 +173,54 @@ export async function callVisualConversationTool(
     saveBackground?: (input: Record<string, unknown>) => Promise<unknown>;
   } = {},
 ) {
-  if (!isVisualConversationTool(action)) throw new Error("Unsupported visual tool.");
+  if (!isVisualConversationTool(action))
+    throw new Error("Unsupported visual tool.");
   const check = async () => {
     if (!(await authorized())) throw new Error("Session authority revoked.");
   };
   await check();
   if (action === "visuals.background") {
-    if (!options.readBackground) throw new Error("Desktop background relay is unavailable.");
+    if (!options.readBackground)
+      throw new Error("Desktop background relay is unavailable.");
     const result = await options.readBackground(input);
     await check();
-    return { ...(result as Record<string, unknown>), threeCapabilities: THREE_CAPABILITIES };
+    return {
+      ...(result as Record<string, unknown>),
+      threeCapabilities: THREE_CAPABILITIES,
+    };
   }
   if (
-    (action === "visuals.applyBackground" || action === "visuals.saveBackground") &&
-    (input.confirmed !== true || !["global", "project"].includes(String(input.target)))
+    (action === "visuals.applyBackground" ||
+      action === "visuals.saveBackground") &&
+    (input.confirmed !== true ||
+      !["global", "project"].includes(String(input.target)))
   )
-    throw new Error("Explicit owner instruction and background target are required.");
+    throw new Error(
+      "Explicit owner instruction and background target are required.",
+    );
   if ((typeof input.html === "string") === (typeof input.path === "string"))
     throw new Error("Supply exactly one of html or path.");
   if (input.path && !/\.html?$/i.test(String(input.path)))
     throw new Error("Visual source must be an HTML file.");
-  const html = typeof input.html === "string" ? input.html : await readHostFile(root, input.path);
-  if (input.runtime !== undefined && input.runtime !== "html" && input.runtime !== "three")
+  const isBackground =
+    action === "visuals.applyBackground" || action === "visuals.saveBackground";
+  // Backgrounds may be 2 MiB, so their workspace file is read with that limit, not the preview cap.
+  const html =
+    typeof input.html === "string"
+      ? input.html
+      : await readHostFile(
+          root,
+          input.path,
+          isBackground
+            ? MAX_BACKGROUND_HTML_BYTES
+            : MAX_INLINE_VISUAL_HTML_CHARS,
+        );
+  if (
+    input.runtime !== undefined &&
+    input.runtime !== "html" &&
+    input.runtime !== "three"
+  )
     throw new Error("Unsupported visual runtime");
-  const isBackground = action === "visuals.applyBackground" || action === "visuals.saveBackground";
   let visual = inlineVisualSource(
     { title: input.title, html, height: input.height ?? 360 },
     isBackground ? MAX_BACKGROUND_HTML_BYTES : MAX_INLINE_VISUAL_HTML_CHARS,
@@ -209,7 +243,8 @@ export async function callVisualConversationTool(
       if (error instanceof Error && error.message === "Scene is too large")
         throw new Error(
           tooLargeMessage(
-            Buffer.byteLength(authored, "utf8") + Buffer.byteLength(THREE_RUNTIME, "utf8"),
+            Buffer.byteLength(authored, "utf8") +
+              Buffer.byteLength(THREE_RUNTIME, "utf8"),
             true,
           ),
           { cause: error },
@@ -223,9 +258,14 @@ export async function callVisualConversationTool(
   await check();
   if (isBackground) {
     const relay =
-      action === "visuals.saveBackground" ? options.saveBackground : options.applyBackground;
+      action === "visuals.saveBackground"
+        ? options.saveBackground
+        : options.applyBackground;
     if (!relay) throw new Error("Desktop background relay is unavailable.");
-    if ((input.designId === undefined) !== (input.expectedUpdatedAt === undefined))
+    if (
+      (input.designId === undefined) !==
+      (input.expectedUpdatedAt === undefined)
+    )
       throw new Error("Saved design id and version are required together.");
     const result = await relay({
       html: visual.html,
@@ -233,14 +273,18 @@ export async function callVisualConversationTool(
       target: input.target,
       confirmed: true,
       ...(input.designId !== undefined
-        ? { designId: input.designId, expectedUpdatedAt: input.expectedUpdatedAt }
+        ? {
+            designId: input.designId,
+            expectedUpdatedAt: input.expectedUpdatedAt,
+          }
         : {}),
     });
     await check();
     return result;
   }
   if (action === "visuals.preview") {
-    if (!options.browser) throw new Error("Host browser runtime is unavailable.");
+    if (!options.browser)
+      throw new Error("Host browser runtime is unavailable.");
     const status = await options.browser.status();
     if (!status.installed) {
       // The owner chose reference-style previews: an authorized preview may start the

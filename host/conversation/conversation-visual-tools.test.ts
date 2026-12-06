@@ -7,7 +7,11 @@ import { callVisualConversationTool } from "./conversation-visual-tools";
 import { validateConversationTool } from "./conversation-tools";
 
 const roots: string[] = [];
-afterEach(() => roots.splice(0).forEach((path) => rmSync(path, { recursive: true, force: true })));
+afterEach(() =>
+  roots
+    .splice(0)
+    .forEach((path) => rmSync(path, { recursive: true, force: true })),
+);
 const root = () => {
   const path = mkdtempSync(join(tmpdir(), "bycoda-inline-"));
   roots.push(path);
@@ -28,7 +32,9 @@ it("saves only on explicit instruction through its own relay without applying or
     target: "global",
     confirmed: true,
   };
-  expect(validateConversationTool("visuals.saveBackground", input)).toBeUndefined();
+  expect(
+    validateConversationTool("visuals.saveBackground", input),
+  ).toBeUndefined();
   await expect(
     callVisualConversationTool(
       root(),
@@ -49,17 +55,27 @@ it("saves only on explicit instruction through its own relay without applying or
   ).rejects.toThrow("version");
   expect(saveBackground).not.toHaveBeenCalled();
   expect(
-    await callVisualConversationTool(root(), "visuals.saveBackground", input, allow, {
-      saveBackground,
-      applyBackground,
-    }),
+    await callVisualConversationTool(
+      root(),
+      "visuals.saveBackground",
+      input,
+      allow,
+      {
+        saveBackground,
+        applyBackground,
+      },
+    ),
   ).toMatchObject({ saved: true, applied: false });
   expect(saveBackground).toHaveBeenCalledExactlyOnceWith(input);
   expect(applyBackground).not.toHaveBeenCalled();
 });
 
 it("reads current background through authenticated desktop without requiring workspace HTML", async () => {
-  const input = { target: "project", offset: 32000, expectedPath: "/assets/scene.html" };
+  const input = {
+    target: "project",
+    offset: 32000,
+    expectedPath: "/assets/scene.html",
+  };
   const requests: Record<string, unknown>[] = [];
   const options = {
     readBackground: async (request: Record<string, unknown>) => {
@@ -69,7 +85,13 @@ it("reads current background through authenticated desktop without requiring wor
   };
   expect(validateConversationTool("visuals.background", input)).toBeUndefined();
   expect(
-    await callVisualConversationTool(root(), "visuals.background", input, allow, options),
+    await callVisualConversationTool(
+      root(),
+      "visuals.background",
+      input,
+      allow,
+      options,
+    ),
   ).toMatchObject({
     kind: "html",
     html: "part",
@@ -77,7 +99,13 @@ it("reads current background through authenticated desktop without requiring wor
   });
   expect(requests).toEqual([input]);
   await expect(
-    callVisualConversationTool(root(), "visuals.background", input, () => false, options),
+    callVisualConversationTool(
+      root(),
+      "visuals.background",
+      input,
+      () => false,
+      options,
+    ),
   ).rejects.toThrow("revoked");
   expect(requests).toHaveLength(1);
 });
@@ -85,7 +113,12 @@ it("reads current background through authenticated desktop without requiring wor
 it("applies only an owner-directed validated confined source through the desktop", async () => {
   const cwd = root();
   writeFileSync(join(cwd, "scene.html"), "<b>Quiet scene</b>");
-  const input = { title: "Quiet", path: "scene.html", target: "project", confirmed: true };
+  const input = {
+    title: "Quiet",
+    path: "scene.html",
+    target: "project",
+    confirmed: true,
+  };
   const calls: Record<string, unknown>[] = [];
   const options = {
     applyBackground: async (request: Record<string, unknown>) => {
@@ -93,7 +126,9 @@ it("applies only an owner-directed validated confined source through the desktop
       return { applied: true };
     },
   };
-  expect(validateConversationTool("visuals.applyBackground", input)).toBeUndefined();
+  expect(
+    validateConversationTool("visuals.applyBackground", input),
+  ).toBeUndefined();
   await expect(
     callVisualConversationTool(
       cwd,
@@ -114,29 +149,73 @@ it("applies only an owner-directed validated confined source through the desktop
   ).rejects.toThrow();
   expect(calls).toHaveLength(0);
   expect(
-    await callVisualConversationTool(cwd, "visuals.applyBackground", input, allow, options),
+    await callVisualConversationTool(
+      cwd,
+      "visuals.applyBackground",
+      input,
+      allow,
+      options,
+    ),
   ).toEqual({ applied: true });
   expect(calls).toEqual([
-    { html: "<b>Quiet scene</b>", title: "Quiet", target: "project", confirmed: true },
+    {
+      html: "<b>Quiet scene</b>",
+      title: "Quiet",
+      target: "project",
+      confirmed: true,
+    },
   ]);
   await expect(
-    callVisualConversationTool(cwd, "visuals.applyBackground", input, () => false, options),
+    callVisualConversationTool(
+      cwd,
+      "visuals.applyBackground",
+      input,
+      () => false,
+      options,
+    ),
   ).rejects.toThrow("revoked");
+});
+
+it("applies a 1.5 MiB workspace background that the 1 MiB preview cap would refuse", async () => {
+  const cwd = root();
+  const html = `<!--${"a".repeat(1_500_000)}--><b>Big</b>`;
+  writeFileSync(join(cwd, "big.html"), html);
+  const calls: Record<string, unknown>[] = [];
+  await callVisualConversationTool(
+    cwd,
+    "visuals.applyBackground",
+    { title: "Big", path: "big.html", target: "project", confirmed: true },
+    allow,
+    {
+      applyBackground: async (request: Record<string, unknown>) => {
+        calls.push(request);
+        return { applied: true };
+      },
+    },
+  );
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.html).toBe(html);
 });
 
 it("publishes an immutable workspace snapshot and preview does not publish", async () => {
   const cwd = root();
   writeFileSync(join(cwd, "chart.html"), "<h1>Original</h1>");
   const input = { title: "Chart", path: "chart.html" };
-  const preview = await callVisualConversationTool(cwd, "visuals.preview", input, allow, {
-    browser: {
-      load: () => import("@playwright/test"),
-      status: async () => ({ installed: true, installing: false }),
-      setup: async () => {
-        throw new Error("Installed runtime must not be set up again");
+  const preview = await callVisualConversationTool(
+    cwd,
+    "visuals.preview",
+    input,
+    allow,
+    {
+      browser: {
+        load: () => import("@playwright/test"),
+        status: async () => ({ installed: true, installing: false }),
+        setup: async () => {
+          throw new Error("Installed runtime must not be set up again");
+        },
       },
     },
-  });
+  );
   expect(preview).not.toHaveProperty("bycodaInlineVisual");
   expect(preview).toMatchObject({ width: 728, console: [] });
   const dataDir = root();
@@ -155,7 +234,10 @@ it("publishes an immutable workspace snapshot and preview does not publish", asy
     title: "Chart",
     height: 200,
   });
-  const body = readFileSync(join(dataDir, "inline-visuals", `${id}.json`), "utf8");
+  const body = readFileSync(
+    join(dataDir, "inline-visuals", `${id}.json`),
+    "utf8",
+  );
   expect(createHash("sha256").update(body).digest("hex")).toBe(id);
   expect(JSON.parse(body)).toMatchObject({
     html: "<h1>Original</h1>",
@@ -220,7 +302,12 @@ it("rejects ambiguous source and oversized JSON before a provider can truncate i
     ),
   ).rejects.toThrow("512000");
   await expect(
-    callVisualConversationTool(cwd, "visuals.render", { title: "Chart", html: "<b>x</b>" }, allow),
+    callVisualConversationTool(
+      cwd,
+      "visuals.render",
+      { title: "Chart", html: "<b>x</b>" },
+      allow,
+    ),
   ).rejects.toThrow("storage is unavailable");
 });
 
@@ -231,7 +318,11 @@ it("starts the one-time preview browser setup in the background and answers with
     load: async () => {
       throw new Error("Preview must not load a missing runtime");
     },
-    status: async () => ({ installed: false, installing: setups > 0, lastError: "npm missing" }),
+    status: async () => ({
+      installed: false,
+      installing: setups > 0,
+      lastError: "npm missing",
+    }),
     setup: () => {
       setups++;
       return new Promise<void>((done) => (finish = done));
@@ -244,7 +335,11 @@ it("starts the one-time preview browser setup in the background and answers with
     allow,
     { browser },
   );
-  expect(result).toMatchObject({ ready: false, installing: true, previousError: "npm missing" });
+  expect(result).toMatchObject({
+    ready: false,
+    installing: true,
+    previousError: "npm missing",
+  });
   expect(setups).toBe(1);
   finish();
   await expect(
