@@ -9,6 +9,8 @@ import {
   createAssistantChiefContext,
   AssistantChiefContextUnknownError,
   CHIEF_CONTEXT_MAX_BYTES,
+  UNRESOLVED_PIN_RETENTION_MS,
+  retireChiefContextOperation,
 } from "./assistant-chief-context";
 import type { AssistantTextRunner } from "../core/assistant-text";
 import { assistantTextLimits } from "../core/assistant-text-budget";
@@ -520,5 +522,117 @@ describe("durable Chief reasoning context", () => {
     const prompt = f.text.mock.calls[1][1];
     expect(prompt).not.toContain('"operationId":"actions","index":0');
     expect(prompt).toContain('"operationId":"actions","index":9');
+  });
+  it("still allows a new review after 129+ failed wakes while blocking replay of earlier operations", async () => {
+    const f = await fixture();
+    const repository = new AssistantRepository(f.store);
+    await repository.initialize();
+    // Seed 128 historical failed wakes in one transaction, then fail 7 more live wakes across the
+    // 129+ boundary so the test exercises real wake() failures without 270 serial fsyncs.
+    await f.store.transaction(async () => {
+      const seededPins = [];
+      for (let i = 0; i < 128; i++) {
+        const opId = `failed-${i}`;
+        seededPins.push({ operationId: opId, index: -1, status: "unknown", at: f.now() + i });
+        await repository.put("runtime", {
+          id: `chiefContextOperation:${opId}`,
+          version: 0,
+          createdAt: f.now() + i,
+          updatedAt: f.now() + i,
+          value: { fingerprint: `fp-${i}`, status: "unknown" },
+        });
+      }
+      await repository.put("runtime", {
+        id: "chiefContext:v1",
+        version: 0,
+        createdAt: f.now(),
+        updatedAt: f.now(),
+        value: {
+          schema: 1,
+          generation: 1,
+          day: "1970-01-01",
+          summary: "",
+          journal: [],
+          unresolved: seededPins,
+          compactions: 0,
+          renewals: 0,
+        },
+      });
+    });
+    f.setNow(f.now() + 200);
+    for (let i = 128; i < 135; i++) {
+      f.setNow(f.now() + 1);
+      f.text.mockRejectedValueOnce(new Error(`Transient failure ${i}`));
+      await expect(f.context.wake(f.input(`failed-${i}`))).rejects.toBeInstanceOf(
+        AssistantChiefContextUnknownError,
+      );
+    }
+    const callsBeforeReview = f.text.mock.calls.length;
+    await expect(f.context.wake(f.input("review-after-failures"))).resolves.toMatchObject({
+      actions: [],
+      tokens: 123,
+    });
+    expect(f.text).toHaveBeenCalledTimes(callsBeforeReview + 1);
+    const reviewPrompt = f.text.mock.calls.at(-1)![1];
+    expect(reviewPrompt).toContain('"operationId":"failed-134","index":-1,"status":"unknown"');
+    expect(reviewPrompt).not.toContain('"operationId":"failed-0"');
+    expect((await f.context.status()).unresolvedOperations).toBeLessThanOrEqual(128);
+    // Even an evicted operation still refuses duplicate replay of its operationId.
+    await expect(f.context.wake(f.input("failed-0"))).rejects.toBeInstanceOf(
+      AssistantChiefContextUnknownError,
+    );
+    expect(f.text).toHaveBeenCalledTimes(callsBeforeReview + 1);
+    // Advancing past the retention window expires all stale pins on the next wake.
+    f.setNow(f.now() + UNRESOLVED_PIN_RETENTION_MS + 1);
+    await f.context.wake(f.input("review-after-retention"));
+    expect((await f.context.status()).unresolvedOperations).toBe(0);
+  });
+  it("drops abandoned action pins and retired unknown wake pins on reconcile while still blocking replay", async () => {
+    const f = await fixture();
+    const repository = new AssistantRepository(f.store);
+    await repository.initialize();
+    f.text.mockResolvedValueOnce({ text: largeDecision() });
+    await f.context.wake(f.input("dropped-intent"));
+    expect((await f.context.status()).unresolvedOperations).toBe(10);
+    await f.store.transaction(async () => {
+      await repository.put("runtime", {
+        id: "chiefAction:dropped-intent:0",
+        version: 0,
+        createdAt: f.now(),
+        updatedAt: f.now(),
+        value: "settled",
+      });
+      for (let i = 1; i < 10; i++)
+        await repository.put("runtime", {
+          id: `chiefAction:dropped-intent:${i}`,
+          version: 0,
+          createdAt: f.now(),
+          updatedAt: f.now(),
+          value: "abandoned",
+        });
+    });
+    await f.context.wake(f.input("after-abandon"));
+    expect((await f.context.status()).unresolvedOperations).toBe(0);
+    expect(f.text.mock.calls[1][1]).toContain('"unresolvedOperations":[]');
+    expect(f.text.mock.calls[1][1]).not.toContain('"operationId":"dropped-intent","index":');
+
+    const failedInput = f.input("retired-wake");
+    f.text.mockRejectedValueOnce(new Error("Model replied with Markdown fence"));
+    await expect(f.context.wake(failedInput)).rejects.toBeInstanceOf(
+      AssistantChiefContextUnknownError,
+    );
+    expect((await f.context.status()).unresolvedOperations).toBe(1);
+    await f.store.transaction(() =>
+      retireChiefContextOperation(repository, "retired-wake", f.now()),
+    );
+    // Retiring the pin never allows replaying the original uncertain operationId.
+    const callsBeforeReplay = f.text.mock.calls.length;
+    await expect(f.context.wake(failedInput)).rejects.toBeInstanceOf(
+      AssistantChiefContextUnknownError,
+    );
+    expect(f.text).toHaveBeenCalledTimes(callsBeforeReplay);
+    await f.context.wake(f.input("after-retire"));
+    expect((await f.context.status()).unresolvedOperations).toBe(0);
+    expect(f.text.mock.calls.at(-1)![1]).not.toContain('"operationId":"retired-wake"');
   });
 });
