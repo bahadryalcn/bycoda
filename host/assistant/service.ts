@@ -498,6 +498,8 @@ export class HostAssistant {
   private readonly pendingJobStops = new Set<string>();
   /** Owner pause, stop and delete requests per job that set the early hold and have not settled. */
   private readonly jobHolds = new Map<string, number>();
+  /** Held jobs whose epic control already ran in one of those requests: their hold is never lifted. */
+  private readonly jobControlStarted = new Set<string>();
   readonly ready: Promise<void>;
   private readonly repository: AssistantRepository;
   private readonly queue = new AssistantRequestQueue();
@@ -5426,7 +5428,8 @@ export class HostAssistant {
   /**
    * The owner's pause, stop or delete holds the job before `controlJob` checks it. A refused request
    * (stale version, changed deletion review) leaves the job as it was, so its hold is lifted here
-   * when no other such request for the job is still pending and the job is still active.
+   * when no other such request for the job is still pending and the job is still active. A failure
+   * after the stop really began (epic control ran, or a task deletion intent exists) keeps the hold.
    */
   private async settleJobHold(jobId: string, succeeded: boolean): Promise<void> {
     const pending = (this.jobHolds.get(jobId) ?? 1) - 1;
@@ -5435,10 +5438,16 @@ export class HostAssistant {
       return;
     }
     this.jobHolds.delete(jobId);
-    if (succeeded) return;
+    const started = this.jobControlStarted.delete(jobId);
+    if (succeeded || started) return;
     try {
       const job = await this.repository.get<AssistantJob>("jobs", jobId);
-      if (!job || !["queued", "planning", "running", "stalled", "waiting"].includes(job.status))
+      if (
+        !job ||
+        job.pendingTaskDeletion ||
+        !["queued", "planning", "running", "stalled", "waiting"].includes(job.status) ||
+        (await this.ports.jobDeletion?.pending(jobId))
+      )
         return;
       this.pendingJobStops.delete(jobId);
       this.ports.onJobResume?.(jobId);
@@ -5526,15 +5535,19 @@ export class HostAssistant {
     if (job.epicId && !terminal.has(job.status)) {
       if (!this.ports.controlEpic)
         throw refuseJob("Epic control is unavailable; this job has not been stopped.");
+      // Epic control can pause or stop work before it fails; a failure from here on keeps the hold.
+      if (this.jobHolds.has(id)) this.jobControlStarted.add(id);
       try {
         await this.ports.controlEpic(job.epicId, action === "delete" ? "stop" : action, job);
       } catch (error) {
         if (!hasErrorCode(error, "ASSISTANT_EPIC_MISSING")) throw error;
         // Nothing runs behind an epic row that is gone: closing the job is the whole stop.
-        if (action !== "stop" && action !== "delete")
+        if (action !== "stop" && action !== "delete") {
+          this.jobControlStarted.delete(id);
           throw refuseJob(
             `${error instanceof Error ? error.message : String(error)} Stop or delete the job instead.`,
           );
+        }
         epicMissing = true;
       }
     }

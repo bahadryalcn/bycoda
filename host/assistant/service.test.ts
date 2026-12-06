@@ -659,6 +659,61 @@ describe("durable assistant ownership and supervision", () => {
     ).rejects.toThrow("Job changed");
     expect(await f.service.workerRecoveryAllowed(job.id)).toBe(before);
   });
+  const heldJob = async (ports: AssistantPorts) => {
+    const f = await setup({
+      createEpic: async ({ job }) => ({ epicId: `assistant-${job.id}` }),
+      epicStatus: async () => ({
+        status: "running",
+        taskIds: ["task"],
+        sessionIds: ["session"],
+        progress: { done: 0, total: 1 },
+      }),
+      ...ports,
+    });
+    await f.configure();
+    await f.request({
+      op: "jobs.create",
+      title: "Held",
+      request: "Do this exact work",
+      projectId: "project",
+      idempotencyKey: "held",
+    });
+    await f.request({ op: "tick" });
+    return { f, job: (await f.request({ op: "snapshot" })).snapshot!.jobs[0] };
+  };
+  it("keeps the job hold when epic control fails after it began", async () => {
+    const { f, job } = await heldJob({
+      controlEpic: async () => {
+        throw new Error("Stopped some tasks, then failed");
+      },
+    });
+    await expect(
+      f.request({ op: "jobs.control", id: job.id, expectedVersion: job.version, action: "stop" }),
+    ).rejects.toThrow("then failed");
+    expect(await f.service.workerRecoveryAllowed(job.id)).toBe(false);
+  });
+  it("keeps the job hold when a reviewed task deletion fails after its Stop", async () => {
+    let pending = false;
+    const jobDeletion = {
+      delete: async () => {
+        pending = true;
+        throw new Error("Unmerged work is protected.");
+      },
+      pending: async () => pending,
+    } as unknown as NonNullable<AssistantPorts["jobDeletion"]>;
+    const { f, job } = await heldJob({ jobDeletion });
+    await expect(
+      f.request({
+        op: "jobs.control",
+        id: job.id,
+        expectedVersion: job.version,
+        action: "delete",
+        deleteTasks: true,
+        taskDeleteToken: "a".repeat(64),
+      }),
+    ).rejects.toThrow("Unmerged work");
+    expect(await f.service.workerRecoveryAllowed(job.id)).toBe(false);
+  });
   it("stops and deletes a job whose epic row is gone without asking the missing epic", async () => {
     let epicGone = false;
     const f = await setup({
