@@ -759,4 +759,87 @@ describe("owner RPC and publication", () => {
     ]);
     expect(published.disable.claude).toEqual(["signed"]);
   });
+
+  it("supports pre-registered OAuth client with HTTP Basic auth fallback and pasted callback URL", async () => {
+    const basicServer = createServer(async (req, res) => {
+      let body = "";
+      for await (const chunk of req) body += chunk;
+      const path = req.url ?? "";
+      const json = (status: number, value: unknown, headers: Record<string, string> = {}) =>
+        res
+          .writeHead(status, { "Content-Type": "application/json", ...headers })
+          .end(JSON.stringify(value));
+      if (path === "/mcp")
+        return json(
+          401,
+          {},
+          {
+            "WWW-Authenticate": `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
+          },
+        );
+      if (path === "/.well-known/oauth-protected-resource/mcp")
+        return json(200, { resource: `${origin}/mcp`, authorization_servers: [origin] });
+      if (path === "/.well-known/oauth-authorization-server")
+        return json(200, {
+          issuer: origin,
+          authorization_endpoint: `${origin}/authorize`,
+          token_endpoint: `${origin}/token`,
+          // No registration_endpoint: requires pre-registered client.
+          code_challenge_methods_supported: ["S256"],
+        });
+      if (path === "/token") {
+        const expected = `Basic ${Buffer.from("my-client:my-secret").toString("base64")}`;
+        if (req.headers.authorization !== expected) return json(401, { error: "invalid_client" });
+        return json(200, {
+          access_token: "basic-access-1",
+          token_type: "Bearer",
+          expires_in: 3600,
+          refresh_token: "basic-refresh-1",
+        });
+      }
+      return json(404, {});
+    });
+    await new Promise<void>((r) => basicServer.listen(0, "127.0.0.1", r));
+    servers.push(basicServer);
+    const origin = `http://127.0.0.1:${(basicServer.address() as AddressInfo).port}`;
+
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-mcp-oauth-manual-"));
+    dirs.push(dir);
+    const vault = new Map<string, string>();
+    const oauth = new McpOAuth({
+      dataDir: dir,
+      values: {
+        get: async (ref) => vault.get(ref),
+        set: async (ref, value) => void vault.set(ref, value),
+        delete: async (ref) => void vault.delete(ref),
+      },
+    });
+    closers.push(() => oauth.close());
+
+    const ref = {
+      name: "google-mcp",
+      url: `${origin}/mcp`,
+      oauthClient: { clientId: "my-client", clientSecret: "my-secret", hasClientSecret: true },
+    };
+    const { authorizationUrl } = await oauth.start(ref);
+    const parsed = new URL(authorizationUrl);
+    expect(parsed.searchParams.get("client_id")).toBe("my-client");
+
+    // Complete via pasted loopback callback URL instead of hitting the listener over HTTP.
+    const pasted = new URL(parsed.searchParams.get("redirect_uri")!);
+    pasted.searchParams.set("code", "auth-code-1");
+    pasted.searchParams.set("state", parsed.searchParams.get("state")!);
+    expect(await oauth.completeCallbackUrl(ref, pasted.href)).toBe("success");
+    expect(await oauth.httpAuth(ref)).toEqual({ Authorization: "Bearer basic-access-1" });
+    // Secret never appears in index.json.
+    expect(indexText(dir)).not.toContain("my-secret");
+    expect(indexText(dir)).not.toContain("basic-access-1");
+  });
+
+  it("refuses cross-origin issuer for confidential pre-registered client unless pinned", async () => {
+    const fake = await fakeServer({ issuer: "https://other-issuer.example" });
+    await expect(discover(fetch, fake.url, { hasClientSecret: true })).rejects.toThrow(
+      "Sign-in issuer does not match this server.",
+    );
+  });
 });

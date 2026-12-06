@@ -603,6 +603,7 @@ export class McpHttp {
           ...(alias.scope ? { scope: alias.scope } : {}),
         })),
         signedIn: def.kind === "http" && signedIn.has(def.name),
+        ...(def.oauthClient ? { oauthClient: def.oauthClient } : {}),
         ...(isLegacyControlClient(def) ? { gatewayClient: true } : {}),
         ...(def.managed ? { managed: def.managed } : {}),
         ...(def.profile

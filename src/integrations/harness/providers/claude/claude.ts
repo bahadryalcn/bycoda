@@ -15,7 +15,11 @@ import {
 } from "../turnWriter";
 
 import { killChild } from "../../core/child";
-import { hubPermissionScope, hubToolIdentity } from "../../core/conversationToolsBridge";
+import {
+  conversationToolsBridge,
+  hubPermissionScope,
+  hubToolIdentity,
+} from "../../core/conversationToolsBridge";
 import { ClaudeQueryFence } from "./claudeQueryFence";
 import { ClaudeCommandLedger } from "./claudeCommandLedger";
 import { isReplayableRecord, timestampOf, userPromptText } from "./claudeTranscriptRecords";
@@ -448,7 +452,11 @@ export async function compactClaudeContext(input: CompactContextInput): Promise<
       input.sessionId,
       input.operationContext,
       async () => {
-        const settingsKey = settingsKeyFor(input, await chromeAccess(input));
+        const chrome = await chromeAccess(input);
+        const mcpGeneration = bycodaMcpOnly(input.modelSettings)
+          ? undefined
+          : (await conversationToolsBridge(input.sessionId))?.externalMcp?.generation;
+        const settingsKey = settingsKeyFor(input, chrome, mcpGeneration);
         let live = liveByThread.get(input.sessionId);
         if (!live || live.cwd !== input.cwd || live.settingsKey !== settingsKey) {
           live = await ensureLive(input);
@@ -970,7 +978,11 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
 
   const chrome = await chromeAccess(input);
   assertProviderOperation(input.operationContext);
-  const settingsKey = settingsKeyFor(input, chrome);
+  const mcpGeneration = bycodaMcpOnly(input.modelSettings)
+    ? undefined
+    : (await conversationToolsBridge(input.sessionId))?.externalMcp?.generation;
+  assertProviderOperation(input.operationContext);
+  const settingsKey = settingsKeyFor(input, chrome, mcpGeneration);
   const planning = input.intent === "plan";
   const existing = liveByThread.get(input.sessionId);
   const launchInstructions = input.launchInstructions ?? existing?.launchInstructions ?? "";
@@ -3005,7 +3017,11 @@ async function chromeAccess(input: HarnessSessionInput) {
   return readChromeAccess?.();
 }
 
-function settingsKeyFor(input: HarnessSessionInput, chrome: boolean | undefined): string {
+function settingsKeyFor(
+  input: HarnessSessionInput,
+  chrome: boolean | undefined,
+  mcpGeneration?: number,
+): string {
   const account = input.providerAccountId ?? "default";
   const historyScope = input.privateDelegateHistory ? ":private" : "";
   return `${account}${historyScope}:${chrome}:${claudeSettingsKey({
@@ -3022,7 +3038,7 @@ function settingsKeyFor(input: HarnessSessionInput, chrome: boolean | undefined)
     runtimeMode: input.runtimeMode,
     hooks: loadClaudeHooks(),
     // Folders are fixed at launch, so a change needs a fresh process.
-  })}:${additionalDirsFor(input.sessionId).join("|")}:${JSON.stringify(input.skillPolicy)}${claudeNativeLaunch(input).nativeReadOnly ? ":ro" : ""}${leanContext(input.modelSettings) ? ":lean" : ""}${bycodaMcpOnly(input.modelSettings) ? ":mcp" : ""}`;
+  })}:${additionalDirsFor(input.sessionId).join("|")}:${JSON.stringify(input.skillPolicy)}${claudeNativeLaunch(input).nativeReadOnly ? ":ro" : ""}${leanContext(input.modelSettings) ? ":lean" : ""}${bycodaMcpOnly(input.modelSettings) ? ":mcp" : ""}${mcpGeneration !== undefined ? `:mcpGen=${mcpGeneration}` : ""}`;
 }
 
 function launchOptions(

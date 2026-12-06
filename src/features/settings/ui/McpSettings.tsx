@@ -9,10 +9,8 @@ import { Button } from "../../../shared/ui/Button";
 import { CollectionFooter, ContinuousList } from "../../../shared/ui/ContinuousList";
 import { CollectionRow } from "../../../shared/ui/CollectionRow";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { FilterTrigger } from "../../../shared/ui/FilterTrigger";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal } from "../../../shared/ui/Modal";
-import { Popover } from "../../../shared/ui/Popover";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
@@ -21,14 +19,7 @@ import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
-import {
-  Globe,
-  LayoutGrid,
-  MonitorSmartphone,
-  Plus,
-  RefreshCw,
-  Server,
-} from "../../../shared/ui/icons";
+import { Globe, MonitorSmartphone, Plus, RefreshCw, Server } from "../../../shared/ui/icons";
 import { useRemoteMachines } from "../../connections/public/connections";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import { parseRemotePath, remoteProjectFor } from "../../connections/public/remoteProjects";
@@ -46,6 +37,7 @@ import {
 } from "../model/mcp";
 import {
   buildMcpCatalog,
+  isBycodaManagedEntry,
   mcpEntryLabel,
   mcpEntrySearchText,
   mcpEntryStatus,
@@ -62,10 +54,10 @@ import {
   type McpSettingsSnapshot,
 } from "../model/mcpSettingsCache";
 import { invokeMcpConfig, type RemoteMcpConfigTarget } from "../model/mcpConfigTarget";
+import { errorText } from "../../../shared/lib/errors";
 import {
   AddServerModal,
   ProviderIcon,
-  PROVIDERS,
   scopeDescription,
   type AddedMcpServer,
   type Provider,
@@ -81,16 +73,13 @@ import { McpBuiltInTools } from "./McpBuiltInTools";
 import styles from "./McpSettings.module.css";
 
 type Scope = McpConnection["scope"];
-type ProviderFilter = "all" | Provider | "host";
-type StatusFilter = "all" | "sign-in" | "off";
 const serverRowKey = (server: McpServerRow) =>
   `${server.provider}:${server.scope}:${server.configPath}:${server.name}`;
 const canToggleMcp = (server: McpServerRow) =>
   !!server.configPath && ["claude", "codex", "opencode"].includes(server.provider);
 
-/** A missing provider CLI is an install step, not a failed sign-in. */
 function actionErrorText(cause: unknown, provider?: Provider): string {
-  const text = String(cause);
+  const text = errorText(cause);
   if (provider && /CLI not found/i.test(text)) {
     return provider === "cursor"
       ? t(
@@ -101,6 +90,23 @@ function actionErrorText(cause: unknown, provider?: Provider): string {
         });
   }
   return text;
+}
+
+/** Single provider icon for an agent-discovered row when it comes from one known provider. */
+function discoveredLeadingIcon(entry: McpCatalogEntry): ReactNode {
+  const providers = new Set<Provider>();
+  for (const config of entry.configs) providers.add(config.provider);
+  for (const source of entry.hub?.sources ?? []) {
+    if (source.startsWith("claude")) providers.add("claude");
+    else if (source.startsWith("codex")) providers.add("codex");
+    else if (source.startsWith("opencode")) providers.add("opencode");
+    else if (source.startsWith("cursor")) providers.add("cursor");
+  }
+  if (providers.size === 1) {
+    const [only] = providers;
+    return <ProviderIcon provider={only} />;
+  }
+  return <Server className="icon-sm" />;
 }
 
 export function McpSettings({ cwd, recents = [] }: { cwd: string; recents?: RecentProject[] }) {
@@ -256,30 +262,20 @@ function McpConnections({
   const cached = getCachedMcpSettings(cwd, globalOnly, remote);
   const [servers, setServers] = useState<McpServerRow[]>(cached?.servers ?? []);
   const stateKey = `mcp-connections:${remote?.machineId ?? "local"}:${pathKey(cwd)}:${globalOnly ? "global" : "project"}`;
-  const [providerFilter, setProviderFilter] = useRetainedState<ProviderFilter>(
-    `${stateKey}:filter`,
-    "all",
-  );
-  const [statusFilter, setStatusFilter] = useRetainedState<StatusFilter>(
-    `${stateKey}:status`,
-    "all",
-  );
+  const [signInOnly, setSignInOnly] = useState(false);
   const [query, setQuery] = useRetainedState(`${stateKey}:query`, "");
   const [selected, setSelected] = useState<McpCatalogEntry | null>(null);
   const [added, setAdded] = useState<AddedMcpServer | null>(null);
+  const [prefillName, setPrefillName] = useState<string | undefined>(undefined);
   const [actionError, setActionError] = useState("");
   const [loading, setLoading] = useState(!cached);
   const [busy, setBusy] = useState("");
+  const [importingName, setImportingName] = useState("");
   const busyRef = useRef(false);
   const [error, setError] = useState(cached?.error ?? "");
   const [configWarnings, setConfigWarnings] = useState(cached?.configWarnings ?? []);
-  const [claudeError, setClaudeError] = useState(cached?.claudeError ?? "");
-  const [claudeChecking, setClaudeChecking] = useState(cached?.claudeChecking ?? false);
-  const [claudePartial, setClaudePartial] = useState(cached?.claudePartial ?? false);
   const [nativeConfigAvailable, setNativeConfigAvailable] = useState(cached?.nativeConfigAvailable);
   const [addOpen, setAddOpen] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const filterAnchor = useRef<HTMLButtonElement>(null);
   const [removeTarget, setRemoveTarget] = useState<McpServerRow | null>(null);
   const [removeScope, setRemoveScope] = useState<Scope>("local");
   const refreshGeneration = useRef(0);
@@ -289,14 +285,11 @@ function McpConnections({
     setServers(snapshot.servers);
     setError(snapshot.error);
     setConfigWarnings(snapshot.configWarnings ?? []);
-    setClaudeError(snapshot.claudeError);
-    setClaudeChecking(snapshot.claudeChecking ?? false);
-    setClaudePartial(snapshot.claudePartial ?? false);
     setNativeConfigAvailable(snapshot.nativeConfigAvailable);
     setLoading(false);
   }
 
-  // Reason: the shared discovery cache publishes health and Codex auth after the list; mirror it here.
+  // Reason: the shared discovery cache publishes provider discoveries; mirror them here.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- subscribes to the shared MCP discovery store for this view
   useEffect(
     () => subscribeMcpSettings(cwd, applySnapshot, globalOnly, remote),
@@ -309,7 +302,7 @@ function McpConnections({
     if (force) invalidateMcpSettings(cwd, remote);
     setLoading(force || !previous);
     const [snapshot] = await Promise.all([
-      loadMcpSettings(cwd, force, { claudeHealth: force, globalOnly, remote }),
+      loadMcpSettings(cwd, force, { claudeHealth: false, globalOnly, remote }),
       force ? hub.refresh() : Promise.resolve(),
     ]);
     if (generation === refreshGeneration.current)
@@ -327,51 +320,45 @@ function McpConnections({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh is recreated per render; the view identity is the key
   }, [cwd, globalOnly]);
 
-  // Until Claude reports health, a configured Claude row is unknown, not signed out.
-  const pendingHealth = (row: McpServerRow) =>
-    (claudeChecking || loading) && row.provider === "claude" && row.status === "Configured";
   const catalog = buildMcpCatalog(servers, hub.loading, hub.oauth);
   const statusOf = (entry: McpCatalogEntry): McpEntryStatus =>
     mcpEntryStatus(
       entry,
       (row) => isMcpConnected(row.status),
-      (row) => !pendingHealth(row) && needsMcpSignIn(row),
+      (row) => needsMcpSignIn(row),
       entry.hub && hub.checks?.get(entry.hub.name),
     );
-  const providerOptions = PROVIDERS.filter((provider) =>
-    catalog.some((entry) => entry.configs.some((config) => config.provider === provider)),
+
+  const managedAvailable = Boolean(hub.loading?.managedServers);
+  const managedCatalog = catalog.filter((entry) => isBycodaManagedEntry(entry, managedAvailable));
+  const discoveredCatalog = catalog.filter(
+    (entry) => !isBycodaManagedEntry(entry, managedAvailable),
   );
-  const hasHostOnly = catalog.some((entry) => entry.configs.length === 0);
+
   const search = query.trim().toLocaleLowerCase();
-  const visible = catalog.filter((entry) => {
-    if (providerFilter === "host" && entry.configs.length > 0) return false;
-    if (
-      providerFilter !== "all" &&
-      providerFilter !== "host" &&
-      !entry.configs.some((config) => config.provider === providerFilter)
-    )
-      return false;
+  const matchesSearch = (entry: McpCatalogEntry) =>
+    !search ||
+    mcpEntrySearchText(
+      entry,
+      (row) => `${MCP_PROVIDER_LABELS[row.provider]} ${scopeLabel(row.scope)}`,
+    ).includes(search);
+
+  const visibleManaged = managedCatalog.filter((entry) => {
     const status = statusOf(entry);
-    if (statusFilter === "sign-in" && status !== "sign-in" && status !== "expired") return false;
-    if (statusFilter === "off" && status !== "off") return false;
-    return (
-      !search ||
-      mcpEntrySearchText(
-        entry,
-        (row) => `${MCP_PROVIDER_LABELS[row.provider]} ${scopeLabel(row.scope)}`,
-      ).includes(search)
-    );
+    if (signInOnly && status !== "sign-in" && status !== "expired") return false;
+    return matchesSearch(entry);
   });
-  const activeFilters = (providerFilter !== "all" ? 1 : 0) + (statusFilter !== "all" ? 1 : 0);
-  const resetFilters = () => {
-    setProviderFilter("all");
-    setStatusFilter("all");
-    setQuery("");
-  };
-  const signInCount = catalog.filter((entry) => {
+  const visibleDiscovered = signInOnly ? [] : discoveredCatalog.filter(matchesSearch);
+
+  const signInCount = managedCatalog.filter((entry) => {
     const status = statusOf(entry);
     return status === "sign-in" || status === "expired";
   }).length;
+
+  const resetSearch = () => {
+    setSignInOnly(false);
+    setQuery("");
+  };
 
   async function run(server: McpServerRow, action: string, work: () => Promise<void>) {
     if (busyRef.current) return;
@@ -388,11 +375,32 @@ function McpConnections({
     }
   }
 
+  async function importDiscovered(entry: McpCatalogEntry) {
+    if (busyRef.current || importingName) return;
+    if (!entry.hub || !hub.importServer) {
+      setPrefillName(mcpEntryLabel(entry));
+      setAddOpen(true);
+      return;
+    }
+    busyRef.current = true;
+    setImportingName(entry.name);
+    setActionError("");
+    try {
+      const result = await hub.importServer(globalOnly ? "user" : "project", entry.hub.name);
+      if (result.needsSignIn) void hub.signIn(result.hubName);
+    } catch (cause) {
+      setActionError(errorText(cause));
+    } finally {
+      busyRef.current = false;
+      setImportingName("");
+    }
+  }
+
   const canToggle = (server: McpServerRow) =>
     canToggleMcp(server) && !(globalOnly && server.provider === "claude");
 
   const actions: McpRowActions = {
-    locked: loading || busy !== "",
+    locked: loading || busy !== "" || importingName !== "",
     busyKey: busy,
     canToggle,
     toggleBlockedReason: (server) =>
@@ -425,8 +433,7 @@ function McpConnections({
       }),
     providerSignIn: (server) =>
       run(server, "login", async () => {
-        if (!canSignInMcp(server)) return;
-        if (remote) return;
+        if (!canSignInMcp(server) || remote) return;
         await invokeMcpConfig("mcp_provider_login", {
           cwd,
           provider: server.provider,
@@ -466,13 +473,12 @@ function McpConnections({
     },
   };
 
-  /** The quick action asks for the sign-in that unblocks sessions first: bycoda's own, then the provider's. */
   function quickSignIn(entry: McpCatalogEntry) {
     const hubEntry = entry.hub;
     if (hubEntry?.kind === "http" && hubEntry.oauth !== "signed-in")
       return () => void hub.signIn(hubEntry.name);
     if (remote) return undefined;
-    const row = entry.configs.find((config) => !pendingHealth(config) && needsMcpSignIn(config));
+    const row = entry.configs.find((config) => needsMcpSignIn(config));
     return row ? () => void actions.providerSignIn(row) : undefined;
   }
 
@@ -492,6 +498,8 @@ function McpConnections({
   const open = current ?? selected;
   const policy = hub.loading?.policy;
   const checkingServers = loading || (!!remote && hub.pending);
+  const anyVisible = visibleManaged.length > 0 || visibleDiscovered.length > 0;
+
   return (
     <div
       id="setting-mcp-servers"
@@ -500,14 +508,14 @@ function McpConnections({
       className={styles.connections}
     >
       <div className={styles.header}>
-        {projectPicker(busy !== "" || hub.saving || !!hub.busy)}
+        {projectPicker(busy !== "" || importingName !== "" || hub.saving || !!hub.busy)}
         <div className={styles.actions}>
           <Button
             variant="ghost"
             iconOnly
             label={t("Refresh")}
             loading={loading}
-            disabled={loading || busy !== ""}
+            disabled={loading || busy !== "" || importingName !== ""}
             disabledReason={t("Wait for the current operation to finish")}
             onClick={() => void refresh()}
           >
@@ -525,14 +533,17 @@ function McpConnections({
                 ? t("Checking servers…")
                 : t("Server settings are unavailable on this computer.")
             }
-            onClick={() => setAddOpen(true)}
+            onClick={() => {
+              setPrefillName(undefined);
+              setAddOpen(true);
+            }}
           >
             <Plus className="icon-sm" />
             <span>{t("Add server")}</span>
           </Button>
         </div>
       </div>
-      {nativeConfigAvailable === false ? (
+      {nativeConfigAvailable === false && !hub.manageServer ? (
         <SettingsFeedback state="warning">
           {t("Install the updated bycoda desktop app on {p0} to edit provider configuration.", {
             p0: machineName,
@@ -550,77 +561,17 @@ function McpConnections({
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
-        <FilterTrigger
-          ref={filterAnchor}
-          label={t("Filters")}
-          activeCount={activeFilters}
-          onReset={resetFilters}
-          resetLabel={t("Reset filters")}
-          aria-haspopup="dialog"
-          aria-expanded={filtersOpen}
-          onClick={() => setFiltersOpen(!filtersOpen)}
-        />
-        {signInCount > 0 && statusFilter === "all" ? (
-          <Button size="sm" variant="ghost" onClick={() => setStatusFilter("sign-in")}>
+        {signInCount > 0 ? (
+          <Button
+            size="sm"
+            variant={signInOnly ? "secondary" : "ghost"}
+            onClick={() => setSignInOnly(!signInOnly)}
+          >
             <StatusDot tone="warning" />
             {t("{p0} need sign-in", { p0: signInCount })}
           </Button>
         ) : null}
       </div>
-      {filtersOpen ? (
-        <Popover
-          anchor={filterAnchor}
-          kind="dialog"
-          aria-label={t("Filter MCP servers")}
-          variant="panel"
-          width={360}
-          onDismiss={() => setFiltersOpen(false)}
-        >
-          <div className={styles.filterPanel}>
-            <SectionLabel as="h3">{t("Source")}</SectionLabel>
-            <SharedSelect
-              hideLabel
-              controlWidth="fill"
-              label={t("Filter MCP servers by source")}
-              value={providerFilter}
-              onValueChange={(value) => setProviderFilter(value as ProviderFilter)}
-              options={[
-                {
-                  value: "all",
-                  label: t("All"),
-                  icon: <LayoutGrid aria-hidden className="icon-sm" tone="secondary" />,
-                },
-                ...providerOptions.map((provider) => ({
-                  value: provider,
-                  label: MCP_PROVIDER_LABELS[provider],
-                  icon: <ProviderIcon provider={provider} />,
-                })),
-                ...(hasHostOnly
-                  ? [
-                      {
-                        value: "host",
-                        label: t("Plugins and accounts"),
-                        icon: <Server aria-hidden className="icon-sm" tone="secondary" />,
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-            <SectionLabel as="h3">{t("Status")}</SectionLabel>
-            <SegmentedControl
-              label={t("Filter MCP servers by status")}
-              selectionRole="pressed"
-              value={statusFilter}
-              onValueChange={(value) => setStatusFilter(value as StatusFilter)}
-              options={[
-                { value: "all", label: t("All") },
-                { value: "sign-in", label: t("Needs sign-in") },
-                { value: "off", label: t("Off") },
-              ]}
-            />
-          </div>
-        </Popover>
-      ) : null}
       {actionError && !removeTarget ? (
         <InlineError
           details={actionError}
@@ -652,13 +603,6 @@ function McpConnections({
             : t("Some MCP configuration files could not be read, so their servers are not listed.")}
         </InlineError>
       ) : null}
-      {hub.loading?.discovery?.conflicts.length ? (
-        <SettingsFeedback state="warning">
-          {t("Multiple connections found in the same scope. Using the first for {p0}.", {
-            p0: hub.loading.discovery.conflicts.join(", "),
-          })}
-        </SettingsFeedback>
-      ) : null}
       {hub.loading?.discovery &&
       (hub.loading.discovery.changed.length || hub.loading.discovery.removed.length) ? (
         <SettingsFeedback state="warning">
@@ -670,40 +614,21 @@ function McpConnections({
           {t("Open a server to update or remove it.")}
         </SettingsFeedback>
       ) : null}
-      {hub.loading?.nativeMcpMayLoad?.length ? (
-        <SettingsFeedback state="warning">
-          {t("Native MCP loading may still be enabled for {p0}.", {
-            p0: hub.loading.nativeMcpMayLoad.map(sourceLabel).join(", "),
-          })}
-        </SettingsFeedback>
-      ) : null}
-      {claudeError ? (
-        <InlineError details={claudeError}>
-          {t("Claude connection status unavailable.")}
-        </InlineError>
-      ) : claudePartial ? (
-        <SettingsFeedback state="warning">
-          {t(
-            "Claude did not finish checking every server in time. Servers it did not reach show Configured.",
-          )}
-        </SettingsFeedback>
-      ) : null}
       {checkingServers && catalog.length === 0 ? (
         <SettingsFeedback state="loading">{t("Checking servers…")}</SettingsFeedback>
-      ) : visible.length === 0 ? (
-        search || activeFilters ? (
+      ) : !anyVisible ? (
+        search || signInOnly ? (
           <EmptyState
             size="inline"
             context="list"
             kind="filtered"
-            onReset={resetFilters}
+            onReset={resetSearch}
             title={t("No MCP servers match your search.")}
           />
         ) : error ||
           configWarnings.length ||
           hub.loading?.discovery?.warnings.length ||
           (!!remote && hub.error) ? null : (
-          // With unreadable files the warning above explains the empty list; "none configured" would be false.
           <EmptyState
             size="inline"
             context="list"
@@ -711,104 +636,158 @@ function McpConnections({
           />
         )
       ) : (
-        <div role="region" aria-label={t("MCP servers")}>
-          <Surface variant="card" frame="card" radius="card" padding="none">
-            <ContinuousList
-              rowAppearance="settings"
-              items={visible}
-              itemKey={(entry) => entry.name}
-              stateKey={`${stateKey}:${providerFilter}:${statusFilter}`}
-              estimateSize={40}
-              renderItem={(entry) => {
-                const status = statusOf(entry);
-                const signingIn = !!hub.signingIn && hub.signingIn === entry.hub?.name;
-                const signIn =
-                  status === "sign-in" || status === "expired" ? quickSignIn(entry) : undefined;
-                const sources = [
-                  ...new Set([
-                    ...entry.configs.map(
-                      (config) =>
-                        `${MCP_PROVIDER_LABELS[config.provider]}${config.scope === "user" ? "" : ` (${scopeLabel(config.scope)})`}`,
-                    ),
-                    ...(entry.hub?.sources ?? []).map(sourceLabel),
-                  ]),
-                ];
-                const account =
-                  entry.hub?.profile ??
-                  (entry.hub?.projectCredentialsConfigured && !globalOnly
-                    ? t("Project credentials")
-                    : entry.hub?.credentialsConfigured
-                      ? t("Saved credentials")
-                      : entry.hub?.oauth === "signed-in"
-                        ? globalOnly || entry.hub.oauthInherited
-                          ? t("Computer account")
-                          : t("Project account")
-                        : undefined);
-                const loading =
-                  status === "off"
-                    ? undefined
-                    : entry.hub?.gatewayClient
-                      ? t("Connects to bycoda")
-                      : !entry.hub
+        <>
+          {visibleManaged.length > 0 ? (
+            <div role="region" aria-label={t("MCP servers")}>
+              <Surface variant="card" frame="card" radius="card" padding="none">
+                <ContinuousList
+                  rowAppearance="settings"
+                  items={visibleManaged}
+                  itemKey={(entry) => entry.name}
+                  stateKey={`${stateKey}:managed:${signInOnly ? "sign-in" : "all"}`}
+                  estimateSize={40}
+                  renderItem={(entry) => {
+                    const status = statusOf(entry);
+                    const signingIn = !!hub.signingIn && hub.signingIn === entry.hub?.name;
+                    const signIn =
+                      status === "sign-in" || status === "expired" ? quickSignIn(entry) : undefined;
+                    const transport = (
+                      entry.hub?.kind ??
+                      entry.configs[0]?.transport ??
+                      ""
+                    ).toUpperCase();
+                    const account =
+                      entry.hub?.profile ??
+                      (entry.hub?.projectCredentialsConfigured && !globalOnly
+                        ? t("Project credentials")
+                        : entry.hub?.credentialsConfigured
+                          ? t("Saved credentials")
+                          : entry.hub?.oauth === "signed-in"
+                            ? globalOnly || entry.hub.oauthInherited
+                              ? t("Computer account")
+                              : t("Project account")
+                            : undefined);
+                    const loadingText =
+                      status === "off"
                         ? undefined
-                        : !entry.hub.directEligible
-                          ? t("Provider connection")
-                          : entry.hub.direct || policy?.mode === "always"
-                            ? t("Starts with session")
-                            : t("When needed");
-                return (
-                  <CollectionRow
-                    key={entry.name}
-                    interactionOpen={signingIn}
-                    leading={
-                      <StatusDot
-                        tone={status === "off" ? "muted" : STATUS_TONE[status]}
-                        label={statusLabel(status)}
+                        : entry.hub?.gatewayClient
+                          ? t("Connects to bycoda")
+                          : !entry.hub
+                            ? undefined
+                            : !entry.hub.directEligible
+                              ? t("Provider connection")
+                              : entry.hub.direct || policy?.mode === "always"
+                                ? t("Starts with session")
+                                : t("When needed");
+                    return (
+                      <CollectionRow
+                        key={entry.name}
+                        interactionOpen={signingIn || (!!signIn && status === "sign-in")}
+                        leading={
+                          <StatusDot
+                            tone={status === "off" ? "muted" : STATUS_TONE[status]}
+                            label={statusLabel(status)}
+                          />
+                        }
+                        title={mcpEntryLabel(entry)}
+                        secondary={[
+                          transport,
+                          entry.hub?.connectionScope
+                            ? scopeLabel(entry.hub.connectionScope)
+                            : undefined,
+                          entry.hub?.overridesGlobal ? t("Overrides global connection") : undefined,
+                          account,
+                          loadingText,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                        trailing={
+                          status === "configured" || (status === "sign-in" && (signIn || signingIn))
+                            ? undefined
+                            : statusLabel(status)
+                        }
+                        action={
+                          signingIn && hub.cancelSignIn ? (
+                            <InlineTextAction reveal="always" onClick={hub.cancelSignIn}>
+                              {t("Cancel")}
+                            </InlineTextAction>
+                          ) : signIn ? (
+                            <InlineTextAction
+                              reveal="always"
+                              disabled={actions.locked || !!hub.busy || !!hub.signingIn}
+                              onClick={signIn}
+                            >
+                              {t("Sign in")}
+                            </InlineTextAction>
+                          ) : undefined
+                        }
+                        onOpen={() => {
+                          setAdded(null);
+                          setSelected(entry);
+                        }}
+                        primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
                       />
-                    }
-                    title={mcpEntryLabel(entry)}
-                    secondary={[
-                      entry.hub?.connectionScope
-                        ? scopeLabel(entry.hub.connectionScope)
-                        : undefined,
-                      entry.hub?.overridesGlobal ? t("Overrides global connection") : undefined,
-                      ...sources,
-                      account,
-                      loading,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    trailing={
-                      status === "configured" || (status === "sign-in" && (signIn || signingIn))
-                        ? undefined
-                        : statusLabel(status)
-                    }
-                    action={
-                      signingIn && hub.cancelSignIn ? (
-                        <InlineTextAction reveal="always" onClick={hub.cancelSignIn}>
-                          {t("Cancel")}
-                        </InlineTextAction>
-                      ) : signIn ? (
-                        <InlineTextAction
-                          reveal="always"
-                          disabled={actions.locked || !!hub.busy || !!hub.signingIn}
-                          onClick={signIn}
-                        >
-                          {t("Sign in")}
-                        </InlineTextAction>
-                      ) : undefined
-                    }
-                    onOpen={() => {
-                      setAdded(null);
-                      setSelected(entry);
+                    );
+                  }}
+                />
+              </Surface>
+            </div>
+          ) : null}
+
+          {visibleDiscovered.length > 0 ? (
+            <div className="grid gap-2">
+              <SectionLabel as="h3">{t("Found in your agents")}</SectionLabel>
+              <div role="region" aria-label={t("Found in your agents")}>
+                <Surface variant="card" frame="card" radius="card" padding="none">
+                  <ContinuousList
+                    rowAppearance="settings"
+                    items={visibleDiscovered}
+                    itemKey={(entry) => entry.name}
+                    stateKey={`${stateKey}:discovered`}
+                    estimateSize={40}
+                    renderItem={(entry) => {
+                      const transport = (
+                        entry.hub?.kind ??
+                        entry.configs[0]?.transport ??
+                        ""
+                      ).toUpperCase();
+                      const foundIn = [
+                        ...new Set([
+                          ...entry.configs.map((config) => MCP_PROVIDER_LABELS[config.provider]),
+                          ...(entry.hub?.sources ?? []).map(sourceLabel),
+                        ]),
+                      ].join(", ");
+                      const addingThis = importingName === entry.name;
+                      return (
+                        <CollectionRow
+                          key={entry.name}
+                          interactionOpen
+                          leading={discoveredLeadingIcon(entry)}
+                          title={mcpEntryLabel(entry)}
+                          secondary={[transport, foundIn].filter(Boolean).join(" · ")}
+                          action={
+                            <InlineTextAction
+                              reveal="always"
+                              disabled={actions.locked || !!hub.busy || !!hub.signingIn}
+                              onClick={() => void importDiscovered(entry)}
+                            >
+                              {addingThis ? t("Adding…") : t("Add")}
+                            </InlineTextAction>
+                          }
+                          onOpen={() => {
+                            setAdded(null);
+                            setSelected(entry);
+                          }}
+                          primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
+                        />
+                      );
                     }}
-                    primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
                   />
-                );
-              }}
-            />
-          </Surface>
-        </div>
+                </Surface>
+              </div>
+            </div>
+          ) : null}
+        </>
       )}
       <CollectionFooter loading={loading && catalog.length > 0} />
       {hub.waiting ? (
@@ -822,11 +801,6 @@ function McpConnections({
           secondaryAction={{ label: t("Dismiss"), onClick: hub.dismissError }}
         />
       ) : null}
-      <McpBuiltInTools
-        key={stateKey}
-        sessions={hub.error ? undefined : hub.loading?.builtInSessions}
-        pending={hub.pending}
-      />
       <Group
         title={t("Session startup")}
         description={t("Applies to new sessions on {p0}.", { p0: machineName })}
@@ -876,6 +850,11 @@ function McpConnections({
           />
         </Row>
       </Group>
+      <McpBuiltInTools
+        key={stateKey}
+        sessions={hub.error ? undefined : hub.loading?.builtInSessions}
+        pending={hub.pending}
+      />
       {open ? (
         <McpServerDetail
           entry={open}
@@ -960,11 +939,13 @@ function McpConnections({
           remote={remote}
           machineName={machineName}
           manageServer={hub.manageServer}
+          initialName={prefillName}
           providerAvailable={nativeConfigAvailable !== false && (!remote || !error)}
-          initialProvider={
-            providerFilter === "all" || providerFilter === "host" ? "claude" : providerFilter
-          }
-          onClose={() => setAddOpen(false)}
+          initialProvider="claude"
+          onClose={() => {
+            setAddOpen(false);
+            setPrefillName(undefined);
+          }}
           onAdded={async (server) => {
             await refresh(true, true);
             setSelected(null);

@@ -182,4 +182,24 @@ describe("Host bridge lookup", () => {
     ]);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  it("drops cached and in-flight answers when cleared", async () => {
+    const firstAnswer = deferred<Bridge | null>();
+    const fetch = vi
+      .fn<(id: string) => Promise<Bridge | null>>()
+      .mockResolvedValueOnce({ command: "node", generation: 1 })
+      .mockReturnValueOnce(firstAnswer.promise)
+      .mockResolvedValueOnce({ command: "node", generation: 3 });
+    const lookup = createBridgeLookup<Bridge>(fetch);
+
+    expect(await lookup("session")).toEqual({ command: "node", generation: 1 });
+    lookup.clear();
+    const stale = lookup("session");
+    lookup.clear();
+    firstAnswer.resolve({ command: "node", generation: 2 });
+    await stale;
+
+    expect(await lookup("session")).toEqual({ command: "node", generation: 3 });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
 });

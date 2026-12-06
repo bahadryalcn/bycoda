@@ -54,30 +54,56 @@ const READ_IDS = new Set([
     "skills.read",
   ].map((action) => `conversation:${action}`),
 ]);
+const EXT_MCP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const PROTOCOL_READ_METHODS = new Set([
+  "ping",
+  "tools/list",
+  "resources/list",
+  "resources/read",
+  "resources/templates/list",
+  "prompts/list",
+  "prompts/get",
+]);
 type Message = {
   id?: unknown;
   method?: string;
   params?: { name?: string; arguments?: { id?: unknown } };
 };
-function independent(message: Message | null) {
-  const name = message?.params?.name;
-  const id = message?.params?.arguments?.id;
+function independent(message: Message | null, allowHubReadCalls: boolean) {
+  if (!message) return false;
+  if (PROTOCOL_READ_METHODS.has(message.method ?? "")) return true;
+  if (!allowHubReadCalls || message.method !== "tools/call") return false;
+  const name = message.params?.name;
+  const id = message.params?.arguments?.id;
   return (
-    !!message &&
-    ([
-      "ping",
-      "tools/list",
-      "resources/list",
-      "resources/read",
-      "resources/templates/list",
-      "prompts/list",
-      "prompts/get",
-    ].includes(message.method ?? "") ||
-      (message.method === "tools/call" &&
-        (name === BYCODA_HUB_SEARCH ||
-          (name === BYCODA_HUB_DESCRIBE && !hubIndexesConnection(message.params?.arguments)) ||
-          (name === BYCODA_HUB_CALL && typeof id === "string" && READ_IDS.has(id)))))
+    name === BYCODA_HUB_SEARCH ||
+    (name === BYCODA_HUB_DESCRIBE && !hubIndexesConnection(message.params?.arguments)) ||
+    (name === BYCODA_HUB_CALL && typeof id === "string" && READ_IDS.has(id))
   );
+}
+
+function parseProxyEndpoint(
+  address: string,
+  allowedPathnames: readonly string[],
+  targetPathname: string,
+): URL {
+  try {
+    const endpoint = new URL(address);
+    if (
+      (endpoint.protocol !== "https:" &&
+        !(endpoint.protocol === "http:" && endpoint.hostname === "127.0.0.1")) ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash ||
+      !allowedPathnames.includes(endpoint.pathname)
+    )
+      throw new Error();
+    endpoint.pathname = targetPathname;
+    return endpoint;
+  } catch {
+    throw new Error("MCP requires HTTPS or a local IPv4 loopback host endpoint.");
+  }
 }
 
 /** Transport only: schemas, dispatch and authorization belong to the host. */
@@ -92,24 +118,64 @@ export async function runMcpProxy(
   const token = env[`${prefix}_TOKEN`] || env.BYCODA_MCP_TOKEN;
   const address = env[`${prefix}_ENDPOINT`] || env.BYCODA_MCP_ENDPOINT;
   if (!token || !address) throw new Error("MCP endpoint and environment credential required.");
-  let endpoint: URL;
-  try {
-    endpoint = new URL(address);
-    if (
-      (endpoint.protocol !== "https:" &&
-        !(endpoint.protocol === "http:" && endpoint.hostname === "127.0.0.1")) ||
-      endpoint.username ||
-      endpoint.password ||
-      endpoint.search ||
-      endpoint.hash ||
-      !["/", "/mcp", `/mcp/${scope}`].includes(endpoint.pathname)
-    )
-      throw new Error();
-    endpoint.pathname = `/mcp/${scope}`;
-  } catch {
-    throw new Error("MCP requires HTTPS or a local IPv4 loopback host endpoint.");
-  }
-  const maxBytes = scope === "conversation" ? 8 * 1024 * 1024 : 1024 * 1024;
+  const endpoint = parseProxyEndpoint(address, ["/", "/mcp", `/mcp/${scope}`], `/mcp/${scope}`);
+  await runProxy({
+    endpoint,
+    token,
+    maxBytes: scope === "conversation" ? 8 * 1024 * 1024 : 1024 * 1024,
+    allowHubReadCalls: true,
+    input,
+    output,
+    fetcher,
+  });
+}
+
+/** Stdio proxy for a single Hub-hosted external MCP server behind `/mcp/ext/<name>`. */
+export async function runExternalMcpProxy(
+  name: string,
+  input: Readable = process.stdin,
+  output: Writable = process.stdout,
+  env: NodeJS.ProcessEnv = process.env,
+  fetcher: typeof fetch = fetch,
+): Promise<void> {
+  if (!EXT_MCP_NAME.test(name)) throw new Error("Invalid external MCP server name.");
+  const token = env.BYCODA_CONVERSATION_TOKEN || env.BYCODA_MCP_TOKEN;
+  const address = env.BYCODA_CONVERSATION_ENDPOINT || env.BYCODA_MCP_ENDPOINT;
+  if (!token || !address) throw new Error("MCP endpoint and environment credential required.");
+  const pathname = `/mcp/ext/${name}`;
+  const endpoint = parseProxyEndpoint(
+    address,
+    ["/", "/mcp", "/mcp/conversation", pathname],
+    pathname,
+  );
+  await runProxy({
+    endpoint,
+    token,
+    maxBytes: 1024 * 1024,
+    allowHubReadCalls: false,
+    input,
+    output,
+    fetcher,
+  });
+}
+
+async function runProxy({
+  endpoint,
+  token,
+  maxBytes,
+  allowHubReadCalls,
+  input,
+  output,
+  fetcher,
+}: {
+  endpoint: URL;
+  token: string;
+  maxBytes: number;
+  allowHubReadCalls: boolean;
+  input: Readable;
+  output: Writable;
+  fetcher: typeof fetch;
+}): Promise<void> {
   const maxResponseBytes = 16 * 1024 * 1024;
   const lifetime = new AbortController();
   const outputError = () => lifetime.abort();
@@ -242,7 +308,7 @@ export async function runMcpProxy(
   };
   const changed = () => new Promise<void>((resolve) => capacityChanged.add(resolve));
   const start = (message: Message | null, bytes: number, cancellation: boolean) => {
-    const read = independent(message);
+    const read = independent(message, allowHubReadCalls);
     const before = cancellation ? Promise.resolve() : read ? barrier : Promise.all(pendingCalls);
     const pool = cancellation ? control : normal;
     if (cancellation) controlPending++;
