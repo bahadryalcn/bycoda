@@ -5,6 +5,7 @@ import { findTabForProject, workspaceTabCwd } from "./workspaceTabGroups";
 import {
   closeLeaf,
   isAgentTab,
+  isSubagentTab,
   isTerminalTab,
   leafIds,
   newTab,
@@ -192,7 +193,8 @@ function parseProjectReturnTargets(raw: unknown): ProjectReturnMemory {
  * cost the whole workspace tab on restore, so the pane is closed here instead.
  */
 function withoutTransientDocuments(tabs: WorkspaceTab[]): WorkspaceTab[] {
-  const transient = (file: FilePaneTab) => isAgentTab(file) || !!file.integration;
+  const transient = (file: FilePaneTab) =>
+    isAgentTab(file) || isSubagentTab(file) || !!file.integration;
   return tabs.flatMap((tab) => {
     if (!tab.editorPanes.some((pane) => pane.files.some(transient))) return [tab];
     let remaining: WorkspaceTab | null = tab;

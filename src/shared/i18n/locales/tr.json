@@ -15806,5 +15806,14 @@
   "Import error": "İçe aktarma hatası",
   "Server scope": "Sunucu kapsamı",
   "Show all servers": "Tüm sunucuları göster",
-  "{p0} checks passed": "{p0} kontrol geçti"
+  "{p0} checks passed": "{p0} kontrol geçti",
+  "Open as tab": "Sekme olarak aç",
+  "Open this advisor in a workspace tab": "Bu danışmanı çalışma alanı sekmesinde aç",
+  "Quote into chat": "Sohbete alıntıla",
+  "Open this subagent in a workspace tab": "Bu alt ajanı çalışma alanı sekmesinde aç",
+  "This subagent is no longer in the session.": "Bu alt ajan artık oturumda değil.",
+  "Open the session that started it to see its activity.": "Etkinliğini görmek için onu başlatan oturumu açın.",
+  "Subagent view": "Alt ajan görünümü",
+  "Sheet": "Yan panel",
+  "Choose how subagents open: as a tab beside chat, in the top bar, or in the classic slide-over sheet.": "Alt ajanların nasıl açılacağını seçin: sohbetin yanında sekme, üst çubuk veya klasik yan panel."
 }

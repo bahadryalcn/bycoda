@@ -14,11 +14,13 @@ import {
   firstLeafId,
   focusedFileTab,
   isFilesystemTab,
+  isSubagentTab,
   isTerminalTab,
   leafIds,
   previewWorkspaceFile,
   removePane,
   siblingLeafId,
+  subagentTabKey,
   type EditorPane,
   type FilePaneTab,
   type WorkspaceTab,
@@ -150,20 +152,24 @@ export function toTitleTab(
   const pushFile = (file: FilePaneTab) => {
     const key = file.terminal
       ? `terminal:${file.id}`
-      : file.plan
-        ? `plan:${file.plan.blockId}`
-        : file.releaseNotes
-          ? `release-notes:${file.releaseNotes.version}`
-          : file.path;
+      : isSubagentTab(file)
+        ? subagentTabKey(file.subagent)
+        : file.plan
+          ? `plan:${file.plan.blockId}`
+          : file.releaseNotes
+            ? `release-notes:${file.releaseNotes.version}`
+            : file.path;
     if (seenKeys.has(key)) return;
     seenKeys.add(key);
     files.push(
-      file.plan?.title?.trim() ||
-        (file.releaseNotes
-          ? releaseNotesTitle(file.releaseNotes.version)
-          : file.terminal
-            ? terminalTabLabel(file)
-            : basename(file.path)),
+      isSubagentTab(file)
+        ? file.subagent.title.trim() || file.path
+        : file.plan?.title?.trim() ||
+            (file.releaseNotes
+              ? releaseNotesTitle(file.releaseNotes.version)
+              : file.terminal
+                ? terminalTabLabel(file)
+                : basename(file.path)),
     );
   };
   const focusedPane =

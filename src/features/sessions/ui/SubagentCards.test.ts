@@ -330,7 +330,7 @@ it("shows a failed card's short reason on the card once, without a Details popov
   expect(container.querySelector("[data-subagent-trail]")).toBeNull();
 });
 
-it("opens one card's trail at a time under the grid, and a failed run opens itself on its reason", () => {
+it("never expands a trail inline inside the chat; clicking any card or row with steps opens its tab or sheet", () => {
   const withSteps = (id: string, status: string, detail?: string): Block =>
     ({
       ...nativeRun(id, status),
@@ -341,6 +341,9 @@ it("opens one card's trail at a time under the grid, and a failed run opens itse
         startedAt: 1,
       },
     }) as Block;
+  const opened: string[] = [];
+  const listen = (event: Event) => opened.push(String((event as CustomEvent).detail ?? ""));
+  window.addEventListener("bycoda:view-subagent", listen);
   act(() => {
     root.render(
       createElement(SubagentStack, {
@@ -349,14 +352,25 @@ it("opens one card's trail at a time under the grid, and a failed run opens itse
       }),
     );
   });
-  const card = (name: string) =>
-    container.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
-  expect(container.querySelector("[data-subagent-reason]")?.textContent).toBe("");
   expect(container.textContent).toContain("Provider fell over");
-  expect(card("Hide b's work")).not.toBeNull();
-  expect(container.querySelectorAll("[data-subagent-trail]")).toHaveLength(1);
-  act(() => card("Show a's work")?.click());
-  expect(container.querySelectorAll("[data-subagent-trail]")).toHaveLength(1);
-  expect(card("Hide a's work")).not.toBeNull();
-  expect(card("Show b's work")).not.toBeNull();
+  expect(container.querySelector("[data-subagent-trail]")).toBeNull();
+  const cards = container.querySelectorAll<HTMLButtonElement>("button[data-subagent-card-action]");
+  expect(cards).toHaveLength(2);
+  act(() => cards[0].click());
+  act(() => cards[1].click());
+  expect(container.querySelector("[data-subagent-trail]")).toBeNull();
+  expect(opened).toEqual(["a", "b"]);
+
+  // Single row with steps also opens directly without expanding inline.
+  act(() => {
+    root.render(
+      createElement(SubagentStack, { blocks: [withSteps("c", "completed")], live: false }),
+    );
+  });
+  expect(container.querySelector("[data-subagent-trail]")).toBeNull();
+  const row = container.querySelector<HTMLButtonElement>("button[data-subagent-open]");
+  expect(row).not.toBeNull();
+  act(() => row!.click());
+  window.removeEventListener("bycoda:view-subagent", listen);
+  expect(opened).toEqual(["a", "b", "c"]);
 });
