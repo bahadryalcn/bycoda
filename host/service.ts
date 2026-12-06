@@ -3,7 +3,14 @@ import { spawn } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
-import { runPowerShell, windowsTaskScript, windowsUninstallScript } from "./windows";
+import {
+  runPowerShell,
+  WINDOWS_SERVICE_INSTALL_TIMEOUT_MS,
+  windowsCoreModulesImport,
+  windowsScheduledTasksImport,
+  windowsTaskScript,
+  windowsUninstallScript,
+} from "./windows";
 import { preparePosixNode } from "./node-engine";
 import { verifyHostStopped } from "./lifecycle-state";
 import { probeHostOwner } from "./owner";
@@ -462,7 +469,10 @@ export async function installService(
     await run("systemctl", ["--user", "daemon-reload"], env);
     await run("systemctl", ["--user", "enable", "--now", "bycoda-host.service"], env);
   } else if (process.platform === "win32") {
-    await runPowerShell(windowsTaskScript(options, process.env.PATH ?? ""));
+    await runPowerShell(
+      `${windowsCoreModulesImport}\n${windowsScheduledTasksImport}\n${windowsTaskScript(options, process.env.PATH ?? "")}`,
+      { timeoutMs: WINDOWS_SERVICE_INSTALL_TIMEOUT_MS },
+    );
   } else {
     throw new Error("bycoda Host supports Windows, Linux and macOS");
   }
