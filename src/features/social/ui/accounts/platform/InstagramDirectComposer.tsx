@@ -1,7 +1,10 @@
 import { accountBlockedReason } from "../blockedReason";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { HostProject } from "../../../../connections/public/protocol";
-import { presentRemoteError } from "../../../../connections/public/remoteFailure";
+import {
+  classifyRemoteError,
+  presentRemoteError,
+} from "../../../../connections/public/remoteFailure";
 import { t } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
@@ -333,8 +336,16 @@ function Composer({
       );
       showReceipt(store, job);
     } catch (cause) {
+      // A Host that answered with an error (opted-out contact, suppression, missing capability)
+      // created no job, so there is nothing to check: release the attempt instead of locking it.
+      const refused =
+        !!store.read().attempt?.sendAttempted && classifyRemoteError(cause).kind === "other";
       store.update({
-        ...(store.read().attempt?.sendAttempted ? { feedback: "uncertain" as const } : {}),
+        ...(refused
+          ? { attempt: undefined, feedback: "notQueued" as const }
+          : store.read().attempt?.sendAttempted
+            ? { feedback: "uncertain" as const }
+            : {}),
         ...failureOf(cause, t("Could not send this message. Try again.")),
       });
     } finally {

@@ -161,7 +161,7 @@ it("reviews the verified recipient and exact saved draft before the owner queues
 
 it("retains an uncertain send on return and checks only the original job", async () => {
   const { client, jobs, request, send } = fixture();
-  send.mockRejectedValueOnce(new Error("Connection lost."));
+  send.mockRejectedValueOnce(Object.assign(new Error("Connection lost."), { retryable: true }));
   jobs.mockResolvedValueOnce({ jobs: [] });
   render(client);
   typeMessage();
@@ -180,6 +180,19 @@ it("retains an uncertain send on return and checks only the original job", async
   ]);
   expect(send).toHaveBeenCalledOnce();
   expect(element.textContent).toContain("Instagram message queued. Check Activity for delivery.");
+});
+
+it("releases the composer when the Host refuses the send and created no job", async () => {
+  const { client, send } = fixture();
+  send.mockRejectedValueOnce(new Error("Contact opted out. Pending outreach is stopped."));
+  render(client);
+  typeMessage();
+  await act(async () => button("Review Instagram message").click());
+  await act(async () => button("Queue Instagram message").click());
+  expect(element.textContent).not.toContain("Check status");
+  expect(element.textContent).not.toContain("The send result is uncertain.");
+  expect(element.querySelector("textarea")?.disabled).toBe(false);
+  expect(button("Review Instagram message").disabled).toBe(false);
 });
 
 it("stops before writing a contact if the browser resolves a different username", async () => {
