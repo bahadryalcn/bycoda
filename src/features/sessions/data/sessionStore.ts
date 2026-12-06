@@ -157,7 +157,8 @@ const sessionPersistence = rendererPersistenceDrain.reuseModuleProducer("session
 /**
  * Store a conversation brought in from a provider's own history, keeping its original
  * timestamps so it sorts where it happened. Resolves to `null` when the conversation is already
- * stored: an import never replaces a session. Needs the Host RPC `sessions.import`.
+ * stored: an import never replaces a session. Needs the Host RPC `sessions.import`. The caller
+ * refreshes the session index once its whole batch is stored.
  */
 export async function importSessionRecord(
   session: Session,
@@ -172,7 +173,6 @@ export async function importSessionRecord(
     { session, ...times },
     true,
   );
-  if (summary) await refreshLocalHostSessions().catch(() => undefined);
   return summary ? normalizeSummary(summary) : null;
 }
 
