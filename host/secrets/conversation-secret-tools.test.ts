@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -68,12 +69,17 @@ function fixture(answers?: Answer[]) {
     ["p1", "Clinic"],
     ["p2", "Other"],
   ]);
+  const sessionRecords = new Map<string, Record<string, unknown>>();
   const store = {
     async project(id: string) {
       return { id, name: projectNames.get(id), cwd } as never;
     },
     async session(id: string) {
-      return { id, projectId: id === "other" ? "p2" : "p1", session: {} } as never;
+      return {
+        id,
+        projectId: id === "other" ? "p2" : "p1",
+        session: sessionRecords.get(id) ?? {},
+      } as never;
     },
   };
   const tools = new ConversationSecretTools(store as never, desktop, secrets);
@@ -85,7 +91,18 @@ function fixture(answers?: Answer[]) {
       actor,
       allowed,
     );
-  return { tools, secrets, map, calls, directory, request, allowed, cwd, projectNames };
+  return {
+    tools,
+    secrets,
+    map,
+    calls,
+    directory,
+    request,
+    allowed,
+    cwd,
+    projectNames,
+    sessionRecords,
+  };
 }
 
 describe("ConversationSecretTools", () => {
@@ -492,6 +509,23 @@ describe("ConversationSecretTools", () => {
       });
       expect(result.exitCode).toBe(3);
       expect(realpathSync.native(result.stdout)).toBe(realpathSync.native(cwd));
+    });
+
+    it("runs a worktree session's command in its own worktree, not the main checkout", async () => {
+      const { run, secretRef, cwd, sessionRecords } = await ready();
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", cwd, ...args], { stdio: "ignore" });
+      git("init", "-q");
+      git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "i");
+      const worktree = join(mkdtempSync(join(tmpdir(), "secret-tools-wt-")), "tree");
+      dirs.push(join(worktree, ".."));
+      git("worktree", "add", "-q", "-b", "feature", worktree);
+      sessionRecords.set("s2", { cwd, worktreeCwd: worktree });
+      const result = await run({
+        command: node("process.stdout.write(process.cwd())"),
+        env: { TOKEN: secretRef },
+      });
+      expect(realpathSync.native(result.stdout)).toBe(realpathSync.native(worktree));
     });
 
     it("redacts other live secrets of the project too", async () => {
