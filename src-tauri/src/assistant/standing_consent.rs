@@ -525,7 +525,10 @@ mod tests {
     /// #1655: only an uncertain effect keeps the window admission for 75 seconds.
     #[test]
     fn background_effect_retains_locks_only_for_an_uncertain_outcome() {
-        assert!(!effect_outcome_uncertain(false, "Background effect relay revoked"));
+        assert!(!effect_outcome_uncertain(
+            false,
+            "Background effect relay revoked"
+        ));
         assert!(!effect_outcome_uncertain(
             true,
             "Host rejected request: Merge aborted; conflicting files: a.txt"
