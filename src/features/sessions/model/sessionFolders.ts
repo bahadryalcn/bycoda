@@ -371,16 +371,17 @@ export function arrangeFolderSessions(
 ): SessionFolder[] {
   if (!folders.some((folder) => folder.id === folderId)) return folders;
   const ids = uniqueIds(memberIds);
-  const others = removeSessions(
-    folders.filter((folder) => folder.id !== folderId),
-    ids,
+  const drop = new Set(ids);
+  // Prune only with the arranged folder in place: it may be the only content of its parent.
+  return removeEmpty(
+    folders.map((folder) =>
+      folder.id === folderId
+        ? { ...folder, sessionIds: ids, ordered: true, collapsed: false }
+        : folder.sessionIds.some((id) => drop.has(id))
+          ? { ...folder, sessionIds: folder.sessionIds.filter((id) => !drop.has(id)) }
+          : folder,
+    ),
   );
-  const target = folders.find((folder) => folder.id === folderId)!;
-  const arranged = { ...target, sessionIds: ids, ordered: true, collapsed: false };
-  const index = folders.findIndex((folder) => folder.id === folderId);
-  const next = [...others];
-  next.splice(Math.min(index, next.length), 0, arranged);
-  return removeEmpty(next);
 }
 
 export function removeSessionsFromFolders(
