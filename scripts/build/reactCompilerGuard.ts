@@ -1,6 +1,6 @@
 import { parseSync, traverse, types as t } from "@babel/core";
 import type { NodePath, PluginObj } from "@babel/core";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -62,6 +62,10 @@ type Module = {
 };
 
 const modules = new Map<string, Module | null>();
+/** `mtime:size` of each analyzed file when it was read, so an edit invalidates the cache. */
+const signatures = new Map<string, string>();
+/** Files whose last parse failed (saved mid-edit): not cached, treated as tainted. */
+const unparsable = new Set<string>();
 /** What made the last `readsHiddenState` call true, for the opt-out report. */
 let lastReason = "";
 /** Why each tainted top-level name is tainted, keyed `file#name`. */
@@ -149,7 +153,7 @@ function exportTainted(file: string, name: string, seen = new Set<string>()): bo
   if (seen.has(key)) return false;
   seen.add(key);
   const module = analyze(file);
-  if (!module) return false;
+  if (!module) return unparsable.has(file);
   if (name === "*") return module.tainted.size > 0;
   const local = module.exports.get(name);
   if (local !== undefined) return module.tainted.has(local);
@@ -475,7 +479,9 @@ function analyze(file: string): Module | null {
   if (analyzing.has(file)) return null;
   analyzing.add(file);
   let module: Module | null = null;
+  unparsable.delete(file);
   try {
+    signatures.set(file, fileSignature(file));
     const program = parseModule(file);
     if (program) {
       module = {
@@ -524,12 +530,40 @@ function analyze(file: string): Module | null {
       module.tainted = taint(file, program);
     }
   } catch {
-    module = null;
+    // A parse failure is not cached: the file may be saved mid-edit. It counts as tainted
+    // (the conservative answer) until the next analysis succeeds.
+    modules.delete(file);
+    signatures.delete(file);
+    unparsable.add(file);
+    return null;
   } finally {
     analyzing.delete(file);
   }
   modules.set(file, module);
   return module;
+}
+
+function fileSignature(file: string): string {
+  const stat = statSync(file);
+  return `${stat.mtimeMs}:${stat.size}`;
+}
+
+/** Forget every analysis when any analyzed file changed or vanished: taint flows through
+ * imports, so one edited helper can change the verdict of modules that import it. */
+function dropStaleModules(): void {
+  for (const [file, signature] of signatures) {
+    let current = "";
+    try {
+      current = fileSignature(file);
+    } catch {
+      // Deleted or unreadable: stale.
+    }
+    if (current === signature) continue;
+    modules.clear();
+    signatures.clear();
+    reasons.clear();
+    return;
+  }
 }
 
 /** Functions the compiler may compile: named components and hooks, and functions
@@ -573,6 +607,7 @@ export function reactCompilerGuard({ annotation = false }: { annotation?: boolea
       Program(program, state) {
         const file = state.filename;
         if (!file) return;
+        dropStaleModules();
         if (annotation && !/["']use memo["']/.test(state.file.code)) return;
         const tainted = taint(file, program);
         const report = process.env.BYCODA_COMPILER_GUARD_REPORT === "1";
