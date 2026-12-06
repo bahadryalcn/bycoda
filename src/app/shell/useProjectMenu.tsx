@@ -658,6 +658,7 @@ export function useProjectMenu({
                     ? machineLabel(menuMachines, menuConnection.machine)
                     : undefined,
                   menuIndicator,
+                  Boolean(menuConnection.machine?.ssh),
                 )
               : null,
             projectGroupIdForPath(projectMenu.path, loadProjectGroupAssignments()),

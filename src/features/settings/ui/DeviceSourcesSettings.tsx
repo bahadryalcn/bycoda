@@ -262,7 +262,7 @@ export function DeviceSourcesGroup() {
       >
         <span className="flex items-center gap-2">
           {removed ? null : <PlatformIcons status={status} />}
-          {machine ? (
+          {machine?.ssh ? (
             <Button size="sm" variant="secondary" onClick={() => requestMachineEdit(machine.id)}>
               {t("Edit")}
             </Button>
