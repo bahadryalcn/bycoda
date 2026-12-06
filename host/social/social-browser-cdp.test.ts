@@ -367,3 +367,28 @@ it.each([
     }
   },
 );
+
+it.each(["darwin", "win32"] as const)(
+  "selects the whole field before replacing it on %s",
+  async (platform) => {
+    const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: platform });
+    try {
+      const send = vi.fn(async (method: string, _params?: Record<string, unknown>) =>
+        method === "Runtime.evaluate" ? { result: { value: { x: 5, y: 5 } } } : {},
+      );
+      await cdpPage({} as Cdp, "fill", send as never).fill("#name", "Acme Labs");
+      const selectAll = send.mock.calls.find(
+        ([method, params]) =>
+          method === "Input.dispatchKeyEvent" && params?.type === "keyDown" && params.key === "a",
+      )?.[1];
+      // CDP key events never reach the macOS menu's Cmd+A, so the editing command must be sent.
+      expect(selectAll).toMatchObject(
+        platform === "darwin" ? { modifiers: 4, commands: ["selectAll"] } : { modifiers: 2 },
+      );
+      expect(send).toHaveBeenLastCalledWith("Input.insertText", { text: "Acme Labs" });
+    } finally {
+      Object.defineProperty(process, "platform", original);
+    }
+  },
+);

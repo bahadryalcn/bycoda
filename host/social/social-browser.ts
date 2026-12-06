@@ -500,13 +500,17 @@ export function cdpPage(
     },
     async fill(selector, text) {
       await this.click(selector);
-      const modifiers = process.platform === "darwin" ? 4 : 2;
+      const mac = process.platform === "darwin";
+      const modifiers = mac ? 4 : 2;
       await send("Input.dispatchKeyEvent", {
         type: "keyDown",
         key: "a",
         code: "KeyA",
         windowsVirtualKeyCode: 65,
         modifiers,
+        // macOS leaves Cmd+A to the browser menu, which injected keys never reach; without the
+        // editing command nothing is selected and Backspace removes only the last character.
+        ...(mac ? { commands: ["selectAll"] } : {}),
       });
       await send("Input.dispatchKeyEvent", {
         type: "keyUp",
