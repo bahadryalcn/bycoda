@@ -190,16 +190,6 @@ function apiCapabilities(account: SocialAccount, now: number): SocialCapability[
       reason = `Waiting for OAuth scopes/API access: ${requirement.scopes.join(", ") || "platform subscription"}. ${reason}`;
       reasonCode = `${account.platform}.${operation}.api_required`;
     }
-    if (
-      account.platform === "linkedin" &&
-      operation === "media" &&
-      account.accountType === "member"
-    ) {
-      status = "unsupported";
-      reason =
-        "This adapter supports one to four organization images. Member write-only tokens cannot verify Images API readiness; video is not implemented.";
-      reasonCode = "unsupported.platform";
-    }
     if (account.platform === "x" && operation === "webhook") {
       status = "pending";
       reason =
