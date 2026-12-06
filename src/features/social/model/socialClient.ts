@@ -93,6 +93,24 @@ const NO_REQUEST_ID_ACTIONS = new Set<string>([
 /** Waits before re-sending a video chunk after a dropped link; one entry per retry. */
 const UPLOAD_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
 
+/** Upper bound on pages read for one full listing, so a Host cursor that never ends cannot spin. */
+const ALL_PAGES_LIMIT = 200;
+
+/** Reads every page of a cursor-paged Host list; the Host orders pages by random id, so one page is an arbitrary subset. */
+async function readAllPages<T>(
+  read: (cursor?: string) => Promise<ListPage<T>>,
+): Promise<{ items: T[] }> {
+  const items: T[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < ALL_PAGES_LIMIT; page += 1) {
+    const result = await read(cursor);
+    items.push(...result.items);
+    if (!result.next || result.next === cursor) break;
+    cursor = result.next;
+  }
+  return { items };
+}
+
 export function socialClient(machineId: string) {
   const request = <T>(
     action: string,
@@ -439,7 +457,10 @@ export function socialClient(machineId: string) {
         request<ImportResult>("audience.import", input, requestId),
     },
     captureRules: {
-      list: () => request<{ items: CaptureRule[] }>("captureRules.list"),
+      list: () =>
+        readAllPages((cursor) =>
+          request<ListPage<CaptureRule>>("captureRules.list", cursor ? { cursor } : {}),
+        ),
       save: (input: CaptureRuleSaveInput, requestId?: string) =>
         request<CaptureRule>("captureRules.save", input, requestId),
       setEnabled: (input: CaptureRuleSetEnabledInput, requestId?: string) =>
@@ -448,7 +469,10 @@ export function socialClient(machineId: string) {
         request<{ deleted: boolean }>("captureRules.delete", { id: ruleId }, requestId),
     },
     sequences: {
-      list: () => request<{ items: Sequence[] }>("sequences.list"),
+      list: () =>
+        readAllPages((cursor) =>
+          request<ListPage<Sequence>>("sequences.list", cursor ? { cursor } : {}),
+        ),
       save: (input: SequenceSaveInput, requestId?: string) =>
         request<Sequence>("sequences.save", input, requestId),
       start: (sequenceId: string, requestId?: string) =>
