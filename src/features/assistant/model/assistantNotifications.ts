@@ -17,6 +17,11 @@ type Ports = {
   storage?: Pick<Storage, "getItem" | "setItem">;
 };
 const KEY = "bycoda.assistant.notification-ack-pending.v1";
+/** Eligible notifications one check examines; rows the desktop cannot show (a muted or removed
+ * project, a refused banner) are passed over instead of holding the queue. */
+export const ASSISTANT_NOTIFICATION_CANDIDATES = 20;
+/** Banners one check shows at most. */
+const DELIVERIES_PER_CHECK = 5;
 
 /** Persist successful native outcomes before retrying a failed Host acknowledgement. */
 /** The only snapshot fields delivery reads, so callers can pass a narrow selection. */
@@ -76,8 +81,12 @@ export class AssistantNotificationDelivery {
       const handled = new Set(this.delivered);
       for (const id of Array.from(this.delivered)) await this.acknowledge(id);
       if (!snapshot.profile.enabled || !snapshot.profile.setupComplete) return;
-      for (const candidate of (snapshot.notifications ?? []).slice(0, 5)) {
-        if (!candidate.eligible || handled.has(candidate.id)) continue;
+      let shown = 0;
+      const candidates = (snapshot.notifications ?? [])
+        .filter((candidate) => candidate.eligible && !handled.has(candidate.id))
+        .slice(0, ASSISTANT_NOTIFICATION_CANDIDATES);
+      for (const candidate of candidates) {
+        if (shown >= DELIVERIES_PER_CHECK) break;
         const notification = await this.ports.current(candidate.id);
         if (!notification?.eligible) continue;
         const projectIds =
@@ -97,6 +106,7 @@ export class AssistantNotificationDelivery {
         // Lead ownership can change while resolving an authoritative project.
         if (!(await this.ports.lead())) return;
         if (!(await this.ports.deliver(notification, verifiedPaths[0], verifiedPaths))) continue;
+        shown++;
         this.delivered.add(notification.id);
         this.save();
         await this.acknowledge(notification.id);

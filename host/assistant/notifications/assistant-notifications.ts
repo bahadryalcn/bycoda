@@ -27,16 +27,25 @@ type NotificationPorts = {
   safeOutput(text: string): Promise<string>;
 };
 
-/** Current pending notifications with their source, task identity and delivery policy revalidated. */
+/** A pending notification no channel delivered within this time is stale and no longer served. */
+export const ASSISTANT_NOTIFICATION_LIFETIME_MS = 7 * 86_400_000;
+
+/**
+ * Current pending notifications with their source, task identity and delivery policy revalidated:
+ * the newest 100 within their lifetime, oldest first. Rows no channel can deliver (held by policy,
+ * refused on the desktop) expire instead of filling the list phone push and Telegram read.
+ */
 export async function readAssistantNotifications(
   profile: AssistantProfile,
   ports: NotificationPorts,
 ): Promise<AssistantNotification[]> {
-  const rows = await ports.db
-    .prepare(
-      "SELECT value FROM assistant_runtime WHERE id>='notification:' AND id<'notification;' AND deleted_at IS NULL AND json_extract(value,'$.value.acknowledgedAt') IS NULL AND json_extract(value,'$.value.supersededBy') IS NULL AND (?=1 OR json_extract(value,'$.value.kind') NOT IN ('task.done','task.needsInput')) ORDER BY updated_at,id LIMIT 100",
-    )
-    .all(ports.taskNotificationAllowed ? 1 : 0);
+  const rows = (
+    await ports.db
+      .prepare(
+        "SELECT value FROM assistant_runtime WHERE id>='notification:' AND id<'notification;' AND deleted_at IS NULL AND json_extract(value,'$.value.acknowledgedAt') IS NULL AND json_extract(value,'$.value.supersededBy') IS NULL AND (?=1 OR json_extract(value,'$.value.kind') NOT IN ('task.done','task.needsInput')) AND COALESCE(json_extract(value,'$.value.createdAt'),0)>=? ORDER BY updated_at DESC,id DESC LIMIT 100",
+      )
+      .all(ports.taskNotificationAllowed ? 1 : 0, ports.now() - ASSISTANT_NOTIFICATION_LIFETIME_MS)
+  ).reverse();
   const presence = await ports.presence(),
     hour = new Date(ports.now()).getHours();
   const quiet =

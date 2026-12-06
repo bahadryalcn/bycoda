@@ -111,6 +111,30 @@ it("resolves every contributing project and does not deliver a partial or unknow
   await legacy.pump.check({ ...snapshot, notifications: [summary] });
   expect(legacy.deliver).not.toHaveBeenCalled();
 });
+it("passes over held and undeliverable rows instead of stalling on the first five", async () => {
+  const f = fixture();
+  const held = Array.from({ length: 5 }, (_, index) => ({
+    ...notification,
+    id: `held-${index}`,
+    eligible: false,
+    deferredReason: "settings" as const,
+  }));
+  const refused = Array.from({ length: 5 }, (_, index) => ({
+    ...notification,
+    id: `refused-${index}`,
+  }));
+  const failed = { ...notification, id: "failed", kind: "job.failed" as const };
+  const all = [...held, ...refused, failed];
+  f.current.mockImplementation(
+    async (...args: unknown[]) => all.find((item) => item.id === args[0])!,
+  );
+  f.deliver.mockImplementation(
+    async (...args: unknown[]) => (args[0] as typeof failed).id === "failed",
+  );
+  await f.pump.check({ ...snapshot, notifications: all });
+  expect(f.deliver).toHaveBeenCalledWith(failed, "/work/app", ["/work/app"]);
+  expect(f.request).toHaveBeenCalledWith({ op: "notifications.ack", id: "failed" });
+});
 it("delivers and acknowledges a fired reminder that has no project", async () => {
   const f = fixture();
   const reminder = {

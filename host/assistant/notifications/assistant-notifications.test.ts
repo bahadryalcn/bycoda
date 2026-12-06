@@ -5,7 +5,12 @@ import type {
 } from "../../../src/shared/model/host-contracts/assistant";
 import { assistantPushAllowed } from "../../push/push-assistant";
 import type { PushRecipient } from "../../push/push-store";
-import { readAssistantNotifications, type PendingNotification } from "./assistant-notifications";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import {
+  ASSISTANT_NOTIFICATION_LIFETIME_MS,
+  readAssistantNotifications,
+  type PendingNotification,
+} from "./assistant-notifications";
 
 const noon = new Date(2026, 0, 5, 12).getTime();
 const night = new Date(2026, 0, 5, 23).getTime();
@@ -74,6 +79,48 @@ it("pushes followed job.done when away, but not in quiet hours or while present"
   expect(quiet).toMatchObject({ eligible: false, deferredReason: "quiet" });
   expect(assistantPushAllowed(quiet, phone(true))).toBe(false);
   expect(await read("job.done", "present")).toMatchObject({ eligible: false });
+});
+
+it("serves the newest pending rows within their lifetime so stale ones cannot fill the list", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(
+    "CREATE TABLE assistant_runtime(id TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at INTEGER,deleted_at INTEGER)",
+  );
+  const insert = sqlite.prepare("INSERT INTO assistant_runtime(id,value,updated_at) VALUES(?,?,?)");
+  const add = (id: string, createdAt: number) => {
+    const row: PendingNotification = {
+      id,
+      kind: "job.failed",
+      title: "Failed",
+      body: id,
+      createdAt,
+      projectId: "project",
+      projectIds: ["project"],
+    };
+    insert.run(`notification:${id}`, JSON.stringify({ value: row }), createdAt);
+  };
+  for (let index = 0; index < 5; index++)
+    add(`stale-${index}`, noon - ASSISTANT_NOTIFICATION_LIFETIME_MS - 1000 + index);
+  for (let index = 0; index < 101; index++)
+    add(`fresh-${String(index).padStart(3, "0")}`, noon - 1000 + index);
+  const items = await readAssistantNotifications(profile, {
+    db: {
+      prepare: (sql: string) => {
+        const statement = sqlite.prepare(sql);
+        return { all: async (...params: SQLInputValue[]) => statement.all(...params) };
+      },
+    },
+    presence: async () => "present",
+    now: () => noon,
+    manualPolicy: async () => ({ enabled: false, projectIds: [] }),
+    profile: async () => profile,
+    jobWaitingApprovals: async () => false,
+    safeOutput: async (text: string) => text,
+  } as unknown as Parameters<typeof readAssistantNotifications>[1]);
+  expect(items).toHaveLength(100);
+  expect(items.some((item) => item.id.startsWith("stale-"))).toBe(false);
+  expect(items[0]!.id).toBe("fresh-001");
+  expect(items.at(-1)!.id).toBe("fresh-100");
 });
 
 it("keeps an unfollowed job.done deferred under the urgent-only away policy", async () => {

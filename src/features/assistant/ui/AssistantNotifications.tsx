@@ -7,6 +7,7 @@ import {
   type AssistantClientState,
 } from "../model/assistantClient";
 import {
+  ASSISTANT_NOTIFICATION_CANDIDATES,
   AssistantNotificationDelivery,
   currentNotification,
   type AssistantNotificationInput,
@@ -28,14 +29,16 @@ function notificationStorage() {
   }
 }
 
-// Reads: profile.enabled, profile.setupComplete and the first five notifications' id/eligible.
+// Reads: profile.enabled, profile.setupComplete and the eligible notifications' ids. Rows the
+// policy holds never take a delivery slot, so they cannot keep later ones from the desktop.
 function selectDelivery(state: AssistantClientState): AssistantNotificationInput | null {
   const snapshot = state.snapshot;
   if (!snapshot) return null;
   return {
     profile: { enabled: snapshot.profile.enabled, setupComplete: snapshot.profile.setupComplete },
     notifications: (snapshot.notifications ?? [])
-      .slice(0, 5)
+      .filter(({ eligible }) => eligible)
+      .slice(0, ASSISTANT_NOTIFICATION_CANDIDATES)
       .map(({ id, eligible }) => ({ id, eligible })),
   };
 }
