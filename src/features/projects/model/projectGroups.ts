@@ -380,6 +380,16 @@ function uniquePaths(values: readonly unknown[]): string[] {
   return out;
 }
 
+/** False when the stored groups exist but cannot be read: unknown is not "no groups". */
+export function projectGroupsReadable(): boolean {
+  try {
+    const raw = localStorage.getItem(GROUPS_KEY);
+    return raw === null || Array.isArray(JSON.parse(raw));
+  } catch {
+    return false;
+  }
+}
+
 export function loadProjectGroups(): ProjectGroup[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(GROUPS_KEY) ?? "[]");

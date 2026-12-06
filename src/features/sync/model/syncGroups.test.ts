@@ -139,6 +139,16 @@ describe("syncGroups", () => {
     );
   });
 
+  it("queues no group deletion while the stored groups cannot be read", () => {
+    saveProjectGroups([{ id: "g1", name: "Work", collapsed: false }]);
+    markPulled(MACHINE, [{ table: "group", id: "g1", rev: 1, value: { id: "g1", name: "Work" } }]);
+    captureLocalGroupChanges(MACHINE);
+    takeOutbox(MACHINE);
+    localStorage.setItem("bycoda.projectGroups", "{ damaged");
+    captureLocalGroupChanges(MACHINE);
+    expect(takeOutbox(MACHINE).some((op) => op.table === "group" && op.value === null)).toBe(false);
+  });
+
   it("never sends collapsed and keeps this machine's own collapsed state on apply", () => {
     saveProjectGroups([{ id: "g1", name: "Work", collapsed: true }]);
     captureLocalGroupChanges(MACHINE);
