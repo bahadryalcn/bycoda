@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { copyFile, lstat, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,12 +42,17 @@ async function regularFile(path, maximum = 16 * 1024 * 1024) {
 }
 export async function hostServiceLauncherSourceFingerprint() {
   const hash = createHash("sha256").update("bycoda-host-service-launcher-v1\0");
+  // Every crate source file counts: a hand-written list missed job.rs and log.rs.
+  const sources = (await readdir(join(root, "packages/host-service-launcher/src")))
+    .filter((name) => name.endsWith(".rs"))
+    .sort()
+    .map((name) => `packages/host-service-launcher/src/${name}`);
   for (const path of [
     "Cargo.toml",
     "Cargo.lock",
+    "rust-toolchain.toml",
     "packages/host-service-launcher/Cargo.toml",
-    "packages/host-service-launcher/src/lib.rs",
-    "packages/host-service-launcher/src/main.rs",
+    ...sources,
     "scripts/build/host-service-launcher.mjs",
   ]) {
     hash
