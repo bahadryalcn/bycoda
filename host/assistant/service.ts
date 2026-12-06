@@ -134,6 +134,7 @@ import {
   type AssistantQuestionStatus,
 } from "./core/assistant-questions";
 import { parseChiefReadRequests, type ChiefReadRequest } from "./chief/assistant-chief-reads";
+import { retireChiefContextOperation } from "./chief/assistant-chief-context";
 import { appendAssistantDailyNote } from "./work/assistant-daily-note";
 import * as jobLog from "./work/assistant-job-activity";
 import { readAssistantTrash } from "./work/assistant-trash";
@@ -5317,10 +5318,9 @@ export class HostAssistant {
         this.owner(principal);
         await this.store.transaction(async () => {
           await this.setRuntime("paused", false);
-          if (
-            (await this.runtime<ChiefIntent | null>("chiefPendingIntent", null))?.status ===
-            "unknown"
-          ) {
+          const pending = await this.runtime<ChiefIntent | null>("chiefPendingIntent", null);
+          if (pending?.status === "unknown") {
+            await retireChiefContextOperation(this.repository, pending.operationId, this.now());
             await this.setRuntime("chiefPendingIntent", null);
             await this.activity(
               "chief.reviewResumed",
@@ -5341,6 +5341,8 @@ export class HostAssistant {
             "An existing supervisor action must be inspected; it cannot be replayed by retrying a review.",
           );
         await this.store.transaction(async () => {
+          if (intent?.status === "unknown")
+            await retireChiefContextOperation(this.repository, intent.operationId, this.now());
           await this.setRuntime("chiefPendingIntent", null);
           await this.setRuntime("chiefRetry", { after: 0, attempts: 0 });
           await this.activity(
@@ -6193,6 +6195,7 @@ export class HostAssistant {
           await this.setRuntime("chiefIntent", intent);
         }, "critical");
       }
+      let proposedActionCount = 0;
       try {
         if (!intent?.input)
           throw Object.assign(new Error("Interrupted legacy reasoning has no retained input."), {
@@ -6207,6 +6210,7 @@ export class HostAssistant {
             this.reason((signal) => this.ports.chiefWake!({ ...intent!.input!, signal })),
           )
           .finally(() => (this.chiefTurn = false));
+        proposedActionCount = result.actions?.length ?? 0;
         const actions = (result.actions ?? [])
           .slice(0, 10)
           .map((candidate) => AssistantRequestValidationSchema.parse(candidate));
@@ -6300,6 +6304,8 @@ export class HostAssistant {
         // The utility model has no Host actions. Its uncertain token reservation
         // stays charged; the durable events can be reconsidered after backoff.
         await this.store.transaction(async () => {
+          if (proposedActionCount > 0)
+            await this.abandonChiefActions(intent!.operationId, 0, proposedActionCount);
           await this.setRuntime("chiefPendingIntent", null);
           await this.setRuntime("chiefRetry", {
             after: this.now() + Math.min(1800000, 60000 * 2 ** Math.min(retry.attempts, 5)),
@@ -6345,13 +6351,14 @@ export class HostAssistant {
       if (this.emergencyStop || this.closing) return;
       const receiptKey = `chiefAction:${intent.operationId}:${index}`;
       const state = await this.runtime<string | null>(receiptKey, null);
-      if (state === "settled") continue;
+      if (state === "settled" || state === "abandoned") continue;
       if (state === "unknown") {
         await this.store.transaction(async () => {
           await this.activity(
             "chief.actionUnknown",
             "A supervisor action has an uncertain outcome. Inspect the linked job before issuing another instruction.",
           );
+          await this.abandonChiefActions(intent!.operationId, index, intent!.actions?.length ?? 0);
           for (const id of intent!.eventIds)
             await this.store.db
               .prepare("DELETE FROM assistant_runtime WHERE id=?")
@@ -6380,6 +6387,13 @@ export class HostAssistant {
         tokens: intent!.tokens ?? intent!.tokenCap,
       });
     }, "critical");
+  }
+  private async abandonChiefActions(operationId: string, fromIndex: number, count: number) {
+    for (let index = fromIndex; index < count; index++) {
+      const key = `chiefAction:${operationId}:${index}`;
+      if ((await this.runtime<string | null>(key, null)) !== "settled")
+        await this.setRuntime(key, "abandoned");
+    }
   }
   private async syncKeepAwake() {
     if (!this.ports.keepAwake) return;

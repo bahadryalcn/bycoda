@@ -1107,3 +1107,178 @@ it("honors task-observation opt-out while project visibility is pending", async 
   expect(await pending).toBe(false);
   expect((await f.snapshot()).notifications.filter((n) => n.kind === "task.done")).toEqual([]);
 });
+
+it("abandons remaining action receipts on chief.actionUnknown, retires resumed unknown wakes, and keeps reviewing after 129+ failures", async () => {
+  let context!: ReturnType<typeof createAssistantChiefContext>;
+  let shouldFailReplan = true;
+  const replan = vi.fn(async () => {
+    if (shouldFailReplan) throw new Error("Epic version changed mid-dispatch");
+  });
+  const text = vi.fn(async () => ({ text: '{"actions":[]}', tokens: 5 }));
+  const f = await fixture({
+    chiefWake: (input) => context.wake(input),
+    replanEpic: replan,
+  });
+  context = createAssistantChiefContext(f.store, text, { now: () => f.clock.now });
+  const { job } = await f.seed("awaiting-approval");
+  await f.configure("chief", {
+    dailyTokenBudget: 10000000,
+    perWakeTokenCap: 8000,
+    chiefWakeLimit: 120,
+  });
+
+  const enqueueEvent = async (id: string) => {
+    const event = {
+      id,
+      version: 1,
+      createdAt: f.clock.now,
+      updatedAt: f.clock.now,
+      kind: "job.status",
+      summary: `Synthetic event ${id}`,
+      jobId: job.id,
+    };
+    await f.store.db
+      .prepare(
+        "INSERT OR REPLACE INTO assistant_runtime(id,value,version,updated_at) VALUES(?,?,?,?)",
+      )
+      .run(
+        `chiefEvent:${id}`,
+        JSON.stringify({
+          id: `chiefEvent:${id}`,
+          version: 1,
+          createdAt: f.clock.now,
+          updatedAt: f.clock.now,
+          value: { event },
+        }),
+        1,
+        f.clock.now,
+      );
+  };
+
+  // 1) Failed action dispatch -> chief.actionUnknown marks failed and subsequent actions abandoned,
+  //    and reconcile() clears all of their pins on the next wake.
+  const currentJob = await f.job(job.id);
+  const twoActionReply = JSON.stringify({
+    actions: [
+      {
+        op: "jobs.replan",
+        id: job.id,
+        expectedVersion: currentJob.version,
+        feedback: "Replan after failure",
+      },
+      {
+        op: "memory.save",
+        kind: "fact",
+        text: "Should never run after prior action failed",
+        scope: "all",
+        source: "learned",
+        quote: "",
+        active: true,
+        forbiddenTerms: [],
+      },
+    ],
+  });
+  text.mockResolvedValueOnce({ text: twoActionReply, tokens: 10 });
+  await f.service.tick();
+  expect((await context.status()).unresolvedOperations).toBe(2);
+  const intentRow = await f.store.db
+    .prepare("SELECT value FROM assistant_runtime WHERE id='chiefPendingIntent'")
+    .get();
+  const failedActionOpId = JSON.parse(String(intentRow!.value)).value.operationId as string;
+
+  // Second tick observes chiefAction:<op>:0 === "unknown", drops the intent, and marks 0 and 1 abandoned.
+  await f.service.tick();
+  const receipts = await f.store.db
+    .prepare("SELECT id, value FROM assistant_runtime WHERE id IN (?, ?) ORDER BY id")
+    .all(`chiefAction:${failedActionOpId}:0`, `chiefAction:${failedActionOpId}:1`);
+  expect(receipts.map((row) => [row.id, JSON.parse(String(row.value)).value])).toEqual([
+    [`chiefAction:${failedActionOpId}:0`, "abandoned"],
+    [`chiefAction:${failedActionOpId}:1`, "abandoned"],
+  ]);
+  expect((await f.snapshot()).activity.some((event) => event.kind === "chief.actionUnknown")).toBe(
+    true,
+  );
+
+  // Next wake reconciles and clears the abandoned action pins.
+  await enqueueEvent("after-abandoned");
+  await f.service.tick();
+  expect((await context.status()).unresolvedOperations).toBe(0);
+
+  // 2) Failed wake -> resumeAll retires its index:-1 pin while still blocking replay of the same op.
+  await enqueueEvent("fail-wake-resume");
+  text.mockRejectedValueOnce(new Error("Transient provider error"));
+  await f.service.tick();
+  const unknownIntentRow = await f.store.db
+    .prepare("SELECT value FROM assistant_runtime WHERE id='chiefPendingIntent'")
+    .get();
+  const unknownIntent = JSON.parse(String(unknownIntentRow!.value)).value;
+  expect((await context.status()).unresolvedOperations).toBe(1);
+  expect((await f.snapshot()).chiefReview?.blocked).toBe(true);
+  const callsBeforeResume = text.mock.calls.length;
+  await f.request({ op: "resumeAll" });
+  await vi.waitFor(() => expect(text).toHaveBeenCalledTimes(callsBeforeResume + 1), {
+    timeout: 5000,
+  });
+  await vi.waitFor(async () => expect((await context.status()).unresolvedOperations).toBe(0), {
+    timeout: 5000,
+  });
+  // Retiring the pin never makes the original failed wake operationId replayable.
+  await expect(
+    context.wake({ ...unknownIntent.input, signal: new AbortController().signal }),
+  ).rejects.toMatchObject({ code: "ASSISTANT_CHIEF_CONTEXT_UNKNOWN" });
+
+  // 3) Real chief.retry retires an unknown wake pin as well.
+  await enqueueEvent("fail-wake-retry");
+  text.mockRejectedValueOnce(new Error("Provider rate limit"));
+  await f.service.tick();
+  expect((await context.status()).unresolvedOperations).toBe(1);
+  const callsBeforeRetry = text.mock.calls.length;
+  await f.request({ op: "chief.retry" });
+  await vi.waitFor(() => expect(text).toHaveBeenCalledTimes(callsBeforeRetry + 1), {
+    timeout: 5000,
+  });
+  await vi.waitFor(async () => expect((await context.status()).unresolvedOperations).toBe(0), {
+    timeout: 5000,
+  });
+
+  // 4) Even with 130+ historical unresolved pins plus real failed 10-action dispatches, Chief keeps reviewing.
+  const ctxRow = await f.store.db
+    .prepare("SELECT value, version FROM assistant_runtime WHERE id='chiefContext:v1'")
+    .get();
+  const ctxRecord = JSON.parse(String(ctxRow!.value));
+  ctxRecord.value.unresolved = Array.from({ length: 130 }, (_, idx) => ({
+    operationId: `legacy-failed-${idx}`,
+    index: -1,
+    status: "unknown",
+    at: f.clock.now - (idx < 70 ? 8 * 86_400_000 : 1000 * idx),
+  }));
+  ctxRecord.version += 1;
+  ctxRecord.updatedAt = f.clock.now;
+  await f.store.db
+    .prepare(
+      "UPDATE assistant_runtime SET value=?, version=?, updated_at=? WHERE id='chiefContext:v1'",
+    )
+    .run(JSON.stringify(ctxRecord), ctxRecord.version, f.clock.now);
+
+  const tenActionReply = JSON.stringify({
+    actions: Array.from({ length: 10 }, (_, idx) => ({
+      op: "jobs.replan",
+      id: job.id,
+      expectedVersion: currentJob.version,
+      feedback: `Replan attempt ${idx}`,
+    })),
+  });
+  await enqueueEvent("fail-dispatch-batch");
+  text.mockResolvedValueOnce({ text: tenActionReply, tokens: 5 });
+  await f.service.tick();
+  await f.service.tick();
+
+  shouldFailReplan = false;
+  await enqueueEvent("final-review");
+  const callsBeforeFinal = text.mock.calls.length;
+  await f.service.tick();
+  expect(text).toHaveBeenCalledTimes(callsBeforeFinal + 1);
+  expect((await f.snapshot()).chiefReview?.blocked ?? false).toBe(false);
+  // All 70 expired legacy pins + 10 abandoned action pins were cleared; only the 60 recent pins remain.
+  expect((await context.status()).unresolvedOperations).toBe(60);
+});
