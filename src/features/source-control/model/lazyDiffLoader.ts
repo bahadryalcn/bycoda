@@ -146,7 +146,10 @@ export function createLazyDiffLoader<Item extends LazyDiffItem, Loaded>(
         dropped = true;
       }
       for (const id of dirty) if (!kept.has(id)) dirty.delete(id);
-      if (itemOptions?.refresh) for (const id of loaded.keys()) dirty.add(id);
+      // A load still in flight read the body before this change, so it reloads too.
+      if (itemOptions?.refresh) {
+        for (const id of [...loaded.keys(), ...inFlight]) if (kept.has(id)) dirty.add(id);
+      }
       // A refresh retries what failed before.
       failed.clear();
       if (dropped) markChanged();
