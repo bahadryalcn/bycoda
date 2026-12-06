@@ -41,8 +41,9 @@ export function firstSentence(text: string | undefined, max = 120): string | und
   if (!line) return undefined;
   const end = line.search(/[.!?](?:\s|$)|[。！？]/u);
   const sentence = end >= 0 ? line.slice(0, end + 1) : line;
-  if (sentence.length <= max) return sentence;
-  // Grapheme-safe: a plain slice could keep half of a surrogate pair.
+  // Grapheme-safe: a plain slice could keep half of a surrogate pair. The budget is counted
+  // in graphemes too, so a short sentence of astral characters is neither cut nor marked.
+  if (sentence.length <= max || truncateGraphemes(sentence, max, "") === sentence) return sentence;
   const cut = truncateGraphemes(sentence, max - 1, "");
   const space = cut.lastIndexOf(" ");
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, "")}…`;

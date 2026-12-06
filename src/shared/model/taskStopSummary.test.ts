@@ -14,6 +14,11 @@ describe("firstSentence", () => {
     expect(JSON.stringify(out)).not.toMatch(/\\ud[89ab]/i);
     expect(out.endsWith("…")).toBe(true);
   });
+
+  it("keeps a sentence within the grapheme budget whole even when it has more code units", () => {
+    const sentence = `${"🚀".repeat(65)}.`;
+    expect(firstSentence(sentence)).toBe(sentence);
+  });
 });
 
 const blocked = (input: TaskStopInput) => ({
