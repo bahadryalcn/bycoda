@@ -3,6 +3,7 @@ import { DEVICE_PROOF_CAPABILITY } from "../../src/integrations/device-proof";
 import { HOST_MODEL_ROUTING } from "../../src/shared/model/host-contracts/model-routing";
 import { HOST_PROVIDER_DEFAULTS } from "../../src/shared/model/host-contracts/provider-defaults";
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/projectless-sessions";
+import { WORK_COMPOSE_CAPABILITY } from "../../src/shared/model/host-contracts/work-draft";
 import { attachDevServerTunnel, TUNNEL_CAPABILITY } from "../dev-servers/dev-server-tunnel";
 import { hostBulkDependencies } from "../transport/http/bulk";
 import { attachHostWebSocketTransport } from "../transport/ws/server";
@@ -76,6 +77,8 @@ export function createWebsocketRuntime(
       "transport.ws.notes.v2",
       "transport.ws.tasks.v2",
       "transport.ws.epics.v2",
+      // work.compose has no HTTP route: the socket is its only path.
+      WORK_COMPOSE_CAPABILITY,
       "transport.ws.devServers.v2",
       "transport.ws.sprints.v2",
       "transport.ws.automations.v2",

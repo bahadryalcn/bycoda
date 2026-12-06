@@ -38,4 +38,17 @@ describe("Host websocket capabilities", () => {
     ])
       expect(hostRpcSupported(method, capabilities), method).toBe(true);
   });
+
+  it("lets the desktop create work on the socket (#1518)", async () => {
+    const { websocket } = createWebsocketRuntime({
+      server: createServer(),
+      engine: { store: { environmentId: "environment" } },
+      domainDispatcher: { methods: [] },
+    } as never);
+    await websocket.close();
+    // work.compose has no HTTP route, so a socket refusal left it with nowhere to go.
+    expect(
+      hostRpcSupported("work.compose", [...captured.capabilities, HOST_WS_READ_CAPABILITY]),
+    ).toBe(true);
+  });
 });
