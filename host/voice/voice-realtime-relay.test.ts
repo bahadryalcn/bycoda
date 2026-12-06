@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer, type WebSocket as ServerSocket } from "ws";
 import type { AddressInfo } from "node:net";
@@ -5,6 +6,7 @@ import type { HostDomainContext } from "../domains/context";
 import {
   decodeRelayPcm,
   encodeRelayPcm,
+  RELAY_MAX_QUEUED_CHARS,
   RELAY_RECAP_MAX_CHARS,
   RELAY_RECAP_TURNS,
   RELAY_ROTATE_AFTER_MS,
@@ -12,6 +14,7 @@ import {
   relayRecap,
   resamplePcm16,
   VoiceRealtimeRelays,
+  type RelaySocket,
   type VoiceRelayDependencies,
 } from "./voice-realtime-relay";
 import { DEFAULT_VOICE_CALL_SETTINGS } from "./voice-call-settings";
@@ -727,6 +730,115 @@ describe("phone realtime voice relay", () => {
     expect(relayRecap(turns.slice(-3).map((turn) => ({ ...turn, text: "short" })))).toContain(
       "Owner: short",
     );
+  });
+
+  it("ends the call cleanly without recursing when unacknowledged reply audio passes the downlink cap", async () => {
+    vi.useFakeTimers();
+    try {
+      class FakeRelaySocket extends EventEmitter implements RelaySocket {
+        readyState = 1; // WebSocket.OPEN
+        readonly close = vi.fn(() => {
+          if (this.readyState === 3) return;
+          this.readyState = 3;
+          this.emit("close", 1000);
+        });
+        send(data: string) {
+          const parsed = JSON.parse(data) as Record<string, unknown>;
+          if (parsed.type === "session.update") emitMessage({ type: "session.updated" });
+        }
+      }
+      const socket = new FakeRelaySocket();
+      const close = socket.close;
+      const emitMessage = (event: Record<string, unknown>) => {
+        socket.emit("message", JSON.stringify(event));
+      };
+
+      const relays = new VoiceRealtimeRelays({
+        secret: async () => ({
+          value: SECRET,
+          expires_at: Date.now() / 1000 + 60,
+          model: "test-model",
+          url: "ws://127.0.0.1:0/v1/realtime?model=test-model",
+        }),
+        settings: async () => DEFAULT_VOICE_CALL_SETTINGS,
+        threadBinding: async (id) => (id === "room-1" ? { id, projectId: "project-1" } : null),
+        assistantRequest: async () => ({ messages: [] }),
+        projectDirectory: async () => ({ privacyReady: true, projects: [] }),
+        connect: () => {
+          queueMicrotask(() => {
+            socket.emit("open");
+          });
+          return socket;
+        },
+      });
+
+      const { lease } = await relays.start({ threadId: "room-1", provider: "openai" }, context());
+      expect(relays.activeCount).toBe(1);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+      emitMessage({ type: "response.created", response: { id: "resp-1" } });
+
+      // Feed >256 chunks totaling more than RELAY_MAX_QUEUED_CHARS without advancing the phone cursor.
+      const chunkChars = 27_000;
+      const chunk = "A".repeat(chunkChars);
+      const chunksToExceedCap = Math.floor(RELAY_MAX_QUEUED_CHARS / chunkChars) + 1;
+      expect(chunksToExceedCap).toBeGreaterThan(256);
+
+      expect(() => {
+        for (let i = 0; i < chunksToExceedCap; i++) {
+          emitMessage({
+            type: "response.output_audio.delta",
+            response_id: "resp-1",
+            item_id: "item-1",
+            content_index: 0,
+            delta: chunk,
+          });
+        }
+      }).not.toThrow();
+
+      // The call closed cleanly: provider socket closed once, timers cleared, lease removed from active sessions.
+      expect(relays.activeCount).toBe(0);
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Late audio deltas arriving after close must not throw, re-trigger end(), or queue stale audio.
+      expect(() => {
+        for (let i = 0; i < 5; i++) {
+          emitMessage({
+            type: "response.output_audio.delta",
+            response_id: "resp-1",
+            item_id: "item-1",
+            content_index: 0,
+            delta: chunk,
+          });
+        }
+      }).not.toThrow();
+      expect(close).toHaveBeenCalledTimes(1);
+
+      // Closed calls refuse further uplink.
+      expect(() => relays.audio({ lease, seq: 0, audio: "AAAA" }, context())).toThrow(
+        "no longer active",
+      );
+
+      // The phone immediately receives the single terminal ended event with stale chunks released.
+      const next = await relays.next({ lease, cursor: 0 }, context());
+      expect(next.chunks).toEqual([]);
+      const endedEvents = next.events.filter((event) => event.type === "ended");
+      expect(endedEvents).toEqual([
+        expect.objectContaining({
+          type: "ended",
+          reason: "provider",
+          message: "The phone stopped playing the reply.",
+        }),
+      ]);
+
+      // Once the phone has read the ended event, the ended lease is released.
+      await expect(relays.next({ lease, cursor: next.cursor }, context())).rejects.toThrow(
+        "no longer active",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("resamples 16 kHz PCM to 24 kHz with interpolation", () => {

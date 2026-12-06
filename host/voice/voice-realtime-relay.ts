@@ -541,16 +541,19 @@ class RelaySession {
   }
 
   private enqueue(item: QueueItem) {
+    if (this.closed && !(item.kind === "event" && item.event.type === "ended")) return;
     this.queue.push(item);
     if (item.kind === "chunk") this.queuedChars += item.audio.length;
+    if (!this.closed && item.kind === "chunk" && this.queuedChars > RELAY_MAX_QUEUED_CHARS) {
+      this.end("provider", "The phone stopped playing the reply.");
+      return;
+    }
     for (const wake of this.waiters) wake();
     this.waiters.clear();
-    if (this.queuedChars > RELAY_MAX_QUEUED_CHARS)
-      this.end("provider", "The phone stopped playing the reply.");
   }
 
   private setState(state: RelaySession["state"]) {
-    if (this.state === state) return;
+    if (this.closed || this.state === state) return;
     this.state = state;
     this.push({ type: "state", at: 0, state });
   }
@@ -725,6 +728,7 @@ class RelaySession {
   }
 
   private handle(event: Record<string, unknown>) {
+    if (this.closed) return;
     const responseId = typeof event.response_id === "string" ? event.response_id : undefined;
     switch (event.type) {
       case "response.created": {
@@ -945,12 +949,7 @@ class RelaySession {
     this.audioItem = undefined;
     this.reportedPlayedMs = undefined;
     this.playbackUntil = 0;
-    for (let i = this.queue.length - 1; i >= 0; i--) {
-      const item = this.queue[i]!;
-      if (item.kind !== "chunk") continue;
-      this.queuedChars -= item.audio.length;
-      this.queue.splice(i, 1);
-    }
+    this.dropQueuedChunks();
     this.continueAfterTools = false;
     this.push({ type: "interrupted", at: 0 });
     this.lastConversationAt = this.now();
@@ -961,6 +960,14 @@ class RelaySession {
     }
     if (!this.pendingCalls) this.setState("listening");
     this.advance();
+  }
+
+  private dropQueuedChunks() {
+    for (let i = this.queue.length - 1; i >= 0; i--) {
+      if (this.queue[i]!.kind !== "chunk") continue;
+      this.queue.splice(i, 1);
+    }
+    this.queuedChars = 0;
   }
 
   async next(cursor: number, signal?: AbortSignal): Promise<VoiceRelayNextResult> {
@@ -1009,17 +1016,24 @@ class RelaySession {
   /** Ends once: closes the provider sockets, tells the phone why and releases the lease. */
   end(reason: RelayEndReason, message?: string) {
     if (this.closed) return;
-    this.push({ type: "ended", at: 0, reason, ...(message ? { message } : {}) });
     this.closed = true;
     this.ended = reason;
+    this.dropQueuedChunks();
+    this.push({ type: "ended", at: 0, reason, ...(message ? { message } : {}) });
     this.lifetime.abort();
     for (const timer of this.timers) clearInterval(timer);
     this.timers = [];
     clearTimeout(this.cancelTimer);
+    this.cancelTimer = undefined;
     this.turns.length = 0;
+    this.transcripts.clear();
+    this.history.length = 0;
+    this.cancelled.clear();
+    const current = this.socket;
+    this.socket = undefined;
     const next = this.rotation?.next;
     this.rotation = undefined;
-    for (const socket of [this.socket, next]) {
+    for (const socket of [current, next]) {
       try {
         socket?.close(1000, "call ended");
       } catch {
