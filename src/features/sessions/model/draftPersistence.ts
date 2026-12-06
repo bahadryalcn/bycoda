@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n";
 import {
   markMissingAttachments,
   persistableQueue,
@@ -162,10 +163,19 @@ export async function settleRestoredDraft(
 export function droppedAttachmentsNotice(dropped: string[]): string {
   if (dropped.length === 0) return "";
   const shown = dropped.slice(0, 3).join(", ");
-  const more = dropped.length > 3 ? ` and ${dropped.length - 3} more` : "";
-  return dropped.length === 1
-    ? `An attachment from your saved draft is no longer available and was removed: ${shown}.`
-    : `${dropped.length} attachments from your saved draft are no longer available and were removed: ${shown}${more}.`;
+  if (dropped.length === 1)
+    return t("An attachment from your saved draft is no longer available and was removed: {p0}.", {
+      p0: shown,
+    });
+  if (dropped.length > 3)
+    return t(
+      "{p0} attachments from your saved draft are no longer available and were removed: {p1} and {p2} more.",
+      { p0: dropped.length, p1: shown, p2: dropped.length - 3 },
+    );
+  return t(
+    "{p0} attachments from your saved draft are no longer available and were removed: {p1}.",
+    { p0: dropped.length, p1: shown },
+  );
 }
 
 /**

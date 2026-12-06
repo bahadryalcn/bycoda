@@ -78,8 +78,8 @@ describe("formatCost", () => {
 describe("formatApiTime", () => {
   it("scales from seconds to hours", () => {
     expect(formatApiTime(9_600)).toBe("10s");
-    expect(formatApiTime(125_000)).toBe("2m 5s");
-    expect(formatApiTime(3_780_000)).toBe("1h 3m");
+    expect(formatApiTime(125_000)).toBe("2m 05s");
+    expect(formatApiTime(3_780_000)).toBe("1h 03m");
   });
 });
 

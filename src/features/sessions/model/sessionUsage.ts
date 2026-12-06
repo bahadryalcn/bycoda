@@ -1,4 +1,5 @@
 import { formatNumber } from "../../../shared/i18n/core";
+import { formatDuration } from "../../../shared/i18n/format";
 import type { BoundFormat } from "../../../shared/i18n/boundFormat";
 
 export type TurnUsage = {
@@ -67,11 +68,7 @@ export function formatCostWith(costUsd: number, format: Pick<BoundFormat, "forma
 }
 
 export function formatApiTime(ms: number): string {
-  const totalSeconds = Math.max(0, Math.round(ms / 1000));
-  if (totalSeconds < 60) return `${totalSeconds}s`;
-  const minutes = Math.floor(totalSeconds / 60);
-  if (minutes < 60) return `${minutes}m ${totalSeconds % 60}s`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return formatDuration(Math.round(ms / 1000) * 1000);
 }
 
 export function sessionUsageTooltip(usage: SessionUsage): {
