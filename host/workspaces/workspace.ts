@@ -745,7 +745,8 @@ async function searchGitOutput(
 
 function matchesFilters(path: string, options: ContentSearchOptions): boolean {
   const matches = (glob: string) => {
-    const normalized = glob.replace(/^\.\//, "");
+    // `src/` names the folder `src`, as in git grep.
+    const normalized = glob.replace(/^\.\//, "").replace(/\/+$/, "");
     if (!/[?*]/.test(normalized)) return path === normalized || path.startsWith(`${normalized}/`);
     const pattern = normalized
       .replace(/[.+^${}()|[\]\\]/g, "\\$&")

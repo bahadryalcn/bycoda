@@ -377,6 +377,17 @@ it("handles zero-directory recursive globs and reports unsupported fallback rege
   await expect(searchHostContent(root, { query: "need.*", regex: true })).rejects.toThrow(
     "Regex search is unavailable",
   );
+  // A folder filter written with a trailing slash names the folder.
+  expect(
+    (await searchHostContent(root, { query: "needle", include: "src/" })).matches.map(
+      (match) => match.relative,
+    ),
+  ).toEqual(["src/nested.ts"]);
+  expect(
+    (await searchHostContent(root, { query: "needle", exclude: "src/" })).matches.map(
+      (match) => match.relative,
+    ),
+  ).toEqual(["top.ts"]);
 });
 
 it("counts staged lines before the first commit with lossless filenames", async () => {

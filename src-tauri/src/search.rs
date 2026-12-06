@@ -496,6 +496,9 @@ fn glob_tokens(value: &Option<String>) -> Vec<String> {
         .unwrap_or_default()
         .split(',')
         .map(str::trim)
+        // `src/` names the folder `src`, as in git grep; the fallback matcher compares whole
+        // path segments, so both read the same text without a trailing or leading separator.
+        .map(|part| part.trim_end_matches(['/', '\\']).trim_start_matches('/'))
         .filter(|part| !part.is_empty())
         .map(ToString::to_string)
         .collect()
@@ -616,6 +619,16 @@ mod tests {
             exclude: None,
             search_id: String::new(),
         }
+    }
+
+    #[test]
+    fn folder_filters_ignore_a_trailing_slash() {
+        let include = glob_tokens(&Some("src/, ./lib\\".to_string()));
+        assert_eq!(include, vec!["src".to_string(), "./lib".to_string()]);
+        let exclude = glob_tokens(&Some("generated/".to_string()));
+        assert!(matches_pathspec("src/app.ts", &include, &exclude));
+        assert!(!matches_pathspec("generated/app.ts", &[], &exclude));
+        assert!(!matches_pathspec("other/app.ts", &include, &exclude));
     }
 
     #[test]
