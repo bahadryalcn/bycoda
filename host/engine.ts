@@ -3914,7 +3914,7 @@ export class HostEngine {
                   )
                     throw new Error("Accepted provider turn changed before dispatch");
                   const pending = this.dispatching.get(saved.session.id);
-                  if (pending?.runId === saved.runId && pending.stopped)
+                  if (pending && pending.runId === saved.runId && pending.stopped)
                     throw new Error("The turn was stopped before it started");
                   // Naming can commit after acceptance but before this callback.
                   // Seed the same accepted run from its current revision while holding
