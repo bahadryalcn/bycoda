@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -24,6 +24,7 @@ async function fixture(tiktok?: typeof connectTikTok) {
   };
   let service = new LiveStreamService(options);
   return {
+    directory,
     service: () => service,
     restart: async () => {
       await service.close();
@@ -48,6 +49,20 @@ it("counts demo events and preserves the finished report across restart", async 
     expect(report?.endedAt).toEqual(expect.any(Number));
     await test.restart();
     expect(await test.service().report()).toEqual(report);
+  } finally {
+    await test.close();
+  }
+});
+
+it("retries a failed first load instead of failing every later call", async () => {
+  const test = await fixture();
+  try {
+    // A directory in place of the state file makes the read fail with a non-ENOENT error.
+    const file = join(test.directory, "live-stream.json");
+    await mkdir(file);
+    await expect(test.service().status()).rejects.toThrow();
+    await rm(file, { recursive: true });
+    expect((await test.service().status()).connection.status).toBe("idle");
   } finally {
     await test.close();
   }
