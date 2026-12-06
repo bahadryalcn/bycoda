@@ -1,4 +1,8 @@
 {
+  "That combination is not a valid shortcut": "Diese Kombination ist kein gültiges Tastenkürzel",
+  "{p0} needs a number key from 1 to 8": "{p0} benötigt eine Zifferntaste von 1 bis 8",
+  "Already used by {p0}": "Bereits belegt durch {p0}",
+  "This shortcut needs Command or Control as a global hotkey": "Dieses Tastenkürzel benötigt Befehl oder Strg als globale Tastenkombination",
   "{p0} day": "{p0} Tag",
   "{p0} day with {p1}": "{p0} Tag mit {p1}",
   "{p0} days with {p1}": "{p0} Tage mit {p1}",

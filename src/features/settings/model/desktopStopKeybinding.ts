@@ -1,3 +1,5 @@
+import { t } from "../../../shared/i18n/core";
+
 export const DESKTOP_STOP_COMMAND = "App: Stop computer use";
 export const DESKTOP_STOP_DEFAULT_SHORTCUT = "Control+Option+Escape";
 /** OS-wide opt-in chord that shows the main window and starts voice talk; unset by default. */
@@ -18,7 +20,7 @@ export function isDesktopGlobal(command: string): boolean {
 /** OS-wide chords must carry Command or Control. */
 export function requireGlobal(command: string, isGlobal: boolean): void {
   if (isDesktopGlobal(command) && !isGlobal)
-    throw new Error("This shortcut needs Command or Control as a global hotkey");
+    throw new Error(t("This shortcut needs Command or Control as a global hotkey"));
 }
 
 type Overrides = Record<string, { disabled?: boolean; shortcut?: string }>;

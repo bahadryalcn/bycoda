@@ -1,4 +1,8 @@
 {
+  "That combination is not a valid shortcut": "Bu kombinasyon geçerli bir kısayol değil",
+  "{p0} needs a number key from 1 to 8": "{p0} için 1 ile 8 arasında bir rakam tuşu gerekir",
+  "Already used by {p0}": "Zaten {p0} tarafından kullanılıyor",
+  "This shortcut needs Command or Control as a global hotkey": "Bu kısayolun genel kısayol olması için Command veya Control gerekir",
   "{p0} day": "{p0} gün",
   "{p0} day with {p1}": "{p1} olan {p0} gün",
   "{p0} days with {p1}": "{p1} olan {p0} gün",

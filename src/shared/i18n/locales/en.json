@@ -1,4 +1,8 @@
 {
+  "That combination is not a valid shortcut": "That combination is not a valid shortcut",
+  "{p0} needs a number key from 1 to 8": "{p0} needs a number key from 1 to 8",
+  "Already used by {p0}": "Already used by {p0}",
+  "This shortcut needs Command or Control as a global hotkey": "This shortcut needs Command or Control as a global hotkey",
   "{p0} day": "{p0} day",
   "{p0} day with {p1}": "{p0} day with {p1}",
   "{p0} days with {p1}": "{p0} days with {p1}",
@@ -2028,7 +2032,7 @@
   "Current password": "Current password",
   "New password": "New password",
   "Confirm new password": "Confirm new password",
-  "This hides locked groups inside {p0}. It does not encrypt your project files, the session database, or the Claude Code and Codex transcripts on disk; anyone with access to this computer's files can still read them.": "This hides locked groups inside {p0}. It does not encrypt your project files, the session database, or the Claude Code and Codex transcripts on disk; anyone with access to this computer's files can still read them.",
+  "This hides locked groups inside {p0}. It does not encrypt your project files, the session database, or the Claude Code and Codex transcripts on disk; anyone with access to this computer's files can still read them.": "This hides locked groups inside {p0}. It does not encrypt project files or transcripts on disk; anyone with file access can read them.",
   "Only a salted hash is stored on this computer. A forgotten password cannot be recovered, only reset from Settings, which removes the lock from every group.": "Only a salted hash is stored here. A forgotten password can only be reset in Settings, which unlocks every group.",
   "Set password": "Set password",
   "Change password": "Change password",

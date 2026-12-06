@@ -448,7 +448,6 @@
   "Show git blame for each line": "Her satır için git blame bilgisini göster",
   "Git blame": "Git blame",
   "Lock password": "Kilit şifresi",
-  ". It does not encrypt your project files, the session database, or the Claude Code and Codex transcripts on disk; anyone with access to this computer's files can still read them.": ". Dosyaları, oturum veritabanını veya konuşma kayıtlarını şifrelemez; erişebilen herkes okuyabilir.",
   "Only a salted hash is stored on this computer. A forgotten password cannot be recovered, only reset from Settings, which removes the lock from every group.": "Bu bilgisayarda yalnızca parola özeti saklanır; unutulursa Ayarlar’dan sıfırlanır ve tüm kilitler açılır.",
   "Claim control": "Kontrolü al",
   "Release": "Kontrolü bırak",

@@ -1,4 +1,8 @@
 {
+  "That combination is not a valid shortcut": "Essa combinação não é um atalho válido",
+  "{p0} needs a number key from 1 to 8": "{p0} precisa de uma tecla numérica de 1 a 8",
+  "Already used by {p0}": "Já usado por {p0}",
+  "This shortcut needs Command or Control as a global hotkey": "Este atalho precisa de Command ou Control como atalho global",
   "{p0} day": "{p0} dia",
   "{p0} day with {p1}": "{p0} dia com {p1}",
   "{p0} days with {p1}": "{p0} dias com {p1}",

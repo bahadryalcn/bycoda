@@ -1,4 +1,8 @@
 {
+  "That combination is not a valid shortcut": "该组合不是有效的快捷键",
+  "{p0} needs a number key from 1 to 8": "{p0} 需要 1 到 8 的数字键",
+  "Already used by {p0}": "已被 {p0} 使用",
+  "This shortcut needs Command or Control as a global hotkey": "此快捷键作为全局热键需要包含 Command 或 Control",
   "{p0} day": "{p0} 天",
   "{p0} day with {p1}": "{p0} 天有{p1}",
   "{p0} days with {p1}": "{p0} 天有{p1}",

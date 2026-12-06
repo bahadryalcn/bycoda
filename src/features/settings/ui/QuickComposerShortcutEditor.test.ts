@@ -482,7 +482,7 @@ it("refuses a chord another command already owns", async () => {
     ),
   );
   expect(container.textContent).toContain("Could not save shortcut.");
-  expect(await detailsText()).toContain("Already used by App: Search");
+  expect(await detailsText()).toContain("Already used by Search");
   expect(data.has("bycoda.quickComposerShortcut")).toBe(false);
   // A rejected chord must never reach native registration, or the OS would
   // hold a live global hotkey that is not in settings.
@@ -515,7 +515,7 @@ it("reserves its live custom chord so no other command can claim it", async () =
     saveKeybindingOverride("App: Search", {
       shortcut: "Command+Shift+KeyQ",
     }),
-  ).toThrow("Already used by App: Quick Composer");
+  ).toThrow("Already used by Quick Composer");
 });
 
 it("re-enables and re-registers the default when a disabled row is reset", async () => {
