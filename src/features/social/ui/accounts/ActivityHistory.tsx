@@ -257,6 +257,7 @@ export function ActivityHistory({ client, accounts, projectId }: ActivityHistory
                             size="sm"
                             loading={heldWrite.is(`approve:${job.id}`)}
                             disabled={heldBusy(job.id)}
+                            disabledReason={t("Working…")}
                             onClick={() =>
                               settleHeld(`approve:${job.id}`, () =>
                                 approveHeldCampaign(client, job),
@@ -271,6 +272,7 @@ export function ActivityHistory({ client, accounts, projectId }: ActivityHistory
                           size="sm"
                           loading={heldWrite.is(`cancel:${job.id}`)}
                           disabled={heldBusy(job.id)}
+                          disabledReason={t("Working…")}
                           onClick={() =>
                             settleHeld(`cancel:${job.id}`, () =>
                               client.request("jobs.cancel", { id: job.id }),
