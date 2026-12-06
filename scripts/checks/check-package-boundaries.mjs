@@ -258,11 +258,11 @@ export function checkPackageBoundaries(root = rootDirectory) {
     if (owner.family === "apps") {
       for (const [html, bootstrap] of Object.entries(owner.manifest.bycoda?.entrypoints ?? {})) {
         const entry = path.resolve(owner.directory, bootstrap);
-        const document = path.resolve(root, html);
-        const expected = `/${slash(path.relative(root, entry))}`;
+        const document = path.resolve(owner.directory, html);
+        const expected = `/${slash(path.relative(owner.directory, entry))}`;
         if (
           !inside(entry, owner.directory) ||
-          !inside(document, root) ||
+          !inside(document, owner.directory) ||
           !fs.existsSync(entry) ||
           !fs.existsSync(document) ||
           !fs.readFileSync(document, "utf8").includes(`src="${expected}"`)

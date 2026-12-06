@@ -170,7 +170,6 @@ export async function main(args = process.argv.slice(2)) {
       const before = await sourceIdentity(repositoryRoot);
       const { build } = await import("vite");
       await build({
-        root: repositoryRoot,
         configFile: join(repositoryRoot, "vite.config.ts"),
         build: { outDir: directory, emptyOutDir: false },
       });

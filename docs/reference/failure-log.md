@@ -209,6 +209,12 @@ The workspace exposes the `vp` executable, so `pnpm exec vite` fails before the 
 Set Playwright's `webServer.cwd` to the checkout root when the server command uses
 repository-relative fixture paths.
 
+### The production boot check overrode the application root
+
+The checkout root override prevented Vite from resolving scripts in the desktop
+HTML entry points. Let the application Vite config set its root and override
+only the output directory for the smoke build.
+
 ### Two browser fixture runs shared a port and an output directory
 
 Wait for the previous run to exit before starting the same fixed-port fixture.

@@ -16,7 +16,7 @@
    starts at src/ instead of the repository root: walking the root also crawls host, mobile, build
    output and a large local temp/, which stalls every rebuild. Explicit Streamdown sources remain
    below. */
-@source "../../*.html";
+@source "../../apps/desktop/*.html";
 @source "../../node_modules/streamdown/dist/*.js";
 @source "../../node_modules/@streamdown/code/dist/*.js";
 @source "../../node_modules/@streamdown/mermaid/dist/*.js";

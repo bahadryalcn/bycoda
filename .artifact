@@ -46,8 +46,10 @@ languages. Preserve third-party license notices and attribution.
 
 Keep tool entry points and manifests in the root when their tools expect them
 there: package/Cargo manifests and locks, TypeScript/Vite/Vitest/Playwright
-configuration, HTML application entry points, README, contributing/security/license
+configuration, README, contributing/security/license
 files, `AGENTS.md`, and this policy. Do not move these solely to reduce root entries.
+Desktop HTML entry points live in `apps/desktop/`, the Vite application root.
+The desktop build still emits them at the root of `dist/`.
 Do not introduce another top-level folder or alternate script/document hierarchy
 without a concrete need and an update to this policy.
 

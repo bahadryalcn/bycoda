@@ -9,6 +9,8 @@ import { reactCompiler } from "./scripts/build/react-compiler";
 import { workerRuntimePlugins } from "./scripts/build/worker-runtime.mjs";
 import { fmt, lint } from "./scripts/checks/lint-config.mjs";
 
+const repositoryRoot = fileURLToPath(new URL(".", import.meta.url));
+const desktopRoot = resolve(repositoryRoot, "apps/desktop");
 const host = process.env.TAURI_DEV_HOST;
 const devPort = (name: string, fallback: number): number => {
   const value = process.env[name];
@@ -23,12 +25,15 @@ const devPort = (name: string, fallback: number): number => {
 export default defineConfig(async ({ mode }) => {
   const stable = mode === "stable";
   const buildIdentity = await readBuildIdentity(
-    process.env.BYCODA_BUILD_MANIFEST || resolve("build/build-info.json"),
+    process.env.BYCODA_BUILD_MANIFEST || resolve(repositoryRoot, "build/build-info.json"),
   );
   if (process.env.BYCODA_BUILD_MANIFEST && !buildIdentity)
     throw new Error("Frozen build manifest is invalid or missing");
 
   return {
+    root: desktopRoot,
+    envDir: repositoryRoot,
+    publicDir: resolve(repositoryRoot, "public"),
     plugins: [
       react(),
       reactCompiler(),
@@ -66,6 +71,9 @@ export default defineConfig(async ({ mode }) => {
       ],
     },
     build: {
+      // Tauri and release scripts consume the repository-level output.
+      outDir: resolve(repositoryRoot, "dist"),
+      emptyOutDir: true,
       // Preserve the browser targets used before the Vite 8 upgrade.
       // Opt-in diagnostic builds keep component names in React errors.
       ...(process.env.BYCODA_NO_MINIFY === "1" ? { minify: false as const } : {}),
@@ -74,11 +82,11 @@ export default defineConfig(async ({ mode }) => {
         // The quick composer panel loads its own page so it does not boot the
         // whole workspace.
         input: {
-          main: "index.html",
-          quickComposer: "quick-composer.html",
-          voiceOverlay: "voice-overlay.html",
-          desktopControl: "desktop-control.html",
-          permissionHelper: "permission-helper.html",
+          main: resolve(desktopRoot, "index.html"),
+          quickComposer: resolve(desktopRoot, "quick-composer.html"),
+          voiceOverlay: resolve(desktopRoot, "voice-overlay.html"),
+          desktopControl: resolve(desktopRoot, "desktop-control.html"),
+          permissionHelper: resolve(desktopRoot, "permission-helper.html"),
         },
       },
     },
