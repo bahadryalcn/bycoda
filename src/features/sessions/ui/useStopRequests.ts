@@ -9,9 +9,9 @@ import { STOPPING_TIMEOUT_MS } from "../model/backgroundStop";
 export const STOP_ALL = "all";
 type StopAttempt = { timer: number };
 
-function dispatchStop(run: () => Promise<void>, failed: () => void) {
+function dispatchStop(run: () => Promise<void>, done: () => void, failed: () => void) {
   try {
-    void run().catch(failed);
+    void run().then(done, failed);
   } catch {
     failed();
   }
@@ -20,14 +20,19 @@ function dispatchStop(run: () => Promise<void>, failed: () => void) {
 export function useStopRequests() {
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  /** Attempts still showing "Stopping…". */
   const attempts = useRef(new Map<string, StopAttempt>());
+  /** The newest attempt per key whose run has not settled, even after its timeout. */
+  const unsettled = useRef(new Map<string, StopAttempt>());
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Own Stop timeout handles and invalidate late outcomes when the requesting surface unmounts.
   useEffect(() => {
     const pending = attempts.current;
+    const running = unsettled.current;
     return () => {
       pending.forEach((attempt) => window.clearTimeout(attempt.timer));
       pending.clear();
+      running.clear();
     };
   }, []);
 
@@ -43,11 +48,20 @@ export function useStopRequests() {
     if (attempts.current.has(key)) return;
     const attempt = { timer: 0 };
     attempts.current.set(key, attempt);
+    unsettled.current.set(key, attempt);
     setFailed((current) => without(current, key));
     setStopping((current) => new Set(current).add(key));
     attempt.timer = window.setTimeout(() => settle(key, attempt), STOPPING_TIMEOUT_MS);
-    dispatchStop(run, () => {
-      if (settle(key, attempt)) setFailed((current) => new Set(current).add(key));
+    const newest = () => {
+      if (unsettled.current.get(key) !== attempt) return false;
+      unsettled.current.delete(key);
+      return true;
+    };
+    dispatchStop(run, newest, () => {
+      settle(key, attempt);
+      // A run that rejects after the timeout gave the button back (a Host
+      // child's owner wait) still reports the failure, unless a newer Stop replaced it.
+      if (newest()) setFailed((current) => new Set(current).add(key));
     });
   };
 
