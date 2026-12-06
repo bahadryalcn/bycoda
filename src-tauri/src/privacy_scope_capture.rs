@@ -146,10 +146,13 @@ fn string<'a>(object: &'a Value, key: &str, max: usize) -> Result<&'a str, Strin
 /// slash, Windows case). The Host checks its own spelling against the signed scope, so the
 /// matching visible entry is recorded with the target's spelling.
 fn admit_visible_target(visible: &mut [String], cwd: &str) -> Result<(), String> {
+    if cwd.is_empty() {
+        return Err("Target project is unavailable or private".into());
+    }
     let key = project_path_key(cwd);
     let entry = visible
         .iter_mut()
-        .find(|path| project_path_key(path) == key)
+        .find(|path| !path.is_empty() && project_path_key(path) == key)
         .ok_or("Target project is unavailable or private")?;
     cwd.clone_into(entry);
     Ok(())
@@ -157,11 +160,15 @@ fn admit_visible_target(visible: &mut [String], cwd: &str) -> Result<(), String>
 
 /// Whether a privacy snapshot lists `cwd` as visible under the same path identity.
 pub(crate) fn visible_projects_include(snapshot: &Value, cwd: &str) -> bool {
+    if cwd.is_empty() {
+        return false;
+    }
     let key = project_path_key(cwd);
     snapshot["visibleProjects"].as_array().is_some_and(|items| {
         items.iter().any(|item| {
             item["cwd"]
                 .as_str()
+                .filter(|path| !path.is_empty())
                 .is_some_and(|path| project_path_key(path) == key)
         })
     })
@@ -448,7 +455,33 @@ mod tests {
         admit_visible_target(&mut visible, target).unwrap();
         assert_eq!(visible, vec![target.to_owned(), "D:/other".to_owned()]);
         assert!(admit_visible_target(&mut visible, "C:/fixture-private").is_err());
+        assert!(admit_visible_target(&mut visible, "").is_err());
+        let mut root = vec!["/".to_owned(), String::new()];
+        assert!(admit_visible_target(&mut root, "").is_err());
         let mut unix = vec!["/home/Owner/repo".to_owned()];
         assert!(admit_visible_target(&mut unix, "/home/owner/repo").is_err());
+    }
+
+    #[test]
+    fn visible_projects_include_matches_windows_path_identity_and_refuses_empty_or_private() {
+        let snapshot = json!({
+            "visibleProjects": [
+                {"cwd": "C:/Users/me/repo"},
+                {"cwd": "/home/Owner/repo"},
+                {"cwd": ""}
+            ]
+        });
+        assert!(visible_projects_include(&snapshot, r"C:\Users\me\repo"));
+        assert!(visible_projects_include(&snapshot, r"c:\users\me\repo\"));
+        assert!(visible_projects_include(&snapshot, "C:/Users/me/repo/"));
+        assert!(!visible_projects_include(&snapshot, r"C:\Users\me\secret"));
+        assert!(!visible_projects_include(&snapshot, ""));
+        assert!(!visible_projects_include(&snapshot, "/"));
+        assert!(visible_projects_include(&snapshot, "/home/Owner/repo/"));
+        assert!(!visible_projects_include(&snapshot, "/home/owner/repo"));
+        assert!(!visible_projects_include(
+            &json!({"visibleProjects": [{"cwd": "/"}]}),
+            ""
+        ));
     }
 }
