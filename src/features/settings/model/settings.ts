@@ -1490,7 +1490,7 @@ function settingsControlLabels(): Record<string, readonly string[]> {
       t("Change password…"),
       t("Remove password…"),
       t("Forgot password…"),
-      ")Set lock password…",
+      t("Set lock password…"),
     ],
   };
 }

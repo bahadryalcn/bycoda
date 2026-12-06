@@ -151,6 +151,11 @@ describe("application language", () => {
     await setLanguagePreference("tr");
     expect(t("Settings")).toBe("Ayarlar");
     expect(settingsSectionLabel("general")).toBe("Genel");
+    await setLanguagePreference("de");
+    expect(searchSettings("Sperrpasswort festlegen").map((result) => result.settingId)).toContain(
+      "group-lock-password",
+    );
+    await setLanguagePreference("tr");
     expect(searchSettings("dil").map((result) => result.settingId)).toEqual(
       expect.arrayContaining(["interface-language", "git-language", "technical-language"]),
     );
