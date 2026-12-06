@@ -1379,6 +1379,15 @@ fn remote_platform_probe_handles_cmd_powershell_and_unix() {
         HostPlatform::Unix
     );
     assert!(parse_platform("unrecognized shell").is_err());
+    // A csh-family login shell refuses the cross-shell probe; the sh probe is its fallback.
+    assert!(csh_rejected_probe("SSH setup failed: Bad : modifier in $ ('O')."));
+    assert!(csh_rejected_probe("SSH setup failed: Unknown variable modifier."));
+    assert!(csh_rejected_probe("SSH setup failed: OS: Undefined variable."));
+    assert!(!csh_rejected_probe("SSH setup failed: Permission denied (publickey)."));
+    assert_eq!(
+        parse_platform("BYCODA_PLATFORM unix\n").unwrap(),
+        HostPlatform::Unix
+    );
     assert!(powershell_reader().len() < 4096);
     let script = bootstrap_script(HostPlatform::Windows);
     assert!(!script.contains("@@"));

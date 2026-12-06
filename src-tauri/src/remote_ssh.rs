@@ -557,6 +557,8 @@ pub enum HostPlatform {
 }
 
 const PLATFORM_PROBE: &[&str] = &["echo", "BYCODA_PLATFORM", "$env:OS", "%OS%", "$OS"];
+/// For a csh-family login shell; `sh` runs its quoted command line the same way everywhere.
+const UNIX_PROBE: &[&str] = &["sh", "-c", "'echo BYCODA_PLATFORM unix'"];
 
 fn parse_platform(output: &str) -> Result<HostPlatform, String> {
     let marker = output
@@ -590,8 +592,28 @@ pub fn detect_platform(
             command(dial, true),
             PLATFORM_PROBE,
         )
+        .or_else(|error| {
+            if !csh_rejected_probe(&error) {
+                return Err(error);
+            }
+            run_remote_command(
+                dial,
+                String::new(),
+                job,
+                askpass,
+                command(dial, true),
+                UNIX_PROBE,
+            )
+        })
         .and_then(|output| parse_platform(&output))
     })
+}
+
+/// The cross-shell probe expands `$env:OS` and `$OS`, which csh and tcsh refuse to parse.
+fn csh_rejected_probe(error: &str) -> bool {
+    ["modifier", "Undefined variable", "Unknown variable"]
+        .iter()
+        .any(|text| error.contains(text))
 }
 
 /// One failed address keeps its own message; several are each named, so a
