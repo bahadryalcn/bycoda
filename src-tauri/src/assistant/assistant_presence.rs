@@ -119,6 +119,14 @@ impl Core {
             }
         }
     }
+    /// A new Host link: a new token for menus, no status until it is read, and no retry of a
+    /// write left unconfirmed on the old link, which can no longer answer it.
+    fn replace_source(&mut self, token: String) {
+        self.view.source_token = Some(token);
+        self.view.status = None;
+        self.view.write_error = false;
+        self.view.retry = None;
+    }
     /// Bumps the revision only when the view moved, so an unchanged heartbeat is not a new state.
     fn commit(&mut self, before: &View) -> bool {
         let changed = self.view != *before;
@@ -185,14 +193,14 @@ fn refresh(app: &AppHandle) -> Result<View, String> {
             .owned
             .lock()
             .map_err(|_| "Availability is unavailable")?;
-        if owned.core.view.pending || owned.core.view.write_error {
+        let current = owned.source.clone().filter(|source| source.is_current());
+        // An unconfirmed write waits for the owner's retry only while its Host link can still
+        // answer it; once that link is replaced the retry can never succeed, so read afresh.
+        if owned.core.view.pending || (owned.core.view.write_error && current.is_some()) {
             return Ok(owned.core.view.clone());
         }
         owned.core.generation += 1;
-        (
-            owned.core.generation,
-            owned.source.clone().filter(|source| source.is_current()),
-        )
+        (owned.core.generation, current)
     };
     let source = source.map(Ok).unwrap_or_else(|| {
         NativeServiceChannel::connect_until(app, Some(Instant::now() + DEADLINE))
@@ -211,8 +219,7 @@ fn refresh(app: &AppHandle) -> Result<View, String> {
                     .as_ref()
                     .is_some_and(|old| Arc::ptr_eq(old, &source))
                 {
-                    owned.core.view.source_token = Some(uuid::Uuid::new_v4().to_string());
-                    owned.core.view.status = None;
+                    owned.core.replace_source(uuid::Uuid::new_v4().to_string());
                 }
                 owned.source = Some(source);
             } else {
@@ -348,7 +355,7 @@ pub(crate) async fn set_captured(
     token: String,
     choice: Choice,
 ) -> Result<View, String> {
-    let (generation, source) = {
+    let captured = {
         let state = app
             .try_state::<State>()
             .ok_or("Availability is unavailable")?;
@@ -360,8 +367,16 @@ pub(crate) async fn set_captured(
             .source
             .clone()
             .ok_or("The captured availability source is unavailable")?;
-        let generation = owned.core.begin(&token, choice)?;
-        (generation, source)
+        if owned.core.view.write_error && !source.is_current() {
+            None
+        } else {
+            Some((owned.core.begin(&token, choice)?, source))
+        }
+    };
+    let Some((generation, source)) = captured else {
+        // The retry's Host link was replaced and can never answer it: read the current link
+        // instead, which shows the real availability and lets the owner choose again.
+        return refresh_captured(app).await;
     };
     publish(&app);
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -426,6 +441,32 @@ mod tests {
         );
         assert!(core.view.pending);
         assert_eq!(core.view.status.unwrap().state, Presence::Present);
+    }
+    #[test]
+    fn replaced_source_drops_an_unconfirmed_write_and_admits_new_choices() {
+        let mut core = ready();
+        let generation = core.begin("original", Choice::Away).unwrap();
+        core.finish(generation, Err("deadline".into()), true);
+        assert!(core.begin("original", Choice::Dnd).is_err());
+        core.replace_source("replacement".into());
+        assert!(!core.view.write_error);
+        assert_eq!(core.view.retry, None);
+        assert_eq!(core.view.status, None);
+        // The old menu's token cannot write to the new link.
+        assert!(core.begin("original", Choice::Away).is_err());
+        let read = core.generation + 1;
+        core.generation = read;
+        core.finish(
+            read,
+            Ok(Status {
+                state: Presence::Away,
+                setup_complete: true,
+                assistant_name: None,
+                choice: Some(Choice::Away),
+            }),
+            false,
+        );
+        assert!(core.begin("replacement", Choice::Dnd).is_ok());
     }
     #[test]
     fn uncertain_write_keeps_exact_choice_and_read_cannot_clear_it() {
