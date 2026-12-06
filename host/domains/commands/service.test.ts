@@ -11,6 +11,7 @@ import { HOST_STEER_CLIENT, SessionQueues } from "../../sessions/session-queue";
 import { readInboxCard } from "../../../src/features/inbox/public/inboxCard";
 import { readNoteContext } from "../../../src/features/notes/noteContext";
 import { readHandoffCard } from "../../../src/features/sessions/model/handoffCard";
+import { parseBrowserAnnotation } from "../../../src/shared/lib/browserAnnotation";
 
 const send: SessionCommand = { type: "send", commandId: "c", sessionId: "s", text: "hello" };
 const contextual: SessionCommand = {
@@ -1075,5 +1076,60 @@ describe("command domain admission", () => {
     await expect(service.dispatch(command, auth)).rejects.toThrow("provider refused");
     expect(ports.queue.consumed).not.toHaveBeenCalled();
     expect(ports.crews.ownerDirective).not.toHaveBeenCalled();
+  });
+  it("dispatches browser element selection attachments with inspection fields over WS and HTTP legacy", async () => {
+    const { service, ports, auth, receipt } = setup();
+    const rect = { x: 4, y: 8, width: 100, height: 32 };
+    const browserAnnotation = parseBrowserAnnotation({
+      id: "capture-1",
+      projectId: "project-a",
+      sessionId: "s",
+      navigationId: "nav-1",
+      capturedAt: "2026-12-05T00:00:00Z",
+      pageUrl: "https://example.test/",
+      viewport: { width: 1280, height: 720, scrollX: 0, scrollY: 0 },
+      devicePixelRatio: 1,
+      trust: "untrusted-page-data",
+      limitations: [],
+      comment: "Check alignment",
+      element: {
+        tag: "button",
+        inspectionVersion: 1,
+        role: "button",
+        interaction: { disabled: false, focusable: true },
+        layout: { display: "flex", childBounds: [rect] },
+        boxModel: { content: rect, padding: rect, border: rect, margin: rect },
+        parentSelector: "body:nth-of-type(1)",
+        nodeId: "ephemeral-node",
+        parentNodeId: "ephemeral-parent",
+        text: "Save",
+        selector: "body:nth-of-type(1) > button:nth-of-type(1)",
+        path: "body:nth-of-type(1) > button:nth-of-type(1)",
+        bounds: rect,
+        center: { x: 54, y: 24 },
+        ancestry: [{ tag: "body", selectorPart: "body:nth-of-type(1)" }],
+        computedStyle: { display: "flex" },
+      },
+    });
+    const command = {
+      ...send,
+      attachments: [
+        {
+          id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          name: "browser-element.jpg",
+          mimeType: "image/jpeg" as const,
+          kind: "image" as const,
+          size: 1024,
+          browserAnnotation,
+        },
+      ],
+    };
+    await expect(service.dispatch(command, auth)).resolves.toEqual(receipt);
+    await expect(
+      service.dispatch({ ...command, legacyTopLevelIgnored: true }, auth, { legacy: true }),
+    ).resolves.toEqual(receipt);
+    expect(ports.execution.command).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(ports.execution.command).mock.calls[0]?.[0]).toEqual(command);
+    expect(vi.mocked(ports.execution.command).mock.calls[1]?.[0]).toEqual(command);
   });
 });

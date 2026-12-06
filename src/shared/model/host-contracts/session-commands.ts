@@ -38,6 +38,12 @@ export const SessionRuntimeModeSchema = z.enum([
 // silently exported as JSON Schema's different Unicode maxLength semantics.
 const text = z.string();
 export const ModelSettingsSchema = z.record(z.string(), text);
+const BrowserInspectionRectSchema = z.strictObject({
+  x: z.number().min(-10_000_000).max(10_000_000),
+  y: z.number().min(-10_000_000).max(10_000_000),
+  width: z.number().min(0).max(10_000_000),
+  height: z.number().min(0).max(10_000_000),
+});
 export const BrowserAnnotationAttachmentSchema = z.strictObject({
   id: text,
   projectId: text,
@@ -54,6 +60,25 @@ export const BrowserAnnotationAttachmentSchema = z.strictObject({
   devicePixelRatio: z.number(),
   element: z.strictObject({
     tag: text,
+    inspectionVersion: z.literal(1).optional(),
+    role: z.string().max(100).optional(),
+    interaction: z.strictObject({ disabled: z.boolean(), focusable: z.boolean() }).optional(),
+    layout: z
+      .strictObject({
+        display: z.string().max(100),
+        childBounds: z.array(BrowserInspectionRectSchema).max(32).optional(),
+        limitation: z.string().max(500).optional(),
+      })
+      .optional(),
+    boxModel: z
+      .strictObject({
+        content: BrowserInspectionRectSchema,
+        padding: BrowserInspectionRectSchema,
+        border: BrowserInspectionRectSchema,
+        margin: BrowserInspectionRectSchema,
+      })
+      .optional(),
+    boxModelLimitation: z.string().max(500).optional(),
     text,
     selector: text,
     path: text,
