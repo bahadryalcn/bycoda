@@ -5,6 +5,7 @@ import type { HostDomainContext } from "../domains/context";
 import {
   decodeRelayPcm,
   encodeRelayPcm,
+  RELAY_MAX_QUEUED_CHARS,
   RELAY_RECAP_MAX_CHARS,
   RELAY_RECAP_TURNS,
   RELAY_ROTATE_AFTER_MS,
@@ -392,6 +393,28 @@ describe("phone realtime voice relay", () => {
     expect(String((hidden.item as { output: string }).output)).not.toContain("secret plan");
     expect(String((hidden.item as { output: string }).output)).toContain("project access");
     relays.close();
+  });
+
+  // #1523: ending at the queue cap re-entered the cap check until the stack overflowed.
+  it("ends the call once when a phone stops reading past the queued audio cap", async () => {
+    const { provider, relays } = await setup();
+    const { lease } = await relays.start({ threadId: "room-1", provider: "openai" }, context());
+    await provider.waitFor("session.update");
+    provider.send({ type: "response.created", response: { id: "resp-1" } });
+    const delta = encodeRelayPcm(new Int16Array(800_000));
+    for (let sent = 0; sent <= RELAY_MAX_QUEUED_CHARS; sent += delta.length)
+      provider.send({
+        type: "response.output_audio.delta",
+        response_id: "resp-1",
+        item_id: "item-1",
+        content_index: 0,
+        delta,
+      });
+    await until(() => provider.closed);
+    const next = await relays.next({ lease, cursor: 0 }, context());
+    expect(next.events.filter((event) => event.type === "ended")).toEqual([
+      expect.objectContaining({ reason: "provider" }),
+    ]);
   });
 
   it("closes the provider socket when the device authority is revoked", async () => {

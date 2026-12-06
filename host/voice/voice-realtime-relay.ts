@@ -1009,8 +1009,9 @@ class RelaySession {
   /** Ends once: closes the provider sockets, tells the phone why and releases the lease. */
   end(reason: RelayEndReason, message?: string) {
     if (this.closed) return;
-    this.push({ type: "ended", at: 0, reason, ...(message ? { message } : {}) });
+    // Closed first: pushing "ended" re-enters the queue cap check, which ends the call again.
     this.closed = true;
+    this.push({ type: "ended", at: 0, reason, ...(message ? { message } : {}) });
     this.ended = reason;
     this.lifetime.abort();
     for (const timer of this.timers) clearInterval(timer);
