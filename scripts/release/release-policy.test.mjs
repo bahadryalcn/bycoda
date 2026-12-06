@@ -18,6 +18,7 @@ import {
   previewReleasesToPrune,
   revalidateSource,
   shouldReplacePreviewFeed,
+  sourceChangelog,
   validateProducerRun,
 } from "./publish-candidate.mjs";
 import { previewIdentity } from "./preview-control.mjs";
@@ -414,6 +415,26 @@ test("a preview only publishes the commit that is still the tip of main", async 
     previewSourceIsMainTip({ ...args, sha: tip, request: async () => ({}) }),
     /Malformed main branch reference/,
   );
+});
+
+test("update notes come from the candidate's own source commit, not the publishing checkout", async () => {
+  const text = "## [Unreleased]\n\n- main only\n\n## [1.2.4]\n\n- hotfix fix\n";
+  const routes = [];
+  const changelog = await sourceChangelog(
+    "fixture",
+    { repository: "owner/repo", sha },
+    async (_token, route) => {
+      routes.push(route);
+      return {
+        type: "file",
+        encoding: "base64",
+        size: text.length,
+        content: Buffer.from(text).toString("base64"),
+      };
+    },
+  );
+  assert.deepEqual(routes, [`repos/owner/repo/contents/CHANGELOG.md?ref=${sha}`]);
+  assert.equal(changelogNotes("1.2.4", changelog), "- hotfix fix");
 });
 
 test("the preview feed is found by tag and a missing feed is not an error", async () => {
