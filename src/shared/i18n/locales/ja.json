@@ -14272,6 +14272,8 @@
   "Couldn’t merge workspace changes": "ワークスペースの変更をマージできませんでした",
   "Couldn’t confirm pull request creation": "プルリクエストの作成を確認できませんでした",
   "Couldn’t check publication status": "公開状況を確認できませんでした",
+  "Couldn’t reset publication": "公開をリセットできませんでした",
+  "Start over": "やり直す",
   "Couldn’t refresh workspace status": "ワークスペースの状態を更新できませんでした",
   "Couldn’t open the pull request": "プルリクエストを開けませんでした",
   "Couldn’t rewind": "巻き戻せませんでした",

@@ -14272,6 +14272,8 @@
   "Couldn’t merge workspace changes": "Çalışma alanı değişiklikleri birleştirilemedi",
   "Couldn’t confirm pull request creation": "Pull request’in oluşturulduğu doğrulanamadı",
   "Couldn’t check publication status": "Yayımlama durumu denetlenemedi",
+  "Couldn’t reset publication": "Yayımlama sıfırlanamadı",
+  "Start over": "Baştan başla",
   "Couldn’t refresh workspace status": "Çalışma alanı durumu yenilenemedi",
   "Couldn’t open the pull request": "Pull request açılamadı",
   "Couldn’t rewind": "Geri sarılamadı",

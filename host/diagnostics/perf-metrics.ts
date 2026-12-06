@@ -704,6 +704,7 @@ const RPC_METHOD_NAMES: readonly string[] = [
   "workspaces.close",
   "workspaces.delivery.merge",
   "workspaces.delivery.publish",
+  "workspaces.delivery.publish.abandon",
   "workspaces.delivery.review",
   "workspaces.exactGitRewind.get",
   "workspaces.exactGitRewind.set",

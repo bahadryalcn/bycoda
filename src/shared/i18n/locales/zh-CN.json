@@ -14272,6 +14272,8 @@
   "Couldn’t merge workspace changes": "无法合并工作区更改",
   "Couldn’t confirm pull request creation": "无法确认拉取请求已创建",
   "Couldn’t check publication status": "无法检查发布状态",
+  "Couldn’t reset publication": "无法重置发布",
+  "Start over": "重新开始",
   "Couldn’t refresh workspace status": "无法刷新工作区状态",
   "Couldn’t open the pull request": "无法打开拉取请求",
   "Couldn’t rewind": "无法回退",

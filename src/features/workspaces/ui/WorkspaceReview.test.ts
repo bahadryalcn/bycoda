@@ -439,6 +439,7 @@ it("keeps the PR draft and reconciles an uncertain publication with the original
   root = createRoot(container);
   await renderReview();
   expect(button("Check publication status")).toBeDefined();
+  expect(button("Start over")).toBeUndefined();
   await act(async () => button("Check publication status").click());
   const writes = vi
     .mocked(workspaceRequest)
@@ -446,5 +447,249 @@ it("keeps the PR draft and reconciles an uncertain publication with the original
   expect(writes).toHaveLength(2);
   expect(writes[0][1]).toEqual(writes[1][1]);
   expect(container.textContent).toContain("Pull request created.");
+  expect(localStorage.getItem("bycoda.workspace-publication.attempt.env.owned")).toBeNull();
+});
+
+it("clears a pre-operation review-again rejection so the owner can edit, re-review, or return to merge", async () => {
+  const publication = {
+    repository: "owner/repo",
+    remote: "origin",
+    baseBranchRef: "refs/heads/main",
+    headBranchRef: workspace.branchRef,
+    title: "Stale review",
+    body: "Keep draft body",
+  };
+  localStorage.setItem("bycoda.workspace-publication.draft.env.owned", JSON.stringify(publication));
+  vi.mocked(workspaceRequest).mockImplementation(async (method, params) => {
+    if (method === "workspaces.get") return workspace as never;
+    if (method === "workspaces.delivery.review")
+      return (
+        "action" in params && params.action === "publish"
+          ? { ...plan, action: "publish", publication }
+          : plan
+      ) as never;
+    if (method === "workspaces.delivery.publish")
+      throw new Error("Host rejected request: Source state changed; review again");
+    throw new Error(method);
+  });
+  await renderReview();
+  await act(async () => button("Create PR").click());
+  await act(async () => button("Review publication").click());
+  await act(async () => button("Push branch and create PR").click());
+
+  expect(container.textContent).toContain("Couldn’t confirm pull request creation");
+  expect(localStorage.getItem("bycoda.workspace-publication.attempt.env.owned")).toBeNull();
+  expect(button("Check publication status")).toBeUndefined();
+  expect(button("Review publication")).toBeDefined();
+  expect(button("Back to review")).toBeDefined();
+  const repoInput = container.querySelector<HTMLInputElement>('input[value="owner/repo"]')!;
+  expect(repoInput.disabled).toBe(false);
+
+  // Returning to merge review works immediately.
+  await act(async () => button("Back to review").click());
+  expect(button("Merge into main")).toBeDefined();
+});
+
+it("clears a stored attempt when Check publication status receives an expired review-again rejection", async () => {
+  const publication = {
+    repository: "owner/repo",
+    remote: "origin",
+    baseBranchRef: "refs/heads/main",
+    headBranchRef: workspace.branchRef,
+    title: "Expired attempt",
+    body: "",
+  };
+  localStorage.setItem("bycoda.workspace-publication.draft.env.owned", JSON.stringify(publication));
+  localStorage.setItem(
+    "bycoda.workspace-publication.attempt.env.owned",
+    JSON.stringify({ plan: { ...plan, action: "publish", publication }, key: "lost-key" }),
+  );
+  vi.mocked(workspaceRequest).mockImplementation(async (method) => {
+    if (method === "workspaces.get") return workspace as never;
+    if (method === "workspaces.delivery.publish")
+      throw new Error("RPC_WS_REMOTE: Delivery approval expired or changed; review again");
+    throw new Error(method);
+  });
+  await renderReview();
+  expect(button("Check publication status")).toBeDefined();
+  await act(async () => button("Check publication status").click());
+
+  expect(container.textContent).toContain("Couldn’t check publication status");
+  expect(localStorage.getItem("bycoda.workspace-publication.attempt.env.owned")).toBeNull();
+  expect(button("Check publication status")).toBeUndefined();
+  expect(button("Review publication")).toBeDefined();
+  expect(button("Back to review")).toBeDefined();
+  expect(container.querySelector<HTMLInputElement>('input[value="owner/repo"]')!.disabled).toBe(
+    false,
+  );
+});
+
+it("offers Start over alongside Check publication status for a blocked receipt and settles via Host abandon", async () => {
+  const publication = {
+    repository: "owner/typo",
+    remote: "origin",
+    baseBranchRef: "refs/heads/main",
+    headBranchRef: workspace.branchRef,
+    title: "Blocked PR",
+    body: "Preserve my description",
+  };
+  localStorage.setItem("bycoda.workspace-publication.draft.env.owned", JSON.stringify(publication));
+  vi.mocked(workspaceRequest).mockImplementation(async (method, params) => {
+    if (method === "workspaces.get") return workspace as never;
+    if (method === "workspaces.delivery.review")
+      return (
+        "action" in params && params.action === "publish"
+          ? { ...plan, action: "publish", publication }
+          : plan
+      ) as never;
+    if (method === "workspaces.delivery.publish")
+      return {
+        status: "blocked",
+        operationId: "blocked-op",
+        workspaceId: workspace.id,
+        push: {
+          remote: "origin",
+          sourceHead: plan.sourceHead,
+          branchRef: workspace.branchRef,
+          pushedAt: 1,
+        },
+      } as never;
+    if (method === "workspaces.delivery.publish.abandon")
+      return {
+        status: "abandoned",
+        operationId: "blocked-op",
+        workspaceId: workspace.id,
+        push: {
+          remote: "origin",
+          sourceHead: plan.sourceHead,
+          branchRef: workspace.branchRef,
+          pushedAt: 1,
+        },
+      } as never;
+    throw new Error(method);
+  });
+  await renderReview();
+  await act(async () => button("Create PR").click());
+  await act(async () => button("Review publication").click());
+  await act(async () => button("Push branch and create PR").click());
+
+  expect(container.textContent).toContain("Publication is incomplete.");
+  expect(button("Check publication status")).toBeDefined();
+  expect(button("Start over")).toBeDefined();
+  expect(container.querySelector<HTMLInputElement>('input[value="owner/typo"]')!.disabled).toBe(
+    true,
+  );
+
+  await act(async () => button("Start over").click());
+
+  const abandons = vi
+    .mocked(workspaceRequest)
+    .mock.calls.filter(([method]) => method === "workspaces.delivery.publish.abandon");
+  expect(abandons).toHaveLength(1);
+  expect(abandons[0][1]).toEqual({
+    workspaceId: "owned",
+    expectedRevision: 7,
+    idempotencyKey: "operation-key",
+    planToken: "sha-bound-plan",
+  });
+  expect(localStorage.getItem("bycoda.workspace-publication.attempt.env.owned")).toBeNull();
+  expect(button("Check publication status")).toBeUndefined();
+  expect(button("Start over")).toBeUndefined();
+  expect(button("Review publication")).toBeDefined();
+  expect(button("Back to review")).toBeDefined();
+  expect(container.querySelector<HTMLInputElement>('input[value="owner/typo"]')!.disabled).toBe(
+    false,
+  );
+});
+
+it("reveals Start over after Check publication status fails with a non-transient Host error on reopen", async () => {
+  const publication = {
+    repository: "owner/typo",
+    remote: "origin",
+    baseBranchRef: "refs/heads/main",
+    headBranchRef: workspace.branchRef,
+    title: "Mistyped repo",
+    body: "",
+  };
+  localStorage.setItem("bycoda.workspace-publication.draft.env.owned", JSON.stringify(publication));
+  localStorage.setItem(
+    "bycoda.workspace-publication.attempt.env.owned",
+    JSON.stringify({ plan: { ...plan, action: "publish", publication }, key: "blocked-key" }),
+  );
+  vi.mocked(workspaceRequest).mockImplementation(async (method) => {
+    if (method === "workspaces.get") return workspace as never;
+    if (method === "workspaces.delivery.publish")
+      throw new Error("Host rejected request: Could not resolve to a Repository");
+    if (method === "workspaces.delivery.publish.abandon")
+      return {
+        status: "abandoned",
+        operationId: "blocked-op",
+        workspaceId: workspace.id,
+      } as never;
+    throw new Error(method);
+  });
+  await renderReview();
+  expect(button("Check publication status")).toBeDefined();
+  expect(button("Start over")).toBeUndefined();
+
+  await act(async () => button("Check publication status").click());
+  expect(container.textContent).toContain("Couldn’t check publication status");
+  expect(button("Start over")).toBeDefined();
+  // Stored attempt stays intact until the owner explicitly chooses Start over.
+  expect(localStorage.getItem("bycoda.workspace-publication.attempt.env.owned")).not.toBeNull();
+
+  await act(async () => button("Start over").click());
+  expect(localStorage.getItem("bycoda.workspace-publication.attempt.env.owned")).toBeNull();
+  expect(button("Review publication")).toBeDefined();
+  expect(button("Back to review")).toBeDefined();
+});
+
+it("reports the completed PR if Start over discovers the Host already completed publication", async () => {
+  const publication = {
+    repository: "owner/repo",
+    remote: "origin",
+    baseBranchRef: "refs/heads/main",
+    headBranchRef: workspace.branchRef,
+    title: "Already completed",
+    body: "",
+  };
+  localStorage.setItem("bycoda.workspace-publication.draft.env.owned", JSON.stringify(publication));
+  vi.mocked(workspaceRequest).mockImplementation(async (method, params) => {
+    if (method === "workspaces.get") return workspace as never;
+    if (method === "workspaces.delivery.review")
+      return (
+        "action" in params && params.action === "publish"
+          ? { ...plan, action: "publish", publication }
+          : plan
+      ) as never;
+    if (method === "workspaces.delivery.publish")
+      return {
+        status: "blocked",
+        operationId: "op-1",
+        workspaceId: workspace.id,
+      } as never;
+    if (method === "workspaces.delivery.publish.abandon")
+      return {
+        status: "complete",
+        operationId: "op-1",
+        workspaceId: workspace.id,
+        pullRequest: {
+          repository: "owner/repo",
+          number: 99,
+          url: "https://example.test/99",
+          sourceHead: plan.sourceHead,
+          createdAt: 1,
+        },
+      } as never;
+    throw new Error(method);
+  });
+  await renderReview();
+  await act(async () => button("Create PR").click());
+  await act(async () => button("Review publication").click());
+  await act(async () => button("Push branch and create PR").click());
+  await act(async () => button("Start over").click());
+
+  expect(container.textContent).toContain("Pull request created.");
+  expect(container.textContent).toContain("#99");
   expect(localStorage.getItem("bycoda.workspace-publication.attempt.env.owned")).toBeNull();
 });

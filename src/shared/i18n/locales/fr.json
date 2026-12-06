@@ -14272,6 +14272,8 @@
   "Couldn’t merge workspace changes": "Impossible de fusionner les modifications de l’espace de travail",
   "Couldn’t confirm pull request creation": "Impossible de confirmer la création de la pull request",
   "Couldn’t check publication status": "Impossible de vérifier l’état de la publication",
+  "Couldn’t reset publication": "Impossible de réinitialiser la publication",
+  "Start over": "Recommencer",
   "Couldn’t refresh workspace status": "Impossible d’actualiser l’état de l’espace de travail",
   "Couldn’t open the pull request": "Impossible d’ouvrir la pull request",
   "Couldn’t rewind": "Impossible de revenir en arrière",
