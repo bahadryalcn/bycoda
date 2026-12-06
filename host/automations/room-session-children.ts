@@ -4,6 +4,11 @@ import type { HostEngine } from "../engine";
 import type { RoomManagementCall } from "../assistant/management/assistant-management-turn";
 import { roomSessionCommandId } from "../assistant/room/assistant-room-session";
 import { cancelSessionWorkOccurrence, cancelSessionWorkRun } from "../work/session-adapter";
+import {
+  isPreEffectError,
+  markPreEffect,
+  preEffectError,
+} from "../assistant/management/assistant-permissions";
 
 type Intent = {
   requestId: string;
@@ -42,10 +47,12 @@ export class RoomAutomationSessionChildren {
       !call.projectId ||
       typeof call.input.sessionId !== "string"
     )
-      throw new Error("Room session requires its original Work and explicit target.");
-    const session = await this.store.session(call.input.sessionId);
+      throw preEffectError("Room session requires its original Work and explicit target.");
+    const session = await this.store.session(call.input.sessionId).catch((error) => {
+      throw markPreEffect(error);
+    });
     if (session.projectId !== call.projectId || session.status === "running")
-      throw new Error("Room cannot take over a foreign or active session run.");
+      throw preEffectError("Room cannot take over a foreign or active session run.");
     const intent: Intent = {
       requestId: call.requestId,
       hash: createHash("sha256").update(JSON.stringify(call)).digest("hex"),
@@ -62,7 +69,7 @@ export class RoomAutomationSessionChildren {
     const key = `room-session-child:${call.requestId}`;
     await this.store.transaction(async () => {
       if (!(await authorized()) || !(await this.active(intent)))
-        throw new Error("Room session parent was stopped.");
+        throw preEffectError("Room session parent was stopped.");
       const created = await this.store.db
         .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
         .run(key, JSON.stringify(intent));
@@ -73,8 +80,13 @@ export class RoomAutomationSessionChildren {
     }, "critical");
     try {
       if (!(await authorized()) || !(await this.active(intent)))
-        throw new Error("Room session parent was stopped before dispatch.");
+        throw preEffectError("Room session parent was stopped before dispatch.");
       return await effect();
+    } catch (error) {
+      if (isPreEffectError(error) && !(await this.store.receiptStatus(intent.commandId))) {
+        await this.store.db.prepare("DELETE FROM metadata WHERE key=?").run(key);
+      }
+      throw error;
     } finally {
       await this.bind(intent);
       if (!(await this.active(intent))) await this.stopIntent(intent);

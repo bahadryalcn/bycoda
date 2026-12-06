@@ -238,3 +238,83 @@ it("lists project tools in Global discovery as requiring an explicit project", (
     "requiresProject",
   );
 });
+
+it("marks pre-execute validation, workflow, authority and visibility refusals as preEffect without marking post-execute failures", async () => {
+  let allowed = true;
+  let visible = true;
+  let executeError: Error | undefined;
+  let revokeDuringExecute = false;
+  const execute = vi.fn(async () => {
+    if (revokeDuringExecute) allowed = false;
+    if (executeError) throw executeError;
+    captureRoomProject("project", "/qualified/project");
+    return { ok: true };
+  });
+  const dispatch = createRoomManagementDispatcher({
+    environmentId: "host",
+    thread: async (id) => ({ id }),
+    visibleProject: async () => visible,
+    execute,
+  });
+  const admission = {
+    environmentId: "host",
+    deviceHash: "owner-device",
+    authorized: async () => allowed,
+  };
+  const validMutation = {
+    threadId: "room",
+    projectId: "project",
+    family: "conversation" as const,
+    action: "notes.create",
+    input: { id: "note-1", title: "Title", body: "Body" },
+    requestId: "req-1",
+  };
+  const catchError = (promise: Promise<unknown>) =>
+    promise.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+  // Invalid input (unknown field / missing required fields)
+  expect(
+    await catchError(dispatch({ ...validMutation, input: { bogus: true } }, admission)),
+  ).toMatchObject({
+    preEffect: true,
+  });
+  // Unsupported tool
+  expect(
+    await catchError(dispatch({ ...validMutation, action: "does.not.exist" }, admission)),
+  ).toMatchObject({ preEffect: true });
+  // Workflow / missing explicit project
+  expect(
+    await catchError(dispatch({ ...validMutation, projectId: undefined }, admission)),
+  ).toMatchObject({ preEffect: true });
+  // PROJECT_NOT_VISIBLE
+  visible = false;
+  expect(await catchError(dispatch(validMutation, admission))).toMatchObject({
+    message: expect.stringContaining("not in the desktop's visible project list"),
+    preEffect: true,
+  });
+  visible = true;
+  // Authority unavailable before execute
+  allowed = false;
+  expect(await catchError(dispatch(validMutation, admission))).toMatchObject({
+    message: "Room owner authority unavailable.",
+    preEffect: true,
+  });
+  allowed = true;
+  expect(execute).not.toHaveBeenCalled();
+
+  // Failure AFTER entering execute must NOT be marked preEffect
+  executeError = new Error("Disk write interrupted");
+  const postFailure = await catchError(dispatch(validMutation, admission));
+  expect(postFailure).toBe(executeError);
+  expect(postFailure).not.toHaveProperty("preEffect", true);
+
+  // Authority revoked DURING execute must NOT be marked preEffect
+  executeError = undefined;
+  revokeDuringExecute = true;
+  const revokedAfter = await catchError(dispatch(validMutation, admission));
+  expect(revokedAfter).toMatchObject({ message: "Room owner authority unavailable." });
+  expect(revokedAfter).not.toHaveProperty("preEffect", true);
+});

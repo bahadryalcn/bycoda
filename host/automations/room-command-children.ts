@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { HostStore } from "../store";
 import type { RoomManagementCall } from "../assistant/management/assistant-management-turn";
 import { RoomCommandRetiredError, withRoomCommandLifetime } from "./room-command-lifetime";
+import { isPreEffectError, preEffectError } from "../assistant/management/assistant-permissions";
 type Intent = { requestId: string; workId: string; occurrence: string; hash: string };
 
 /** In-memory handles stop exact original processes; durable intents forbid restart replay. */
@@ -25,7 +26,7 @@ export class RoomAutomationCommandChildren {
     effect: () => Promise<T>,
   ): Promise<T> {
     if (!parent.workId || !parent.occurrence)
-      throw new Error("Room command original Work is unavailable.");
+      throw preEffectError("Room command original Work is unavailable.");
     const intent: Intent = {
       requestId: call.requestId,
       workId: parent.workId,
@@ -34,7 +35,7 @@ export class RoomAutomationCommandChildren {
     };
     await this.store.transaction(async () => {
       if (!(await authorized()) || !(await this.active(intent)))
-        throw new Error("Room command parent was stopped.");
+        throw preEffectError("Room command parent was stopped.");
       const result = await this.store.db
         .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
         .run(`room-command-child:${intent.requestId}`, JSON.stringify(intent));
@@ -51,7 +52,13 @@ export class RoomAutomationCommandChildren {
       safe = true;
       return result;
     } catch (error) {
-      if (error instanceof RoomCommandRetiredError) safe = true;
+      if (error instanceof RoomCommandRetiredError || isPreEffectError(error)) {
+        safe = true;
+        if (isPreEffectError(error))
+          await this.store.db
+            .prepare("DELETE FROM metadata WHERE key=?")
+            .run(`room-command-child:${intent.requestId}`);
+      }
       throw error;
     } finally {
       if (safe) this.live.delete(intent.requestId);
