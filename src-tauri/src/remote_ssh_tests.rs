@@ -1176,6 +1176,14 @@ fn a_machine_with_two_addresses_dials_the_one_that_answers_first() {
 }
 
 #[test]
+fn powershell_literals_double_every_single_quote_character() {
+    assert_eq!(powershell_quote("Ana\u{2019}s Mac"), "'Ana\u{2019}\u{2019}s Mac'");
+    assert_eq!(powershell_quote("it's"), "'it''s'");
+    assert!(pairing_script(HostPlatform::Windows, "bycoda on Ana\u{2019}s Mac", "key")
+        .contains("'bycoda on Ana\u{2019}\u{2019}s Mac'"));
+}
+
+#[test]
 fn the_known_host_name_follows_how_openssh_files_a_non_default_port() {
     assert_eq!(
         known_host_key_name_from_config("hostname box.example\nport 2222\n").as_deref(),
