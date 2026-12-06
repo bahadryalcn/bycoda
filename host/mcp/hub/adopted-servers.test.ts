@@ -443,6 +443,7 @@ it("removes a disabled adopted connection from discovery and suppresses native a
   );
   expect(await hub.inventory()).toEqual([]);
   expect(await hub.publication("http://127.0.0.1:41999")).toEqual({
+    generation: 1,
     servers: [],
     disable: { claude: ["example"], codex: ["example"], opencode: [] },
   });

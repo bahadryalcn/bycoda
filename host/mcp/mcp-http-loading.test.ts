@@ -214,6 +214,10 @@ describe("mcp.oauth owner RPCs", () => {
       ],
       oauthSignedIn: async () => false,
       oauthServerRef: McpHub.prototype.oauthServerRef,
+      oauthServerRefWithSecrets: async (
+        def: Parameters<McpHub["oauthServerRef"]>[0],
+        cwd?: string,
+      ) => McpHub.prototype.oauthServerRef(def, cwd),
       oauth: {
         start,
         signOut,
