@@ -331,7 +331,11 @@ import {
 } from "../model/remoteProjects";
 import { carryModelSettings, findRemoteModel, sameModelSettings } from "../model/remoteModels";
 import { configurationAccountId } from "../model/configurationAccount";
-import { draftCreateRequestKey, draftCreationKey } from "../model/draftCreation";
+import {
+  draftCreateRequestKey,
+  draftCreationKey,
+  forgetDraftCreation,
+} from "../model/draftCreation";
 import { draftTarget } from "../model/draftTarget";
 import {
   type ProviderSwitchDefaults,
@@ -2559,6 +2563,8 @@ function ConnectedRemoteSession({
         recordsKept();
       }
       cachedSessionSnapshots.delete(snapshotKey(machine.id, id));
+      // The Host never accepts a deleted session id again, so the tab's next create needs new ones.
+      forgetDraftCreation(creationIdentityKey, id);
       // Takes along what was kept meanwhile. The store doesn't clear rows that are still moving.
       void unsent.move(id, shell.id).catch((error: unknown) => console.warn(error));
       // A chat on this computer has its tab's id, so its unsent messages are the tab's.
