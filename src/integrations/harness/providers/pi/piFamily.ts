@@ -80,7 +80,9 @@ import {
   buildPiSteer,
   contextFromSessionStats,
   contextFromUsage,
-  turnMetricsFromUsage,
+  accumulatePiTurnMetrics,
+  newPiTurnUsage,
+  type PiTurnUsage,
   extensionUiResponse,
   extensionUiTitle,
   forkMessagesFromRpcData,
@@ -202,6 +204,8 @@ type Live = {
   activeTurn: boolean;
   emittedAssistant: string;
   emittedReasoning: string;
+  /** Token usage summed over the model calls of the running turn. */
+  turnUsage: PiTurnUsage;
   /** Reason the turn failed, held until we know it is not being retried. */
   turnError: string | null;
 };
@@ -958,6 +962,7 @@ async function startLive(
       activeTurn: false,
       emittedAssistant: "",
       emittedReasoning: "",
+      turnUsage: newPiTurnUsage(),
       turnError: null,
     };
     attempt.live = live;
@@ -1082,6 +1087,7 @@ async function runTurn(
   await applyModel(flavor, live, input, rpc);
   live.emittedAssistant = "";
   live.emittedReasoning = "";
+  live.turnUsage = newPiTurnUsage();
   live.turnError = null;
   retireToolFragments(live, "pi-fragment-turn-replaced");
   live.toolsByIndex.clear();
@@ -1369,7 +1375,7 @@ function handleFrame(
 
   const context = contextFromUsage(rec, live.contextWindow);
   if (context) emitPiBindingEvent(live, { type: "context", ...context });
-  const metrics = turnMetricsFromUsage(rec);
+  const metrics = accumulatePiTurnMetrics(live.turnUsage, rec);
   if (metrics) live.onEvent({ type: "turn.metrics", ...metrics });
 
   const delta = assistantDeltaFromEvent(rec);

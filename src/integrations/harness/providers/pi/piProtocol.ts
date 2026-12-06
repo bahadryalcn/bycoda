@@ -466,6 +466,58 @@ export function turnMetricsFromUsage(rec: Record<string, unknown>): TurnMetrics 
   };
 }
 
+/** Usage of the model calls of one turn: finished calls plus the call still streaming. */
+export type PiTurnUsage = {
+  done: TurnMetrics;
+  current: TurnMetrics | null;
+  /** The last usage frame finished a call, so a `turn_end` repeating it must not add it twice. */
+  finalized: boolean;
+};
+
+export function newPiTurnUsage(): PiTurnUsage {
+  return { done: {}, current: null, finalized: false };
+}
+
+const SUMMED_TOKENS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
+
+function sumMetrics(a: TurnMetrics, b: TurnMetrics | null): TurnMetrics {
+  const total: TurnMetrics = {};
+  for (const key of SUMMED_TOKENS) {
+    const value = (a[key] ?? 0) + (b?.[key] ?? 0);
+    if (value) total[key] = value;
+  }
+  const cacheable =
+    (total.inputTokens ?? 0) + (total.cacheReadTokens ?? 0) + (total.cacheWriteTokens ?? 0);
+  if (a.cacheHitPercent != null || b?.cacheHitPercent != null) {
+    if (cacheable) total.cacheHitPercent = ((total.cacheReadTokens ?? 0) / cacheable) * 100;
+  }
+  return total;
+}
+
+/**
+ * Pi reports usage per assistant message (one model call). A turn with tool calls makes several,
+ * so the turn's metrics are the running sum, not the latest call.
+ */
+export function accumulatePiTurnMetrics(
+  state: PiTurnUsage,
+  rec: Record<string, unknown>,
+): TurnMetrics | null {
+  const type = stringField(rec, "type");
+  const finishes = type === "message_end" || type === "turn_end";
+  if (!finishes && type !== "message_start" && type !== "message_update") return null;
+  const metrics = turnMetricsFromUsage(rec);
+  if (!metrics) return null;
+  if (finishes) {
+    if (!(type === "turn_end" && state.finalized)) state.done = sumMetrics(state.done, metrics);
+    state.current = null;
+    state.finalized = true;
+  } else {
+    state.current = metrics;
+    state.finalized = false;
+  }
+  return sumMetrics(state.done, state.current);
+}
+
 export function contextFromSessionStats(data: unknown): {
   used?: number;
   window?: number;
