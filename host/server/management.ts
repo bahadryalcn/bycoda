@@ -128,6 +128,7 @@ export function createManagementRuntime(
   >,
 ) {
   const messageProjects = new WeakMap<object, { id: string; cwd: string }>();
+  const organizationProjects = new WeakMap<object, { id: string; cwd: string }>();
   const approveManagementOperation = async (
     operation: { action: string; input: Record<string, unknown>; operationHash: string },
     principal: import("../execution/runtime-log-tools").RuntimeLogSubjectPrincipal,
@@ -162,6 +163,26 @@ export function createManagementRuntime(
       if (target.archived) throw new Error("The target conversation is archived.");
       if (await ownedByOtherWork(dependencies.engine.store, target))
         throw new Error("This conversation requires its existing work owner.");
+    }
+    if (
+      principal.kind === "session" &&
+      operation.action === "projects.organization.patch" &&
+      typeof operation.input.projectId === "string" &&
+      operation.input.projectId !== principal.projectId
+    ) {
+      if (source?.projectId !== principal.projectId || !(await authorized()))
+        throw new Error("Conversation authority revoked.");
+      const project = await dependencies.engine.store.project(principal.projectId);
+      const targetProject = await conversationVisibleProjects(
+        dependencies.engine.store,
+        dependencies.conversationDesktop,
+        principal,
+        project.cwd,
+        authorized,
+      ).require(operation.input.projectId);
+      if (!targetProject) throw new Error("Project is not reachable.");
+      targetProjectCwd = targetProject.cwd;
+      organizationProjects.set(operation.input, targetProject);
     }
     const approvedBy = !source
       ? undefined
@@ -630,6 +651,8 @@ export function createManagementRuntime(
           offset: _offset,
           limit: _limit,
           memberOffset: _memberOffset,
+          projectId: requestedProjectId,
+          originalInput: _originalInput,
           ...fields
         } = args;
         if (principal.kind === "assistant-thread") {
@@ -651,11 +674,35 @@ export function createManagementRuntime(
           );
           return pageDesktopManagementSnapshot(result, args);
         }
+        let targetProjectCwd: string | undefined;
+        if (
+          action.startsWith("projects.organization.") &&
+          action !== "projects.organization.register" &&
+          typeof requestedProjectId === "string" &&
+          requestedProjectId !== principal.projectId
+        ) {
+          const current = await conversationVisibleProjects(
+            dependencies.engine.store,
+            dependencies.conversationDesktop,
+            principal,
+            project.cwd,
+            authorized,
+          ).require(requestedProjectId);
+          if (!current) throw new Error("Project is not reachable.");
+          const approvedTarget = organizationProjects.get(args);
+          if (
+            approvedTarget &&
+            canonicalHostPath(current.cwd) !== canonicalHostPath(approvedTarget.cwd)
+          )
+            throw new Error("The target project changed during review.");
+          targetProjectCwd = current.cwd;
+        }
         const result = await dependencies.conversationDesktop.call(
           desktopAction,
           {
             ...fields,
             ...(requestId ? { operationId: requestId } : {}),
+            ...(targetProjectCwd ? { targetProjectCwd } : {}),
             sessionId: principal.sessionId,
           },
           cwd,
