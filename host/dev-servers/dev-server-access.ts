@@ -71,13 +71,21 @@ export class DevServerAccess {
       throw new Error("The selected development server endpoint is unavailable.");
     const url = new URL(endpoint.url);
     const address = endpoint.address.replace(/^\[|\]$/g, "");
-    if (url.protocol !== "http:" || !isIP(address) || endpoint.port < 1 || endpoint.port > 65535)
+    // lsof and ss print a socket bound to every interface as "*".
+    const wildcard = address === "*";
+    if (
+      url.protocol !== "http:" ||
+      (!wildcard && !isIP(address)) ||
+      endpoint.port < 1 ||
+      endpoint.port > 65535
+    )
       throw new Error(
         "Private browser access requires a discovered HTTP development server. Use the host preview for HTTPS.",
       );
     return {
       ...endpoint,
-      connectAddress: address === "0.0.0.0" ? "127.0.0.1" : address === "::" ? "::1" : address,
+      connectAddress:
+        address === "0.0.0.0" || wildcard ? "127.0.0.1" : address === "::" ? "::1" : address,
     };
   }
 
