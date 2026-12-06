@@ -604,6 +604,38 @@ describe("durable assistant ownership and supervision", () => {
     expect(controls).toEqual([`assistant-${job.id}:stop`]);
     expect((await f.request({ op: "snapshot" })).snapshot!.jobs).toHaveLength(0);
   });
+  it("lifts the early job hold when a pause is refused for a stale version", async () => {
+    const f = await setup({
+      createEpic: async ({ job }) => ({ epicId: `assistant-${job.id}` }),
+      epicStatus: async () => ({
+        status: "running",
+        taskIds: ["task"],
+        sessionIds: ["session"],
+        progress: { done: 0, total: 1 },
+      }),
+    });
+    await f.configure();
+    await f.request({
+      op: "jobs.create",
+      title: "Held",
+      request: "Do this exact work",
+      projectId: "project",
+      idempotencyKey: "held",
+    });
+    await f.request({ op: "tick" });
+    const job = (await f.request({ op: "snapshot" })).snapshot!.jobs[0];
+    const before = await f.service.workerRecoveryAllowed(job.id);
+    expect(before).toBe(true);
+    await expect(
+      f.request({
+        op: "jobs.control",
+        id: job.id,
+        expectedVersion: job.version - 1,
+        action: "pause",
+      }),
+    ).rejects.toThrow("Job changed");
+    expect(await f.service.workerRecoveryAllowed(job.id)).toBe(before);
+  });
   it("stops and deletes a job whose epic row is gone without asking the missing epic", async () => {
     let epicGone = false;
     const f = await setup({

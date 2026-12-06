@@ -496,6 +496,8 @@ const refuseJob = (message: string) =>
 export class HostAssistant {
   private readonly nativeSendInstance = randomUUID();
   private readonly pendingJobStops = new Set<string>();
+  /** Owner pause, stop and delete requests per job that set the early hold and have not settled. */
+  private readonly jobHolds = new Map<string, number>();
   readonly ready: Promise<void>;
   private readonly repository: AssistantRepository;
   private readonly queue = new AssistantRequestQueue();
@@ -3152,9 +3154,15 @@ export class HostAssistant {
       this.queue.abortTurns();
     if (principal === "owner" && input.op === "jobs.control" && input.action !== "resume") {
       this.pendingJobStops.add(input.id);
+      this.jobHolds.set(input.id, (this.jobHolds.get(input.id) ?? 0) + 1);
       this.queue.abortTurns();
       this.ports.onJobPause?.(input.id);
     }
+    const heldJobId =
+      principal === "owner" && input.op === "jobs.control" && input.action !== "resume"
+        ? input.id
+        : undefined;
+    let settled = false;
     const revokeSupervision =
       principal === "owner" &&
       (input.op === "manual.policy" ||
@@ -3346,8 +3354,10 @@ export class HostAssistant {
           );
         AssistantResponseValidationSchema.parse(response);
         this.ports.onChange?.();
+        settled = true;
         return response;
       } finally {
+        if (heldJobId) await this.settleJobHold(heldJobId, settled);
         if (
           principal === "owner" &&
           input.op === "profile.update" &&
@@ -5395,6 +5405,29 @@ export class HostAssistant {
     if (!["jobs", "memory", "activity", "messages", "notetrash"].includes(table) || !id)
       throw new Error("Invalid deleted item identity.");
     return [table as "jobs" | "memory" | "activity" | "messages" | "notetrash", id];
+  }
+  /**
+   * The owner's pause, stop or delete holds the job before `controlJob` checks it. A refused request
+   * (stale version, changed deletion review) leaves the job as it was, so its hold is lifted here
+   * when no other such request for the job is still pending and the job is still active.
+   */
+  private async settleJobHold(jobId: string, succeeded: boolean): Promise<void> {
+    const pending = (this.jobHolds.get(jobId) ?? 1) - 1;
+    if (pending > 0) {
+      this.jobHolds.set(jobId, pending);
+      return;
+    }
+    this.jobHolds.delete(jobId);
+    if (succeeded) return;
+    try {
+      const job = await this.repository.get<AssistantJob>("jobs", jobId);
+      if (!job || !["queued", "planning", "running", "stalled", "waiting"].includes(job.status))
+        return;
+      this.pendingJobStops.delete(jobId);
+      this.ports.onJobResume?.(jobId);
+    } catch (error) {
+      this.ports.onError?.(error);
+    }
   }
   private async controlJob(
     id: string,
