@@ -5,13 +5,13 @@ import { formatRelativeTime } from "../../../shared/i18n/format";
 import { errorText } from "../../../shared/lib/errors";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
+import { StatusText } from "../../../shared/ui/StatusText";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { InlineEdit } from "../../../shared/ui/InlineEdit";
-import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
-import { Check, Laptop, Smartphone } from "../../../shared/ui/icons";
-import { Group, Row } from "../../../shared/ui/settings";
+import { Laptop, Smartphone } from "../../../shared/ui/icons";
+import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { useDevices } from "../hooks/useAccountData";
 
 const PLATFORM_NAMES = {
@@ -56,6 +56,7 @@ export function AccountDevices({
   const { query, rename, revoke, revokeOthers } = useDevices();
   const { confirm, dialog } = useConfirm();
   const [error, setError] = useState("");
+  const [revokingId, setRevokingId] = useState<string | null>(null);
 
   const signOutRemotely = async (device: Device) => {
     const isThis = device.id === currentDeviceId;
@@ -71,11 +72,14 @@ export function AccountDevices({
     });
     if (!ok) return;
     setError("");
+    setRevokingId(device.id);
     try {
       await revoke.mutateAsync(device.id);
       if (isThis) await onSignOutThisDevice();
     } catch (failure) {
       setError(errorText(failure));
+    } finally {
+      setRevokingId((current) => (current === device.id ? null : current));
     }
   };
 
@@ -124,14 +128,7 @@ export function AccountDevices({
                 validate={(next) => (next.trim() ? null : t("Enter a name."))}
                 onSave={(next) => rename.mutateAsync({ id: device.id, name: next.trim() })}
               />
-              {isThis ? (
-                <InfoTooltip
-                  label={t("This computer")}
-                  icon={<Check className="icon-sm" aria-hidden />}
-                >
-                  {t("This computer")}
-                </InfoTooltip>
-              ) : null}
+              {isThis ? <StatusText tone="done">{t("This computer")}</StatusText> : null}
               {channel ? <Badge>{channel}</Badge> : null}
             </span>
           }
@@ -141,7 +138,8 @@ export function AccountDevices({
           <Button
             variant="ghost"
             size="sm"
-            disabled={revoke.isPending}
+            loading={revokingId === device.id}
+            disabled={revoke.isPending || revokeOthers.isPending}
             onClick={() => signOutRemotely(device).catch(() => undefined)}
           >
             {t("Sign out")}
@@ -168,6 +166,7 @@ export function AccountDevices({
             <Button
               variant="secondary"
               size="sm"
+              loading={revokeOthers.isPending}
               disabled={revokeOthers.isPending || revoke.isPending}
               onClick={() => signOutOthers().catch(() => undefined)}
             >
@@ -184,21 +183,20 @@ export function AccountDevices({
       >
         {rows(desktops)}
       </Group>
-      <Group
-        title={t("Phones")}
-        description={t("bycoda on your phone. Signing one out also stops its notifications.")}
-      >
-        {phones.length ? (
-          rows(phones)
-        ) : query.isSuccess ? (
-          <Row
-            label={t("No phone signed in")}
-            description={t(
-              "Sign in on the bycoda mobile app with the same account to see it here.",
-            )}
-          />
-        ) : null}
-      </Group>
+      {query.isSuccess ? (
+        <Group
+          title={t("Phones")}
+          description={t("bycoda on your phone. Signing one out also stops its notifications.")}
+        >
+          {phones.length ? (
+            rows(phones)
+          ) : (
+            <SettingsFeedback state="empty" presentation="inset">
+              {t("No phone signed in")}
+            </SettingsFeedback>
+          )}
+        </Group>
+      ) : null}
       {dialog}
     </>
   );

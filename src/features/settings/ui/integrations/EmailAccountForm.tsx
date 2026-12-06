@@ -3,6 +3,7 @@ import { useState } from "react";
 import { t, useLocale } from "../../../../shared/i18n";
 import { openExternal } from "../../../../platform/tauri/openExternal";
 import { Button } from "../../../../shared/ui/Button";
+import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { PasswordField } from "../../../../shared/ui/PasswordField";
 import { Select } from "../../../../shared/ui/Select";
@@ -304,7 +305,13 @@ export function EmailAccountForm({ account, onSaved, onCancel, onSavingChange }:
           />
         </Row>
       ) : null}
-      {serverRows}
+      {draft.preset === "custom" ? (
+        serverRows
+      ) : (
+        <Disclosure variant="row" textSize="secondary" summary={t("Advanced")}>
+          {serverRows}
+        </Disclosure>
+      )}
       <AccountFormActions
         saving={saving}
         error={error}

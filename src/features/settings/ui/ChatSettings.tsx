@@ -24,7 +24,14 @@ import {
 } from "../model/settings";
 import { DEFAULT_AGENT_DEFAULTS, type UsageLimitFailover } from "../../tasks/public/agentDefaults";
 import { saveAgentDefaultConfirmed } from "../model/agentDefaults";
-import { Group, Row, Select, Toggle, useConfirmedPreferences } from "../../../shared/ui/settings";
+import {
+  Group,
+  Row,
+  Segmented,
+  Select,
+  Toggle,
+  useConfirmedPreferences,
+} from "../../../shared/ui/settings";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { Button } from "../../../shared/ui/Button";
 import { OPEN_SESSION_IMPORT_EVENT } from "../../sessions/public/importModel";
@@ -36,7 +43,6 @@ import {
 } from "../model/composerSpelling";
 import { HelperModelsSettings } from "./HelperModelsSettings";
 import { TemplatesSettings } from "./TemplatesSettings";
-import { AppearanceSaveFeedback } from "./useAppearanceSettings";
 import "./ChatSettings.css";
 
 /** Chat behavior: prompts, spelling, usage limits, interrupted turns, helper models and templates. Its look lives in Appearance > Chat. */
@@ -79,21 +85,21 @@ export function ChatPage() {
   };
   const onResumeAtReset = (next: boolean) => {
     commit("resume-at-reset", {
-      write: () => saveAgentDefaultConfirmed("resumeAtReset", next),
+      write: () => saveAgentDefaultConfirmed("resumeAtReset", next, { silent: true }),
       verify: () => loadResumeAtReset() === next,
       onConfirmed: () => setResumeAtReset(next),
     });
   };
   const onUsageLimitFailover = (next: UsageLimitFailover) => {
     commit("usage-limit-failover", {
-      write: () => saveAgentDefaultConfirmed("usageLimitFailover", next),
+      write: () => saveAgentDefaultConfirmed("usageLimitFailover", next, { silent: true }),
       verify: () => loadUsageLimitFailover() === next,
       onConfirmed: () => setUsageLimitFailover(next),
     });
   };
   const onAutoContinue = (next: boolean) => {
     commit("auto-continue-interrupted", {
-      write: () => saveAgentDefaultConfirmed("autoContinueInterrupted", next),
+      write: () => saveAgentDefaultConfirmed("autoContinueInterrupted", next, { silent: true }),
       verify: () => loadAutoContinueInterrupted() === next,
       onConfirmed: () => setAutoContinue(next),
     });
@@ -107,11 +113,7 @@ export function ChatPage() {
   };
   return (
     <div className="chat-settings settings-topics">
-      <Group
-        title={t("Conversation")}
-        layout="full"
-        feedback={<AppearanceSaveFeedback settingIds={["anchor-prompts"]} />}
-      >
+      <Group title={t("Conversation")}>
         <Row
           id="anchor-prompts"
           feedback={feedback("anchor-prompts")}
@@ -269,8 +271,7 @@ export function ChatPage() {
           onReset={() => onModelControls(MODEL_CONTROLS_DEFAULT)}
           description={t("Choose whether Extras also shows your active options.")}
         >
-          <Select
-            hideLabel
+          <Segmented
             label={t("Extras summary")}
             value={modelControls}
             options={[
@@ -304,7 +305,7 @@ export function ChatPage() {
         </Row>
       </Group>
 
-      <Group title={t("Helper models")} layout="full" persistence={{ mode: "automatic" }}>
+      <Group title={t("Helper models")}>
         <HelperModelsSettings />
       </Group>
       <TemplatesSettings />

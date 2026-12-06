@@ -5,8 +5,6 @@
 
 .connections-settings {
   inline-size: 100%;
-  max-inline-size: 72rem;
-  margin-inline: auto;
 }
 
 .connections-view {
@@ -24,13 +22,6 @@
   display: grid;
   align-items: start;
   gap: var(--ui-space-5);
-}
-
-@container (min-width: 54rem) {
-  .connections-management-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(15rem, 28%);
-    gap: var(--ui-space-6);
-  }
 }
 
 .connection-details {

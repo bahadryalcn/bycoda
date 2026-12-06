@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { DashboardSquare, Inbox, StickyNote, Globe } from "../../../shared/ui/icons";
@@ -7,7 +6,7 @@ import {
   workspaceFeatureSettings,
   type WorkspaceFeatureId,
 } from "../model/workspaceFeatures";
-import { Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
+import { Row, Toggle, useConfirmedPreferences } from "../../../shared/ui/settings";
 
 /** The workspace tools a user can show or hide, translated for the current language. */
 export function workspaceFeatureChoices() {
@@ -60,27 +59,33 @@ export function WorkspaceToolsHelp() {
 export function WorkspaceFeatureSettings() {
   useLocale();
   const features = useWorkspaceFeatures();
-  const [errors, setErrors] = useState<Partial<Record<WorkspaceFeatureId, boolean>>>({});
+  const { commit, pending, feedback } = useConfirmedPreferences();
   const save = (id: WorkspaceFeatureId, next: boolean) => {
     const setting = workspaceFeatureSettings[id];
-    setting.save(next);
-    setErrors((current) => ({ ...current, [id]: setting.load() !== next }));
+    commit(id, {
+      write: () => {
+        setting.save(next);
+      },
+      verify: () => setting.load() === next,
+    });
   };
   // Every workspace tool is visible by default.
-  return workspaceFeatureChoices().map(({ id, label }) => (
+  return workspaceFeatureChoices().map(({ id, label, description }) => (
     <Row
       key={id}
       id={id === "notes" ? "notes" : `workspace-${id}`}
       label={label}
-      modified={!features[id]}
+      description={description}
+      modified={!features[id] && !pending(id)}
       onReset={() => save(id, true)}
-      feedback={
-        errors[id] ? (
-          <SettingsFeedback state="error">{t("Could not save changes")}</SettingsFeedback>
-        ) : undefined
-      }
+      feedback={feedback(id)}
     >
-      <Toggle label={label} on={features[id]} onChange={(next) => save(id, next)} />
+      <Toggle
+        label={label}
+        on={features[id]}
+        disabled={pending(id)}
+        onChange={(next) => save(id, next)}
+      />
     </Row>
   ));
 }

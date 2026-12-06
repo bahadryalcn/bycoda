@@ -364,7 +364,7 @@ export function OllamaSettings({ opencodeAvailable }: { opencodeAvailable: boole
       description={t("Run Ollama models on this computer through OpenCode.")}
       action={
         // Missing and stopped states carry their own Check again / Start action.
-        status?.runtime === "running" ? (
+        status?.runtime === "running" && !loadError ? (
           <>
             {status.version ? (
               <StatusText tone="done">{t("Ollama {p0}", { p0: status.version })}</StatusText>

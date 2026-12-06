@@ -63,6 +63,8 @@ export type GroupLockControls = {
     /** Shows the Restore default action while the value differs from its default. */
     modified?: boolean;
     onReset?: () => void;
+    dependsOn?: boolean;
+    disabledReason?: string;
     children?: ReactNode;
   }) => ReactNode;
   Toggle: (props: {
@@ -226,6 +228,8 @@ export function GroupLockSettings({
           description={t("Relock protected groups when {p0} opens.", {
             p0: PRODUCT_IDENTITY.displayName,
           })}
+          dependsOn={lock.hasPassword}
+          disabledReason={t("Add a password to protect groups and hidden names.")}
           feedback={unsavedNote("relock")}
           // Resets here only ever restore the stricter default; idle locking has none to offer.
           modified={lock.settings.relockOnLaunch !== GROUP_LOCK_SETTINGS_DEFAULT.relockOnLaunch}
@@ -244,6 +248,8 @@ export function GroupLockSettings({
           label={t("Lock when idle")}
           id="group-lock-idle"
           description={t("Lock after a period without mouse or keyboard activity.")}
+          dependsOn={lock.hasPassword}
+          disabledReason={t("Add a password to protect groups and hidden names.")}
           feedback={unsavedNote("idle")}
         >
           <Select
@@ -264,6 +270,8 @@ export function GroupLockSettings({
           label={t("Unlock groups together")}
           id="group-unlock-together"
           description={t("One password entry opens all locked groups.")}
+          dependsOn={lock.hasPassword}
+          disabledReason={t("Add a password to protect groups and hidden names.")}
           feedback={unsavedNote("together")}
           modified={lock.settings.unlockAll !== GROUP_LOCK_SETTINGS_DEFAULT.unlockAll}
           onReset={() =>

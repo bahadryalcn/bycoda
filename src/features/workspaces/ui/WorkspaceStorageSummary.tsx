@@ -46,11 +46,11 @@ export function WorkspaceStorageSummary({
         scope={stale && !busy ? t("Showing the last storage reading.") : undefined}
         info={
           <InfoTooltip>
-            <p>
+            <Text as="span" size="caption" tone="secondary" leading="normal">
               {t(
                 "Read from the Host when this page last refreshed. Directory sizes can be unknown, and removing a directory may not free its full size.",
               )}
-            </p>
+            </Text>
           </InfoTooltip>
         }
         action={

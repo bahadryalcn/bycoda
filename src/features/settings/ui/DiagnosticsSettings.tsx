@@ -1,7 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
-import { InlineMessage } from "../../../shared/ui/InlineError";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { getPerformanceTrace, clearPerformanceTrace } from "../../../shared/lib/performanceTrace";
 import {
@@ -20,49 +18,75 @@ import { loadHostStallProfiles, saveHostStallProfiles } from "../model/hostStall
 function HostStallProfilesRow() {
   const [enabled, setEnabled] = useState<boolean>();
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
+  const [readError, setReadError] = useState<string>();
+  const [saveError, setSaveError] = useState<{ detail: string; next: boolean }>();
   const [readAttempt, setReadAttempt] = useState(0);
+  const mounted = useRef(true);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync the mounted switch with the local Host setting and discard late replies when it closes.
   useEffect(() => {
+    mounted.current = true;
     let active = true;
-    setError(undefined);
+    setReadError(undefined);
     loadHostStallProfiles().then(
       (value) => {
         if (active) setEnabled(value);
       },
       (reason: unknown) => {
-        if (active) setError(errorText(reason));
+        if (active) setReadError(errorText(reason));
       },
     );
     return () => {
       active = false;
+      mounted.current = false;
     };
   }, [readAttempt]);
   const onChange = (next: boolean) => {
     setSaving(true);
-    setError(undefined);
+    setSaveError(undefined);
+    setReadError(undefined);
     saveHostStallProfiles(next)
-      .then(setEnabled, (reason: unknown) => setError(errorText(reason)))
-      .finally(() => setSaving(false));
+      .then(
+        (value) => {
+          if (mounted.current) setEnabled(value);
+        },
+        (reason: unknown) => {
+          if (mounted.current) setSaveError({ detail: errorText(reason), next });
+        },
+      )
+      .finally(() => {
+        if (mounted.current) setSaving(false);
+      });
   };
+  const feedback = saveError ? (
+    <SettingsFeedback
+      state="error"
+      details={saveError.detail}
+      action={{ label: t("Retry"), onClick: () => onChange(saveError.next) }}
+    >
+      {t("Could not confirm the Host setting.")}
+    </SettingsFeedback>
+  ) : readError ? (
+    <SettingsFeedback
+      state="error"
+      details={readError}
+      action={{ label: t("Retry"), onClick: () => setReadAttempt((attempt) => attempt + 1) }}
+    >
+      {t("Could not confirm the Host setting.")}
+    </SettingsFeedback>
+  ) : enabled === undefined ? (
+    <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
+  ) : saving ? (
+    <SettingsFeedback state="loading">{t("Saving…")}</SettingsFeedback>
+  ) : undefined;
   return (
     <Row
       id="host-stall-profiles"
       label={t("Host CPU profiles")}
+      descriptionVisible
       description={t(
         "Save a 30-second CPU profile to the Host log folder when the event loop stalls repeatedly. Starting a profile briefly freezes the Host.",
       )}
-      feedback={
-        error ? (
-          <SettingsFeedback
-            state="error"
-            action={{ label: t("Retry"), onClick: () => setReadAttempt((attempt) => attempt + 1) }}
-            extra={<ErrorDetails title={t("Could not confirm the Host setting.")} detail={error} />}
-          >
-            {t("Could not confirm the Host setting.")}
-          </SettingsFeedback>
-        ) : undefined
-      }
+      feedback={feedback}
     >
       <Toggle
         label={t("Host CPU profiles")}
@@ -97,6 +121,7 @@ export function DiagnosticsGroup() {
   const [result, setResult] = useState<"cleared" | null>(null);
 
   // The stored preference is shared with sibling windows: follow it, and apply it here.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribes to cross-window storage events for the performance trace preference.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.storageArea && event.storageArea !== localStorage) return;
@@ -110,6 +135,7 @@ export function DiagnosticsGroup() {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Clears the transient cleared-feedback banner after 1600ms.
   useEffect(() => {
     if (!result) return;
     const timer = window.setTimeout(() => setResult(null), 1600);
@@ -141,6 +167,8 @@ export function DiagnosticsGroup() {
       <Row
         id="performance-trace"
         label={t("Performance trace")}
+        modified={enabled}
+        onReset={() => onEnabled(false)}
         description={t(
           "Record startup and rendering timings. Only durations are kept, never message text, paths or script names.",
         )}
@@ -163,12 +191,17 @@ export function DiagnosticsGroup() {
       >
         <Toggle label={t("Performance trace")} on={enabled} onChange={onEnabled} />
       </Row>
-      <Row id="performance-trace-data" label={t("Trace data")} dependsOn={enabled}>
-        {result === "cleared" ? (
-          <InlineMessage tone="neutral" icon={null} live="polite">
-            {t("Cleared")}
-          </InlineMessage>
-        ) : null}
+      <Row
+        id="performance-trace-data"
+        label={t("Trace data")}
+        dependsOn={enabled}
+        disabledReason={t("Performance trace")}
+        feedback={
+          result === "cleared" ? (
+            <SettingsFeedback state="success">{t("Cleared")}</SettingsFeedback>
+          ) : undefined
+        }
+      >
         <CopyButton
           className="shrink-0"
           label={t("Copy trace")}

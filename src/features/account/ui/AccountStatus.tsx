@@ -115,6 +115,7 @@ export function AccountStatus({
               variant="primary"
               size="sm"
               loading={busy}
+              disabled={busy}
               onClick={() => run(onReactivate, t("Could not reactivate your account."))}
             >
               {t("Reactivate account")}
@@ -129,8 +130,8 @@ export function AccountStatus({
             <Button
               variant="secondary"
               size="sm"
-              loading={busy}
-              disabled={Boolean(deletion)}
+              loading={busy && !schedule.isPending && !cancel.isPending}
+              disabled={busy || Boolean(deletion)}
               disabledReason={deletion ? t("Account deletion is scheduled.") : undefined}
               onClick={() => deactivate().catch(() => undefined)}
             >
@@ -138,8 +139,6 @@ export function AccountStatus({
             </Button>
           </Row>
         )}
-      </Group>
-      <Group title={null}>
         {deletion ? (
           <Row
             label={t("Deletion scheduled")}
@@ -152,6 +151,7 @@ export function AccountStatus({
               variant="secondary"
               size="sm"
               loading={cancel.isPending}
+              disabled={busy}
               onClick={() =>
                 run(() => cancel.mutateAsync(), t("Could not cancel the scheduled deletion."))
               }
@@ -171,6 +171,7 @@ export function AccountStatus({
               tone="danger"
               size="sm"
               loading={schedule.isPending}
+              disabled={busy}
               onClick={() => scheduleDeletion().catch(() => undefined)}
             >
               {t("Delete account…")}

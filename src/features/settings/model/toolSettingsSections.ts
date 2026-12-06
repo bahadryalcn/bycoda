@@ -167,28 +167,12 @@ export const TOOL_SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "duplicates grouping",
   },
   {
-    id: "logs-refresh-interval",
-    section: "tools",
-    get label() {
-      return t("Refresh interval");
-    },
-    keywords: "logs polling frequency",
-  },
-  {
     id: "servers-auto-refresh",
     section: "tools",
     get label() {
       return t("Automatic refresh");
     },
     keywords: "development servers polling",
-  },
-  {
-    id: "servers-refresh-interval",
-    section: "tools",
-    get label() {
-      return t("Refresh interval");
-    },
-    keywords: "development servers polling frequency",
   },
   {
     id: "bykit-instructions",

@@ -103,6 +103,8 @@ export function StateLadder() {
         id="interaction-strength"
         label={t("Strength")}
         description={t("How far each state moves away from rest.")}
+        modified={value.strength !== INTERACTION_TINT_DEFAULT.strength}
+        onReset={() => update({ strength: INTERACTION_TINT_DEFAULT.strength })}
       >
         <DraftSlider
           label={t("Interaction strength")}

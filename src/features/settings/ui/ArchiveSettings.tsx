@@ -3,7 +3,7 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { t, useLocale } from "../../../shared/i18n";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
 import { ArchivedConversations, type ArchiveConversationProps } from "./ArchivedConversations";
@@ -29,7 +29,7 @@ import {
 } from "../../projects/public/recents";
 
 import { Group, RevealedSetting, SettingsFeedback } from "../../../shared/ui/settings";
-import { TabStrip } from "../../../shared/ui/Tabs";
+import { TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { CollectionToolbar } from "./SettingsCollection";
 import "./ArchiveSettings.css";
 
@@ -114,7 +114,19 @@ export function ArchivePage({
         : searchableProjects,
     [searchableProjects, query],
   );
-  const run = async (key: string, action: () => void | boolean | Promise<void | boolean>) => {
+  const clearError = (key: string) =>
+    setErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+
+  const run = async (
+    key: string,
+    action: () => void | boolean | Promise<void | boolean>,
+    options?: { recordError?: boolean },
+  ) => {
     // Restore/delete actions for the same target must not overlap either.
     const target = key.slice(key.indexOf(":") + 1);
     if ([...inFlight.current].some((active) => active.slice(active.indexOf(":") + 1) === target)) {
@@ -122,12 +134,13 @@ export function ArchivePage({
     }
     inFlight.current.add(key);
     setPending((current) => ({ ...current, [key]: true }));
-    setErrors((current) => ({ ...current, [key]: "" }));
+    if (options?.recordError !== false) setErrors((current) => ({ ...current, [key]: "" }));
     try {
       if ((await action()) === false)
         throw new Error(t("The operation did not complete. You can try again."));
     } catch (error) {
-      setErrors((current) => ({ ...current, [key]: errorText(error) }));
+      if (options?.recordError !== false)
+        setErrors((current) => ({ ...current, [key]: errorText(error) }));
       throw error;
     } finally {
       inFlight.current.delete(key);
@@ -162,143 +175,157 @@ export function ArchivePage({
 
   return (
     <div className="archive-settings settings-topics">
-      <TabStrip
-        label={t("Archive")}
+      <Tabs
         value={selection.view}
-        items={[
-          { value: "projects", label: t("Projects") },
-          { value: "conversations", label: t("Conversations") },
-        ]}
-        onValueChange={(view) => setSelection({ view, revealed })}
-      />
-      <div hidden={selection.view !== "projects"}>
-        <Group id="archived-projects" title={null}>
-          {archivedProjectsUnavailable ? (
-            <SettingsFeedback
-              state="error"
-              action={{ label: t("Retry"), onClick: retryArchivedProjects }}
-            >
-              {t("Archived projects could not be read. Saved data was left unchanged.")}
-            </SettingsFeedback>
-          ) : archivedProjects.length === 0 ? (
-            <SettingsFeedback state="empty" presentation="inset">
-              {t("No archived projects.")}
-            </SettingsFeedback>
-          ) : (
-            <div className="settings-collection">
-              <CollectionToolbar
-                label={t("Search archived projects")}
-                query={projectQuery}
-                onQueryChange={setProjectQuery}
-                count={t("Showing {p0} of {p1} archived projects", {
-                  p0: matchingProjects.length,
-                  p1: archivedProjects.length,
-                })}
-              />
-              {matchingProjects.length === 0 ? (
-                <EmptyState
-                  size="inline"
-                  kind="filtered"
-                  className="settings-collection-empty"
-                  descriptionText={{ size: "caption", tone: "secondary", leading: "normal" }}
-                  description={t("No matching archived projects.")}
-                  resetLabel={t("Clear search")}
-                  onReset={() => setProjectQuery("")}
-                />
-              ) : (
-                <ContinuousList
-                  rowAppearance="settings"
-                  gutter="stable"
-                  className="archive-settings-list"
-                  label={t("Archived projects")}
-                  items={matchingProjects}
-                  itemKey={({ project }) => project.path}
-                  stateKey="archive-projects"
-                  requiredKey={deleting?.path}
-                  estimateSize={52}
-                  renderItem={({ project, label }) => (
-                    <ActionHost
-                      {...surfaceAttributes({ radius: "none" }, "settings-collection-row")}
-                    >
-                      <div className="settings-collection-main">
-                        <Text
-                          as="p"
-                          size="secondary"
-                          tone="primary"
-                          weight="medium"
-                          leading="normal"
-                          truncate
-                          className="settings-collection-title"
-                        >
-                          {label}
-                        </Text>
-                        <Text as="p" leading="normal" className="settings-collection-meta">
-                          {prettyCwd(project.path)}
-                        </Text>
-                      </div>
-                      <div className="settings-collection-actions">
-                        {onRestoreProject ? (
-                          <Button
-                            className="shrink-0"
-                            loading={!!pending[`restore:${project.path}`]}
-                            onClick={() =>
-                              void run(`restore:${project.path}`, () =>
-                                restoreProject(project.path),
-                              ).catch(() => {})
-                            }
-                          >
-                            {t("Restore")}
-                          </Button>
-                        ) : null}
-                        {onDeleteProject ? (
-                          <Button
-                            className="shrink-0"
-                            tone="danger"
-                            disabled={!!pending[`restore:${project.path}`]}
-                            disabledReason={t("Wait for the current operation to finish")}
-                            onClick={() => setDeleting(project)}
-                          >
-                            {t("Delete")}
-                          </Button>
-                        ) : null}
-                      </div>
-                      {errors[`restore:${project.path}`] ? (
-                        <div className="settings-collection-feedback">
-                          <SettingsFeedback
-                            state="error"
-                            extra={
-                              <ErrorDetails
-                                title={t("The project could not be restored.")}
-                                detail={errors[`restore:${project.path}`]}
-                              />
-                            }
-                          >
-                            {t("The project could not be restored.")}
-                          </SettingsFeedback>
-                        </div>
-                      ) : null}
-                    </ActionHost>
-                  )}
-                />
-              )}
-            </div>
-          )}
-        </Group>
-      </div>
-
-      <div hidden={selection.view !== "conversations"}>
-        <ArchivedConversations
-          cwd={cwd}
-          sessions={sessions}
-          sessionsStatus={sessionsStatus}
-          onOpenSession={onOpenSession}
-          onArchiveSession={onArchiveSession}
-          onDeleteSession={onDeleteSession}
-          run={run}
-          pending={pending}
-          errors={errors}
+        onValueChange={(view) =>
+          setSelection({ view: view as "projects" | "conversations", revealed })
+        }
+        id="archive-tabs"
+      >
+        <TabList
+          label={t("Archive")}
+          items={[
+            { value: "projects", label: t("Projects") },
+            { value: "conversations", label: t("Conversations") },
+          ]}
         />
-      </div>
+        <TabPanel value="projects" keepMounted>
+          <Group id="archived-projects" title={null}>
+            {archivedProjectsUnavailable ? (
+              <SettingsFeedback
+                state="error"
+                action={{ label: t("Retry"), onClick: retryArchivedProjects }}
+              >
+                {t("Archived projects could not be read. Saved data was left unchanged.")}
+              </SettingsFeedback>
+            ) : archivedProjects.length === 0 ? (
+              <SettingsFeedback state="empty" presentation="inset">
+                {t("No archived projects.")}
+              </SettingsFeedback>
+            ) : (
+              <div className="settings-collection">
+                <CollectionToolbar
+                  label={t("Search archived projects")}
+                  query={projectQuery}
+                  onQueryChange={setProjectQuery}
+                  count={t("Showing {p0} of {p1} archived projects", {
+                    p0: matchingProjects.length,
+                    p1: archivedProjects.length,
+                  })}
+                />
+                {matchingProjects.length === 0 ? (
+                  <EmptyState
+                    size="inline"
+                    kind="filtered"
+                    className="settings-collection-empty"
+                    descriptionText={{ size: "caption", tone: "secondary", leading: "normal" }}
+                    description={t("No matching archived projects.")}
+                    resetLabel={t("Clear search")}
+                    onReset={() => setProjectQuery("")}
+                  />
+                ) : (
+                  <ContinuousList
+                    rowAppearance="settings"
+                    gutter="stable"
+                    className="archive-settings-list"
+                    label={t("Archived projects")}
+                    items={matchingProjects}
+                    itemKey={({ project }) => project.path}
+                    stateKey="archive-projects"
+                    requiredKey={deleting?.path}
+                    estimateSize={52}
+                    renderItem={({ project, label }) => (
+                      <ActionHost
+                        {...surfaceAttributes({ radius: "none" }, "settings-collection-row")}
+                      >
+                        <div className="settings-collection-main">
+                          <Text
+                            as="p"
+                            size="secondary"
+                            tone="primary"
+                            weight="medium"
+                            leading="normal"
+                            truncate
+                            className="settings-collection-title"
+                          >
+                            {label}
+                          </Text>
+                          <MiddleTruncate
+                            size="caption"
+                            tone="secondary"
+                            className="settings-collection-meta"
+                          >
+                            {prettyCwd(project.path)}
+                          </MiddleTruncate>
+                        </div>
+                        <div className="settings-collection-actions">
+                          {onRestoreProject ? (
+                            <Button
+                              className="shrink-0"
+                              loading={!!pending[`restore:${project.path}`]}
+                              onClick={() =>
+                                void run(`restore:${project.path}`, () =>
+                                  restoreProject(project.path),
+                                ).catch(() => {})
+                              }
+                            >
+                              {t("Restore")}
+                            </Button>
+                          ) : null}
+                          {onDeleteProject ? (
+                            <Button
+                              className="shrink-0"
+                              tone="danger"
+                              disabled={!!pending[`restore:${project.path}`]}
+                              disabledReason={t("Wait for the current operation to finish")}
+                              onClick={() => setDeleting(project)}
+                            >
+                              {t("Delete")}
+                            </Button>
+                          ) : null}
+                        </div>
+                        {errors[`restore:${project.path}`] ? (
+                          <div className="settings-collection-feedback">
+                            <SettingsFeedback
+                              state="error"
+                              details={errors[`restore:${project.path}`]}
+                              action={{
+                                label: t("Retry"),
+                                onClick: () =>
+                                  void run(`restore:${project.path}`, () =>
+                                    restoreProject(project.path),
+                                  ).catch(() => {}),
+                              }}
+                              onDismiss={() => clearError(`restore:${project.path}`)}
+                            >
+                              {t("The project could not be restored.")}
+                            </SettingsFeedback>
+                          </div>
+                        ) : null}
+                      </ActionHost>
+                    )}
+                  />
+                )}
+              </div>
+            )}
+          </Group>
+        </TabPanel>
+
+        <TabPanel value="conversations" keepMounted>
+          <ArchivedConversations
+            cwd={cwd}
+            sessions={sessions}
+            sessionsStatus={sessionsStatus}
+            onOpenSession={onOpenSession}
+            onArchiveSession={onArchiveSession}
+            onDeleteSession={onDeleteSession}
+            run={run}
+            clearError={clearError}
+            pending={pending}
+            errors={errors}
+          />
+        </TabPanel>
+      </Tabs>
 
       {deleting && archivedProjects.some((project) => project.path === deleting.path) ? (
         <RemoveProjectDialog

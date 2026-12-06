@@ -3,7 +3,9 @@ import { useFormat, useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { Disclosure } from "../../../shared/ui/Disclosure";
+import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
+import { errorText } from "../../../shared/lib/errors";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { Text } from "../../../shared/ui/Text";
 import { Group, Row } from "../../../shared/ui/settings";
@@ -26,9 +28,9 @@ export function McpConnectionCheck({
   const running = useRef(false);
   const [pending, setPending] = useState(false);
   const result = pending ? undefined : previous;
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const verified = result && !("failed" in result) && !error ? result : undefined;
+  const verified = result && !("failed" in result) && error === null ? result : undefined;
   const reason = result && "failed" in result ? result.reason : undefined;
   const recovery =
     reason === "sign-in"
@@ -49,11 +51,11 @@ export function McpConnectionCheck({
     if (running.current || disabled) return;
     running.current = true;
     setPending(true);
-    setError(false);
+    setError(null);
     try {
       await check();
-    } catch {
-      setError(true);
+    } catch (cause) {
+      setError(errorText(cause));
     } finally {
       running.current = false;
       setPending(false);
@@ -64,7 +66,9 @@ export function McpConnectionCheck({
     <Group
       title={t("Connection")}
       feedback={
-        error || (result && "failed" in result) ? <InlineError>{recovery}</InlineError> : undefined
+        error !== null || (result && "failed" in result) ? (
+          <InlineError details={error || undefined}>{recovery}</InlineError>
+        ) : undefined
       }
     >
       <Row
@@ -113,7 +117,12 @@ export function McpConnectionCheck({
                 )}
               />
             ) : (
-              <Text tone="secondary">{t("No results")}</Text>
+              <EmptyState
+                size="inline"
+                kind="filtered"
+                description={t("No results")}
+                onReset={() => setQuery("")}
+              />
             )}
           </div>
         </Disclosure>

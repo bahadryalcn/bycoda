@@ -155,10 +155,10 @@ export function SourceRow({
           ? t("Testing…")
           : tested
             ? tested.ok
-              ? t("Working")
+              ? t("Ready")
               : t("Failed")
             : source.status === "ready"
-              ? t("Working")
+              ? t("Ready")
               : source.status === "error"
                 ? t("Failed")
                 : sourceStatusLabel(source.status);

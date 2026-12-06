@@ -11,6 +11,7 @@ import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { t, useLocale } from "../../../shared/i18n";
+import { observeResize } from "../../../shared/lib/observeResize";
 import { ConnectionsSettings } from "../../connections/public/ConnectionsSettings";
 import { ArrowLeft, Maximize2, Minimize2, RotateCcw } from "../../../shared/ui/icons";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
@@ -32,6 +33,7 @@ import {
   settingsSectionsByGroup,
   settingsSectionDescription,
   settingsSectionLabel,
+  settingsSectionPresentation,
   settingsSectionForAnchor,
   settingsAnchorForSection,
   settingsRevealAnchor,
@@ -65,6 +67,7 @@ import { ProjectNotificationSettings } from "../../notifications/ui/ProjectNotif
 import { WorkspacePage } from "./WorkspaceSettings";
 import { WorkspaceEditorSettings } from "./WorkspaceEditorSettings";
 import { PrivacyStartupSettings } from "./PrivacyStartupSettings";
+import { FileAccessSettings } from "./FileAccessSettings";
 import { SourceControlSettings } from "./SourceControlSettings";
 import { ChatPage } from "./ChatSettings";
 import { DictationSettings, VoiceSettings } from "../../voice/public/SettingsPages";
@@ -168,6 +171,7 @@ export function SettingsView({
   const panelRef = useRef<HTMLDivElement>(null);
   const categoryGroups = settingsSectionsByGroup();
   const categories = categoryGroups.flatMap((group) => group.sections);
+  const presentation = settingsSectionPresentation(section);
   const [horizontalNavigation, setHorizontalNavigation] = useState(false);
   const navigationRef = useRef<HTMLDivElement>(null);
   // A reveal belongs to the section it targets; it is dropped when another section opens.
@@ -234,24 +238,25 @@ export function SettingsView({
     };
   }, []);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Expires the transient notification-settings highlight after 1800ms.
   useEffect(() => {
     if (!notificationHighlightActive) return;
     const timer = setTimeout(() => setExpiredHighlightKey(notificationHighlightKey), 1800);
     return () => clearTimeout(timer);
   }, [notificationHighlightActive, notificationHighlightKey]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keeps the active category tab scrolled into view when section changes.
   useEffect(() => {
     categoryRefs.current.get(section)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [section]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs Tabs keyboard orientation with computed flexDirection of the category list.
   useEffect(() => {
     const nav = navigationRef.current;
     if (!nav) return;
     const update = () => setHorizontalNavigation(getComputedStyle(nav).flexDirection === "row");
     update();
-    const observer = new ResizeObserver(update);
-    observer.observe(nav);
-    return () => observer.disconnect();
+    return observeResize(nav, update);
   }, []);
 
   // Keep the reveal context alive so controlled advanced panels do not hide
@@ -259,6 +264,7 @@ export function SettingsView({
   // A target that never renders (stale deep link, anchor from another page) must not
   // keep this observer running on every panel mutation, so the lookup gives up after
   // REVEAL_LOOKUP_MS. A pending frame still runs, so a target that is just rendering is not lost.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Observes panel DOM mutations to locate, expand, scroll to, and focus the revealed setting target.
   useEffect(() => {
     if (!revealed || (revealed === "project-notifications" && notificationProjectPath)) return;
     const panel = panelRef.current;
@@ -325,6 +331,7 @@ export function SettingsView({
     });
   };
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribes to window Escape key when Settings is mounted standalone rather than inside an overlay.
   useEffect(() => {
     // An embedding overlay already owns Escape, ordering it after inner popups and dialogs.
     if (embedded) return;
@@ -426,6 +433,7 @@ export function SettingsView({
       data-app-settings
       data-settings-embedded={embedded || undefined}
       data-settings-maximized={maximized || undefined}
+      data-settings-presentation={presentation}
       as="div"
       size="inherit"
       tone="primary"
@@ -611,7 +619,11 @@ export function SettingsView({
                             <WorkspaceEditorSettings />
                           </WorkspacePage>
                         ) : null}
-                        {section === "permissions" ? <PermissionsSettings /> : null}
+                        {section === "permissions" ? (
+                          <PermissionsSettings>
+                            <FileAccessSettings />
+                          </PermissionsSettings>
+                        ) : null}
                         {section === "notifications" ? (
                           <div className="settings-topics">
                             <NotificationAlerts />
@@ -641,7 +653,12 @@ export function SettingsView({
                         ) : null}
                         {section === "keybindings" ? <KeybindingsPage /> : null}
                         {section === "terminal" ? <TerminalPage /> : null}
-                        {section === "mcp" ? <McpSettings cwd={cwd} recents={recents} /> : null}
+                        {section === "mcp" ? (
+                          <div className="settings-topics">
+                            <McpSettings cwd={cwd} recents={recents} />
+                            <ExternalMcpAccess cwd={cwd} />
+                          </div>
+                        ) : null}
                         {section === "providers" || section === "usage" ? (
                           <ProvidersSection activePage={section} cwd={cwd} recents={recents} />
                         ) : null}
@@ -664,7 +681,6 @@ export function SettingsView({
                           <div className="group-privacy settings-topics">
                             <PrivacyStartupSettings />
                             <GroupLockSettings controls={{ Group, Row, Toggle, Select }} />
-                            <ExternalMcpAccess cwd={cwd} />
                           </div>
                         ) : null}
                         {section === "integrations" ? <IntegrationsPage /> : null}

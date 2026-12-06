@@ -357,8 +357,8 @@ describe("settings pages", () => {
       key: "bycoda.modelControls",
       initial: "menu",
       next: "beside",
-      selector: '[data-setting-id="model-controls"] [aria-haspopup="listbox"]',
-      attribute: "aria-label",
+      selector: '[data-setting-id="model-controls"] [role="radio"]',
+      index: 0,
     },
     {
       section: "worktrees",
@@ -426,16 +426,7 @@ describe("settings pages", () => {
     },
   ])(
     "refreshes mounted $section controls after sibling storage changes to $key",
-    async ({
-      section,
-      key,
-      initial,
-      next,
-      selector,
-      index = 0,
-      tab,
-      attribute = "aria-checked",
-    }) => {
+    async ({ section, key, initial, next, selector, index = 0, tab }) => {
       platform.isWindows = true;
       localStorage.setItem(
         "bycoda.lastModel",
@@ -447,13 +438,13 @@ describe("settings pages", () => {
       if (tab) await openAppearanceTab(tab);
       const control = () => container.querySelectorAll(selector)[index];
       expect(control(), key).toBeDefined();
-      const before = control()!.getAttribute(attribute);
+      const before = control()!.getAttribute("aria-checked");
       expect(before, key).not.toBeNull();
       await act(async () => {
         localStorage.setItem(key, next);
         window.dispatchEvent(new StorageEvent("storage", { key }));
       });
-      expect(control()!.getAttribute(attribute), key).not.toBe(before);
+      expect(control()!.getAttribute("aria-checked"), key).not.toBe(before);
       expect(localStorage.getItem(key)).toBe(next);
     },
   );
@@ -544,7 +535,9 @@ describe("settings pages", () => {
     const ownership = {
       chat: ["helper-models"],
       worktrees: ["git-generation-default", "diff-view", "project-worktrees"],
-      groupLock: ["mask-emails", "file-access", "start-in-privacy-mode"],
+      groupLock: ["mask-emails", "start-in-privacy-mode"],
+      permissions: ["file-access"],
+      mcp: ["external-mcp-access"],
     } as const;
     vi.mocked(invoke).mockImplementation(async (command) =>
       command === "git_worktrees" ? { worktrees: [], defaultRoot: "/worktrees" } : undefined,
@@ -807,10 +800,12 @@ describe("settings pages", () => {
     await render("worktrees", { embedded: true, onClose, onToggleMaximize });
     expect(container.querySelector(".bycoda-settings-titlebar")).toBeNull();
     expect(container.querySelector('[aria-label="Back to workspace"]')).toBeNull();
-    // No page-type presentation: every page shares one width.
+    // Wide sections opt into the wide track while ordinary preference pages stay bounded.
     expect(
-      container.querySelector("[data-settings-presentation], [data-settings-width]"),
-    ).toBeNull();
+      container
+        .querySelector("[data-settings-presentation]")
+        ?.getAttribute("data-settings-presentation"),
+    ).toBe("wide");
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     });
@@ -1642,7 +1637,7 @@ describe("settings pages", () => {
     ["browser", "Browser"],
     ["devices", "Devices"],
     ["logs", "Logs"],
-    ["devServers", "Development servers"],
+    ["devServers", "Logs"],
   ] as const)("opens retired %s links in the matching tool tab", async (alias, label) => {
     await render(alias);
     const list = container.querySelector('[role="tablist"][aria-label="Conversation tools"]')!;

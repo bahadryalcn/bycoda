@@ -8,7 +8,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
-import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { Button } from "../../../shared/ui/Button";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { Disclosure } from "../../../shared/ui/Disclosure";
@@ -20,16 +19,7 @@ import { SearchInput } from "../../../shared/ui/SearchInput";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Popover } from "../../../shared/ui/Popover";
-import {
-  CircleHelp,
-  Eye,
-  MessageSquare,
-  Pencil,
-  RefreshCw,
-  Shield,
-  Terminal,
-  UsersRound,
-} from "../../../shared/ui/icons";
+import { CircleHelp, RefreshCw } from "../../../shared/ui/icons";
 import { remoteRequest } from "../../connections/public/connections";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import type { HostProject, RemoteMachine } from "../../connections";
@@ -120,9 +110,11 @@ function CreateToken({
   const alive = useRef(true);
   const nameField = useRef<HTMLInputElement>(null);
   const tokenField = useRef<HTMLInputElement>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Moves DOM focus to the revealed token or name field when creation state changes.
   useEffect(() => {
     (secret ? tokenField : nameField).current?.focus();
   }, [secret]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Tracks dialog mount lifetime to cancel post-unmount state updates.
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -330,6 +322,7 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
   const info = useRef<HTMLButtonElement>(null);
   const pending = useRef(false);
   const epoch = useRef(0);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Schedules expiration timer and window focus listener to refresh token expiry state.
   useEffect(() => {
     const next = Math.min(
       ...(data?.tokens ?? [])
@@ -373,6 +366,7 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
       if (version === epoch.current) setLoading(false);
     }
   }
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads Host projects and MCP token grants on mount and invalidates stale reads on unmount.
   useEffect(() => {
     void refresh();
     return () => {
@@ -465,7 +459,14 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
         </div>
       }
     >
-      {errorTitle && <SettingsFeedback state="error">{errorTitle}</SettingsFeedback>}
+      {errorTitle && (
+        <SettingsFeedback
+          state="error"
+          action={{ label: t("Retry"), pending: loading, onClick: () => void refresh() }}
+        >
+          {errorTitle}
+        </SettingsFeedback>
+      )}
       {loading && !data && (
         <SettingsFeedback state="loading">{t("Loading tokens…")}</SettingsFeedback>
       )}
@@ -521,7 +522,16 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
         />
       )}
       {!loading && !!data?.tokens.length && shownTokens.length === 0 ? (
-        <EmptyState size="inline" inset="row" description={t("No tokens match your filters.")} />
+        <EmptyState
+          size="inline"
+          inset="row"
+          kind="filtered"
+          description={t("No tokens match your filters.")}
+          onReset={() => {
+            setQuery("");
+            setFilter("all");
+          }}
+        />
       ) : null}
       <ScrollArea axis="both" gutter="stable" className="grid max-h-80 empty:hidden">
         {shownTokens.map((grant) => (
@@ -550,34 +560,16 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
               </Text>
               <section>
                 <SectionLabel as="h3">{t("Scopes")}</SectionLabel>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   {Object.entries(grant.scopes).map(([group, modes]) => {
                     const permissions = modes
                       .map((mode) => (mode === "read" ? t("Read") : t("Write")))
                       .join(", ");
                     const scope = `${groupLabel(group)}: ${permissions}`;
-                    const ScopeIcon =
-                      group === "conversation"
-                        ? MessageSquare
-                        : group === "runtime-logs"
-                          ? Terminal
-                          : group === "social"
-                            ? UsersRound
-                            : Shield;
                     return (
-                      <InfoTooltip
-                        key={group}
-                        label={t("Scope: {p0}", { p0: scope })}
-                        icon={
-                          <span className="inline-flex gap-1" aria-hidden>
-                            <ScopeIcon className="icon-sm" />
-                            {modes.includes("read") && <Eye className="icon-sm" />}
-                            {modes.includes("write") && <Pencil className="icon-sm" />}
-                          </span>
-                        }
-                      >
+                      <Badge key={group} size="xs">
                         {scope}
-                      </InfoTooltip>
+                      </Badge>
                     );
                   })}
                 </div>

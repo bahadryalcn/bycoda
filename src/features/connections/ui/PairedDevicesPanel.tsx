@@ -10,11 +10,11 @@ import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { ConfirmMorph } from "../../../shared/ui/ConfirmMorph";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { Group, Row, useConfirmedPreferences } from "../../../shared/ui/settings";
+import { StatusText } from "../../../shared/ui/StatusText";
+import { Group, Row, SettingsFeedback, useConfirmedPreferences } from "../../../shared/ui/settings";
 import { Switch } from "../../../shared/ui/Switch";
 import { Text } from "../../../shared/ui/Text";
 import { KeyRound, Laptop, Plus, RefreshCw, Smartphone } from "../../../shared/ui/icons";
@@ -65,10 +65,9 @@ function RefreshDevicesButton({
       iconOnly
       variant="ghost"
       label={t("Refresh devices")}
+      loading={pending}
       disabled={disabled && !pending}
       disabledReason={disabled && !pending ? t("Wait for the status check to finish.") : undefined}
-      aria-disabled={pending || undefined}
-      aria-busy={pending || undefined}
       onClick={refresh}
     >
       <RefreshCw aria-hidden className="icon-md" />
@@ -111,19 +110,11 @@ function DeviceRow({
     <Row
       label={
         <span className="flex min-w-0 items-center gap-2">
-          {device.isCurrent ? (
-            <InfoTooltip
-              label={t("This desktop")}
-              icon={<Laptop aria-hidden className="icon-sm shrink-0" tone="accent" />}
-            >
-              {t("This desktop")}
-            </InfoTooltip>
-          ) : (
-            <DeviceIcon device={device} />
-          )}
+          <DeviceIcon device={device} />
           <Text truncate size="inherit" tone="inherit" className="min-w-0">
             {hasLocalSyncName(device) ? t("Local sync") : device.name}
           </Text>
+          {device.isCurrent ? <StatusText tone="done">{t("This desktop")}</StatusText> : null}
         </span>
       }
       description={activity}
@@ -231,7 +222,7 @@ function ComputerDevices({
         />
       ))}
       {list?.state === "ready" && !visibleDevices.some((device) => !device.isCurrent) ? (
-        <Row label={t("No other devices")} />
+        <SettingsFeedback state="empty">{t("No other devices")}</SettingsFeedback>
       ) : null}
     </Group>
   );
@@ -393,13 +384,6 @@ export function PairedDevicesPanel({
                 "Cloudflare, ngrok and Tailscale Funnel tunnels (started under Sharing) are public: anyone on the internet can reach the address, and only a device credential protects it.",
               )}
               descriptionVisible
-              feedback={
-                <InlineMessage tone="warning">
-                  {t(
-                    "Public paths are separate from the private ones above and are used only by choice.",
-                  )}
-                </InlineMessage>
-              }
             >
               <PublicPhoneAccessRow machine={local} active={active} />
             </Group>
