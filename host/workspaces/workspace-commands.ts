@@ -18,9 +18,21 @@ import type {
   WorkspaceOwnerAuthorization,
   WorkspaceRegistry,
 } from "./workspace-service-contracts";
-import { constants, type BigIntStats } from "node:fs";
+import { constants, type BigIntStats, type Stats } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
-import { cp, lstat, mkdir, open, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
+import {
+  cp,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  rmdir,
+  stat,
+  unlink,
+} from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, relative, resolve } from "node:path";
 import type { FileMtime, FsEntry, GitPr, ProjectFile } from "../../src/platform/tauri/fs";
 import { hostUnmerged, unmergedMessage } from "../git/git-conflicts";
@@ -31,6 +43,7 @@ import {
 } from "../git/git-worktrees";
 import { workspaceCleanupMembershipGeneration } from "../workspace-cleanup";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps.ts";
+import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { sharedHostGitSubmodules } from "../git/git-submodules";
 import { GhRuntime } from "../git/gh-runtime";
 import { createHostBranch, hostBranches, switchHostBranch } from "../git/git-branches";
@@ -217,6 +230,23 @@ async function gitCheckoutRoot(path: string): Promise<string | undefined> {
   }
 }
 
+/** Removes a symbolic link entry itself, including Windows directory links and junctions. */
+async function removeSymbolicLink(path: string): Promise<void> {
+  try {
+    await unlink(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (
+      process.platform === "win32" &&
+      (code === "EPERM" || code === "EISDIR" || code === "EACCES")
+    ) {
+      await rmdir(path);
+      return;
+    }
+    throw error;
+  }
+}
+
 type WorkspaceRoot = { path: string; project?: string };
 type Located = { root: string; project: string; relative: string };
 
@@ -373,8 +403,8 @@ export class WorkspaceCommands {
       );
     }
     if (["rename_path", "delete_path", "copy_path", "move_path"].includes(String(command))) {
-      return this.locate(input.path ?? input.from).then(
-        async ({ root }) =>
+      return this.locateEntryRoot(input.path ?? input.from).then(
+        async (root) =>
           await withWorkspaceMutation(
             root,
             async () =>
@@ -897,6 +927,86 @@ export class WorkspaceCommands {
     return { root, path: await existingPath(root, rel, allowRoot) };
   }
 
+  private parseEntryInput(input: unknown): { parentInput: string; name: string } {
+    if (
+      typeof input !== "string" ||
+      !isAbsolute(input) ||
+      input.length > 4096 ||
+      input.includes("\0")
+    )
+      throw new Error("Invalid workspace path");
+    const resolved = resolve(input);
+    const parentInput = dirname(resolved);
+    if (parentInput === resolved) throw new Error("Path is outside the workspace");
+    const trimmed = input.replace(/[\\/]+$/, "");
+    const rawLeaf = trimmed.slice(
+      Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) + 1,
+    );
+    const name = basename(resolved);
+    if (
+      !trimmed ||
+      !rawLeaf ||
+      rawLeaf === "." ||
+      rawLeaf === ".." ||
+      !name ||
+      name === "." ||
+      name === ".." ||
+      /[\\/]/.test(name)
+    )
+      throw new Error("Path is outside the workspace");
+    return { parentInput, name };
+  }
+
+  /** Finds the workspace root that owns an entry without following a leaf symbolic link. */
+  private async locateEntryRoot(input: unknown): Promise<string> {
+    const { parentInput } = this.parseEntryInput(input);
+    return (await this.locate(parentInput)).root;
+  }
+
+  /** Resolves an existing entry by containing its parent only, so leaf links act on themselves. */
+  private async existingEntry(input: unknown): Promise<{
+    root: string;
+    path: string;
+    name: string;
+    isSymbolicLink: boolean;
+    info: Stats;
+  }> {
+    const { parentInput, name } = this.parseEntryInput(input);
+    const parent = await this.existing(parentInput, true);
+    const entryPath = workspacePath(parent.root, resolve(parent.path, name));
+    const info = await lstat(entryPath);
+    if (!info.isSymbolicLink()) {
+      // Non-links keep full canonical resolution so nested registered roots and
+      // worktrees retain their root protections.
+      const resolved = await this.existing(entryPath);
+      return {
+        root: resolved.root,
+        path: resolved.path,
+        name: basename(resolved.path),
+        isSymbolicLink: false,
+        info,
+      };
+    }
+    // Even a symbolic link cannot be mutated when that link itself is a registered project root.
+    const parentReal = await realpath(parent.path);
+    const samePath = (left: string, right: string) =>
+      process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
+    for (const project of await this.store.projects()) {
+      const projectResolved = resolve(project.cwd);
+      if (!samePath(basename(projectResolved), name)) continue;
+      const projectParent = await realpath(dirname(projectResolved)).catch(() => undefined);
+      if (projectParent && samePath(projectParent, parentReal))
+        throw new Error("Path is outside the workspace");
+    }
+    return {
+      root: parent.root,
+      path: entryPath,
+      name,
+      isSymbolicLink: true,
+      info,
+    };
+  }
+
   private async listDir(input: unknown): Promise<FsEntry[]> {
     const { root, relative: rel } = await this.locate(input);
     const entries = await listHostFiles(root, rel);
@@ -1129,7 +1239,7 @@ export class WorkspaceCommands {
       if (line >= start) {
         const text = prefix.subarray(0, length).toString("utf8");
         const trimmed = newline && text.endsWith("\r") ? text.slice(0, -1) : text;
-        lines.push(trimmed.length > 200 ? `${trimmed.slice(0, 199)}…` : trimmed);
+        lines.push(truncateGraphemes(trimmed, 200));
       }
       line++;
       length = 0;
@@ -1278,9 +1388,19 @@ export class WorkspaceCommands {
     expectedHash?: unknown,
     authorized?: () => Promise<boolean>,
   ): Promise<string> {
-    if (typeof name !== "string" || !name.trim() || /^[\\/]/.test(name) || name.includes("\0"))
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      /^[\\/]/.test(name) ||
+      name.includes("\0") ||
+      !name.replace(/[\\/]+$/, "").trim() ||
+      name
+        .replace(/[\\/]+$/, "")
+        .split(/[\\/]/)
+        .some((part) => part === "." || part === "..")
+    )
       throw new Error("A file or folder name must be provided.");
-    const { root, path: from } = await this.existing(input);
+    const { root, path: from } = await this.existingEntry(input);
     const target = joined(dirname(input as string), name);
     // Canonicalize the parent only: resolving an existing case-insensitive leaf
     // would replace the requested spelling with the source's current spelling.
@@ -1321,24 +1441,37 @@ export class WorkspaceCommands {
     expectedHash?: unknown,
     authorized?: () => Promise<boolean>,
   ): Promise<void> {
-    const { root, path } = await this.existing(input);
-    await this.verifyExpectedPath(root, input, path, expectedHash);
+    const entry = await this.existingEntry(input);
+    await this.verifyExpectedPath(entry.root, input, entry.path, expectedHash);
     if (authorized && !(await authorized())) throw new Error("Room file authority revoked.");
-    await rm(path, { recursive: true });
-    invalidateHostFilePaths(root);
+    if (entry.isSymbolicLink) {
+      await removeSymbolicLink(entry.path);
+    } else if (entry.info.isDirectory()) {
+      await rm(entry.path, { recursive: true });
+    } else {
+      await unlink(entry.path);
+    }
+    invalidateHostFilePaths(entry.root);
   }
 
   private async destination(from: unknown, destParent: unknown) {
-    const source = await this.existing(from);
+    const source = await this.existingEntry(from);
     const parent = await this.existing(destParent, true);
     if (!(await stat(parent.path)).isDirectory())
       throw new Error(`${String(destParent)} is not a folder`);
     if (
-      (await stat(source.path)).isDirectory() &&
+      !source.isSymbolicLink &&
+      source.info.isDirectory() &&
       !relative(source.path, parent.path).startsWith("..")
     )
       throw new Error("Cannot paste a folder into itself.");
-    return { root: parent.root, source: source.path, parent: parent.path };
+    return {
+      root: parent.root,
+      sourceRoot: source.root,
+      source: source.path,
+      name: source.name,
+      parent: parent.path,
+    };
   }
 
   private async copy(
@@ -1347,13 +1480,12 @@ export class WorkspaceCommands {
     expectedHash?: unknown,
     authorized?: () => Promise<boolean>,
   ): Promise<string> {
-    const { root, source, parent } = await this.destination(from, destParent);
-    const name = basename(source);
+    const { root, sourceRoot, source, name, parent } = await this.destination(from, destParent);
     const ext = extname(name);
     const stem = ext ? name.slice(0, -ext.length) : name;
     for (let n = 0; ; n++) {
       const candidate = n === 0 ? name : n === 1 ? `${stem} copy${ext}` : `${stem} copy ${n}${ext}`;
-      const to = resolve(parent, candidate);
+      const to = workspacePath(root, resolve(parent, candidate));
       if (
         await lstat(to).then(
           () => true,
@@ -1363,9 +1495,15 @@ export class WorkspaceCommands {
         if (expectedHash !== undefined) throw new Error(alreadyExists(name));
         continue;
       }
-      await this.verifyExpectedPath(root, from, source, expectedHash);
+      await this.verifyExpectedPath(sourceRoot, from, source, expectedHash);
       if (authorized && !(await authorized())) throw new Error("Room file authority revoked.");
-      await cp(source, to, { recursive: true, errorOnExist: true, force: false });
+      await cp(source, to, {
+        recursive: true,
+        errorOnExist: true,
+        force: false,
+        dereference: false,
+        verbatimSymlinks: true,
+      });
       invalidateHostFilePaths(root);
       return joined(destParent as string, candidate);
     }
@@ -1377,9 +1515,8 @@ export class WorkspaceCommands {
     expectedHash?: unknown,
     authorized?: () => Promise<boolean>,
   ): Promise<string | { path: string; recoveryPath: string; receiptPath: string }> {
-    const { root, source, parent } = await this.destination(from, destParent);
-    const name = basename(source);
-    const to = resolve(parent, name);
+    const { root, sourceRoot, source, name, parent } = await this.destination(from, destParent);
+    const to = workspacePath(root, resolve(parent, name));
     if (to === source) return from as string;
     if (
       await lstat(to).then(
@@ -1388,9 +1525,10 @@ export class WorkspaceCommands {
       )
     )
       throw new Error(alreadyExists(name));
-    await this.verifyExpectedPath(root, from, source, expectedHash);
+    await this.verifyExpectedPath(sourceRoot, from, source, expectedHash);
     const result = await moveWithRecovery(source, to, authorized);
     invalidateHostFilePaths(root);
+    if (sourceRoot !== root) invalidateHostFilePaths(sourceRoot);
     return result ?? joined(destParent as string, name);
   }
 

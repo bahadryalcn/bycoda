@@ -3,10 +3,12 @@ import { execFileSync } from "node:child_process";
 import {
   chmod,
   link,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
   readdir,
+  readlink,
   realpath,
   rename,
   rm,
@@ -1063,4 +1065,207 @@ it("does not report a version for a file replaced right after the rename", async
   await expect(commands.run("write_text_file", { path, content: "mine" })).rejects.toThrow(
     "FILE_CHANGED",
   );
+});
+
+it("deletes file and directory symbolic links without touching their targets", async () => {
+  const { projects, commands } = await setup();
+  const cwd = projects[104].cwd;
+  const agents = join(cwd, "AGENTS.md");
+  const claude = join(cwd, "CLAUDE.md");
+  const sharedDocs = join(cwd, "shared", "docs");
+  const docsLink = join(cwd, "docs");
+  await writeFile(agents, "agent instructions");
+  await mkdir(sharedDocs, { recursive: true });
+  await writeFile(join(sharedDocs, "guide.md"), "keep me");
+  await symlink("AGENTS.md", claude, "file");
+  await symlink(
+    join("shared", "docs"),
+    docsLink,
+    process.platform === "win32" ? "junction" : "dir",
+  );
+
+  await commands.run("delete_path", { path: claude });
+  await expect(lstat(claude)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readFile(agents, "utf8")).toBe("agent instructions");
+
+  await commands.run("delete_path", { path: docsLink });
+  await expect(lstat(docsLink)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readFile(join(sharedDocs, "guide.md"), "utf8")).toBe("keep me");
+});
+
+it("renames, moves and copies symbolic links as links without acting on their targets", async () => {
+  const { projects, commands } = await setup();
+  const cwd = projects[104].cwd;
+  const agents = join(cwd, "AGENTS.md");
+  const claude = join(cwd, "CLAUDE.md");
+  const sharedDocs = join(cwd, "shared", "docs");
+  const docsLink = join(cwd, "docs");
+  const notes = join(cwd, "notes");
+  await writeFile(agents, "agent instructions");
+  await mkdir(sharedDocs, { recursive: true });
+  await writeFile(join(sharedDocs, "guide.md"), "keep me");
+  await mkdir(notes);
+  await symlink("AGENTS.md", claude, "file");
+  await symlink(
+    join("shared", "docs"),
+    docsLink,
+    process.platform === "win32" ? "junction" : "dir",
+  );
+
+  // Rename file and directory symlinks: only the link entries change.
+  const renamedFile = join(cwd, "GEMINI.md");
+  expect(await commands.run("rename_path", { path: claude, name: "GEMINI.md" })).toBe(
+    renamedFile.replaceAll("\\", "/"),
+  );
+  await expect(lstat(claude)).rejects.toMatchObject({ code: "ENOENT" });
+  expect((await lstat(renamedFile)).isSymbolicLink()).toBe(true);
+  expect(await readlink(renamedFile)).toBe("AGENTS.md");
+  expect(await readFile(agents, "utf8")).toBe("agent instructions");
+
+  const renamedDir = join(cwd, "guide");
+  expect(await commands.run("rename_path", { path: docsLink, name: "guide" })).toBe(
+    renamedDir.replaceAll("\\", "/"),
+  );
+  await expect(lstat(docsLink)).rejects.toMatchObject({ code: "ENOENT" });
+  expect((await lstat(renamedDir)).isSymbolicLink()).toBe(true);
+  expect(await readFile(join(sharedDocs, "guide.md"), "utf8")).toBe("keep me");
+
+  // Copy file symlink into the same folder and into notes/: copies the link under its own name.
+  const copiedSibling = join(cwd, "GEMINI copy.md");
+  expect(await commands.run("copy_path", { from: renamedFile, destParent: cwd })).toBe(
+    copiedSibling.replaceAll("\\", "/"),
+  );
+  expect((await lstat(copiedSibling)).isSymbolicLink()).toBe(true);
+  expect(await readlink(copiedSibling)).toBe("AGENTS.md");
+  expect(await readFile(agents, "utf8")).toBe("agent instructions");
+
+  const copiedDir = join(notes, "guide");
+  expect(await commands.run("copy_path", { from: renamedDir, destParent: notes })).toBe(
+    copiedDir.replaceAll("\\", "/"),
+  );
+  expect((await lstat(copiedDir)).isSymbolicLink()).toBe(true);
+  expect(await readFile(join(sharedDocs, "guide.md"), "utf8")).toBe("keep me");
+
+  // Move file and directory symlinks: moves the links under their own names, leaving targets intact.
+  const movedFile = join(notes, "GEMINI.md");
+  expect(await commands.run("move_path", { from: renamedFile, destParent: notes })).toBe(
+    movedFile.replaceAll("\\", "/"),
+  );
+  await expect(lstat(renamedFile)).rejects.toMatchObject({ code: "ENOENT" });
+  expect((await lstat(movedFile)).isSymbolicLink()).toBe(true);
+  expect(await readlink(movedFile)).toBe("AGENTS.md");
+  expect(await readFile(agents, "utf8")).toBe("agent instructions");
+  expect(await readdir(notes)).not.toContain("AGENTS.md");
+
+  await commands.run("delete_path", { path: copiedDir });
+  const movedDir = join(notes, "guide");
+  expect(await commands.run("move_path", { from: renamedDir, destParent: notes })).toBe(
+    movedDir.replaceAll("\\", "/"),
+  );
+  await expect(lstat(renamedDir)).rejects.toMatchObject({ code: "ENOENT" });
+  expect((await lstat(movedDir)).isSymbolicLink()).toBe(true);
+  expect(await readFile(join(sharedDocs, "guide.md"), "utf8")).toBe("keep me");
+});
+
+it("handles dangling and out-of-project symlinks safely while preserving workspace containment", async () => {
+  const { root, projects, commands } = await setup();
+  const cwd = projects[104].cwd;
+  const notes = join(cwd, "notes");
+  const outside = join(root, "outside-secret");
+  const outsideFile = join(outside, "secret.txt");
+  await mkdir(notes);
+  await mkdir(outside);
+  await writeFile(outsideFile, "do not touch");
+
+  // Dangling symlink: rename, move, copy, delete all act on the link itself.
+  const dangling = join(cwd, "dangling.md");
+  await symlink("missing-target.md", dangling, "file");
+  const renamedDangling = join(cwd, "dangling-renamed.md");
+  await commands.run("rename_path", { path: dangling, name: "dangling-renamed.md" });
+  expect((await lstat(renamedDangling)).isSymbolicLink()).toBe(true);
+  const copiedDangling = join(notes, "dangling-renamed.md");
+  await commands.run("copy_path", { from: renamedDangling, destParent: notes });
+  expect((await lstat(copiedDangling)).isSymbolicLink()).toBe(true);
+  expect(await readlink(copiedDangling)).toBe("missing-target.md");
+  await commands.run("delete_path", { path: copiedDangling });
+  const movedDangling = join(notes, "dangling-renamed.md");
+  await commands.run("move_path", { from: renamedDangling, destParent: notes });
+  expect((await lstat(movedDangling)).isSymbolicLink()).toBe(true);
+  await commands.run("delete_path", { path: movedDangling });
+  await expect(lstat(movedDangling)).rejects.toMatchObject({ code: "ENOENT" });
+
+  // Symlink pointing outside the project: acting on the link itself never touches the outside target.
+  const escapeFile = join(cwd, "escape-file.txt");
+  const escapeDir = join(cwd, "escape-dir");
+  await symlink(outsideFile, escapeFile, "file");
+  await symlink(outside, escapeDir, process.platform === "win32" ? "junction" : "dir");
+
+  // Traversing THROUGH an escaping symlink to mutate or paste into the outside folder is refused.
+  await expect(
+    commands.run("delete_path", { path: join(escapeDir, "secret.txt") }),
+  ).rejects.toThrow("outside");
+  await expect(
+    commands.run("rename_path", { path: join(escapeDir, "secret.txt"), name: "pwned.txt" }),
+  ).rejects.toThrow("outside");
+  await expect(
+    commands.run("move_path", { from: escapeFile, destParent: escapeDir }),
+  ).rejects.toThrow("outside");
+  await expect(
+    commands.run("copy_path", { from: escapeFile, destParent: escapeDir }),
+  ).rejects.toThrow("outside");
+
+  // Renaming, moving and deleting the link entries themselves leaves outside files untouched.
+  await commands.run("rename_path", { path: escapeFile, name: "escape-file-2.txt" });
+  const escapeFile2 = join(cwd, "escape-file-2.txt");
+  expect((await lstat(escapeFile2)).isSymbolicLink()).toBe(true);
+  await commands.run("move_path", { from: escapeFile2, destParent: notes });
+  const movedEscape = join(notes, "escape-file-2.txt");
+  expect((await lstat(movedEscape)).isSymbolicLink()).toBe(true);
+  await commands.run("delete_path", { path: movedEscape });
+  await expect(lstat(movedEscape)).rejects.toMatchObject({ code: "ENOENT" });
+  await commands.run("delete_path", { path: escapeDir });
+  await expect(lstat(escapeDir)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readFile(outsideFile, "utf8")).toBe("do not touch");
+
+  // Root, dot-segments, .git, and Conversation Tools expectedHash protections remain enforced.
+  await expect(commands.run("delete_path", { path: cwd })).rejects.toThrow("outside");
+  await expect(commands.run("delete_path", { path: `${cwd}/.` })).rejects.toThrow("outside");
+  await expect(commands.run("delete_path", { path: `${cwd}/notes/..` })).rejects.toThrow("outside");
+  await expect(commands.run("delete_path", { path: join(cwd, ".git") })).rejects.toThrow("outside");
+  await expect(commands.run("rename_path", { path: notes, name: ".." })).rejects.toThrow(
+    "A file or folder name must be provided.",
+  );
+
+  const linkForHash = join(cwd, "link-hash.md");
+  await writeFile(join(cwd, "target.md"), "target");
+  await symlink("target.md", linkForHash, "file");
+  await expect(
+    commands.run("delete_path", { path: linkForHash, expectedHash: "a".repeat(64) }),
+  ).rejects.toThrow("Links cannot be mutated.");
+  await expect(
+    commands.run("delete_path", { path: linkForHash }, "room", async () => false),
+  ).rejects.toThrow("Room file authority revoked.");
+  expect((await lstat(linkForHash)).isSymbolicLink()).toBe(true);
+});
+
+it("refuses to delete a symlink that is itself registered as a nested project root", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "bycoda-nested-link-root-")));
+  roots.push(root);
+  const outer = join(root, "outer");
+  const target = join(root, "target");
+  const nestedLink = join(outer, "nested-project");
+  await mkdir(outer);
+  await mkdir(target);
+  await symlink(target, nestedLink, process.platform === "win32" ? "junction" : "dir");
+  const commands = new WorkspaceCommands(
+    {
+      projects: () => [{ cwd: outer }, { cwd: nestedLink }],
+      attachmentDir: join(root, "attachments"),
+    } as never,
+    (async (_id: string, action: () => Promise<unknown>) => await action()) as never,
+  );
+  await expect(commands.run("delete_path", { path: nestedLink })).rejects.toThrow(
+    "Path is outside the workspace",
+  );
+  expect((await lstat(nestedLink)).isSymbolicLink()).toBe(true);
 });
