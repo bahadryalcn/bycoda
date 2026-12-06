@@ -1,4 +1,5 @@
 import { requireProviderSession } from "../../core/providerSession";
+import { normalizeTaskListStatus } from "../../../../features/sessions/model/taskList";
 import {
   queueProviderOperation,
   assertProviderOperation,
@@ -251,6 +252,22 @@ export async function sendGenericAcpTurn(
                 update.text.trim()
               )
                 state.onEvent({ type: "plan", text: update.text });
+              // Standard ACP plans carry `entries` instead of text.
+              if (update.sessionUpdate === "plan" && Array.isArray(update.entries)) {
+                const items = update.entries.flatMap((entry: unknown) => {
+                  const rec = entry as { content?: unknown; status?: unknown } | null;
+                  const text = typeof rec?.content === "string" ? rec.content.trim() : "";
+                  return text ? [{ text, status: normalizeTaskListStatus(rec?.status) }] : [];
+                });
+                state.onEvent({ type: "tasks.updated", items });
+              }
+              if (
+                update.sessionUpdate === "agent_thought_chunk" &&
+                (update.content as { type?: string })?.type === "text"
+              ) {
+                const text = String((update.content as { text?: string }).text ?? "");
+                if (text) state.onEvent({ type: "reasoning.delta", text });
+              }
               if (
                 update.sessionUpdate === "agent_message_chunk" &&
                 (update.content as { type?: string })?.type === "text"
