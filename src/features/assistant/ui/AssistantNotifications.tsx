@@ -7,7 +7,6 @@ import {
   type AssistantClientState,
 } from "../model/assistantClient";
 import {
-  ASSISTANT_NOTIFICATION_CANDIDATES,
   AssistantNotificationDelivery,
   currentNotification,
   type AssistantNotificationInput,
@@ -29,8 +28,9 @@ function notificationStorage() {
   }
 }
 
-// Reads: profile.enabled, profile.setupComplete and the eligible notifications' ids. Rows the
-// policy holds never take a delivery slot, so they cannot keep later ones from the desktop.
+// Reads: profile.enabled, profile.setupComplete and every eligible notification's id (the Host
+// caps the list). Held rows never take a delivery slot, and the pump passes over rows this desktop
+// refused, so neither can keep later ones from the desktop.
 function selectDelivery(state: AssistantClientState): AssistantNotificationInput | null {
   const snapshot = state.snapshot;
   if (!snapshot) return null;
@@ -38,7 +38,6 @@ function selectDelivery(state: AssistantClientState): AssistantNotificationInput
     profile: { enabled: snapshot.profile.enabled, setupComplete: snapshot.profile.setupComplete },
     notifications: (snapshot.notifications ?? [])
       .filter(({ eligible }) => eligible)
-      .slice(0, ASSISTANT_NOTIFICATION_CANDIDATES)
       .map(({ id, eligible }) => ({ id, eligible })),
   };
 }
@@ -58,10 +57,13 @@ export function AssistantNotifications() {
       lead: isLeadWindow,
       current: async (id) => currentNotification(latestAssistantSnapshot(), id),
       storage: notificationStorage(),
-      projectPath: async (id) =>
-        (await assistantRequest({ op: "projects.list" })).projects?.find(
-          (project) => project.id === id,
-        )?.path,
+      projectPaths: async () =>
+        new Map(
+          ((await assistantRequest({ op: "projects.list" })).projects ?? []).map((project) => [
+            project.id,
+            project.path,
+          ]),
+        ),
       deliver: (notification, projectPath, projectPaths) =>
         notifyAssistant({
           title: notification.title,

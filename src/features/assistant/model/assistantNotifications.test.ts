@@ -24,9 +24,15 @@ function fixture() {
   const request = vi.fn(async () => ({ ok: true })),
     deliver = vi.fn(async () => true),
     lead = vi.fn(async () => true),
-    projectPath = vi.fn(async (_id: string): Promise<string | undefined> => "/work/app"),
+    projectPaths = vi.fn(
+      async (): Promise<ReadonlyMap<string, string>> => new Map([["project-one", "/work/app"]]),
+    ),
     current = vi.fn(async () => notification);
-  const ports = { request, deliver, lead, projectPath, current, storage: localStorage };
+  let clock = 0;
+  const now = () => clock;
+  const advance = (ms: number) => (clock += ms);
+  const ports = { request, deliver, lead, projectPaths, current, now, storage: localStorage };
+  return { ...ports, advance, ports, pump: new AssistantNotificationDelivery(ports) };
   return { ...ports, ports, pump: new AssistantNotificationDelivery(ports) };
 }
 it("reads the full notification from the polled snapshot and only for an enabled, set-up profile", () => {
@@ -69,12 +75,13 @@ it("rechecks current Host eligibility, project identity and lead ownership befor
   f.current.mockResolvedValueOnce({ ...notification, eligible: false, deferredReason: "quiet" });
   await f.pump.check(snapshot);
   expect(f.deliver).not.toHaveBeenCalled();
-  f.projectPath.mockResolvedValueOnce(undefined!);
+  f.projectPaths.mockResolvedValueOnce(new Map());
   await f.pump.check(snapshot);
   expect(f.deliver).not.toHaveBeenCalled();
-  f.lead.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-  await f.pump.check(snapshot);
-  expect(f.deliver).not.toHaveBeenCalled();
+  const leader = fixture();
+  leader.lead.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  await leader.pump.check(snapshot);
+  expect(leader.deliver).not.toHaveBeenCalled();
 });
 it("serializes overlapping checks while actual native delivery is pending", async () => {
   const f = fixture();
@@ -97,12 +104,17 @@ it("resolves every contributing project and does not deliver a partial or unknow
   const f = fixture();
   const multi = { ...notification, projectIds: ["project-one", "project-two"] };
   f.current.mockResolvedValue(multi);
-  f.projectPath.mockImplementation(async (id) => (id === "project-one" ? "/one" : "/two"));
+  f.projectPaths.mockResolvedValue(
+    new Map([
+      ["project-one", "/one"],
+      ["project-two", "/two"],
+    ]),
+  );
   await f.pump.check({ ...snapshot, notifications: [multi] });
   expect(f.deliver).toHaveBeenCalledWith(multi, "/one", ["/one", "/two"]);
   const missing = fixture();
   missing.current.mockResolvedValue(multi);
-  missing.projectPath.mockResolvedValue(undefined!);
+  missing.projectPaths.mockResolvedValue(new Map([["project-one", "/one"]]));
   await missing.pump.check({ ...snapshot, notifications: [multi] });
   expect(missing.deliver).not.toHaveBeenCalled();
   const legacy = fixture();
@@ -125,8 +137,8 @@ it("passes over held and undeliverable rows instead of stalling on the first fiv
   }));
   const failed = { ...notification, id: "failed", kind: "job.failed" as const };
   const all = [...held, ...refused, failed];
-  f.current.mockImplementation(
-    async (...args: unknown[]) => all.find((item) => item.id === args[0])!,
+  f.current.mockImplementation(async (...args: unknown[]) =>
+    all.find((item) => item.id === args[0])!,
   );
   f.deliver.mockImplementation(
     async (...args: unknown[]) => (args[0] as typeof failed).id === "failed",
@@ -134,6 +146,36 @@ it("passes over held and undeliverable rows instead of stalling on the first fiv
   await f.pump.check({ ...snapshot, notifications: all });
   expect(f.deliver).toHaveBeenCalledWith(failed, "/work/app", ["/work/app"]);
   expect(f.request).toHaveBeenCalledWith({ op: "notifications.ack", id: "failed" });
+});
+it("delivers past more than twenty refused rows and passes over them until the retry delay", async () => {
+  const f = fixture();
+  const refused = Array.from({ length: 25 }, (_, index) => ({
+    ...notification,
+    id: `refused-${index}`,
+  }));
+  const failed = { ...notification, id: "failed", kind: "job.failed" as const };
+  const all = [...refused, failed];
+  f.current.mockImplementation(async (...args: unknown[]) =>
+    all.find((item) => item.id === args[0])!,
+  );
+  f.deliver.mockImplementation(
+    async (...args: unknown[]) => (args[0] as typeof failed).id === "failed",
+  );
+  await f.pump.check({ ...snapshot, notifications: all });
+  expect(f.deliver).toHaveBeenLastCalledWith(failed, "/work/app", ["/work/app"]);
+  expect(f.deliver).toHaveBeenCalledTimes(26);
+  expect(f.projectPaths).toHaveBeenCalledOnce();
+  expect(f.request).toHaveBeenCalledWith({ op: "notifications.ack", id: "failed" });
+  // A heartbeat does not re-request the refused rows or the project list.
+  await f.pump.check({ ...snapshot, notifications: refused });
+  expect(f.deliver).toHaveBeenCalledTimes(26);
+  expect(f.projectPaths).toHaveBeenCalledOnce();
+  // After the retry delay a changed setting can let them through, five per check.
+  f.advance(5 * 60_000);
+  f.deliver.mockResolvedValue(true);
+  await f.pump.check({ ...snapshot, notifications: refused });
+  expect(f.deliver).toHaveBeenCalledTimes(31);
+  expect(f.request).toHaveBeenCalledWith({ op: "notifications.ack", id: "refused-4" });
 });
 it("delivers and acknowledges a fired reminder that has no project", async () => {
   const f = fixture();
