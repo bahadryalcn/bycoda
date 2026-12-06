@@ -58700,6 +58700,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "kind": { "const": "session", "type": "string" },
+                  "rewindKept": { "const": true, "type": "boolean" },
                   "sessionId": {
                     "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                     "type": "string"
@@ -91081,6 +91082,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "kind": { "const": "session", "type": "string" },
+                        "rewindKept": { "const": true, "type": "boolean" },
                         "sessionId": {
                           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                           "type": "string"
@@ -107543,5 +107545,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "7e5bc030d016b4a10dc0a3356cb31c83970687567565e700ae39095e03a3608b"
+  "schemaHash": "a94d6688b7e26236a0a6f024b9dfcad2e412bf045d7b7c8b5206c7030da30573"
 }
