@@ -93,3 +93,29 @@ it("distinguishes semantic disabled from keyboard focus under native disabled an
   });
   button.parentElement!.removeAttribute("inert");
 });
+
+it("masks a long select and a large editor once instead of every option or paragraph", () => {
+  const select = document.createElement("select");
+  for (let index = 0; index < 420; index += 1) {
+    const option = document.createElement("option");
+    option.textContent = `Zone ${index}`;
+    select.append(option);
+  }
+  const editor = document.createElement("div");
+  editor.setAttribute("contenteditable", "true");
+  for (let index = 0; index < 300; index += 1) {
+    const paragraph = document.createElement("p");
+    paragraph.textContent = `Paragraph ${index}`;
+    editor.append(paragraph);
+  }
+  const button = document.createElement("button");
+  button.textContent = "Save";
+  document.body.append(select, editor, button);
+  vi.spyOn(button, "getClientRects").mockReturnValue([
+    { x: 0, y: 0, width: 100, height: 50 },
+  ] as unknown as DOMRectList);
+  vi.spyOn(document, "elementFromPoint").mockReturnValue(button);
+  const result = inspectBrowserElement({ x: 10, y: 10, full: true });
+  expect(result.masks).toHaveLength(2);
+  expect(result.masks?.some((mask) => mask.endsWith("select:nth-of-type(1)"))).toBe(true);
+});
