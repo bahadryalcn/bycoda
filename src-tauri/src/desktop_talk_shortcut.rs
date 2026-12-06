@@ -1,6 +1,6 @@
-//! Optional OS-wide "Talk to assistant" shortcut. Pressing it shows the main
-//! window and emits `bycoda-voice-talk` to it; the renderer decides whether
-//! capture may start. Nothing else is opened or acted on from here.
+//! Optional OS-wide "Talk to assistant" shortcut. Pressing it shows the focused
+//! (else the primary) workspace window and emits `bycoda-voice-talk` to it; the
+//! renderer decides whether capture may start. Nothing else is opened or acted on from here.
 use crate::desktop_shortcut::{pressed_once, replace, DesktopShortcutState};
 use serde_json::json;
 use std::str::FromStr;
@@ -10,7 +10,6 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, Short
 
 /// Event name; keep in sync with `src/platform/tauri/voiceTalkEvent.ts`.
 const EVENT: &str = "bycoda-voice-talk";
-const MAIN: &str = "main";
 
 #[derive(Default)]
 pub(crate) struct DesktopTalkShortcutState {
@@ -60,19 +59,36 @@ pub(crate) fn handle(app: &AppHandle, shortcut: &Shortcut, event: ShortcutState)
     true
 }
 
+/// The focused workspace window, else the primary one. `main` exists only until it is
+/// closed: windows opened later, also from the Dock, are labeled `window-N`.
+fn target(app: &AppHandle) -> Option<WebviewWindow> {
+    crate::window::workspace_windows(app)
+        .into_iter()
+        .find(|window| window.is_focused().unwrap_or(false))
+        .or_else(|| {
+            crate::window::primary_workspace_label(app)
+                .and_then(|label| app.get_webview_window(&label))
+        })
+}
+
 fn talk(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(MAIN) else {
+    let Some(window) = target(app) else {
+        log::warn!("Talk to assistant shortcut pressed with no workspace window open");
         return;
     };
     if let Err(error) = reveal(&window) {
-        log::warn!("Could not show the main window for Talk to assistant: {error}");
+        log::warn!("Could not show the workspace window for Talk to assistant: {error}");
         return;
     }
     let at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
         .unwrap_or(0);
-    let _ = app.emit_to(MAIN, EVENT, json!({"source": "global-shortcut", "at": at}));
+    let _ = app.emit_to(
+        window.label(),
+        EVENT,
+        json!({"source": "global-shortcut", "at": at}),
+    );
 }
 
 fn reveal(window: &WebviewWindow) -> Result<(), String> {
