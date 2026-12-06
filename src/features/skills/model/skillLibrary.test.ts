@@ -5,6 +5,7 @@ import {
   filterSkillEntries,
   installedNames,
   mergeSkillLibrary,
+  missingGroupMembers,
   skillPresence,
   type MachineSkillList,
 } from "./skillLibrary";
@@ -61,6 +62,14 @@ describe("skill library", () => {
     const cut = { ...lists[1], truncated: true };
     expect(skillPresence("arc", [lists[0], cut])).toEqual(["missing", "present"]);
     expect(skillPresence("brandkit", [lists[0], cut])).toEqual(["present", "unknown"]);
+  });
+
+  it("reports group members missing only when every list has loaded and lacks them", () => {
+    expect(missingGroupMembers(["brandkit", "nope"], lists)).toEqual(["nope"]);
+    expect(missingGroupMembers(["brandkit", "nope"], [lists[0], { machine: tailm, skills: null }]))
+      .toEqual([]);
+    expect(missingGroupMembers(["nope"], [{ machine: null, skills: null }])).toEqual([]);
+    expect(missingGroupMembers(["nope"], [lists[0], { ...lists[1], truncated: true }])).toEqual([]);
   });
 
   it("finds the matching copy on a machine, preferring the same source", () => {
