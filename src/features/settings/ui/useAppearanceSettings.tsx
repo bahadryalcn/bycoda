@@ -117,6 +117,8 @@ import {
   type ThemePreference,
   type ChatBackgroundScope,
   NEW_THREAD_BACKGROUND_EFFECT_DEFAULT,
+  TRANSCRIPT_LAYOUT_DEFAULT,
+  saveTranscriptLayout,
   type NewThreadBackgroundEffect,
 } from "../model/appearance";
 import {
@@ -141,8 +143,11 @@ import {
   subscribeCollapsedProjectRailMode,
   saveCollapsedProjectRailMode,
   COLLAPSED_PROJECT_RAIL_MODE_DEFAULT,
+  saveStreamingTextMode,
   type CollapsedProjectRailMode,
 } from "../model/settings";
+import { saveGlassBlur } from "../model/glassBlur";
+import { DEFAULT_AGENT_DEFAULTS } from "../../tasks/public/agentDefaults";
 
 function useThemeStorageState<T>(load: () => T) {
   return useStoredPreferenceState(load, subscribeThemeStorage);
@@ -533,6 +538,9 @@ export function useAppearanceSettings(
     resetMotion();
     resetSessionRows();
     resetGroupDelay();
+    saveGlassBlur(null);
+    saveTranscriptLayout(TRANSCRIPT_LAYOUT_DEFAULT);
+    saveStreamingTextMode(DEFAULT_AGENT_DEFAULTS.streamingTextMode);
     // Saved themes and the image library are user data; only the current image is removed.
     if (chatBackgroundPath) void onClearChatBackground();
     else saveCurrentLibraryImageId(null);

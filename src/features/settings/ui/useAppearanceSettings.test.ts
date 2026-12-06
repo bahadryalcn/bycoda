@@ -7,7 +7,10 @@ import {
   saveSidebarOpacity,
   saveChatBackgroundPath,
   loadChatBackgroundPath,
+  loadTranscriptLayout,
+  saveTranscriptLayout,
 } from "../model/appearance";
+import { loadGlassBlur, saveGlassBlur } from "../model/glassBlur";
 import { applyUiScale, loadUiScale, saveUiScale, zoomInUiScale } from "../model/uiScale";
 import {
   CREW_GROWTH_ENABLED_DEFAULT,
@@ -16,7 +19,9 @@ import {
   loadCrewGrowthEnabled,
   loadCrewSceneEnabled,
   loadCrewTheme,
+  loadStreamingTextMode,
   loadTabAnimationsEnabled,
+  saveStreamingTextMode,
   saveCrewGrowthEnabled,
   saveCrewSceneEnabled,
   saveCrewTheme,
@@ -309,6 +314,9 @@ describe("mounted shared appearance preferences", () => {
       saveInteractionTint({ ...INTERACTION_TINT_DEFAULT, strength: 150 });
       saveScrollbarStyle({ ...SCROLLBAR_STYLE_DEFAULT, size: "large" });
       saveWorkingIndicator({ ...WORKING_INDICATOR_DEFAULT, style: "off" });
+      saveGlassBlur(0);
+      saveTranscriptLayout("full");
+      saveStreamingTextMode("instant");
       states[0].onPreferences({
         ...states[0].preferences,
         wheelZoom: false,
@@ -328,6 +336,9 @@ describe("mounted shared appearance preferences", () => {
     expect(loadInteractionTint()).toEqual(INTERACTION_TINT_DEFAULT);
     expect(loadScrollbarStyle()).toEqual(SCROLLBAR_STYLE_DEFAULT);
     expect(loadWorkingIndicator()).toEqual(WORKING_INDICATOR_DEFAULT);
+    expect(loadGlassBlur()).toBeNull();
+    expect(loadTranscriptLayout()).toBe("chat");
+    expect(loadStreamingTextMode()).toBe("paced");
     expect(states[0].preferences).toMatchObject({
       wheelZoom: true,
       codeSize: 13,
