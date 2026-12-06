@@ -576,34 +576,38 @@ fn resolve_endpoint(
     id: &str,
     expected: Option<&str>,
 ) -> Result<SshEndpoint, String> {
-    let state = app.state::<remote::RemoteConnections>();
-    let _guard = state
-        .store
-        .lock()
-        .map_err(|_| "Connection store is locked")?;
-    let records = remote::read_store_values(&remote::store_path(app)?)?;
-    let record = records
-        .iter()
-        .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
-        .ok_or("Server no longer exists")?;
-    let projected = project(record)?;
-    if projected.ssh_endpoint.is_some() {
-        if let Some(expected) = expected {
-            return ssh_security::prepare_endpoint(
-                crate::ssh_configuration::resolve_record_reviewed(app, record, expected)?,
-            );
+    let target = {
+        let state = app.state::<remote::RemoteConnections>();
+        let _guard = state
+            .store
+            .lock()
+            .map_err(|_| "Connection store is locked")?;
+        let records = remote::read_store_values(&remote::store_path(app)?)?;
+        let record = records
+            .iter()
+            .find(|r| r.get("id").and_then(Value::as_str) == Some(id))
+            .ok_or("Server no longer exists")?;
+        let projected = project(record)?;
+        if projected.ssh_endpoint.is_some() {
+            if let Some(expected) = expected {
+                return ssh_security::prepare_endpoint(
+                    crate::ssh_configuration::resolve_record_reviewed(app, record, expected)?,
+                );
+            }
+            return ssh_security::prepare_endpoint(crate::ssh_configuration::resolve_record(
+                app, record,
+            )?);
         }
-        return ssh_security::prepare_endpoint(crate::ssh_configuration::resolve_record(
-            app, record,
-        )?);
-    }
-    if expected.is_some() {
-        return Err("Reviewed mobile SSH requires a personal SSH connection".into());
-    }
-    let target = projected
-        .machine
-        .and_then(|machine| machine.ssh)
-        .ok_or("Machine has no SSH connection")?;
+        if expected.is_some() {
+            return Err("Reviewed mobile SSH requires a personal SSH connection".into());
+        }
+        projected
+            .machine
+            .and_then(|machine| machine.ssh)
+            .ok_or("Machine has no SSH connection")?
+    };
+    // `ssh -G` is an external command (it can run `Match exec`), so it runs after the
+    // connection store is released.
     let endpoint = configured_host_ssh_endpoint(&target);
     ssh_security::validate_endpoint(&endpoint)?;
     Ok(endpoint)
@@ -619,19 +623,21 @@ pub(crate) fn configured_host_ssh_endpoint(target: &crate::remote_ssh::SshTarget
     }
 }
 
-/// Takes the real host name, user and port from `ssh -G` output unless the saved target
-/// states them itself.
+/// Takes the real host name, user, port, HostKeyAlias, IdentityFile and ProxyJump from
+/// `ssh -G` output unless the saved target states them itself, so the `-F none` features
+/// dial, authenticate and check the host key the way the Host tunnel's ssh does.
 fn apply_ssh_config(
     mut endpoint: SshEndpoint,
     target: &crate::remote_ssh::SshTarget,
     dump: &str,
 ) -> SshEndpoint {
-    let field = |name: &str| {
+    let fields = |name: &'static str| {
         dump.lines()
-            .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
+            .filter_map(move |line| line.strip_prefix(name)?.strip_prefix(' '))
             .map(str::trim)
             .filter(|value| !value.is_empty())
     };
+    let field = |name: &'static str| fields(name).next();
     if let Some(host) = field("hostname") {
         endpoint.host = host.to_string();
     }
@@ -643,7 +649,57 @@ fn apply_ssh_config(
             endpoint.port = port;
         }
     }
+    // The tunnel files the host key under this name; checking the resolved HostName
+    // instead fails verification.
+    endpoint.host_key_alias = target.host_key_alias.clone().or_else(|| {
+        field("hostkeyalias")
+            .filter(|alias| !alias.eq_ignore_ascii_case("none"))
+            .map(str::to_string)
+    });
+    // `ssh -G` lists OpenSSH's default keys when the config names none; `ssh -F none`
+    // tries those by itself, so only a configured key is passed on. A key with unexpanded
+    // `%` tokens cannot be passed literally and is left to the agent.
+    if endpoint.identity_file.is_none() {
+        endpoint.identity_file = fields("identityfile")
+            .find(|path| !default_identity_file(path) && !path.contains('%'))
+            .map(str::to_string);
+    }
+    if let Some(jumps) = field("proxyjump").filter(|value| !value.eq_ignore_ascii_case("none")) {
+        let hops: Vec<String> = jumps.split(',').map(|hop| hop.trim().to_string()).collect();
+        // Only plain `[user@]host[:port]` hops; an `ssh://` URI form is left out.
+        let probe = SshEndpoint {
+            host: "jump-check".into(),
+            port: 22,
+            jump_hosts: hops.clone(),
+            ..Default::default()
+        };
+        if ssh_security::validate_endpoint(&probe).is_ok() {
+            endpoint.jump_hosts = hops;
+        }
+    }
     endpoint
+}
+
+fn default_identity_file(path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    path.parent()
+        .and_then(std::path::Path::file_name)
+        .is_some_and(|dir| dir == ".ssh")
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                [
+                    "id_rsa",
+                    "id_ecdsa",
+                    "id_ecdsa_sk",
+                    "id_ed25519",
+                    "id_ed25519_sk",
+                    "id_xmss",
+                    "id_dsa",
+                ]
+                .contains(&name)
+            })
 }
 
 pub(crate) fn host_ssh_endpoint(target: &crate::remote_ssh::SshTarget) -> SshEndpoint {
@@ -660,6 +716,7 @@ pub(crate) fn host_ssh_endpoint(target: &crate::remote_ssh::SshTarget) -> SshEnd
         certificate_file: None,
         jump_host: None,
         jump_hosts: Vec::new(),
+        host_key_alias: target.host_key_alias.clone(),
         ..Default::default()
     }
 }
@@ -807,6 +864,60 @@ mod tests {
         assert_eq!(endpoint.user.as_deref(), Some("bob"));
         assert_eq!(endpoint.port, 2200);
         assert_eq!(endpoint.host, "10.0.0.5");
+    }
+    #[test]
+    fn an_ssh_config_alias_keeps_its_host_key_alias_key_and_jump_hosts_under_dash_f_none() {
+        let alias = crate::remote_ssh::SshTarget {
+            target: "devbox".into(),
+            identity_file: None,
+            port: None,
+            remote_port: 3776,
+            alternate: None,
+            host_key_alias: None,
+        };
+        let dump = "hostname 10.0.0.5\nport 22\nhostkeyalias devbox-key\n\
+                    identityfile ~/.ssh/id_rsa\nidentityfile ~/.ssh/work_ed25519\n\
+                    proxyjump bastion.example,ops@inner.example:2200\n";
+        let endpoint = apply_ssh_config(host_ssh_endpoint(&alias), &alias, dump);
+        assert_eq!(endpoint.host_key_alias.as_deref(), Some("devbox-key"));
+        assert_eq!(
+            endpoint.identity_file.as_deref(),
+            Some("~/.ssh/work_ed25519")
+        );
+        assert_eq!(
+            endpoint.jump_hosts,
+            ["bastion.example", "ops@inner.example:2200"]
+        );
+        let args = ssh_security::connection_args(&endpoint).unwrap();
+        assert!(args
+            .windows(2)
+            .any(|pair| pair == ["-o", "HostKeyAlias=devbox-key"]));
+        assert!(args
+            .windows(2)
+            .any(|pair| pair[0] == "-i" && pair[1].ends_with("work_ed25519")));
+        assert!(args
+            .windows(2)
+            .any(|pair| pair == ["-J", "bastion.example,ops@inner.example:2200"]));
+        // Defaults only, `none`, and saved values add nothing the saved target does not state.
+        let plain = "hostname 10.0.0.5\nport 22\nhostkeyalias none\n\
+                     identityfile ~/.ssh/id_rsa\nidentityfile ~/.ssh/id_ed25519\nproxyjump none\n";
+        let endpoint = apply_ssh_config(host_ssh_endpoint(&alias), &alias, plain);
+        assert_eq!(endpoint.host_key_alias, None);
+        assert_eq!(endpoint.identity_file, None);
+        assert!(endpoint.jump_hosts.is_empty());
+        let saved = crate::remote_ssh::SshTarget {
+            host_key_alias: Some("saved-key".into()),
+            identity_file: Some("C:/keys/saved".into()),
+            ..alias.clone()
+        };
+        let endpoint = apply_ssh_config(host_ssh_endpoint(&saved), &saved, dump);
+        assert_eq!(endpoint.host_key_alias.as_deref(), Some("saved-key"));
+        assert_eq!(endpoint.identity_file.as_deref(), Some("C:/keys/saved"));
+        // A hop ssh -F none cannot take literally is left out rather than breaking the endpoint.
+        let uri = "hostname 10.0.0.5\nproxyjump ssh://ops@inner.example:2200\n";
+        assert!(apply_ssh_config(host_ssh_endpoint(&alias), &alias, uri)
+            .jump_hosts
+            .is_empty());
     }
     #[test]
     fn forward_mode_extension_keeps_legacy_records_and_canonical_identity() {

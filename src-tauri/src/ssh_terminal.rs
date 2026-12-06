@@ -10,10 +10,8 @@ pub struct SshProjectTerminal {
 
 fn project_args(target: &crate::remote_ssh::SshTarget, cwd: &str) -> Result<Vec<String>, String> {
     let endpoint = crate::server_inventory::configured_host_ssh_endpoint(target);
+    // The endpoint carries the saved or configured HostKeyAlias into the shared arguments.
     let mut args = crate::ssh_security::connection_args(&endpoint)?;
-    if let Some(alias) = &target.host_key_alias {
-        args.extend(["-o".into(), format!("HostKeyAlias={alias}")]);
-    }
     args.extend(["-tt".into(), "--".into(), endpoint.host]);
     args.push(crate::ssh_environment::project_command(cwd)?);
     Ok(args)
@@ -35,7 +33,12 @@ mod project_tests {
         };
         let args = project_args(&target, "G:/project").unwrap();
         assert!(args.iter().any(|arg| arg == "StrictHostKeyChecking=yes"));
-        assert!(args.iter().any(|arg| arg == "HostKeyAlias=saved.example"));
+        assert_eq!(
+            args.iter()
+                .filter(|arg| arg.starts_with("HostKeyAlias="))
+                .collect::<Vec<_>>(),
+            ["HostKeyAlias=saved.example"]
+        );
         assert!(args.iter().any(|arg| arg == "ForwardAgent=no"));
         assert!(args[args.len() - 4..].starts_with(&[
             "-tt".into(),
