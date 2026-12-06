@@ -68,8 +68,7 @@
       "oxlint/no-restricted-imports": 1
     },
     "host/mobile/mobile-lan.ts": {
-      "bycoda/handled-background-promise": 2,
-      "oxlint/no-restricted-imports": 1
+      "bycoda/handled-background-promise": 2
     },
     "host/native-authority/deployment.ts": {
       "bycoda/handled-background-promise": 1

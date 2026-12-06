@@ -63,15 +63,16 @@ export function createEnvironmentRuntime(
     return [...dependencies.domainDispatcher.methods];
   }
   async function mobileAccessMetadata() {
+    // A phone listener fault leaves its routes out; it never fails environment.describe.
     const [lan, tailnet] = await Promise.all([
-      dependencies.mobileLan.status({ includeNetworkHint: false }),
-      dependencies.mobileTailnet.status({ includeNetworkHint: false }),
+      dependencies.mobileLan.status({ includeNetworkHint: false }).catch(() => undefined),
+      dependencies.mobileTailnet.status({ includeNetworkHint: false }).catch(() => undefined),
     ]);
     // The route and TLS bootstrap must describe the same listener state.
     return {
       mobileRoutes: mobileRoutesFromStatus([lan, tailnet], dependencies.tunnels.publicPhoneUrls()),
-      mobileTls: lan.tls,
-      mobileTlsTailnet: tailnet.tls,
+      mobileTls: lan?.tls,
+      mobileTlsTailnet: tailnet?.tls,
     };
   }
   async function callerCredential(principalId: string | undefined) {
