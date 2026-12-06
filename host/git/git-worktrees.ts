@@ -244,6 +244,19 @@ function parse(text: string): HostWorktree[] {
   return trees;
 }
 
+/** Raw registrations of `repository` with a real `missing`: Git lists a deleted folder until it is pruned. */
+async function registrations(repository: string): Promise<HostWorktree[]> {
+  return Promise.all(
+    parse((await creationGit(repository, LIST_ARGS)).stdout).map(async (tree) => ({
+      ...tree,
+      missing: !(await stat(tree.path).then(
+        (info) => info.isDirectory(),
+        () => false,
+      )),
+    })),
+  );
+}
+
 const LIST_TTL_MS = 5_000;
 const LIST_CACHE_LIMIT = 32;
 const LIST_ARGS = ["worktree", "list", "--porcelain", "-z"];
@@ -1075,8 +1088,8 @@ export async function createExtraWorktree(input: {
 }): Promise<void> {
   const { repository, path, branch, observer = {} } = input;
   await withHostGitMutation(repository, async () => {
-    const listed = parse((await creationGit(repository, LIST_ARGS)).stdout);
-    const known = listed.find((tree) => workspacePathKey(tree.path) === workspacePathKey(path));
+    const listed = await registrations(repository);
+    const known =listed.find((tree) => workspacePathKey(tree.path) === workspacePathKey(path));
     const ours = input.journal.some(
       (record) => workspacePathKey(record.path) === workspacePathKey(path),
     );
@@ -1181,7 +1194,7 @@ async function removeOwnedWorktree(repository: string, registered: HostWorktree)
 export async function rollbackExtraWorktree(record: ExtraWorktreeRecord): Promise<void> {
   await withHostGitMutation(record.repository, async () => {
     try {
-      const listed = parse((await creationGit(record.repository, LIST_ARGS)).stdout);
+      const listed = await registrations(record.repository);
       const registered = listed.find(
         (tree) => workspacePathKey(tree.path) === workspacePathKey(record.path),
       );
@@ -1209,7 +1222,7 @@ export async function rollbackManagedWorkspaceGit(
   const marker = `refs/bycoda/workspaces/${workspace.id}`;
   const branch = workspace.branchRef.replace(/^refs\/heads\//, "");
   try {
-    const listed = parse((await creationGit(cwd, LIST_ARGS)).stdout);
+    const listed = await registrations(cwd);
     const registered = listed.find(
       (tree) => workspacePathKey(tree.path) === workspacePathKey(workspace.path),
     );
@@ -1235,7 +1248,7 @@ export async function removeSiblingWorktree(record: ExtraWorktreeRecord): Promis
     try {
       const blocker = await siblingBlocker(record);
       if (blocker) throw new Error(blocker);
-      const listed = parse((await creationGit(record.repository, LIST_ARGS)).stdout);
+      const listed = await registrations(record.repository);
       const registered = listed.find(
         (tree) => workspacePathKey(tree.path) === workspacePathKey(record.path),
       );
@@ -1250,7 +1263,7 @@ export async function removeSiblingWorktree(record: ExtraWorktreeRecord): Promis
 
 /** Why a sibling worktree cannot be removed now, or null when it is safe (or already gone). */
 export async function siblingBlocker(record: ExtraWorktreeRecord): Promise<string | null> {
-  const listed = parse((await creationGit(record.repository, LIST_ARGS)).stdout);
+  const listed = await registrations(record.repository);
   const registered = listed.find(
     (tree) => workspacePathKey(tree.path) === workspacePathKey(record.path),
   );
