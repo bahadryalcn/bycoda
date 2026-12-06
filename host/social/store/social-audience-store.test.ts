@@ -492,6 +492,9 @@ describe("enrollments by person and store transactions", () => {
       "e1",
       "e2",
     ]);
+    expect((await audience.findEnrollment("seq-a", "p1"))?.id).toBe("e1");
+    expect((await audience.findEnrollment("seq-b", "p1"))?.id).toBe("e2");
+    expect(await audience.findEnrollment("seq-b", "p2")).toBeUndefined();
     await expect(
       audience.transaction(async () => {
         await audience.putSetting("tx-probe", "written");
