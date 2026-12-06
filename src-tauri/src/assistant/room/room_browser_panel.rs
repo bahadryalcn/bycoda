@@ -29,6 +29,16 @@ fn request_id(action: &str, input: &Value) -> Result<String, String> {
     }
 }
 
+fn ensure_visible_project(snapshot: &Value, project_cwd: &str) -> Result<(), String> {
+    if !crate::conversation_tools_bridge::privacy_scope_capture::visible_projects_include(
+        snapshot,
+        project_cwd,
+    ) {
+        return Err("Room browser project is unavailable or private".into());
+    }
+    Ok(())
+}
+
 #[tauri::command(async)]
 pub fn control_room_browser_panel_request(
     app: AppHandle,
@@ -80,13 +90,7 @@ pub fn control_room_browser_panel_request(
     let _permit = crate::conversation_tools_bridge::privacy_scope_capture::begin_effect()?;
     let snapshot = crate::control::privacy_scope_admission_pinned(&app, &window, &owner)?;
     crate::privacy_projection::scope_projection_metadata(&app, &owner, &snapshot)?;
-    if !snapshot["visibleProjects"].as_array().is_some_and(|items| {
-        items
-            .iter()
-            .any(|item| item["cwd"].as_str() == Some(project_cwd.as_str()))
-    }) {
-        return Err("Room browser project is unavailable or private".into());
-    }
+    ensure_visible_project(&snapshot, &project_cwd)?;
     check()?;
     let channel = crate::remote::NativeServiceChannel::connect(&app)?;
     if channel.environment_id() != environment_id || !channel.is_current() {
@@ -103,7 +107,7 @@ pub fn control_room_browser_panel_request(
 
 #[cfg(test)]
 mod tests {
-    use super::{action_allowed, request_id};
+    use super::{action_allowed, ensure_visible_project, request_id};
     use serde_json::json;
     #[test]
     fn browser_panel_allows_only_finite_room_actions() {
@@ -121,6 +125,27 @@ mod tests {
         assert_ne!(
             request_id("browser.status", &json!({})).unwrap(),
             request_id("browser.status", &json!({})).unwrap()
+        );
+    }
+
+    #[test]
+    fn browser_panel_visible_project_matches_windows_path_identity() {
+        let snapshot = json!({
+            "visibleProjects": [{"cwd": "C:/Users/me/repo"}]
+        });
+        assert!(ensure_visible_project(&snapshot, r"C:\Users\me\repo").is_ok());
+        assert!(ensure_visible_project(&snapshot, r"c:\users\me\repo\").is_ok());
+        assert_eq!(
+            ensure_visible_project(&snapshot, r"C:\Users\me\secret").unwrap_err(),
+            "Room browser project is unavailable or private"
+        );
+        assert_eq!(
+            ensure_visible_project(&snapshot, "").unwrap_err(),
+            "Room browser project is unavailable or private"
+        );
+        assert_eq!(
+            ensure_visible_project(&json!({"visibleProjects": [{"cwd": "/"}]}), "").unwrap_err(),
+            "Room browser project is unavailable or private"
         );
     }
 }
