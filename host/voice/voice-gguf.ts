@@ -67,7 +67,8 @@ function runNode(args: string[], signal: AbortSignal, timeout: number, cwd?: str
   });
 }
 
-async function installRuntime(home: string, signal: AbortSignal) {
+/** Resolves true when this call installed the runtime, false when it was already in place. */
+async function installRuntime(home: string, signal: AbortSignal): Promise<boolean> {
   const target = runtimeDirectory(home);
   const stat = await lstat(target).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined;
@@ -76,7 +77,7 @@ async function installRuntime(home: string, signal: AbortSignal) {
   if (stat) {
     if (!stat.isDirectory() || !existsSync(join(target, nodeEntry)))
       throw new Error("The local dictation runtime folder is invalid.");
-    return;
+    return false;
   }
   const npm = [
     dirname(process.execPath),
@@ -124,6 +125,7 @@ async function installRuntime(home: string, signal: AbortSignal) {
     );
     signal.throwIfAborted();
     await rename(stage, target);
+    return true;
   } catch (error) {
     if (signal.aborted) throw error;
     throw new Error("Could not install the local GGUF dictation runtime.");
@@ -139,8 +141,14 @@ export async function downloadGguf(
   model: GgufModel,
   signal: AbortSignal,
 ) {
-  await installRuntime(home, signal);
+  const runtimeWasMissing = await installRuntime(home, signal);
   const target = join(path, model.filename);
+  // An engine version bump only replaces the runtime. A file already on disk at the catalog size
+  // was verified when it was downloaded, so repairing the runtime must not fetch it again.
+  if (runtimeWasMissing) {
+    const existing = await lstat(target).catch(() => undefined);
+    if (existing?.isFile() && existing.size === model.size) return;
+  }
   const partial = `${target}.partial`;
   await rm(partial, { force: true });
   const digest = createHash("sha256");
