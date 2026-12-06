@@ -564,6 +564,7 @@ export function AudienceScreen({ client, onNavigate, projectId }: SocialScreenPr
           client={client}
           accounts={data.accounts}
           lists={data.lists}
+          projectId={projectId}
           onClose={() => setDialog(undefined)}
           onImported={() => data.reload()}
         />

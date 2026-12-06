@@ -36,11 +36,15 @@ function chooseFile(name: string, content: string) {
   });
 }
 
-function renderDialog(mock: ClientMock) {
+function renderDialog(
+  mock: ClientMock,
+  extra: { account?: typeof ACCOUNT; projectId?: string } = {},
+) {
   host.render(
     createElement(ImportDialog, {
       client: asClient(mock),
-      accounts: [ACCOUNT],
+      accounts: [extra.account ?? ACCOUNT],
+      projectId: extra.projectId,
       lists: [],
       onClose: vi.fn(),
       onImported: vi.fn(),
@@ -83,6 +87,25 @@ describe("ImportDialog", () => {
     );
     expect(bodyText()).toContain("1 people imported");
     expect(bodyText()).toContain("Row 4: Unknown account on this computer.");
+  });
+
+  it("sends the current project for an account granted to several projects", async () => {
+    const mock: ClientMock = clientMock({
+      audience: { collect: vi.fn(), import: vi.fn(async () => ({ imported: 1, rejected: [] })) },
+    });
+    const shared = { ...ACCOUNT, grants: { p1: [], p2: [] } } as unknown as typeof ACCOUNT;
+    renderDialog(mock, { account: shared, projectId: "p2" });
+    await flush();
+    chooseFile("people.csv", "platformId,name\n1,Ada");
+    await flush();
+    await flush();
+    buttonByText("Import 1 people")!.click();
+    await flush();
+    expect(mock.audience.import).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: JSON.stringify([{ platformId: "1", name: "Ada", projectIds: ["p2"] }]),
+      }),
+    );
   });
 
   it("refuses a file type it cannot read", async () => {
