@@ -187,6 +187,17 @@ it("reauthorizes immediately before Save and never clicks after authorization is
   await expect(s.actions.update({ bio: "New" }, {})).rejects.toThrow("Revoked");
   expect(s.page.click).not.toHaveBeenCalled();
 });
+it("refuses to click Save when fill() fails to clear a pre-filled field", async () => {
+  const s = fixture();
+  const originalFill = vi.mocked(s.page.fill).getMockImplementation()!;
+  vi.mocked(s.page.fill).mockImplementationOnce(async (selector, value) => {
+    await originalFill(selector, `Old taglin${value}`);
+  });
+  await expect(s.actions.update({ bio: "New tagline" }, {})).rejects.toMatchObject({
+    code: "unsupported",
+  });
+  expect(s.page.click).not.toHaveBeenCalled();
+});
 it.each([
   oldLogo,
   `${oldLogo}?signature=changed`,
