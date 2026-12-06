@@ -36,6 +36,7 @@ import { isHiddenDiscussionRow } from "../model/discussionVisibility";
 import { asRuntimeMode } from "./storedSessionFields";
 import { assistantSessionManagement } from "../model/sessionProvenance";
 import type { DelegationCollectionMetadata } from "../../../shared/model/host-contracts/delegation";
+import { hasImportableMessages } from "../../../shared/model/host-contracts/session-import";
 import type { OrchestrationSummary } from "../../orchestration/model/orchestrationSummary";
 
 export type SessionSummary = DelegationCollectionMetadata & {
@@ -162,7 +163,7 @@ export async function importSessionRecord(
   session: Session,
   times: { createdAt: number; updatedAt: number },
 ): Promise<SessionSummary | null> {
-  if (!session.blocks.some((block) => block.role === "user")) {
+  if (!hasImportableMessages(session.blocks)) {
     throw new Error("The conversation has no messages to import");
   }
   if (!isPersistableId(session.id)) throw new Error("Invalid session id");

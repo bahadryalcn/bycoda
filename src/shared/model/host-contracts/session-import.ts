@@ -14,6 +14,16 @@ export const SESSIONS_IMPORT_CAPABILITY = "sessions.import.v1";
 /** A conversation larger than this (serialized) is refused. */
 export const SESSION_IMPORT_MAX_BYTES = 12 * 1024 * 1024;
 
+/**
+ * Whether imported blocks hold conversation content. A tail truncated inside one long turn keeps
+ * its answer and tool calls but not its prompt, so any of the three counts.
+ */
+export function hasImportableMessages(blocks: readonly { role?: unknown }[]): boolean {
+  return blocks.some(
+    (block) => block.role === "user" || block.role === "assistant" || block.role === "tool",
+  );
+}
+
 export const SessionsImportParamsSchema = z.strictObject({
   /** The renderer's `Session`: id `imp-<provider>-<providerSessionId>`, cwd, blocks, harness... */
   session: JsonObjectSchema,
