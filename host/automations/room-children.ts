@@ -445,7 +445,6 @@ export class RoomAutomationChildren {
         child.state === "bound" &&
         (task.projectId !== child.projectId ||
           child.createdAt !== task.createdAt ||
-          child.generation !== (await this.generation(task.id)) ||
           child.workInvocationId !== task.workInvocationId)
       )
         continue;
@@ -490,7 +489,6 @@ export class RoomAutomationChildren {
           !!root &&
           root.createdAt === child.createdAt &&
           root.workInvocationId === child.workInvocationId &&
-          (await this.generation(child.id)) === child.generation &&
           root.crewExecutionId === task.crewRunId &&
           !!value?.assignments?.some((assignment) => assignment.taskId === task.id);
       }
@@ -517,11 +515,7 @@ export class RoomAutomationChildren {
         await this.write(child);
       }
       if (child.kind === "task" && child.id === task.id && child.state === "bound") {
-        if (
-          child.createdAt !== task.createdAt ||
-          child.generation !== (await this.generation(task.id)) ||
-          child.workInvocationId !== task.workInvocationId
-        )
+        if (child.createdAt !== task.createdAt || child.workInvocationId !== task.workInvocationId)
           return false;
       }
     }
@@ -608,12 +602,11 @@ export class RoomAutomationChildren {
     const dependencies = this.services();
     if (child.kind === "task") {
       const task = current as unknown as HostTask;
-      if (task.projectId !== child.projectId) return;
-      if (
-        (await this.generation(child.id)) !== child.generation ||
-        task.workInvocationId !== child.workInvocationId
-      )
+      // The owner epoch is createdAt + workInvocationId: every owner re-run or edit issues a new
+      // invocation id, while the admission generation also moves on the scheduler's own starts.
+      if (task.projectId !== child.projectId || task.workInvocationId !== child.workInvocationId)
         return;
+      const generation = await this.generation(child.id);
       if (["queued", "running", "verifying"].includes(task.status))
         await this.store.db.withAuthorization(
           async () => {
@@ -622,10 +615,10 @@ export class RoomAutomationChildren {
               !!fresh &&
               fresh.createdAt === child.createdAt &&
               fresh.workInvocationId === child.workInvocationId &&
-              (await this.generation(child.id)) === child.generation
+              (await this.generation(child.id)) === generation
             );
           },
-          () => dependencies.tasks.move(child.id, "blocked", undefined, child.generation),
+          () => dependencies.tasks.move(child.id, "blocked", undefined, generation),
         );
     } else if (child.kind === "goal") {
       if (current.plannerRequestId !== child.plannerRequestId) {

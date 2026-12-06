@@ -202,6 +202,34 @@ it("Stop before native reply fences a late queued child and cancellation remains
   expect(await f.children.taskAllowed(await f.readTask(task.id))).toBe(true);
 });
 
+it("Stop blocks a child task the scheduler started under the same owner epoch", async () => {
+  const f = await fixture();
+  const operation = call("tasks.create");
+  const task = await f.children.withChild(
+    operation,
+    parent,
+    async () => true,
+    async () => {
+      const created = {
+        id: String(operation.input.taskId),
+        projectId: "project",
+        createdAt: 1,
+        status: "queued",
+        workInvocationId: "epoch",
+      };
+      await f.putTask(created);
+      await f.completed(operation, created);
+      return created;
+    },
+  );
+  // The scheduler's queued -> running write bumps the admission generation only.
+  await f.putTask({ ...task, status: "running" }, 2);
+  expect(await f.children.taskAllowed(await f.readTask(task.id))).toBe(true);
+  await f.children.stop(parent.occurrence);
+  expect(f.move).toHaveBeenCalledExactlyOnceWith(task.id, "blocked", undefined, 2);
+  expect(await f.children.taskAllowed(await f.readTask(task.id))).toBe(false);
+});
+
 it("tracks a work.compose task and repeat by the id the thread compose assigns", async () => {
   const f = await fixture();
   expect(f.children.supports("work.compose")).toBe(true);
