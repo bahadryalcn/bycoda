@@ -2190,19 +2190,17 @@ export class HostEngine {
     authorityGeneration?: number,
   ) {
     await this.ready;
-    return this.store.db.scope(() =>
-      this.operations.run(id, async () => {
-        await this.store.assertAuthority(id, authorityGeneration);
-        if (this.rewinding.has(id)) throw new Error("A conversation change is in progress");
-        await this.managedWorkspace(await this.store.session(id));
-        await this.flush(id);
-        const summary = await this.store.updateSession(id, patch, authorityGeneration);
-        if (patch.archived === true) this.sessionApprovalGrants.end(id);
-        const live = this.live.get(id);
-        if (live) live.value = await this.store.session(id);
-        return summary;
-      }),
-    );
+    return this.sessionScope(id, async () => {
+      await this.store.assertAuthority(id, authorityGeneration);
+      if (this.rewinding.has(id)) throw new Error("A conversation change is in progress");
+      await this.managedWorkspace(await this.store.session(id));
+      await this.flush(id);
+      const summary = await this.store.updateSession(id, patch, authorityGeneration);
+      if (patch.archived === true) this.sessionApprovalGrants.end(id);
+      const live = this.live.get(id);
+      if (live) live.value = await this.store.session(id);
+      return summary;
+    });
   }
 
   async sessionApprovalGrantList(
@@ -2211,17 +2209,15 @@ export class HostEngine {
   ) {
     await this.ready;
     const id = input.sessionId;
-    return this.store.db.scope(() =>
-      this.operations.run(id, async () => {
-        await authorize();
-        await this.store.assertAuthority(id, input.authorityGeneration);
-        const value = await this.store.session(id);
-        await authorize();
-        const owner = sessionApprovalOwner(value, value.session.worktreeCwd ?? value.session.cwd);
-        if (input.grantId) this.sessionApprovalGrants.revoke(id, owner, input.grantId);
-        return this.sessionApprovalGrants.list(id, owner);
-      }),
-    );
+    return this.sessionScope(id, async () => {
+      await authorize();
+      await this.store.assertAuthority(id, input.authorityGeneration);
+      const value = await this.store.session(id);
+      await authorize();
+      const owner = sessionApprovalOwner(value, value.session.worktreeCwd ?? value.session.cwd);
+      if (input.grantId) this.sessionApprovalGrants.revoke(id, owner, input.grantId);
+      return this.sessionApprovalGrants.list(id, owner);
+    });
   }
 
   /** Orders a store-owned session write (assistant attribution, pins) with this session's
@@ -2229,15 +2225,13 @@ export class HostEngine {
    * revision behind and the store refuses the next event of the running turn. */
   async sessionStoreWrite<T>(id: string, write: () => Promise<T>): Promise<T> {
     await this.ready;
-    return this.store.db.scope(() =>
-      this.operations.run(id, async () => {
-        await this.flush(id);
-        const result = await write();
-        const live = this.live.get(id);
-        if (live) live.value = await this.store.session(id);
-        return result;
-      }),
-    );
+    return this.sessionScope(id, async () => {
+      await this.flush(id);
+      const result = await write();
+      const live = this.live.get(id);
+      if (live) live.value = await this.store.session(id);
+      return result;
+    });
   }
 
   /** Internal task continuation. Transcript identity and execution ownership stay
@@ -2504,49 +2498,47 @@ export class HostEngine {
                   ? this.checkpoints.finishFilesTurn(id, before.session.cwd, original.runId, true)
                   : this.checkpoints.finish(id, before.session.cwd, original.runId)
               ).catch((error) => console.warn("Workspace checkpoint failed", error));
-            await this.store.db.scope(() =>
-              this.operations.run(id, async () => {
-                if (this.running.get(id) !== original) return;
-                await this.flush(id);
-                const latest = await this.store.session(id);
-                if (latest.runId !== original.runId) return;
-                if (latest.status === "running") {
-                  await this.save(
-                    this.settled(
-                      latest,
-                      "interrupted",
-                      "Session storage failed during this turn. Inspect its work before continuing.",
-                      latest.updatedAt,
-                      "interrupt",
-                      !original.providerEntered,
-                    ),
-                    { type: "interrupted", reason: "persistence failure" },
-                  );
-                }
-                original.failureStage = "retirement";
-                await original.activity?.release();
-                original.failureStage = "callback";
-                await this.onSettled?.(id, {
-                  interrupted: true,
-                  reason:
+            await this.sessionScope(id, async () => {
+              if (this.running.get(id) !== original) return;
+              await this.flush(id);
+              const latest = await this.store.session(id);
+              if (latest.runId !== original.runId) return;
+              if (latest.status === "running") {
+                await this.save(
+                  this.settled(
+                    latest,
+                    "interrupted",
                     "Session storage failed during this turn. Inspect its work before continuing.",
-                });
-                const persisted = await this.store.session(id);
-                if (persisted.session.providerSessionId)
-                  original.provider.bind(
-                    id,
-                    persisted.session.providerSessionId,
-                    persisted.session.cwd,
-                    persisted.session.providerAccountId,
-                  );
-                original.activity?.bookkeepingFinished();
-                if (this.running.get(id) === original) {
-                  this.live.delete(id);
-                  this.forgetRetiredProvider(id, original.provider);
-                  this.running.delete(id);
-                }
-              }),
-            );
+                    latest.updatedAt,
+                    "interrupt",
+                    !original.providerEntered,
+                  ),
+                  { type: "interrupted", reason: "persistence failure" },
+                );
+              }
+              original.failureStage = "retirement";
+              await original.activity?.release();
+              original.failureStage = "callback";
+              await this.onSettled?.(id, {
+                interrupted: true,
+                reason:
+                  "Session storage failed during this turn. Inspect its work before continuing.",
+              });
+              const persisted = await this.store.session(id);
+              if (persisted.session.providerSessionId)
+                original.provider.bind(
+                  id,
+                  persisted.session.providerSessionId,
+                  persisted.session.cwd,
+                  persisted.session.providerAccountId,
+                );
+              original.activity?.bookkeepingFinished();
+              if (this.running.get(id) === original) {
+                this.live.delete(id);
+                this.forgetRetiredProvider(id, original.provider);
+                this.running.delete(id);
+              }
+            });
           } catch (error) {
             // A refused constraint cannot succeed on a retry; other failures back off.
             const refused = isStorageConstraintFailure(error);
@@ -3735,67 +3727,64 @@ export class HostEngine {
                 },
               };
               effect = async (saved) =>
-                this.store.db.scope(() =>
-                  this.operations.run(saved.session.id, async () => {
-                    await this.store.assertAuthority(saved.session.id, saved.authorityGeneration);
-                    const current = await this.store.session(saved.session.id);
-                    if (
-                      this.closing ||
-                      current.runId !== saved.runId ||
-                      current.status !== "running" ||
-                      current.authorityGeneration !== saved.authorityGeneration ||
-                      // The Operator limit was checked against this access.
-                      current.session.runtimeMode !== saved.session.runtimeMode
-                    )
-                      throw new Error("Accepted provider turn changed before dispatch");
-                    // Naming can commit after acceptance but before this callback.
-                    // Seed the same accepted run from its current revision while holding
-                    // both owners; nothing may interleave before run installs live state.
-                    const earlier = handoffBlock(handoffText);
-                    // Install synchronously while the owners are held, but let the
-                    // provider's async lifetime start outside this short SQL scope.
-                    this.store.db.outsideScope(() => {
-                      if (additionalDirs)
-                        setSessionAdditionalDirs(command.sessionId, additionalDirs);
-                      beginOperatorRun(this.store, command.sessionId, current.runId, !!operator);
-                      // Codex parses /goal only as the first token; context travels separately.
-                      this.run(
+                this.sessionScope(saved.session.id, async () => {
+                  await this.store.assertAuthority(saved.session.id, saved.authorityGeneration);
+                  const current = await this.store.session(saved.session.id);
+                  if (
+                    this.closing ||
+                    current.runId !== saved.runId ||
+                    current.status !== "running" ||
+                    current.authorityGeneration !== saved.authorityGeneration ||
+                    // The Operator limit was checked against this access.
+                    current.session.runtimeMode !== saved.session.runtimeMode
+                  )
+                    throw new Error("Accepted provider turn changed before dispatch");
+                  // Naming can commit after acceptance but before this callback.
+                  // Seed the same accepted run from its current revision while holding
+                  // both owners; nothing may interleave before run installs live state.
+                  const earlier = handoffBlock(handoffText);
+                  // Install synchronously while the owners are held, but let the
+                  // provider's async lifetime start outside this short SQL scope.
+                  this.store.db.outsideScope(() => {
+                    if (additionalDirs) setSessionAdditionalDirs(command.sessionId, additionalDirs);
+                    beginOperatorRun(this.store, command.sessionId, current.runId, !!operator);
+                    // Codex parses /goal only as the first token; context travels separately.
+                    this.run(
+                      current,
+                      command.type === "compact"
+                        ? null
+                        : codexGoal
+                          ? command.text
+                          : handoffPromptPrepared
+                            ? `${earlier}${turnText}`
+                            : withShellContext(shellRuns, `${earlier}${turnText}`),
+                      // An Orchestrator message never reaches a run.
+                      turnIntent === "orchestrate" ? undefined : turnIntent,
+                      attachments,
+                      resumeAtReset,
+                      handoffFrom,
+                      rewindReplay,
+                      codexGoal
+                        ? withShellContext(shellRuns, `${earlier}${context.join("\n\n")}`).trim()
+                        : "",
+                      command.commandId,
+                      handoffPromptPrepared || quoted,
+                      prepareSendPolicy,
+                      owner,
+                      codexGoal ? [] : context,
+                      skillText,
+                      fitHandoff,
+                      nativeCommand,
+                    );
+                    if (firstTurn && command.type === "send") {
+                      this.generateFirstTurnNames(
                         current,
-                        command.type === "compact"
-                          ? null
-                          : codexGoal
-                            ? command.text
-                            : handoffPromptPrepared
-                              ? `${earlier}${turnText}`
-                              : withShellContext(shellRuns, `${earlier}${turnText}`),
-                        // An Orchestrator message never reaches a run.
-                        turnIntent === "orchestrate" ? undefined : turnIntent,
-                        attachments,
-                        resumeAtReset,
-                        handoffFrom,
-                        rewindReplay,
-                        codexGoal
-                          ? withShellContext(shellRuns, `${earlier}${context.join("\n\n")}`).trim()
-                          : "",
-                        command.commandId,
-                        handoffPromptPrepared || quoted,
-                        prepareSendPolicy,
-                        owner,
-                        codexGoal ? [] : context,
-                        skillText,
-                        fitHandoff,
-                        nativeCommand,
+                        titleText,
+                        placeholderTitle && !givenTitle,
                       );
-                      if (firstTurn && command.type === "send") {
-                        this.generateFirstTurnNames(
-                          current,
-                          titleText,
-                          placeholderTitle && !givenTitle,
-                        );
-                      }
-                    });
-                  }),
-                );
+                    }
+                  });
+                });
             } else {
               // An owner's steer whose turn ended or is ending: it is queued as an ordinary row.
               let late = false;
@@ -4312,8 +4301,9 @@ export class HostEngine {
     if (!runId) return;
     try {
       await this.store.db.outsideScope(() =>
-        this.store.db.scope(() =>
-          this.operations.enqueue(id, async () => {
+        this.sessionScope(
+          id,
+          async () => {
             if (this.hasActiveRun(id)) return;
             const latest = await this.store.session(id);
             if (latest.runId !== runId || latest.status !== "running") return;
@@ -4328,7 +4318,8 @@ export class HostEngine {
               ),
               { type: "interrupted", reason: "could not start" },
             );
-          }),
+          },
+          true,
         ),
       );
       // Steers that waited for this run stay queued; the failed start holds the queue.
@@ -4558,25 +4549,23 @@ export class HostEngine {
           // The fresh-session binding is still cleared durably below.
         }
         try {
-          await this.store.db.scope(() =>
-            this.operations.run(command.sessionId, async () => {
-              const latest = await this.store.session(command.sessionId);
-              const replay = buildConversationReplay(latest.session.blocks);
-              const saved = await this.save(
-                {
-                  ...latest,
-                  session: {
-                    ...latest.session,
-                    providerSessionId: undefined,
-                    pendingContextReplay: replay || undefined,
-                  },
+          await this.sessionScope(command.sessionId, async () => {
+            const latest = await this.store.session(command.sessionId);
+            const replay = buildConversationReplay(latest.session.blocks);
+            const saved = await this.save(
+              {
+                ...latest,
+                session: {
+                  ...latest.session,
+                  providerSessionId: undefined,
+                  pendingContextReplay: replay || undefined,
                 },
-                { type: "conversation.rewindRecovery", commandId: command.commandId },
-              );
-              const live = this.live.get(command.sessionId);
-              if (live) live.value = saved;
-            }),
-          );
+              },
+              { type: "conversation.rewindRecovery", commandId: command.commandId },
+            );
+            const live = this.live.get(command.sessionId);
+            if (live) live.value = saved;
+          });
         } catch {
           // Keep the original rewind error; no transcript mutation was committed.
         }
@@ -4990,28 +4979,26 @@ export class HostEngine {
    * or retired meanwhile, so no `pending` or `uncertain` block is left that nothing will settle.
    */
   private async dropSteerBlock(id: string, blockId: string): Promise<void> {
-    return this.store.db.scope(() =>
-      this.operations.run(id, async () => {
-        await this.flush(id);
-        const current = await this.store.session(id);
-        if (!current.session.blocks.some((block) => block.id === blockId && block.followUpDelivery))
-          return;
-        const saved = await this.save(
-          {
-            ...current,
-            session: {
-              ...current.session,
-              blocks: current.session.blocks.filter(
-                (block) => block.id !== blockId || !block.followUpDelivery,
-              ),
-            },
+    return this.sessionScope(id, async () => {
+      await this.flush(id);
+      const current = await this.store.session(id);
+      if (!current.session.blocks.some((block) => block.id === blockId && block.followUpDelivery))
+        return;
+      const saved = await this.save(
+        {
+          ...current,
+          session: {
+            ...current.session,
+            blocks: current.session.blocks.filter(
+              (block) => block.id !== blockId || !block.followUpDelivery,
+            ),
           },
-          { type: "followUp.delivery", blockId, outcome: "withdrawn" },
-        );
-        const live = this.live.get(id);
-        if (live) live.value = saved;
-      }),
-    );
+        },
+        { type: "followUp.delivery", blockId, outcome: "withdrawn" },
+      );
+      const live = this.live.get(id);
+      if (live) live.value = saved;
+    });
   }
 
   private async changeSteerBlocks(
@@ -5019,23 +5006,21 @@ export class HostEngine {
     runId: string,
     change: (blocks: Session["blocks"]) => Session["blocks"],
   ): Promise<void> {
-    return this.store.db.scope(() =>
-      this.operations.run(id, async () => {
-        const active = this.running.get(id);
-        if (!active || active.runId !== runId) return;
-        await this.store.assertAuthority(id, active.authorityGeneration);
-        await this.flush(id);
-        const current = await this.store.session(id);
-        if (current.runId !== runId) return;
-        const blocks = change(current.session.blocks);
-        const saved = await this.save(
-          { ...current, session: { ...current.session, blocks } },
-          { type: "followUp.delivery", blockId: blocks.at(-1)?.id, outcome: "pending" },
-        );
-        const live = this.live.get(id);
-        if (live) live.value = saved;
-      }),
-    );
+    return this.sessionScope(id, async () => {
+      const active = this.running.get(id);
+      if (!active || active.runId !== runId) return;
+      await this.store.assertAuthority(id, active.authorityGeneration);
+      await this.flush(id);
+      const current = await this.store.session(id);
+      if (current.runId !== runId) return;
+      const blocks = change(current.session.blocks);
+      const saved = await this.save(
+        { ...current, session: { ...current.session, blocks } },
+        { type: "followUp.delivery", blockId: blocks.at(-1)?.id, outcome: "pending" },
+      );
+      const live = this.live.get(id);
+      if (live) live.value = saved;
+    });
   }
 
   private async followUpDelivery(
@@ -5044,39 +5029,37 @@ export class HostEngine {
     blockId: string,
     outcome?: "uncertain",
   ): Promise<boolean> {
-    return this.store.db.scope(() =>
-      this.operations.run(id, async () => {
-        const active = this.running.get(id);
-        if (!active || active.runId !== runId) return false;
-        await this.store.assertAuthority(id, active.authorityGeneration);
-        await this.flush(id);
-        const current = await this.store.session(id);
-        if (current.runId !== runId) return false;
-        const block = current.session.blocks.find((entry) => entry.id === blockId);
-        if (!block?.followUpDelivery) return false;
-        const saved = await this.save(
-          {
-            ...current,
-            session: {
-              ...current.session,
-              blocks: current.session.blocks.map((entry) =>
-                entry.id !== blockId
-                  ? entry
-                  : {
-                      ...entry,
-                      draft: outcome ? true : undefined,
-                      followUpDelivery: outcome,
-                    },
-              ),
-            },
+    return this.sessionScope(id, async () => {
+      const active = this.running.get(id);
+      if (!active || active.runId !== runId) return false;
+      await this.store.assertAuthority(id, active.authorityGeneration);
+      await this.flush(id);
+      const current = await this.store.session(id);
+      if (current.runId !== runId) return false;
+      const block = current.session.blocks.find((entry) => entry.id === blockId);
+      if (!block?.followUpDelivery) return false;
+      const saved = await this.save(
+        {
+          ...current,
+          session: {
+            ...current.session,
+            blocks: current.session.blocks.map((entry) =>
+              entry.id !== blockId
+                ? entry
+                : {
+                    ...entry,
+                    draft: outcome ? true : undefined,
+                    followUpDelivery: outcome,
+                  },
+            ),
           },
-          { type: "followUp.delivery", blockId, outcome: outcome ?? "delivered" },
-        );
-        const live = this.live.get(id);
-        if (live) live.value = saved;
-        return true;
-      }),
-    );
+        },
+        { type: "followUp.delivery", blockId, outcome: outcome ?? "delivered" },
+      );
+      const live = this.live.get(id);
+      if (live) live.value = saved;
+      return true;
+    });
   }
 
   private runShell(
@@ -5141,28 +5124,26 @@ export class HostEngine {
     })()
       .then((result) => {
         if (this.closing) return;
-        return this.store.db.scope(() =>
-          this.operations.run(id, async () => {
-            if (this.closing) return;
-            await this.store.assertAuthority(id, authorityGeneration);
-            await this.flush(id);
-            const current = await this.store.session(id);
-            const saved = await this.save(
-              {
-                ...current,
-                session: {
-                  ...current.session,
-                  blocks: current.session.blocks.map((block) =>
-                    block.id === blockId ? finishShellBlock(block, result) : block,
-                  ),
-                },
+        return this.sessionScope(id, async () => {
+          if (this.closing) return;
+          await this.store.assertAuthority(id, authorityGeneration);
+          await this.flush(id);
+          const current = await this.store.session(id);
+          const saved = await this.save(
+            {
+              ...current,
+              session: {
+                ...current.session,
+                blocks: current.session.blocks.map((block) =>
+                  block.id === blockId ? finishShellBlock(block, result) : block,
+                ),
               },
-              { type: "shell.finished", blockId },
-            );
-            const live = this.live.get(id);
-            if (live) live.value = saved;
-          }),
-        );
+            },
+            { type: "shell.finished", blockId },
+          );
+          const live = this.live.get(id);
+          if (live) live.value = saved;
+        });
       })
       // The conversation may have been deleted while the command ran.
       .catch((error) => console.debug("[bycoda] remote shell command", error));
@@ -5351,29 +5332,27 @@ export class HostEngine {
         },
         async (generated) => {
           if (this.closing || !generated) return;
-          return this.store.db.scope(() =>
-            this.operations.run(id, async () => {
-              if (this.closing) return;
-              await this.store.assertAuthority(id, value.authorityGeneration);
-              if (this.rewinding.has(id)) return;
-              await this.flush(id);
-              const current = await this.store.session(id);
-              await this.managedWorkspace(current);
-              if (current.session.title !== title) return;
-              const saved = await this.save(
-                {
-                  ...current,
-                  session: {
-                    ...current.session,
-                    title: formatSessionTitle(harness, generated.title),
-                  },
+          return this.sessionScope(id, async () => {
+            if (this.closing) return;
+            await this.store.assertAuthority(id, value.authorityGeneration);
+            if (this.rewinding.has(id)) return;
+            await this.flush(id);
+            const current = await this.store.session(id);
+            await this.managedWorkspace(current);
+            if (current.session.title !== title) return;
+            const saved = await this.save(
+              {
+                ...current,
+                session: {
+                  ...current.session,
+                  title: formatSessionTitle(harness, generated.title),
                 },
-                { type: "session.generatedTitle" },
-              );
-              const live = this.live.get(id);
-              if (live) live.value = saved;
-            }),
-          );
+              },
+              { type: "session.generatedTitle" },
+            );
+            const live = this.live.get(id);
+            if (live) live.value = saved;
+          });
         },
       );
     }
@@ -5416,27 +5395,25 @@ export class HostEngine {
           });
           if (!result?.renamed || this.closing) return;
           const branchName = result.branchRef.replace(/^refs\/heads\//, "");
-          await this.store.db.scope(() =>
-            this.operations.run(id, async () => {
-              if (this.closing) return;
-              await this.store.assertAuthority(id, value.authorityGeneration);
-              await this.flush(id);
-              const current = await this.store.session(id);
-              const saved = await this.save(
-                {
-                  ...current,
-                  session: {
-                    ...current.session,
-                    branch: branchName,
-                    workspaceRevision: result.revision,
-                  },
+          await this.sessionScope(id, async () => {
+            if (this.closing) return;
+            await this.store.assertAuthority(id, value.authorityGeneration);
+            await this.flush(id);
+            const current = await this.store.session(id);
+            const saved = await this.save(
+              {
+                ...current,
+                session: {
+                  ...current.session,
+                  branch: branchName,
+                  workspaceRevision: result.revision,
                 },
-                { type: "session.generatedBranch", branch: branchName },
-              );
-              const live = this.live.get(id);
-              if (live) live.value = saved;
-            }),
-          );
+              },
+              { type: "session.generatedBranch", branch: branchName },
+            );
+            const live = this.live.get(id);
+            if (live) live.value = saved;
+          });
         },
       );
     }
@@ -5470,48 +5447,44 @@ export class HostEngine {
               !this.closing && (await this.store.session(id)).autoWorktreeBranch === temporary,
           );
           if (this.closing) return;
-          await this.store.db.scope(() =>
-            this.operations.run(id, async () => {
-              if (this.closing) return;
-              await this.store.assertAuthority(id, value.authorityGeneration);
-              await this.flush(id);
-              const current = await this.store.session(id);
-              if (current.autoWorktreeBranch !== temporary) return;
-              const saved = await this.save(
-                {
-                  ...current,
-                  autoWorktreeBranch: undefined,
-                  session: { ...current.session, branch },
-                },
-                { type: "session.generatedBranch", branch },
-              );
-              const live = this.live.get(id);
-              if (live) live.value = saved;
-            }),
-          );
+          await this.sessionScope(id, async () => {
+            if (this.closing) return;
+            await this.store.assertAuthority(id, value.authorityGeneration);
+            await this.flush(id);
+            const current = await this.store.session(id);
+            if (current.autoWorktreeBranch !== temporary) return;
+            const saved = await this.save(
+              {
+                ...current,
+                autoWorktreeBranch: undefined,
+                session: { ...current.session, branch },
+              },
+              { type: "session.generatedBranch", branch },
+            );
+            const live = this.live.get(id);
+            if (live) live.value = saved;
+          });
         },
       );
     }
   }
 
   private async consumeContextReplay(id: string, runId: string, replay: string): Promise<void> {
-    return this.store.db.scope(() =>
-      this.operations.run(id, async () => {
-        const latest = await this.store.session(id);
-        if (
-          latest.runId !== runId ||
-          latest.status !== "running" ||
-          latest.session.pendingContextReplay !== replay
-        )
-          return;
-        const saved = await this.save(
-          { ...latest, session: { ...latest.session, pendingContextReplay: undefined } },
-          { type: "conversation.replayAccepted", runId },
-        );
-        const live = this.live.get(id);
-        if (live) live.value = saved;
-      }),
-    );
+    return this.sessionScope(id, async () => {
+      const latest = await this.store.session(id);
+      if (
+        latest.runId !== runId ||
+        latest.status !== "running" ||
+        latest.session.pendingContextReplay !== replay
+      )
+        return;
+      const saved = await this.save(
+        { ...latest, session: { ...latest.session, pendingContextReplay: undefined } },
+        { type: "conversation.replayAccepted", runId },
+      );
+      const live = this.live.get(id);
+      if (live) live.value = saved;
+    });
   }
 
   /** Saves how far a run's handoff got. False when the run is no longer current. */
@@ -5520,25 +5493,23 @@ export class HostEngine {
     runId: string,
     change: (session: Session, runId: string) => Session,
   ): Promise<boolean> {
-    return this.store.db.scope(() =>
-      this.operations.run(id, async () => {
-        const active = this.running.get(id);
-        if (!active || active.runId !== runId) return false;
-        await this.store.assertAuthority(id, active.authorityGeneration);
-        await this.flush(id);
-        const latest = await this.store.session(id);
-        if (latest.runId !== runId || latest.status !== "running") return false;
-        const session = change(latest.session, runId);
-        if (session === latest.session) return true;
-        const saved = await this.save(
-          { ...latest, session },
-          { type: "conversation.handoffDelivery", runId },
-        );
-        const live = this.live.get(id);
-        if (live) live.value = saved;
-        return true;
-      }),
-    );
+    return this.sessionScope(id, async () => {
+      const active = this.running.get(id);
+      if (!active || active.runId !== runId) return false;
+      await this.store.assertAuthority(id, active.authorityGeneration);
+      await this.flush(id);
+      const latest = await this.store.session(id);
+      if (latest.runId !== runId || latest.status !== "running") return false;
+      const session = change(latest.session, runId);
+      if (session === latest.session) return true;
+      const saved = await this.save(
+        { ...latest, session },
+        { type: "conversation.handoffDelivery", runId },
+      );
+      const live = this.live.get(id);
+      if (live) live.value = saved;
+      return true;
+    });
   }
 
   private run(
