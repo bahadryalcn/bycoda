@@ -73,6 +73,19 @@ function validate(kind: Kind, values: unknown): Record<string, string> {
   );
 }
 
+/** Values saved before entries recorded their kind: invalid for `kind` but valid for the other. */
+function savedForOtherKind(kind: Kind, values: unknown): boolean {
+  const passes = (candidate: Kind) => {
+    try {
+      validate(candidate, values);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return !passes(kind) && passes(kind === "http" ? "stdio" : "http");
+}
+
 export function permitsPrivateHeaders(url: string): boolean {
   const endpoint = URL.parse(url);
   if (!endpoint) return false;
@@ -95,9 +108,14 @@ export class ProjectMcpCredentials {
     const raw = await this.vault.get(credentialRef(cwd, def));
     if (raw === undefined) return undefined;
     try {
-      const entry = JSON.parse(raw) as Credential;
+      const entry = JSON.parse(raw) as Credential & { kind?: Kind };
       if (typeof entry.revision !== "string" || !/^[a-f0-9-]{36}$/.test(entry.revision))
         throw new Error();
+      // A Hub-added server keeps its credential key when an edit switches it between a URL and
+      // a command, so values saved for the other kind are stale for this connection: they read
+      // as absent instead of failing every MCP list that reads this server's credentials.
+      if (entry.kind ? entry.kind !== def.kind : savedForOtherKind(def.kind, entry.values))
+        return undefined;
       return {
         revision: entry.revision,
         values: validate(def.kind, entry.values),
@@ -111,7 +129,7 @@ export class ProjectMcpCredentials {
   async set(cwd: string | undefined, def: InventoryDefinition, values: unknown): Promise<void> {
     if (def.kind === "http" && (!def.url || !permitsPrivateHeaders(def.url)))
       throw new Error("Private MCP headers require HTTPS or a loopback IP.");
-    const entry = { revision: randomUUID(), values: validate(def.kind, values) };
+    const entry = { revision: randomUUID(), kind: def.kind, values: validate(def.kind, values) };
     const ref = credentialRef(cwd, def);
     await this.write(() => this.vault.set(ref, JSON.stringify(entry)));
   }
