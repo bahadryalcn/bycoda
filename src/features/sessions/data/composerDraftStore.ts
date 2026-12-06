@@ -395,6 +395,23 @@ function install() {
   });
 }
 
+const HYDRATION_RETRY_MS = 2_000;
+const HYDRATION_RETRY_MAX_MS = 60_000;
+let hydrationRetryMs = HYDRATION_RETRY_MS;
+let hydrationRetry: ReturnType<typeof setTimeout> | undefined;
+
+function retryHydration(): void {
+  if (hydrationRetry) return;
+  const delay = hydrationRetryMs;
+  hydrationRetryMs = Math.min(delay * 2, HYDRATION_RETRY_MAX_MS);
+  hydrationRetry = setTimeout(() => {
+    hydrationRetry = undefined;
+    void hydrateComposerDrafts().catch((error: unknown) =>
+      console.warn("Saved drafts could not be read again", error),
+    );
+  }, delay);
+}
+
 /**
  * Load the saved drafts into the cache and start saving. Best effort: a draft
  * that cannot be read costs that draft, never the launch.
@@ -434,8 +451,16 @@ export async function hydrateComposerDrafts(): Promise<void> {
       }
     } catch (error) {
       work.fail(error);
-      // Start with no saved drafts.
+      // Start with no saved drafts, and read them again until the Host answers: only a
+      // later confirmed read clears this profile-wide failure, which otherwise fails every
+      // draft checkpoint for the life of the window.
+      retryHydration();
+      install();
+      return;
     }
+    hydrationRetryMs = HYDRATION_RETRY_MS;
+    clearTimeout(hydrationRetry);
+    hydrationRetry = undefined;
     install();
   });
 }
