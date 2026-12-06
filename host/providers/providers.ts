@@ -23,6 +23,7 @@ import type {
   HarnessOperationContext,
 } from "../../src/integrations/harness/core/types";
 import type { UserQuestionReply } from "../../src/features/sessions/model/userQuestion";
+import type { TaskListMeta } from "../../src/features/sessions/model/session";
 import type { RemoteProvider } from "../../src/features/connections/model/protocol";
 import type { GeneratedSessionTitle } from "../../src/features/sessions/model/sessionTitle";
 import { generateCodexSessionTitle } from "../../src/integrations/harness/providers/codex/codexTitle";
@@ -75,6 +76,8 @@ export interface HostProvider {
   /** Exact provider task only; omission must never mean cancel the whole turn. */
   stopItem?(id: string, callId?: string, context?: HarnessOperationContext): Promise<void>;
   bind(id: string, providerId: string, cwd: string, providerAccountId?: string): void;
+  /** Reseeds provider task state from the persisted task panel after a stop or Host restart. */
+  restoreTaskLists?(id: string, lists: TaskListMeta[]): void;
   approve(
     id: string,
     request: number,
@@ -133,6 +136,7 @@ const providers: Record<RemoteProvider, HostProvider> = {
     cancel: claude.cancelClaudeTurn,
     stop: claude.forgetClaudeSession,
     bind: claude.bindClaudeSession,
+    restoreTaskLists: claude.restoreClaudeTaskLists,
     approve: claude.respondClaudeApproval,
     answer: claude.respondClaudeQuestion,
     generateTitle: generateClaudeSessionTitle,

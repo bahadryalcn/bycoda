@@ -5715,13 +5715,21 @@ export class HostEngine {
             if (this.closing || active.cancelled) throw new Error("Turn cancelled");
             // A stop forgets the provider's thread, also one for a rewind or clear that was then
             // refused. Only a committed one removes the saved id, so that id decides.
-            if (!resetConversationFrom && session.providerSessionId)
+            if (!resetConversationFrom && session.providerSessionId) {
               provider.bind(
                 session.id,
                 session.providerSessionId,
                 session.cwd,
                 session.providerAccountId,
               );
+              // The provider's task map is gone after a stop or Host restart; the panel is not.
+              provider.restoreTaskLists?.(
+                session.id,
+                session.blocks.flatMap((block) =>
+                  block.role === "tasks" && block.taskList ? [block.taskList] : [],
+                ),
+              );
+            }
             const contextEvents = hostCompactionEvents(prompt === null, (event, accepted) => {
               if (this.running.get(session.id) === active)
                 resetCompactedRuntimeHint(session.id, event);
