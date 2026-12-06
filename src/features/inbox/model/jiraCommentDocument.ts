@@ -72,7 +72,7 @@ export function jiraCommentDocument(markdown: string, images: JiraCommentImage[]
       ? (node.getChild("HeaderMark")?.from ?? node.to)
       : node.to;
     const content = children(node, marks, node.from, end);
-    while (content.at(-1)?.type === "hardBreak") content.pop();
+    while (content[content.length - 1]?.type === "hardBreak") content.pop();
     return [{ type: "paragraph", content }];
   };
   const convert = (node: Node, marks: Adf[] = []): Adf[] => {
