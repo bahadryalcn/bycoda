@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { GitHistoryCommit } from "../../../platform/tauri/fs";
-import { commitMenuItems, filterHistory, operationLabel, githubCommitUrl } from "./commitActions";
+import { translateInLocale } from "../../../shared/i18n";
+import {
+  commitMenuItems,
+  filterHistory,
+  operationLabel,
+  operationSentence,
+  githubCommitUrl,
+} from "./commitActions";
 
 function commit(partial: Partial<GitHistoryCommit>): GitHistoryCommit {
   return {
@@ -139,5 +146,20 @@ describe("operationLabel", () => {
   it("names each operation", () => {
     expect(operationLabel("cherry-pick")).toBe("Cherry-pick");
     expect(operationLabel("rebase")).toBe("Rebase");
+  });
+});
+
+describe("operationSentence", () => {
+  it("translates whole sentences instead of lower-casing the translated name", async () => {
+    expect(operationSentence("merge", "updating")).toBe("Updating the merge…");
+    expect(operationSentence("revert", "update-failed")).toBe("Couldn’t update the revert");
+    expect(operationSentence("cherry-pick", "abort-question")).toBe("Abort the cherry-pick?");
+    // A German noun keeps its capital; it used to read "zusammenführen wird aktualisiert…".
+    expect(await translateInLocale("de", operationSentence("merge", "updating"))).toBe(
+      "Zusammenführung wird aktualisiert…",
+    );
+    expect(await translateInLocale("tr", operationSentence("merge", "abort-question"))).toBe(
+      "Birleştirme iptal edilsin mi?",
+    );
   });
 });

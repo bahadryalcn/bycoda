@@ -152,3 +152,38 @@ export function operationLabel(operation: "merge" | "rebase" | "cherry-pick" | "
       return t("Merge");
   }
 }
+
+type StoppedOperation = Parameters<typeof operationLabel>[0];
+
+/**
+ * Whole sentences about a stopped operation. A translated operation name is a heading word
+ * (German nouns, a sentence-initial word), so it is never lower-cased into another sentence.
+ */
+export function operationSentence(
+  operation: StoppedOperation,
+  kind: "updating" | "update-failed" | "abort-question",
+): string {
+  const sentences: Record<StoppedOperation, Record<typeof kind, () => string>> = {
+    merge: {
+      updating: () => t("Updating the merge…"),
+      "update-failed": () => t("Couldn’t update the merge"),
+      "abort-question": () => t("Abort the merge?"),
+    },
+    rebase: {
+      updating: () => t("Updating the rebase…"),
+      "update-failed": () => t("Couldn’t update the rebase"),
+      "abort-question": () => t("Abort the rebase?"),
+    },
+    "cherry-pick": {
+      updating: () => t("Updating the cherry-pick…"),
+      "update-failed": () => t("Couldn’t update the cherry-pick"),
+      "abort-question": () => t("Abort the cherry-pick?"),
+    },
+    revert: {
+      updating: () => t("Updating the revert…"),
+      "update-failed": () => t("Couldn’t update the revert"),
+      "abort-question": () => t("Abort the revert?"),
+    },
+  };
+  return sentences[operation][kind]();
+}
