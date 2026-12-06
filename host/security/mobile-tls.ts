@@ -88,7 +88,18 @@ export class MobileTlsAuthority {
   }
 
   private load(): Promise<SavedAuthority> {
-    return (this.loading ??= (async () => {
+    if (this.loading) return this.loading;
+    const attempt = this.read();
+    this.loading = attempt;
+    // A rejected load must not be cached for the Host's lifetime; a later call retries.
+    attempt.catch(() => {
+      if (this.loading === attempt) this.loading = undefined;
+    });
+    return attempt;
+  }
+
+  private read(): Promise<SavedAuthority> {
+    return (async () => {
       try {
         const text = await readFile(this.file, "utf8");
         if (Buffer.byteLength(text) > 32_768)
@@ -149,10 +160,11 @@ export class MobileTlsAuthority {
         const existing = await readFile(this.file, "utf8");
         return await this.validate(JSON.parse(existing));
       } finally {
-        await unlink(temporary);
+        // Best effort: a stray temporary file must not fail a CA that was published.
+        await unlink(temporary).catch(() => undefined);
       }
       return saved;
-    })());
+    })();
   }
 
   issue(rawNames: readonly string[]): Promise<MobileTlsMaterial> {
