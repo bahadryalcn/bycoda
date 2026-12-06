@@ -24,6 +24,8 @@ export function providersTabForSetting(id: string | null): ProvidersTab | undefi
     id === "bykit-instructions" ||
     id.startsWith("cli-path-") ||
     id === "enabled-models" ||
+    id === "ollama-models" ||
+    id === "ollama-port" ||
     id === "claude-hooks" ||
     id === "antigravity-account" ||
     id === "provider-accounts" ||

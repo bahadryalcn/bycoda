@@ -6,7 +6,7 @@ import { InboxScopeCollection } from "./InboxScopeCollection";
 import { JiraDefaultProjectSettings } from "./JiraDefaultProjectSettings";
 import { t, useLocale } from "../../../shared/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternal } from "../../../platform/tauri/openExternal";
 import { Row } from "../../../shared/ui/settings";
 import { errorText } from "../../../shared/lib/errors";
 import {
@@ -106,8 +106,7 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
   // Project checkboxes only narrow the cached catalog; they never start a board request.
   const boards = jiraBoardsInVisibleProjects(catalog, projects, hiddenIds);
 
-  // Effect reason: the board catalog is external Jira data; it loads per account, tab visibility
-  // or explicit refresh, never per project selection.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads external Jira board catalog per connected account, tab visibility, or explicit refresh.
   useEffect(() => {
     if (busy || !active) return;
     if (!status?.connected) {
@@ -171,6 +170,7 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
     }
   }, [loadProjects]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads Jira status on mount and subscribes to Jira change and cross-window storage events.
   useEffect(() => {
     void checkStatus();
     const onChange = () => {
@@ -292,12 +292,14 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
             <LoadingText>{t("Checking Jira connection…")}</LoadingText>
           ) : status?.connected && !editing ? (
             <div className="inbox-account-summary">
-              <Text as="div" size="caption" tone="secondary" className="min-w-0">
-                <p className="break-all">{status.site}</p>
-                <p className="flex min-w-0">
+              <div className="flex min-w-0 flex-col">
+                <Text as="span" size="caption" tone="secondary" className="break-all">
+                  {status.site}
+                </Text>
+                <Text as="span" size="caption" tone="secondary" className="flex min-w-0">
                   <PrivateEmail key={status.email} email={status.email} />
-                </p>
-              </Text>
+                </Text>
+              </div>
               <Button
                 stableWidth
                 disabled={busy}
@@ -368,6 +370,7 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
                 ) : null}
                 <Button
                   stableWidth
+                  variant="primary"
                   className="shrink-0"
                   type="submit"
                   loading={operation === "save"}
@@ -381,7 +384,7 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
                   variant="link"
                   type="button"
                   onClick={() =>
-                    void openUrl(
+                    void openExternal(
                       "https://id.atlassian.com/manage-profile/security/api-tokens",
                     ).catch((err: unknown) => setError(errorText(err)))
                   }

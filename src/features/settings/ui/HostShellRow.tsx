@@ -4,8 +4,9 @@ import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
+import { StatusText } from "../../../shared/ui/StatusText";
 import { Text } from "../../../shared/ui/Text";
-import { Check, MonitorSmartphone, Server, RefreshCw } from "../../../shared/ui/icons";
+import { MonitorSmartphone, Server, RefreshCw } from "../../../shared/ui/icons";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { t } from "../../../shared/i18n";
 import { type ShellProfiles } from "../../terminal/public/terminalProfiles";
@@ -148,21 +149,17 @@ export function HostShellRow({
           />
         </div>
         <div className="settings-collection-actions">
-          {/* Without a shell list (failed or not read yet) the inventory cannot open, so the
-              retry stays reachable here. */}
-          {expanded || !listed ? (
-            <Button
-              variant="ghost"
-              iconOnly
-              label={refreshLabel}
-              loading={loading}
-              disabled={refreshDisabled || loading}
-              disabledReason={t("Wait for the current operation to finish")}
-              onClick={onRefresh}
-            >
-              <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.75} />
-            </Button>
-          ) : null}
+          <Button
+            variant="ghost"
+            iconOnly
+            label={refreshLabel}
+            loading={loading}
+            disabled={refreshDisabled || loading}
+            disabledReason={t("Wait for the current operation to finish")}
+            onClick={onRefresh}
+          >
+            <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.75} />
+          </Button>
           <Button
             variant="ghost"
             iconOnly
@@ -188,7 +185,7 @@ export function HostShellRow({
       ) : null}
       <div
         id={detailPanel}
-        {...surfaceAttributes({ radius: "control", variant: "card" }, "terminal-host-detail")}
+        {...surfaceAttributes({ radius: "control", variant: "inset" }, "terminal-host-detail")}
         hidden={!expanded}
       >
         {expanded && listed ? (
@@ -216,12 +213,7 @@ export function HostShellRow({
                     </Text>
                   </div>
                   {profile.id === effectiveId ? (
-                    <InfoTooltip
-                      label={t("Default")}
-                      icon={<Check aria-hidden className="icon-sm" />}
-                    >
-                      {t("Default")}
-                    </InfoTooltip>
+                    <StatusText tone="done">{t("Default")}</StatusText>
                   ) : (
                     <Button
                       variant="ghost"

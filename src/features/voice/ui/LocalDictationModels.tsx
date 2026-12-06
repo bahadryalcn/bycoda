@@ -89,6 +89,7 @@ export function LocalDictationModels({
       } catch {
         if (!active) return;
         setLoading(false);
+        if (!working) setJob({ state: "idle" });
         setActionNotice(t("Could not load local models."));
         // Bounded retries with backoff; the last known job stays visible. "Try again" re-arms polling after the limit.
         if (working && failures < MAX_STATUS_RETRIES) {
@@ -201,18 +202,16 @@ export function LocalDictationModels({
           actionNotice || job.state === "error" ? (
             <SettingsFeedback
               state="error"
-              action={
-                actionNotice
-                  ? {
-                      label: t("Try again"),
-                      onClick: () => {
-                        setLoading(true);
-                        setActionNotice("");
-                        setRevision((value) => value + 1);
-                      },
-                    }
-                  : undefined
-              }
+              action={{
+                label: t("Try again"),
+                onClick: () => {
+                  setLoading(true);
+                  setActionNotice("");
+                  setErrorDetail("");
+                  setJob({ state: "idle" });
+                  setRevision((value) => value + 1);
+                },
+              }}
               extra={
                 hostText && !knownText ? (
                   <ErrorDetails title={headline} detail={hostText} />
@@ -222,9 +221,7 @@ export function LocalDictationModels({
               {headline}
             </SettingsFeedback>
           ) : job.state === "ready" && job.action === "test" ? (
-            <SettingsFeedback state="success">
-              {t("Model loaded successfully on CPU.")}
-            </SettingsFeedback>
+            <SettingsFeedback state="success">{t("Ready")}</SettingsFeedback>
           ) : undefined
         }
       >

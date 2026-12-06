@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { Modal } from "../../../shared/ui/Modal";
+import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Text } from "../../../shared/ui/Text";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
@@ -143,7 +144,7 @@ export function PermissionSetupDialog({
       size="sm"
       footer={
         !ready && (offerRestart || showAllow || showSettings || showCheck) ? (
-          <>
+          <ModalActions>
             {showCheck && (
               <Button
                 variant="ghost"
@@ -179,12 +180,16 @@ export function PermissionSetupDialog({
               </Button>
             )}
             {offerRestart && <PermissionRestartButton variant="primary" />}
-          </>
+          </ModalActions>
         ) : undefined
       }
     >
       <div className="flex flex-col gap-3">
-        <InlineMessage tone={tone}>{status}</InlineMessage>
+        {entry.state === "unknown" && loading && !failed ? (
+          <LoadingText delay={false}>{status}</LoadingText>
+        ) : (
+          <InlineMessage tone={tone}>{status}</InlineMessage>
+        )}
         {showAllow && !showSettings && (
           <Text as="p" tone="secondary">
             {t("bycoda asks your operating system for access. Choose Allow if a prompt appears.")}

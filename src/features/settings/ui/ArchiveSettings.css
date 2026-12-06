@@ -9,5 +9,5 @@
   max-block-size: min(60dvh, 36rem);
 }
 .archive-settings-partial {
-  padding: 0 12px 8px;
+  padding: 0 var(--ui-row-inset-inline) var(--ui-space-2, 0.5rem);
 }

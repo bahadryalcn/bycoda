@@ -1,6 +1,6 @@
 import { PermissionStatusBadge } from "./PermissionStatusBadge";
 import { useState } from "react";
-import { t } from "../../../shared/i18n";
+import { t, useLocale } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
@@ -41,6 +41,7 @@ export function PermissionRow({
   /** `false` when the page offers one "Check again" for every row. */
   recheck?: boolean;
 }) {
+  useLocale();
   const {
     report,
     entries: [entry],
@@ -76,12 +77,14 @@ export function PermissionRow({
     }
   }
 
+  const initialLoading = !report && loading && !failed;
   return (
     <>
       <Row
         id={`permission-${id}`}
         label={info.label}
         description={t("Used by: {p0}", { p0: info.usedBy })}
+        descriptionVisible
       >
         <span className={styles.badges}>
           {failed ? (
@@ -91,7 +94,7 @@ export function PermissionRow({
             >
               {t("Status unavailable")}
             </InfoTooltip>
-          ) : !ready && !restart && entry.state !== "restricted" ? null : (
+          ) : initialLoading || (!ready && !restart && entry.state !== "restricted") ? null : (
             // Allow / Review access already says access is missing; only a policy block or a
             // pending restart adds a reason beside the action.
             <PermissionStatusBadge state={entry.state} restart={restart} animate />
@@ -102,7 +105,7 @@ export function PermissionRow({
             </Badge>
           )}
         </span>
-        {!ready && (
+        {!ready && !initialLoading && (
           <span className={styles.actions}>
             {failed && recheck && (
               <Button loading={loading} onClick={() => void refresh()}>

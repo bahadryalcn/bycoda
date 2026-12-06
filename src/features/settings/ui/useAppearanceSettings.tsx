@@ -188,6 +188,7 @@ export function useAppearanceSettings(
     setPreferencesUnavailable(unavailable);
     if (!unavailable) receivePreferences(current);
   }, [receivePreferences]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribes to window appearance preference events so sibling changes stay in sync.
   useEffect(() => {
     const sync = () => {
       const current = loadAppearancePreferences();
@@ -501,7 +502,7 @@ export function useAppearanceSettings(
     [onControlledCollapsedProjectRailModeChange, setStoredCollapsedProjectRailMode],
   );
 
-  const restoreDefaults = useCallback(() => {
+  const restoreDefaults = useCallback(async () => {
     generatorSession.invalidateImageIntent();
     saveWorkspaceBackground(WORKSPACE_BACKGROUND_DEFAULT, { replace: true });
     onPreferences({
@@ -534,7 +535,7 @@ export function useAppearanceSettings(
     resetSessionRows();
     resetGroupDelay();
     // Saved themes and the image library are user data; only the current image is removed.
-    if (chatBackgroundPath) void onClearChatBackground();
+    if (chatBackgroundPath) await onClearChatBackground();
     else saveCurrentLibraryImageId(null);
     onUiScale(Math.round(UI_SCALE_DEFAULT * 100));
     onCollapsedProjectRailMode(COLLAPSED_PROJECT_RAIL_MODE_DEFAULT);

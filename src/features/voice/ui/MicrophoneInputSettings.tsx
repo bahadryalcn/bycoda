@@ -71,6 +71,7 @@ export function MicrophoneInputSettings() {
     <Row
       id="voice-microphone-input"
       label={t("Microphone")}
+      controlWidth="wide"
       description={
         microphoneInUse
           ? t("Stop voice or dictation before recording a microphone test.")

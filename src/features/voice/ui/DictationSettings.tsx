@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
 import { openSettingsSection } from "../../settings/public/settingsLink";
 import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
@@ -49,6 +49,8 @@ export function DictationSettings() {
   const key = useKeybindingShortcut(DICTATION_COMMAND);
   const revealed = useContext(RevealedSetting);
   const cloud = settings.dictationEngine !== "local";
+  const [openRouterKeySaved, setOpenRouterKeySaved] = useState<boolean | undefined>();
+  const [openRouterKeyRevision, setOpenRouterKeyRevision] = useState(0);
   const livePreview = useLocalPreviewReady(
     dictationRuntimeSettings(settings),
     settings.dictationEnabled && cloud,
@@ -121,10 +123,22 @@ export function DictationSettings() {
             {setup.speechEnabled ? (
               <VoiceSetupRow setup={setup} settings={settings} change={change} recognitionOnly />
             ) : null}
-            <DictationModelSettings settings={settings} change={change} />
-            {settings.dictationEngine === "openrouter" ? (
-              <VoiceCloudKey provider="openrouter" />
+            {settings.dictationEnabled && !cloud ? (
+              <ProcessingRow setup={setup} value={settings.device} change={change} />
             ) : null}
+            {settings.dictationEngine === "openrouter" ? (
+              <VoiceCloudKey
+                provider="openrouter"
+                onSaved={() => setOpenRouterKeyRevision((value) => value + 1)}
+                onStatusChange={setOpenRouterKeySaved}
+              />
+            ) : null}
+            <DictationModelSettings
+              settings={settings}
+              change={change}
+              openRouterKeySaved={openRouterKeySaved}
+              openRouterKeyRevision={openRouterKeyRevision}
+            />
             {settings.dictationEngine === "local" || revealed === "dictation-local-models" ? (
               <LocalDictationModels settings={settings} change={change} />
             ) : null}
@@ -161,9 +175,6 @@ export function DictationSettings() {
         descriptionVisible
       >
         <MicrophoneInputSettings />
-        {settings.dictationEnabled && !cloud ? (
-          <ProcessingRow setup={setup} value={settings.device} change={change} />
-        ) : null}
       </Group>
       {showDetails ? (
         <>

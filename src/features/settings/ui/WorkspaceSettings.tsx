@@ -13,14 +13,20 @@ import {
   saveLiveAgentsEnabled,
   type FileTabMode,
 } from "../model/settings";
-import { Group, Row, Segmented, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
+import {
+  Group,
+  Row,
+  Segmented,
+  SettingsFeedback,
+  Toggle,
+  useConfirmedPreferences,
+} from "../../../shared/ui/settings";
 import { WorkspaceFeatureSettings, WorkspaceToolsHelp } from "./WorkspaceFeatureSettings";
 import {
   lastKnownExactGitRewind,
   loadExactGitRewind,
   saveExactGitRewind,
 } from "../model/exactGitRewind";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import "./WorkspaceSettings.css";
 
 export function ExactGitRewindSetting() {
@@ -28,15 +34,19 @@ export function ExactGitRewindSetting() {
   const [loaded, setLoaded] = useState(() => lastKnownExactGitRewind() !== undefined);
   const [pending, setPending] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [failedSave, setFailedSave] = useState<boolean | null>(null);
   const [readAttempt, setReadAttempt] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const saving = useRef(false);
+  const mounted = useRef(true);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Confirms the Host policy before enabling edits.
   useEffect(() => {
+    mounted.current = true;
     let cancelled = false;
     setPending(true);
     setError(null);
+    setFailedSave(null);
     void loadExactGitRewind()
       .then((value) => {
         if (cancelled) return;
@@ -56,6 +66,7 @@ export function ExactGitRewindSetting() {
       });
     return () => {
       cancelled = true;
+      mounted.current = false;
     };
   }, [readAttempt]);
 
@@ -65,14 +76,21 @@ export function ExactGitRewindSetting() {
     setIsSaving(true);
     setPending(true);
     setError(null);
+    setFailedSave(null);
     try {
-      setEnabled(await saveExactGitRewind(next));
+      const saved = await saveExactGitRewind(next);
+      if (mounted.current) setEnabled(saved);
     } catch (cause) {
-      setError(errorText(cause));
+      if (mounted.current) {
+        setError(errorText(cause));
+        setFailedSave(next);
+      }
     } finally {
       saving.current = false;
-      setIsSaving(false);
-      setPending(false);
+      if (mounted.current) {
+        setIsSaving(false);
+        setPending(false);
+      }
     }
   };
 
@@ -93,8 +111,12 @@ export function ExactGitRewindSetting() {
         ) : error ? (
           <SettingsFeedback
             state="error"
-            extra={<ErrorDetails detail={error} />}
-            action={{ label: t("Retry"), onClick: () => setReadAttempt((value) => value + 1) }}
+            details={error}
+            action={{
+              label: t("Retry"),
+              onClick: () =>
+                failedSave !== null ? void save(failedSave) : setReadAttempt((value) => value + 1),
+            }}
           >
             {loaded ? t("Could not save Exact Git rewind.") : t("Could not load Exact Git rewind.")}
           </SettingsFeedback>
@@ -121,20 +143,25 @@ export function WorkspacePage({ children }: { children?: ReactNode }) {
     loadFileTabMode,
     subscribeFileTabMode,
   );
-  const [fileTabError, setFileTabError] = useState(false);
-  const [liveAgentsError, setLiveAgentsError] = useState(false);
+  const { commit, pending, feedback } = useConfirmedPreferences();
 
   const onLiveAgentsEnabled = (next: boolean) => {
-    saveLiveAgentsEnabled(next);
-    const saved = loadLiveAgentsEnabled();
-    setLiveAgentsEnabled(saved);
-    setLiveAgentsError(saved !== next);
+    commit("working-agents", {
+      write: () => {
+        saveLiveAgentsEnabled(next);
+        setLiveAgentsEnabled(loadLiveAgentsEnabled());
+      },
+      verify: () => loadLiveAgentsEnabled() === next,
+    });
   };
   const onFileTabMode = (next: FileTabMode) => {
-    saveFileTabMode(next);
-    const saved = loadFileTabMode();
-    setFileTabMode(saved);
-    setFileTabError(saved !== next);
+    commit("file-tabs", {
+      write: () => {
+        saveFileTabMode(next);
+        setFileTabMode(loadFileTabMode());
+      },
+      verify: () => loadFileTabMode() === next,
+    });
   };
 
   return (
@@ -144,17 +171,14 @@ export function WorkspacePage({ children }: { children?: ReactNode }) {
           id="file-tabs"
           label={t("File tabs")}
           info={t("Choose where files open. Both layouts support split panes.")}
-          modified={fileTabMode !== FILE_TAB_MODE_DEFAULT}
+          modified={fileTabMode !== FILE_TAB_MODE_DEFAULT && !pending("file-tabs")}
           onReset={() => onFileTabMode(FILE_TAB_MODE_DEFAULT)}
-          feedback={
-            fileTabError ? (
-              <SettingsFeedback state="error">{t("Could not save changes")}</SettingsFeedback>
-            ) : undefined
-          }
+          feedback={feedback("file-tabs")}
         >
           <Segmented
             label={t("File tabs")}
             value={fileTabMode}
+            disabled={pending("file-tabs")}
             options={[
               {
                 value: "pane",
@@ -181,17 +205,14 @@ export function WorkspacePage({ children }: { children?: ReactNode }) {
           id="working-agents"
           label={t("Working agents")}
           info={t("Show running and recently finished chats in the project rail.")}
-          modified={liveAgentsEnabled !== LIVE_AGENTS_ENABLED_DEFAULT}
+          modified={liveAgentsEnabled !== LIVE_AGENTS_ENABLED_DEFAULT && !pending("working-agents")}
           onReset={() => onLiveAgentsEnabled(LIVE_AGENTS_ENABLED_DEFAULT)}
-          feedback={
-            liveAgentsError ? (
-              <SettingsFeedback state="error">{t("Could not save changes")}</SettingsFeedback>
-            ) : undefined
-          }
+          feedback={feedback("working-agents")}
         >
           <Toggle
             label={t("Working agents")}
             on={liveAgentsEnabled}
+            disabled={pending("working-agents")}
             onChange={onLiveAgentsEnabled}
           />
         </Row>

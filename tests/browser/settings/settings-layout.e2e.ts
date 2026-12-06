@@ -33,14 +33,21 @@ for (const [theme, width] of [
       );
       const form = page.locator(`[data-settings-section="${section}"]`);
       await expect(form).toBeVisible();
-      // Every page shares one bounded column: the form fills the panel until it reaches the single
-      // column cap (80rem; 96rem only when the dialog is maximized), then centres.
-      // The cap settles once the page's layout has run, so wait for it before measuring.
+      // Bounded preference pages use a readable 54rem column; wide collections/tables use 76rem.
+      const wideSections = new Set([
+        "connections",
+        "providers",
+        "keybindings",
+        "mcp",
+        "worktrees",
+        "usage",
+      ]);
+      const expectedCap = (wideSections.has(section) ? 76 : 54) * 16;
       await expect
         .poll(() => form.evaluate((node) => Number.parseFloat(getComputedStyle(node).maxWidth)), {
           message: section,
         })
-        .toBe(80 * 16);
+        .toBe(expectedCap);
       const dimensions = await form.evaluate((node) => {
         const bounds = node.getBoundingClientRect();
         const parent = node.parentElement!.getBoundingClientRect();
@@ -54,9 +61,7 @@ for (const [theme, width] of [
           trailing: parent.right - bounds.right,
         };
       });
-      // No page keeps its own track any more: preferences, collections and list/detail libraries
-      // all measure the same 80rem column.
-      expect(dimensions.cap, section).toBe(80 * 16);
+      expect(dimensions.cap, section).toBe(expectedCap);
       expect(dimensions.width, section).toBeGreaterThan(
         Math.min(dimensions.parent, dimensions.cap) * 0.95,
       );

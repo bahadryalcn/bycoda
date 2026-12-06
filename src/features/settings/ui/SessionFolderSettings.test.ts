@@ -89,8 +89,8 @@ it("retains verified path and exposes failed native save", async () => {
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(SessionFolderGroup)));
-    const choose = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "C:\\verified",
+    const choose = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("C:\\verified"),
     )!;
     await act(async () => choose.click());
     await expectErrorDetails(container, "Could not save the session folder.", "folder denied");

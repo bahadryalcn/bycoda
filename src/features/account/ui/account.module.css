@@ -1,10 +1,8 @@
 .screen {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  max-width: 60rem;
-  margin: 0 auto;
-  padding: var(--space-4);
+  gap: var(--settings-group-gap, var(--ui-space-6, 1.5rem));
+  min-inline-size: 0;
 }
 /* Loading or unavailable account: the one message centers in the pane height. */
 .screen[data-state="centered"] {

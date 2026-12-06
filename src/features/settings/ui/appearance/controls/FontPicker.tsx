@@ -88,7 +88,7 @@ export function FontPicker({
       onChange={onChange}
       onClose={() => setCustomDraft("")}
       searchPlaceholder={t("Search fonts…")}
-      emptyLabel={t("No matching fonts")}
+      emptyLabel={installed.status === "loading" ? t("Loading…") : t("No matching fonts")}
       footer={({ close }) => (
         <div className="font-picker-custom">
           <TextField

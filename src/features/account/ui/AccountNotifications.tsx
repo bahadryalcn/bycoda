@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import type {
   NotificationChannel,
   NotificationEventKey,
@@ -72,6 +73,7 @@ function QuietHoursRow({
   return (
     <Row
       label={t("Quiet hours")}
+      controlWidth="wide"
       description={t("Hold non-urgent notifications during these hours.")}
       modified={quiet !== null}
       onReset={() => onChange((s) => setQuietHours(s, null))}
@@ -154,14 +156,7 @@ function EventRow({
               }}
             />
           ) : (
-            // Hidden, but keeps its column as wide as in the rows that have this channel.
-            <Checkbox
-              key={channel}
-              className={layout.absent}
-              label={channelLabel(channel)}
-              checked={false}
-              readOnly
-            />
+            <span key={channel} aria-hidden="true" className={layout.absent} />
           ),
         )}
       </div>
@@ -173,8 +168,12 @@ function EventRow({
 export function AccountNotifications() {
   useLocale();
   const { query, save } = useNotificationSettings();
+  const lastChange = useRef<Parameters<ChangeHandler>[0] | null>(null);
   const settings = query.data;
-  const update: ChangeHandler = (change) => save.mutate(change);
+  const update: ChangeHandler = (change) => {
+    lastChange.current = change;
+    save.mutate(change);
+  };
   return (
     <Group
       title={t("Notifications")}
@@ -191,8 +190,22 @@ export function AccountNotifications() {
           >
             {t("Could not load your notification settings.")}
           </SettingsFeedback>
+        ) : save.isPending ? (
+          <SettingsFeedback state="loading">{t("Saving…")}</SettingsFeedback>
         ) : save.isError ? (
-          <SettingsFeedback state="error">
+          <SettingsFeedback
+            state="error"
+            action={
+              lastChange.current
+                ? {
+                    label: t("Retry"),
+                    onClick: () => {
+                      if (lastChange.current) save.mutate(lastChange.current);
+                    },
+                  }
+                : undefined
+            }
+          >
             {t("Could not save. Your previous choice was kept.")}
           </SettingsFeedback>
         ) : undefined

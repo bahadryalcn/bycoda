@@ -1,9 +1,8 @@
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { useEffect, useRef, useState } from "react";
-import { RotateCcw } from "../../../shared/ui/icons";
 import { useStoredPreferenceState } from "../../../shared/hooks/useStoredPreferenceState";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
+import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { homeDir, pickFolders } from "../../../platform/tauri/fs";
 import { newProjectFolderSetting, newProjectParent } from "../../projects/public/newProjectFolder";
 import { loadRecents } from "../../projects/public/recents";
@@ -26,7 +25,9 @@ export function NewProjectFolderGroup() {
   const [home, setHome] = useState<string | null>(null);
   const [homeError, setHomeError] = useState<string | true | null>(null);
   const [homeAttempt, setHomeAttempt] = useState(0);
-  const [error, setError] = useState<{ title: string; detail?: string } | null>(null);
+  const [error, setError] = useState<{ title: string; detail?: string; retry?: () => void } | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
 
@@ -64,6 +65,27 @@ export function NewProjectFolderGroup() {
           home,
         );
 
+  const saveChosen = (path: string) => {
+    setError(null);
+    newProjectFolderSetting.save(path);
+    if (newProjectFolderSetting.load() !== path) {
+      setError({
+        title: t("Could not save. Your previous choice was kept."),
+        retry: () => saveChosen(path),
+      });
+    }
+  };
+
+  const resetChosen = () => {
+    setError(null);
+    if (!restoreNewProjectFolderDefault()) {
+      setError({
+        title: t("Could not save. Your previous choice was kept."),
+        retry: resetChosen,
+      });
+    }
+  };
+
   const choose = async () => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -72,15 +94,12 @@ export function NewProjectFolderGroup() {
     // The shared picker also grants file access, so creation needs no further prompt.
     try {
       const [path] = await pickFolders(t("Select folder for new projects"), false);
-      if (path) {
-        newProjectFolderSetting.save(path);
-        if (newProjectFolderSetting.load() !== path)
-          setError({ title: t("Could not save. Your previous choice was kept.") });
-      }
+      if (path) saveChosen(path);
     } catch (cause) {
       setError({
         title: t("Could not choose the folder for new projects."),
         detail: errorText(cause),
+        retry: () => void choose(),
       });
     } finally {
       inFlight.current = false;
@@ -88,25 +107,30 @@ export function NewProjectFolderGroup() {
     }
   };
 
+  const displayPath = chosen || automatic;
+
   return (
     <Group title={null}>
       <Row
         id="new-project-folder"
+        controlWidth="wide"
         label={t("Folder for new projects")}
+        modified={Boolean(chosen) && !busy}
+        resetLabel={t("Choose automatically")}
+        onReset={resetChosen}
         feedback={
           error ? (
             <SettingsFeedback
               state="error"
-              extra={error.detail ? <ErrorDetails detail={error.detail} /> : undefined}
+              details={error.detail}
+              action={error.retry ? { label: t("Retry"), onClick: error.retry } : undefined}
             >
               {error.title}
             </SettingsFeedback>
           ) : !chosen && homeError ? (
             <SettingsFeedback
               state="error"
-              extra={
-                typeof homeError === "string" ? <ErrorDetails detail={homeError} /> : undefined
-              }
+              details={typeof homeError === "string" ? homeError : undefined}
               action={{
                 label: t("Retry"),
                 disabled: busy,
@@ -115,33 +139,27 @@ export function NewProjectFolderGroup() {
             >
               {t("Could not read your home folder. Retry or choose a folder.")}
             </SettingsFeedback>
+          ) : !chosen && home === null ? (
+            <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
           ) : undefined
         }
       >
         <Button
           variant="link"
+          className="min-w-0 max-w-full"
           loading={busy}
           disabled={busy}
           loadingLabel={t("Choosing folder…")}
           onClick={() => void choose()}
         >
-          {chosen || automatic || t("Choose folder…")}
+          {displayPath ? (
+            <MiddleTruncate size="secondary" tone="inherit">
+              {displayPath}
+            </MiddleTruncate>
+          ) : (
+            t("Choose folder…")
+          )}
         </Button>
-        {chosen ? (
-          <Button
-            variant="ghost"
-            iconOnly
-            label={t("Choose automatically")}
-            disabled={busy}
-            onClick={() => {
-              setError(null);
-              if (!restoreNewProjectFolderDefault())
-                setError({ title: t("Could not save. Your previous choice was kept.") });
-            }}
-          >
-            <RotateCcw aria-hidden />
-          </Button>
-        ) : null}
       </Row>
     </Group>
   );

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
 import { t } from "../../../shared/i18n";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -13,12 +14,24 @@ import type { VoiceSettings } from "../model/voiceSettings";
 export function DictationModelSettings({
   settings,
   change,
+  openRouterKeySaved,
+  openRouterKeyRevision = 0,
 }: {
   settings: VoiceSettings;
   change: (patch: Partial<VoiceSettings>) => void;
+  openRouterKeySaved?: boolean;
+  openRouterKeyRevision?: number;
 }) {
   const engine = settings.dictationEngine;
-  const catalog = useTranscriptionModels(engine === "openrouter");
+  const openRouterNeedsKey = engine === "openrouter" && openRouterKeySaved === false;
+  const catalog = useTranscriptionModels(engine === "openrouter" && openRouterKeySaved !== false);
+  const refetchCatalog = catalog.refetch;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Refetches OpenRouter transcription models after saving or changing the API key.
+  useEffect(() => {
+    if (engine === "openrouter" && openRouterKeyRevision > 0 && openRouterKeySaved !== false) {
+      void refetchCatalog();
+    }
+  }, [engine, openRouterKeyRevision, openRouterKeySaved, refetchCatalog]);
   const models = catalog.data;
   const pending = catalog.isFetching;
   const error = catalog.isError;
@@ -49,8 +62,8 @@ export function DictationModelSettings({
       id="dictation-model"
       label={t("Model")}
       feedback={
-        // One message at a time: loading, load failure, or a saved model that is gone.
-        engine === "openrouter" && pending ? (
+        // One message at a time: key required, loading, load failure, or a saved model that is gone.
+        openRouterNeedsKey ? undefined : engine === "openrouter" && pending ? (
           <LoadingText>{t("Loading transcription models…")}</LoadingText>
         ) : engine === "openrouter" && error ? (
           <InlineError
@@ -77,7 +90,7 @@ export function DictationModelSettings({
         label={t("Model")}
         value={value}
         options={options}
-        disabled={engine === "openrouter" && (pending || error || !models)}
+        disabled={engine === "openrouter" && (openRouterNeedsKey || pending || error || !models)}
         onChange={(next) =>
           change({ dictationModels: { ...settings.dictationModels, [engine]: next } })
         }

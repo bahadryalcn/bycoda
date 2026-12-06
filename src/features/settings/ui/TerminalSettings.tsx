@@ -1,5 +1,4 @@
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { t, useLocale } from "../../../shared/i18n";
@@ -23,7 +22,13 @@ import {
 
 import { useEffect, useRef, useState } from "react";
 
-import { Group, Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
+import {
+  Group,
+  Row,
+  SettingsFeedback,
+  Toggle,
+  useConfirmedPreferences,
+} from "../../../shared/ui/settings";
 import { errorText } from "../../../shared/lib/errors";
 import { HostShellRow, shellCount } from "./HostShellRow";
 import "./SettingsCollection.css";
@@ -39,21 +44,24 @@ export function TerminalPage() {
   const [saving, setSaving] = useState(false);
   /** A saved choice this window could not copy into its own cache (TS-03). */
   const [unmirrored, setUnmirrored] = useState<{ id: string | undefined } | null>(null);
+  const lastRequested = useRef<string | undefined>(undefined);
   const savingRef = useRef(false);
+  const mounted = useRef(true);
   const chooseProfile = async (id: string | undefined) => {
     if (savingRef.current) return;
     savingRef.current = true;
+    lastRequested.current = id;
     setSaving(true);
     setSaveProblem(null);
     setUnmirrored(null);
     try {
       const result = await saveTerminalProfile(id);
-      if (!result.mirrored) setUnmirrored({ id });
+      if (mounted.current && !result.mirrored) setUnmirrored({ id });
     } catch (error) {
-      setSaveProblem(errorText(error));
+      if (mounted.current) setSaveProblem(errorText(error));
     } finally {
       savingRef.current = false;
-      setSaving(false);
+      if (mounted.current) setSaving(false);
     }
   };
   const request = useRef(0);
@@ -76,9 +84,12 @@ export function TerminalPage() {
     setProblem(null);
     readProfiles(refresh, generation);
   };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads native shell profiles on mount and invalidates stale responses on unmount.
   useEffect(() => {
+    mounted.current = true;
     readProfiles(false, ++request.current);
     return () => {
+      mounted.current = false;
       request.current++;
     };
   }, []);
@@ -111,12 +122,7 @@ export function TerminalPage() {
           </InfoPopover>
         }
       >
-        <div
-          {...surfaceAttributes(
-            { variant: "card", frame: "none", radius: "none" },
-            "settings-collection terminal-host-list",
-          )}
-        >
+        <div className="settings-collection terminal-host-list">
           <HostShellRow
             settingId="terminal-default-profile"
             detailId="terminal-available-shells"
@@ -147,7 +153,14 @@ export function TerminalPage() {
             onRefresh={() => scan(true)}
             feedback={
               saveProblem ? (
-                <SettingsFeedback state="error" extra={<ErrorDetails detail={saveProblem} />}>
+                <SettingsFeedback
+                  state="error"
+                  details={saveProblem}
+                  action={{
+                    label: t("Retry"),
+                    onClick: () => void chooseProfile(lastRequested.current),
+                  }}
+                >
                   {t("Could not save the terminal profile. Select it again to retry.")}
                 </SettingsFeedback>
               ) : unmirrored && !saving ? (
@@ -167,11 +180,13 @@ export function TerminalPage() {
               ) : saving ? (
                 <SettingsFeedback state="loading">{t("Saving…")}</SettingsFeedback>
               ) : problem ? (
-                <SettingsFeedback state="error" extra={<ErrorDetails detail={problem} />}>
+                <SettingsFeedback
+                  state="error"
+                  details={problem}
+                  action={{ label: t("Retry"), onClick: () => scan(true) }}
+                >
                   {t("Could not discover shells. Use Look again to retry.")}
                 </SettingsFeedback>
-              ) : scanning && !listed ? (
-                <SettingsFeedback state="loading">{t("Looking for shells…")}</SettingsFeedback>
               ) : null
             }
           />
@@ -186,18 +201,29 @@ export function TerminalPage() {
 /** Chat code blocks run in the terminal dock; their output can return to the composer. */
 function CodeBlockSettings() {
   const report = useCodeRunReport();
+  const { commit, pending, feedback } = useConfirmedPreferences();
+  const onReport = (next: boolean) => {
+    commit("terminal-code-result", {
+      write: () => {
+        saveCodeRunReport(next);
+      },
+    });
+  };
   return (
-    <Group
-      title={t("Code blocks")}
-      modified={report !== CODE_RUN_REPORT_DEFAULT}
-      resetLabel={t("Reset code blocks")}
-      onReset={() => saveCodeRunReport(CODE_RUN_REPORT_DEFAULT)}
-    >
-      <Row id="terminal-code-result" label={t("Add result to chat when finished")}>
+    <Group title={t("Code blocks")}>
+      <Row
+        id="terminal-code-result"
+        label={t("Add result to chat when finished")}
+        modified={report !== CODE_RUN_REPORT_DEFAULT && !pending("terminal-code-result")}
+        resetLabel={t("Reset code blocks")}
+        onReset={() => onReport(CODE_RUN_REPORT_DEFAULT)}
+        feedback={feedback("terminal-code-result")}
+      >
         <Toggle
           label={t("Add result to chat when finished")}
           on={report}
-          onChange={saveCodeRunReport}
+          disabled={pending("terminal-code-result")}
+          onChange={onReport}
         />
       </Row>
     </Group>
@@ -267,6 +293,7 @@ function RemoteMachineShellState({ machine }: { machine: RemoteMachine }) {
   const requiresUpdate =
     problem !== null &&
     (problem === HOST_UPDATE_NOTICE || /unsupported|unknown method|not supported/i.test(problem));
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs remote Host shell profiles for the selected machine across retries.
   useEffect(() => {
     let alive = true;
     generation.current++;
@@ -335,6 +362,13 @@ function RemoteMachineShellState({ machine }: { machine: RemoteMachine }) {
       : "";
   const missing =
     !!listed?.chosenId && !listed.profiles.some((profile) => profile.id === listed.chosenId);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Auto-clears the transient remote shell save confirmation so it does not linger permanently.
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(false), 2500);
+    return () => window.clearTimeout(timer);
+  }, [saved]);
+
   const reread = () => {
     setLoading(true);
     setSaved(false);
@@ -393,17 +427,17 @@ function RemoteMachineShellState({ machine }: { machine: RemoteMachine }) {
                 ? t("Could not confirm the remote shell change.")
                 : t("Could not read remote shells.")}{" "}
             {needsRead && requestedShell !== null ? (
-              <p>
+              <span>
                 {t("Requested shell: {p0}", {
                   p0:
                     listed?.profiles.find((profile) => profile.id === requestedShell)?.name ??
                     (requestedShell || t("Automatic")),
                 })}
-              </p>
+              </span>
             ) : null}
           </SettingsFeedback>
         ) : saving || saved ? (
-          <SettingsFeedback state={saved ? "success" : "loading"} immediate={saved}>
+          <SettingsFeedback state={saved ? "success" : "loading"}>
             {saving ? t("Saving…") : loading ? t("Asking the machine…") : t("Saved")}
           </SettingsFeedback>
         ) : null

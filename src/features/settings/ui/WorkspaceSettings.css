@@ -1,8 +1,5 @@
 /* Files and navigation, tools, session access, Explorer and Editor read as one
-   ordered column of open groups. */
+   ordered column of open groups using the shared .settings-topics rhythm. */
 .workspace-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 32px;
   min-inline-size: 0;
 }
