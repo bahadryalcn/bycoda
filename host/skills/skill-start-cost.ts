@@ -13,14 +13,14 @@ function launchCertainty(
   candidates: Awaited<ReturnType<typeof listHostSkillCandidatesAsync>>["skills"],
   truncated: boolean,
 ): Certainty {
-  if (provider === "pi" || provider === "omp") {
+  if (provider === "pi") {
     const effective = withInstalledSkillScope(policy, provider, candidates);
     if (policy.disabledNames.length || policy.disabledPaths.length) return "controlled";
     if (!truncated && (effective.disabledNames.length || effective.disabledPaths.length))
       return "controlled";
     return "observed";
   }
-  if (provider === "codex" || provider === "claude") return "observed";
+  if (provider === "codex" || provider === "claude" || provider === "omp") return "observed";
   return "unknown";
 }
 

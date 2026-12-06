@@ -63,7 +63,7 @@ import {
   allowedPiSkillPathsFromData,
   allowedPiSkillPaths,
 } from "./piSkills";
-import { PI_FLAVOR } from "./piFlavor";
+import { OMP_FLAVOR, PI_FLAVOR } from "./piFlavor";
 
 it("keeps enabled native/package skills and refuses an incomplete restricted catalog", () => {
   const policy = { disabledNames: ["good-css"], disabledPaths: [] };
@@ -91,6 +91,14 @@ it("keeps enabled native/package skills and refuses an incomplete restricted cat
     allowedPiSkillPathsFromData({ commands: [{ source: "skill", name: "skill:review" }] }, policy),
   ).toThrow("does not report skill paths");
   expect(() => allowedPiSkillPathsFromData({}, policy)).toThrow("cannot apply");
+});
+
+it("refuses skill path probing for omp without spawning a probe", async () => {
+  await expect(
+    allowedPiSkillPaths(OMP_FLAVOR, "/repo", { disabledNames: ["good-css"], disabledPaths: [] }),
+  ).rejects.toThrow("requires stock Pi");
+  expect(mocks.spawnChild).not.toHaveBeenCalled();
+  expect(mocks.request).not.toHaveBeenCalled();
 });
 
 type Deferred<T> = {
