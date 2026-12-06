@@ -59,7 +59,7 @@ export function SkillAdvancedDialog({ cwd, onClose }: { cwd: string; onClose: ()
             </p>
             <p>
               {t(
-                "Native skill controls: Codex, Claude, OpenCode, Pi and OMP. Cursor, Grok, FX, Hermes, Antigravity and generic ACP receive current restrictions as instructions; their native skill loading cannot be controlled individually through the connected protocol.",
+                "Native skill controls: Codex, Claude, OpenCode and Pi. OMP, Cursor, Grok, FX, Hermes, Antigravity and generic ACP receive current restrictions as instructions; their native skill loading cannot be controlled individually through the connected protocol.",
               )}
             </p>
           </InfoPopover>
