@@ -46,7 +46,7 @@ impl Reader for Access {
     fn current(&self) -> bool {
         let tunnel_current = self.tunnel.as_ref().is_none_or(|(app, lease)| {
             app.try_state::<RemoteConnections>()
-                .is_some_and(|state| state.tunnels.is_current(&self.machine.id, lease))
+                .is_some_and(|state| !state.tunnels.is_replaced(&self.machine.id, lease))
         });
         tunnel_current
             && read(&self.store).is_ok_and(|machines| {

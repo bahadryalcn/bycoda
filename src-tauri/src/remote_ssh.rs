@@ -1551,6 +1551,25 @@ impl Tunnels {
         };
         current.generation == lease.generation && current.tunnel.as_ref().is_some_and(Tunnel::alive)
     }
+    /// For a long-lived holder that polls its lease (a mounted folder gateway): true only
+    /// when the slot is known to be removed, replaced, re-dialled or dead. A slot another
+    /// caller holds right now (every Host RPC takes it) reads as unchanged, so ordinary
+    /// contention never ends the holder; the next poll sees a real replacement.
+    pub(crate) fn is_replaced(&self, id: &str, lease: &TunnelLease) -> bool {
+        let Some(slot) = self.slots().get(id).cloned() else {
+            return true;
+        };
+        if !Arc::ptr_eq(&slot, &lease.slot) {
+            return true;
+        }
+        let current = match slot.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return false,
+        };
+        current.generation != lease.generation
+            || !current.tunnel.as_ref().is_some_and(Tunnel::alive)
+    }
     fn slots(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Mutex<Slot>>>> {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }

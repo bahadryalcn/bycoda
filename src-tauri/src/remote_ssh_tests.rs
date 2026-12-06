@@ -410,6 +410,36 @@ fn a_pinned_lease_cannot_authorize_a_replaced_removed_or_reconnected_tunnel() {
     assert!(!tunnels.is_current("m", &clearing));
 }
 #[test]
+fn a_polled_lease_survives_a_busy_slot_but_not_a_replacement() {
+    let tunnels = Tunnels::default();
+    tunnels.insert("m".into(), "env", Tunnel::adopt(long_lived_child(), 4321));
+    let slot = tunnels.slots().get("m").unwrap().clone();
+    let lease = TunnelLease {
+        endpoint: String::new(),
+        slot: slot.clone(),
+        generation: 1,
+    };
+    assert!(!tunnels.is_replaced("m", &lease));
+    let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let holder = std::thread::spawn(move || {
+        let _guard = slot.lock().unwrap();
+        locked_tx.send(()).unwrap();
+        let _ = release_rx.recv();
+    });
+    locked_rx.recv().unwrap();
+    assert!(
+        !tunnels.is_replaced("m", &lease),
+        "a Host RPC holding the slot must not end a mounted folder gateway"
+    );
+    release_tx.send(()).unwrap();
+    holder.join().unwrap();
+    tunnels.insert("m".into(), "env", Tunnel::adopt(long_lived_child(), 4321));
+    assert!(tunnels.is_replaced("m", &lease));
+    tunnels.remove("m");
+    assert!(tunnels.is_replaced("m", &lease));
+}
+#[test]
 fn a_slot_held_by_a_tunnel_start_reads_as_busy_without_waiting() {
     let tunnels = Tunnels::default();
     tunnels.insert("m".into(), "env", Tunnel::adopt(long_lived_child(), 4321));
