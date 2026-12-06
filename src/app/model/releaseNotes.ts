@@ -1,4 +1,5 @@
 import bundledChangelog from "../../../CHANGELOG.md?raw";
+import { formatDate, t } from "../../shared/i18n";
 import { appName } from "../../shared/lib/appName";
 
 export type ReleaseNotesTabSource = {
@@ -16,7 +17,7 @@ export function releaseNotesTitle(version: string): string {
 
 /** Release title using the caller's reactive product name. */
 export function releaseNotesTitleForName(version: string, name: string): string {
-  return `What's new in ${name} ${version}`;
+  return t("What's new in {p0}", { p0: `${name} ${version}` });
 }
 
 export function releaseNotesForVersion(
@@ -74,25 +75,12 @@ export function presentReleaseNotes(
   };
 }
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
 export function formatReleaseDate(iso: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match) return iso;
-  const month = MONTHS[Number(match[2]) - 1];
-  if (!month) return iso;
-  return `${Number(match[3])} ${month} ${match[1]}`;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  // Reject dates that roll over (month 13, day 31 of a short month).
+  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return iso;
+  return formatDate(date, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
