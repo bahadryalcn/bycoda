@@ -1,4 +1,5 @@
 import { act } from "react";
+import { vi } from "vitest";
 
 /** Provider model-setting fixture shared with the remote composer interaction helpers. */
 export const effort = (id: string, value: string) => ({
@@ -28,7 +29,8 @@ export async function typeText(container: HTMLElement, text: string) {
 export async function settle() {
   for (let i = 0; i < 5; i++)
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(1);
+      else await new Promise((resolve) => setTimeout(resolve, 0));
     });
 }
 

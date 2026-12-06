@@ -1,9 +1,11 @@
 import { defineConfig } from "vitest/config";
 import { hostTestSelection } from "../scripts/checks/host-test-selection.mjs";
+import { ciTestSequence } from "../scripts/checks/vitest-ci-sequencer.mjs";
 
 export default defineConfig({
   test: {
     environment: "node",
+    sequence: ciTestSequence("host"),
     ...hostTestSelection(process.env.BYCODA_HOST_TEST_SCOPE ?? "all"),
     // If all reviewed graphs drift, integration retains every file.
     passWithNoTests: process.env.BYCODA_HOST_TEST_SCOPE === "portable",
