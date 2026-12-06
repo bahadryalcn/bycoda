@@ -477,7 +477,7 @@ test("workspace picker keeps clinic and master in full and uses compact spacing"
     );
   }
   for (const geometry of geometries)
-    expect(geometry).toEqual({ gap: "4px", decorations: 1, names: [true, true] });
+    expect(geometry).toEqual({ gap: "2px", decorations: 1, names: [true, true] });
 });
 
 test("workspace picker contains its rendered children at narrow widths", async ({
