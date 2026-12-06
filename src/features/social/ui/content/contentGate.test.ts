@@ -98,6 +98,13 @@ describe("post lock by job state", () => {
     expect(postHasLockingJob("c1", [job("c2", "queued")])).toBe(false);
     expect(postHasLockingJob("c1", [])).toBe(false);
   });
+
+  it("locks an older post from the Host's state when its jobs are not loaded", () => {
+    expect(postHasLockingJob("c1", [], "succeeded")).toBe(true);
+    expect(postHasLockingJob("c1", [], "partial")).toBe(true);
+    expect(postHasLockingJob("c1", [], "draft")).toBe(false);
+    expect(postHasLockingJob("c1", [], "failed")).toBe(false);
+  });
 });
 
 it("blocks a draft save until every missing selected target is explicitly removed", () => {
