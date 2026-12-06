@@ -5,7 +5,6 @@ import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { RefreshCw, Settings } from "../../../shared/ui/icons";
 import { Popover } from "../../../shared/ui/Popover";
-import { Text } from "../../../shared/ui/Text";
 import {
   providerAccountLabel,
   providerAccounts,
@@ -194,24 +193,15 @@ export function ModelPanel({
             }
             header={
               <>
-                {browser.tab !== "favorites" || showAccountMenu ? (
-                  <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-1.5 pb-1">
-                    {browser.tab !== "favorites" ? (
-                      <Text as="span" size="caption" weight="medium" tone="secondary" truncate>
-                        {HARNESS_TITLE[browser.tab]}
-                      </Text>
-                    ) : (
-                      <span />
-                    )}
-                    {showAccountMenu ? (
-                      <ModelAccountControl
-                        accounts={shownAccounts}
-                        accountId={accountId}
-                        defaultAccountId={defaultAccountId}
-                        listOpen={listOpen}
-                        onToggleList={() => onAccountListOpen(!listOpen)}
-                      />
-                    ) : null}
+                {showAccountMenu ? (
+                  <div className="flex shrink-0 justify-end px-3 py-1">
+                    <ModelAccountControl
+                      accounts={shownAccounts}
+                      accountId={accountId}
+                      defaultAccountId={defaultAccountId}
+                      listOpen={listOpen}
+                      onToggleList={() => onAccountListOpen(!listOpen)}
+                    />
                   </div>
                 ) : null}
                 {inlineAccounts ? accountList : null}
