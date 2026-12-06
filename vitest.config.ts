@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
+import { ciTestSequence } from "./scripts/checks/vitest-ci-sequencer.mjs";
 
 export default defineConfig({
   resolve: {
@@ -20,6 +21,7 @@ export default defineConfig({
     ),
   },
   test: {
+    sequence: ciTestSequence("web"),
     // Each UI worker transforms the provider graph. CPU-count-sized pools on
     // large hosts starve polling and race tests while builds run alongside them.
     maxWorkers: 4,

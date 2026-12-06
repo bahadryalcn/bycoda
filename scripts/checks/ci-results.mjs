@@ -10,14 +10,16 @@ const hostVariants = [
   ...[1, 2].map((n) => `macos-latest-${n}-of-2`),
   ...[1, 2, 3, 4, 5, 6].map((n) => `windows-latest-${n}-of-6`),
 ];
+const webBootVariant = "linux-1-of-2";
+const requiresWebBoot = (job, variant) => job === "web" && variant === webBootVariant;
+const webBootReport = "temp/test-results/web-ci/boot.json";
 export const jobs = {
   changes: { gate: null, variants: [] },
   "repository-hygiene": { gate: null, variants: [] },
-  preflight: { gate: null, variants: [] },
   web: {
     gate: "web",
-    variants: ["linux"],
-    requiredFiles: ["temp/test-results/web-ci/results.json", "temp/test-results/web-ci/boot.json"],
+    variants: [webBootVariant, "linux-2-of-2"],
+    requiredFiles: ["temp/test-results/web-ci/results.json"],
   },
   host: {
     gate: "host",
@@ -84,13 +86,15 @@ export function validateEvidence(value) {
   );
   assert(validResults.has(value.result), "Unknown evidence result");
   assert(Array.isArray(value.files), "Evidence files must be an array");
-  if (value.job === "web" && value.result === "success") {
+  if (requiresWebBoot(value.job, value.variant) && value.result === "success") {
     assert(
       value.webBoot?.boundary === "native-unavailable" &&
         /^[a-f0-9]{64}$/.test(value.webBoot.artifactDigest) &&
         /^[a-f0-9]{64}$/.test(value.webBoot.sourceFingerprint),
       "Production web mount proof is missing",
     );
+  } else if (value.job === "web") {
+    assert.equal(value.webBoot, null, "Unexpected production web mount proof");
   }
   if (["browser", "browser-full"].includes(value.job) && value.result === "success") {
     assert(
@@ -147,6 +151,7 @@ export function recordEvidence({
 }) {
   let browser;
   let webBoot;
+  assert(!webReceipt || requiresWebBoot(job, variant), "Unexpected production web mount receipt");
   if (webReceipt && result === "success") {
     const receipt = JSON.parse(readFileSync(path.resolve(root, webReceipt), "utf8"));
     assert(
@@ -312,6 +317,11 @@ export function evaluateResults({
       for (const file of contract.requiredFiles ?? [])
         if (!report?.files.some((entry) => entry.path === file && entry.bytes > 0))
           errors.push(`Missing required report: ${name}/${variant}: ${file}`);
+      if (
+        requiresWebBoot(name, variant) &&
+        !report?.files.some((entry) => entry.path === webBootReport)
+      )
+        errors.push(`Missing required report: ${name}/${variant}: ${webBootReport}`);
     }
   }
   for (const name of Object.keys(needs ?? {}))

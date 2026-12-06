@@ -19,10 +19,10 @@ distinct main SHAs retain independent runs for exact-source release prerequisite
 
 | Job                | Scope and evidence                                                                                                                                                                                   | Selection                                                     |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Changes            | Source SHA and boolean gates                                                                                                                                                                         | Always                                                        |
+| Changes            | Source SHA, boolean gates and preflight                                                                                                                                                              | Always                                                        |
 | Repository hygiene | Ignored-file policy, issue-label fixtures, format, lint baseline, locale, feature-skill, theme-color, UI-drift, code-structure and UI-catalog checks, and the baseline guard (full-history checkout) | Always                                                        |
-| Web                | Shared Host contracts/headless boundaries, Vitest JSON, TypeScript, the test-file type ratchet and Vite bundle                                                                                       | Shared source/native parity, fixtures, common inputs          |
-| Host               | Serial files per VM; Linux 1/macOS 2/Windows 6 shards; package once per OS                                                                                                                           | Application/Host and common inputs                            |
+| Web                | Vitest JSON, TypeScript, the test-file type ratchet and Vite bundle                                                                                                                                  | Shared source/native parity, fixtures, common inputs          |
+| Host               | Serial files per VM; Linux 4/macOS 2/Windows 6 shards                                                                                                                                                | Application/Host and common inputs                            |
 | Native (`check`)   | Rust format, Clippy and tests on three OSes                                                                                                                                                          | Native/shared embedded inputs and common inputs               |
 | RPM                | Fedora/AlmaLinux build/Requires plus clean AlmaLinux install/loader check                                                                                                                            | Native/package and common inputs                              |
 | Scripts            | Maintained Node fixtures recursively under `scripts/` and `.github/scripts/`                                                                                                                         | Shared source read by helpers, harness/tooling/support inputs |
@@ -30,13 +30,13 @@ distinct main SHAs retain independent runs for exact-source release prerequisite
 | Browser            | Complete fixture-owner inventory and isolated Chromium smoke                                                                                                                                         | UI/assets/Host-dependent fixtures and common inputs           |
 | Check              | All required jobs/variants and exact-source evidence                                                                                                                                                 | Always, including failures/cancellation                       |
 
-Source gates are deliberately conservative: the Host imports application models,
-source tests inspect native parity, script fixtures import Host helpers, and Rust
-embeds generated contracts. Ordinary UI/Host edits keep web/Host/script/browser
-checks selected; only inventoried native embeds additionally select native/RPM.
-A repository-graph regression guards that include list. Narrow gates alongside verified dependency
-boundaries, with regression cases. Mobile remains an independent nested repository;
-its own test/typecheck and native/device acceptance are outside this desktop CI.
+Pull requests touching only Web unit tests or desktop CSS under `src/app`,
+feature `ui` folders, `src/shared/ui` or `src/styles` run Web, Browser and Scripts.
+Host runs when the diff also touches application TypeScript, Host source,
+shared contracts or other Host inputs. Pushes retain their existing selection.
+Merge-queue and manual runs retain full coverage. A repository graph check
+covers transitive Host imports (including tests) and Rust embeds. Native and
+RPM also run for inventoried native inputs. Mobile has its own CI.
 
 The Scripts job runs `pnpm eval:check` and `pnpm eval:offline:bun`. Check
 requires the resulting JUnit XML report. The offline evals use isolated modules
@@ -123,10 +123,15 @@ formatter and lint ratchet.
 
 ## Release performance and retained coverage
 
-The required `preflight` job checks shared schemas/headless boundaries and Rust
-formatting before the expensive Host, web, native, RPM and browser matrices start.
-Formatting runs once; a failed preflight cannot satisfy the aggregate Check.
-Python/script fixtures remain independent so their diagnostics are still available.
+The required Changes job checks shared schemas/headless boundaries and Rust
+formatting on the same runner as change selection. Host, Web, Native, RPM and
+Browser wait for it to succeed. Check requires Changes to pass even if all
+downstream evidence is available. Selected Python and Scripts jobs can still
+report diagnostics when preflight fails after selection.
+
+Web Vitest runs as two jobs. Both must publish exact-source test evidence.
+Shard 1 also runs typechecks, workspace boundaries, invariants, and the
+production web build and mount. The final Check requires its boot receipt.
 
 Host Linux runs the complete scope. macOS/Windows run
 `BYCODA_HOST_TEST_SCOPE=integration`: only unchanged, explicitly reviewed portable
@@ -137,6 +142,18 @@ checker proves disjoint/full selection, retaining serial isolated files.
 `host-test-environment.mjs` uses the installed Vitest sequencer to install Chromium
 only for shards containing real Playwright consumers. Runtime caches never cache
 test success. The Windows self-hosted heavy lane remains serial by design.
+
+CI assigns Vitest files to shards using measured durations for Web and each
+Host OS. The heaviest files carry their own weight and the remaining files use
+a positive fallback. New files are included automatically. Both the Web and
+Host discovery checks use the same sequencer as execution and verify that every
+eligible file belongs to exactly one shard. Local runs keep normal Vitest
+ordering unless `BYCODA_CI_TEST_BALANCE=1` is set.
+
+To refresh `scripts/checks/vitest-ci-timings.json`, download `host-tests-*` and
+`web-test-results*` from complete successful CI runs into separate directories.
+Run `node scripts/checks/import-vitest-ci-timings.mjs <dir> [<dir> ...]` to emit
+updated weights. Review the diff and rerun the shard coverage checks.
 
 Each Host CI shard runs `pnpm host:build` once before Vitest. tsrs checks types
 and the Node build emits the existing Host and worker bundles in one esbuild
