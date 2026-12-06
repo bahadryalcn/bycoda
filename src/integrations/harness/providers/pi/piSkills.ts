@@ -141,21 +141,20 @@ async function discoverCommands(
   );
 }
 
-/** Preserve the provider's configured/package skills; never reconstruct its catalog from our disk scan. */
+/**
+ * Preserve the provider's configured/package skills; never reconstruct its catalog from our disk
+ * scan. Oh My Pi reports no skill paths and has no `--skill` flag, so it gets no native list
+ * (`undefined`) and its restrictions stay instruction-level, like the ACP providers.
+ */
 export async function allowedPiSkillPaths(
   flavor: PiFlavor,
   cwd: string,
   policy: SkillPolicy,
   signal?: AbortSignal,
   retirementOwnerKey?: string,
-): Promise<string[]> {
-  const data = await discoverCommands(
-    flavor,
-    cwd,
-    flavor.id === "omp" ? "get_available_commands" : "get_commands",
-    signal,
-    retirementOwnerKey,
-  );
+): Promise<string[] | undefined> {
+  if (flavor.id === "omp") return undefined;
+  const data = await discoverCommands(flavor, cwd, "get_commands", signal, retirementOwnerKey);
   return allowedPiSkillPathsFromData(data, policy);
 }
 

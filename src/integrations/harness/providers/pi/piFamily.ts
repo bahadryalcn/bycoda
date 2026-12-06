@@ -223,7 +223,7 @@ type Startup = {
   controller: AbortController;
   promise: Promise<Live>;
   live?: Live;
-  skillProbe?: Promise<string[]>;
+  skillProbe?: Promise<string[] | undefined>;
 };
 
 function startupWait<T>(attempt: Startup, pending: Promise<T>): Promise<T> {

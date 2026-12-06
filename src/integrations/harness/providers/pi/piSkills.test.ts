@@ -63,7 +63,7 @@ import {
   allowedPiSkillPathsFromData,
   allowedPiSkillPaths,
 } from "./piSkills";
-import { PI_FLAVOR } from "./piFlavor";
+import { OMP_FLAVOR, PI_FLAVOR } from "./piFlavor";
 
 it("keeps enabled native/package skills and refuses an incomplete restricted catalog", () => {
   const policy = { disabledNames: ["good-css"], disabledPaths: [] };
@@ -315,6 +315,14 @@ describe("piSkillsFromRpcData", () => {
 });
 
 describe("discoverPiSkills", () => {
+  it("gives Oh My Pi no native skill list, since it reports no paths and has no --skill flag", async () => {
+    const spawned = mocks.spawnChild.mock.calls.length;
+    await expect(
+      allowedPiSkillPaths(OMP_FLAVOR, "/repo", { disabledNames: ["x"], disabledPaths: [] }),
+    ).resolves.toBeUndefined();
+    expect(mocks.spawnChild).toHaveBeenCalledTimes(spawned);
+  });
+
   it("cancels a held restricted catalog RPC and cleans up its isolated child", async () => {
     const response = deferred<Record<string, unknown>>();
     const controller = new AbortController();
