@@ -3,7 +3,11 @@ import { forEachAsync, mapAsync } from "../async-collections";
 import { assertExpectedConfiguration } from "../configurationConflict";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { assertTaskWorkRetired, cancelSessionWorkRun } from "../work/session-adapter";
+import {
+  assertTaskWorkRetired,
+  cancelSessionWorkRun,
+  retireAbandonedTaskWork,
+} from "../work/session-adapter";
 
 import {
   canEditTask,
@@ -162,6 +166,7 @@ export async function save(context: TaskContext, raw: unknown): Promise<HostTask
       const fence = conflictStopGeneration(previous.id);
       const saved = await context.write(updated);
       context.store.afterCommit(() => releaseConflictStop(previous.id, fence));
+      retireAbandonedTaskWork(context.store, previous.id, () => context.find(previous.id));
       return saved;
     }
     return await context.write(updated);
@@ -270,6 +275,7 @@ export async function move(
     );
     if (saved.workInvocationId === invocation)
       context.store.afterCommit(() => releaseConflictStop(id, fence));
+    retireAbandonedTaskWork(context.store, id, () => context.find(id));
     return saved;
   }
   if (to === "queued" && taskRequiresInstructions(task)) throw new Error(TASK_INPUT_REQUIRED);
@@ -277,7 +283,13 @@ export async function move(
     // Only a task nothing has run for can be pulled back.
     if (task.sessionId || task.startedAt || hasUnmergedBranch(task))
       throw new Error("This task already started, so it cannot go back to To do.");
-    return await context.write({ ...task, status: "todo", updatedAt: now });
+    const saved = await context.write({ ...task, status: "todo", updatedAt: now });
+    // A to-do task launches nothing; queueing it again starts a new invocation.
+    retireAbandonedTaskWork(context.store, id, async () => {
+      const latest = await context.find(id);
+      return latest?.status === "todo" ? undefined : latest;
+    });
+    return saved;
   }
   if (to === "done" && task.status === "todo") {
     if (hasUnmergedBranch(task))
@@ -345,6 +357,7 @@ export async function move(
         generation,
       );
       context.store.afterCommit(() => releaseConflictStop(id, conflictFence));
+      retireAbandonedTaskWork(context.store, id, () => context.find(id));
       return saved;
     }
     const {
@@ -383,6 +396,7 @@ export async function move(
       generation,
     );
     context.store.afterCommit(() => releaseConflictStop(id, conflictFence));
+    retireAbandonedTaskWork(context.store, id, () => context.find(id));
     return saved;
   }
   if (to === "blocked") {
@@ -718,6 +732,8 @@ export async function deleteTask(
     context.onDelete?.({ id, projectId: task!.projectId });
     context.onChange?.();
   });
+  // A deleted task launches nothing again; its undispatched Work must not wait forever.
+  retireAbandonedTaskWork(context.store, id, () => context.find(id));
   context.listCache = undefined;
   context.projectListCache.clear();
   context.schedulerTasks?.delete(id);

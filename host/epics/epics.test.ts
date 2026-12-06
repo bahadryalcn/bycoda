@@ -23,6 +23,7 @@ import { HostEngine } from "../engine";
 import { HostEpics } from "./epics";
 import { HostStore } from "../store";
 import { HostTasks } from "../tasks/tasks";
+import { WorkStorage } from "../work/storage";
 import { AssistantTurnPolicyDeferredError } from "../assistant/core/assistant-turn-policy";
 import * as assistantTurnPolicy from "../assistant/core/assistant-turn-policy";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
@@ -112,6 +113,31 @@ it("keeps owner cancellation after the exact deferred planner proof instead of r
     proof.restore();
     await settling;
   }
+});
+it("retires an epic's undispatched planner and final-review Work when the owner cancels it", async () => {
+  const f = await setup();
+  const created = await f.epics.create(f.input());
+  const storage = new WorkStorage(f.store, Date.now);
+  const waiting = async (kind: string, occurrence: string) => {
+    const record = await storage.submit({
+      source: { kind, id: created.id, occurrence },
+      projectId: created.leadProjectId,
+      payload: {},
+    });
+    return storage.save({
+      ...record,
+      state: "waiting",
+      wait: { code: "capacity", message: "Shared Work capacity is full." },
+    });
+  };
+  const planner = await waiting("goal.planner", "abandoned-planner");
+  const review = await waiting("goal.finalReview", "abandoned-review");
+  await f.epics.cancel(created.id);
+  expect((await storage.get(planner.id)).outcome).toEqual({ status: "cancelled" });
+  expect((await storage.get(review.id)).outcome).toEqual({ status: "cancelled" });
+  const pending = (await storage.listPending()).map((work) => work.id);
+  expect(pending).not.toContain(planner.id);
+  expect(pending).not.toContain(review.id);
 });
 it("runs final-result snapshots four at a time without serializing independent reads", async () => {
   const f = await setup();

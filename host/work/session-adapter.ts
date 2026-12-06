@@ -61,6 +61,10 @@ export class SessionWorkAdapter {
   private timer?: ReturnType<typeof setInterval>;
   private advancing?: Promise<void>;
   private closing = false;
+  /** Whether a producer is inside `launch` for this record right now. */
+  launching(id: string): boolean {
+    return this.pending.has(id);
+  }
   start(): void {
     if (this.timer) return;
     this.closing = false;
@@ -632,6 +636,67 @@ export async function readSessionWorkReceipt(
   return receipt?.sessionId && receipt.runId
     ? { exists: true, receipt: { sessionId: receipt.sessionId, runId: receipt.runId } }
     : { exists: true };
+}
+
+/**
+ * Retires the producer Work of `sourceId` that its producer abandoned, so the Work tick stops
+ * reading it every second. Only undispatched, unreserved, unaccepted queued or waiting records
+ * of `kinds` that no producer is launching right now are retired, unless `keep` names one its
+ * producer may still launch. Dispatched or uncertain Work keeps its own recovery.
+ */
+export async function retireAbandonedWork(
+  store: HostStore,
+  sourceId: string,
+  kinds: readonly string[],
+  keep: (work: WorkRecord) => boolean = () => false,
+): Promise<number> {
+  const runtime = runtimes.get(store);
+  if (!runtime) return 0;
+  let retired = 0;
+  for (const work of await runtime.work.listBySourceId(sourceId)) {
+    if (
+      work.source.id !== sourceId ||
+      !kinds.includes(work.source.kind) ||
+      (work.state !== "queued" && work.state !== "waiting") ||
+      work.reserved ||
+      work.dispatchStarted ||
+      work.receipt ||
+      runtime.launching(work.id) ||
+      keep(work)
+    )
+      continue;
+    const stopped = await runtime.work.stop(work.id);
+    if (stopped.state === "completed") retired++;
+  }
+  return retired;
+}
+
+const TASK_WORK_KINDS = ["task.worker", "task.repair", "task.recovery"];
+
+/**
+ * A task launches only Work of its current invocation (the first element of its occurrence).
+ * Once the saved task has a new invocation or is deleted, earlier undispatched Work can never
+ * launch. Runs after the commit, against the task as then saved.
+ */
+export function retireAbandonedTaskWork(
+  store: HostStore,
+  taskId: string,
+  read: () => Promise<{ workInvocationId?: string } | undefined>,
+): void {
+  store.afterCommit(async () => {
+    const task = await read();
+    await retireAbandonedWork(store, taskId, TASK_WORK_KINDS, (work) => {
+      if (!task) return false;
+      if (!task.workInvocationId) return true;
+      try {
+        const occurrence: unknown = JSON.parse(work.source.occurrence);
+        return !Array.isArray(occurrence) || occurrence[0] === task.workInvocationId;
+      } catch {
+        // A deferred successor names no invocation; its producer may still resume it.
+        return true;
+      }
+    });
+  });
 }
 
 /** Owner configuration/restart cannot create a fresh identity around unknown work. */
