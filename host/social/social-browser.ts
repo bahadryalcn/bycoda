@@ -399,7 +399,7 @@ export function systemBrowserLauncher(executable = findBrowser()): BrowserLaunch
       // Closing the window may leave the browser running in the background, so
       // the page target going away also counts as closed.
       const closed = new Promise<void>((resolve) => {
-        void connected.closed.then(resolve);
+        void connected.closed.then(resolve, () => resolve());
         connected.on((method, params) => {
           if (
             (method === "Target.detachedFromTarget" && params.sessionId === sessionId) ||
@@ -438,6 +438,7 @@ export function cdpPage(
   cdp: Cdp,
   sessionId: string,
   send: <T = any>(method: string, params?: Record<string, unknown>) => Promise<T>,
+  platform?: NodeJS.Platform,
 ): BrowserPage {
   const evaluate = async <T>(expression: string): Promise<T> => {
     const result = await send<{
@@ -500,13 +501,17 @@ export function cdpPage(
     },
     async fill(selector, text) {
       await this.click(selector);
-      const modifiers = process.platform === "darwin" ? 4 : 2;
+      const isMac = (platform ?? process.platform) === "darwin";
+      const modifiers = isMac ? 4 : 2;
+      // macOS Chromium routes Cmd+A through AppKit menus, which CDP key events bypass;
+      // pass Blink's selectAll editing command explicitly so select-all runs on macOS Hosts.
       await send("Input.dispatchKeyEvent", {
         type: "keyDown",
         key: "a",
         code: "KeyA",
         windowsVirtualKeyCode: 65,
         modifiers,
+        ...(isMac ? { commands: ["selectAll"] } : {}),
       });
       await send("Input.dispatchKeyEvent", {
         type: "keyUp",
@@ -596,7 +601,7 @@ export function cdpPage(
         requests.clear();
         finish(undefined);
       };
-      void cdp.closed.then(stop);
+      void cdp.closed.then(stop, stop);
       return {
         async body(timeoutMs) {
           let timer: ReturnType<typeof setTimeout> | undefined;

@@ -159,6 +159,15 @@ export async function updateTikTokProfile(ctx: BrowserRecipeContext, rawPatch: u
     if (state === "cooldown") throw cooldownError();
     if (state !== "ready") throw unsupported();
     await ctx.page.fill(markedTikTokCreatorControl("profile-field"), value);
+    const written = await ctx.page.evaluate<boolean>(
+      profileDialog(
+        path,
+        `
+      const input = one(root, ${json(markedTikTokCreatorControl("profile-field"))});
+      return !!input && input.value === ${json(value)};`,
+      ),
+    );
+    if (!written) throw unsupported();
   }
   if (!changed.length && !hasAvatar) return current;
 

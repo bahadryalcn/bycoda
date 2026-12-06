@@ -4,7 +4,12 @@ import { SocialBrowserLaunch } from "./social-browser-launch";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { Window } from "happy-dom";
+import {
+  type HTMLElement,
+  type HTMLInputElement,
+  type HTMLTextAreaElement,
+  Window,
+} from "happy-dom";
 
 class Socket extends EventTarget {
   static last: Socket;
@@ -364,6 +369,151 @@ it.each([
       reserve.mockRestore();
       connect.mockRestore();
       await rm(profile, { recursive: true, force: true });
+    }
+  },
+);
+
+function fillFixture(platform: NodeJS.Platform) {
+  const window = new Window();
+  window.document.body.innerHTML =
+    '<input name="displayName" value="Acme Studio">' +
+    '<textarea name="description">Old line 1\nOld line 2</textarea>' +
+    '<div contenteditable="true" data-editor="bio">Old rich text</div>';
+  const elements = [
+    window.document.querySelector<HTMLInputElement>('input[name="displayName"]')!,
+    window.document.querySelector<HTMLTextAreaElement>('textarea[name="description"]')!,
+    window.document.querySelector<HTMLElement>('[data-editor="bio"]')!,
+  ];
+  elements.forEach((element, index) => {
+    const y = 20 + index * 40;
+    Object.defineProperties(element, {
+      getClientRects: { value: () => [{ x: 10, y, width: 120, height: 24 }] },
+      getBoundingClientRect: { value: () => ({ x: 10, y, width: 120, height: 24 }) },
+      scrollIntoView: { value: () => {} },
+    });
+  });
+  Object.defineProperty(window.document, "elementFromPoint", {
+    value: (_x: number, y: number) =>
+      elements.find((element) => {
+        const box = element.getBoundingClientRect();
+        return y >= box.y && y <= box.y + box.height;
+      }) ?? null,
+  });
+
+  let focused: (typeof elements)[number] | undefined;
+  let allSelected = false;
+  const read = (element: (typeof elements)[number]): string =>
+    "value" in element ? String(element.value) : (element.textContent ?? "");
+  const write = (element: (typeof elements)[number], value: string) => {
+    if ("value" in element) element.value = value;
+    else element.textContent = value;
+  };
+
+  const send = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+    if (method === "Runtime.evaluate")
+      return { result: { value: window.eval(String(params?.expression)) } };
+    if (method === "Input.dispatchMouseEvent" && params?.type === "mouseReleased") {
+      focused = elements.find((element) => {
+        const box = element.getBoundingClientRect();
+        const y = Number(params.y);
+        return y >= box.y && y <= box.y + box.height;
+      });
+      allSelected = false;
+    } else if (method === "Input.dispatchKeyEvent" && params?.type === "keyDown" && focused) {
+      if (params.key === "a") {
+        // Mirror Chromium/Blink: macOS ignores Cmd+A unless CDP sends commands:["selectAll"].
+        const commands = Array.isArray(params.commands) ? params.commands : [];
+        allSelected =
+          platform === "darwin"
+            ? params.modifiers === 4 && commands.includes("selectAll")
+            : params.modifiers === 2;
+      } else if (params.key === "Backspace") {
+        const current = read(focused);
+        write(focused, allSelected ? "" : current.slice(0, -1));
+        allSelected = false;
+      }
+    } else if (method === "Input.insertText" && focused) {
+      const text = String(params?.text ?? "");
+      write(focused, (allSelected ? "" : read(focused)) + text);
+      allSelected = false;
+    }
+    return {};
+  });
+
+  return {
+    window,
+    send,
+    page: cdpPage({} as Cdp, "fill-session", send as never, platform),
+  };
+}
+
+it("dispatches selectAll editing command on macOS so fill() replaces pre-filled fields cleanly", async () => {
+  const f = fillFixture("darwin");
+  try {
+    await f.page.fill('input[name="displayName"]', "Acme Labs");
+    const keyEvents = f.send.mock.calls
+      .filter(([method]) => method === "Input.dispatchKeyEvent")
+      .map(([, params]) => params);
+    expect(keyEvents[0]).toEqual({
+      type: "keyDown",
+      key: "a",
+      code: "KeyA",
+      windowsVirtualKeyCode: 65,
+      modifiers: 4,
+      commands: ["selectAll"],
+    });
+    expect(keyEvents[1]).toEqual({
+      type: "keyUp",
+      key: "a",
+      code: "KeyA",
+      windowsVirtualKeyCode: 65,
+      modifiers: 4,
+    });
+    expect(
+      f.window.document.querySelector<HTMLInputElement>('input[name="displayName"]')!.value,
+    ).toBe("Acme Labs");
+
+    await f.page.fill('textarea[name="description"]', "New bio");
+    expect(
+      f.window.document.querySelector<HTMLTextAreaElement>('textarea[name="description"]')!.value,
+    ).toBe("New bio");
+
+    await f.page.fill('[data-editor="bio"]', "New post");
+    expect(f.window.document.querySelector('[data-editor="bio"]')!.textContent).toBe("New post");
+
+    f.send.mockClear();
+    await f.page.fill('input[name="displayName"]', "");
+    expect(
+      f.window.document.querySelector<HTMLInputElement>('input[name="displayName"]')!.value,
+    ).toBe("");
+    expect(f.send.mock.calls.some(([method]) => method === "Input.insertText")).toBe(false);
+  } finally {
+    await f.window.happyDOM.close();
+  }
+});
+
+it.each(["linux", "win32"] as const)(
+  "uses Ctrl+A without macOS editing commands on %s in fill()",
+  async (platform) => {
+    const f = fillFixture(platform);
+    try {
+      await f.page.fill('input[name="displayName"]', "Acme Labs");
+      const keyDownA = f.send.mock.calls.find(
+        ([method, params]) =>
+          method === "Input.dispatchKeyEvent" && params?.type === "keyDown" && params?.key === "a",
+      )?.[1];
+      expect(keyDownA).toEqual({
+        type: "keyDown",
+        key: "a",
+        code: "KeyA",
+        windowsVirtualKeyCode: 65,
+        modifiers: 2,
+      });
+      expect(
+        f.window.document.querySelector<HTMLInputElement>('input[name="displayName"]')!.value,
+      ).toBe("Acme Labs");
+    } finally {
+      await f.window.happyDOM.close();
     }
   },
 );
