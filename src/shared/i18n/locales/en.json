@@ -12451,7 +12451,7 @@
   "Queued follow-ups not saved": "Queued follow-ups not saved",
   "They are only kept in memory and will be lost if the app closes.": "They are only kept in memory and will be lost if the app closes.",
   "More activity is available. Load more to include older entries.": "More activity is available. Load more to include older entries.",
-  "Removing this stops syncing projects and groups with the {p0} on this computer. It is created again automatically the next time {p1} starts.": "Removing this stops syncing projects and groups with the {p0} on this computer. It is created again automatically the next time {p1} starts.",
+  "This computer’s link to {p0} is removed and created again right away, so local chats, drafts and notes keep working.": "This computer’s link to {p0} is removed and created again right away, so local chats, drafts and notes keep working.",
   "To stop the host and turn off its background service, run {p0} on that machine ({p1} on Windows). Its sessions and history are kept.": "To stop the host and turn off its background service, run {p0} on that machine ({p1} on Windows). Its sessions and history are kept.",
   "Add {p0} account": "Add {p0} account",
   "Use {p0} instead of the IP": "Use {p0} instead of the IP",

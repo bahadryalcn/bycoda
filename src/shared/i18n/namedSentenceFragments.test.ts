@@ -73,7 +73,7 @@ const MESSAGES = [
   "Updated to {p0}",
   "Reconnecting failed: {p0}",
   "Reconnecting failed",
-  "Removing this stops syncing projects and groups with the {p0} on this computer. It is created again automatically the next time {p1} starts.",
+  "This computer’s link to {p0} is removed and created again right away, so local chats, drafts and notes keep working.",
   "To stop the host and turn off its background service, run {p0} on that machine ({p1} on Windows). Its sessions and history are kept.",
   "Indexing {p0} conversation",
   "Indexing {p0} conversations",

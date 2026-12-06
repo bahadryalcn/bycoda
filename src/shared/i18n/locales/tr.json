@@ -12447,7 +12447,7 @@
   "Queued follow-ups not saved": "Sıradaki takip mesajları kaydedilmedi",
   "They are only kept in memory and will be lost if the app closes.": "Yalnızca bellekte tutuluyorlar; uygulama kapanırsa kaybolacaklar.",
   "More activity is available. Load more to include older entries.": "Daha fazla etkinlik var. Daha eski kayıtları da görmek için Daha fazla yükle'ye basın.",
-  "Removing this stops syncing projects and groups with the {p0} on this computer. It is created again automatically the next time {p1} starts.": "Bunu kaldırmak, bu bilgisayardaki {p0} ile projeleri ve grupları eşitlemeyi durdurur. {p1} bir sonraki başlatılışında otomatik olarak yeniden oluşturulur.",
+  "This computer’s link to {p0} is removed and created again right away, so local chats, drafts and notes keep working.": "Bu bilgisayarın {p0} bağlantısı kaldırılır ve hemen yeniden oluşturulur; yerel sohbetler, taslaklar ve notlar çalışmaya devam eder.",
   "To stop the host and turn off its background service, run {p0} on that machine ({p1} on Windows). Its sessions and history are kept.": "Host’u durdurmak ve arka plan hizmetini kapatmak için o makinede {p0} komutunu çalıştırın (Windows için {p1}). Oturumları ve geçmişi korunur.",
   "Add {p0} account": "{p0} hesabı ekle",
   "Use {p0} instead of the IP": "IP yerine {p0} kullan",

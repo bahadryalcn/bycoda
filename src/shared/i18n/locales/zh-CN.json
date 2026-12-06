@@ -12443,7 +12443,7 @@
   "Queued follow-ups not saved": "排队的后续消息未保存",
   "They are only kept in memory and will be lost if the app closes.": "它们仅保存在内存中，应用关闭后将丢失。",
   "More activity is available. Load more to include older entries.": "还有更多活动。加载更多以包含较早的条目。",
-  "Removing this stops syncing projects and groups with the {p0} on this computer. It is created again automatically the next time {p1} starts.": "移除后将停止在这台电脑上与 {p0} 同步项目和分组。下次 {p1} 启动时会自动重新创建。",
+  "This computer’s link to {p0} is removed and created again right away, so local chats, drafts and notes keep working.": "这台电脑与 {p0} 的连接会被移除并立即重新创建，本地对话、草稿和笔记仍可正常使用。",
   "To stop the host and turn off its background service, run {p0} on that machine ({p1} on Windows). Its sessions and history are kept.": "要停止主机并关闭其后台服务，请在该电脑上运行 {p0}（Windows 上运行 {p1}）。其会话和历史记录会保留。",
   "Add {p0} account": "添加 {p0} 账户",
   "Use {p0} instead of the IP": "改用 {p0} 而不是 IP",

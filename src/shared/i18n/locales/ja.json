@@ -12443,7 +12443,7 @@
   "Queued follow-ups not saved": "待機中のフォローアップが保存されていません",
   "They are only kept in memory and will be lost if the app closes.": "メモリ上にのみ保持されており、アプリを閉じると失われます。",
   "More activity is available. Load more to include older entries.": "さらにアクティビティがあります。続きを読み込むと、古い項目も表示されます。",
-  "Removing this stops syncing projects and groups with the {p0} on this computer. It is created again automatically the next time {p1} starts.": "削除すると、このコンピューター上の {p0} とのプロジェクトとグループの同期が停止します。次に {p1} が起動すると自動的に再作成されます。",
+  "This computer’s link to {p0} is removed and created again right away, so local chats, drafts and notes keep working.": "このコンピューターと {p0} のリンクは削除後すぐに再作成されるため、ローカルのチャット、下書き、メモは引き続き使えます。",
   "To stop the host and turn off its background service, run {p0} on that machine ({p1} on Windows). Its sessions and history are kept.": "ホストを停止してバックグラウンドサービスをオフにするには、そのマシンで {p0} を実行してください（Windows では {p1}）。セッションと履歴は保持されます。",
   "Add {p0} account": "{p0} アカウントを追加",
   "Use {p0} instead of the IP": "IP の代わりに {p0} を使用",

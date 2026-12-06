@@ -12443,7 +12443,7 @@
   "Queued follow-ups not saved": "Messages de suivi en file non enregistrés",
   "They are only kept in memory and will be lost if the app closes.": "Ils ne sont conservés qu'en mémoire et seront perdus si l'application se ferme.",
   "More activity is available. Load more to include older entries.": "D’autres activités sont disponibles. Chargez-en davantage pour inclure les entrées plus anciennes.",
-  "Removing this stops syncing projects and groups with the {p0} on this computer. It is created again automatically the next time {p1} starts.": "Cela arrête la synchronisation des projets et groupes avec {p0} sur cet ordinateur. {p1} est recréé automatiquement au prochain démarrage.",
+  "This computer’s link to {p0} is removed and created again right away, so local chats, drafts and notes keep working.": "Le lien de cet ordinateur avec {p0} est supprimé puis recréé immédiatement : les discussions, brouillons et notes locaux continuent de fonctionner.",
   "To stop the host and turn off its background service, run {p0} on that machine ({p1} on Windows). Its sessions and history are kept.": "Pour arrêter l’hôte et désactiver son service en arrière-plan, exécutez {p0} sur cette machine ({p1} sous Windows). Ses sessions et son historique sont conservés.",
   "Add {p0} account": "Ajouter le compte {p0}",
   "Use {p0} instead of the IP": "Utiliser {p0} au lieu de l’adresse IP",
