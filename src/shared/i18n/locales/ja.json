@@ -8766,6 +8766,7 @@
   "Select ancestor": "祖先を選択",
   "Browser input was not sent because the page or control changed.": "ページまたはコントロールが変更されたため、ブラウザ入力は送信されませんでした。",
   "Browser input queue is full. Wait for pending actions, then try again.": "ブラウザの入力キューがいっぱいです。アクションが保留されるまで待ってから、再試行してください。",
+  "Paste at most {p0} characters at a time.": "一度に貼り付けられるのは最大 {p0} 文字です。",
   "Remove a selection before capturing another element.": "別の要素をキャプチャする前に選択範囲を削除してください。",
   "Direct browser input": "ブラウザでの直接入力",
   "Keep selection and select another": "選択を維持して別の選択をします",

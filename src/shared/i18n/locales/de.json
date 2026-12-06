@@ -8766,6 +8766,7 @@
   "Select ancestor": "Vorfahren auswählen",
   "Browser input was not sent because the page or control changed.": "Die Browsereingabe wurde nicht gesendet, da die Seite oder das Steuerelement geändert wurde.",
   "Browser input queue is full. Wait for pending actions, then try again.": "Die Eingabewarteschlange des Browsers ist voll. Warten Sie auf ausstehende Aktionen und versuchen Sie es dann erneut.",
+  "Paste at most {p0} characters at a time.": "Fügen Sie höchstens {p0} Zeichen auf einmal ein.",
   "Remove a selection before capturing another element.": "Entfernen Sie eine Auswahl, bevor Sie ein anderes Element erfassen.",
   "Direct browser input": "Direkte Browsereingabe",
   "Keep selection and select another": "Behalten Sie die Auswahl bei und wählen Sie eine andere aus",

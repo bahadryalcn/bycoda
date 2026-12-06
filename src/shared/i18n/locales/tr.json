@@ -8768,6 +8768,7 @@
   "Select ancestor": "Üst öğeyi seç",
   "Browser input was not sent because the page or control changed.": "Sayfa veya kontrol sahipliği değiştiği için giriş gönderilmedi.",
   "Browser input queue is full. Wait for pending actions, then try again.": "Tarayıcı giriş kuyruğu dolu. Bekleyen işlemler tamamlanınca tekrar deneyin.",
+  "Paste at most {p0} characters at a time.": "Tek seferde en fazla {p0} karakter yapıştırın.",
   "Remove a selection before capturing another element.": "Başka bir öğeyi yakalamadan önce bir seçimi kaldırın.",
   "Direct browser input": "Doğrudan tarayıcı girişi",
   "Keep selection and select another": "Seçimi sakla ve başka öğe seç",

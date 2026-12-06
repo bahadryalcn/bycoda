@@ -8766,6 +8766,7 @@
   "Select ancestor": "选择祖先",
   "Browser input was not sent because the page or control changed.": "由于页面或控件发生更改，因此未发送浏览器输入。",
   "Browser input queue is full. Wait for pending actions, then try again.": "浏览器输入队列已满。等待待处理的操作，然后重试。",
+  "Paste at most {p0} characters at a time.": "一次最多粘贴 {p0} 个字符。",
   "Remove a selection before capturing another element.": "在捕获另一个元素之前删除一个选择。",
   "Direct browser input": "直接浏览器输入",
   "Keep selection and select another": "保留选择并选择另一个",

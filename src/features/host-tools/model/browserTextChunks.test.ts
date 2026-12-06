@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { browserTextChunks } from "./browserTextChunks";
+import {
+  BROWSER_INPUT_QUEUE_LIMIT,
+  BROWSER_INPUT_TEXT_LIMIT,
+  browserTextBatch,
+  browserTextChunks,
+} from "./browserTextChunks";
 
 describe("browserTextChunks", () => {
   it("keeps short text whole and drops empty text", () => {
@@ -18,5 +23,19 @@ describe("browserTextChunks", () => {
   it("never cuts inside a surrogate pair", () => {
     const text = "😀".repeat(5);
     expect(browserTextChunks(text, 5)).toEqual(["😀😀", "😀😀", "😀"]);
+  });
+});
+
+describe("browserTextBatch", () => {
+  const fullQueue = "a".repeat(BROWSER_INPUT_QUEUE_LIMIT * BROWSER_INPUT_TEXT_LIMIT);
+
+  it("queues a paste that fits the free slots whole", () => {
+    expect(browserTextBatch(fullQueue, BROWSER_INPUT_QUEUE_LIMIT)?.join("")).toBe(fullQueue);
+  });
+
+  it("refuses the whole paste instead of a truncated part when it does not fit", () => {
+    expect(browserTextBatch(`${fullQueue}a`, BROWSER_INPUT_QUEUE_LIMIT)).toBeUndefined();
+    expect(browserTextBatch("a".repeat(BROWSER_INPUT_TEXT_LIMIT + 1), 1)).toBeUndefined();
+    expect(browserTextBatch("short", 0)).toBeUndefined();
   });
 });

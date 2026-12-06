@@ -8770,6 +8770,7 @@
   "Select ancestor": "Select ancestor",
   "Browser input was not sent because the page or control changed.": "Browser input was not sent because the page or control changed.",
   "Browser input queue is full. Wait for pending actions, then try again.": "Browser input queue is full. Wait for pending actions, then try again.",
+  "Paste at most {p0} characters at a time.": "Paste at most {p0} characters at a time.",
   "Remove a selection before capturing another element.": "Remove a selection before capturing another element.",
   "Direct browser input": "Direct browser input",
   "Keep selection and select another": "Keep selection and select another",
