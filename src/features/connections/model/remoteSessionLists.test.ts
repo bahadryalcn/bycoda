@@ -177,3 +177,23 @@ it("does not let an in-flight list reply overwrite a newer pushed delta", async 
   expect(await pending).toBe(fresh);
   expect((await cache.load("m", "p"))[0]!.title).toBe("pushed");
 });
+
+it("settles a refresh whose entry was evicted while it was in flight", async () => {
+  let finish!: (value: { etag: string; sessions: HostSessionSummary[] }) => void;
+  const request = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce({ etag: "e2", sessions: summary("fresh") });
+  const cache = new RemoteSessionLists(request);
+  cache.publish("m", "oldest", summary("A"), "e0");
+  const refresh = cache.load("m", "oldest", true);
+  for (let index = 0; index < 256; index++) cache.publish("m", `p${index}`, summary("x"), "e");
+  finish({ etag: "e1", sessions: summary("stale") });
+  expect((await refresh)[0]!.title).toBe("fresh");
+  expect((await cache.load("m", "oldest"))[0]!.title).toBe("fresh");
+});
