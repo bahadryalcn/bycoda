@@ -670,7 +670,7 @@ def app_install(release, manifest, report):
         run(['open', '-a', str(app)])
     binary = app if windows else app / 'Contents/MacOS' / PRODUCT_IDENTITY['binaryName']
     identity = installed_identity(manifest, binary)
-    write_json(rollback / APP_INSTALL_COMPLETED, {'id': manifest['id'], 'version': manifest['version']})
+    write_json(rollback / APP_INSTALL_COMPLETED, {'id': manifest.get('id'), 'version': manifest['version']})
     report('installed', version=manifest['version'], **identity)
 
 SECRET_FLAG = re.compile(r'key|token|secret|password|-encodedcommand', re.IGNORECASE)
