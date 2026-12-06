@@ -18,6 +18,11 @@ const fixtureGitEnv = () =>
 
 test("docs are inert; shared application/native/fixture inputs keep their real dependents", () => {
   assert(gates.every((gate) => !classifyChanges(["docs/guides/chat.md"]).gates[gate]));
+  for (const file of ["docs/guides/privacy-policy.md", "LICENSE", "CHANGELOG.md"]) {
+    const result = classifyChanges([file]);
+    for (const gate of ["web", "browser", "scripts"])
+      assert.equal(result.gates[gate], true, `${file}: ${gate}`);
+  }
   for (const file of [
     "src/shared/model/host-contracts/generated/manifest.json",
     "src/features/social/model/socialClient.ts",
