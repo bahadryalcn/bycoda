@@ -378,7 +378,7 @@ function Get-GuestToolState($Tool) {
     $minimum = $Tool.version
     if ($Tool.id -eq 'msvc') { $minimum = $Tool.buildVersion }
     $compatible = $present -and ([version]$version -ge [version]$minimum)
-    if ($Tool.id -eq 'node' -and $present) { $compatible = $compatible -and ([version]$version).Major -eq 24 }
+    if ($Tool.id -eq 'node' -and $present) { $compatible = $compatible -and ([version]$version).Major -eq 26 }
     if ($Tool.id -eq 'powershell' -and $present) { $compatible = $compatible -and ([version]$version).Major -eq 7 }
     if ($Tool.id -eq 'pnpm' -and $present) { $compatible = $version -eq $Tool.version }
     return [pscustomobject]@{id=$Tool.id;path=$location;present=$present;version=$version;compatible=$compatible}
