@@ -735,8 +735,11 @@ pub async fn release_question_attachment(
             Err(error) => return Err(error.to_string()),
         };
         let claim_path = claims.join(Uuid::parse_str(&claim_id).map_err(|_| "Invalid question attachment claim")?.to_string());
-        let pristine = definitely_absent(&dir.join("created"))? && definitely_absent(&dir.join("pending"))? && definitely_absent(&dir.join("content"))?;
-        if count > 1 || retained || pristine {
+        // Without a `created` receipt the save never started or was interrupted (the operation
+        // lock rules out one in progress). Release only the claim and leave any partial
+        // `pending`/`content` files for inspection, so the question can still be skipped.
+        let unreceipted = definitely_absent(&dir.join("created"))?;
+        if count > 1 || retained || unreceipted {
             let receipts = dir.join("released-claims");
             std::fs::create_dir_all(&receipts).map_err(|e| e.to_string())?;
             if !std::fs::symlink_metadata(&receipts).map_err(|e| e.to_string())?.is_dir() { return Err("Question attachment release history is unknown".into()); }
