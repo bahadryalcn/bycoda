@@ -1038,7 +1038,14 @@ export function conversationAuthorizationScope(action: string): "read" | "write"
 }
 
 function codingSessionToolSchema(action: string, schema: Record<string, unknown>) {
-  if (action !== "sessions.list" && action !== "sessions.read") return schema;
+  if (
+    action !== "sessions.list" &&
+    action !== "sessions.read" &&
+    action !== "projects.organization.read" &&
+    action !== "projects.organization.patch" &&
+    action !== "projects.organization.status"
+  )
+    return schema;
   return { ...schema, properties: { ...(schema.properties as object), projectId: string } };
 }
 
@@ -1047,6 +1054,12 @@ function codingSessionToolDescription(action: string) {
     return "List the projects currently visible and unlocked in the desktop on this Host. Use their projectId to list, read or start conversations there. Supply offset and limit, and continue with nextOffset.";
   if (action === "sessions.list" || action === "sessions.read")
     return `${conversationToolDescription(action)} For another project, use projectId from sessions.projects.list.`;
+  if (
+    action === "projects.organization.read" ||
+    action === "projects.organization.patch" ||
+    action === "projects.organization.status"
+  )
+    return `${conversationToolDescription(action)} For another visible project, pass projectId from sessions.projects.list or projects.organization.register.`;
   if (action === "sessions.message")
     return `${conversationToolDescription(action)} To message a session in another project, find it with sessions.projects.list and sessions.list.`;
   return conversationToolDescription(action);

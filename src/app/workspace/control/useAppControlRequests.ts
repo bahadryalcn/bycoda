@@ -125,6 +125,7 @@ export function useAppControlRequests({
 }: AppControlRequestDeps): void {
   useHistorySourceRegistration();
   const appReceipts = useRef(new Map<string, { signature: string; promise: Promise<unknown> }>());
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- listens for native bycoda-control-request events and activates the room privacy projection while mounted
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
@@ -285,10 +286,15 @@ export function useAppControlRequests({
             const input =
               payload.action === "organization.patch"
                 ? (() => {
-                    const { requestId, ...rest } = payload.input;
-                    if (typeof requestId !== "string" || !requestId || "operationId" in rest)
-                      throw new Error("Invalid organization request identity.");
-                    return { ...rest, operationId: requestId };
+                    const { requestId, operationId, ...rest } = payload.input;
+                    const resolved =
+                      typeof requestId === "string" && requestId && operationId === undefined
+                        ? requestId
+                        : typeof operationId === "string" && operationId && requestId === undefined
+                          ? operationId
+                          : undefined;
+                    if (!resolved) throw new Error("Invalid organization request identity.");
+                    return { ...rest, operationId: resolved };
                   })()
                 : payload.input;
             return handleProjectOrganization(
@@ -825,7 +831,8 @@ export function useAppControlRequests({
               payload.action,
             )
           ) {
-            const { environmentId, projectCwd, sessionId, ...request } = payload.input;
+            const { environmentId, projectCwd, sessionId, targetProjectCwd, ...request } =
+              payload.input;
             if (
               typeof environmentId !== "string" ||
               typeof projectCwd !== "string" ||
@@ -834,17 +841,39 @@ export function useAppControlRequests({
               !sameProjectPath(sessionWorkCwd(source), projectCwd)
             )
               throw new Error("Organization source identity mismatch");
+            let effectiveProjectCwd = source.cwd;
+            let effectiveWorkingCwd = projectCwd;
+            let targetVisible = () => true;
+            if (targetProjectCwd !== undefined) {
+              if (
+                typeof targetProjectCwd !== "string" ||
+                !targetProjectCwd ||
+                targetProjectCwd.startsWith("remote://")
+              )
+                throw new Error("Invalid organization target project");
+              const { buildMobileProjectDirectory } =
+                await import("../../../features/projects/model/mobileProjectDirectory");
+              targetVisible = () =>
+                !isProjectLockedIn(getGroupLockView().lock, targetProjectCwd) &&
+                buildMobileProjectDirectory().projects.some((project) =>
+                  sameProjectPath(project.cwd, targetProjectCwd),
+                );
+              if (!targetVisible()) throw new Error("Target project is unavailable or private");
+              effectiveProjectCwd = targetProjectCwd;
+              effectiveWorkingCwd = targetProjectCwd;
+            }
             const { handleProjectOrganization } =
               await import("../../../features/projects/model/projectOrganizationControl");
             return handleProjectOrganization(
               {
                 environmentId,
                 sourceSessionId: source.id,
-                projectCwd: source.cwd,
-                workingCwd: projectCwd,
+                projectCwd: effectiveProjectCwd,
+                workingCwd: effectiveWorkingCwd,
                 valid: () => {
                   const current = sessionsRef.current.find((session) => session.id === source.id);
                   return (
+                    !disposed &&
                     !!current &&
                     !current.inboxAsk &&
                     !current.orchestrationLeadId &&
@@ -852,7 +881,8 @@ export function useAppControlRequests({
                     sameProjectPath(current.cwd, source.cwd) &&
                     sameProjectPath(sessionWorkCwd(current), projectCwd) &&
                     !isProjectLockedIn(getGroupLockView().lock, current.cwd) &&
-                    !isProjectLockedIn(getGroupLockView().lock, sessionWorkCwd(current))
+                    !isProjectLockedIn(getGroupLockView().lock, sessionWorkCwd(current)) &&
+                    targetVisible()
                   );
                 },
               },

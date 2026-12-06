@@ -303,6 +303,7 @@ const READBACKS: Record<string, string[]> = {
   epics: ["epics.get"],
   checkpoints: ["checkpoints.status"],
   providers: ["providers.list"],
+  projects: ["projects.organization.read"],
   models: ["models.list"],
   terminals: ["terminals.list", "terminals.read"],
   servers: ["servers.get"],
