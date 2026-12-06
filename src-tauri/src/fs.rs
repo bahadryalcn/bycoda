@@ -9469,6 +9469,36 @@ fn unique_name_in(dir: &Path, name: &str) -> String {
     }
 }
 
+/// A directory junction needs no privilege; its target must be an absolute folder.
+#[cfg(windows)]
+fn create_junction(link: &Path, target: &Path) -> std::io::Result<()> {
+    let raw = target.to_string_lossy();
+    let trimmed: &str = raw.strip_prefix(r"\\?\").unwrap_or(raw.as_ref());
+    let mut command = std::process::Command::new("cmd");
+    crate::hide_window_console(&mut command);
+    let output = command
+        .args(["/D", "/C", "mklink", "/J"])
+        .arg(link)
+        .arg(trimmed.replace('/', "\\"))
+        .output()?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(
+            String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        ))
+    }
+}
+
+/// Removes what a failed copy already wrote, so no half-filled folder stays in the tree.
+fn remove_partial_copy(dest: &Path) {
+    let _ = match std::fs::symlink_metadata(dest) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(dest),
+        Ok(_) => std::fs::remove_file(dest),
+        Err(_) => Ok(()),
+    };
+}
+
 fn copy_recursive(from: &Path, to: &Path) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(from).map_err(|e| format!("{}: {e}", from.display()))?;
     if meta.file_type().is_symlink() {
@@ -9480,7 +9510,16 @@ fn copy_recursive(from: &Path, to: &Path) -> Result<(), String> {
         {
             use std::os::windows::fs::MetadataExt;
             let result = if meta.file_attributes() & 0x10 != 0 {
-                std::os::windows::fs::symlink_dir(target, to)
+                // Directory symbolic links need a privilege most accounts lack, while the
+                // junctions pnpm and npm workspaces create do not: recreate the link as a
+                // junction when the privilege is missing (ERROR_PRIVILEGE_NOT_HELD).
+                std::os::windows::fs::symlink_dir(&target, to).or_else(|error| {
+                    if error.raw_os_error() == Some(1314) {
+                        create_junction(to, &target)
+                    } else {
+                        Err(error)
+                    }
+                })
             } else {
                 std::os::windows::fs::symlink_file(target, to)
             };
@@ -9641,7 +9680,10 @@ fn copy_path_checked(
     );
     let dest = dest_parent.join(&name);
     validate(&from, &dest)?;
-    copy_recursive(&from, &dest)?;
+    if let Err(error) = copy_recursive(&from, &dest) {
+        remove_partial_copy(&dest);
+        return Err(error);
+    }
     Ok(dest.to_string_lossy().into_owned())
 }
 
