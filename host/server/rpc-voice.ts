@@ -10,11 +10,15 @@ import { processVoiceTranscript } from "../voice/voice-dictation-process";
 import { inspectVoiceRuntime } from "../voice/voice-runtime";
 import { cloudDictationCredential, transcribeCloudDictation } from "../voice/voice-cloud-dictation";
 import { openRouterTranscriptionModels } from "../voice/voice-transcription-catalog";
+import { voiceSocketOperations } from "../voice/voice-ws-operations";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 const dictationCleanupRuns = new DictationCleanupRuns();
 export async function handleVoiceRpc(
-  dependencies: Pick<ServerBindings, "engine" | "voiceCloud" | "localVoice" | "voiceSetup">,
+  dependencies: Pick<
+    ServerBindings,
+    "engine" | "voiceCloud" | "localVoice" | "voiceSetup" | "voiceCallSettings" | "voiceRelays"
+  >,
   request: OwnerRpcRequest,
 ): Promise<void> {
   const voiceModels = dependencies.voiceSetup.models;
@@ -198,6 +202,24 @@ export async function handleVoiceRpc(
     case "voice.local.release":
       request.result = dependencies.localVoice.release(request.params.lease);
       break;
+
+    case "voice.realtime.start":
+    case "voice.realtime.audio":
+    case "voice.realtime.next":
+    case "voice.realtime.interrupt":
+    case "voice.realtime.text":
+    case "voice.realtime.end":
+    case "voice.call.settings.get":
+    case "voice.call.settings.set": {
+      if (request.request?.headers?.origin)
+        throw new Error("Voice call is available only on this computer.");
+      const operations = voiceSocketOperations(dependencies);
+      request.result = await operations[request.input.method](
+        request.params,
+        request.domainContext,
+      );
+      break;
+    }
   }
 }
 
