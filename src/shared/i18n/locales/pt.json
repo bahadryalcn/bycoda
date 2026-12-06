@@ -15926,9 +15926,9 @@
   "The import could not be completed.": "Não foi possível concluir a importação.",
   "Import error": "Erro de importação",
   "Server scope": "Escopo dos servidores",
-  "Show all servers": "Mostrar todos os servidores",
-  "{p0} checks passed": "{p0} verificações aprovadas"
-}
   "Cancel post": "Cancelar publicação",
   "The held post could not be changed. Try again.": "Não foi possível alterar a publicação retida. Tente novamente.",
   "The campaign changed after this post was held. Review it in Content before approving.": "A campanha mudou depois que esta publicação foi retida. Revise-a em Conteúdo antes de aprovar.",
+  "Show all servers": "Mostrar todos os servidores",
+  "{p0} checks passed": "{p0} verificações aprovadas"
+}

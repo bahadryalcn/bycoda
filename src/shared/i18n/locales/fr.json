@@ -15926,9 +15926,9 @@
   "The import could not be completed.": "L'importation n'a pas pu être terminée.",
   "Import error": "Erreur d'importation",
   "Server scope": "Portée des serveurs",
-  "Show all servers": "Afficher tous les serveurs",
-  "{p0} checks passed": "{p0} vérifications réussies"
-}
   "Cancel post": "Annuler la publication",
   "The held post could not be changed. Try again.": "La publication retenue n'a pas pu être modifiée. Réessayez.",
   "The campaign changed after this post was held. Review it in Content before approving.": "La campagne a changé après la mise en attente de cette publication. Vérifiez-la dans Contenu avant de l'approuver.",
+  "Show all servers": "Afficher tous les serveurs",
+  "{p0} checks passed": "{p0} vérifications réussies"
+}

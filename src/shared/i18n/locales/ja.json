@@ -15926,9 +15926,9 @@
   "The import could not be completed.": "インポートを完了できませんでした。",
   "Import error": "インポートエラー",
   "Server scope": "サーバーの範囲",
-  "Show all servers": "すべてのサーバーを表示",
-  "{p0} checks passed": "{p0} 件のチェックに合格"
-}
   "Cancel post": "投稿をキャンセル",
   "The held post could not be changed. Try again.": "保留中の投稿を変更できませんでした。もう一度お試しください。",
   "The campaign changed after this post was held. Review it in Content before approving.": "この投稿が保留された後にキャンペーンが変更されました。承認する前にコンテンツで確認してください。",
+  "Show all servers": "すべてのサーバーを表示",
+  "{p0} checks passed": "{p0} 件のチェックに合格"
+}
