@@ -208,6 +208,8 @@ function exposedState() {
   const decorative = preference && !reduced && visible;
   const capped = (saved ?? DECORATIVE_MOTION_DEFAULT) && !reduced && visible;
   return {
+    // The stored choice itself: an explicit value equal to the automatic one still changes it.
+    saved: saved ?? undefined,
     preference,
     followSystem,
     reduced,
@@ -286,6 +288,15 @@ export function subscribeDecorativeMotion(listener: () => void): () => void {
     window.removeEventListener(DECORATIVE_MOTION_CHANGE_EVENT, notify);
     window.removeEventListener("storage", onStorage);
   };
+}
+
+/** The stored choice, `undefined` while the automatic default applies. */
+export function useSavedMotionChoice(): boolean | undefined {
+  return useSyncExternalStore(
+    subscribeDecorativeMotion,
+    () => (published ? published.saved : savedMotionChoice()),
+    () => undefined,
+  );
 }
 
 export function useDecorativeMotionPreference(): boolean {

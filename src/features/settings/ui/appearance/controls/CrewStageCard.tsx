@@ -23,7 +23,6 @@ import {
   type CrewTheme,
 } from "../../../model/settings";
 import {
-  defaultDecorativeMotion,
   FOLLOW_SYSTEM_MOTION_DEFAULT,
   PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT,
   saveDecorativeMotionEnabled,
@@ -33,6 +32,7 @@ import {
   useFollowSystemMotionEnabled,
   usePauseBackgroundsUnfocused,
   usePrefersReducedMotion,
+  useSavedMotionChoice,
 } from "../../../model/decorativeMotion";
 import { Group, Row, Toggle } from "../../../../../shared/ui/settings";
 import { resetCrew, resetMotion } from "../appearanceResets";
@@ -43,6 +43,7 @@ export function CrewStageCard() {
   useLocale();
   const theme = useSyncExternalStore(subscribeCrewTheme, loadCrewTheme, loadCrewTheme);
   const decorative = useDecorativeMotionPreference();
+  const decorativeChoice = useSavedMotionChoice();
   const followSystem = useFollowSystemMotionEnabled();
   const reducedMotion = usePrefersReducedMotion();
   const pauseUnfocused = usePauseBackgroundsUnfocused();
@@ -137,8 +138,9 @@ export function CrewStageCard() {
         title={t("Motion")}
         modified={
           tabs !== TAB_ANIMATIONS_ENABLED_DEFAULT ||
-          // The automatic default is off on high-refresh displays; only a departure from it counts.
-          decorative !== defaultDecorativeMotion() ||
+          // Any stored choice counts, even one equal to the automatic value: an explicit Off also
+          // stops chosen backgrounds and audio feedback, which the automatic default keeps.
+          decorativeChoice !== undefined ||
           followSystem !== FOLLOW_SYSTEM_MOTION_DEFAULT ||
           pauseUnfocused !== PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT
         }
