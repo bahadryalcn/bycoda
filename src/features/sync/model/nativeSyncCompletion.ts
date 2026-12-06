@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
 
 /** Refusals that clear once another window lets go of a sync cycle. */
@@ -8,12 +9,17 @@ function isOwnerBusy(error: unknown): boolean {
 
 /** What a refused cycle begin or completion means for the person; owner codes are for
  * programs. Any other failure keeps its own message after `outcome`. */
-export function syncOwnerFailureText(error: unknown, outcome = "Sync could not start"): string {
+export function syncOwnerFailureText(
+  error: unknown,
+  outcome = t("Sync could not start"),
+): string {
   const message = errorText(error);
-  if (isOwnerBusy(message)) return "Another window is still finishing a sync. It will retry.";
+  if (isOwnerBusy(message)) return t("Another window is still finishing a sync. It will retry.");
   if (message.includes("SYNC_OWNER_UNKNOWN"))
-    return "Sync is waiting until an earlier run of bycoda has fully stopped. It will retry; if this continues, quit and reopen bycoda.";
+    return t(
+      "Sync is waiting until an earlier run of bycoda has fully stopped. It will retry; if this continues, quit and reopen bycoda.",
+    );
   if (/SYNC_OWNER_[A-Z_]+/.test(message))
-    return "Sync could not start in this window. It will retry.";
-  return `${outcome}: ${message}`;
+    return t("Sync could not start in this window. It will retry.");
+  return t("{p0}: {p1}", { p0: outcome, p1: message });
 }
