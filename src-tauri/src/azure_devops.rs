@@ -1388,9 +1388,10 @@ fn parse_git_diff_hunks(output: &str) -> (i64, i64, String, bool) {
         }
         hunks.push_str(line);
         hunks.push('\n');
-        if line.starts_with('+') && !line.starts_with("+++") {
+        // Header lines were skipped above, so `+++` and `---` here are changed lines.
+        if line.starts_with('+') {
             additions += 1;
-        } else if line.starts_with('-') && !line.starts_with("---") {
+        } else if line.starts_with('-') {
             deletions += 1;
         }
     }
@@ -2466,6 +2467,13 @@ mod tests {
             "diff --git a/img.png b/img.png\nBinary files a/img.png and b/img.png differ\n";
         let (_, _, _, binary) = parse_git_diff_hunks(binary_output);
         assert!(binary);
+    }
+
+    #[test]
+    fn counts_hunk_lines_that_start_with_double_markers() {
+        let output = "--- a/a.sql\n+++ b/a.sql\n@@ -1,2 +1,2 @@\n--- old comment\n+++ new\n-x\n+y\n";
+        let (additions, deletions, _, _) = parse_git_diff_hunks(output);
+        assert_eq!((additions, deletions), (2, 2));
     }
 
     #[test]
