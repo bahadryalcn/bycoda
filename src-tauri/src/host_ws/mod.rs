@@ -1179,6 +1179,7 @@ impl HostWsBroker {
             Instant::now() + timeout,
             &AtomicBool::new(false),
             disclosure,
+            None,
         )
         .map(|resolved| PendingBulk { resolved })
         .map_err(|_| {

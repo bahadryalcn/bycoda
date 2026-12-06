@@ -56,6 +56,9 @@ pub(super) struct Resolved {
 }
 pub(super) struct Held {
     _budget: DownloadPermit,
+    /// The per-connection download slot stays occupied for as long as the result
+    /// holds the process-wide budget, so a waiting download never races it.
+    _slot: Option<tokio::sync::OwnedSemaphorePermit>,
     disclosure: Lease,
 }
 impl std::fmt::Debug for Held {
@@ -152,6 +155,7 @@ pub(super) fn resolve(
     deadline: Instant,
     cancelled: &AtomicBool,
     disclosure: Lease,
+    slot: Option<tokio::sync::OwnedSemaphorePermit>,
 ) -> Result<Resolved, &'static str> {
     if !disclosure.live() {
         return Err("retired");
@@ -251,6 +255,7 @@ pub(super) fn resolve(
         value,
         held: std::sync::Arc::new(Held {
             _budget: budget,
+            _slot: slot,
             disclosure,
         }),
     })

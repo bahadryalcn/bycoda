@@ -1579,9 +1579,10 @@ async fn serve(
                                 tokio::spawn(async move {
                                     let Ok(permit) = slots.acquire_owned().await else { return; };
                                     if cancel.load(Ordering::Acquire) { return; }
-                                    let output = tokio::task::spawn_blocking(move || bulk::resolve(&route, &descriptor, deadline, &cancel,disclosure)).await.unwrap_or(Err("unavailable"));
+                                    // The permit travels inside the resolved value and is released
+                                    // with its process-wide budget, not when the result is queued.
+                                    let output = tokio::task::spawn_blocking(move || bulk::resolve(&route, &descriptor, deadline, &cancel,disclosure,Some(permit))).await.unwrap_or(Err("unavailable"));
                                     let _ = sender.send((id, output)).await;
-                                    drop(permit);
                                 });
                             },
                             Ok(None) => {
