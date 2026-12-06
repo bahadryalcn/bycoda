@@ -6,6 +6,7 @@ import type {
 } from "../../src/shared/model/host-contracts/session-search";
 import type { HostStore } from "../store";
 import { shownMessageText } from "../../src/features/sessions/model/messageText";
+import { foldSearchText } from "../../src/shared/lib/searchFold";
 
 const BLOCK_TEXT_MAX = 50_000;
 const SNIPPET_BEFORE = 60;
@@ -63,9 +64,18 @@ const docOf = (row: Record<string, unknown>): Doc => ({
   archived: Number(row.archived) === 1,
 });
 
+/**
+ * Search form of `text`: case-insensitive with the Turkish `I İ ı i` folded together. Every
+ * fold keeps the string length, so offsets found in it are offsets into `text`.
+ */
+function foldedOf(text: string): string {
+  const folded = foldSearchText(text);
+  return folded.length === text.length ? folded : text.toLowerCase();
+}
+
 /** Case-insensitive `[start, end)` ranges of every word occurrence inside `text`. */
 function rangesOf(text: string, words: string[]): [number, number][] {
-  const lower = text.toLowerCase();
+  const lower = foldedOf(text);
   const found: [number, number][] = [];
   for (const word of words) {
     for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length))
@@ -367,13 +377,28 @@ export class SessionSearch {
   }
 
   private words(query: string): string[] {
-    return [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))].slice(0, 8);
+    return [...new Set(foldSearchText(query).split(/\s+/).filter(Boolean))].slice(0, 8);
+  }
+
+  /**
+   * Trigram terms that must appear in a matching message. The index keeps the stored text as
+   * written and its tokenizer does not fold `İ`, so no term may contain an `i`-like letter
+   * (which could be `İ` or `ı` in the text); the exact, folded comparison happens afterwards.
+   */
+  private matchTerms(query: string, words: string[]): string[] {
+    const terms: string[] = [];
+    for (const raw of new Set(query.split(/\s+/).filter(Boolean))) {
+      if (!words.includes(foldSearchText(raw))) continue;
+      for (const part of raw.toLowerCase().split(/[iıİİ]/))
+        if (Array.from(part).length >= 3) terms.push(part);
+    }
+    return [...new Set(terms)];
   }
 
   /** Messages (FTS rows) containing every word, with their conversation, newest first. */
-  private async messageRows(words: string[], filters: Filters) {
+  private async messageRows(query: string, words: string[], filters: Filters) {
     const db = this.store.db;
-    const long = words.filter((word) => Array.from(word).length >= 3);
+    const long = this.matchTerms(query, words);
     const where: string[] = [];
     const args: (string | number)[] = [];
     let sql: string;
@@ -405,15 +430,20 @@ export class SessionSearch {
       where.push(`d.cwd_key IN (${[...filters.cwdKeys].map(() => "?").join(",")})`);
       args.push(...filters.cwdKeys);
     }
+    const limit = long.length ? MATCH_ROW_LIMIT : SCAN_ROW_LIMIT;
     const rows = await db
       .prepare(
-        `${sql}${where.length ? ` AND ${where.join(" AND ")}` : ""} ORDER BY d.updated_at DESC, f.rowid ASC LIMIT ${long.length ? MATCH_ROW_LIMIT : SCAN_ROW_LIMIT}`,
+        `${sql}${where.length ? ` AND ${where.join(" AND ")}` : ""} ORDER BY d.updated_at DESC, f.rowid ASC LIMIT ${limit}`,
       )
       .all(...args);
-    return rows.filter((row) => {
-      const text = String(row.text).toLowerCase();
-      return words.every((word) => text.includes(word));
-    });
+    return {
+      rows: rows.filter((row) => {
+        const text = foldedOf(String(row.text));
+        return words.every((word) => text.includes(word));
+      }),
+      // The cap cut the candidates off, so older conversations were not examined.
+      capped: rows.length >= limit,
+    };
   }
 
   private async titleDocs(words: string[], filters: Filters): Promise<Doc[]> {
@@ -442,7 +472,7 @@ export class SessionSearch {
       )
       .all(...args);
     return rows.map(docOf).filter((doc) => {
-      const title = doc.title.toLowerCase();
+      const title = foldedOf(doc.title);
       return words.every((word) => title.includes(word));
     });
   }
@@ -471,8 +501,8 @@ export class SessionSearch {
         updatedAt: doc.updatedAt,
         preview: doc.title,
       });
-    const rows = await this.messageRows(words, filters);
-    let truncated = false;
+    const { rows, capped } = await this.messageRows(input.query, words, filters);
+    let truncated = capped;
     for (const row of rows) {
       if (hits.length >= MESSAGE_HIT_LIMIT + titled.length) {
         truncated = true;
@@ -514,7 +544,8 @@ export class SessionSearch {
       ...(input.cwds?.length ? { cwdKeys: new Set(input.cwds.map(pathKey)) } : {}),
     };
     const groups = new Map<string, SessionContentSession>();
-    for (const row of await this.messageRows(words, filters)) {
+    const { rows, capped } = await this.messageRows(input.query, words, filters);
+    for (const row of rows) {
       const doc = docOf(row);
       let group = groups.get(doc.sessionId);
       if (!group) {
@@ -558,7 +589,7 @@ export class SessionSearch {
     const sessions = [...groups.values()].sort((a, b) => b.updatedAt - a.updatedAt);
     return {
       sessions: sessions.slice(0, SESSION_LIMIT),
-      truncated: sessions.length > SESSION_LIMIT,
+      truncated: sessions.length > SESSION_LIMIT || capped,
       pending: state.pending,
       ...(state.indexError ? { indexError: state.indexError } : {}),
     };

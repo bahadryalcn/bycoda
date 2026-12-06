@@ -94,6 +94,35 @@ it("indexes a long conversation in short transactions that let other requests th
   }
 });
 
+it("finds words with a capital İ typed either way and keeps highlight offsets", async () => {
+  const { store, id } = await setup();
+  const value = await store.session(id);
+  vi.spyOn(store, "session").mockImplementation(
+    async () =>
+      ({
+        ...value,
+        session: {
+          ...value.session,
+          title: "İstanbul API",
+          blocks: [{ id: "b1", role: "user", text: "İstanbul ofisi için deploy planı" }],
+        },
+      }) as never,
+  );
+  const search = new SessionSearch(store);
+  try {
+    for (const query of ["İstanbul", "istanbul", "ISTANBUL"]) {
+      const result = await search.searchContent({ query });
+      expect(result.sessions.map((session) => session.sessionId)).toEqual([id]);
+      expect(result.sessions[0]!.hits[0]!.ranges).toEqual([[0, 8]]);
+    }
+    const byTitle = await search.searchContent({ query: "API" });
+    expect(byTitle.sessions[0]!.titleRanges).toEqual([[9, 12]]);
+    expect(byTitle.truncated).toBe(false);
+  } finally {
+    search.close();
+  }
+});
+
 it("clears the rows of an indexing run that stopped before it finished", async () => {
   const { store, id } = await setup();
   const search = new SessionSearch(store);
