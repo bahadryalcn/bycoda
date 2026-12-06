@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { settleEditorDrafts } from "../../source-control/public/worktrees";
+import { flushEditorDrafts } from "../../files/public/editorDraftFlush";
 import { hostProjectFor } from "../../automations/model/hostAutomationClient";
 import { machineCapabilities } from "../../automations/model/machineSnapshot";
 import { remoteRequest } from "../../connections/model/connections";
@@ -21,6 +22,7 @@ vi.mock("../../automations/model/hostAutomationClient", () => ({
 vi.mock("../../automations/model/machineSnapshot", () => ({ machineCapabilities: vi.fn() }));
 vi.mock("../../connections/model/connections", () => ({ remoteRequest: vi.fn() }));
 vi.mock("../../source-control/public/worktrees", () => ({ settleEditorDrafts: vi.fn() }));
+vi.mock("../../files/public/editorDraftFlush", () => ({ flushEditorDrafts: vi.fn() }));
 const local = { id: "local-machine", environmentId: "env-local" };
 const remote = { id: "remote-machine", environmentId: "env-remote" };
 beforeEach(() => {
@@ -137,6 +139,7 @@ describe("local managed cleanup", () => {
       throw new Error(`Unexpected command ${command}`);
     });
     vi.mocked(settleEditorDrafts).mockResolvedValue(undefined);
+    vi.mocked(flushEditorDrafts).mockResolvedValue(undefined);
   });
   const preview = () =>
     workspaceRequest(
@@ -154,8 +157,10 @@ describe("local managed cleanup", () => {
       "workspaces.cleanup.plan",
       "workspaces.cleanup.apply",
     ]);
-    // Pending editor text goes to the Host first, before each of the two requests.
-    expect(settleEditorDrafts).toHaveBeenCalledTimes(2);
+    // Pending editor text goes to the Host before the preview, and files open in the previewed
+    // folder are checked before it is kept and again before the apply.
+    expect(flushEditorDrafts).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(settleEditorDrafts).mock.calls).toEqual([[plan.path], [plan.path]]);
     expect(
       vi
         .mocked(invoke)
@@ -189,10 +194,19 @@ describe("local managed cleanup", () => {
     expect(remoteRequest).not.toHaveBeenCalled();
   });
 
-  it("stops before any request when pending editor text cannot be handed to the Host", async () => {
+  it("sends no apply while text open in the folder cannot reach the Host", async () => {
+    vi.mocked(remoteRequest).mockResolvedValueOnce(plan);
     vi.mocked(settleEditorDrafts).mockRejectedValue(new Error("flush failed"));
     await expect(preview()).rejects.toThrow("flush failed");
+    vi.mocked(remoteRequest).mockClear();
+    await expect(applyPlan()).rejects.toThrow();
     expect(remoteRequest).not.toHaveBeenCalled();
+  });
+
+  it("does not let a failing editor outside the folder stop the preview", async () => {
+    vi.mocked(remoteRequest).mockResolvedValueOnce(plan);
+    vi.mocked(flushEditorDrafts).mockRejectedValue(new Error("other project"));
+    await expect(preview()).resolves.toEqual(plan);
   });
 
   it("rejects a plan for another workspace or revision", async () => {

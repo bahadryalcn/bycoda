@@ -107,8 +107,11 @@ export async function runDesktopLiveTick(deps: {
   /** Receives the event kinds the Host pushes to phones itself; empty when none, unreachable or failed. */
   hostPush?: (kinds: readonly string[]) => void;
   request: (payload: DesktopLivePayload) => Promise<DesktopLiveResult | undefined>;
-  /** Writes pending editor edits to the Host; a removal lease is refused when it rejects. */
-  flushEditors?: () => Promise<void>;
+  /**
+   * Writes pending editor edits to the Host; a removal lease for `path` is refused when it
+   * rejects for a file open inside that folder.
+   */
+  flushEditors?: (path: string) => Promise<void>;
   projectDirectory?: () => DesktopProjectDirectory;
   inbox?: DesktopInboxRunner;
   /** Phones' unlock requests, run with this window's password check; absent on older hosts. */
@@ -221,8 +224,8 @@ export async function runDesktopLiveTick(deps: {
     // The Host checks unsaved editor text against its own draft store, which lags the editors by
     // a debounce: hand the pending edits over first, and refuse the grant (reason "editors")
     // when that fails. The native command then covers terminals only.
-    if (!release && deps.flushEditors) {
-      const flushed = await deps.flushEditors().then(
+    if (typeof job.path === "string" && deps.flushEditors) {
+      const flushed = await deps.flushEditors(job.path).then(
         () => true,
         () => false,
       );

@@ -2,6 +2,7 @@ import { normalizeLineBreaks, restoreMixedLineEndings } from "../editor/editorDo
 import { isTauri } from "@tauri-apps/api/core";
 import { forgetHostEditorDraft, hostEditorDraftInvoke } from "./editorDraftHost";
 import { z } from "zod";
+import { isEqualOrInside } from "../../../shared/lib/paths";
 import {
   rendererPersistenceDrain,
   type PersistenceDrainRegistry,
@@ -319,9 +320,7 @@ function exceedsUtf8Limit(doc: DocumentState, raw: EditorDraftCaptureInput): boo
   const over = (value: string | { readonly length: number; toString(): string }) =>
     value.length * 3 > MAX_TEXT && encoder.encode(value.toString()).length > MAX_TEXT;
   if (!Number.isSafeInteger(raw.text.length) || raw.text.length > MAX_TEXT) return false;
-  return (
-    (doc.validBaseline !== raw.diskBaseline && over(raw.diskBaseline)) || over(raw.text)
-  );
+  return (doc.validBaseline !== raw.diskBaseline && over(raw.diskBaseline)) || over(raw.text);
 }
 
 type ManagerOptions = {
@@ -641,7 +640,10 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
     });
   }
   if (options.registry) attachRegistry(options.registry);
-  /** Forgets closed documents with nothing left to write, so tabs opened over time never fill the table. */
+  /**
+   * Forgets closed documents with nothing left to write, so tabs opened over time never fill the
+   * table. A closed document's error never clears (it writes no more), so it does not keep it.
+   */
   function pruneSettledDocuments() {
     for (const [key, doc] of documents) {
       if (
@@ -651,8 +653,7 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
         doc.jobs.size > 0 ||
         doc.reports.size > 0 ||
         doc.pending ||
-        doc.uncertain ||
-        doc.error
+        doc.uncertain
       )
         continue;
       documents.delete(key);
@@ -769,13 +770,13 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
           : exceedsUtf8Limit(doc, raw)
             ? new EditorDraftPersistenceError("capacity")
             : !/^[A-Za-z0-9._:-]{1,512}$/.test(doc.id) ||
-              !raw.captureId ||
-              !Number.isSafeInteger(raw.text.length) ||
-              raw.text.length > MAX_TEXT ||
-              !baselineValid(doc, raw.diskBaseline) ||
-              !["lf", "crlf", "cr"].includes(raw.eol)
-            ? new EditorDraftPersistenceError("invalid-capture")
-            : undefined;
+                !raw.captureId ||
+                !Number.isSafeInteger(raw.text.length) ||
+                raw.text.length > MAX_TEXT ||
+                !baselineValid(doc, raw.diskBaseline) ||
+                !["lf", "crlf", "cr"].includes(raw.eol)
+              ? new EditorDraftPersistenceError("invalid-capture")
+              : undefined;
         if (!invalid) {
           const retained = new Set<Captured>([value]);
           for (const other of documents.values()) {
@@ -1103,13 +1104,19 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
         saveReports: state.saveReports,
       });
     },
-    async flush() {
+    /**
+     * Writes every pending edit, then rejects for an open document whose text the Host may not
+     * have. With `root`, only documents inside that folder count, so a failing editor elsewhere
+     * does not block removing an unrelated worktree.
+     */
+    async flush(root?: string) {
       await flushJobs();
       for (const doc of documents.values()) {
         // A closed document never writes again, so its error cannot clear and holds nothing open.
-        if (doc.error && !doc.disposed) throw doc.error;
+        if (doc.disposed || (root !== undefined && !isEqualOrInside(doc.path, root))) continue;
+        if (doc.error) throw doc.error;
         // Too large for a copy: the Host cannot see this open text, so it must not be removed.
-        if (doc.uncopied && !doc.disposed) throw new EditorDraftPersistenceError("capacity");
+        if (doc.uncopied) throw new EditorDraftPersistenceError("capacity");
       }
     },
   };
@@ -1137,8 +1144,8 @@ if (typeof window !== "undefined") {
 }
 export const bindEditorDraftDocument = defaultManager.bindDocument;
 /**
- * Writes every pending edit to the Host now and rejects when any write failed. Edits are
- * debounced (about 1.5 s, at most 5 s), so a Host-side check of unsaved text only sees them after
- * this resolves.
+ * Writes every pending edit to the Host now and rejects when an open document (inside `root`, when
+ * given) failed to write. Edits are debounced (about 1.5 s, at most 5 s), so a Host-side check of
+ * unsaved text only sees them after this resolves.
  */
 export const flushEditorDrafts = defaultManager.flush;

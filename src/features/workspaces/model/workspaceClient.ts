@@ -194,9 +194,9 @@ const localCleanupPlans = new Map<string, { path: string; branchRef: string }>()
 
 /**
  * This computer's Host removes the folder, but unsaved editor text and terminals live in this
- * desktop. Pending edits go to the Host first (it refuses while it holds unsaved text), and the
- * native layer refuses while a terminal here runs in the folder, at preview and again before the
- * apply. The Host re-checks terminals under its removal lease.
+ * desktop. Edits open in the folder must reach the Host (it refuses while it holds unsaved text),
+ * and the native layer refuses while a terminal here runs in the folder, at preview and again
+ * before the apply. The Host re-checks terminals under its removal lease.
  */
 // shortcut: previews are remembered in this window only; applying from another window or after a
 // restart asks for a new preview. Upgrade if cleanup must continue across windows.
@@ -206,8 +206,11 @@ async function guardedLocalCleanup<T>(
   send: () => Promise<T>,
 ): Promise<T> {
   const { settleEditorDrafts } = await import("../../source-control/public/worktrees");
-  await settleEditorDrafts();
   if (method === "workspaces.cleanup.plan") {
+    // Hand pending edits over so the preview sees them; a failing editor only counts when it is
+    // open in the previewed folder, checked below once the preview names it.
+    const { flushEditorDrafts } = await import("../../files/public/editorDraftFlush");
+    await flushEditorDrafts().catch(() => undefined);
     const plan = await send();
     const { token, path, branchRef, workspaceId, expectedRevision } = plan as {
       token?: unknown;
@@ -220,12 +223,14 @@ async function guardedLocalCleanup<T>(
       throw new Error("The Host returned no cleanup preview.");
     if (workspaceId !== input.workspaceId || expectedRevision !== input.expectedRevision)
       throw new Error("Workspace cleanup identity or revision changed; preview again");
+    await settleEditorDrafts(path);
     await invoke("desktop_worktree_terminal_check", { path });
     localCleanupPlans.set(token, { path, branchRef });
     return plan;
   }
   const planned = localCleanupPlans.get(String(input.planToken));
   if (!planned) throw new Error(t("This preview expired. Close it and open it again."));
+  await settleEditorDrafts(planned.path);
   await invoke("desktop_worktree_terminal_check", { path: planned.path });
   const receipt = (await send()) as { workspaceId?: unknown; retainedBranchRef?: unknown };
   if (receipt.workspaceId !== input.workspaceId || receipt.retainedBranchRef !== planned.branchRef)

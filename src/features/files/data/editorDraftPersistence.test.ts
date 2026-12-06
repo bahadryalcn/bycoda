@@ -545,6 +545,45 @@ describe("Native editor full capture ownership", () => {
     await expect(f.manager.flush()).resolves.toBeUndefined();
   });
 
+  it("lets an open document's error block only a flush of the folder that holds it", async () => {
+    const f = nativeFixture();
+    const rejected = f.doc.capture({ ...input("invalid"), eol: "bad" as any });
+    await f.doc.ready;
+    await expect(rejected.persisted).rejects.toMatchObject({ code: "invalid-capture" });
+    // The document is /fixture/file.txt and stays open.
+    await expect(f.manager.flush("/fixture")).rejects.toMatchObject({ code: "invalid-capture" });
+    await expect(f.manager.flush("/fixture-other")).resolves.toBeUndefined();
+    await expect(f.manager.flush("/elsewhere/worktree")).resolves.toBeUndefined();
+  });
+
+  it("scopes an oversized open edit the Host has no copy of to its own folder", async () => {
+    const f = nativeFixture();
+    await f.doc.ready;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    f.doc.capture(input("x".repeat(2 * 1024 * 1024 + 1)));
+    await expect(f.manager.flush("/fixture")).rejects.toMatchObject({ code: "capacity" });
+    await expect(f.manager.flush("/elsewhere")).resolves.toBeUndefined();
+    vi.mocked(console.warn).mockRestore();
+  });
+
+  it("forgets a closed document even when its last write failed", async () => {
+    const f = nativeFixture();
+    const rejected = f.doc.capture({ ...input("invalid"), eol: "bad" as any });
+    await f.doc.ready;
+    await expect(rejected.persisted).rejects.toMatchObject({ code: "invalid-capture" });
+    f.doc.dispose();
+    for (let n = 0; n < 256; n++) {
+      const lease = f.manager.bindDocument({
+        documentId: `tab-${n}`,
+        path: `/fixture/${n}.txt`,
+        origin: "local-native",
+      });
+      await lease.ready;
+      lease.dispose();
+    }
+    expect(f.manager.observation().documents).toBeLessThanOrEqual(256);
+  });
+
   it("skips an oversized capture without raising a draft error", async () => {
     const f = nativeFixture();
     await f.doc.ready;

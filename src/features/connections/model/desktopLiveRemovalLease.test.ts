@@ -11,7 +11,7 @@ const clientId = "11111111-1111-4111-8111-111111111111";
 const job = { id: "22222222-2222-4222-8222-222222222222", clientId, path: "/work/tree" };
 
 /** Runs a tick that receives `job`, then a second tick that reports the answer to the Host. */
-async function answerLease(flushEditors: () => Promise<void>) {
+async function answerLease(flushEditors: (path: string) => Promise<void>) {
   const sent: DesktopLivePayload[] = [];
   const results: DesktopLiveResult[] = [
     { removalLease: { jobs: [job], acked: [] } },
@@ -34,8 +34,9 @@ beforeEach(() => {
 it("hands pending editor text to the Host before it grants a removal lease", async () => {
   const order: string[] = [];
   invoke.mockImplementation(async (command) => void order.push(command));
-  const reply = await answerLease(async () => void order.push("flush"));
-  expect(order).toEqual(["flush", "desktop_worktree_removal_lease"]);
+  const reply = await answerLease(async (path) => void order.push(`flush ${path}`));
+  // Only files open in the leased folder can refuse it.
+  expect(order).toEqual([`flush ${job.path}`, "desktop_worktree_removal_lease"]);
   // The grant covers terminals only: no claim about editors travels with it.
   expect(reply).toEqual({ id: job.id, granted: true, release: false });
 });
