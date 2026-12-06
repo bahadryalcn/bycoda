@@ -17,7 +17,7 @@ export type NeedsHumanHooks = {
   /** Called after an item is stored. The UI turns it into a notice; failures are ignored. */
   onOpened?(item: NeedsHumanItem): void;
   /** Called after the owner resolves an item. Moving the job from review back to queued belongs here. */
-  onResolved?(item: NeedsHumanItem): Promise<void> | void;
+  onResolved?(item: NeedsHumanItem, principal: SocialPrincipal): Promise<void> | void;
 };
 
 /**
@@ -79,7 +79,10 @@ export class NeedsHumanQueue {
     return (await this.list()).length;
   }
 
-  /** Owner only. Resolving an item twice returns the stored item without a second resume. */
+  /**
+   * Owner only. Resolving an item also resolves any sibling open items for the same job,
+   * and resolving an item twice returns the stored item without a second resume.
+   */
   async resolve(id: string, principal: SocialPrincipal): Promise<NeedsHumanItem> {
     if (principal.kind !== "owner")
       throw new Error("Only the owner can resolve a waiting browser task.");
@@ -87,12 +90,18 @@ export class NeedsHumanQueue {
       const current = await this.records.get(id);
       if (!current) throw new Error("Waiting browser task was not found.");
       if (current.resolvedAt !== undefined) return { item: current, changed: false };
-      return {
-        item: await this.records.put({ ...current, resolvedAt: this.now() }),
-        changed: true,
-      };
+      const resolvedAt = this.now();
+      const resolved = await this.records.put({ ...current, resolvedAt });
+      if (current.jobId) {
+        const siblings = (await this.records.list()).filter(
+          (row) =>
+            row.id !== current.id && row.resolvedAt === undefined && row.jobId === current.jobId,
+        );
+        for (const sibling of siblings) await this.records.put({ ...sibling, resolvedAt });
+      }
+      return { item: resolved, changed: true };
     });
-    if (changed) await this.hooks.onResolved?.(item);
+    if (changed) await this.hooks.onResolved?.(item, principal);
     return item;
   }
 }

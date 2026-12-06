@@ -61,7 +61,11 @@ import { enabledOAuthPlatform } from "./oauth/registry";
 import { FACEBOOK_PRIVATE_REPLY_WINDOW_MS } from "../../src/integrations/social/adapters/facebook-engagement";
 import { isPermanentRefreshFailure } from "./oauth/refresh-error";
 import { readInboxSettings } from "./inbox/inbox-settings";
-import { holdForHuman, requeueJobForHuman } from "./execution/social-human-review";
+import {
+  holdForHuman,
+  requeueJobForHuman,
+  SocialJobNotFoundError,
+} from "./execution/social-human-review";
 import { osSecretValues } from "../secrets/secret-store";
 import { storeXLiveKey } from "./core/x-live-key";
 import {
@@ -1218,7 +1222,7 @@ export class SocialService implements SocialServiceApi {
   }
   private async job(id: string): Promise<SocialJob> {
     const row = await this.store.db.prepare("SELECT value FROM social_jobs_all WHERE id=?").get(id);
-    if (!row) throw new Error("Social job not found.");
+    if (!row) throw new SocialJobNotFoundError();
     return JSON.parse(String(row.value)) as SocialJob;
   }
   async writeJob(job: SocialJob): Promise<SocialJob> {
@@ -5020,7 +5024,9 @@ export class SocialService implements SocialServiceApi {
   }
   async requeueForHuman(p: SocialPrincipal, jobId: string): Promise<SocialJob> {
     this.owner(p);
-    return await this.writeJob(requeueJobForHuman(await this.job(jobId), this.now()));
+    return await this.transaction(
+      async () => await this.writeJob(requeueJobForHuman(await this.job(jobId), this.now())),
+    );
   }
   private async createRule(
     p: SocialPrincipal,
@@ -5737,7 +5743,8 @@ export class SocialService implements SocialServiceApi {
           // A write may have rescheduled while the delay was read; that newer, sooner tick wins.
           if (stale()) return;
           this.scheduleTick(next);
-        });
+        })
+        .catch((error) => console.error("Social scheduling failed:", error));
     };
     // `this.timer` stays set while a tick runs: it also tells snapshots the scheduler is online.
     // A write's `wake()` reschedules from inside that write's database scope. The tick must not
