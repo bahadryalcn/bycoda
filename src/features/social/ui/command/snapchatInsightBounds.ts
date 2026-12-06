@@ -1,5 +1,6 @@
 import type { DateRange } from "../../../../shared/ui/date-time/values";
 import { dateKey } from "../../../../shared/ui/date-time/values";
+import { utcDay } from "../../../../shared/lib/time/timestamps";
 
 const DAY_MS = 86_400_000;
 
@@ -15,12 +16,12 @@ export function snapchatInsightBounds(
   if (!range) return {};
   const end = new Date(range.end);
   end.setDate(end.getDate() + 1);
-  const utcToday = now.toISOString().slice(0, 10);
+  const utcToday = utcDay(now);
   let endDate = dateKey(end);
   if (endDate > utcToday) endDate = utcToday;
   let startDate = dateKey(range.start);
   if (startDate >= endDate) {
-    startDate = new Date(Date.parse(`${endDate}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+    startDate = utcDay(Date.parse(`${endDate}T00:00:00Z`) - DAY_MS);
   }
   return { startDate, endDate };
 }

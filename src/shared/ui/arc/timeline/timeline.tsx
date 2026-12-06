@@ -1,6 +1,7 @@
 "use client";
 
 import { dateTimeFormat } from "../../../lib/intl";
+import { utcDay } from "../../../lib/time/timestamps";
 
 import {
   createContext,
@@ -175,7 +176,7 @@ export function dayKey(time: number, timeZone: string) {
 /** The calendar day before a `YYYY-MM-DD` key. Day length varies across DST, so never subtract 24 hours. */
 export function previousDayKey(key: string) {
   const [year, month, day] = key.split("-").map(Number);
-  return new Date(Date.UTC(year!, month! - 1, day! - 1)).toISOString().slice(0, 10);
+  return utcDay(Date.UTC(year!, month! - 1, day! - 1));
 }
 
 function relative(time: number, now: number) {
