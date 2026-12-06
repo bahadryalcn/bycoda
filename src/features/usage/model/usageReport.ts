@@ -24,7 +24,10 @@ import {
   type UsageMonthWindow,
 } from "./usageWindows";
 
-/** Read-only report shared by voice and the dashboard link; figures come from the dashboard's own math. */
+/**
+ * Read-only report shared by voice and the dashboard link; figures come from the dashboard's own
+ * math over this computer's sources only, and the dashboard link is scoped to this machine.
+ */
 export type UsageReportPeriod = "month-to-date" | "last-30-days" | "monthly-history";
 export type UsageReportMetric = "cost" | "tokens";
 

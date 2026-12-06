@@ -1,5 +1,6 @@
 import {
   emptyUsageFilters,
+  LOCAL_USAGE_MACHINE,
   type UsageFilters,
   type UsageMetric,
   type UsageResolution,
@@ -26,6 +27,14 @@ export type UsageViewIntent = {
   resolution: UsageResolution;
 };
 
+/**
+ * The report reads only this computer's provider logs and turns, so the dashboard it opens is
+ * scoped to this machine too; otherwise other saved machines' rows would raise its totals.
+ */
+function thisMachineFilters(): UsageFilters {
+  return { ...emptyUsageFilters(), machine: [LOCAL_USAGE_MACHINE.id] };
+}
+
 function intentFor(
   period: UsageReportPeriod,
   window: UsageWindow,
@@ -44,7 +53,7 @@ function intentFor(
 
 /** The dashboard settings that show exactly what a report summarized. */
 export function usageIntentFor(report: UsageReport): UsageViewIntent {
-  const filters = emptyUsageFilters();
+  const filters = thisMachineFilters();
   if (report.filters.provider) filters.provider = [report.filters.provider];
   if (report.filters.model) filters.model = [report.filters.model];
   if (report.filters.project) filters.project = [report.filters.project];
@@ -65,7 +74,7 @@ export function usageIntentForRequest(
   request: UsageReportRequest,
   now: number,
 ): { intent: UsageViewIntent; skipped: ("provider" | "model")[] } {
-  const filters = emptyUsageFilters();
+  const filters = thisMachineFilters();
   if (request.projectPath) filters.project = [pathKey(request.projectPath)];
   return {
     intent: intentFor(
