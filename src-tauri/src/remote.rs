@@ -1185,6 +1185,15 @@ fn rpc_transport_failure(error: &ureq::Transport, method: &str) -> String {
     format!("The host request did not complete [{code}] ({method}). {remedy}")
 }
 
+/// A request through a live ssh whose path to the server went silent (a network or
+/// VPN switch) times out or is cut instead of being refused; the tunnel probe decides.
+fn tunnel_may_be_silent(error: &str) -> bool {
+    error.starts_with("The host request did not complete")
+        && ["[RPC_TIMEOUT]", "[RPC_HOST_UNAVAILABLE]", "[RPC_CONNECTION_INTERRUPTED]"]
+            .iter()
+            .any(|code| error.contains(code))
+}
+
 /// Only a failed address lookup or proxy connection proves the request body was never
 /// sent. A reset, EOF, timeout or unreadable response can follow a delivered command.
 fn transport_failure_proves_unsent(error: &str) -> bool {
@@ -1342,17 +1351,19 @@ fn machine_rpc_for_consumer(
                     }
                     other => other,
                 };
-                if response
-                    .as_ref()
-                    .err()
-                    .is_some_and(|error| error.starts_with("Machine is unreachable"))
-                {
-                    if let Some(lease) = &lease {
+                if let (Some(lease), Some(error)) = (&lease, response.as_ref().err()) {
+                    if error.starts_with("Machine is unreachable") {
                         // Probe first: a failed request on a live tunnel (a sleep gap, a
                         // slow Host) must not rebuild it.
                         state.tunnels.invalidate_unless_healthy(&machine.id, lease);
                         // Pooled WS links of this machine are retired even when the tunnel
                         // survives, so a half-open socket does not linger.
+                        state.invalidate_ws(&machine.id);
+                    } else if tunnel_may_be_silent(error)
+                        && state.tunnels.invalidate_unless_healthy(&machine.id, lease)
+                    {
+                        // ssh still accepts on its listener after a network switch, so
+                        // the request timed out or was cut instead of being refused.
                         state.invalidate_ws(&machine.id);
                     }
                 }

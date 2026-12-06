@@ -832,6 +832,23 @@ fn a_tunnel_host_refusal_keeps_an_ambiguous_request_outcome_unknown() {
     }
 }
 
+// Regression for #1853: a live but silent tunnel times out or cuts requests instead of
+// refusing them, and only "Machine is unreachable" used to probe it.
+#[test]
+fn timed_out_or_cut_requests_probe_the_tunnel() {
+    for silent in ["RPC_TIMEOUT", "RPC_HOST_UNAVAILABLE", "RPC_CONNECTION_INTERRUPTED"] {
+        let error = format!("The host request did not complete [{silent}] (projects.list).");
+        assert!(super::tunnel_may_be_silent(&error), "{error}");
+    }
+    for other in [
+        "The host request did not complete [RPC_DNS] (projects.list).",
+        "The host request did not complete [RPC_PROTOCOL] (projects.list).",
+        "Host is not running on the machine. Start bycoda Host there, then reconnect.",
+    ] {
+        assert!(!super::tunnel_may_be_silent(other), "{other}");
+    }
+}
+
 #[test]
 fn a_host_that_accepts_a_command_then_disconnects_is_not_sent_it_again() {
     use std::io::{BufRead, BufReader};
