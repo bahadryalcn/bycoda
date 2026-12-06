@@ -447,6 +447,14 @@ describe("picker provider visibility", () => {
     expect(showProviderInModelPicker("pi", false, true)).toBe(false);
     expect(showProviderInModelPicker("pi", true, true)).toBe(true);
   });
+
+  it("keeps the ACP Agent provider's saved choices when they are read back", () => {
+    savePickerProviderVisible("acp", false);
+    expect(isPickerProviderVisible("acp")).toBe(false);
+    saveLastModelChoice("acp", "acp:agent-1");
+    expect(loadLastModelChoice()).toEqual({ harness: "acp", model: "acp:agent-1" });
+    expect(loadDefaultModels()).toMatchObject({ acp: "acp:agent-1" });
+  });
 });
 
 describe("models turned off in settings", () => {

@@ -262,6 +262,7 @@ const HARNESS_ORDER: HarnessId[] = [
   "fx",
   "hermes",
   "antigravity",
+  "acp",
 ];
 
 const EMPTY_MODELS: AgentModel[] = [];
