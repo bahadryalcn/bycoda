@@ -107,6 +107,51 @@ it.each(["sessions", "tasks", "automations"])(
   },
 );
 
+it("shows a failed read or pre-effect refusal to the model instead of wedging the run as unknown", async () => {
+  const tools = toolPorts();
+  const f = await fixture(tools);
+  tools.call = vi.fn(async (call) => {
+    if (call.action === "tasks.list") throw new Error("Project is not visible to this Room.");
+    throw Object.assign(new Error("Assistant permission does not allow this operation."), {
+      preEffect: true,
+    });
+  });
+  const prompts: string[] = [];
+  vi.mocked(runHarnessTextPrompt).mockImplementation(async (request) => {
+    await request.onRetired!({ original: request.retirementIdentity!, cleanupSuccess: true });
+    prompts.push(request.prompt);
+    return JSON.stringify(
+      prompts.length === 1
+        ? { kind: "read", source: "tasks", projectId: "hidden" }
+        : prompts.length === 2
+          ? { kind: "tool", family: "conversation", action: "tasks.create", input: {} }
+          : { kind: "answer", text: "Nothing I can do" },
+    );
+  });
+  const result = await f.ports.execute(f.input);
+  expect(result.outcome?.status).toBe("succeeded");
+  expect(prompts.at(-1)).toContain("Project is not visible to this Room.");
+  expect(prompts.at(-1)).toContain("Assistant permission does not allow this operation.");
+});
+
+it("keeps a mutation that failed after dispatch unknown", async () => {
+  const tools = toolPorts();
+  const f = await fixture(tools);
+  tools.call = vi.fn(async () => {
+    throw new Error("Connection lost");
+  });
+  vi.mocked(runHarnessTextPrompt).mockImplementation(async (request) => {
+    await request.onRetired!({ original: request.retirementIdentity!, cleanupSuccess: true });
+    return JSON.stringify({
+      kind: "tool",
+      family: "conversation",
+      action: "tasks.create",
+      input: {},
+    });
+  });
+  await expect(f.ports.execute(f.input)).rejects.toThrow("Connection lost");
+});
+
 it("retains original tool ownership after Stop until the dispatcher physically settles", async () => {
   const tools = toolPorts();
   const f = await fixture(tools);

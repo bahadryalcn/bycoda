@@ -259,6 +259,14 @@ export function roomManagementInput(
   return result;
 }
 
+/** Marks a refusal raised before any effect (`preEffect`, as `VoiceToolError` declares it), so
+ * the action journal and Room automations settle it as failed instead of an unknown outcome. */
+export function preEffectError(error: unknown): Error {
+  const marked = error instanceof Error ? error : new Error(String(error));
+  Object.assign(marked, { preEffect: true });
+  return marked;
+}
+
 /** Shared admission boundary. The caller supplies the live owner authority, never a token. */
 export function createRoomManagementDispatcher(ports: {
   environmentId: string;
@@ -293,37 +301,43 @@ export function createRoomManagementDispatcher(ports: {
       )
         throw new Error("Room thread identity or target changed.");
     };
-    if (
-      !call.threadId ||
-      !call.requestId ||
-      call.requestId.length > 200 ||
-      !call.input ||
-      typeof call.input !== "object" ||
-      Array.isArray(call.input)
-    )
-      throw new Error("Invalid Room management request.");
-    if (call.family === "conversation") {
-      if (isAssistantObservationAction(call.action))
-        validateAssistantObservationInput(call.action, call.input);
-      else validateConversationTool(call.action, call.input);
-    } else {
+    // Every refusal up to the effect proves nothing ran: callers settle it as failed, not unknown.
+    const admit = async () => {
       if (
-        !call.projectId &&
-        !(call.family === "social" && (call.accountId || call.action === "accounts.list"))
+        !call.threadId ||
+        !call.requestId ||
+        call.requestId.length > 200 ||
+        !call.input ||
+        typeof call.input !== "object" ||
+        Array.isArray(call.input)
       )
+        throw new Error("Invalid Room management request.");
+      if (call.family === "conversation") {
+        if (isAssistantObservationAction(call.action))
+          validateAssistantObservationInput(call.action, call.input);
+        else validateConversationTool(call.action, call.input);
+      } else {
+        if (
+          !call.projectId &&
+          !(call.family === "social" && (call.accountId || call.action === "accounts.list"))
+        )
+          throw new Error(
+            "Choose a visible project or authorized social account for this Room tool family.",
+          );
+        parseVoiceToolCall(call);
+      }
+      if (!roomManagementToolAllowed(call.family, call.action, call.projectId))
         throw new Error(
-          "Choose a visible project or authorized social account for this Room tool family.",
+          "This Room operation requires another owner workflow or an explicit project.",
         );
-      parseVoiceToolCall(call);
-    }
-    if (!roomManagementToolAllowed(call.family, call.action, call.projectId))
-      throw new Error(
-        "This Room operation requires another owner workflow or an explicit project.",
-      );
-    await check();
-    if (call.projectId && !(await ports.visibleProject(call.projectId, call.threadId, admission)))
-      throw new Error(PROJECT_NOT_VISIBLE);
-    await check();
+      await check();
+      if (call.projectId && !(await ports.visibleProject(call.projectId, call.threadId, admission)))
+        throw new Error(PROJECT_NOT_VISIBLE);
+      await check();
+    };
+    await admit().catch((error: unknown) => {
+      throw preEffectError(error);
+    });
     const captured = { open: true, projects: new Map<string, string>() };
     let raw: unknown;
     try {

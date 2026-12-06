@@ -13,6 +13,7 @@ import { readRoomWeb } from "./room-web";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import type { RoomAutomationSources, RoomAutomationTools } from "./room-tools";
 import { roomManagementInput } from "../assistant/management/assistant-management-dispatch";
+import { roomOperationReadOnly } from "../assistant/management/assistant-permissions";
 import { RoomToolRetiredError } from "./room-command-lifetime";
 
 const response = z.discriminatedUnion("kind", [
@@ -239,8 +240,33 @@ export function roomAutomationPorts(
             try {
               value = await tools.call(call, sources, current, controller.signal);
             } catch (error) {
-              if (error instanceof RoomToolRetiredError) physicalSafe = true;
-              throw error;
+              if (error instanceof RoomToolRetiredError) {
+                physicalSafe = true;
+                throw error;
+              }
+              // A read, or a refusal raised before any effect, settled with nothing changed: the
+              // model sees the error and can correct its call, as in an interactive Room turn.
+              // Only a mutation that may have taken effect keeps the run's outcome unknown.
+              const nothingChanged =
+                roomOperationReadOnly(call) ||
+                (!!error &&
+                  typeof error === "object" &&
+                  "preEffect" in error &&
+                  error.preEffect === true);
+              if (!nothingChanged) throw error;
+              physicalSafe = true;
+              if (controller.signal.aborted) throw error;
+              await assert(current);
+              transcript.push(
+                JSON.stringify({
+                  tool: `${call.family}:${call.action}`,
+                  error:
+                    error instanceof Error
+                      ? truncateGraphemes(error.message, 1000)
+                      : "Room tool failed.",
+                }),
+              );
+              continue;
             }
             physicalSafe = true;
             await assert(current);

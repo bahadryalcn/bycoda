@@ -15,6 +15,7 @@ import { conversationSessionPage } from "../../src/shared/model/conversationSess
 import {
   createRoomManagementDispatcher,
   hasRoomProjectCapture,
+  preEffectError,
   roomAccountResult,
   roomManagementDiscovery,
 } from "../assistant/management/assistant-management-dispatch";
@@ -1042,7 +1043,9 @@ export function registerRoomManagement(
   });
   dependencies.assistantPorts.roomManagement = async (call, admission) => {
     if (!(await dependencies.assistant.roomActions.allowed(call)))
-      throw new Error("Assistant permission does not allow this operation or project.");
+      throw preEffectError(
+        new Error("Assistant permission does not allow this operation or project."),
+      );
     const ownedAdmission = dependencies.assistant.roomActions.capture(call, admission);
     return dependencies.assistant.actionJournal.run(
       call,
