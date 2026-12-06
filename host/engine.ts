@@ -1668,15 +1668,10 @@ export class HostEngine {
     for (const state of await store.startupStates()) {
       if (!this.managedTurns && state.workspaceId) continue;
       if (managedOnly && !state.workspaceId) continue;
-      // An idle managed conversation needs no provider until an explicit operation.
-      // Its exact workspace and authority are validated when that operation loads it.
+      // An idle or interrupted managed conversation needs no provider until an explicit
+      // operation. Its exact workspace and authority are validated when that operation loads it.
       // Authority heads persist across restarts, so they must not force a parse here.
-      if (
-        this.managedTurns &&
-        state.workspaceId &&
-        state.status === "idle" &&
-        !state.shellRunning
-      ) {
+      if (this.managedTurns && state.workspaceId && !state.running && !state.shellRunning) {
         this.deferredManagedBindings.set(state.id, {
           projectId: state.projectId,
           revision: state.revision,
