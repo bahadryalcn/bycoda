@@ -245,8 +245,7 @@ async function modelFiles(
       if (config.discovery.extraFolders.includes(folder)) markIncomplete();
       continue;
     }
-    const result = await scanModelFolder(folder, budget, (file) => {
-      const name = basename(file);
+    const result = await scanModelFolder(folder, budget, (file, name) => {
       const match = catalogFileMatches(catalog, name)[0];
       candidates.push({
         id: `model:${file}`,
