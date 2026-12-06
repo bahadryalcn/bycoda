@@ -38,18 +38,26 @@ struct Access {
     machine: StoredMachine,
     endpoint: String,
     store: PathBuf,
+    /// The SSH tunnel that owns `endpoint`'s local port. A route switch, reconnect or
+    /// rebuild replaces it with another port, so the gateway stops being current then.
+    tunnel: Option<(AppHandle, crate::remote_ssh::TunnelLease)>,
 }
 impl Reader for Access {
     fn current(&self) -> bool {
-        read(&self.store).is_ok_and(|machines| {
-            machines.iter().any(|machine| {
-                machine.id == self.machine.id
-                    && machine.environment_id == self.machine.environment_id
-                    && machine.token == self.machine.token
-                    && machine.endpoint == self.machine.endpoint
-                    && machine.ssh == self.machine.ssh
+        let tunnel_current = self.tunnel.as_ref().is_none_or(|(app, lease)| {
+            app.try_state::<RemoteConnections>()
+                .is_some_and(|state| state.tunnels.is_current(&self.machine.id, lease))
+        });
+        tunnel_current
+            && read(&self.store).is_ok_and(|machines| {
+                machines.iter().any(|machine| {
+                    machine.id == self.machine.id
+                        && machine.environment_id == self.machine.environment_id
+                        && machine.token == self.machine.token
+                        && machine.endpoint == self.machine.endpoint
+                        && machine.ssh == self.machine.ssh
+                })
             })
-        })
     }
     fn call(&self, command: &str, args: Value) -> Result<Value, String> {
         if !self.current() {
@@ -81,19 +89,21 @@ impl Access {
                 })
                 .ok_or("The owning computer is not connected")?
         };
-        let endpoint = match &machine.ssh {
+        let (endpoint, tunnel) = match &machine.ssh {
             Some(target) => {
-                state
-                    .tunnels
-                    .endpoint(&machine.id, &machine.environment_id, target, true)?
-                    .endpoint
+                let lease =
+                    state
+                        .tunnels
+                        .endpoint(&machine.id, &machine.environment_id, target, true)?;
+                (lease.endpoint.clone(), Some((app.clone(), lease)))
             }
-            None => machine.endpoint.clone(),
+            None => (machine.endpoint.clone(), None),
         };
         Ok(Self {
             machine,
             endpoint,
             store,
+            tunnel,
         })
     }
 
