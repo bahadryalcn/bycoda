@@ -1,6 +1,7 @@
 "use client";
 
-import { useT } from "../../../i18n";
+import { formatNumber, getLocale, useT } from "../../../i18n";
+import { numberFormat } from "../../../i18n/numberFormat";
 
 import {
   useEffect,
@@ -195,18 +196,12 @@ function Swap({
 }
 
 type Part = { key: string; digit: number } | { key: string; text: string };
-const formats = new Map<number, Intl.NumberFormat>();
 /** Split a number into columns keyed by place value, so 9.8 → 10.4 keeps the ones column the ones column and a new tens column slides in. */
 function partsFor(value: number, decimals: number): Part[] {
-  let format = formats.get(decimals);
-  if (!format) {
-    format = new Intl.NumberFormat("en-US", {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    });
-    formats.set(decimals, format);
-  }
-  const parts = format.formatToParts(value);
+  const parts = numberFormat(getLocale(), {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).formatToParts(value);
   let place = parts.reduce(
       (count, part) => count + (part.type === "integer" ? part.value.length : 0),
       0,
@@ -411,8 +406,12 @@ export function UsageMeter({
   const free = round(Math.max(0, limit - total)),
     over = round(Math.max(0, total - limit));
   const status: Status = total > limit ? "over" : total >= limit * warnAt ? "near" : "ok";
-  const format = (value: number) => `${value.toFixed(decimals)}${unit ? ` ${unit}` : ""}`;
-  const limitText = format(limit).replace(/\.0+(?= |$)/, "");
+  const withUnit = (text: string) => `${text}${unit ? ` ${unit}` : ""}`;
+  const plain = (value: number, fraction: number) =>
+    formatNumber(value, { minimumFractionDigits: fraction, maximumFractionDigits: fraction });
+  const format = (value: number) => withUnit(plain(value, decimals));
+  // A whole limit drops its zero decimals ("100", not "100.0").
+  const limitText = withUnit(plain(limit, Number.isInteger(round(limit)) ? 0 : decimals));
 
   const trackSegments = unknown
     ? []

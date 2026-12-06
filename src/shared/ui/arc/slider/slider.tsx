@@ -22,6 +22,7 @@ import {
   type MotionValue,
   type Variants,
 } from "motion/react";
+import { formatNumber } from "../../../i18n";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./slider.module.css";
 
@@ -389,7 +390,7 @@ export function Slider<T extends SliderValue = number>({
   const formatValue =
     format ??
     ((input: number) =>
-      input.toLocaleString("en-US", {
+      formatNumber(input, {
         minimumFractionDigits: decimals,
         maximumFractionDigits: decimals,
       }));
