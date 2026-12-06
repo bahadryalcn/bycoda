@@ -274,6 +274,8 @@ export async function listHostFiles(root: string, input: unknown): Promise<HostF
 
 /** Upper bound on paths sent for Go to File, as for a local project. */
 const MAX_INDEXED_FILES = 20_000;
+/** Output cap of the `git ls-files` reads: the full list of a repository with ~500,000 files. */
+const FILE_LIST_MAX_BYTES = 64 * 1024 * 1024;
 
 const FILE_PATHS_TTL_MS = 3_000;
 const FILE_PATHS_CACHE_LIMIT = 16;
@@ -351,7 +353,7 @@ async function scanHostFilePaths(
     const listed = await git(
       root,
       ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-      8 * 1024 * 1024,
+      FILE_LIST_MAX_BYTES,
       undefined,
       undefined,
       // Git leaves out a folder it cannot open, with only a warning.
@@ -360,12 +362,20 @@ async function scanHostFilePaths(
       },
     );
     if (await mayBeIgnored(root)) complete = false;
-    const deleted = await git(root, ["ls-files", "-z", "--deleted"], 8 * 1024 * 1024);
+    const deleted = await git(root, ["ls-files", "-z", "--deleted"], FILE_LIST_MAX_BYTES);
     // Cached entries include worktree deletions. Keep those in Changes, but not
     // in file-opening results; both Git lists use the same relative coordinates.
     const deletedPaths = new Set(deleted.split("\0"));
     paths = listed.split("\0").filter((path) => path.length > 0 && !deletedPaths.has(path));
-    const staged = await git(root, ["ls-files", "-z", "--stage"], 8 * 1024 * 1024);
+    // The index listing only finds gitlinks. Past the buffer it is skipped and the list is
+    // marked incomplete instead of failing every scan of a very large repository.
+    const staged = await git(root, ["ls-files", "-z", "--stage"], FILE_LIST_MAX_BYTES).catch(
+      (error: unknown) => {
+        if ((error as { code?: string }).code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw error;
+        complete = false;
+        return "";
+      },
+    );
     const submodules = new Set(
       staged
         .split("\0")
