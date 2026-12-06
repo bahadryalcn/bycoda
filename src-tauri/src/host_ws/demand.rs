@@ -550,6 +550,10 @@ impl DemandUnion {
             }
         } else if demand.phase == Phase::Active {
             Self::begin_close(&key, demand, true, &mut effects);
+        } else if demand.phase == Phase::Closing {
+            // A member joining while the upstream close is in flight must make
+            // `complete(Close)` reopen the registration instead of deleting it.
+            Self::begin_close(&key, demand, true, &mut effects);
         } else if demand.phase == Phase::Opening && demand.current.is_none() {
             effects.operations.push(Self::begin_open(&key, demand));
         }

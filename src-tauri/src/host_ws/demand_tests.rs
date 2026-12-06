@@ -549,6 +549,25 @@ fn only_the_last_window_release_closes_host_demand_and_detach_keeps_other_consum
 }
 
 #[test]
+fn an_open_after_the_last_close_reopens_when_the_upstream_close_completes() {
+    let mut union = union();
+    let (a, _) = opened(&mut union, "a", "a", "s");
+    let close = union.close(&a).unwrap();
+    let close_op = operation(&close, OperationKind::Close);
+    let (b, joined) = union.open("a", &params("b", "s")).unwrap();
+    assert!(joined.operations.is_empty());
+    let done = union.complete(&close_op, &json!({})).unwrap();
+    let reopen = operation(&done, OperationKind::Open);
+    union
+        .complete(
+            &reopen,
+            &json!({"subscriptionId":reopen.params["subscriptionId"],"streamId":"host-stream-2"}),
+        )
+        .unwrap();
+    assert!(union.close(&b).is_ok());
+}
+
+#[test]
 fn window_identity_and_real_delivered_cursor_are_required_for_acknowledgement() {
     let mut union = union();
     let (a, op) = opened(&mut union, "a", "same-id", "s");
