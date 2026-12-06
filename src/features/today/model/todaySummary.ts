@@ -1,4 +1,3 @@
-import { utcDay } from "../../../shared/lib/time/timestamps";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import type { UsagePricing } from "../../providers/public/providerUsage";
 import type { TodayData } from "./todayAggregate";
@@ -26,7 +25,7 @@ const round = (value: number) => Number(value.toFixed(2));
 export function buildSummaryPrompt(data: TodayData, options: SummaryOptions): string {
   const payload = {
     period: data.period === "today" ? "today" : "this week (Monday to now)",
-    from: utcDay(data.window.start),
+    from: localDay(new Date(data.window.start)),
     activeMinutes: options.activeMinutes,
     totals: {
       sessions: data.totals.sessions,
@@ -112,9 +111,14 @@ export type DailyNoteApi = {
 
 export const DAILY_NOTE_TAG = "daily-summary";
 
-export function dailyNoteTitle(date: Date): string {
+/** The local calendar day as YYYY-MM-DD; the window itself starts at local midnight. */
+function localDay(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, "0");
-  return `Daily summary ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export function dailyNoteTitle(date: Date): string {
+  return `Daily summary ${localDay(date)}`;
 }
 
 /**

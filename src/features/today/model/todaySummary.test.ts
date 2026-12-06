@@ -33,6 +33,20 @@ const data: TodayData = {
 const options = { includeTitles: false, activeMinutes: 95, language: "en" };
 
 describe("summary request", () => {
+  it("sends the local calendar day the window starts on, also ahead of UTC", () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "Europe/Berlin";
+    try {
+      const start = new Date(2026, 11, 4).getTime(); // local midnight, 2026-12-03T23:00Z
+      const window = { start, end: start + 3_600_000 };
+      const prompt = buildSummaryPrompt({ ...data, window }, options);
+      expect(prompt).toContain('"from": "2026-12-04"');
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+
   it("is metadata only by default: no titles, no paths", () => {
     const prompt = buildSummaryPrompt(data, options);
     expect(prompt).toContain('"name": "alpha"');
