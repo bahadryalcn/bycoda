@@ -407,6 +407,19 @@ it("compacts fully settled identical remounts without evicting a different or fa
   expect(f.observation().bindings).toBe(1);
 });
 
+it("evicts settled retired composers of closed chats instead of refusing new mounts", async () => {
+  const f = fixture();
+  await f.lease.retire();
+  for (let index = 0; index < 300; index++) {
+    const lease = f.registerMountedComposer({ sessionId: `chat-${index}`, snapshot: empty });
+    await lease.retire();
+  }
+  expect(f.observation().bindings).toBeLessThanOrEqual(256);
+  expect(f.registerMountedComposer({ sessionId: "new", snapshot: empty }).admitAction()).not.toBe(
+    null,
+  );
+});
+
 it("a genuinely new module implementation retains old jobs while retiring old admissions", async () => {
   const original = await import("./composerClosure");
   const held = deferred();
