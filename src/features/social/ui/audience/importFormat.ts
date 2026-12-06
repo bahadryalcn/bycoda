@@ -156,6 +156,11 @@ export function checkRows(table: ImportTable, mapping: ImportMapping): ImportRow
   });
 }
 
+/** File row numbers of the rows `toImportJson` submits, in order: the Host numbers them by submitted position. */
+export function submittedFileRows(checks: readonly ImportRowCheck[]): number[] {
+  return checks.filter((check) => check.issues.length === 0).map(({ row }) => row);
+}
+
 /**
  * The valid rows as the JSON the Host imports: target field names, tags as a list. `projectIds`
  * is needed for an account granted to several projects; the Host only defaults a single grant.

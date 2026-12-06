@@ -27,6 +27,7 @@ import {
   guessMapping,
   parseDelimited,
   parseJsonTable,
+  submittedFileRows,
   toImportJson,
   type ImportField,
   type ImportFormat,
@@ -174,12 +175,21 @@ export function ImportDialog({
     setImporting(true);
     setError(undefined);
     try {
-      const imported = await client.audience.import({
+      const fileRows = submittedFileRows(checks);
+      const response = await client.audience.import({
         format: "json",
         content: toImportJson(checks, sharedAccount ? [project] : undefined),
         accountId,
         listId: listId || undefined,
       });
+      // The Host numbers rows by their place among the submitted ones; show file row numbers.
+      const imported = {
+        ...response,
+        rejected: response.rejected.map((item) => ({
+          ...item,
+          row: fileRows[item.row - 1] ?? item.row,
+        })),
+      };
       setResult(imported);
       onImported(imported);
     } catch (err) {

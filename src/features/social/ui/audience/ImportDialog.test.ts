@@ -89,6 +89,29 @@ describe("ImportDialog", () => {
     expect(bodyText()).toContain("Row 4: Unknown account on this computer.");
   });
 
+  it("reports Host-rejected rows by their row in the file, not their submitted position", async () => {
+    const mock: ClientMock = clientMock({
+      audience: {
+        collect: vi.fn(),
+        import: vi.fn(async () => ({
+          imported: 1,
+          rejected: [{ row: 2, issues: ["This person opted out."] }],
+        })),
+      },
+    });
+    renderDialog(mock);
+    await flush();
+
+    chooseFile("people.csv", "platformId,name\n1,Ada\n2,\n3,Cy");
+    await flush();
+    await flush();
+    buttonByText("Import 2 people")!.click();
+    await flush();
+
+    expect(bodyText()).toContain("Row 3: This person opted out.");
+    expect(bodyText()).not.toContain("Row 2: This person opted out.");
+  });
+
   it("sends the current project for an account granted to several projects", async () => {
     const mock: ClientMock = clientMock({
       audience: { collect: vi.fn(), import: vi.fn(async () => ({ imported: 1, rejected: [] })) },
