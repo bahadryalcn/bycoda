@@ -33,6 +33,21 @@ it("uses the current app language for the wrapped legend group", async () => {
   }
 });
 
+it("translates the level ranges around the unit", async () => {
+  const previous = getLanguagePreference();
+  try {
+    await setLanguagePreference("de");
+    const html = renderToStaticMarkup(
+      createElement(AppActivityHeatmap, { ...base, unit: { one: "Sitzung", other: "Sitzungen" } }),
+    );
+    expect(html).toMatch(/Tage mit \d+ oder mehr Sitzungen hervorheben/);
+    expect(html).toMatch(/Tage mit \d+ bis \d+ Sitzungen hervorheben/);
+    expect(html).not.toMatch(/ or more | to \d/);
+  } finally {
+    await setLanguagePreference(previous);
+  }
+});
+
 it("ships the legend name in every app locale", () => {
   for (const locale of ["de", "en", "es", "fr", "ja", "pt", "tr", "zh-CN"]) {
     const dictionary = JSON.parse(

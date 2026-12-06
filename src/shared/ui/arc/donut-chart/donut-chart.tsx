@@ -427,10 +427,12 @@ export function DonutChart({
       (sum, slice) => sum + (next.includes(slice.key) ? 0 : slice.value),
       0,
     );
-    if (item)
+    if (item) {
+      const values = { p0: item.label, p1: totalLabel, p2: `${formatValue(nextTotal)}${suffix}` };
       setAnnouncement(
-        `${item.label} ${isHidden ? "shown" : "hidden"}. ${totalLabel} ${formatValue(nextTotal)}${suffix}.`,
+        isHidden ? t("{p0} shown. {p1} {p2}.", values) : t("{p0} hidden. {p1} {p2}.", values),
       );
+    }
   };
 
   // Geometry in the chart's own units; the SVG scales with its container.
@@ -616,8 +618,15 @@ export function DonutChart({
   };
 
   const format = (value: number) => `${formatValue(value)}${suffix}`;
-  const describe = (item: Slice) =>
-    `${item.label}, ${format(item.value)}, ${shareText(item.value / (total || 1))}${item.members ? `. Includes ${item.members.map((member) => member.label).join(", ")}` : ""}`;
+  const describe = (item: Slice) => {
+    const text = `${item.label}, ${format(item.value)}, ${shareText(item.value / (total || 1))}`;
+    return item.members
+      ? t("{p0}. Includes {p1}", {
+          p0: text,
+          p1: item.members.map((member) => member.label).join(", "),
+        })
+      : text;
+  };
 
   // Arrow keys walk the segments, in the legend or on the ring itself when there is no legend.
   const rows = useRef<(HTMLButtonElement | null)[]>([]);
@@ -839,7 +848,11 @@ export function DonutChart({
       {legend && slices.length > 0 && (
         <ul
           className={styles.legend}
-          aria-label={`${label}, segments${legendAction === "toggle" ? ". Press a segment to show or hide it" : ""}`}
+          aria-label={
+            legendAction === "toggle"
+              ? t("{p0}, segments. Press a segment to show or hide it", { p0: label })
+              : t("{p0}, segments", { p0: label })
+          }
           id={legendId}
           onPointerLeave={() => setPreview(null)}
         >
@@ -863,7 +876,7 @@ export function DonutChart({
                     type="button"
                     className={styles.row}
                     aria-pressed={legendAction === "toggle" ? !off : selected === item.key}
-                    aria-label={off ? `${item.label}, hidden` : describe(item)}
+                    aria-label={off ? t("{p0}, hidden", { p0: item.label }) : describe(item)}
                     data-active={item.key === current || undefined}
                     data-pinned={selected === item.key || undefined}
                     data-hidden={off || undefined}

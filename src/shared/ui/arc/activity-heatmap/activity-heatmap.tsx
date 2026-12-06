@@ -440,6 +440,7 @@ export function ActivityHeatmap({
     };
   }
   const [a, b, c] = model.thresholds;
+  const num = (value: number) => formats.number.format(value);
   const ranges = formatValue
     ? [
         formatValue(0),
@@ -449,20 +450,22 @@ export function ActivityHeatmap({
         `> ${formatValue(c)}`,
       ]
     : [
-        `no ${unit.other}`,
-        a === 1 ? `1 ${unit.one}` : `1 to ${a} ${unit.other}`,
-        `${a + 1} to ${b} ${unit.other}`,
-        `${b + 1} to ${c} ${unit.other}`,
-        `${c + 1} or more ${unit.other}`,
+        t("no {p0}", { p0: unit.other }),
+        a === 1
+          ? t("1 {p0}", { p0: unit.one })
+          : t("{p0} to {p1} {p2}", { p0: num(1), p1: num(a), p2: unit.other }),
+        t("{p0} to {p1} {p2}", { p0: num(a + 1), p1: num(b), p2: unit.other }),
+        t("{p0} to {p1} {p2}", { p0: num(b + 1), p1: num(c), p2: unit.other }),
+        t("{p0} or more {p1}", { p0: num(c + 1), p1: unit.other }),
       ];
   const shortRanges = formatValue
     ? ranges
     : [
-        `no ${unit.other}`,
-        a === 1 ? `1 ${unit.one}` : `1–${a} ${unit.other}`,
-        `${a + 1}–${b} ${unit.other}`,
-        `${b + 1}–${c} ${unit.other}`,
-        `${c + 1}+ ${unit.other}`,
+        ranges[0]!,
+        a === 1 ? ranges[1]! : t("{p0}–{p1} {p2}", { p0: num(1), p1: num(a), p2: unit.other }),
+        t("{p0}–{p1} {p2}", { p0: num(a + 1), p1: num(b), p2: unit.other }),
+        t("{p0}–{p1} {p2}", { p0: num(b + 1), p1: num(c), p2: unit.other }),
+        t("{p0}+ {p1}", { p0: num(c + 1), p1: unit.other }),
       ];
   const highlightedDays = highlight === null ? 0 : model.perLevel[highlight]!;
   const dayCount =
