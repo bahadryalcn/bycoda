@@ -393,6 +393,11 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
         throw new Error("Organization operation ID was already used");
       return visibleStatus(context, previous.status);
     }
+    // Bounded by eviction: the oldest settled receipts make room; only in-flight ones refuse.
+    for (const [operationId, settled] of receipts) {
+      if (receipts.size < 128) break;
+      if (settled.status.state !== "unknown") receipts.delete(operationId);
+    }
     if (receipts.size >= 128) throw new Error("Organization receipt capacity reached");
     const receipt = {
       scope: scope(context),
