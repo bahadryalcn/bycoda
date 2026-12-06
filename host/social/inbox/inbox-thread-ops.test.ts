@@ -218,6 +218,27 @@ describe("inbox.timeline", () => {
     expect(second.next).toBeUndefined();
   });
 
+  it("reaches interactions older than the newest 100 stored ones", async () => {
+    const { ctx } = inboxContext({
+      accounts: [account("x-main", "x", all)],
+      contacts: [],
+      persons: [{ id: "person-1", name: "Ana", handles: [] } as unknown as SocialPerson],
+      threads: [],
+      interactions: Array.from({ length: 450 }, (_, index) =>
+        interaction({ id: `i-${index}`, at: index + 1, text: `m${index}`, accountId: "x-main" }),
+      ),
+    });
+    const texts: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await inboxTimeline(ctx, { personId: "person-1", cursor });
+      texts.unshift(...page.events.map((event) => event.text));
+      cursor = page.next;
+    } while (cursor);
+    expect(texts).toHaveLength(450);
+    expect(texts[0]).toBe("m0");
+  });
+
   it("reads only the person's own readable conversations, never the whole inbox", async () => {
     const person = {
       id: "person-1",

@@ -121,10 +121,10 @@ export const SPENT_COUNTER_PRUNE_BATCH = 1000;
 const SPENT_COUNTER_IDLE_MS = 60 * 60_000;
 const SPENT_COUNTER_BACKLOG_MS = 60_000;
 
-function pageSize(limit: number | undefined, fallback = DEFAULT_PAGE): number {
+function pageSize(limit: number | undefined, fallback = DEFAULT_PAGE, max = MAX_PAGE): number {
   if (limit === undefined) return fallback;
   if (!Number.isFinite(limit)) throw new Error("Invalid page limit.");
-  return Math.min(MAX_PAGE, Math.max(1, Math.floor(limit)));
+  return Math.min(max, Math.max(1, Math.floor(limit)));
 }
 
 function marks(count: number): string {
@@ -557,13 +557,21 @@ export class SocialAudienceStore {
     return Number(result.changes) > 0;
   }
 
-  /** Newest first, at most 100 rows. */
-  async listInteractions(personId: string, limit = INTERACTION_PAGE): Promise<Interaction[]> {
+  /** Newest first, at most 100 rows by default; `notAfter` keeps only rows at or before that time. */
+  async listInteractions(
+    personId: string,
+    limit = INTERACTION_PAGE,
+    notAfter?: number,
+  ): Promise<Interaction[]> {
     const rows = await this.store.db
       .prepare(
-        "SELECT value FROM social_interactions WHERE person_id=? ORDER BY at DESC, id DESC LIMIT ?",
+        "SELECT value FROM social_interactions WHERE person_id=? AND at<=? ORDER BY at DESC, id DESC LIMIT ?",
       )
-      .all(personId, Math.min(INTERACTION_PAGE, pageSize(limit)));
+      .all(
+        personId,
+        notAfter ?? Number.MAX_SAFE_INTEGER,
+        pageSize(limit, INTERACTION_PAGE, MAX_PAGE + 2),
+      );
     return rows.map((row) => parse<Interaction>(row));
   }
 

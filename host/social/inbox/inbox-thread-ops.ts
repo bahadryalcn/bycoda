@@ -122,7 +122,12 @@ export async function inboxTimeline(
   const seen = new Set(
     events.map((event) => `${event.accountId}|${event.direction}|${event.at}|${event.text}`),
   );
-  for (const interaction of await ctx.store.listInteractions(personId)) {
+  // Only one page of interactions at or before the cursor is read; the cursor row itself and one more show whether older ones remain.
+  for (const interaction of await ctx.store.listInteractions(
+    personId,
+    TIMELINE_LIMIT + 2,
+    cursor?.at,
+  )) {
     if (!readableAccountIds.has(interaction.accountId)) continue;
     const text = interaction.text ?? "";
     if (seen.has(`${interaction.accountId}|${interaction.direction}|${interaction.at}|${text}`))
@@ -138,7 +143,7 @@ export async function inboxTimeline(
     });
   }
   events.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  // shortcut: every page re-reads the person's threads and filters in memory, output stays bounded at 200 events; upgrade to a SQL event window when one person's history is large.
+  // shortcut: every page re-reads the person's threads and filters them in memory; interactions are windowed in SQL. Upgrade threads to a SQL event window when one person's history is large.
   const older = cursor
     ? events.filter(
         (event) => event.at < cursor.at || (event.at === cursor.at && event.id < cursor.id),
