@@ -412,6 +412,22 @@ it("stops the shown run through the Host while the pane has only cached messages
   detach();
 });
 
+it("stops a Host chat for the Room through its Host and reports the Host's answer", async () => {
+  const id = ownByHost();
+  const ownerStop = vi.fn();
+  const detach = registerRemoteSessionActions(id, {
+    stop: ownerStop,
+    approvalSource: () => ({}),
+  } as never);
+  await stopRoom(id);
+  expect(ownerStop).toHaveBeenCalledOnce();
+  expect(hostStop).toHaveBeenCalledExactlyOnceWith(id, current(), expect.any(Function));
+  hostStop.mockRejectedValueOnce(new Error("Permission denied"));
+  await expect(stopRoom(id)).rejects.toThrow("Permission denied");
+  expect(cancel).not.toHaveBeenCalled();
+  detach();
+});
+
 it("stops a closed chat through its Host", () => {
   stop("closed-chat");
   expect(hostStop).toHaveBeenCalledExactlyOnceWith("closed-chat", undefined, expect.any(Function));
