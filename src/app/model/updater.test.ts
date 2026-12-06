@@ -103,6 +103,16 @@ describe("installPendingUpdate", () => {
     expect(mocks.relaunch).toHaveBeenCalledWith("request_app_restart");
   });
 
+  it("reports download progress to shared listeners even without a caller callback", async () => {
+    mocks.downloadAndInstall.mockResolvedValue(undefined);
+    const updater = await updaterWithPendingUpdate();
+    const heard: string[] = [];
+    const stop = updater.subscribeInstallProgress((snapshot) => heard.push(snapshot.phase));
+    await updater.installPendingUpdate(undefined, { confirmed: true });
+    stop();
+    expect(heard).toContain("downloading");
+  });
+
   it("keeps markdown release notes out of the plain confirmation message and sizes the modal for them", async () => {
     const notes = "### Added\n\n- Bundled `read` helper";
     const updater = await updaterWithPendingUpdate(notes);

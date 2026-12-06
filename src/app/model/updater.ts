@@ -206,6 +206,16 @@ export type InstallUpdateOptions = {
   confirmed?: boolean;
 };
 
+const installProgressListeners = new Set<(snapshot: UpdaterSnapshot) => void>();
+
+/** Hears the progress of every update installation, whichever entry point started it. */
+export function subscribeInstallProgress(listener: (snapshot: UpdaterSnapshot) => void) {
+  installProgressListeners.add(listener);
+  return () => {
+    installProgressListeners.delete(listener);
+  };
+}
+
 export function installPendingUpdate(
   onProgress?: (snapshot: UpdaterSnapshot) => void,
   options?: InstallUpdateOptions,
@@ -215,7 +225,12 @@ export function installPendingUpdate(
       onProgress?.(snapshot);
       return snapshot;
     });
-  installation = installPendingUpdateOnce(onProgress, options).finally(() => {
+  // Every entry point (menu, Host prompt, Settings, sidebar) feeds the shared updater state.
+  const report = (snapshot: UpdaterSnapshot) => {
+    onProgress?.(snapshot);
+    installProgressListeners.forEach((listener) => listener(snapshot));
+  };
+  installation = installPendingUpdateOnce(report, options).finally(() => {
     installation = null;
   });
   return installation;

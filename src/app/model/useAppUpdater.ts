@@ -11,6 +11,7 @@ import {
   installPendingUpdate,
   probeForUpdate,
   readAppVersion,
+  subscribeInstallProgress,
   type InstallUpdateOptions,
   type UpdaterSnapshot,
 } from "./updater";
@@ -47,6 +48,9 @@ export function setAppUpdateSnapshot(next: UpdaterSnapshot) {
   snapshot = next;
   listeners.forEach((listener) => listener());
 }
+
+// An install started from the app menu, the Host prompt or Settings reports here too.
+subscribeInstallProgress(setAppUpdateSnapshot);
 
 function armProbeTimer(delay = nextUpdateProbeDelayMs()) {
   clearTimeout(timer);
