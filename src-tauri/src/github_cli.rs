@@ -387,7 +387,9 @@ mod tests {
 
     #[test]
     fn recognises_an_old_gh_rejecting_the_active_flag() {
-        assert!(rejects_unknown_flag(b"unknown flag: --active\n\nUsage:  gh auth status"));
+        assert!(rejects_unknown_flag(
+            b"unknown flag: --active\n\nUsage:  gh auth status"
+        ));
         assert!(!rejects_unknown_flag(
             b"You are not logged into any GitHub hosts."
         ));
