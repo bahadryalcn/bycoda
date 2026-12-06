@@ -656,7 +656,11 @@ Connect another computer using an SSH forward to the loopback port.`);
     projectCwd: async (id) => (await store.project(id).catch(() => undefined))?.cwd,
   });
   const backend = new HostChildBackend(
-    await readProviderBinaryOverrides(directory),
+    // An unreadable overrides file fails provider resolution instead of falling back to PATH.
+    await readProviderBinaryOverrides(directory).catch((error: Error) => {
+      console.error(error.message);
+      return error;
+    }),
     store.attachmentDir,
     undefined,
     runWriters,

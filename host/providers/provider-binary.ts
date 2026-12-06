@@ -1,5 +1,7 @@
 import { basename, extname, isAbsolute, join } from "node:path";
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
+import { errorText } from "../../src/shared/lib/errors";
+import { readStateFile } from "../storage/atomic-write";
 import { homedir } from "node:os";
 import {
   isRemoteProvider,
@@ -96,24 +98,36 @@ export async function workingDirectory(value: string): Promise<string> {
   return cwd;
 }
 
+/**
+ * Every entry of `<host dir>/provider-binaries.json`, unknown keys included; `{}` when the file
+ * is missing. A file that cannot be read or parsed throws: the owner pinned binaries by hand, so
+ * neither PATH discovery nor a rewrite of the file may stand in for it.
+ */
+export async function readProviderBinaryFile(directory: string): Promise<Record<string, unknown>> {
+  const path = join(directory, "provider-binaries.json");
+  let state;
+  try {
+    state = await readStateFile(path, (text) => JSON.parse(text) as unknown, { quarantine: false });
+  } catch (error) {
+    throw new Error(`Could not read ${path}: ${errorText(error)}`);
+  }
+  if (state.status === "missing") return {};
+  const value = state.value;
+  if (state.status === "corrupt" || !value || typeof value !== "object" || Array.isArray(value))
+    throw new Error(
+      `${path} is not a valid JSON object; fix or remove it (write Windows paths with / or \\\\).`,
+    );
+  return value as Record<string, unknown>;
+}
+
 /** Host-owned provider binary overrides from `<host dir>/provider-binaries.json`. */
 export async function readProviderBinaryOverrides(
   directory: string,
 ): Promise<Partial<Record<RemoteProvider, string>>> {
-  try {
-    const value: unknown = JSON.parse(
-      await readFile(join(directory, "provider-binaries.json"), "utf8"),
-    );
-    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-    return Object.fromEntries(
-      Object.entries(value).filter(
-        ([provider, path]) =>
-          isRemoteProvider(provider) && typeof path === "string" && path.trim().length > 0,
-      ),
-    );
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-      console.error("Ignoring invalid provider-binaries.json:", error);
-    return {};
-  }
+  return Object.fromEntries(
+    Object.entries(await readProviderBinaryFile(directory)).filter(
+      ([provider, path]) =>
+        isRemoteProvider(provider) && typeof path === "string" && path.trim().length > 0,
+    ),
+  );
 }

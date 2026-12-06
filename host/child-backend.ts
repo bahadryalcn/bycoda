@@ -197,7 +197,8 @@ export class HostChildBackend implements ChildBackend {
   private closePromise?: Promise<void>;
 
   constructor(
-    private readonly binaries: Partial<Record<RemoteProvider, string>> = {},
+    /** An Error when the owner's overrides file is unreadable: every resolution reports it. */
+    private readonly binaries: Partial<Record<RemoteProvider, string>> | Error = {},
     private readonly artifactDirectory = join(homedir(), ".bycoda-host", "attachments"),
     private readonly guardianDirectory = fileURLToPath(new URL("./", import.meta.url)),
     private readonly runWriters?: HostRunWriters,
@@ -265,6 +266,7 @@ export class HostChildBackend implements ChildBackend {
   }
 
   async resolve(provider: RemoteProvider): Promise<string> {
+    if (this.binaries instanceof Error) throw this.binaries;
     const configured = this.binaries[provider];
     if (configured) return configuredBinary(provider, configured, false);
     return resolveProvider(provider);
