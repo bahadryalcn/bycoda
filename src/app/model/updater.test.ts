@@ -29,7 +29,7 @@ vi.mock("../../features/settings/model/sounds", () => ({
   announceUpdateAvailable: mocks.announce,
 }));
 vi.mock("./updateNotice", () => ({ rememberInstalledUpdate: mocks.remember }));
-vi.mock("../../features/connections/ui/UpdateImpact", () => ({ UpdateImpact: () => null }));
+vi.mock("../shell/UpdateReleaseNotes", () => ({ AppUpdateConfirmBody: () => null }));
 vi.mock("../../shared/lib/productIdentity", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../shared/lib/productIdentity")>();
   return {
@@ -67,11 +67,12 @@ it("does not turn failed build reads into disabled updates or a fake version", a
   await expect(updater.readAppVersion()).resolves.toBe("0.1.22");
 });
 
-async function updaterWithPendingUpdate() {
+async function updaterWithPendingUpdate(body?: string) {
   mocks.updaterEnabled = true;
   mocks.getIdentifier.mockResolvedValue("com.bycoda.desktop");
   const update = {
     version: "0.1.23",
+    ...(body ? { body } : {}),
     downloadAndInstall: mocks.downloadAndInstall,
   };
   mocks.check.mockResolvedValue(update);
@@ -89,6 +90,39 @@ describe("installPendingUpdate", () => {
     expect(mocks.ask).toHaveBeenCalledOnce();
     expect(mocks.downloadAndInstall).not.toHaveBeenCalled();
     expect(mocks.relaunch).not.toHaveBeenCalled();
+  });
+
+  it("skips a second confirmation when the caller already confirmed in an update dialog", async () => {
+    mocks.downloadAndInstall.mockResolvedValue(undefined);
+    const updater = await updaterWithPendingUpdate("### Added\n\n- Formatted release notes");
+    const result = await updater.installPendingUpdate(undefined, { confirmed: true });
+    expect(result.phase).toBe("current");
+    expect(mocks.ask).not.toHaveBeenCalled();
+    expect(mocks.downloadAndInstall).toHaveBeenCalledOnce();
+    expect(mocks.relaunch).toHaveBeenCalledOnce();
+  });
+
+  it("keeps markdown release notes out of the plain confirmation message and sizes the modal for them", async () => {
+    const notes = "### Added\n\n- Bundled `read` helper";
+    const updater = await updaterWithPendingUpdate(notes);
+    mocks.ask.mockResolvedValue(false);
+    await updater.installPendingUpdate();
+    expect(mocks.ask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Update available",
+        message: "bycoda 0.1.23 is available (you have 0.1.22).",
+        size: "md",
+        height: "tall",
+        confirmLabel: "Install and restart",
+        tone: "danger",
+      }),
+    );
+    const request = mocks.ask.mock.calls[0]?.[0] as {
+      message: string;
+      body?: { props?: { notes?: string } };
+    };
+    expect(request.message).not.toContain("### Added");
+    expect(request.body?.props?.notes).toBe(notes);
   });
   it("coalesces installs before version preflight resolves", async () => {
     mocks.downloadAndInstall.mockResolvedValue(undefined);

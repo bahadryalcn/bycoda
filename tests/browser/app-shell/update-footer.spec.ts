@@ -525,6 +525,36 @@ test("update dialog keeps a fixed height and visible actions while release notes
   }
 });
 
+test("update confirmation dialog formats markdown release notes cleanly", async ({ page }) => {
+  const capture = "temp/verification/update-confirm-markdown";
+  mkdirSync(capture, { recursive: true });
+  writeFileSync(
+    `${capture}/README.md`,
+    "# Update confirmation dialog\n\nBrowser fixture with formatted Markdown release notes.\n",
+  );
+  for (const theme of ["light", "dark"]) {
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 640 });
+      await page.goto(`${route}?impact=app-notes`);
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      const dialog = page.getByRole("dialog", { name: "Update available" });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText("bycoda 0.8.0 is available (you have 0.7.50).");
+      await expect(dialog).not.toContainText("### Added");
+      await expect(dialog.getByRole("heading", { name: "Added", level: 3 })).toBeInViewport();
+      await expect(dialog.locator("code", { hasText: "read" })).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: "Install and restart", exact: true }),
+      ).toBeInViewport();
+      await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+      await dialog.screenshot({ path: `${capture}/${theme}-${width}.png` });
+    }
+  }
+});
+
 test("update dialog star and dismiss retain separate pointer targets", async ({ page }) => {
   await page.goto(`${route}?account&compact`);
   const { dialog, github, close } = await openUpdatePrompt(page);

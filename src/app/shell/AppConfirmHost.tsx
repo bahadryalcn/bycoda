@@ -64,6 +64,7 @@ export function AppConfirmHost({
   const openedAt = useRef(0);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribe to native approval and session stores while the confirmation host is mounted.
   useEffect(() => startOwnerApprovalSessions(), []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reveal the window when a new owner approval arrives while the host is mounted.
   useEffect(() => {
     let lastId: string | undefined;
     return subscribeOwnerApprovals(() => {
@@ -76,6 +77,7 @@ export function AppConfirmHost({
       lastId = id;
     });
   }, []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Register this mounted confirmation dialog as the active in-app confirmation host.
   useEffect(
     () =>
       registerAppConfirmHost(async (request: AppConfirmRequest) => {
@@ -92,6 +94,8 @@ export function AppConfirmHost({
           cancelLabel: request.cancelLabel,
           danger: request.tone === "danger",
           body: request.body,
+          size: request.size,
+          height: request.height,
           onConfirm: request.onConfirm,
         });
         markAppConfirmShown(request);

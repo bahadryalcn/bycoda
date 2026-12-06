@@ -1,5 +1,5 @@
 import { Text } from "../../shared/ui/Text";
-import { AgentMarkdown } from "../../features/sessions/ui/AgentMarkdown";
+import { UpdateImpact } from "../../features/connections/ui/UpdateImpact";
 import { useT } from "../../shared/i18n";
 import { Button } from "../../shared/ui/Button";
 import { Modal, ModalActions } from "../../shared/ui/Modal";
@@ -7,7 +7,6 @@ import { ArrowDownCircle, ArrowRight, Download, RefreshCw } from "../../shared/u
 import { InlineError } from "../../shared/ui/InlineError";
 import { Spinner } from "../../shared/ui/Spinner";
 import { StatusDot } from "../../shared/ui/StatusDot";
-import { Divider } from "../../shared/ui/Divider";
 import { useEffect, useRef, useState } from "react";
 import { claimStartupUpdatePrompt, installAppUpdate, useAppUpdater } from "../model/useAppUpdater";
 import { type UpdaterSnapshot } from "../model/updater";
@@ -15,7 +14,7 @@ import type { InstalledUpdate } from "../model/updateNotice";
 import { snoozeUpdatePrompt } from "../model/updatePrompt";
 import { UpdateRailCard } from "./UpdateRailCard";
 import { GithubStarPrompt } from "./GithubStarPrompt";
-import { Disclosure } from "../../shared/ui/Disclosure";
+import { UpdateReleaseNotes } from "./UpdateReleaseNotes";
 
 // The update entry point only earns its space when there is something to act on: an
 // update waiting to be installed, one downloading, or any updater error: a failed
@@ -56,6 +55,7 @@ export function SidebarUpdateFooter({
     setPromptOpen(false);
   };
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Claim the one-shot startup prompt flag once an available update mounts in the footer.
   useEffect(() => {
     if (noticesOnly || snapshot.phase !== "available") return;
     let active = true;
@@ -143,7 +143,7 @@ export function SidebarUpdateFooter({
               }
             >
               {snapshot.availableVersion ? (
-                <SidebarUpdate snapshot={snapshot} onSnapshot={setSnapshot} compact />
+                <SidebarUpdate snapshot={snapshot} onSnapshot={setSnapshot} compact confirmed />
               ) : null}
             </ModalActions>
           }
@@ -166,21 +166,10 @@ export function SidebarUpdateFooter({
             {snapshot.error ? (
               <InlineError details={snapshot.error}>{t("Could not update the app")}</InlineError>
             ) : null}
-            {notes ? (
-              <>
-                <Divider decorative />
-                <Disclosure
-                  summary={t("Release notes")}
-                  defaultOpen
-                  chevron="end"
-                  weight="medium"
-                  tone="primary"
-                  interactionTone="accent"
-                >
-                  <AgentMarkdown className="update-release-notes" text={notes} streaming={false} />
-                </Disclosure>
-              </>
+            {snapshot.availableVersion && snapshot.phase !== "downloading" ? (
+              <UpdateImpact target="app" />
             ) : null}
+            <UpdateReleaseNotes notes={notes} />
           </div>
         </Modal>
       ) : null}
@@ -193,10 +182,11 @@ export function SidebarUpdateFooter({
 /** Installs the update, then `release`s the click guard even when the install rejects. */
 async function installThenRelease(
   onSnapshot: (next: UpdaterSnapshot) => void,
+  confirmed: boolean,
   release: () => void,
 ): Promise<void> {
   try {
-    await installAppUpdate(onSnapshot);
+    await installAppUpdate(onSnapshot, confirmed ? { confirmed: true } : undefined);
   } finally {
     release();
   }
@@ -206,10 +196,13 @@ export function SidebarUpdate({
   snapshot,
   onSnapshot,
   compact = false,
+  confirmed = false,
 }: {
   snapshot: UpdaterSnapshot;
   onSnapshot: (next: UpdaterSnapshot) => void;
   compact?: boolean;
+  /** True when rendered inside the update dialog that already displays notes and impact. */
+  confirmed?: boolean;
 }) {
   const t = useT();
   const busy = snapshot.phase === "downloading";
@@ -220,7 +213,7 @@ export function SidebarUpdate({
   const onClick = async () => {
     if (busy || installing.current) return;
     installing.current = true;
-    await installThenRelease(onSnapshot, () => {
+    await installThenRelease(onSnapshot, confirmed, () => {
       installing.current = false;
     });
   };

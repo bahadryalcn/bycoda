@@ -3671,18 +3671,13 @@ it.each([false, true])(
     )!;
     await act(async () => picker.click());
     await vi.waitFor(() => {
-      const accounts = container.ownerDocument.querySelector(
-        '[role="radiogroup"][aria-label="Account"]',
-      );
-      expect(accounts?.textContent).toContain("Remote work");
-      expect(accounts?.textContent).not.toContain("Windows account");
+      expect(picker.getAttribute("aria-label")).toContain("Remote work");
+      expect(picker.getAttribute("aria-label")).not.toContain("Windows account");
       expect(picker.getAttribute("aria-label")).not.toContain("Unavailable Host account");
     });
-    const account = [
-      ...container.ownerDocument.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
-    ].find((button) => button.textContent?.includes("Remote work"))!;
-    await act(async () => account.click());
-    expect(picker.getAttribute("aria-label")).toContain("Remote work");
+    expect(
+      container.ownerDocument.querySelector('[role="radiogroup"][aria-label="Account"]'),
+    ).toBeNull();
     expect(commands).toHaveLength(0);
   },
 );

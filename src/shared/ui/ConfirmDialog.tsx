@@ -1,7 +1,6 @@
 import { errorText } from "../lib/errors";
 import {
   isValidElement,
-  useCallback,
   useEffect,
   useId,
   useRef,
@@ -14,7 +13,7 @@ import { InlineError } from "./InlineError";
 import { Button } from "./Button";
 import { Checkbox } from "./Checkbox";
 import { AlertCircle, CircleX } from "./icons";
-import { Modal, ModalActions } from "./Modal";
+import { Modal, ModalActions, type ModalHeight, type ModalSize } from "./Modal";
 import { Switch } from "./Switch";
 import { TextField } from "./TextField";
 import { Text } from "./Text";
@@ -69,6 +68,10 @@ export type ConfirmRequest = {
   consequences?: ConfirmConsequence[] | ((state: ConfirmState) => ConfirmConsequence[]);
   /** Extra content after the consequences (a picker, a status list). The caller owns its state. */
   body?: ReactNode;
+  /** Dialog width; defaults to `"sm"`. Use `"md"` for structured previews like release notes. */
+  size?: ModalSize;
+  /** Dialog height; defaults to `"auto"`. Use `"tall"` for scrolling previews. */
+  height?: ModalHeight;
   /**
    * Type-to-confirm for an irreversible action: the confirm stays disabled until the field
    * matches. Matching trims and ignores case unless `caseSensitive`. Enter in the field confirms.
@@ -250,6 +253,7 @@ export function ConfirmDialog({
   const alive = useRef(true);
   // State lags a double click inside one tick; the ref closes that window.
   const inFlight = useRef(false);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Track mounted state so an async confirm rejection never updates unmounted state.
   useEffect(
     () => () => {
       alive.current = false;
@@ -290,7 +294,8 @@ export function ConfirmDialog({
   const acknowledgeId = `${uid}-acknowledge`;
   return (
     <Modal
-      size="sm"
+      size={request.size ?? "sm"}
+      height={request.height}
       title={request.title}
       context={request.context}
       // Type-to-confirm starts in its field; a destructive confirm starts on Cancel.
@@ -422,20 +427,16 @@ export function useConfirm(): {
   const [live, setLive] = useState<Live | null>(null);
   const ref = useRef<Live | null>(null);
   const sequence = useRef(0);
-  const confirmWith = useCallback(
-    (request: ConfirmRequest) =>
-      new Promise<ConfirmResult | null>((resolve) => {
-        ref.current?.resolve(null);
-        const next = { id: ++sequence.current, request, resolve };
-        ref.current = next;
-        setLive(next);
-      }),
-    [],
-  );
-  const confirm = useCallback(
-    (request: ConfirmRequest) => confirmWith(request).then((result) => result !== null),
-    [confirmWith],
-  );
+  const confirmWith = (request: ConfirmRequest) =>
+    new Promise<ConfirmResult | null>((resolve) => {
+      ref.current?.resolve(null);
+      const next = { id: ++sequence.current, request, resolve };
+      ref.current = next;
+      setLive(next);
+    });
+  const confirm = (request: ConfirmRequest) =>
+    confirmWith(request).then((result) => result !== null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Resolve any pending confirmation as cancelled when the owner unmounts.
   useEffect(
     () => () => {
       ref.current?.resolve(null);
@@ -444,13 +445,13 @@ export function useConfirm(): {
     [],
   );
   const result = useRef<ConfirmResult>({ acknowledged: false });
-  const settle = useCallback((value: boolean) => {
+  const settle = (value: boolean) => {
     const current = ref.current;
     ref.current = null;
     setLive(null);
     current?.resolve(value ? result.current : null);
     result.current = { acknowledged: false };
-  }, []);
+  };
   const renderDialog = (request: ConfirmRequest) =>
     live ? (
       <ConfirmDialog

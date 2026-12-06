@@ -9,10 +9,11 @@ import { SidebarUpdateFooter } from "./SidebarUpdate";
 const mocks = vi.hoisted(() => ({
   snapshot: {} as UpdaterSnapshot,
   snooze: vi.fn(),
+  install: vi.fn(),
 }));
 vi.mock("../model/useAppUpdater", () => ({
   claimStartupUpdatePrompt: () => false,
-  installAppUpdate: vi.fn(),
+  installAppUpdate: mocks.install,
   useAppUpdater: () => ({ snapshot: mocks.snapshot, setSnapshot: vi.fn() }),
 }));
 vi.mock("../model/updatePrompt", () => ({ snoozeUpdatePrompt: mocks.snooze }));
@@ -33,6 +34,7 @@ beforeEach(() => {
     },
   );
   mocks.snooze.mockClear();
+  mocks.install.mockClear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -97,4 +99,15 @@ it("shows a versionless failure and lets the user close it without snoozing", as
   expect(close).toBeDefined();
   await act(async () => close?.click());
   expect(mocks.snooze).not.toHaveBeenCalled();
+});
+
+it("installs directly without a second confirmation from the update dialog", async () => {
+  const dialog = await openPrompt({
+    phase: "available",
+    currentVersion: "1.0.0",
+    availableVersion: "1.0.1",
+  });
+
+  await act(async () => dialogButton(dialog, "Update to 1.0.1").click());
+  expect(mocks.install).toHaveBeenCalledWith(expect.any(Function), { confirmed: true });
 });
