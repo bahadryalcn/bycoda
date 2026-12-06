@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { handleSessionsRpc } from "./rpc-sessions";
-import { readOwnerAvailability } from "../desktop/desktop-voice-activity";
+import { ownerDeviceActivity } from "../desktop/desktop-voice-activity";
 
 type Gate = { promise: Promise<unknown>; resolve: (value: unknown) => void };
 
@@ -184,8 +184,10 @@ it("records owner activity from a focused window so an unreadable computer reads
     remoteActivity: { since: () => ({ seq: 0, events: [] }) },
     assistant: { refreshPresenceSoon },
   };
-  // Linux has no presence reader: without recorded activity the owner reads away.
-  expect((await readOwnerAvailability("linux")).supported).toBe(false);
+  // An unreadable computer (no presence reader) reads away until owner activity is recorded.
+  // Vitest isolates modules per file, so the recorded activity does not leak into other files.
+  const unreadable = { supported: false, locked: true };
+  expect(ownerDeviceActivity.apply(unreadable)).toEqual(unreadable);
   await handleSessionsRpc(
     dependencies as never,
     {
@@ -196,7 +198,7 @@ it("records owner activity from a focused window so an unreadable computer reads
     } as never,
   );
   expect(refreshPresenceSoon).toHaveBeenCalledOnce();
-  expect(await readOwnerAvailability("linux")).toMatchObject({ supported: true, locked: false });
+  expect(ownerDeviceActivity.apply(unreadable)).toMatchObject({ supported: true, locked: false });
 });
 
 it("rejects a sync push over the op limit before opening a store transaction", async () => {
