@@ -272,14 +272,24 @@ export class GhRuntime {
     const base = { ...this.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" };
     if (this.platform === "win32") await this.addWindowsGitPath(base);
     signal?.throwIfAborted();
-    const signedIn = await this.exec(binary, ["auth", "status", "--active", "--hostname", HOST], {
-      env: base,
-      timeout: PROBE_TIMEOUT_MS,
-      ...(signal ? { signal } : {}),
-    }).then(
-      () => true,
-      () => false,
-    );
+    const probe = (args: string[]) =>
+      this.exec(binary, ["auth", "status", ...args, "--hostname", HOST], {
+        env: base,
+        timeout: PROBE_TIMEOUT_MS,
+        ...(signal ? { signal } : {}),
+      });
+    // gh before 2.57 rejects `--active` as an unknown flag: probe it without the flag.
+    const signedIn = await probe(["--active"])
+      .catch((error: { message?: string; stderr?: unknown }) => {
+        if (!/unknown flag/i.test(`${error?.message ?? ""}\n${String(error?.stderr ?? "")}`))
+          throw error;
+        signal?.throwIfAborted();
+        return probe([]);
+      })
+      .then(
+        () => true,
+        () => false,
+      );
     signal?.throwIfAborted();
     let entry: { env?: NodeJS.ProcessEnv; error?: string };
     if (signedIn) entry = { env: base };

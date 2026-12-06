@@ -364,6 +364,31 @@ describe("GitHub CLI sign-in", () => {
     );
   });
 
+  it("probes a gh older than 2.57 without the --active flag it rejects", async () => {
+    const base = await tempDirectory("gh-old-probe");
+    const old = await binaryIn(join(base, "path-bin"));
+    const exec = vi.fn<GhExec>(async (_file, args) => {
+      if (args[0] === "auth" && args[1] === "status") {
+        if (args.includes("--active")) throw new Error("unknown flag: --active");
+        return "";
+      }
+      return `ran ${args.join(" ")}`;
+    });
+    const runtime = new GhRuntime(join(base, "data"), {
+      platform: "linux",
+      arch: "x64",
+      env: { PATH: join(base, "path-bin") },
+      commonDirectories: [],
+      exec,
+    });
+    expect(await runtime.run(base, ["pr", "list"])).toBe("ran pr list");
+    expect(exec).toHaveBeenCalledWith(
+      old,
+      ["auth", "status", "--hostname", "github.com"],
+      expect.anything(),
+    );
+  });
+
   it("names the managed copy's own path when only the managed install exists", async () => {
     const base = await tempDirectory("gh-managed-signin");
     const data = join(base, "data");
