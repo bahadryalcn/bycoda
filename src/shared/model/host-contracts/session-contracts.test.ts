@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { parseBrowserAnnotation } from "../../lib/browserAnnotation";
 import { createApprovalOccurrenceId } from "../approvalOccurrence";
 import { CrewApprovalSchema, CrewsRespondParamsSchema } from "./crews";
 import { createHash } from "node:crypto";
 import {
   CommandDispatchParamsSchema,
   CommandReceiptSchema,
+  QueueAttachmentSchema,
   QueuedMessageSchema,
   SessionsListResultSchema,
   SessionsPageResultSchema,
@@ -403,4 +405,157 @@ it("preserves the original approval occurrence on the strict wire and rejects ma
       unexpectedApprovalIdentity: approvalOccurrenceId,
     }).success,
   ).toBe(false);
+});
+
+it("accepts browser element inspection fields retained by parseBrowserAnnotation on commands and queues while enforcing bounds", () => {
+  const rect = { x: 10, y: 20, width: 120, height: 40 };
+  const parsed = parseBrowserAnnotation({
+    id: "capture-1",
+    projectId: "project-a",
+    sessionId: "session-a",
+    navigationId: "nav-1",
+    capturedAt: "2026-12-05T00:00:00Z",
+    pageUrl: "https://example.test/checkout",
+    viewport: { width: 1280, height: 720, scrollX: 0, scrollY: 48 },
+    devicePixelRatio: 2,
+    trust: "untrusted-page-data",
+    limitations: [
+      "Form values and sensitive content are omitted; iframes and shadow DOM are masked.",
+    ],
+    comment: "Align this button",
+    element: {
+      tag: "button",
+      inspectionVersion: 1,
+      role: "button",
+      interaction: { disabled: false, focusable: true },
+      layout: { display: "flex", childBounds: [rect] },
+      parentSelector: "body:nth-of-type(1) > main:nth-of-type(1)",
+      boxModel: { content: rect, padding: rect, border: rect, margin: rect },
+      nodeId: "ephemeral-node",
+      parentNodeId: "ephemeral-parent",
+      text: "Continue",
+      selector: "body:nth-of-type(1) > main:nth-of-type(1) > button:nth-of-type(1)",
+      path: "body:nth-of-type(1) > main:nth-of-type(1) > button:nth-of-type(1)",
+      bounds: rect,
+      center: { x: 70, y: 40 },
+      ancestry: [
+        { tag: "body", selectorPart: "body:nth-of-type(1)" },
+        { tag: "main", selectorPart: "main:nth-of-type(1)" },
+      ],
+      computedStyle: { display: "flex", color: "rgb(0, 0, 0)" },
+    },
+  });
+  const limited = parseBrowserAnnotation({
+    ...parsed,
+    element: {
+      ...parsed.element,
+      boxModel: undefined,
+      boxModelLimitation: "Box geometry unavailable for transformed or non-rectangular layout.",
+      layout: {
+        display: "grid",
+        limitation: "Layout guides unavailable for transformed, fragmented or large layouts.",
+      },
+    },
+  });
+  const attachment = (browserAnnotation: ReturnType<typeof parseBrowserAnnotation>) => ({
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    name: "browser-element.jpg",
+    mimeType: "image/jpeg",
+    kind: "image" as const,
+    size: 4096,
+    browserAnnotation,
+  });
+
+  for (const annotation of [parsed, limited]) {
+    const file = attachment(annotation);
+    expect(
+      CommandDispatchParamsSchema.parse({
+        ...base,
+        type: "send",
+        text: "Fix it",
+        attachments: [file],
+      }),
+    ).toMatchObject({ attachments: [file] });
+    expect(
+      CommandDispatchParamsSchema.parse({
+        ...base,
+        type: "draft",
+        text: "Fix it",
+        attachments: [file],
+      }),
+    ).toMatchObject({ attachments: [file] });
+    expect(
+      CommandDispatchParamsSchema.parse({
+        type: "create",
+        commandId: "create-browser",
+        projectId: "project-a",
+        harness: "codex",
+        model: "model-a",
+        runtimeMode: "supervised",
+        firstTurn: { type: "send", commandId: "first-send", text: "Fix it", attachments: [file] },
+      }),
+    ).toBeTruthy();
+    expect(QueueAttachmentSchema.parse(file)).toEqual(file);
+    expect(QueuedMessageSchema.parse({ id: "row-1", text: "Fix it", attachments: [file] })).toEqual(
+      {
+        id: "row-1",
+        text: "Fix it",
+        attachments: [file],
+      },
+    );
+  }
+
+  // Legacy selections without inspectionVersion remain valid.
+  const {
+    inspectionVersion: _v,
+    role: _r,
+    interaction: _i,
+    layout: _l,
+    boxModel: _b,
+    ...legacyElement
+  } = parsed.element;
+  expect(
+    QueueAttachmentSchema.safeParse(attachment({ ...parsed, element: legacyElement })).success,
+  ).toBe(true);
+
+  const sendWithElement = (patch: Record<string, unknown>) => ({
+    ...base,
+    type: "send",
+    text: "Fix it",
+    attachments: [
+      {
+        ...attachment(parsed),
+        browserAnnotation: { ...parsed, element: { ...parsed.element, ...patch } },
+      },
+    ],
+  });
+  for (const invalidElement of [
+    { inspectionVersion: 2 },
+    { role: "r".repeat(101) },
+    { boxModelLimitation: "l".repeat(501) },
+    { interaction: { disabled: false, focusable: true, extra: true } },
+    { layout: { display: "d".repeat(101) } },
+    { layout: { display: "flex", limitation: "l".repeat(501) } },
+    { layout: { display: "flex", childBounds: Array.from({ length: 33 }, () => rect) } },
+    { layout: { display: "flex", childBounds: [{ ...rect, width: -1 }] } },
+    { layout: { display: "flex", extra: true } },
+    {
+      boxModel: { content: { ...rect, x: 10_000_001 }, padding: rect, border: rect, margin: rect },
+    },
+    { boxModel: { content: { ...rect, height: -1 }, padding: rect, border: rect, margin: rect } },
+    { boxModel: { content: rect, padding: rect, border: rect, margin: rect, extra: rect } },
+    { parentSelector: "body" },
+    { nodeId: "ephemeral-node" },
+    { parentNodeId: "ephemeral-parent" },
+    { unexpected: true },
+  ]) {
+    expect(
+      CommandDispatchParamsSchema.safeParse(sendWithElement(invalidElement)).success,
+      JSON.stringify(invalidElement),
+    ).toBe(false);
+    expect(
+      QueueAttachmentSchema.safeParse(sendWithElement(invalidElement).attachments[0]).success,
+      JSON.stringify(invalidElement),
+    ).toBe(false);
+  }
 });
