@@ -28,7 +28,7 @@ import { sessionWorkCwd, type Session } from "../../../features/sessions/model/s
 import { type ProjectAction } from "../../../features/projects/model/projectActions";
 import { loadTerminalProfile } from "../../../features/terminal/model/terminalProfiles";
 import { forgetHarnessSession } from "../../../integrations/harness";
-import { isBlankSession } from "../../../features/projects/model/projectReturn";
+import { isReplaceableBlankSession } from "../../../features/workspace/model/sessionPreview";
 import {
   newTerminalFile,
   newTerminalWorkspaceTab,
@@ -166,7 +166,8 @@ export function useProjectTerminalOpen(deps: ProjectTerminalOpenDeps) {
       const occupying = sessionsRef.current.find(
         (session) => session.id === (occupySessionId ?? activeTab.focusedId),
       );
-      const occupyPaneId = occupying && isBlankSession(occupying) ? occupying.id : undefined;
+      const occupyPaneId =
+        occupying && isReplaceableBlankSession(occupying) ? occupying.id : undefined;
       if (occupyPaneId && occupying) {
         lastPersisted.current.delete(occupyPaneId);
         void forgetHarnessSession(occupying.harness, occupyPaneId);
