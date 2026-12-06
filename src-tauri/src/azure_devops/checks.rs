@@ -221,16 +221,21 @@ if id==0{return Err("Invalid build id".into());
 
 let mut notices=Vec::new();
 
-  for record in records.iter().filter(|r|r["result"]=="failed").take(3) {
+  // Task records come first so their parent Stage, Phase and Job records do not use up the slots.
+  let mut failed:Vec<&Value>=records.iter().filter(|r|r["result"]=="failed").collect();
+  failed.sort_by_key(|r|r["type"]!="Task");
+
+  for record in failed.into_iter().take(3) {
 
    if let Some(log)=record.pointer("/log/id").and_then(Value::as_u64) {
 
     match azure_get_bytes(&config,&format!("{base}/logs/{log}?api-version={API_VERSION}")) {
 
      Ok((bytes,truncated))=>{let text=String::from_utf8_lossy(&bytes);
-logs.push_str(&text.chars().take(16384).collect::<String>());
+let (tail,cut)=log_tail(&text,LOG_CHARS);
+logs.push_str(&tail);
 
-if truncated||text.len()>16384{notices.push("Job log truncated.");
+if truncated||cut{notices.push("Job log truncated.");
 }},
      Err(_)=>notices.push("A failing task log is unavailable."),
     }
@@ -289,6 +294,16 @@ pub async fn azure_devops_list_projects(app: AppHandle) -> Result<Value, String>
     .await
     .map_err(|e| e.to_string())?
 }
+const LOG_CHARS: usize = 16384;
+
+/// The last `limit` characters of a log: a failing task writes its error at the end.
+fn log_tail(text: &str, limit: usize) -> (String, bool) {
+    let count = text.chars().count();
+    if count <= limit {
+        return (text.to_string(), false);
+    }
+    (text.chars().skip(count - limit).collect(), true)
+}
 fn ensure_instance(actual: &str, expected: &str) -> Result<(), String> {
     if actual.trim_end_matches('/') != expected.trim_end_matches('/') {
         return Err("Azure DevOps instance changed; reload checks".into());
@@ -298,6 +313,16 @@ fn ensure_instance(actual: &str, expected: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_tail_keeps_the_end_of_a_long_log() {
+        let log = format!("{}##[error]exit 1", "setup\n".repeat(5000));
+        let (tail, cut) = log_tail(&log, LOG_CHARS);
+        assert!(cut);
+        assert_eq!(tail.chars().count(), LOG_CHARS);
+        assert!(tail.ends_with("##[error]exit 1"));
+        assert_eq!(log_tail("short", LOG_CHARS), ("short".to_string(), false));
+    }
 
     #[test]
     fn required_build_failure_and_structured_log_reference() {
