@@ -332,6 +332,8 @@ type Dependencies = Pick<
   | "voiceCloud"
   | "localVoice"
   | "voiceSetup"
+  | "voiceCallSettings"
+  | "voiceRelays"
   | "pushDevices"
   | "pushNotifications"
   | "approvals"
@@ -364,6 +366,7 @@ type Dependencies = Pick<
   | "sprintsService"
   | "tasksService"
   | "epicsService"
+  | "workService"
   | "stewardsService"
   | "crewsService"
   | "gitService"
@@ -649,6 +652,14 @@ const handlers: Record<
   "voice.local.speechCancel": handleVoiceRpc,
   "voice.local.start": handleVoiceRpc,
   "voice.local.transcribe": handleVoiceRpc,
+  "voice.realtime.start": handleVoiceRpc,
+  "voice.realtime.audio": handleVoiceRpc,
+  "voice.realtime.next": handleVoiceRpc,
+  "voice.realtime.interrupt": handleVoiceRpc,
+  "voice.realtime.text": handleVoiceRpc,
+  "voice.realtime.end": handleVoiceRpc,
+  "voice.call.settings.get": handleVoiceRpc,
+  "voice.call.settings.set": handleVoiceRpc,
   "secrets.owner.list": handleSecretsOwnerRpc,
   "secrets.input.list": handleSecretInputRpc,
   "secrets.input.answer": handleSecretInputRpc,
@@ -852,12 +863,15 @@ const handlers: Record<
   "tasks.reorder": handleTasksRpc,
   "tasks.retarget": handleTasksRpc,
   "tasks.review.recheck": handleTasksRpc,
+  "tasks.finishWithFindings": handleTasksRpc,
   "tasks.notes.read": handleTasksRpc,
   "tasks.notes.resolve": handleTasksRpc,
   "tasks.delete": handleTasksRpc,
   "epics.list": handleTasksRpc,
   "epics.create": handleTasksRpc,
+  "epics.finalReview.recheck": handleTasksRpc,
   "epics.final-review.recheck": handleTasksRpc,
+  "work.compose": handleTasksRpc,
   "tasks.preflight": handleTasksRpc,
   "tasks.helpers": handleTasksRpc,
   "tasks.evaluation.save": handleTasksRpc,
@@ -915,13 +929,17 @@ const handlers: Record<
   "files.create": handleFilesRpc,
   "files.write": handleFilesRpc,
 };
+export function hasOwnerRpcMethod(method: string): boolean {
+  return Object.hasOwn(handlers, method);
+}
+
 export async function dispatchOwnerRpc(
   dependencies: Dependencies,
   request: OwnerRpcRequest,
 ): Promise<void> {
   const method = request.input.method;
   const handler =
-    typeof method === "string" && Object.hasOwn(handlers, method) ? handlers[method] : undefined;
+    typeof method === "string" && hasOwnerRpcMethod(method) ? handlers[method] : undefined;
   if (!handler) throw new Error("Unsupported host method");
   if (method === "sessions.desktopLive") {
     // A phone consumes the directory projection. Only desktop credentials can publish it.
