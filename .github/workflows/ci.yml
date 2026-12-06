@@ -58,6 +58,23 @@ jobs:
         env:
           WINDOWS_SELF_HOSTED_OPT_IN: ${{ vars.BYCODA_WINDOWS_SELF_HOSTED }}
         run: node scripts/checks/windows-runner-policy.mjs --scope ci
+      - uses: ./.github/actions/setup-deps
+        if: steps.detect.outputs.web == 'true'
+        with:
+          node-version: "26.13.1"
+      - name: Verify shared Host contracts and headless boundaries
+        if: steps.detect.outputs.web == 'true'
+        run: |
+          node scripts/checks/check-host-contracts.mjs
+          node scripts/checks/check-host-runtime-boundaries.mjs
+          node scripts/checks/check-host-headless-boundaries.mjs
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        if: steps.detect.outputs.native == 'true' || steps.detect.outputs.rpm == 'true'
+        with:
+          components: rustfmt
+      - name: Check Rust formatting once before native builds
+        if: steps.detect.outputs.native == 'true' || steps.detect.outputs.rpm == 'true'
+        run: cargo fmt --all --check
 
   repository-hygiene:
     runs-on: ubuntu-24.04
@@ -89,35 +106,8 @@ jobs:
           CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: pnpm run check:baselines ${CI_BASE:+--base "$CI_BASE"}
 
-  preflight:
-    # Deterministic contract/format failures stop expensive VM builds and browser
-    # matrices before they start, without replacing their test evidence.
-    needs: changes
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-deps
-        with:
-          node-version: "26.13.1"
-          install: ${{ needs.changes.outputs.web }}
-      - name: Verify shared Host contracts and headless boundaries
-        if: needs.changes.outputs.web == 'true'
-        run: |
-          node scripts/checks/check-host-contracts.mjs
-          node scripts/checks/check-host-runtime-boundaries.mjs
-          node scripts/checks/check-host-headless-boundaries.mjs
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        if: needs.changes.outputs.native == 'true' || needs.changes.outputs.rpm == 'true'
-        with:
-          components: rustfmt
-      - name: Check Rust formatting once before native builds
-        if: needs.changes.outputs.native == 'true' || needs.changes.outputs.rpm == 'true'
-        run: cargo fmt --all --check
-
   host:
-    needs: [changes, preflight]
+    needs: changes
     if: needs.changes.outputs.host == 'true'
     strategy:
       fail-fast: false
@@ -141,6 +131,7 @@ jobs:
           - { os: windows-latest, scope: integration, shard: 6, shard-count: 6 }
     env:
       BYCODA_HOST_TEST_SCOPE: ${{ matrix.scope }}
+      BYCODA_CI_TEST_BALANCE: "1"
     runs-on: ${{ matrix.os == 'windows-latest' && fromJSON(needs.changes.outputs.windows_runs_on) || (matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os) }}
     concurrency:
       group: ${{ matrix.os == 'windows-latest' && needs.changes.outputs.windows_self_hosted == 'true' && 'bycoda-windows-heavy' || format('ci-host-{0}-{1}-{2}-{3}', github.run_id, github.run_attempt, matrix.os, matrix.shard) }}
@@ -219,9 +210,16 @@ jobs:
           if-no-files-found: warn
 
   web:
-    needs: [changes, preflight]
+    name: Web (${{ matrix.shard }}/2)
+    needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      BYCODA_CI_TEST_BALANCE: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -230,25 +228,40 @@ jobs:
         with:
           node-version: "26.13.1"
       - name: Check workspace package boundaries
+        if: matrix.shard == 1
         run: |
           pnpm run check:packages
       - name: Typecheck the portable workspace package
+        if: matrix.shard == 1
         run: pnpm run typecheck:packages
       - name: Check code invariants ratchet
+        if: matrix.shard == 1
         run: pnpm run check:invariants
       - name: Typecheck the application
+        if: matrix.shard == 1
         run: pnpm exec tsrs --noEmit
-      - run: pnpm test --reporter=default --reporter=json --outputFile.json=temp/test-results/web-ci/results.json
+      - name: Verify Web test shard coverage
+        if: matrix.shard == 1
+        run: node scripts/checks/check-web-test-shards.mjs 2
+      - name: Run Web unit test shard
+        run: >-
+          pnpm test --shard=${{ matrix.shard }}/2
+          --reporter=default --reporter=json --outputFile.json=temp/test-results/web-ci/results.json
       - run: pnpm run check:types:tests
+        if: matrix.shard == 1
       - id: playwright
         name: Read pinned web boot browser version
+        if: matrix.shard == 1
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: matrix.shard == 1
         with:
           path: ~/.cache/ms-playwright
           key: browser-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - run: pnpm exec playwright install --with-deps chromium
+        if: matrix.shard == 1
       - name: Build and mount the actual production web entry (no Tauri mock)
+        if: matrix.shard == 1
         run: >-
           node scripts/checks/browser-built-boot.mjs --build
           --dist temp/build/web-ci/dist --boundary native-unavailable
@@ -257,24 +270,24 @@ jobs:
       - name: Record web source and result
         if: always()
         run: >-
-          node scripts/checks/ci-results.mjs record --job web --variant linux
+          node scripts/checks/ci-results.mjs record --job web --variant linux-${{ matrix.shard }}-of-2
           --result ${{ job.status }} --directory temp/test-results/ci-evidence
           --require temp/test-results/web-ci/results.json
-          --web-receipt temp/test-results/web-ci/boot.json
+          ${{ matrix.shard == 1 && '--web-receipt temp/test-results/web-ci/boot.json' || '' }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ci-evidence-web
+          name: ci-evidence-web-${{ matrix.shard }}
           path: temp/test-results/ci-evidence/*.json
           if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: web-test-results
+          name: web-test-results-${{ matrix.shard }}
           path: temp/test-results/web-ci/
 
   check:
-    needs: [changes, preflight]
+    needs: changes
     if: needs.changes.outputs.native == 'true'
     strategy:
       fail-fast: false
@@ -326,7 +339,7 @@ jobs:
           if-no-files-found: error
 
   rpm:
-    needs: [changes, preflight]
+    needs: changes
     if: needs.changes.outputs.rpm == 'true'
     name: RPM build (${{ matrix.image }})
     runs-on: ubuntu-24.04
@@ -478,7 +491,7 @@ jobs:
 
   scripts:
     needs: changes
-    if: needs.changes.outputs.scripts == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.scripts == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -543,7 +556,7 @@ jobs:
 
   python:
     needs: changes
-    if: needs.changes.outputs.python == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.python == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -585,7 +598,7 @@ jobs:
           path: temp/test-results/python-ci/
 
   browser:
-    needs: [changes, preflight]
+    needs: changes
     if: github.event_name == 'pull_request' && needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-24.04
     env:
@@ -632,7 +645,7 @@ jobs:
 
   browser-full:
     name: Browser full (${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.count }})
-    needs: [changes, preflight]
+    needs: changes
     if: github.event_name != 'pull_request' && needs.changes.outputs.browser == 'true'
     # Linux runners are pinned to Ubuntu 24.04: ubuntu-latest moved to 26.04 (libicu78), where
     # Playwright 1.64's WebKit fails at launch ("libicudata.so.74: cannot open shared object file").
@@ -715,7 +728,6 @@ jobs:
       [
         changes,
         repository-hygiene,
-        preflight,
         web,
         host,
         check,

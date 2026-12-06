@@ -203,12 +203,6 @@ describe("isolated Antigravity text requests", () => {
     );
     expect(mocks.write).not.toHaveBeenCalled();
   });
-  it("rejects unexpected tool use even if a result follows", async () => {
-    mocks.tool = true;
-    await expect(runAntigravityTextPrompt({ cwd: "/project", prompt: "hello" })).rejects.toThrow(
-      "attempted to use a tool",
-    );
-  });
   it("removes the private workspace after a successful request, once the agent is retired", async () => {
     expect(await runAntigravityTextPrompt({ cwd: "/project", prompt: "hello" })).toBe("你好");
     expect(mocks.remove).toHaveBeenCalledExactlyOnceWith("/private/text");
@@ -216,7 +210,7 @@ describe("isolated Antigravity text requests", () => {
       mocks.remove.mock.invocationCallOrder[0],
     );
   });
-  it("removes the private workspace when the agent reports a failure", async () => {
+  it("rejects unexpected tool use even if a result follows and removes the private workspace", async () => {
     mocks.tool = true;
     await expect(runAntigravityTextPrompt({ cwd: "/project", prompt: "hello" })).rejects.toThrow(
       "attempted to use a tool",

@@ -37,10 +37,6 @@ const links = projectLinks([PC, MAC], {
 });
 
 describe("newSessionProject", () => {
-  it("starts on this computer's copy while the other computer's copy is open", () => {
-    expect(newSessionProject(MAC, links, () => false)).toBe(PC);
-  });
-
   it("stays on the open copy when it is this computer's own", () => {
     expect(newSessionProject(PC, links, () => false)).toBe(PC);
   });

@@ -62,14 +62,22 @@ function passing(full = true, eventName = "push") {
           variant,
           ...identity,
           result: "success",
-          files: (contract.requiredFiles ?? []).map((file) => ({ path: file, bytes: 1 })),
+          files: [
+            ...(contract.requiredFiles ?? []).map((file) => ({ path: file, bytes: 1 })),
+            ...(job === "web" && variant === "linux-1-of-2"
+              ? [{ path: "temp/test-results/web-ci/boot.json", bytes: 1 }]
+              : []),
+          ],
           ...(job === "web"
             ? {
-                webBoot: {
-                  boundary: "native-unavailable",
-                  artifactDigest: "a".repeat(64),
-                  sourceFingerprint: "b".repeat(64),
-                },
+                webBoot:
+                  variant === "linux-1-of-2"
+                    ? {
+                        boundary: "native-unavailable",
+                        artifactDigest: "a".repeat(64),
+                        sourceFingerprint: "b".repeat(64),
+                      }
+                    : null,
               }
             : {}),
           ...(["browser", "browser-full"].includes(job)
@@ -113,6 +121,23 @@ test("the merge queue rejects a selector that marks a required suite irrelevant"
   input.needs["browser-full"].result = "skipped";
   input.evidence = input.evidence.filter(({ job }) => job !== "browser-full");
   assert.deepEqual(evaluateResults(input).errors, ["Merge queue requires full coverage: browser"]);
+});
+
+test("the aggregate requires both Web shards and the primary production mount report", () => {
+  const input = passing(true, "pull_request");
+  assert.equal(evaluateResults(input).success, true);
+  input.evidence = input.evidence.filter(
+    (entry) => entry.job !== "web" || entry.variant !== "linux-2-of-2",
+  );
+  const first = input.evidence.find((entry) => entry.job === "web");
+  first.files = first.files.filter((file) => !file.path.endsWith("/boot.json"));
+  const result = evaluateResults(input);
+  assert(result.errors.includes("Missing successful evidence: web/linux-2-of-2"));
+  assert(
+    result.errors.includes(
+      "Missing required report: web/linux-1-of-2: temp/test-results/web-ci/boot.json",
+    ),
+  );
 });
 
 test("recorded rerun receipts survive artifact merging and keep strict source/attempt checks", (t) => {
@@ -183,11 +208,15 @@ test("recorded rerun receipts survive artifact merging and keep strict source/at
   }
 });
 
-test("failed or missing preflight cannot qualify a release even when downstream evidence exists", () => {
+test("failed or missing Changes preflight cannot qualify a release with downstream evidence", () => {
   for (const result of ["failure", "cancelled", "skipped", undefined]) {
     const input = passing();
-    input.needs.preflight.result = result;
-    assert.equal(evaluateResults(input).success, false);
+    input.needs.changes.result = result;
+    assert.ok(
+      evaluateResults(input).errors.includes(
+        `changes: ${result ?? "missing"} (not an explicitly irrelevant skip)`,
+      ),
+    );
   }
 });
 
@@ -347,7 +376,7 @@ test("web success requires a mounted/reloaded production entry with fresh exact 
     recordEvidence({
       ...identity,
       job: "web",
-      variant: "linux",
+      variant: "linux-1-of-2",
       result: "success",
       root,
       webReceipt: "boot.json",

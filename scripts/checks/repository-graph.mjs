@@ -46,7 +46,7 @@ export function owner(file) {
     if (file.startsWith(prefix)) return label;
   return "entry-or-configuration";
 }
-export function inventoryRepository(root = defaultRoot) {
+export function inventoryRepository(root = defaultRoot, { includeHostTests = false } = {}) {
   root = fs.realpathSync(root);
   const options = {
     moduleResolution: ts.ModuleResolutionKind.Bundler,
@@ -68,7 +68,13 @@ export function inventoryRepository(root = defaultRoot) {
   }
   const names = ["src", "host", "apps", "packages"]
     .flatMap((name) => files(path.join(root, name)))
-    .filter(production);
+    .filter(
+      (file) =>
+        production(file) ||
+        (includeHostTests &&
+          file.startsWith(path.join(root, "host") + path.sep) &&
+          /\.test\.[cm]?[jt]sx?$/.test(file)),
+    );
   const workspaces = new Map();
   for (const family of ["apps", "packages"]) {
     const directory = path.join(root, family);
@@ -209,8 +215,7 @@ export function inventoryRepository(root = defaultRoot) {
   }
   return {
     schemaVersion: 1,
-    scope:
-      "Static production src/host/apps/packages imports and literal Rust embeds; separate mobile repo excluded. Dynamic resources, runtime registration and generated code need owner review.",
+    scope: `Static production src/host/apps/packages imports${includeHostTests ? ", Host test imports" : ""} and literal Rust embeds; separate mobile repo excluded. Dynamic resources, runtime registration and generated code need owner review.`,
     workspacePackages: [...workspaces.keys()].sort(),
     nodes: names.map((file) => ({
       path: slash(path.relative(root, file)),

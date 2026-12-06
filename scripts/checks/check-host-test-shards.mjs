@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { createVitest } from "vitest/node";
 import { portableHostTests } from "./host-test-selection.mjs";
+import { verifyShardCoverage } from "./vitest-ci-sequencer.mjs";
 
 const count = Number(process.argv[2]);
 assert(Number.isSafeInteger(count) && count > 0, "Usage: node check-host-test-shards.mjs <count>");
+process.env.BYCODA_CI_TEST_BALANCE = "1";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const previousScope = process.env.BYCODA_HOST_TEST_SCOPE;
@@ -19,8 +21,6 @@ try {
     });
 
     try {
-      // Vitest's `list --shard` does not apply the shard filter. Use the same
-      // sequencer as execution without importing or running the test modules.
       assert.equal(
         context.config.fileParallelism,
         false,
@@ -28,39 +28,15 @@ try {
       );
       assert.equal(context.config.isolate, true, "Host test files must keep worker isolation");
       const specifications = await context.globTestSpecifications();
-      const expected = new Set(specifications.map((specification) => specification.moduleId));
-      scopes.set(scope, expected);
-      if (scope === "portable" && expected.size === 0) {
+      if (scope === "portable" && specifications.length === 0) {
+        scopes.set(scope, new Set());
         console.log("Host portable: no unchanged reviewed graphs; integration covers every file");
         continue;
       }
-      assert(expected.size > 0, "No Host test files were discovered");
-      assert.equal(
-        expected.size,
-        specifications.length,
-        "Host test discovery contains duplicate files",
-      );
       const shardCount = scope === "portable" ? 1 : count;
-      assert(shardCount <= expected.size, "There must be at least one test file per shard");
-
-      const selected = new Set();
-      for (let index = 1; index <= shardCount; index++) {
-        context.config.shard = { index, count: shardCount };
-        const sequencer = new context.config.sequence.sequencer(context);
-        const shard = await sequencer.shard(specifications);
-        assert(shard.length > 0, `Shard ${index}/${count} is empty`);
-        for (const specification of shard) {
-          const file = specification.moduleId;
-          assert(expected.has(file), `Shard ${index}/${count} selected an unknown file: ${file}`);
-          assert(!selected.has(file), `More than one shard selected: ${file}`);
-          selected.add(file);
-        }
-        console.log(`Host ${scope} shard ${index}/${shardCount}: ${shard.length} files`);
-      }
-
-      assert.equal(selected.size, expected.size, "Host shards omitted test files");
-      console.log(
-        `Host ${scope} shard coverage: ${selected.size} files, each selected exactly once`,
+      scopes.set(
+        scope,
+        await verifyShardCoverage(context, specifications, shardCount, `Host ${scope}`),
       );
     } finally {
       await context.close();

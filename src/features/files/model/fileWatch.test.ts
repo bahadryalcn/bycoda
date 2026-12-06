@@ -14,16 +14,7 @@ describe("file watch", () => {
     statFiles.mockReset();
   });
 
-  it("reconciles the file after establishing its initial mtime baseline", async () => {
-    statFiles.mockResolvedValue([{ path: "/repo/README.md", mtimeMs: 2 }]);
-    const changed = vi.fn();
-
-    stops.push(watchFile("/repo/README.md", changed));
-
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledOnce());
-  });
-
-  it("does not notify again while the sampled mtime is unchanged", async () => {
+  it("notifies on the initial sample and stays quiet for an unchanged mtime", async () => {
     statFiles.mockResolvedValue([{ path: "/repo/README.md", mtimeMs: 2 }]);
     const changed = vi.fn();
     stops.push(watchFile("/repo/README.md", changed));

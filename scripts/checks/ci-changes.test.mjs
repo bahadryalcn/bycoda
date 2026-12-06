@@ -42,12 +42,52 @@ test("docs are inert; shared application/native/fixture inputs keep their real d
   }
 });
 
-test("every literal Rust include outside src-tauri keeps native and package checks selected", () => {
-  for (const embed of inventoryRepository().nativeEmbeds) {
+test("only desktop styles and Web unit tests can skip Host on a pull request", () => {
+  const webOnly = [
+    "src/features/sessions/ui/SubagentRow.module.css",
+    "src/shared/ui/Button.module.css",
+    "src/styles/base.css",
+    "src/features/workspace/model/workspaceTabGroups.test.ts",
+  ];
+  const pr = { pullRequest: true };
+  const selection = classifyChanges(webOnly, pr).gates;
+  assert.equal(selection.host, false);
+  for (const gate of ["web", "browser", "scripts"]) assert.equal(selection[gate], true);
+  assert.equal(classifyChanges(webOnly).gates.host, true);
+  for (const file of [
+    "host/sessions/store.ts",
+    "src/app/model/appUiControl.ts",
+    "src/features/connections/ui/ServerSnippets.tsx",
+    "src/features/sessions/ui/wireAdapter.ts",
+    "src/shared/model/host-contracts/generated/manifest.json",
+    "src/shared/i18n/locales/tr.json",
+    "public/brand/bycoda/logo-horizontal-black.svg",
+    "unknown-input",
+  ])
+    assert.equal(classifyChanges([...webOnly, file], pr).gates.host, true, file);
+});
+
+test("Host dependency and Rust include inventories keep required CI jobs selected", () => {
+  const { edges, nativeEmbeds } = inventoryRepository(undefined, { includeHostTests: true });
+  for (const embed of nativeEmbeds) {
     if (!embed.to || embed.to.startsWith("src-tauri/")) continue;
-    const result = classifyChanges([embed.to]);
+    const result = classifyChanges([embed.to], { pullRequest: true });
     assert.equal(result.gates.native, true, `${embed.from} -> ${embed.to}`);
     assert.equal(result.gates.rpm, true, `${embed.from} -> ${embed.to}`);
+  }
+  const imports = new Map();
+  for (const { from, to } of edges) {
+    if (!imports.has(from)) imports.set(from, []);
+    imports.get(from).push(to);
+  }
+  const pending = [...imports.keys()].filter((file) => file.startsWith("host/"));
+  const checked = new Set();
+  while (pending.length) {
+    const file = pending.pop();
+    if (checked.has(file)) continue;
+    checked.add(file);
+    assert.equal(classifyChanges([file], { pullRequest: true }).gates.host, true, file);
+    pending.push(...(imports.get(file) ?? []));
   }
 });
 
@@ -138,6 +178,16 @@ test("Git detection includes renamed old/new paths, deleted files, staged and un
   assert.deepEqual(pushed.files, ["docs/before name.md", "host/after name.ts", "host/deleted.ts"]);
   assert(gates.every((gate) => newBranch.gates[gate]));
   assert(gates.every((gate) => manual.gates[gate]));
+
+  const cssBase = git("rev-parse", "HEAD").trim();
+  mkdirSync(path.join(root, "src", "styles"), { recursive: true });
+  writeFileSync(path.join(root, "src", "styles", "base.css"), "/* fixture */\n");
+  git("add", "src/styles/base.css");
+  git("commit", "-qm", "desktop stylesheet only");
+  const css = { root, base: cssBase, ci: true };
+  assert.equal(detectChanges({ ...css, event: "pull_request" }).gates.host, false);
+  assert.equal(detectChanges({ ...css, event: "push" }).gates.host, true);
+  assert(gates.every((gate) => detectChanges({ ...css, event: "merge_group" }).gates[gate]));
 });
 
 test("bounded local plans share classification but never promise full acceptance or install dependencies", (t) => {
