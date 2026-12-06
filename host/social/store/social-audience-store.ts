@@ -557,20 +557,46 @@ export class SocialAudienceStore {
     return Number(result.changes) > 0;
   }
 
-  /** Newest first, at most 100 rows by default; `notAfter` keeps only rows at or before that time. */
-  async listInteractions(
-    personId: string,
-    limit = INTERACTION_PAGE,
-    notAfter?: number,
-  ): Promise<Interaction[]> {
+  /** Newest first, at most 100 rows. */
+  async listInteractions(personId: string, limit = INTERACTION_PAGE): Promise<Interaction[]> {
     const rows = await this.store.db
       .prepare(
-        "SELECT value FROM social_interactions WHERE person_id=? AND at<=? ORDER BY at DESC, id DESC LIMIT ?",
+        "SELECT value FROM social_interactions WHERE person_id=? ORDER BY at DESC, id DESC LIMIT ?",
+      )
+      .all(personId, pageSize(limit, INTERACTION_PAGE, INTERACTION_PAGE));
+    return rows.map((row) => parse<Interaction>(row));
+  }
+
+  /**
+   * One timeline window: the person's newest interactions on `accountIds`, newest first. With
+   * `before`, only rows older than (at, id); without an id, every row at `at` counts as older.
+   */
+  async listTimelineInteractions(
+    personId: string,
+    accountIds: string[],
+    limit: number,
+    before?: { at: number; id?: string },
+  ): Promise<Interaction[]> {
+    if (!accountIds.length) return [];
+    const bound = !before
+      ? ""
+      : before.id === undefined
+        ? " AND at<=?"
+        : " AND (at<? OR (at=? AND id<?))";
+    const values = !before
+      ? []
+      : before.id === undefined
+        ? [before.at]
+        : [before.at, before.at, before.id];
+    const rows = await this.store.db
+      .prepare(
+        `SELECT value FROM social_interactions WHERE person_id=? AND account_id IN (SELECT value FROM json_each(?))${bound} ORDER BY at DESC, id DESC LIMIT ?`,
       )
       .all(
         personId,
-        notAfter ?? Number.MAX_SAFE_INTEGER,
-        pageSize(limit, INTERACTION_PAGE, MAX_PAGE + 2),
+        JSON.stringify(accountIds),
+        ...values,
+        pageSize(limit, INTERACTION_PAGE, MAX_PAGE + 1),
       );
     return rows.map((row) => parse<Interaction>(row));
   }

@@ -239,6 +239,58 @@ describe("inbox.timeline", () => {
     expect(texts[0]).toBe("m0");
   });
 
+  /** Every event text across all pages, oldest first. */
+  async function readAll(ctx: Parameters<typeof inboxTimeline>[0]) {
+    const texts: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await inboxTimeline(ctx, { personId: "person-1", cursor });
+      texts.unshift(...page.events.map((event) => event.text));
+      cursor = page.next;
+    } while (cursor);
+    return texts;
+  }
+
+  it("reaches readable interactions behind a long run on an unreadable account", async () => {
+    const { ctx } = inboxContext({
+      accounts: [account("x-main", "x", all)],
+      contacts: [],
+      persons: [{ id: "person-1", name: "Ana", handles: [] } as unknown as SocialPerson],
+      threads: [],
+      interactions: [
+        ...Array.from({ length: 30 }, (_, index) =>
+          interaction({ id: `r-${index}`, at: index + 1, text: `r${index}`, accountId: "x-main" }),
+        ),
+        ...Array.from({ length: 250 }, (_, index) =>
+          interaction({ id: `h-${index}`, at: 100 + index, text: "hidden", accountId: "other-x" }),
+        ),
+      ],
+    });
+    const texts = await readAll(ctx);
+    expect(texts).toEqual(Array.from({ length: 30 }, (_, index) => `r${index}`));
+  });
+
+  it("neither skips nor repeats interactions that share a time across a page boundary", async () => {
+    const { ctx } = inboxContext({
+      accounts: [account("x-main", "x", all)],
+      contacts: [],
+      persons: [{ id: "person-1", name: "Ana", handles: [] } as unknown as SocialPerson],
+      threads: [],
+      // Five rows per timestamp, so every page boundary falls inside a run of equal times.
+      interactions: Array.from({ length: 413 }, (_, index) =>
+        interaction({
+          id: `i-${String(index).padStart(3, "0")}`,
+          at: Math.floor(index / 5) + 1,
+          text: `m${index}`,
+          accountId: "x-main",
+        }),
+      ),
+    });
+    const texts = await readAll(ctx);
+    expect(texts).toHaveLength(413);
+    expect(new Set(texts).size).toBe(413);
+  });
+
   it("reads only the person's own readable conversations, never the whole inbox", async () => {
     const person = {
       id: "person-1",

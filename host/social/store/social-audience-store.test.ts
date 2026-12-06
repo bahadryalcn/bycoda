@@ -405,6 +405,36 @@ describe("interactions, enrollments and suppressions", () => {
     expect((await audience.listInteractions("p")).map((item) => item.id)).toEqual(["new", "old"]);
   });
 
+  it("windows timeline interactions by readable account and an exact (at, id) bound", async () => {
+    const { audience } = await fixture();
+    const add = (id: string, at: number, accountId = "x1") =>
+      audience.addInteraction({
+        personId: "p",
+        accountId,
+        platform: "x",
+        direction: "inbound",
+        id,
+        kind: "comment",
+        at,
+      });
+    for (const [id, at] of [
+      ["a", 1],
+      ["b", 2],
+      ["c", 2],
+      ["d", 2],
+      ["e", 3],
+    ] as const)
+      await add(id, at);
+    await add("hidden", 4, "x2");
+    const ids = async (before?: { at: number; id?: string }) =>
+      (await audience.listTimelineInteractions("p", ["x1"], 10, before)).map((item) => item.id);
+    expect(await ids()).toEqual(["e", "d", "c", "b", "a"]);
+    expect(await ids({ at: 2, id: "d" })).toEqual(["c", "b", "a"]);
+    expect(await ids({ at: 2 })).toEqual(["d", "c", "b", "a"]);
+    expect(await ids({ at: 2, id: "" })).toEqual(["a"]);
+    expect(await audience.listTimelineInteractions("p", [], 10)).toEqual([]);
+  });
+
   it("returns only active enrollments that are due", async () => {
     const { audience } = await fixture();
     const enrollment = (id: string, patch: Partial<SequenceEnrollment>): SequenceEnrollment => ({
