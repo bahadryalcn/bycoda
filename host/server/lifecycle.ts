@@ -124,6 +124,7 @@ export async function createLifecycleRuntime(
     | "assistant"
     | "attachmentOwnership"
     | "mobileLan"
+    | "mobileTailnet"
     | "social"
     | "liveStream"
     | "controls"
@@ -270,6 +271,7 @@ export async function createLifecycleRuntime(
         }),
         step("attachment-ownership", () => dependencies.attachmentOwnership.start()),
         step("mobile-lan", () => dependencies.mobileLan.start()),
+        step("mobile-tailnet", () => dependencies.mobileTailnet.start()),
         step("automatic-tunnel", () => dependencies.tunnels.boot()),
         step("social", () => dependencies.social.start()),
         step("bykit-updater", () => dependencies.bykitUpdater.start()),
@@ -371,6 +373,7 @@ export async function createLifecycleRuntime(
       drain("desktopGroupLock", () => dependencies.desktop.live.groupLock.close());
       drain("mobilePairing", () => dependencies.mobilePairing.close());
       drain("mobileLan", async () => await dependencies.mobileLan.close());
+      drain("mobileTailnet", async () => await dependencies.mobileTailnet.close());
       drain("conversationDesktop", () => dependencies.conversationDesktop.close());
       drain("hostNotes", async () => await dependencies.hostNotes.close());
       drain("social", async () => await dependencies.social.stop());
