@@ -951,6 +951,11 @@ export class HostStore {
         COMMIT;`);
     }
     await this.db.exec("CREATE INDEX IF NOT EXISTS receipts_created_at ON receipts(created_at)");
+    // The assistant's keep-awake check finds a running turn's receipt by session and run on every
+    // request; the expressions match its query text exactly so SQLite uses this index.
+    await this.db.exec(
+      "CREATE INDEX IF NOT EXISTS receipts_session_run ON receipts(json_extract(receipt,'$.sessionId'), json_extract(receipt,'$.runId'))",
+    );
     const workspaceReceiptColumns = await this.db
       .prepare("PRAGMA table_info(workspace_mutation_receipts)")
       .all();

@@ -6536,6 +6536,7 @@ export class HostAssistant {
         continue;
       }
       if (record.status !== "running" || !record.runId) continue;
+      // Served by the receipts_session_run index; keep the expressions identical to it.
       const accepted = await this.store.db
         .prepare(
           "SELECT receipt FROM receipts WHERE json_extract(receipt,'$.sessionId')=? AND json_extract(receipt,'$.runId')=? LIMIT 2",
