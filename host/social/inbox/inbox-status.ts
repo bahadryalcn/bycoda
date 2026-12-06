@@ -56,15 +56,20 @@ export async function readAllInboxStatuses(
 }
 
 /**
- * Status shown when the owner has not set one: a conversation whose last event we sent is
- * "replied", anything else is "unread".
+ * Status shown for a conversation. Without a stored status, one whose last event we sent is
+ * "replied" and anything else is "unread". A stored status holds until a later event: a new
+ * inbound message reopens a "replied" or "done" conversation as "unread" ("assigned" keeps its
+ * owner), and a later reply turns "unread" into "replied".
  */
 export function effectiveStatus(
   record: InboxStatusRecord | undefined,
-  lastDirection: "inbound" | "outbound" | undefined,
+  last: { direction?: "inbound" | "outbound"; at: number } | undefined,
 ): InboxStatus {
-  if (record) return record.status;
-  return lastDirection === "outbound" ? "replied" : "unread";
+  const derived = last?.direction === "outbound" ? "replied" : "unread";
+  if (!record) return derived;
+  if (!last || last.at <= record.updatedAt) return record.status;
+  if (derived === "unread") return record.status === "assigned" ? "assigned" : "unread";
+  return record.status === "unread" ? "replied" : record.status;
 }
 
 export function parseStatus(value: unknown): InboxStatus {

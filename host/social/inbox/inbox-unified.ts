@@ -107,7 +107,7 @@ export async function unifiedInbox(
         title: contact?.name ?? thread.platformThreadId,
         preview: truncateGraphemes(last?.text ?? "", PREVIEW_GRAPHEMES),
         at: last?.at ?? thread.lastInboundAt,
-        status: effectiveStatus(record, last?.direction),
+        status: effectiveStatus(record, last),
         tags: record?.tags ?? [],
         contactPlatformId: contact?.platformId,
       };
@@ -219,7 +219,7 @@ export async function setInboxStatus(
   const replacement = input.tags === undefined ? undefined : parseTags(input.tags);
   const additions = input.addTags === undefined ? [] : parseTags(input.addTags);
   const removals = new Set(input.removeTags === undefined ? [] : parseTags(input.removeTags));
-  const direction = lastEvent(thread)?.direction;
+  const last = lastEvent(thread);
 
   const saved = await ctx.store.transaction(async () => {
     const previous = await readInboxStatus(ctx.store, thread.id);
@@ -229,7 +229,7 @@ export async function setInboxStatus(
       : base;
     const record = {
       threadId: thread.id,
-      status: status ?? effectiveStatus(previous, direction),
+      status: status ?? effectiveStatus(previous, last),
       tags,
       updatedAt: ctx.now(),
     };
