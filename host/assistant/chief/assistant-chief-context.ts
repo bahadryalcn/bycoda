@@ -20,6 +20,7 @@ type Pin = {
   supervisionId?: string;
   sessionId?: string;
   status: "proposed" | "unknown";
+  at?: number;
 };
 type Context = {
   schema: 1;
@@ -46,16 +47,52 @@ type Operation = {
   result?: Result;
   compaction?: { threadId: string; completedAt: number };
   dispatch?: { context: Context; prompt: string; compactBefore: boolean };
+  retiredAt?: number;
 };
 type Runtime<T> = RecordValue & { value: T };
 const CONTEXT = "chiefContext:v1";
 const operationKey = (id: string) => `chiefContextOperation:${id}`;
 export const CHIEF_CONTEXT_MAX_BYTES = 1_000_000;
+export const UNRESOLVED_PIN_RETENTION_MS = 7 * 86_400_000;
 const SUMMARY_BYTES = 6000;
 const MAX_UNRESOLVED = 128;
 const bytes = (value: string) => Buffer.byteLength(value, "utf8");
 /** A size estimate for retained text, never provider context-window or billing evidence. */
 const estimatedTokens = (value: string) => Math.ceil(bytes(value) / 4);
+function capUnresolved(pins: Pin[]): Pin[] {
+  if (pins.length <= MAX_UNRESOLVED) return pins;
+  const dropCount = pins.length - MAX_UNRESOLVED;
+  const dropIndices = new Set(
+    pins
+      .map((pin, idx) => ({ idx, at: pin.at ?? 0 }))
+      .sort((a, b) => a.at - b.at || a.idx - b.idx)
+      .slice(0, dropCount)
+      .map((entry) => entry.idx),
+  );
+  return pins.filter((_, idx) => !dropIndices.has(idx));
+}
+/**
+ * Marks an uncertain Chief reasoning operation as acknowledged by the owner (for example on Resume
+ * or Retry). Its `status` remains non-complete so the same operationId can never be replayed, while
+ * `reconcile()` drops its `index: -1` pin on the next wake.
+ */
+export async function retireChiefContextOperation(
+  repository: AssistantRepository,
+  operationId: string,
+  at: number,
+): Promise<void> {
+  const record = await repository.get<Runtime<Operation>>("runtime", operationKey(operationId));
+  if (!record || record.value.status === "complete" || record.value.retiredAt !== undefined) return;
+  await repository.put(
+    "runtime",
+    {
+      ...record,
+      updatedAt: at,
+      value: { ...record.value, retiredAt: at },
+    },
+    record.version,
+  );
+}
 function stable(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
@@ -183,18 +220,54 @@ export function createAssistantChiefContext(
       unresolved: context.unresolved,
     });
   async function reconcile(context: Context) {
+    if (!context.unresolved.length) return context;
+    const currentNow = now();
+    const cutoff = currentNow - UNRESOLVED_PIN_RETENTION_MS;
+    const keys: string[] = [];
+    for (const pin of context.unresolved) {
+      if (pin.index < 0) keys.push(operationKey(pin.operationId));
+      else {
+        keys.push(`chiefAction:${pin.operationId}:${pin.index}`);
+        if (pin.at === undefined) keys.push(operationKey(pin.operationId));
+      }
+    }
+    const records = await repository.getMany<Runtime<unknown>>("runtime", keys);
     const unresolved: Pin[] = [];
     for (const pin of context.unresolved) {
       if (pin.index < 0) {
-        if ((await read<Operation>(operationKey(pin.operationId)))?.status !== "complete")
-          unresolved.push(pin);
+        const operationRecord = records.get(operationKey(pin.operationId)) as
+          | Runtime<Operation>
+          | undefined;
+        const operation = operationRecord?.value;
+        if (operation?.status === "complete" || operation?.retiredAt !== undefined) continue;
+        const at = pin.at ?? operationRecord?.updatedAt ?? operationRecord?.createdAt ?? currentNow;
+        if (at < cutoff) continue;
+        unresolved.push({ ...pin, at });
       } else {
-        const receipt = await read<string>(`chiefAction:${pin.operationId}:${pin.index}`);
-        if (receipt !== "settled")
-          unresolved.push({ ...pin, status: receipt === "unknown" ? "unknown" : pin.status });
+        const receiptRecord = records.get(`chiefAction:${pin.operationId}:${pin.index}`) as
+          | Runtime<string>
+          | undefined;
+        const receipt = receiptRecord?.value;
+        if (receipt === "settled" || receipt === "abandoned") continue;
+        const operationRecord =
+          pin.at === undefined && receiptRecord?.updatedAt === undefined
+            ? (records.get(operationKey(pin.operationId)) as Runtime<Operation> | undefined)
+            : undefined;
+        const at =
+          pin.at ??
+          receiptRecord?.updatedAt ??
+          operationRecord?.updatedAt ??
+          operationRecord?.createdAt ??
+          currentNow;
+        if (at < cutoff) continue;
+        unresolved.push({
+          ...pin,
+          status: receipt === "unknown" ? "unknown" : pin.status,
+          at,
+        });
       }
     }
-    return { ...context, unresolved };
+    return { ...context, unresolved: capUnresolved(unresolved) };
   }
   function prompt(input: Wake, context: Context) {
     return `${instructions}\nOwner-facing text (decision titles and questions) follows this style; the JSON shape and IDs never change. ${assistantStyleInstructions(input.profile)}\n${JSON.stringify(
@@ -203,7 +276,7 @@ export function createAssistantChiefContext(
         generation: context.generation,
         handoffSummary: context.summary,
         priorDecisions: context.journal,
-        unresolvedOperations: context.unresolved,
+        unresolvedOperations: context.unresolved.map(({ at: _at, ...pin }) => pin),
         "CURRENT CANONICAL STATE": input.stateCard,
         newEvents: input.events,
       },
@@ -253,6 +326,7 @@ export function createAssistantChiefContext(
         if (
           previous.fingerprint === fingerprint &&
           previous.status === "started" &&
+          previous.retiredAt === undefined &&
           previous.dispatch &&
           queuedBeforeSend
         ) {
@@ -324,11 +398,7 @@ export function createAssistantChiefContext(
         current = compact(current, false);
         dispatchPrompt = prompt(input, current);
       }
-      if (
-        current.unresolved.length > MAX_UNRESOLVED ||
-        bytes(dispatchPrompt) > inputHeadroom ||
-        estimatedTokens(dispatchPrompt) >= limits.hard
-      )
+      if (bytes(dispatchPrompt) > inputHeadroom || estimatedTokens(dispatchPrompt) >= limits.hard)
         throw new AssistantChiefContextTooLargeError(input.operationId);
       compactBefore =
         current.generation === previousGeneration &&
@@ -456,7 +526,8 @@ export function createAssistantChiefContext(
       };
       await store.transaction(async () => {
         const latest = (await read<Context>(CONTEXT)) ?? current;
-        const unresolved = [
+        const recordedAt = now();
+        const unresolved = capUnresolved([
           ...latest.unresolved,
           ...actions.map((action, index): Pin => ({
             operationId: input.operationId,
@@ -470,8 +541,9 @@ export function createAssistantChiefContext(
                 : {}),
             ...("supervisionId" in action ? { supervisionId: String(action.supervisionId) } : {}),
             ...("sessionId" in action ? { sessionId: String(action.sessionId) } : {}),
+            at: recordedAt,
           })),
-        ];
+        ]);
         let next: Context = {
           ...latest,
           ...(latest.provider?.threadId
@@ -493,7 +565,7 @@ export function createAssistantChiefContext(
             ...latest.journal,
             {
               operationId: input.operationId,
-              at: now(),
+              at: recordedAt,
               events: JSON.stringify(input.events),
               decision: response.text,
             },
@@ -522,11 +594,15 @@ export function createAssistantChiefContext(
           if (
             !latest.unresolved.some((pin) => pin.operationId === input.operationId && pin.index < 0)
           )
-            latest.unresolved.push({
-              operationId: input.operationId,
-              index: -1,
-              status: "unknown",
-            });
+            latest.unresolved = capUnresolved([
+              ...latest.unresolved,
+              {
+                operationId: input.operationId,
+                index: -1,
+                status: "unknown",
+                at: now(),
+              },
+            ]);
           await put(CONTEXT, latest);
           const operation = await read<Operation>(key);
           await put<Operation>(key, {
