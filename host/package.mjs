@@ -18,7 +18,7 @@ import { createTarArchive, extractTarMembers } from "./package-archive.mjs";
 import { readBuildIdentity } from "../scripts/build/build-info.mjs";
 import { readDesktopHelper, copyDesktopHelperBundle } from "../scripts/setup/agent-desktop.mjs";
 import { readCuaDriver, copyCuaDriverBundle } from "../scripts/setup/cua-driver.mjs";
-import { BYKIT_PIN, copyBykit, readBykitArchive } from "../scripts/setup/bykit.mjs";
+import { BYKIT_PIN, copyBykit, hasBykitTarget, readBykitArchive } from "../scripts/setup/bykit.mjs";
 import {
   signDesktopHelperBundle,
   signStandaloneExecutable,
@@ -112,8 +112,8 @@ if (
   throw new Error("--desktop-helper-cache requires a directory");
 const desktopHelperCache =
   desktopHelperCacheIndex >= 0 ? resolve(args[desktopHelperCacheIndex + 1]) : undefined;
-// Targets without a pinned bykit release (arm64 Linux and Windows) ship without it.
-const bykitTargets = new Set(targets.filter((value) => value in BYKIT_PIN.targets));
+// Targets without a pinned or aliased bykit release (linux-arm64 until an upstream release exists) ship without it.
+const bykitTargets = new Set(targets.filter((value) => hasBykitTarget(value)));
 const desktopHelpers = new Map();
 const cuaDrivers = new Map();
 for (const target of targets) {

@@ -18,7 +18,7 @@ import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 import { saveDisabledModels } from "../providers/disabled-models";
 import { saveDisabledProviders } from "../providers/disabled-providers";
-import { saveBykitEnabled } from "../bykit/bykit-hint";
+import { readBykitStatus, saveBykitEnabled } from "../bykit/bykit-hint";
 import { readAgentDevicesEnabled, saveAgentDevicesEnabled } from "../devices/device-agent-access";
 import {
   readStallProfilesEnabled,
@@ -33,13 +33,15 @@ async function readSettings(
   { tasks, engine }: Pick<ServerBindings, "tasks" | "engine">,
   includeUsage: boolean,
 ) {
-  const [settings, providerAccountStyles, stallProfiles, agentDevices] = await Promise.all([
-    includeUsage ? tasks.limits.state() : tasks.limits.settings(),
-    readProviderAccountStyles(engine.store),
-    readStallProfilesEnabled(engine.store),
-    readAgentDevicesEnabled(engine.store),
-  ]);
-  return { ...settings, providerAccountStyles, stallProfiles, agentDevices };
+  const [settings, providerAccountStyles, stallProfiles, agentDevices, bykitStatus] =
+    await Promise.all([
+      includeUsage ? tasks.limits.state() : tasks.limits.settings(),
+      readProviderAccountStyles(engine.store),
+      readStallProfilesEnabled(engine.store),
+      readAgentDevicesEnabled(engine.store),
+      readBykitStatus(engine.store),
+    ]);
+  return { ...settings, providerAccountStyles, stallProfiles, agentDevices, bykitStatus };
 }
 
 export async function handleDevicesRpc(

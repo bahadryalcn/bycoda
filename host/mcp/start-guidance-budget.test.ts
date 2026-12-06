@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { APP_SKILLS } from "../app-skills/app-skills";
-import { BYKIT_HINT } from "../bykit/bykit-hint";
+import { BYKIT_CHILD_HINT, BYKIT_HINT, formatBykitHint } from "../bykit/bykit-hint";
 import { hubCoreTools } from "../conversation/tool-management";
 import { agentToolAllowed } from "../delegation/tools";
 import { externalMcpCatalog, mcpCatalog } from "./mcp-http";
@@ -81,21 +81,26 @@ it("measures the start payload by role and transport", async () => {
       ]
         .filter(Boolean)
         .join("\n");
-      const layers = [
-        hint,
-        instructions,
-        JSON.stringify(tools),
-        skills,
-        delegated ? "" : BYKIT_HINT,
-      ];
+      const bykitLayer =
+        scenario === "advisor" ? "" : scenario === "child" ? BYKIT_CHILD_HINT : BYKIT_HINT;
+      const layers = [hint, instructions, JSON.stringify(tools), skills, bykitLayer];
       const repeated = instructions.split("\n").filter((line) => line && hint.includes(line));
       expect(hint.length).toBeGreaterThan(0);
       expect(hint.length).toBeLessThanOrEqual(hintCeilings[scenario]);
       expect(instructions).toBe("");
       expect(layers[2].length).toBeLessThanOrEqual(coreCeiling);
       expect(tools).toHaveLength(3);
-      expect(skills.length).toBeLessThanOrEqual(118);
-      expect(BYKIT_HINT.length).toBeLessThanOrEqual(194);
+      expect(skills.length).toBeLessThanOrEqual(175);
+      for (const platform of ["win32", "darwin", "linux"] as const) {
+        for (const rg of [true, false]) {
+          expect(
+            formatBykitHint({ platform, role: "owner", nativeTools: { rg } }).length,
+          ).toBeLessThanOrEqual(320);
+          expect(
+            formatBykitHint({ platform, role: "child", nativeTools: { rg } }).length,
+          ).toBeLessThanOrEqual(220);
+        }
+      }
       rows.push(
         [
           index + 1,

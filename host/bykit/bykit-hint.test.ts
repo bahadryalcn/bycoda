@@ -4,10 +4,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HostStore } from "../store";
 import {
+  BYKIT_CHILD_HINT,
   BYKIT_HINT,
   bykitAvailable,
   bykitHint,
+  formatBykitHint,
   readBykitEnabled,
+  readBykitStatus,
   resetBykitCache,
   saveBykitEnabled,
 } from "./bykit-hint";
@@ -37,10 +40,11 @@ it("adds the instruction block only when bykit resolves", async () => {
   const host = store();
   const hint = await bykitHint(host, async () => "/usr/bin/bykit");
   expect(hint).toBe(BYKIT_HINT);
-  expect(hint).toContain("Never write files with scripts or heredocs");
-  expect(hint).toContain("bykit edit");
-  expect(hint).toContain("bykit --help");
-  expect(hint.length).toBeLessThanOrEqual(200);
+  expect(hint).toContain("Never write files with scripts/heredocs");
+  expect(hint).toContain("edit/replace");
+  expect(hint).toContain("bykit <cmd> --help");
+  expect(hint.length).toBeLessThanOrEqual(340);
+  expect(BYKIT_CHILD_HINT.length).toBeLessThanOrEqual(220);
   resetBykitCache();
   expect(await bykitHint(host, async () => undefined)).toBe("");
 });
@@ -84,7 +88,101 @@ it("reuses the answer for a minute, then looks again", async () => {
 it("gives the hint for a bundled-only bykit and stays empty when the switch is off", async () => {
   const host = store();
   const bundled = () => "/host/bin/bykit";
-  expect(await bykitHint(host, async () => undefined, undefined, bundled)).toBe(BYKIT_HINT);
+  expect(await bykitHint(host, async () => undefined, undefined, bundled)).toBe(
+    formatBykitHint({ nativeTools: { rg: false } }),
+  );
   await saveBykitEnabled(host, false);
   expect(await bykitHint(host, async () => undefined, undefined, bundled)).toBe("");
+});
+
+it("formats role- and OS-specific hints and skips Unix tool probes on Windows", async () => {
+  const host = store();
+  const bundled = () => "/host/bin/bykit";
+  const lookup = vi.fn(async () => undefined);
+
+  const winChild = await bykitHint(host, lookup, undefined, bundled, {
+    platform: "win32",
+    role: "child",
+  });
+  expect(winChild).toBe(formatBykitHint({ platform: "win32", role: "child" }));
+  expect(lookup).not.toHaveBeenCalled();
+
+  const linuxChildNoRg = await bykitHint(host, lookup, undefined, bundled, {
+    platform: "linux",
+    role: "child",
+  });
+  expect(linuxChildNoRg).toBe(
+    formatBykitHint({ platform: "linux", role: "child", nativeTools: { rg: false } }),
+  );
+  expect(lookup).toHaveBeenCalled();
+});
+
+it("reports managed, bundled, path, and absent bykit status snapshots", async () => {
+  const host = store();
+
+  const managed = await readBykitStatus(host, {
+    platform: "win32",
+    managedPath: () => "C:\\data\\bin\\bykit.exe",
+    managedVersion: () => "0.5.0",
+    bundledPath: () => "C:\\data\\bin\\bykit.exe",
+    bundledVersion: () => "0.4.0",
+    nativeTools: { rg: true, jq: false, sqlite3: false },
+  });
+  expect(managed).toEqual({
+    available: true,
+    enabled: true,
+    source: "managed",
+    version: "0.5.0",
+    platform: "windows",
+    missingTools: ["jq", "sqlite3"],
+  });
+
+  const bundled = await readBykitStatus(host, {
+    platform: "darwin",
+    managedPath: () => undefined,
+    bundledPath: () => "/host/bin/bykit",
+    bundledVersion: () => "0.4.2",
+    nativeTools: { rg: true, jq: true, sqlite3: true },
+  });
+  expect(bundled).toEqual({
+    available: true,
+    enabled: true,
+    source: "bundled",
+    version: "0.4.2",
+    platform: "macos",
+    missingTools: [],
+  });
+
+  resetBykitCache();
+  await saveBykitEnabled(host, false);
+  const pathOnly = await readBykitStatus(host, {
+    platform: "linux",
+    managedPath: () => undefined,
+    bundledPath: () => undefined,
+    lookup: async (cmd) => (cmd === "bykit" || cmd === "sqlite3" ? `/usr/bin/${cmd}` : undefined),
+  });
+  expect(pathOnly).toEqual({
+    available: true,
+    enabled: false,
+    source: "path",
+    version: null,
+    platform: "linux",
+    missingTools: ["rg", "jq"],
+  });
+
+  resetBykitCache();
+  const absent = await readBykitStatus(host, {
+    platform: "linux",
+    managedPath: () => undefined,
+    bundledPath: () => undefined,
+    lookup: async () => undefined,
+  });
+  expect(absent).toEqual({
+    available: false,
+    enabled: false,
+    source: "none",
+    version: null,
+    platform: "linux",
+    missingTools: ["rg", "jq", "sqlite3"],
+  });
 });

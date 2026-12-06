@@ -28,6 +28,8 @@ const RELEASE_TARGETS: Record<string, { triple: string; windows: boolean }> = {
   "darwin-arm64": { triple: "aarch64-apple-darwin", windows: false },
   "darwin-x64": { triple: "x86_64-apple-darwin", windows: false },
   "linux-x64": { triple: "x86_64-unknown-linux-gnu", windows: false },
+  // Windows ARM64 runs the x64 Windows binary via Windows Prism emulation.
+  "win32-arm64": { triple: "x86_64-pc-windows-msvc", windows: true },
   "win32-x64": { triple: "x86_64-pc-windows-msvc", windows: true },
 };
 

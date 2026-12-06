@@ -5,6 +5,7 @@ it("routes every installation reveal and provider option to the Providers tab", 
   for (const id of [
     "harness-updates",
     "bykit-instructions",
+    "bykit-status",
     "cli-path-codex",
     "cli-path-claude",
     "claude-hooks",
