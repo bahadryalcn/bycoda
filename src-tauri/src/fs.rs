@@ -25,6 +25,8 @@ use cross_volume_move::move_path_outcome;
 use cross_volume_move::move_path_sync;
 mod project_index;
 mod text_admission;
+#[cfg(any(windows, test))]
+mod windows_junction;
 use crate::git_conflicts::{
     find_git_dir, git_unmerged_checked_for, git_unmerged_for, side_stage, stage_has_side,
     unmerged_message, unmerged_stages_for, GitConflictFile,
@@ -9550,27 +9552,6 @@ fn unique_name_in(dir: &Path, name: &str) -> String {
     }
 }
 
-/// A directory junction needs no privilege; its target must be an absolute folder.
-#[cfg(windows)]
-fn create_junction(link: &Path, target: &Path) -> std::io::Result<()> {
-    let raw = target.to_string_lossy();
-    let trimmed: &str = raw.strip_prefix(r"\\?\").unwrap_or(raw.as_ref());
-    let mut command = std::process::Command::new("cmd");
-    crate::hide_window_console(&mut command);
-    let output = command
-        .args(["/D", "/C", "mklink", "/J"])
-        .arg(link)
-        .arg(trimmed.replace('/', "\\"))
-        .output()?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(std::io::Error::other(
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        ))
-    }
-}
-
 /// Removes what a failed copy already wrote, so no half-filled folder stays in the tree.
 fn remove_partial_copy(dest: &Path) {
     let _ = match std::fs::symlink_metadata(dest) {
@@ -9593,10 +9574,11 @@ fn copy_recursive(from: &Path, to: &Path) -> Result<(), String> {
             let result = if meta.file_attributes() & 0x10 != 0 {
                 // Directory symbolic links need a privilege most accounts lack, while the
                 // junctions pnpm and npm workspaces create do not: recreate the link as a
-                // junction when the privilege is missing (ERROR_PRIVILEGE_NOT_HELD).
+                // junction when the privilege is missing (ERROR_PRIVILEGE_NOT_HELD). A relative
+                // target is relative to the link, which a junction cannot express.
                 std::os::windows::fs::symlink_dir(&target, to).or_else(|error| {
-                    if error.raw_os_error() == Some(1314) {
-                        create_junction(to, &target)
+                    if error.raw_os_error() == Some(1314) && target.is_absolute() {
+                        windows_junction::create(to, &target)
                     } else {
                         Err(error)
                     }
