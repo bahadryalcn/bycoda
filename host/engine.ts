@@ -1752,7 +1752,7 @@ export class HostEngine {
       if (value.status === "running") {
         if (!managed) {
           void this.checkpoints
-            .recover(value.session.id, value.session.cwd)
+            .recover(value.session.id, value.session.cwd, value.runId)
             .catch((error) => console.warn("Checkpoint recovery failed", error));
         } else if (exactGitRewind) {
           for (const record of await this.managedTurns!.history.list(

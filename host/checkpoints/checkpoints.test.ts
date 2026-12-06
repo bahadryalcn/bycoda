@@ -168,6 +168,28 @@ describe("host turn checkpoints", () => {
     await rm(native);
     expect((await f.checkpoints.status("host", f.cwd)).files[0].undoable).toBe(true);
   });
+  it("releases the lease of a turn the Host died in before its manifest was saved", async () => {
+    const f = await fixture();
+    await f.checkpoints.begin("host", f.cwd, "settled");
+    await writeFile(join(f.cwd, "a.txt"), "agent\n");
+    await f.checkpoints.finish("host", f.cwd, "settled");
+    const root = join(f.dir, "checkpoints", ".active-leases");
+    // The crashed turn published its lease, then the Host died during the baseline scan.
+    await writeFile(
+      join(root, "host-host-crashed.json"),
+      JSON.stringify({
+        owner: "host",
+        sessionId: "host",
+        turnId: "crashed",
+        cwd: f.cwd,
+        shared: false,
+      }),
+    );
+    expect((await f.checkpoints.status("host", f.cwd)).files[0].undoable).toBe(false);
+    await f.checkpoints.recover("host", f.cwd, "crashed");
+    expect(await readdir(root)).toEqual([]);
+    expect((await f.checkpoints.status("host", f.cwd)).files[0].undoable).toBe(true);
+  });
   it("attributes concurrent new files only to the tool's session", async () => {
     const f = await fixture();
     await f.checkpoints.begin("first", f.cwd, "one");
