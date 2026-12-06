@@ -234,6 +234,7 @@ describe("project choices through lifecycle saves", () => {
         state.memory,
       ),
     );
+    vi.resetModules();
     const { handleQuitRequested } = await import("./appLifecycle");
     await handleQuitRequested();
     expect([...(lastSavedMemory() ?? [])]).toEqual([...state.memory]);
@@ -248,6 +249,36 @@ describe("project choices through lifecycle saves", () => {
     expect(saved?.sessions.find((session) => session.id === "a1")?.worktreeCwd).toBe(
       "/alpha-worktrees/feature",
     );
+  });
+
+  it("does not save the launch-time workspace after the app unmounted on a crash screen", async () => {
+    const state = workspace();
+    vi.mocked(loadWorkspaceSnapshot).mockResolvedValue(
+      collectWorkspaceSnapshot(
+        state.tabs,
+        state.sessions,
+        state.activeTabId,
+        state.projectCwd,
+        state.memory,
+      ),
+    );
+    vi.resetModules();
+    const { handleQuitRequested, setQuitWorkspace } = await import("./appLifecycle");
+    const release = setQuitWorkspace(
+      () => state.sessions,
+      () => state.tabs,
+      () => state.activeTabId,
+      () => state.projectCwd,
+      () => [],
+      () => state.memory,
+      vi.fn(),
+    );
+    release();
+    vi.mocked(invoke).mockClear();
+    await expect(handleQuitRequested()).resolves.toBe(true);
+    expect(
+      vi.mocked(invoke).mock.calls.filter(([command]) => command === "workspace_set_snapshot"),
+    ).toHaveLength(0);
   });
 });
 

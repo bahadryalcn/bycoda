@@ -51,6 +51,19 @@ it("contains a render failure and remounts only the failed view on retry", async
   expect(container.textContent).toBe("Recovered view");
 });
 
+it("offers reload instead of a local remount on the full-window root", async () => {
+  function View(): never {
+    throw new Error("Root exploded");
+  }
+  await act(async () =>
+    root.render(
+      createElement(RecoveryBoundary, { fullScreen: true, children: createElement(View) }),
+    ),
+  );
+  expect(container.textContent).toContain("Reload app");
+  expect(container.textContent).not.toContain("Try again");
+});
+
 it("contains a rejected optional import and offers reload instead of a cached lazy retry", async () => {
   const View = lazySurface<object>(() =>
     Promise.reject(new Error("Failed to fetch dynamically imported module: /view.js")),

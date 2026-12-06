@@ -81,6 +81,9 @@ export class RecoveryBoundary extends Component<
     if (!this.state.failed)
       return <Fragment key={this.state.attempt}>{this.props.children}</Fragment>;
     const moduleError = isModuleLoadError(this.state.error);
+    // The full-window root holds props captured at launch (stored tabs and sessions), so a local
+    // remount would restore that stale layout and save it over the current one. Reload re-reads it.
+    const reloads = moduleError || !!this.props.fullScreen;
     const { error, componentStack } = this.state;
     // Details and Copy details carry the component stack so a bug report shows where it failed.
     const detailed =
@@ -102,12 +105,12 @@ Component stack:${componentStack}`)
             : t("An unexpected error interrupted this view. Try opening it again.")
         }
         error={detailed}
-        retryLabel={moduleError ? t("Reload app") : t("Try again")}
-        onRetry={() => (moduleError ? window.location.reload() : this.reset())}
+        retryLabel={reloads ? t("Reload app") : t("Try again")}
+        onRetry={() => (reloads ? window.location.reload() : this.reset())}
         secondaryAction={
           this.props.onBack
             ? { label: t("Back to workspace"), onClick: this.props.onBack }
-            : !moduleError
+            : !reloads
               ? { label: t("Reload app"), onClick: () => window.location.reload() }
               : undefined
         }

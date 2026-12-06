@@ -210,6 +210,8 @@ type LiveWorkspace = {
   flush: () => void;
 };
 let liveWorkspace: LiveWorkspace | null = null;
+/** Once this window ran a live workspace, its launch-time copy is stale and is never saved again. */
+let workspaceWasLive = false;
 
 export function isAppQuitting(): boolean {
   return quitting;
@@ -226,6 +228,7 @@ export function setQuitWorkspace(
   lastDockSide: () => DockSide | null = () => null,
   keepTab?: (tab: WorkspaceTab) => boolean,
 ): () => void {
+  workspaceWasLive = true;
   liveWorkspace = {
     sessions,
     tabs,
@@ -321,6 +324,12 @@ export async function handleQuitRequested(commitId?: number): Promise<boolean> {
       await reportCloseFailure(error);
       return false;
     }
+  }
+  // The app unmounted after running (full-window crash screen): the periodic sync already saved
+  // the newest layout, and the launch-time copy would overwrite it.
+  if (workspaceWasLive) {
+    quitting = true;
+    return true;
   }
   const { resumed } = await loadBootWorkspace();
   const pending = resumed ?? bootingResumed;
