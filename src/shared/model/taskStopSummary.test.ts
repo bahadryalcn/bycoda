@@ -6,7 +6,15 @@ import {
   type TaskStopInput,
   type TaskWait,
 } from "./host-contracts/task-stop";
-import { taskStopSummary, taskStopText } from "./taskStopSummary";
+import { firstSentence, taskStopSummary, taskStopText } from "./taskStopSummary";
+
+describe("firstSentence", () => {
+  it("never cuts a surrogate pair in half", () => {
+    const out = firstSentence(`Error:${"x".repeat(112)}🚀rest of the path.`) ?? "";
+    expect(JSON.stringify(out)).not.toMatch(/\\ud[89ab]/i);
+    expect(out.endsWith("…")).toBe(true);
+  });
+});
 
 const blocked = (input: TaskStopInput) => ({
   status: "blocked",

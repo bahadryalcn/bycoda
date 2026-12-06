@@ -1,4 +1,5 @@
 import { t } from "../i18n/core";
+import { truncateGraphemes } from "../lib/text/truncate";
 import {
   taskAwaitsRestart,
   waitFitsStatus,
@@ -38,10 +39,11 @@ export function firstSentence(text: string | undefined, max = 120): string | und
     .replace(/\s+/g, " ")
     .trim();
   if (!line) return undefined;
-  const end = line.search(/[.!?](?:\s|$)/);
+  const end = line.search(/[.!?](?:\s|$)|[。！？]/u);
   const sentence = end >= 0 ? line.slice(0, end + 1) : line;
   if (sentence.length <= max) return sentence;
-  const cut = sentence.slice(0, max - 1);
+  // Grapheme-safe: a plain slice could keep half of a surrogate pair.
+  const cut = truncateGraphemes(sentence, max - 1, "");
   const space = cut.lastIndexOf(" ");
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, "")}…`;
 }
