@@ -16,6 +16,7 @@ import {
   saveSessionAdditionalDirs,
   loadAdditionalDirs,
   rebaseAdditionalDirs,
+  rebaseProjectRepositorySettings,
   removeAdditionalDirs,
   saveAdditionalDirs,
 } from "./additionalDirs";
@@ -57,6 +58,19 @@ describe("additional project folders", () => {
 
     removeAdditionalDirs("/work/site");
     expect(loadAdditionalDirs("/work/site")).toEqual([]);
+  });
+
+  it("moves the repository choice and the remote base choice with a renamed project", () => {
+    saveAdditionalDirs("/work/web", ["/work/api", "/work/ui"]);
+    saveProjectRepositoryChoice("/work/web", []);
+    saveProjectBaseRemote("/work/web", true);
+
+    rebaseAdditionalDirs("/work/web", "/work/site");
+    rebaseProjectRepositorySettings("/work/web", "/work/site");
+
+    expect(loadProjectRepositoryChoice("/work/site")).toEqual([]);
+    expect(loadProjectBaseRemote("/work/site")).toBe(true);
+    expect(loadProjectBaseRemote("/work/web")).toBe(false);
   });
 
   it("offers the other projects of the same group", () => {

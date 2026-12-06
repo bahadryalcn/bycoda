@@ -258,6 +258,34 @@ export function loadProjectBaseRemote(project: string): boolean {
   return loadBaseRemoteMap()[pathKey(project)] === true;
 }
 
+/**
+ * Moves the remembered repository choice and "Start from remote" choice of a renamed project
+ * to its new path, so the next worktree session keeps them. A choice already saved under the
+ * new path wins.
+ */
+export function rebaseProjectRepositorySettings(from: string, to: string): void {
+  const oldKey = pathKey(normalizeProjectPath(from));
+  const newKey = pathKey(normalizeProjectPath(to));
+  if (oldKey === newKey) return;
+  const stored = repositoryChoiceStore.read();
+  if (stored.valid && oldKey in stored.value) {
+    const all = { ...stored.value };
+    if (!(newKey in all)) all[newKey] = all[oldKey];
+    delete all[oldKey];
+    const text = JSON.stringify(all);
+    try {
+      localStorage.setItem(REPOSITORY_CHOICE_KEY, text);
+      repositoryChoiceStore.written(text, all);
+      notifyProjectPathsChanged();
+    } catch {
+      // Storage is full or blocked: the choice stays under the old path, as before the rename.
+    }
+  }
+  if (loadProjectBaseRemote(from)) {
+    if (saveProjectBaseRemote(to, true)) saveProjectBaseRemote(from, false);
+  }
+}
+
 /** Remembers the "Start from remote" choice for the project. False when nothing was saved. */
 export function saveProjectBaseRemote(project: string, remote: boolean): boolean {
   const all = loadBaseRemoteMap();

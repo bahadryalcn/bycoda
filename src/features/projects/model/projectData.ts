@@ -15,7 +15,11 @@ import {
   rebaseProjectTabGroupSettings,
 } from "../../workspace/model/tabGroups";
 import { rebaseProjectGroupAssignment } from "./projectGroups";
-import { rebaseAdditionalDirs, removeAdditionalDirs } from "./additionalDirs";
+import {
+  rebaseAdditionalDirs,
+  rebaseProjectRepositorySettings,
+  removeAdditionalDirs,
+} from "./additionalDirs";
 import { rebaseSessionFolderSettings } from "../../sessions/public/sessionFolders";
 import {
   clearProjectProviders,
@@ -65,6 +69,7 @@ export async function rebaseProjectData(
   rebaseProjectGroupAssignment(from, to, rootProjectId);
   rebaseProjectTabGroupSettings(from, to);
   rebaseAdditionalDirs(from, to);
+  rebaseProjectRepositorySettings(from, to);
   rebaseProjectChatBackgroundSetting(oldKey, newKey);
   rebaseSessionFolderSettings(from, to, true);
   rebaseProjectProviders(oldKey, newKey);
