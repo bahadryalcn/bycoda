@@ -15,27 +15,28 @@ import {
 import type { BrowserSource } from "./browser-profile-sources";
 
 it("stages snap browser profiles under the snap's own common folder, others in the temp folder", () => {
+  // Snap is Linux-only; the staging root uses the running platform's separator.
   expect(
     importStagingRoot(
       { executable: "/snap/bin/chromium", userDataDir: "/home/a/snap/chromium/common/chromium" },
       "/home/a",
       "/tmp",
     ),
-  ).toBe("/home/a/snap/chromium/common");
+  ).toBe(join("/home/a", "snap", "chromium", "common"));
   expect(
     importStagingRoot(
       { executable: "/snap/bin/chromium", userDataDir: "/home/a/.config/chromium" },
       "/home/a",
       "/tmp",
     ),
-  ).toBe("/home/a/snap/chromium/common");
+  ).toBe(join("/home/a", "snap", "chromium", "common"));
   expect(
     importStagingRoot(
       { executable: "/usr/bin/brave", userDataDir: "/home/a/snap/brave/current/.config/Brave" },
       "/home/a",
       "/tmp",
     ),
-  ).toBe("/home/a/snap/brave/common");
+  ).toBe(join("/home/a", "snap", "brave", "common"));
   expect(
     importStagingRoot(
       { executable: "/usr/bin/google-chrome", userDataDir: "/home/a/.config/google-chrome" },
