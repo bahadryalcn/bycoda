@@ -124,6 +124,32 @@ describe("host shutdown drains", () => {
       await closing;
     }
   });
+
+  it("closes the Tailscale phone listener on shutdown and names a stalled drain (#1511)", async () => {
+    const close = vi.fn(async () => undefined);
+    const runtime = await createLifecycleRuntime(
+      dependenciesWith({ mobileTailnet: { close } }) as never,
+      () => undefined,
+    );
+    await runtime.closeResources();
+    expect(close).toHaveBeenCalledTimes(1);
+
+    let finish!: () => void;
+    const stalledClose = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const stalled = await createLifecycleRuntime(
+      dependenciesWith({ mobileTailnet: { close: () => stalledClose } }) as never,
+      () => undefined,
+    );
+    const closing = stalled.closeResources();
+    try {
+      await vi.waitFor(() => expect(closing.pendingDrains()).toEqual(["mobileTailnet"]));
+    } finally {
+      finish();
+      await closing;
+    }
+  });
 });
 
 describe("armShutdownDeadline", () => {
@@ -231,6 +257,29 @@ describe("host boot recovery", () => {
     expect(booted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(booted).toBe(true);
+  });
+
+  it("restores both LAN and Tailscale phone listeners when the server starts listening (#1511)", async () => {
+    const server = new EventEmitter();
+    const startLan = vi.fn(async () => undefined);
+    const startTailnet = vi.fn(async () => undefined);
+    const runtime = await createLifecycleRuntime(
+      dependenciesWith({
+        server,
+        browserRuntime: { schedulePrewarm: () => () => undefined },
+        mobileLan: { start: startLan, close: async () => undefined },
+        mobileTailnet: { start: startTailnet, close: async () => undefined },
+      }) as never,
+      () => undefined,
+    );
+    try {
+      server.emit("listening");
+      await runtime.startup;
+      expect(startLan).toHaveBeenCalledTimes(1);
+      expect(startTailnet).toHaveBeenCalledTimes(1);
+    } finally {
+      await runtime.closeResources();
+    }
   });
 });
 
