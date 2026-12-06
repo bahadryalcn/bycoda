@@ -20,7 +20,7 @@ const SCAN_ROW_LIMIT = 5_000;
 /** One search call waits this long for the index to catch up before it answers. */
 const CATCH_UP_WAIT_MS = 1_500;
 /** Raise when the indexed text changes, so every message is indexed again. */
-const INDEX_VERSION = 3;
+const INDEX_VERSION = 4;
 /**
  * Index work per database transaction. Each transaction holds the Host's one writer queue, and
  * a trigram row costs about a millisecond per few kilobytes: one long conversation written in a
@@ -81,6 +81,16 @@ function foldedOf(text: string): string {
   const folded = foldSearchText(text);
   return folded.length === text.length ? folded : text.toLowerCase();
 }
+
+/** `searchFold`'s letter folds except ASCII `I`, which the case-insensitive tokenizer handles. */
+const INDEX_FOLDS = /[İıîÎçÇğĞöÖşŞüÜûÛâÂ]/g;
+
+/**
+ * The form a message is indexed in: the trigram tokenizer folds case but not `İ`, `ı` or the
+ * Turkish letters, so those are folded here exactly as the query words are. ASCII text is
+ * unchanged, so only a message with such a letter also stores its shown text.
+ */
+const indexedFormOf = (text: string) => text.replace(INDEX_FOLDS, (char) => foldSearchText(char));
 
 /** Case-insensitive `[start, end)` ranges of every word occurrence inside `text`. */
 function rangesOf(text: string, words: string[]): [number, number][] {
@@ -143,9 +153,18 @@ export class SessionSearch {
           "SELECT 1 AS found FROM pragma_table_info('session_search_docs') WHERE name='first_rowid'",
         )
         .get();
-      if (ranged)
+      // An index without the `shown` column holds text as written, which the trigram index
+      // cannot match against folded query words: index every conversation again.
+      const unfolded = await store.db
+        .prepare(
+          `SELECT 1 AS found FROM sqlite_master WHERE name='session_search_fts'
+           AND NOT EXISTS (SELECT 1 FROM pragma_table_info('session_search_fts') WHERE name='shown')`,
+        )
+        .get();
+      if (ranged || unfolded)
         await store.db.exec(`DROP TABLE IF EXISTS session_search_garbage;
           DROP TABLE IF EXISTS session_search_fts;
+          DROP TABLE IF EXISTS session_search_rows;
           DROP TABLE IF EXISTS session_search_docs`);
       await store.db.exec(`CREATE TABLE IF NOT EXISTS session_search_docs (
         session_id TEXT PRIMARY KEY,
@@ -160,7 +179,8 @@ export class SessionSearch {
       );
       CREATE INDEX IF NOT EXISTS session_search_docs_updated ON session_search_docs(updated_at DESC);
       CREATE VIRTUAL TABLE IF NOT EXISTS session_search_fts USING fts5(
-        text, session_id UNINDEXED, block_id UNINDEXED, role UNINDEXED, tokenize='trigram'
+        text, shown UNINDEXED, session_id UNINDEXED, block_id UNINDEXED, role UNINDEXED,
+        tokenize='trigram'
       );
       CREATE TABLE IF NOT EXISTS session_search_rows (
         fts_rowid INTEGER PRIMARY KEY,
@@ -349,10 +369,14 @@ export class SessionSearch {
         const first = Number(max?.top ?? 0) + 1;
         await db
           .prepare(
-            "INSERT INTO session_search_fts(rowid,text,session_id,block_id,role) VALUES(?,?,?,?,?)",
+            "INSERT INTO session_search_fts(rowid,text,shown,session_id,block_id,role) VALUES(?,?,?,?,?,?)",
           )
           .runMany(
-            chunk.map((row, offset) => [first + offset, row.text, id, row.blockId, row.role]),
+            chunk.map((row, offset) => {
+              const indexed = indexedFormOf(row.text);
+              const shown = indexed === row.text ? null : row.text;
+              return [first + offset, indexed, shown, id, row.blockId, row.role];
+            }),
           );
         await db
           .prepare(
@@ -407,28 +431,15 @@ export class SessionSearch {
     return [...new Set(foldSearchText(query).split(/\s+/).filter(Boolean))].slice(0, 8);
   }
 
-  /**
-   * Trigram terms that must appear in a matching message. The index keeps the stored text as
-   * written and its tokenizer does not fold `İ`, so no term may contain an `i`-like letter
-   * (which could be `İ` or `ı` in the text); the exact, folded comparison happens afterwards.
-   */
-  private matchTerms(query: string, words: string[]): string[] {
-    const terms: string[] = [];
-    for (const raw of new Set(query.split(/\s+/).filter(Boolean))) {
-      if (!words.includes(foldSearchText(raw))) continue;
-      for (const part of raw.toLowerCase().split(/[iıİİ]/))
-        if (Array.from(part).length >= 3) terms.push(part);
-    }
-    return [...new Set(terms)];
-  }
-
   /** Messages (FTS rows) containing every word, with their conversation, newest first. */
-  private async messageRows(query: string, words: string[], filters: Filters) {
+  private async messageRows(words: string[], filters: Filters) {
     const db = this.store.db;
-    const long = this.matchTerms(query, words);
+    // The index holds the folded form (`indexedFormOf`), so folded words match it directly;
+    // a trigram term needs three characters, and the exact comparison happens afterwards.
+    const long = words.filter((word) => Array.from(word).length >= 3);
     const where: string[] = [];
     const args: (string | number)[] = [];
-    let sql = `SELECT f.text AS text, f.block_id AS block_id, f.role AS role, d.* FROM session_search_fts f
+    let sql = `SELECT COALESCE(f.shown, f.text) AS text, f.block_id AS block_id, f.role AS role, d.* FROM session_search_fts f
         JOIN session_search_rows r ON r.fts_rowid=f.rowid
         JOIN session_search_docs d ON d.session_id=r.session_id`;
     if (long.length) {
@@ -524,7 +535,7 @@ export class SessionSearch {
         updatedAt: doc.updatedAt,
         preview: doc.title,
       });
-    const { rows, capped } = await this.messageRows(input.query, words, filters);
+    const { rows, capped } = await this.messageRows(words, filters);
     let truncated = capped;
     for (const row of rows) {
       if (hits.length >= MESSAGE_HIT_LIMIT + titled.length) {
@@ -567,7 +578,7 @@ export class SessionSearch {
       ...(input.cwds?.length ? { cwdKeys: new Set(input.cwds.map(pathKey)) } : {}),
     };
     const groups = new Map<string, SessionContentSession>();
-    const { rows, capped } = await this.messageRows(input.query, words, filters);
+    const { rows, capped } = await this.messageRows(words, filters);
     for (const row of rows) {
       const doc = docOf(row);
       let group = groups.get(doc.sessionId);

@@ -127,6 +127,98 @@ it("finds words with a capital İ typed either way and keeps highlight offsets",
   }
 });
 
+it("finds short words with an i through the index, beyond the newest scanned rows", async () => {
+  // Stripping i-letters from the MATCH terms left "git" or "file" without a term, and those
+  // searches only scanned the newest 5,000 rows.
+  const { store, id } = await setup();
+  const value = await store.session(id);
+  vi.spyOn(store, "session").mockImplementation(
+    async () =>
+      ({
+        ...value,
+        session: {
+          ...value.session,
+          title: "Görüş",
+          blocks: [
+            { id: "b1", role: "user", text: "fix the git file" },
+            { id: "b2", role: "assistant", text: "Görüş notları İçin" },
+          ],
+        },
+      }) as never,
+  );
+  const search = new SessionSearch(store);
+  const blockIdsFor = async (query: string) => {
+    const result = await search.searchContent({ query });
+    return {
+      blocks: result.sessions.flatMap((session) => session.hits.map((hit) => hit.blockId)),
+      truncated: result.truncated,
+    };
+  };
+  try {
+    await (search as unknown as { catchUp(): Promise<void> }).catchUp();
+    // Rows that a scan reads before the messages above (lower position, same conversation).
+    const filler = Array.from({ length: 5_100 }, (_, index) => 100_000 + index);
+    await store.transaction(async () => {
+      await store.db
+        .prepare(
+          "INSERT INTO session_search_fts(rowid,text,session_id,block_id,role) VALUES(?,?,?,?,?)",
+        )
+        .runMany(filler.map((rowid) => [rowid, "lorem ipsum", id, `f${rowid}`, "user"]));
+      await store.db
+        .prepare(
+          "INSERT INTO session_search_rows(fts_rowid,session_id,block_id,seq,hash) VALUES(?,?,?,?,?)",
+        )
+        .runMany(filler.map((rowid) => [rowid, id, `f${rowid}`, -rowid, "filler"]));
+    });
+    for (const query of ["git", "file", "FILE git"])
+      expect(await blockIdsFor(query)).toEqual({ blocks: ["b1"], truncated: false });
+    // Folded messages match like titles do, and show their text as written.
+    for (const query of ["gorus", "görüş", "icin", "İÇİN"])
+      expect((await blockIdsFor(query)).blocks).toEqual(["b2"]);
+    const hit = (await search.searchContent({ query: "notlari" })).sessions[0]!.hits[0]!;
+    expect(hit.snippet).toBe("Görüş notları İçin");
+    expect(hit.ranges).toEqual([[6, 13]]);
+  } finally {
+    search.close();
+  }
+});
+
+it("rebuilds an index that holds messages unfolded", async () => {
+  const { store, id } = await setup();
+  const value = await store.session(id);
+  vi.spyOn(store, "session").mockImplementation(
+    async () =>
+      ({
+        ...value,
+        session: { ...value.session, blocks: [{ id: "b1", role: "user", text: "Kişi listesi" }] },
+      }) as never,
+  );
+  await store.db.scope(() =>
+    store.db.exec(`CREATE VIRTUAL TABLE session_search_fts USING fts5(
+        text, session_id UNINDEXED, block_id UNINDEXED, role UNINDEXED, tokenize='trigram');
+      CREATE TABLE session_search_rows (fts_rowid INTEGER PRIMARY KEY, session_id TEXT NOT NULL,
+        block_id TEXT NOT NULL, seq INTEGER NOT NULL, hash TEXT NOT NULL);
+      INSERT INTO session_search_fts(rowid,text,session_id,block_id,role) VALUES(1,'Kişi listesi','${id}','b1','user');
+      INSERT INTO session_search_rows VALUES(1,'${id}','b1',0,'3:old');`),
+  );
+  const search = new SessionSearch(store);
+  try {
+    const result = await search.searchContent({ query: "kisi" });
+    expect(result.sessions.flatMap((session) => session.hits.map((hit) => hit.blockId))).toEqual([
+      "b1",
+    ]);
+    expect(
+      await store.db
+        .prepare(
+          "SELECT 1 AS found FROM pragma_table_info('session_search_fts') WHERE name='shown'",
+        )
+        .get(),
+    ).toBeDefined();
+  } finally {
+    search.close();
+  }
+});
+
 it("clears the rows of an indexing run that stopped before it finished", async () => {
   const { store, id } = await setup();
   const search = new SessionSearch(store);
