@@ -18,7 +18,17 @@ describe("runPerPerson", () => {
 
 describe("addTag", () => {
   it("adds the tag to each person without dropping the tags they already have", async () => {
-    const client = clientMock();
+    // The Host holds "fresh" for p1, added after the table loaded.
+    const stored: Record<string, string[]> = { p1: ["vip", "fresh"], p2: [] };
+    const base = clientMock();
+    const client = clientMock({
+      people: {
+        ...base.people,
+        get: vi.fn(async (personId: string) => ({
+          person: { id: personId, tags: stored[personId] },
+        })),
+      },
+    });
     const result = await addTag(
       asClient(client),
       [
@@ -30,7 +40,7 @@ describe("addTag", () => {
     expect(result.done).toBe(2);
     expect(client.people.update).toHaveBeenCalledWith({
       personId: "p1",
-      patch: { tags: ["vip", "lead"] },
+      patch: { tags: ["vip", "fresh", "lead"] },
     });
     expect(client.people.update).toHaveBeenCalledWith({
       personId: "p2",

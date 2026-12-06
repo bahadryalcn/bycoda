@@ -44,15 +44,18 @@ export async function removeFromList(
   return removed;
 }
 
-/** Adds the tag to each person; the current tags come from the loaded rows. */
+/**
+ * Adds the tag to each person. The Host replaces the whole tag list, so the current tags are read
+ * again per person: the loaded rows can miss tags that rules or the assistant added since.
+ */
 export function addTag(
   client: SocialClient,
-  people: readonly Pick<SocialPerson, "id" | "tags">[],
+  people: readonly Pick<SocialPerson, "id">[],
   tag: string,
 ): Promise<BulkResult> {
-  const byId = new Map(people.map((person) => [person.id, person]));
-  return runPerPerson([...byId.keys()], (personId) => {
-    const person = byId.get(personId)!;
+  const ids = [...new Set(people.map((person) => person.id))];
+  return runPerPerson(ids, async (personId) => {
+    const { person } = await client.people.get(personId);
     return client.people.update({
       personId,
       patch: { tags: uniqueTags([...person.tags, tag]) },
