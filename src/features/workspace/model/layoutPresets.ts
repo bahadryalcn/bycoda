@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n";
 import { leaf, layoutLeaves, splitPane, type LayoutNode, type SplitDir } from "./layout";
 
 /**
@@ -43,33 +44,57 @@ export const LAYOUT_PRESETS: {
 }[] = [
   {
     id: "columns",
-    label: "Columns",
-    description: "Every pane side by side",
+    get label() {
+      return t("Columns");
+    },
+    get description() {
+      return t("Every pane side by side");
+    },
   },
   {
     id: "rows",
-    label: "Rows",
-    description: "Every pane stacked top to bottom",
+    get label() {
+      return t("Rows");
+    },
+    get description() {
+      return t("Every pane stacked top to bottom");
+    },
   },
   {
     id: "grid",
-    label: "Grid",
-    description: "Panes in an even grid",
+    get label() {
+      return t("Grid");
+    },
+    get description() {
+      return t("Panes in an even grid");
+    },
   },
   {
     id: "main-left",
-    label: "Main + Stack",
-    description: "Focused pane on the left, the rest stacked on the right",
+    get label() {
+      return t("Main + Stack");
+    },
+    get description() {
+      return t("Focused pane on the left, the rest stacked on the right");
+    },
   },
   {
     id: "main-top",
-    label: "Main + Row",
-    description: "Focused pane on top, the rest in a row below",
+    get label() {
+      return t("Main + Row");
+    },
+    get description() {
+      return t("Focused pane on top, the rest in a row below");
+    },
   },
   {
     id: "equalize",
-    label: "Equalize Sizes",
-    description: "Keep the arrangement, give every pane equal space",
+    get label() {
+      return t("Equalize Sizes");
+    },
+    get description() {
+      return t("Keep the arrangement, give every pane equal space");
+    },
   },
 ];
 

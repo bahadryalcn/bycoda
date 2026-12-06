@@ -119,13 +119,15 @@ export function buildTitleTabContextMenuItems({
                   return t("Move to new window");
                 },
                 disabled: !titleTabCanMoveToNewWindow(contextTab),
-                description: contextTab.movingWindow
-                  ? "Opening new window…"
-                  : contextTab.hasTerminal || contextTab.terminal
-                    ? "Terminals cannot move between windows"
-                    : contextTab.busyHarnesses.length > 0
-                      ? "Moves once the running response finishes"
-                      : undefined,
+                get description() {
+                  return contextTab.movingWindow
+                    ? t("Opening new window…")
+                    : contextTab.hasTerminal || contextTab.terminal
+                      ? t("Terminals cannot move between windows")
+                      : contextTab.busyHarnesses.length > 0
+                        ? t("Moves once the running response finishes")
+                        : undefined;
+                },
               },
         ]
       : []),
@@ -180,10 +182,11 @@ export function buildTitleTabContextMenuItems({
                   get label() {
                     return t("Archive");
                   },
-                  description:
-                    contextTab.sessionCount > 1
-                      ? `All ${contextTab.sessionCount} conversations in this tab`
-                      : undefined,
+                  get description() {
+                    return contextTab.sessionCount > 1
+                      ? t("All {p0} conversations in this tab", { p0: contextTab.sessionCount })
+                      : undefined;
+                  },
                 },
               ]
             : []),
@@ -195,10 +198,13 @@ export function buildTitleTabContextMenuItems({
                   get label() {
                     return t("Delete");
                   },
-                  description:
-                    contextTab.sessionCount > 1
-                      ? `Permanently delete all ${contextTab.sessionCount} conversations in this tab`
-                      : undefined,
+                  get description() {
+                    return contextTab.sessionCount > 1
+                      ? t("Permanently delete all {p0} conversations in this tab", {
+                          p0: contextTab.sessionCount,
+                        })
+                      : undefined;
+                  },
                   danger: true,
                 },
               ]

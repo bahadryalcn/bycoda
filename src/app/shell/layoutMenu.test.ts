@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LAYOUT_PRESETS } from "../../features/workspace/model/layoutPresets";
 import {
-  LAYOUT_NEEDS_SPLIT_HINT,
+  layoutNeedsSplitHint,
   SPLIT_DOWN_ID,
   SPLIT_RIGHT_ID,
   buildLayoutMenuItems,
@@ -28,7 +28,7 @@ describe("layout menu", () => {
       if (item.kind !== "item") continue;
       if (layoutPresetFromMenuId(item.id) === "equalize") {
         expect(item.disabled).toBe(true);
-        expect(item.title).toBe(LAYOUT_NEEDS_SPLIT_HINT);
+        expect(item.title).toBe(layoutNeedsSplitHint());
       } else {
         expect(item.disabled).toBeFalsy();
         if (layoutPresetFromMenuId(item.id)) expect(item.title).toMatch(/Create [234] panes/);

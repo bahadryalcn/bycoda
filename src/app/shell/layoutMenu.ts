@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n";
 import type { ExplorerMenuItem } from "../../features/files/ui/ExplorerMenu";
 import {
   LAYOUT_PRESETS,
@@ -5,8 +6,9 @@ import {
   type LayoutPreset,
 } from "../../features/workspace/model/layoutPresets";
 
-export const LAYOUT_NEEDS_SPLIT_HINT =
-  "Split a pane first (Ctrl+D) or drop a session onto a pane edge";
+export function layoutNeedsSplitHint(): string {
+  return t("Split a pane first (Ctrl+D) or drop a session onto a pane edge");
+}
 
 const PRESET_PREFIX = "layout:";
 
@@ -52,13 +54,13 @@ export function buildLayoutMenuItems({
       {
         kind: "item",
         id: SPLIT_RIGHT_ID,
-        label: "Split Right",
+        label: t("Split Right"),
         shortcut: splitRightShortcut,
       },
       {
         kind: "item",
         id: SPLIT_DOWN_ID,
-        label: "Split Down",
+        label: t("Split Down"),
         shortcut: splitDownShortcut,
       },
       { kind: "sep" },
@@ -72,15 +74,15 @@ export function buildLayoutMenuItems({
       description: withDescriptions
         ? canArrange
           ? preset.description
-          : `Create ${suggestedPaneCount(preset.id)} panes, keeping the current session`
+          : t("Create {p0} panes, keeping the current session", { p0: suggestedPaneCount(preset.id) })
         : undefined,
       checked: canArrange && current === preset.id,
       disabled: !canArrange && preset.id === "equalize",
       title: canArrange
         ? preset.description
         : preset.id === "equalize"
-          ? LAYOUT_NEEDS_SPLIT_HINT
-          : `Create ${suggestedPaneCount(preset.id)} panes, keeping the current session`,
+          ? layoutNeedsSplitHint()
+          : t("Create {p0} panes, keeping the current session", { p0: suggestedPaneCount(preset.id) }),
     });
   }
   return items;
