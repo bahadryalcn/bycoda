@@ -64,7 +64,8 @@ const requiredCapability = (
   if (method.startsWith("projects.workspacePolicy.")) return "workspaces.policy.v1";
   if (method === "sessions.rewind.undo") return "sessions.git-rewind-undo.v1";
   if (method.startsWith("sessions.rewind.")) return "sessions.git-rewind.v1";
-  if (method === "workspaces.delivery.publish") return "workspaces.pr-publication.v1";
+  if (method === "workspaces.delivery.publish" || method === "workspaces.delivery.publish.abandon")
+    return "workspaces.pr-publication.v1";
   if (method.startsWith("workspaces.delivery.")) return "workspaces.delivery.v1";
   if (method.startsWith("workspaces.cleanup.") || method === "workspaces.storage.status")
     return "workspaces.lifecycle.v1";

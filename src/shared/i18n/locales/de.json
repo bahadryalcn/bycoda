@@ -14260,6 +14260,8 @@
   "Couldn’t merge workspace changes": "Änderungen im Arbeitsbereich konnten nicht zusammengeführt werden",
   "Couldn’t confirm pull request creation": "Erstellung des Pull Requests konnte nicht bestätigt werden",
   "Couldn’t check publication status": "Veröffentlichungsstatus konnte nicht geprüft werden",
+  "Couldn’t reset publication": "Veröffentlichung konnte nicht zurückgesetzt werden",
+  "Start over": "Neu beginnen",
   "Couldn’t refresh workspace status": "Arbeitsbereichsstatus konnte nicht aktualisiert werden",
   "Couldn’t open the pull request": "Pull Request konnte nicht geöffnet werden",
   "Couldn’t rewind": "Zurückspulen fehlgeschlagen",
