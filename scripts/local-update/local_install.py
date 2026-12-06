@@ -561,6 +561,9 @@ def app_install(release, manifest, report):
             ps(process_filter + ' | ForEach-Object { [void]$_.CloseMainWindow() }')
             time.sleep(5)
         if active() != 0:
+            # The app already exited; bring it back instead of leaving the owner without it.
+            if was_running:
+                ps(f'Start-Process -FilePath {app_q}')
             raise RuntimeError('A new turn started; app installation canceled')
         # Close-to-tray retains an idle process; only terminate the known app path.
         ps(process_filter + ' | Stop-Process -Force -PassThru | Wait-Process -Timeout 30')
@@ -600,6 +603,10 @@ def app_install(release, manifest, report):
         else:
             raise RuntimeError('App did not quit; installation canceled')
         if active() != 0:
+            # Reopen the app that just quit and drop the staged bundle so a retry is not refused.
+            shutil.rmtree(staged, ignore_errors=True)
+            if not first_install:
+                run(['open', '-a', str(app)])
             raise RuntimeError('A new turn started; app installation canceled')
         if not first_install:
             app.rename(saved)
