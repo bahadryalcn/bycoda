@@ -350,6 +350,8 @@ export type SocialThread = {
     at: number;
     direction: "inbound" | "outbound";
     platformId: string;
+    /** Host clock when the event was stored; `at` is the platform's time and can be earlier. */
+    ingestedAt?: number;
   }[];
   /** Workspace rows contain a preview; the selected thread uses thread.page. */
   eventsPage?: SocialPage;

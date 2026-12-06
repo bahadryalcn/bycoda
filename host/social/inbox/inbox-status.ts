@@ -1,4 +1,6 @@
+import type { SocialThread } from "../../../src/features/social/model/social";
 import type { SocialAudienceStore } from "../store/social-audience-store";
+import { lastEvent } from "./inbox-threads";
 import { str } from "../core/social-helpers";
 import { INBOX_STATUSES, type InboxStatus, type InboxStatusRecord } from "./inbox-types";
 
@@ -57,18 +59,22 @@ export async function readAllInboxStatuses(
 
 /**
  * Status shown for a conversation. Without a stored status, one whose last event we sent is
- * "replied" and anything else is "unread". A stored status holds until a later event: a new
- * inbound message reopens a "replied" or "done" conversation as "unread" ("assigned" keeps its
- * owner), and a later reply turns "unread" into "replied".
+ * "replied" and anything else is "unread". A stored status holds until the Host stores a later
+ * event: a new inbound message reopens a "replied" or "done" conversation as "unread"
+ * ("assigned" keeps its owner), and a later reply turns "unread" into "replied". "Later" is the
+ * Host's ingest time, since a polled message can carry a platform time before the status write.
  */
 export function effectiveStatus(
   record: InboxStatusRecord | undefined,
-  last: { direction?: "inbound" | "outbound"; at: number } | undefined,
+  events: SocialThread["events"],
 ): InboxStatus {
-  const derived = last?.direction === "outbound" ? "replied" : "unread";
-  if (!record) return derived;
-  if (!last || last.at <= record.updatedAt) return record.status;
-  if (derived === "unread") return record.status === "assigned" ? "assigned" : "unread";
+  if (!record) return lastEvent({ events })?.direction === "outbound" ? "replied" : "unread";
+  // Events stored before `ingestedAt` existed only have the platform time.
+  const later = lastEvent({
+    events: events.filter((event) => (event.ingestedAt ?? event.at) > record.updatedAt),
+  });
+  if (!later) return record.status;
+  if (later.direction !== "outbound") return record.status === "assigned" ? "assigned" : "unread";
   return record.status === "unread" ? "replied" : record.status;
 }
 

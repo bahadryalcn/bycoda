@@ -143,6 +143,24 @@ describe("inbox.unified", () => {
     expect(await status("t-old")).toBe("replied");
   });
 
+  it("reopens on a message the Host stored after the status write, whatever its platform time", async () => {
+    const data = fixture();
+    let now = 1_000_000;
+    const { ctx } = inboxContext(data);
+    ctx.now = () => now;
+    await setInboxStatus(ctx, { threadId: "t-msg", status: "replied" });
+    // Written on the platform before the reply was marked, polled only afterwards.
+    now += 60_000;
+    data.threads[0]!.events.push({ ...event("e4", 999_000, "inbound", "Wait"), ingestedAt: now });
+    const status = async () =>
+      (await unifiedInbox(ctx, {})).items.find((item) => item.threadId === "t-msg")?.status;
+    expect(await status()).toBe("unread");
+    // A message stored before the status write stays covered by it.
+    await setInboxStatus(ctx, { threadId: "t-msg", status: "done" });
+    data.threads[0]!.events.push({ ...event("e5", 999_500, "inbound", "Old"), ingestedAt: now });
+    expect(await status()).toBe("done");
+  });
+
   it("keeps the existing tags when a status change sends no tags", async () => {
     const { ctx, statuses } = inboxContext(fixture());
     await setInboxStatus(ctx, { threadId: "t-msg", status: "assigned", tags: ["sales"] });

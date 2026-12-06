@@ -117,6 +117,7 @@ export async function ingestEvents(
         text: str(event.text || "[Attachment without text]", "inbound content"),
         direction: "inbound",
         at: event.at,
+        ingestedAt: s.now(),
       });
       thread.events.sort((a, b) => a.at - b.at);
       thread.events = thread.events.slice(-500);

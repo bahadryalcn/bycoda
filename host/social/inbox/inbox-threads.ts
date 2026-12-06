@@ -92,7 +92,9 @@ export async function loadPersonThreads(
 }
 
 /** The newest event of a conversation, whatever order the events were stored in. */
-export function lastEvent(thread: SocialThread): SocialThread["events"][number] | undefined {
+export function lastEvent(
+  thread: Pick<SocialThread, "events">,
+): SocialThread["events"][number] | undefined {
   let last: SocialThread["events"][number] | undefined;
   for (const event of thread.events) if (!last || event.at >= last.at) last = event;
   return last;
