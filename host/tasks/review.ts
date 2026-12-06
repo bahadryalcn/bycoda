@@ -313,7 +313,9 @@ export async function settleVerification(
           .slice(blocks.findLastIndex((block) => block.role === "user") + 1)
           .findLast((block) => block.role === "assistant" && block.text.trim())
           ?.text.trim()
-          .slice(-4000) || workerSummary;
+          .slice(-4000)
+          // A tail cut inside an astral character leaves a lone low surrogate the desktop rejects.
+          .replace(/^[\uDC00-\uDFFF]/, "") || workerSummary;
     } catch {
       /* A removed worker session must not prevent verification. */
     }

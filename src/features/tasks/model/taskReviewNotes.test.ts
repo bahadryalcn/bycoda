@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_VERDICT } from "./hostTasks";
+import { NO_VERDICT, parseReviewVerdict } from "./hostTasks";
 import {
   addReviewNotes,
   openReviewNotesPrompt,
@@ -14,6 +14,23 @@ import {
 describe("review notes", () => {
   const fail = { verdict: "fail" as const, note: "Friday is missing." };
   const json = (reviewNotes: unknown[]) => `\`\`\`json\n${JSON.stringify({ reviewNotes })}\n\`\`\``;
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+  it("never cuts a reviewer verdict or finding inside an emoji", () => {
+    const verdict = parseReviewVerdict(`VERDICT: FAIL - ${"x".repeat(299)}🔴 rest`);
+    expect(verdict.note).toBe("x".repeat(299));
+    const [structured] = reviewFindings(
+      json([{ finding: `${"a".repeat(1999)}🚨`, suggestion: `${"b".repeat(999)}🚨` }]),
+      fail,
+    );
+    expect(structured?.finding).not.toMatch(lone);
+    expect(structured?.suggestion).not.toMatch(lone);
+    const [fallback] = reviewFindings(`${"c".repeat(5999)}🔴\nVERDICT: FAIL - no`, {
+      verdict: "fail",
+      note: "no",
+    });
+    expect(fallback?.details).toBe("c".repeat(5999));
+  });
 
   it("requires explicit external classification and an action, never classifies legacy prose", () => {
     const required = reviewFindings(

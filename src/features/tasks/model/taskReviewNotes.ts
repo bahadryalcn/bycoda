@@ -1,3 +1,4 @@
+import { truncateCodeUnits } from "../../../shared/lib/text/truncate";
 import { NO_VERDICT, type TaskReviewNote } from "./hostTasks";
 
 export type ReviewFinding = Pick<
@@ -33,10 +34,10 @@ export function reviewFindings(
           if (review.verdict === "pass" && kind !== "suggestion") return [];
           return [
             {
-              finding: note.finding.trim().slice(0, FINDING_LIMIT),
+              finding: truncateCodeUnits(note.finding.trim(), FINDING_LIMIT),
               ...(typeof note.suggestion === "string" && note.suggestion.trim()
                 ? {
-                    suggestion: note.suggestion.trim().slice(0, SUGGESTION_LIMIT),
+                    suggestion: truncateCodeUnits(note.suggestion.trim(), SUGGESTION_LIMIT),
                   }
                 : {}),
               kind,
@@ -55,7 +56,7 @@ export function reviewFindings(
         if (review.verdict === "fail" && !notes.some((note) => note.kind === "finding"))
           return [
             {
-              finding: review.note.trim().slice(0, FINDING_LIMIT),
+              finding: truncateCodeUnits(review.note.trim(), FINDING_LIMIT),
               kind: "finding" as const,
             },
             ...notes,
@@ -69,10 +70,13 @@ export function reviewFindings(
   return review.verdict === "fail" && review.note !== NO_VERDICT && review.note.trim()
     ? [
         {
-          finding: review.note.trim().slice(0, FINDING_LIMIT),
+          finding: truncateCodeUnits(review.note.trim(), FINDING_LIMIT),
           ...(reply.trim()
             ? {
-                details: reply.trim().split(/\r?\n/).slice(0, -1).join("\n").trim().slice(0, 6000),
+                details: truncateCodeUnits(
+                  reply.trim().split(/\r?\n/).slice(0, -1).join("\n").trim(),
+                  6000,
+                ),
               }
             : {}),
           kind: "finding",
