@@ -92,6 +92,25 @@ def request_windows_app_quit(app, process_filter, seconds=20):
         seconds -= interval
     return False
 
+APP_INSTALL_COMPLETED = 'install-completed.json'
+
+def discard_completed_app_snapshot(rollback, mac_saved=None):
+    """A finished install keeps its recovery data until a later package supersedes it. If the
+    app is then replaced another way (the in-app updater, a release installer) and this package
+    is installed again, that data describes a completed install, not an interrupted one: drop it
+    so a fresh snapshot is taken. A failed rollback's recovery data is never touched."""
+    marker = rollback / APP_INSTALL_COMPLETED
+    if not marker.is_file() or (rollback / 'windows-recovery.json').exists():
+        return False
+    for stale in (rollback / 'installation', mac_saved):
+        if stale is not None and stale.exists():
+            shutil.rmtree(stale)
+    for stale in (rollback / 'windows-installation-hashes.json', rollback / 'desktop.db'):
+        stale.unlink(missing_ok=True)
+    # Last, so an interrupted cleanup is simply repeated by the next attempt.
+    marker.unlink()
+    return True
+
 def windows_app_snapshot(app, rollback, manifest):
     """Reuse only an intact previous installation, never overwrite recovery data."""
     saved = rollback / 'installation'
@@ -559,6 +578,7 @@ def app_install(release, manifest, report):
     wait_idle(active, report)
     rollback = release / 'rollback-app'
     rollback.mkdir(exist_ok=True)
+    discard_completed_app_snapshot(rollback, None if windows else mac_app_update_paths(app, manifest['id'])[0])
     if has_database:
         if (rollback / 'desktop.db').exists():
             verify_desktop_backup(rollback / 'desktop.db')
@@ -649,7 +669,9 @@ def app_install(release, manifest, report):
             raise
         run(['open', '-a', str(app)])
     binary = app if windows else app / 'Contents/MacOS' / PRODUCT_IDENTITY['binaryName']
-    report('installed', version=manifest['version'], **installed_identity(manifest, binary))
+    identity = installed_identity(manifest, binary)
+    write_json(rollback / APP_INSTALL_COMPLETED, {'id': manifest['id'], 'version': manifest['version']})
+    report('installed', version=manifest['version'], **identity)
 
 SECRET_FLAG = re.compile(r'key|token|secret|password|-encodedcommand', re.IGNORECASE)
 SECRET_TEXT = re.compile(r'(Bearer\s+)\S+|("(?:secret|token|launchKey)"\s*:\s*)"[^"]*"|\b[a-f0-9]{32,}\b', re.IGNORECASE)

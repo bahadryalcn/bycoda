@@ -268,7 +268,8 @@ app update flow, the same one as **Check for Updates**.
 Database backups have a 15-second limit and release their connections. The app
 closes after its active turn ends. Verify the macOS bundle signature/version,
 Windows installer checksum, and installed binary against the built artifact.
-Keep rollback files. This local pipeline does not notarize macOS bundles.
+Keep the newest package's rollback files (older packages' copies are pruned
+automatically; see below). This local pipeline does not notarize macOS bundles.
 
 On macOS, inspect the installed bundle with
 `codesign -dv --verbose=4 /Applications/bycoda.app`. If it reports
@@ -293,6 +294,15 @@ macOS staging and rollback bundles stay on the Applications volume under
 `previous.bundle`. Only the active `/Applications/bycoda.app` has an `.app`
 extension in the Applications list. Preserve this hidden recovery directory;
 do not put rollback copies back in Applications as additional `.app` bundles.
+
+Only the newest installed package keeps its recovery data. After a later package of
+the same component installs, the helper deletes older packages' `rollback-app/`,
+`rollback-host/` and `previous.bundle` copies automatically; a package whose
+`windows-recovery.json` records a failed rollback keeps its data. A finished app
+install also writes `rollback-app/install-completed.json`. Installing that package
+again (for example with `-InstallOnly` after the in-app updater replaced the app)
+discards its finished snapshot and database backup and takes fresh ones, instead of
+reading them as an interrupted update.
 
 A pending helper for another package, or a running legacy installer helper, blocks
 a new update on that machine before building. Let existing work finish; do not kill

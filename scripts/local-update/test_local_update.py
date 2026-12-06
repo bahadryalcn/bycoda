@@ -1027,6 +1027,47 @@ class LocalUpdateTests(unittest.TestCase):
                 else:
                     self.assertEqual((saved / 'previous.txt').read_text(), 'recoverable old app')
                     self.assertTrue((app / 'Contents/MacOS/bycoda').exists())
+                    # The app is replaced another way, then this package is installed again:
+                    # the finished install's bundle is not an interrupted update to refuse.
+                    shutil.rmtree(app)
+                    app.mkdir()
+                    (app / 'other.txt').write_text('app from the in-app updater')
+                    with patch('local_install.os', SimpleNamespace(name='posix')), \
+                         patch('local_install.MAC_APPLICATIONS', applications), \
+                         patch('local_install.desktop_db', return_value=db), \
+                         patch('local_install.verify_tree'), patch('local_install.time.sleep'), \
+                         patch('local_install.wait_idle'), patch('local_install.backup'), \
+                         patch('local_install.app_active_count', return_value=0), \
+                         patch('local_install.run', side_effect=command):
+                        app_install(release, manifest, lambda *a, **k: None)
+                    self.assertEqual((saved / 'other.txt').read_text(), 'app from the in-app updater')
+                    self.assertTrue((release / 'rollback-app' / local_install.APP_INSTALL_COMPLETED).is_file())
+
+    def test_reinstalling_a_finished_windows_package_takes_a_fresh_snapshot(self):
+        with temp_dir() as folder:
+            root = pathlib.Path(folder)
+            app = root / 'app/bycoda.exe'
+            app.parent.mkdir()
+            app.write_bytes(b'before the package')
+            rollback = root / 'rollback'
+            rollback.mkdir()
+            manifest = {'binaryHash': 'new hash', 'version': '0.6.75'}
+            windows_app_snapshot(app, rollback, manifest)
+            (rollback / 'desktop.db').write_text('backup before the package')
+            app.write_bytes(b'installed by another route')
+            # Without a completion marker this is an interrupted update with unknown state.
+            with self.assertRaisesRegex(RuntimeError, 'unknown installation'):
+                windows_app_snapshot(app, rollback, manifest)
+            self.assertFalse(local_install.discard_completed_app_snapshot(rollback))
+            (rollback / local_install.APP_INSTALL_COMPLETED).write_text('{}')
+            (rollback / 'windows-recovery.json').write_text('{}')
+            self.assertFalse(local_install.discard_completed_app_snapshot(rollback))
+            (rollback / 'windows-recovery.json').unlink()
+            self.assertTrue(local_install.discard_completed_app_snapshot(rollback))
+            self.assertEqual(sorted(path.name for path in rollback.iterdir()), [])
+            hashes, _ = windows_app_snapshot(app, rollback, manifest)
+            self.assertEqual(hashes, tree_hashes(app.parent))
+            self.assertEqual((rollback / 'installation/bycoda.exe').read_bytes(), b'installed by another route')
 
     @unittest.skipUnless(os.name == 'nt', 'Windows service recovery')
     def test_windows_native_port_recovery_rejects_corrupt_or_foreign_state(self):
