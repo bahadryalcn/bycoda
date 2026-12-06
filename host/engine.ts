@@ -737,6 +737,8 @@ export interface ManagedTurnHistoryAdapter {
     sessionId: string;
     idempotencyKey: string;
   }): Promise<{ workspaceId: string } | { workspaceMode: "current"; path: string }>;
+  /** Marks workspaces prepared for a refused conversation unused. Never call it owning the writer. */
+  releasePrepared?(sessionId: string): Promise<void>;
 }
 
 /** The folder a create asked for, or why it was refused, for the project folder it was checked in. */
@@ -744,6 +746,16 @@ type CreationCheckout = { projectCwd: string } & ({ cwd: string } | { error: unk
 /** What a create prepares before it takes the writer. */
 type EarlyCreation =
   | { value: { workspaceId: string } | undefined; checkout?: CreationCheckout }
+  | { error: unknown };
+type ContextualWorkspace = Awaited<
+  ReturnType<NonNullable<ManagedTurnHistoryAdapter["prepareContextualWorkspace"]>>
+>;
+/** What a contextual command prepares before it takes the writer, and the folder it checked. */
+type EarlyContextual =
+  | {
+      workspace: ContextualWorkspace | undefined;
+      checkout?: { worktreeCwd: string; value: CreationCheckout | undefined };
+    }
   | { error: unknown };
 
 type ManagedTurnBoundary = {
@@ -1936,10 +1948,8 @@ export class HostEngine {
     return previewContextualSession(source ?? (await this.store.session(input.sessionId)), input);
   }
 
-  private async contextualCommand(
-    command: Extract<HostCommand, { type: "contextual" }>,
-    signature: string,
-  ): Promise<CommandReceipt> {
+  /** The reviewed source of a contextual command, checked against what the owner reviewed. */
+  private async contextualSource(command: Extract<HostCommand, { type: "contextual" }>) {
     if (this.rewinding.has(command.sessionId) || this.running.has(command.sessionId))
       throw new Error("Wait for the source conversation to finish before transferring context");
     this.provider(command.harness);
@@ -1949,20 +1959,111 @@ export class HostEngine {
     if (preview.digest !== command.previewDigest)
       throw new Error("The reviewed context changed. Review it again before continuing.");
     await this.managedWorkspace(source);
-    // Without a project there is no policy or checkout: the new chat gets its own Host folder.
+    return { source, preview };
+  }
+
+  /** The folder the new conversation asks for, unless it gets a managed workspace or none. */
+  private contextualFolder(
+    source: HostSession,
+    preview: { cwd: string },
+    workspace: ContextualWorkspace | undefined,
+  ): string | undefined {
+    if (isProjectlessScope(source.projectId) || (workspace && "workspaceId" in workspace))
+      return undefined;
+    return workspace?.path ?? preview.cwd;
+  }
+
+  /** The stable identity of a contextual command's new conversation and its workspace. */
+  private contextualSessionId(commandId: string): string {
+    return createHash("sha256")
+      .update(`contextual-session:${commandId}`)
+      .digest("hex")
+      .slice(0, 32);
+  }
+
+  /**
+   * Creating the new conversation's worktree runs Git for seconds and waits for the repository's
+   * Git gate, and its creation journal must commit before Git runs so recovery can find it. Do
+   * it before this command takes the writer, like a create. Preparation is idempotent by command
+   * id; the transaction re-verifies the reviewed context and the workspace's ownership.
+   * Unparsable input and a repeated command are left for the command itself to answer.
+   */
+  private async prepareContextualEarly(
+    raw: unknown,
+    admission: EngineCommandAdmission | undefined,
+  ): Promise<EarlyContextual | undefined> {
+    if (!raw || typeof raw !== "object" || (raw as Record<string, unknown>).type !== "contextual")
+      return undefined;
+    let command: Extract<HostCommand, { type: "contextual" }>;
+    try {
+      const parsed = parseCommand(raw);
+      if (parsed.type !== "contextual") return undefined;
+      command = parsed;
+      const signature = createHash("sha256").update(JSON.stringify(parsed)).digest("hex");
+      if (this.closing || (await this.store.receipt(command.commandId, signature)))
+        return undefined;
+    } catch {
+      return undefined;
+    }
+    try {
+      // Admission precedes workspace preparation.
+      if (admission) await admission.check({ phase: "command", sessionId: command.sessionId });
+      await this.store.assertAuthority(command.sessionId, command.authorityGeneration);
+      const { source, preview } = await this.contextualSource(command);
+      // Without a project there is no policy or checkout: the new chat gets its own Host folder.
+      const workspace =
+        this.managedTurns && !isProjectlessScope(source.projectId)
+          ? await this.managedTurns.prepareContextualWorkspace?.({
+              source,
+              // Stable across a crash between workspace creation and transcript acceptance.
+              sessionId: this.contextualSessionId(command.commandId),
+              idempotencyKey: `contextual:${command.commandId}:workspace`,
+            })
+          : undefined;
+      const worktreeCwd = this.contextualFolder(source, preview, workspace);
+      return {
+        workspace,
+        ...(worktreeCwd === undefined
+          ? {}
+          : {
+              checkout: {
+                worktreeCwd,
+                value: await this.checkCreationCheckout({
+                  projectId: source.projectId,
+                  worktreeCwd,
+                }),
+              },
+            }),
+      };
+    } catch (error) {
+      return { error };
+    }
+  }
+
+  /** Runs Git, so never call it owning the writer. A refusal of the command never keeps a worktree. */
+  private releaseContextualWorkspace(commandId: string): void {
+    const release = this.managedTurns?.releasePrepared;
+    if (!release) return;
+    this.store.db.outsideScope(() => {
+      void release
+        .call(this.managedTurns, this.contextualSessionId(commandId))
+        .catch((cause: unknown) =>
+          console.warn("An unused contextual workspace could not be released", cause),
+        );
+    });
+  }
+
+  private async contextualCommand(
+    command: Extract<HostCommand, { type: "contextual" }>,
+    signature: string,
+    early: EarlyContextual | undefined,
+  ): Promise<CommandReceipt> {
+    const { source, preview } = await this.contextualSource(command);
+    // Never prepared here: Git must not run while this command owns the writer.
+    if (!early) throw new Error("The new conversation's workspace was not prepared. Try again.");
+    if ("error" in early) throw early.error;
     const projectless = isProjectlessScope(source.projectId);
-    const contextualWorkspace =
-      this.managedTurns && !projectless
-        ? await this.managedTurns.prepareContextualWorkspace?.({
-            source,
-            // Stable across a crash between workspace creation and transcript acceptance.
-            sessionId: createHash("sha256")
-              .update(`contextual-session:${command.commandId}`)
-              .digest("hex")
-              .slice(0, 32),
-            idempotencyKey: `contextual:${command.commandId}:workspace`,
-          })
-        : undefined;
+    const contextualWorkspace = early.workspace;
     if (this.managedTurns && !projectless && !contextualWorkspace)
       throw new Error(
         "Prepare a separate managed workspace before starting this contextual session",
@@ -1975,25 +2076,43 @@ export class HostEngine {
       !projectless &&
       (!contextualWorkspace ||
         (currentWorkspace?.path === preview.cwd && !source.session.workspaceId));
+    const worktreeCwd = this.contextualFolder(source, preview, contextualWorkspace);
+    // The folder checked before the writer was taken, unless the source moved since.
+    const checkout =
+      worktreeCwd !== undefined && early.checkout?.worktreeCwd === worktreeCwd
+        ? early.checkout.value
+        : undefined;
     await this.store.assertAuthority(command.sessionId, command.authorityGeneration);
     return await this.store.transaction(async () => {
-      const created = await this.command({
-        type: "create",
-        commandId: `${command.commandId}:create`,
-        projectId: source.projectId,
-        ...(contextualWorkspace && "workspaceId" in contextualWorkspace
-          ? { workspaceId: contextualWorkspace.workspaceId }
-          : projectless
-            ? {}
-            : {
-                worktreeCwd: currentWorkspace?.path ?? preview.cwd,
-                ...(currentWorkspace ? { workspaceMode: "current" as const } : {}),
-              }),
-        harness: command.harness,
-        model: command.model,
-        modelSettings: command.modelSettings,
-        runtimeMode: source.session.runtimeMode,
-      });
+      const created = await this.command(
+        {
+          type: "create",
+          commandId: `${command.commandId}:create`,
+          projectId: source.projectId,
+          ...(contextualWorkspace && "workspaceId" in contextualWorkspace
+            ? { workspaceId: contextualWorkspace.workspaceId }
+            : worktreeCwd === undefined
+              ? {}
+              : {
+                  worktreeCwd,
+                  ...(currentWorkspace ? { workspaceMode: "current" as const } : {}),
+                }),
+          harness: command.harness,
+          model: command.model,
+          modelSettings: command.modelSettings,
+          runtimeMode: source.session.runtimeMode,
+        },
+        undefined,
+        {
+          early: {
+            value:
+              contextualWorkspace && "workspaceId" in contextualWorkspace
+                ? { workspaceId: contextualWorkspace.workspaceId }
+                : undefined,
+            ...(checkout ? { checkout } : {}),
+          },
+        },
+      );
       const destination = await this.store.session(created.sessionId);
       const session =
         command.mode === "handoff"
@@ -2699,7 +2818,7 @@ export class HostEngine {
 
   /** Runs git, so never call it while owning the writer. A refusal is kept for the command. */
   private async checkCreationCheckout(
-    command: Extract<HostCommand, { type: "create" }>,
+    command: Pick<Extract<HostCommand, { type: "create" }>, "projectId" | "worktreeCwd">,
   ): Promise<CreationCheckout | undefined> {
     if (isProjectlessScope(command.projectId)) return undefined;
     const project = await this.store.project(command.projectId).catch(() => undefined);
@@ -2740,8 +2859,8 @@ export class HostEngine {
    * `ownerRow` is set only by the queue's drain: the id of a row the owner typed. `agentText` is
    * set only by the command service: somebody else wrote the text an owner's client sends. Only
    * the owner's own text expands commands and acts on references, never another author's.
-   * `early` is set only by this method, for the create inside a create with its first turn, and
-   * by `branchSession`, for the create inside a branch.
+   * `early` is set only by this method, for the create inside a create with its first turn or
+   * inside a contextual command, and by `branchSession`, for the create inside a branch.
    */
   async command(
     raw: unknown,
@@ -2774,7 +2893,8 @@ export class HostEngine {
     // Waits for a model reply: hold this conversation's key, and the writer only briefly.
     if ((raw as { type?: unknown } | null)?.type === "regenerateTitle")
       return this.operations.run(operationKey, () => this.regenerateTitleCommand(raw, admission));
-    return this.sessionScope(
+    const contextual = await this.prepareContextualEarly(raw, admission);
+    const accepted = this.sessionScope(
       operationKey,
       // An owner can revoke a durable grant while an earlier session operation is pending.
       async () => {
@@ -2874,7 +2994,8 @@ export class HostEngine {
                 .then(({ session }) => readSavedCommands(command.text, session))
                 .catch(() => undefined)
             : undefined;
-        if (command.type === "contextual") return await this.contextualCommand(command, signature);
+        if (command.type === "contextual")
+          return await this.contextualCommand(command, signature, contextual);
         if (command.type === "regenerateTitle") throw new Error("Invalid title command");
         const prepared =
           command.type === "create" ? await this.preparedCreation(early, command) : undefined;
@@ -4327,6 +4448,13 @@ export class HostEngine {
         return receipt;
       },
     );
+    if (!contextual || !("workspace" in contextual) || !contextual.workspace) return accepted;
+    // The rollback left a worktree no conversation uses. Release checks that again itself.
+    return accepted.catch((error: unknown) => {
+      if (!this.closing)
+        this.releaseContextualWorkspace(String((raw as { commandId: unknown }).commandId));
+      throw error;
+    });
   }
 
   /** Registers an accepted turn's dispatch so waitForRun can wait for it to start. */

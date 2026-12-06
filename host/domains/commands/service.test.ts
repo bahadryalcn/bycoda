@@ -398,6 +398,12 @@ describe("command domain admission", () => {
     vi.mocked(ports.execution.previewContextual).mockResolvedValue({ digest: "changed" });
     await expect(service.dispatch(contextual, auth)).rejects.toThrow("reviewed context changed");
   });
+  it("runs a contextual command outside the outer transaction, so Git never holds the writer", async () => {
+    const { service, ports, receipt, auth, events } = setup();
+    expect(await service.dispatch(contextual, auth)).toEqual(receipt);
+    expect(ports.repository.transaction).not.toHaveBeenCalled();
+    expect(events).toEqual(["validate", "lease", "command", "directive", "touch"]);
+  });
   it("reaps stale claims then surfaces the current owning desktop as a not-sent LEASE_HELD", async () => {
     const { service, ports, queue, auth } = setup();
     queue.claim = { clientId: "owner" };

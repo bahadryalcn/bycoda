@@ -3411,6 +3411,88 @@ describe("managed turn boundaries", () => {
     expect(await store.session(id)).toEqual(source);
   });
 
+  it.each(["accepted", "refused"] as const)(
+    "prepares a contextual worktree before the writer is taken (%s)",
+    async (outcome) => {
+      const { engine, store, id, directory } = await setup();
+      const original = await store.session(id);
+      await store.save(
+        {
+          ...original,
+          revision: original.revision + 1,
+          session: {
+            ...original.session,
+            workspaceId: "source-workspace",
+            worktreeCwd: directory,
+            branch: "by/source",
+            blocks: [
+              { id: "source-user", role: "user", text: "Implement search" },
+              { id: "source-reply", role: "assistant", text: "Search is implemented." },
+            ],
+          },
+        },
+        { type: "test.managed-source" },
+      );
+      const { adapter } = managedHistory();
+      let destinationId = "";
+      const entered = Promise.withResolvers<void>();
+      const checkedOut = Promise.withResolvers<void>();
+      adapter.workspaceForSession = async (value) =>
+        value.session.workspaceId ? { workspaceId: value.session.workspaceId } : null;
+      // Stands in for `git worktree add`: it waits while the test checks the writer is free.
+      adapter.prepareContextualWorkspace = vi.fn(async (request) => {
+        destinationId = request.sessionId;
+        entered.resolve();
+        await checkedOut.promise;
+        return { workspaceId: "destination-workspace" };
+      });
+      adapter.workspaceForCreate = async () => ({
+        workspaceId: outcome === "accepted" ? "destination-workspace" : "other-workspace",
+        sessionId: destinationId,
+        path: join(directory, "destination"),
+        branchRef: "refs/heads/by/destination",
+        revision: 1,
+      });
+      const releasePrepared = vi.fn(async () => {});
+      adapter.releasePrepared = releasePrepared;
+      engine.setManagedTurnHistoryAdapter(adapter);
+      const source = await store.session(id);
+      const input = {
+        sessionId: id,
+        sourceBlockId: "source-reply",
+        expectedRevision: source.revision,
+        mode: "handoff",
+        harness: "claude",
+        model: "claude:test",
+        modelSettings: {},
+      };
+      const preview = await engine.previewContextual(input);
+      const handoff = engine.command({
+        ...input,
+        type: "contextual",
+        commandId: `context-${outcome}`,
+        previewDigest: preview.digest,
+      });
+      void handoff.catch(() => {});
+      await entered.promise;
+      const held = new Promise<"held">((resolve) => setTimeout(() => resolve("held"), 2_000));
+      expect(await Promise.race([store.db.scope(async () => "free" as const), held])).toBe("free");
+      checkedOut.resolve();
+      if (outcome === "accepted") {
+        const receipt = await handoff;
+        expect((await store.session(receipt.sessionId)).session.workspaceId).toBe(
+          "destination-workspace",
+        );
+        expect(releasePrepared).not.toHaveBeenCalled();
+      } else {
+        await expect(handoff).rejects.toThrow("authoritative workspace ownership");
+        expect(await store.sessions()).toHaveLength(1);
+        // The rolled-back conversation's worktree is released, never left without a record.
+        await vi.waitFor(() => expect(releasePrepared).toHaveBeenCalledWith(destinationId));
+      }
+    },
+  );
+
   it("creates unattended managed sessions with authoritative identity and holds admission through provider completion", async () => {
     const { engine, store, project, directory, turns, waitForTurnStart } = await setup();
     const { adapter } = managedHistory();
