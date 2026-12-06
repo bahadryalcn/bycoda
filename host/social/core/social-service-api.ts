@@ -92,7 +92,8 @@ export interface SocialServiceApi {
   optOut(contact: SocialContact): Promise<SocialContact>;
   /** Clears name, tags, profile URL, language and history of a contact. Owner-only callers check first. */
   eraseContact(contact: SocialContact): Promise<SocialContact>;
-  /** Owner only. Moves a job waiting for a person (review, needs_human) back to the queue. */
+  /** Owner only. Moves a job waiting for a person (review, needs_human) back to the queue; any
+   * other job is returned unchanged, so a repeated resolve resumes nothing twice. */
   requeueForHuman(p: SocialPrincipal, jobId: string): Promise<SocialJob>;
   ingest(
     accountId: string,

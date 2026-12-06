@@ -61,7 +61,11 @@ import { enabledOAuthPlatform } from "./oauth/registry";
 import { FACEBOOK_PRIVATE_REPLY_WINDOW_MS } from "../../src/integrations/social/adapters/facebook-engagement";
 import { isPermanentRefreshFailure } from "./oauth/refresh-error";
 import { readInboxSettings } from "./inbox/inbox-settings";
-import { holdForHuman, requeueJobForHuman } from "./execution/social-human-review";
+import {
+  HUMAN_REVIEW_REASONS,
+  holdForHuman,
+  requeueJobForHuman,
+} from "./execution/social-human-review";
 import { osSecretValues } from "../secrets/secret-store";
 import { storeXLiveKey } from "./core/x-live-key";
 import {
@@ -5027,7 +5031,13 @@ export class SocialService implements SocialServiceApi {
   }
   async requeueForHuman(p: SocialPrincipal, jobId: string): Promise<SocialJob> {
     this.owner(p);
-    return await this.writeJob(requeueJobForHuman(await this.job(jobId), this.now()));
+    return await this.transaction(async () => {
+      const job = await this.job(jobId);
+      // A repeated "I'm done" finds the job already requeued (or since sent): nothing to resume.
+      if (job.status !== "review" || !HUMAN_REVIEW_REASONS.includes(job.reviewReason as never))
+        return job;
+      return await this.writeJob(requeueJobForHuman(job, this.now()));
+    });
   }
   private async createRule(
     p: SocialPrincipal,

@@ -75,8 +75,17 @@ export const browserLayerActions: SocialActionModule = {
     readOnly: false,
     ownerOnly: true,
     run: async (ctx, input) => {
-      // shortcut: the resumed job (review -> queued) is wired by the Social service; this only records "done".
-      await new NeedsHumanQueue(ctx.store).resolve(requireId(input.id), ctx.principal);
+      // "I'm done" resumes the held job: its other open items close too, then the job goes back
+      // to the queue once and runs again through the normal gates.
+      const queue = new NeedsHumanQueue(ctx.store, Date.now, undefined, {
+        onResolved: async (item) => {
+          if (!item.jobId) return;
+          for (const sibling of await queue.list())
+            if (sibling.jobId === item.jobId) await queue.resolve(sibling.id, ctx.principal);
+          await ctx.service.requeueForHuman(ctx.principal, item.jobId);
+        },
+      });
+      await queue.resolve(requireId(input.id), ctx.principal);
       return {};
     },
   },

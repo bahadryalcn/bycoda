@@ -68,6 +68,36 @@ describe("browser layer actions", () => {
     ).rejects.toThrow("Only the owner");
   });
 
+  it("resumes the held job and closes its other open items when the owner is done", async () => {
+    const { store, ctx } = context();
+    const requeued: string[] = [];
+    (ctx.service as unknown as Record<string, unknown>).requeueForHuman = async (
+      _principal: unknown,
+      jobId: string,
+    ) => {
+      requeued.push(jobId);
+      return {};
+    };
+    let next = 0;
+    const queue = new NeedsHumanQueue(
+      store,
+      () => 3,
+      () => `n${++next}`,
+    );
+    await queue.open({ accountId: "acc", kind: "captcha", url: "https://x.example", jobId: "j1" });
+    await queue.open({
+      accountId: "acc",
+      kind: "unexpected",
+      url: "https://x.example",
+      jobId: "j1",
+    });
+    await queue.open({ accountId: "acc", kind: "captcha", url: "https://x.example", jobId: "j2" });
+    await browserLayerActions["browser.needsHuman.resolve"]!.run(ctx, { id: "n1" });
+    expect(requeued).toContain("j1");
+    expect(requeued).not.toContain("j2");
+    expect((await queue.list()).map((item) => item.id)).toEqual(["n3"]);
+  });
+
   it("rejects an invalid identifier before touching the store", async () => {
     const { ctx } = context();
     await expect(
