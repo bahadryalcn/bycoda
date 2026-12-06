@@ -1,5 +1,5 @@
 import { requireProviderSession } from "../../core/providerSession";
-import { normalizeTaskListStatus } from "../../../../features/sessions/model/taskList";
+import { planEvent } from "../grok/grokProtocol";
 import {
   queueProviderOperation,
   assertProviderOperation,
@@ -254,12 +254,8 @@ export async function sendGenericAcpTurn(
                 state.onEvent({ type: "plan", text: update.text });
               // Standard ACP plans carry `entries` instead of text.
               if (update.sessionUpdate === "plan" && Array.isArray(update.entries)) {
-                const items = update.entries.flatMap((entry: unknown) => {
-                  const rec = entry as { content?: unknown; status?: unknown } | null;
-                  const text = typeof rec?.content === "string" ? rec.content.trim() : "";
-                  return text ? [{ text, status: normalizeTaskListStatus(rec?.status) }] : [];
-                });
-                state.onEvent({ type: "tasks.updated", items });
+                const event = planEvent({ entries: update.entries });
+                if (event) state.onEvent(event);
               }
               if (
                 update.sessionUpdate === "agent_thought_chunk" &&
