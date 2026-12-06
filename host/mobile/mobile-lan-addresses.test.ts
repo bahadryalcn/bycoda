@@ -20,6 +20,15 @@ vi.mock("node:os", async (original) => ({
     Cgnat: [{ address: "100.128.0.1", family: "IPv4", internal: false }],
     "vEthernet (Default Switch)": [{ address: "192.168.96.1", family: "IPv4", internal: false }],
     "vEthernet (WSL)": [{ address: "172.20.1.1", family: "IPv4", internal: false }],
+    "br-3f2a9c": [
+      { address: "172.18.0.1", netmask: "255.255.0.0", family: "IPv4", internal: false },
+    ],
+    virbr0: [
+      { address: "192.168.122.1", netmask: "255.255.255.0", family: "IPv4", internal: false },
+    ],
+    vmnet8: [
+      { address: "172.16.12.1", netmask: "255.255.255.0", family: "IPv4", internal: false },
+    ],
   }),
 }));
 
@@ -87,5 +96,8 @@ describe("reachableAddresses", () => {
   it("leaves out virtual adapters another computer cannot reach", () => {
     expect(reachableAddresses()).not.toContain("192.168.96.1");
     expect(reachableAddresses()).not.toContain("172.20.1.1");
+    // #1852: Linux and macOS container and VM bridges.
+    for (const bridge of ["172.18.0.1", "192.168.122.1", "172.16.12.1"])
+      expect(reachableAddresses()).not.toContain(bridge);
   });
 });

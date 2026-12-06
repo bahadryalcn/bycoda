@@ -498,7 +498,26 @@ fn reported_addresses(descriptor: &Value) -> Vec<String> {
             addresses.push(address);
         }
     }
-    addresses.truncate(MAX_ROUTES);
+    // Hosts list home-network addresses first; many container or VM bridges must not
+    // push every Tailscale route out of the cap. `usable` admits 100.x only as tailnet.
+    let tailnet = |address: &String| address.starts_with("100.");
+    let tailnet_total = addresses.iter().filter(|address| tailnet(address)).count();
+    let tailnet_room = tailnet_total.min(
+        MAX_ROUTES
+            .saturating_sub(addresses.len() - tailnet_total)
+            .max(1),
+    );
+    let lan_room = MAX_ROUTES - tailnet_room;
+    let (mut lan_kept, mut tailnet_kept) = (0, 0);
+    addresses.retain(|address| {
+        let (kept, room) = if tailnet(address) {
+            (&mut tailnet_kept, tailnet_room)
+        } else {
+            (&mut lan_kept, lan_room)
+        };
+        *kept += 1;
+        *kept <= room
+    });
     addresses
 }
 
@@ -1376,6 +1395,20 @@ mod tests {
         assert_eq!(
             reported_addresses(&descriptor),
             ["192.168.2.145", "10.0.0.4", "100.97.82.0", "172.20.1.1"]
+        );
+    }
+
+    // Regression for #1852: five container bridges pushed the trailing Tailscale
+    // address out of the six-route cap.
+    #[test]
+    fn home_network_addresses_never_push_the_tailnet_route_out_of_the_cap() {
+        let descriptor = json!({ "addresses": [
+            "192.168.1.20", "172.18.0.1", "172.19.0.1", "172.20.0.1", "172.21.0.1",
+            "172.22.0.1", "100.101.2.3"
+        ]});
+        assert_eq!(
+            reported_addresses(&descriptor),
+            ["192.168.1.20", "172.18.0.1", "172.19.0.1", "172.20.0.1", "172.21.0.1", "100.101.2.3"]
         );
     }
 

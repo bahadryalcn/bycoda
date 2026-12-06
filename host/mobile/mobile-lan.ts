@@ -29,8 +29,11 @@ import {
   windowsNetworkHint,
 } from "./mobile-network";
 
-/** Adapters that only reach this computer's own VMs, containers or a VPN. */
-const VIRTUAL_INTERFACE = /virtual|vethernet|docker|wsl|vpn|vmware|vbox|hyper-v/i;
+/** Adapters that only reach this computer's own VMs, containers or a VPN, including
+ * Linux and macOS bridges (compose `br-*`, libvirt, LXD, Podman/CNI, VMware `vmnet*`,
+ * macOS `bridge1xx`). */
+const VIRTUAL_INTERFACE =
+  /virtual|vethernet|docker|wsl|vpn|vmware|vbox|hyper-v|^br-|virbr|lxdbr|podman|^cni|^vmnet|^bridge1\d\d/i;
 export function localMobileAddresses(
   interfaces = currentNetworkInterfaces(),
   preferred = knownDefaultRouteAddress(),
