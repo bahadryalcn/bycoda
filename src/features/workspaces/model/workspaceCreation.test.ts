@@ -139,22 +139,55 @@ it("looks up an explicitly selected remote branch without creating a worktree", 
   expect(workspaceRequest).toHaveBeenCalledTimes(1);
 });
 
-it("finds a base branch whose tip lies beyond the first history page", async () => {
+it("reads a base branch from its own tip instead of searching the all-refs walk", async () => {
   const filler = Array.from({ length: 200 }, (_, index) => ({ sha: `filler-${index}`, refs: [] }));
   vi.mocked(gitHistory).mockImplementation((async (
     _cwd: string,
     _limit: number,
     _all: boolean,
-    skip = 0,
+    _skip: number,
+    revision?: string,
   ) => ({
     head: "main-sha",
     commits:
-      skip === 0
-        ? filler
-        : [{ sha: "old-release-sha", refs: [{ name: "origin/old-release", kind: "remote" }] }],
+      revision === "origin/old-release"
+        ? [{ sha: "old-release-sha", refs: [{ name: "origin/old-release", kind: "remote" }] }]
+        : filler,
   })) as never);
   const result = await loadWorkspaceCreation("/project", "origin/old-release");
   expect(result.preview?.baseCommit).toBe("old-release-sha");
+  expect(gitHistory).toHaveBeenCalledTimes(1);
+});
+
+it("fails a missing base after one fallback page instead of walking the history again", async () => {
+  vi.mocked(gitHistory).mockImplementation((async (
+    _cwd: string,
+    _limit: number,
+    _all: boolean,
+    _skip: number,
+    revision?: string,
+  ) => {
+    if (revision) throw new Error("unknown revision");
+    return {
+      head: "main-sha",
+      commits: Array.from({ length: 200 }, (_, index) => ({ sha: `c-${index}`, refs: [] })),
+    };
+  }) as never);
+  await expect(loadWorkspaceCreation("/project", "origin/deleted")).rejects.toThrow(
+    "could not be verified",
+  );
+  expect(gitHistory).toHaveBeenCalledTimes(2);
+});
+
+it("does not take an older Host's HEAD walk for the selected base", async () => {
+  // A Host without `revision` answers with the HEAD walk, whose tip is not the base.
+  vi.mocked(gitHistory).mockResolvedValue({
+    head: "main-sha",
+    commits: [{ sha: "main-sha", refs: [{ name: "main", kind: "local" }] }],
+  } as never);
+  await expect(loadWorkspaceCreation("/project", "origin/release")).rejects.toThrow(
+    "could not be verified",
+  );
 });
 
 it("never presents an unavailable Git status as zero excluded paths", async () => {

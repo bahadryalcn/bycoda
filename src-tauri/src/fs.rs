@@ -1389,15 +1389,24 @@ pub struct GitHistory {
 /// branch, or every branch, remote branch, and tag when `all` is set.
 /// Newest first, with parent SHAs for the graph. `skip` continues after that
 /// many commits of the same topological walk, so pages append without re-reading.
+/// `revision` walks from that one ref or commit instead, so its tip comes first.
 #[tauri::command]
 pub async fn git_history(
     cwd: String,
     limit: Option<u32>,
     all: Option<bool>,
     skip: Option<u32>,
+    revision: Option<String>,
 ) -> Result<GitHistory, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        git_history_scoped(&expand_home(&cwd), limit, skip, all.unwrap_or(false))
+        let root = expand_home(&cwd);
+        match revision {
+            Some(revision) => {
+                let tips = history_revision(&revision)?;
+                git_history_walk(&root, limit, skip, move |_| tips)
+            }
+            None => git_history_scoped(&root, limit, skip, all.unwrap_or(false)),
+        }
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3663,6 +3672,40 @@ fn git_history_scoped(
     skip: Option<u32>,
     all: bool,
 ) -> Result<GitHistory, String> {
+    git_history_walk(root, limit, skip, |root| {
+        if all {
+            // Not `--all`: that would pull in `refs/stash` and its index commits.
+            vec![
+                "HEAD".to_string(),
+                "--branches".to_string(),
+                "--remotes".to_string(),
+                "--tags".to_string(),
+            ]
+        } else {
+            git_history_tips(root)
+        }
+    })
+}
+
+/// One ref or commit to walk from, followed by `--` so it is never read as a path.
+fn history_revision(revision: &str) -> Result<Vec<String>, String> {
+    if revision.is_empty()
+        || revision.starts_with('-')
+        || revision
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err("Invalid revision".into());
+    }
+    Ok(vec![revision.to_string(), "--".to_string()])
+}
+
+fn git_history_walk(
+    root: &Path,
+    limit: Option<u32>,
+    skip: Option<u32>,
+    tips: impl FnOnce(&Path) -> Vec<String>,
+) -> Result<GitHistory, String> {
     if !git_is_work_tree(root) {
         return match git_checked(root, &["rev-parse", "--is-inside-work-tree"]) {
             Err(error) if error.to_lowercase().contains("not a git repository") => {
@@ -3678,17 +3721,7 @@ fn git_history_scoped(
     let count = n.to_string();
     let head = git_stdout(root, &["rev-parse", "HEAD"]);
     let remotes = git_remote_names(root);
-    let tips = if all {
-        // Not `--all`: that would pull in `refs/stash` and its index commits.
-        vec![
-            "HEAD".to_string(),
-            "--branches".to_string(),
-            "--remotes".to_string(),
-            "--tags".to_string(),
-        ]
-    } else {
-        git_history_tips(root)
-    };
+    let tips = tips(root);
     let mut args = vec![
         "log".to_string(),
         "--topo-order".to_string(),
@@ -14245,6 +14278,27 @@ mod tests {
         assert!(current.commits.iter().all(|c| c.subject != "on side"));
         let all = git_history_scoped(&dir.0, None, None, true).unwrap();
         assert!(all.commits.iter().any(|c| c.subject == "on side"));
+    }
+
+    #[test]
+    fn git_history_from_a_revision_starts_at_its_tip() {
+        let dir = tmp("git-history-revision");
+        if !init_git_commit(&dir.0, &[("a.txt", "alpha\n")]) {
+            return;
+        }
+        assert!(git(&dir.0, &["checkout", "-b", "side"]));
+        commit_file(&dir.0, "b.txt", "beta\n", "on side");
+        assert!(git(&dir.0, &["checkout", "main"]));
+        commit_file(&dir.0, "c.txt", "gamma\n", "on main");
+
+        let tips = history_revision("refs/heads/side").unwrap();
+        let side = git_history_walk(&dir.0, Some(1), None, move |_| tips).unwrap();
+        assert_eq!(side.commits.len(), 1);
+        assert_eq!(side.commits[0].subject, "on side");
+        let missing = history_revision("refs/heads/gone").unwrap();
+        assert!(git_history_walk(&dir.0, Some(1), None, move |_| missing).is_err());
+        assert!(history_revision("--all").is_err());
+        assert!(history_revision("main extra").is_err());
     }
 
     #[test]

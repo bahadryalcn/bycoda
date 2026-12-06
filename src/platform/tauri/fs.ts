@@ -522,10 +522,23 @@ export type GitHistory = {
 /**
  * `all` widens the graph from the current branch to every branch and tag.
  * `skip` continues after that many commits of the same walk, so a next page is
- * read without walking the pages already loaded.
+ * read without walking the pages already loaded. `revision` walks from that one ref or commit
+ * instead, so its tip comes first; a Host or app from before it ignores it and walks as usual.
  */
-export function gitHistory(cwd: string, limit = 200, all = false, skip = 0): Promise<GitHistory> {
-  return invoke<GitHistory>("git_history", { cwd, limit, all, skip });
+export function gitHistory(
+  cwd: string,
+  limit = 200,
+  all = false,
+  skip = 0,
+  revision?: string,
+): Promise<GitHistory> {
+  return invoke<GitHistory>("git_history", {
+    cwd,
+    limit,
+    all,
+    skip,
+    ...(revision ? { revision } : {}),
+  });
 }
 
 export function gitCommitFiles(cwd: string, sha: string): Promise<GitChangedFile[]> {

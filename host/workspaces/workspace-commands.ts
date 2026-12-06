@@ -644,7 +644,13 @@ export class WorkspaceCommands {
           input.repository,
         );
       case "git_history":
-        return await this.gitHistory(input.cwd, input.limit, input.all === true, input.skip);
+        return await this.gitHistory(
+          input.cwd,
+          input.limit,
+          input.all === true,
+          input.skip,
+          input.revision,
+        );
       case "git_commit_files":
         return await this.gitCommitFiles(input.cwd, input.sha);
       case "git_commit_file_diff":
@@ -1690,9 +1696,24 @@ export class WorkspaceCommands {
     return resolved.trim();
   }
 
-  private async gitHistory(cwd: unknown, limit: unknown, all: boolean, skip?: unknown) {
+  /** `revision` walks from that one ref or commit instead, so its tip comes first. */
+  private async gitHistory(
+    cwd: unknown,
+    limit: unknown,
+    all: boolean,
+    skip?: unknown,
+    revision?: unknown,
+  ) {
     const count = Number.isSafeInteger(limit) ? Math.min(5000, Math.max(1, Number(limit))) : 200;
     const offset = Number.isSafeInteger(skip) ? Math.max(0, Number(skip)) : 0;
+    if (
+      revision !== undefined &&
+      (typeof revision !== "string" ||
+        !revision ||
+        revision.startsWith("-") ||
+        /[\s\p{Cc}]/u.test(revision))
+    )
+      throw new Error("Invalid revision");
     const [head, upstream, index, refs] = await Promise.all([
       this.gitCommand(cwd, ["rev-parse", "--verify", "HEAD"]).catch(() => ""),
       this.gitCommand(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]).catch(() => ""),
@@ -1708,9 +1729,16 @@ export class WorkspaceCommands {
     const headSha = head.trim() || null;
     if (!headSha) return { head: null, commits: [] };
     // Not `--all`: that would pull in `refs/stash` and its index commits.
-    const tips = all ? ["HEAD", "--branches", "--remotes", "--tags"] : ["HEAD"];
-    if (!all && upstream.trim()) tips.push("@{upstream}");
-    if (!all && index.defaultBranch && index.remote) {
+    // `--` keeps a revision from being read as a path.
+    const tips =
+      typeof revision === "string"
+        ? [revision, "--"]
+        : all
+          ? ["HEAD", "--branches", "--remotes", "--tags"]
+          : ["HEAD"];
+    const scoped = !all && typeof revision !== "string";
+    if (scoped && upstream.trim()) tips.push("@{upstream}");
+    if (scoped && index.defaultBranch && index.remote) {
       const defaultRef = `refs/remotes/origin/${index.defaultBranch}`;
       const exists = await this.gitCommand(cwd, ["rev-parse", "--verify", defaultRef]).then(
         () => true,
