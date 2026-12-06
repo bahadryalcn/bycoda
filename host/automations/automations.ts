@@ -658,12 +658,11 @@ export class HostAutomations {
         id: automationId,
         occurrence: runId,
       });
-      const work = (await bindSessionWork(this.store, this.engine).work.list()).find(
-        (item) =>
-          item.source.kind === "automation" &&
-          item.source.id === automationId &&
-          item.source.occurrence === runId,
-      );
+      const work = await bindSessionWork(this.store, this.engine).work.findBySource({
+        kind: "automation",
+        id: automationId,
+        occurrence: runId,
+      });
       // A stop request for dispatched work does not prove physical retirement.
       if (run.status === "pending" && (!work || work.state === "completed"))
         return { requested: true, run: await this.finish(run, "cancelled", undefined, this.now()) };
@@ -1270,12 +1269,11 @@ export class HostAutomations {
     if (automation && !automation.projectId) {
       const runtime = getSessionWork(this.store);
       if (!runtime) return;
-      const work = (await runtime.list()).find(
-        (item) =>
-          item.source.kind === "automation" &&
-          item.source.id === automation.id &&
-          item.source.occurrence === run.id,
-      );
+      const work = await runtime.findBySource({
+        kind: "automation",
+        id: automation.id,
+        occurrence: run.id,
+      });
       if (!work) {
         if (run.status === "pending") await this.launch(automation, run, now, !automation.enabled);
         return;

@@ -234,10 +234,8 @@ export async function assertUnstartedAutomationTaskRetired(
   if (!runtime)
     throw new Error("Shared Work admission is unavailable; Task retirement is unknown.");
   await assertTaskWorkRetired(store, task.id);
-  const records = (await runtime.list()).filter(
-    (work) =>
-      work.source.id === task.id &&
-      (work.source.kind.startsWith("task.") || work.source.kind === "crew.member"),
+  const records = (await runtime.listBySourceId(task.id)).filter(
+    (work) => work.source.kind.startsWith("task.") || work.source.kind === "crew.member",
   );
   if (records.some((work) => work.state !== "completed" || work.reserved))
     throw new Error("The previous task execution is not proven stopped. Retry after it retires.");
@@ -253,11 +251,8 @@ export async function stopAutomationTask(
   const runtime = getSessionWork(store);
   if (!runtime)
     throw new Error("Shared Work admission is unavailable; Task retirement is unknown.");
-  for (const work of await runtime.list()) {
-    if (
-      work.source.id === task.id &&
-      (work.source.kind.startsWith("task.") || work.source.kind === "crew.member")
-    )
+  for (const work of await runtime.listBySourceId(task.id)) {
+    if (work.source.kind.startsWith("task.") || work.source.kind === "crew.member")
       await runtime.stop(work.id);
   }
   await assertTaskWorkRetired(store, task.id);

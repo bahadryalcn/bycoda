@@ -176,11 +176,9 @@ export async function assistantHelperQueuedBeforeSend(
   role: string,
 ) {
   const runtime = registerAssistantHelperExecutor(store);
-  const records = (await runtime.work.list()).filter(
+  const records = (await runtime.work.listBySourceId(role)).filter(
     (record) =>
-      record.source.kind === "assistant" &&
-      record.source.id === role &&
-      record.rootWorkId === `assistant:${hash(operationId)}`,
+      record.source.kind === "assistant" && record.rootWorkId === `assistant:${hash(operationId)}`,
   );
   return (
     records.length === 1 &&

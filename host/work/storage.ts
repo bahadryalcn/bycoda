@@ -4,6 +4,7 @@ import {
   WorkRecordSchema,
   WorkSubmissionSchema,
   type WorkRecord,
+  type WorkSource,
   type WorkSubmission,
 } from "../../src/shared/model/host-contracts/work";
 import type { HostStore } from "../store";
@@ -15,8 +16,13 @@ const PENDING = "(json_extract(value,'$.state') IN ('queued','waiting'))";
 const RESERVED = "json_extract(value,'$.reserved')";
 const COMPLETED = `json_extract(value,'$.state') = 'completed' AND ${RESERVED} = 0`;
 const UPDATED_AT = "json_extract(value,'$.updatedAt')";
+const SOURCE_ID = "json_extract(value,'$.source.id')";
 const WORK_COLUMNS =
   "sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, source_key TEXT NOT NULL UNIQUE, value TEXT NOT NULL";
+
+function sourceKey(source: WorkSource): string {
+  return JSON.stringify([source.kind, source.id, source.occurrence]);
+}
 
 /** Durable queue shares the Host SQL owner and critical transactions. */
 export class WorkStorage {
@@ -50,8 +56,47 @@ export class WorkStorage {
         CREATE INDEX IF NOT EXISTS work_queue_pending ON work_queue (${PENDING}) WHERE ${PENDING} = 1;
         CREATE INDEX IF NOT EXISTS work_queue_reserved ON work_queue (${RESERVED}) WHERE ${RESERVED} = 1;
         CREATE INDEX IF NOT EXISTS work_queue_completed ON work_queue (${UPDATED_AT}) WHERE ${COMPLETED};
+        CREATE INDEX IF NOT EXISTS work_queue_source_id ON work_queue (${SOURCE_ID});
+        CREATE INDEX IF NOT EXISTS work_history_source_id ON work_history (${SOURCE_ID});
       `);
     });
+  }
+
+  /** The record of one exact occurrence, by its unique source key. */
+  async findBySource(source: WorkSource): Promise<WorkRecord | undefined> {
+    await this.ready;
+    const key = sourceKey(source);
+    const row = await this.store.db
+      .prepare(
+        "SELECT value FROM work_queue WHERE source_key=? UNION ALL SELECT value FROM work_history WHERE source_key=?",
+      )
+      .get(key, key);
+    return row ? WorkRecordSchema.parse(JSON.parse(String(row.value))) : undefined;
+  }
+
+  /** Every occurrence of one source id, live and archived, in submission order. */
+  listBySourceId(id: string): Promise<WorkRecord[]> {
+    return this.listWhere(`${SOURCE_ID} = ?`, id);
+  }
+
+  /** The record whose run is exactly this receipt. */
+  async findByReceipt(sessionId: string, runId: string): Promise<WorkRecord | undefined> {
+    const [work] = await this.listWhere(
+      "json_extract(value,'$.receipt.sessionId') = ? AND json_extract(value,'$.receipt.runId') = ?",
+      sessionId,
+      runId,
+    );
+    return work;
+  }
+
+  private async listWhere(predicate: string, ...values: string[]): Promise<WorkRecord[]> {
+    await this.ready;
+    const rows = await this.store.db
+      .prepare(
+        `SELECT value, sequence FROM work_queue WHERE ${predicate} UNION ALL SELECT value, sequence FROM work_history WHERE ${predicate} ORDER BY sequence`,
+      )
+      .all(...values, ...values);
+    return rows.map((row) => WorkRecordSchema.parse(JSON.parse(String(row.value))));
   }
 
   async get(id: string): Promise<WorkRecord> {
@@ -134,7 +179,7 @@ export class WorkStorage {
     }
     await this.ready;
     return this.store.transaction(async () => {
-      const key = JSON.stringify([input.source.kind, input.source.id, input.source.occurrence]);
+      const key = sourceKey(input.source);
       const row = await this.store.db
         .prepare(
           "SELECT value FROM work_queue WHERE source_key=? UNION ALL SELECT value FROM work_history WHERE source_key=?",
