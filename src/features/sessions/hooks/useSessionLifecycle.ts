@@ -6,6 +6,7 @@ import {
   beginLifecycleRead,
   rememberSessionLifecycle,
   seedSessionLifecycle,
+  sameView,
   sessionLifecycleClient,
   setAutoSettleSettings,
   useSessionLifecycleSnapshot,
@@ -96,7 +97,20 @@ const pendingRemote = new Map<string, PendingLifecycle>();
 const remoteRevisions = new Map<string, number>();
 const remoteListeners = new Set<() => void>();
 
-function publishRemoteList(machineId: string, records: ReadonlyMap<string, SessionLifecycleView>) {
+/** Unchanged records keep their objects; a list that changes nothing publishes and saves nothing. */
+function publishRemoteList(machineId: string, incoming: ReadonlyMap<string, SessionLifecycleView>) {
+  const previous = remoteLists.get(machineId);
+  const records = new Map<string, SessionLifecycleView>();
+  for (const [id, view] of incoming) {
+    const current = previous?.get(id);
+    records.set(id, current && sameView(current, view) ? current : view);
+  }
+  if (
+    previous &&
+    previous.size === records.size &&
+    [...records].every(([id, view]) => previous.get(id) === view)
+  )
+    return;
   remoteLists = new Map(remoteLists).set(machineId, records);
   saveLifecycleMarks(machineId, records.values());
   showRemoteList(machineId);

@@ -62,6 +62,24 @@ it("polls only the Host with a settling session at 3 s and keeps the other subsc
   expect(callsFor("idle")).toBe(idleAfterMount + 1);
 });
 
+it("keeps the published lists and records when a poll reports nothing new", async () => {
+  const seen: Array<ReturnType<typeof useRemoteSessionLifecycleLists>> = [];
+  function Watcher() {
+    seen.push(useRemoteSessionLifecycleLists(JSON.stringify(["idle"])));
+    return null;
+  }
+  await act(async () => root.render(createElement(Watcher)));
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  const first = seen.at(-1)!.lists;
+  const record = first.get("idle")?.get("idle-session");
+  expect(record).toBeDefined();
+  const reads = callsFor("idle");
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(callsFor("idle")).toBe(reads + 1);
+  expect(seen.at(-1)!.lists).toBe(first);
+  expect(seen.at(-1)!.lists.get("idle")?.get("idle-session")).toBe(record);
+});
+
 it("moves a remote row before the reply and rolls it back only on its owning Host", async () => {
   let current!: ReturnType<typeof useRemoteSessionLifecycleLists>;
   function SharedSessionId() {
