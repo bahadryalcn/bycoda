@@ -2476,10 +2476,15 @@ function defaultShortcutsFor(command: string): string[] {
   if (!row) return [];
   let rest = row.keys;
   const modifiers: string[] = [];
-  for (const [display, modifier] of DISPLAY_MODIFIERS) {
-    if (rest.startsWith(display)) {
-      modifiers.push(modifier);
-      rest = rest.slice(display.length);
+  // Strip in any order: macOS writes Full Screen as "⌃⌘F", Control before Command.
+  for (let found = true; found; ) {
+    found = false;
+    for (const [display, modifier] of DISPLAY_MODIFIERS) {
+      if (rest.startsWith(display)) {
+        modifiers.push(modifier);
+        rest = rest.slice(display.length);
+        found = true;
+      }
     }
   }
   const chords = (code: string) => {
