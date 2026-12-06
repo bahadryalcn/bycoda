@@ -139,6 +139,8 @@ export type EpicFinalAcceptance = {
   error?: string;
   recoveryPending?: boolean;
   formatRepairAttempts?: number;
+  /** A counted format-repair turn that has not launched yet; resumed without counting again. */
+  formatRepairPending?: boolean;
   acceptance?: TaskAcceptanceReport;
 };
 

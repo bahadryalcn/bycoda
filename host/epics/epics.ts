@@ -1396,6 +1396,7 @@ export class HostEpics {
         note,
         completedAt: now,
         recoveryPending: undefined,
+        formatRepairPending: undefined,
       },
       updatedAt: now,
     });
@@ -1780,6 +1781,7 @@ export class HostEpics {
           runId,
           startedAt: now,
           recoveryPending: undefined,
+          formatRepairPending: undefined,
         },
         updatedAt: now,
       });
@@ -1826,7 +1828,8 @@ export class HostEpics {
       );
       return;
     }
-    if (final.recoveryPending) {
+    // A counted format repair whose launch was deferred is resumed, never counted again.
+    if (final.recoveryPending || final.formatRepairPending) {
       await this.resumeFinalReview(epic, now);
       return;
     }
@@ -1863,6 +1866,7 @@ export class HostEpics {
             startedAt: undefined,
             accountedRunId: undefined,
             recoveryPending: undefined,
+            formatRepairPending: undefined,
             error: undefined,
           },
           updatedAt: now,
@@ -1946,7 +1950,11 @@ export class HostEpics {
     ) {
       const pending = await this.write({
         ...epic,
-        finalAcceptance: { ...final, formatRepairAttempts: (final.formatRepairAttempts ?? 0) + 1 },
+        finalAcceptance: {
+          ...final,
+          formatRepairAttempts: (final.formatRepairAttempts ?? 0) + 1,
+          formatRepairPending: true,
+        },
         updatedAt: now,
       });
       await this.resumeFinalReview(pending, now);

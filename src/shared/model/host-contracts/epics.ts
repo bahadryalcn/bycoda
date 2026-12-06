@@ -154,6 +154,7 @@ export const EpicFinalAcceptanceSchema = z.strictObject({
   error: z.string().optional(),
   recoveryPending: z.boolean().optional(),
   formatRepairAttempts: SafeCounterSchema.optional(),
+  formatRepairPending: z.boolean().optional(),
   acceptance: EpicAcceptanceReportSchema.optional(),
 });
 export const HostEpicSchema = HostEpicInputSchema.extend({

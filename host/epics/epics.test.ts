@@ -734,6 +734,25 @@ describe("integrated final epic acceptance", () => {
     await f.finish(sessionId, report());
     expect((await f.epic()).status).toBe("done");
   });
+  it("resumes a deferred final format repair without counting it again", async () => {
+    const f = await ready({ continueUntilDone: true });
+    const sessionId = (await f.epic()).finalAcceptance!.sessionId!;
+    const allowed = vi.spyOn(f.tasks, "epicExecutionAllowed").mockResolvedValue(false);
+    await f.finish(sessionId, "VERDICT: PASS");
+    await f.advance();
+    await f.advance();
+    expect(await f.epic()).toMatchObject({
+      status: "running",
+      finalAcceptance: { formatRepairAttempts: 1, formatRepairPending: true },
+    });
+    expect(f.turns).toHaveLength(1);
+    allowed.mockRestore();
+    await f.advance();
+    expect(f.turns).toHaveLength(2);
+    expect((await f.epic()).finalAcceptance?.formatRepairPending).toBeUndefined();
+    await f.finish(sessionId, report());
+    expect((await f.epic()).status).toBe("done");
+  });
   it("waits for daily capacity and leaves legacy completion unchanged", async () => {
     const f = await ready({ finalReview: undefined });
     expect((await f.epic()).status).toBe("done");
