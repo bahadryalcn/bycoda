@@ -72,8 +72,8 @@ export async function fingerprintPaths(
         break;
       }
     }
-    // Drain the batch before propagating an error into the Git fallback, so
-    // failed reads cannot leave extra I/O running alongside its next batch.
+    // Drain the batch before propagating an error, so failed reads cannot
+    // leave extra I/O running after the fingerprint gives up.
     const contents = await Promise.all(reads.map(({ result }) => result));
     for (let index = 0; index < reads.length; index++) {
       // The old implementation adds the name even if reading then fails.
