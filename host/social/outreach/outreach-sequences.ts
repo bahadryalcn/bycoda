@@ -174,8 +174,8 @@ export async function enrollMembers(
     const page = await memberPage(deps.store, list, cursor);
     for (const personId of page.ids) {
       if (++scanned > MAX_ENROLL_SCAN) return enrolled;
+      if (await deps.store.findEnrollment(sequence.id, personId)) continue;
       const id = enrollmentId(sequence.id, personId);
-      if (await deps.store.getEnrollment(id)) continue;
       const blocked = (await deps.store.findSuppressions({ personId })).some(
         (row) => row.channel === "all",
       );

@@ -2,7 +2,7 @@ import type { CaptureRule, SocialPerson } from "../../../src/features/social/mod
 import type { SocialContact } from "../../../src/features/social/model/social";
 import type { SocialInbound } from "../../../src/integrations/social/adapter";
 import type { DecisionService } from "../../decision-models/decision-types";
-import { hash } from "../core/social-helpers";
+import { enrollmentId } from "../outreach/outreach-sequences";
 import type { SocialAudienceStore } from "../store/social-audience-store";
 
 export type RuleContext = { store: SocialAudienceStore; now: number };
@@ -106,10 +106,12 @@ export async function applyRule(
     });
   if (rule.action?.kind === "enroll") {
     const sequenceId = rule.action.sequenceId;
-    const id = `enr-${hash(`${sequenceId}\u0000${current.id}`).slice(0, 40)}`;
-    if ((await ctx.store.getRecord("sequence", sequenceId)) && !(await ctx.store.getEnrollment(id)))
+    if (
+      (await ctx.store.getRecord("sequence", sequenceId)) &&
+      !(await ctx.store.findEnrollment(sequenceId, current.id))
+    )
       await ctx.store.putEnrollment({
-        id,
+        id: enrollmentId(sequenceId, current.id),
         sequenceId,
         personId: current.id,
         stepIndex: 0,
