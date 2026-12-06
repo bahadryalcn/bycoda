@@ -806,6 +806,18 @@ describe("host automations", () => {
     });
     expect((await latest("scheduled")).status).not.toBe("skipped");
   });
+  it("keeps sibling event occurrences waiting instead of skipping them in one tick", async () => {
+    const { automations, input } = await setup();
+    await automations.save(input({ trigger: { kind: "event", event: "task.finished" } }));
+    const event = { kind: "task.finished" as const, projectId: input().projectId };
+    await automations.recordEvent({ ...event, id: "first" });
+    await automations.recordEvent({ ...event, id: "second" });
+    await automations.recordEvent({ ...event, id: "third" });
+    await automations.tick();
+    const statuses = (await automations.runs("nightly")).map((run) => run.status);
+    expect(statuses).toHaveLength(3);
+    expect(statuses).not.toContain("skipped");
+  });
   it("runs a fresh event when missed runs are not caught up", async () => {
     const { automations, input, clock } = await setup();
     await automations.save(

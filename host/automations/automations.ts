@@ -685,12 +685,20 @@ export class HostAutomations {
 
     const now = this.now();
     const started: Promise<void>[] = [];
-    for (const run of await this.activeRuns()) {
+    const runs = await this.activeRuns();
+    // Runs are newest first, so the last pending event occurrence per automation is its oldest.
+    // Only that one is dispatched: siblings wait for it instead of racing it and being skipped.
+    const eventTurn = new Map<string, string>();
+    for (const run of runs)
+      if (run.status === "pending" && !run.taskId && run.trigger === "event")
+        eventTurn.set(run.automationId, run.id);
+    for (const run of runs) {
       try {
         if (run.cleanupPending) await this.releaseFailedRunActivity(run);
         else if (run.status === "pending" && !run.taskId) {
           // Pending direct/Work occurrences launch from settle; never hold the tick on that.
           if (!this.hasLaunchSlot()) continue;
+          if (run.trigger === "event" && eventTurn.get(run.automationId) !== run.id) continue;
           const launch = this.dispatch(`run:${run.id}`, "Could not settle an automation run:", () =>
             this.settle(run, now),
           );
