@@ -4,6 +4,21 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { toolPreferences } from "../../host-tools/public/toolPreferences";
 import { TOOL_SETTINGS_INDEX, toolSettingsTabForAnchor } from "../model/toolSettingsSections";
+import type { HostBykitStatus } from "../model/hostBykitStatus";
+
+const mockBykit = vi.hoisted(() => ({
+  isTauri: vi.fn(() => false),
+  loadHostBykitStatus: vi.fn<() => Promise<HostBykitStatus | null>>(),
+}));
+
+vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
+  isTauri: () => mockBykit.isTauri(),
+}));
+
+vi.mock("../model/hostBykitStatus", () => ({
+  loadHostBykitStatus: () => mockBykit.loadHostBykitStatus(),
+}));
 import {
   SettingsPageResetRegistry,
   type SettingsPageResetRegistration,
@@ -21,6 +36,8 @@ import { RevealedSetting } from "../../../shared/ui/settings";
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
+  mockBykit.isTauri.mockReturnValue(false);
+  mockBykit.loadHostBykitStatus.mockReset();
 });
 afterEach(() => {
   localStorage.clear();
@@ -396,5 +413,131 @@ it("keeps an unsaved draft when the reset fails", async () => {
   } finally {
     blocked.mockRestore();
     dispose();
+  }
+});
+
+it("keeps bykit readiness unknown without querying the Host outside Tauri", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(BykitSettingsPage)));
+    const row = container.querySelector('[data-setting-id="bykit-status"]')!;
+    expect(row.textContent).toContain("Host bykit status");
+    expect(row.textContent).toContain("Unknown");
+    expect(row.textContent).toContain("Host readiness could not be verified.");
+    expect(row.querySelector('[data-status="queued"]')).not.toBeNull();
+    expect(mockBykit.loadHostBykitStatus).not.toHaveBeenCalled();
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+it("shows checking then verified ready status, profile, source and missing tools on Tauri", async () => {
+  mockBykit.isTauri.mockReturnValue(true);
+  let resolveStatus!: (value: HostBykitStatus | null) => void;
+  mockBykit.loadHostBykitStatus.mockReturnValue(
+    new Promise((resolve) => {
+      resolveStatus = resolve;
+    }),
+  );
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(BykitSettingsPage)));
+    const row = () => container.querySelector('[data-setting-id="bykit-status"]')!;
+    expect(row().textContent).toContain("Checking");
+    expect(row().querySelector('[data-status="running"]')).not.toBeNull();
+
+    await act(async () => {
+      resolveStatus({
+        available: true,
+        enabled: true,
+        source: "bundled",
+        version: "0.2.5",
+        platform: "windows",
+        missingTools: ["rg", "jq"],
+      });
+    });
+
+    expect(row().querySelector('[data-status="done"]')?.textContent).toContain("Ready · v0.2.5");
+    expect(row().textContent).toContain("Windows profile (Bundled) · covers missing rg, jq");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+it("renders ready without version, unavailable, older Host null, and error states on Tauri", async () => {
+  mockBykit.isTauri.mockReturnValue(true);
+  const renderPage = async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => root.render(createElement(BykitSettingsPage)));
+    return {
+      row: container.querySelector('[data-setting-id="bykit-status"]')!,
+      dispose: () => {
+        act(() => root.unmount());
+        container.remove();
+      },
+    };
+  };
+
+  mockBykit.loadHostBykitStatus.mockResolvedValueOnce({
+    available: true,
+    enabled: false,
+    source: "path",
+    version: null,
+    platform: "macos",
+    missingTools: [],
+  });
+  const readyNoVersion = await renderPage();
+  try {
+    expect(readyNoVersion.row.querySelector('[data-status="done"]')?.textContent).toBe("Ready");
+    expect(readyNoVersion.row.textContent).toContain("macOS profile (PATH)");
+    expect(readyNoVersion.row.textContent).not.toContain("covers missing");
+  } finally {
+    readyNoVersion.dispose();
+  }
+
+  mockBykit.loadHostBykitStatus.mockResolvedValueOnce({
+    available: false,
+    enabled: true,
+    source: "none",
+    version: null,
+    platform: "linux",
+    missingTools: ["rg", "jq", "sqlite3"],
+  });
+  const unavailable = await renderPage();
+  try {
+    expect(unavailable.row.querySelector('[data-status="warning"]')?.textContent).toBe(
+      "Unavailable",
+    );
+    expect(unavailable.row.textContent).toContain(
+      "No bundled or PATH bykit binary was found on this Host.",
+    );
+  } finally {
+    unavailable.dispose();
+  }
+
+  mockBykit.loadHostBykitStatus.mockResolvedValueOnce(null);
+  const olderHost = await renderPage();
+  try {
+    expect(olderHost.row.querySelector('[data-status="queued"]')?.textContent).toBe("Unknown");
+    expect(olderHost.row.textContent).toContain("Host readiness could not be verified.");
+  } finally {
+    olderHost.dispose();
+  }
+
+  mockBykit.loadHostBykitStatus.mockRejectedValueOnce(new Error("Host unreachable"));
+  const failed = await renderPage();
+  try {
+    expect(failed.row.querySelector('[data-status="warning"]')?.textContent).toBe("Unknown");
+    expect(failed.row.textContent).toContain("Host readiness could not be verified.");
+  } finally {
+    failed.dispose();
   }
 });

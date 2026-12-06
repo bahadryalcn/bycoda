@@ -4447,14 +4447,17 @@ describe("handoff context capacity", () => {
     const { engine, turns, id, waitForTurnStart } = await seedHandoff(1024);
     await engine.command({ type: "send", commandId: "bykit-turn", sessionId: id, text: "Go." });
     await waitForTurnStart();
+    expect(kit).toHaveBeenCalledWith(expect.anything(), undefined, undefined, undefined, {
+      role: "owner",
+    });
     expect(turns[0].input.launchInstructions).toBe(`${hint}\n${bykit.BYKIT_HINT}`);
     turns[0].finish();
   });
 
-  it("keeps owner-only guidance out of a delegated child's runtime instructions", async () => {
+  it("keeps owner-only guidance out of a delegated coding subagent while giving it the compact child bykit hint", async () => {
     const hint = "Child bycoda tools.";
     const hints = vi.spyOn(runtimeGuidance, "harnessRuntimeHints").mockResolvedValue(hint);
-    const kit = vi.spyOn(bykit, "bykitHint").mockResolvedValue(bykit.BYKIT_HINT);
+    const kit = vi.spyOn(bykit, "bykitHint").mockResolvedValue(bykit.BYKIT_CHILD_HINT);
     cleanups.push(() => (hints.mockRestore(), kit.mockRestore()));
     const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(1024);
     engine.ownerInstructions = async () => "Call the owner Emir and answer in his style.";
@@ -4463,16 +4466,88 @@ describe("handoff context capacity", () => {
       {
         ...saved,
         revision: saved.revision + 1,
-        session: { ...saved.session, modelSettings: { delegationParent: "{}" } },
+        session: {
+          ...saved.session,
+          modelSettings: {
+            delegationParent: JSON.stringify({
+              parentSessionId: "parent-1",
+              runId: "run-1",
+              kind: "subagent",
+              model: "codex:gpt-5",
+              startedAt: 1,
+            }),
+          },
+        },
       },
       { type: "test.child" },
     );
     await engine.command({ type: "send", commandId: "child-turn", sessionId: id, text: "Go." });
     await waitForTurnStart();
-    expect(turns[0].input.launchInstructions).toBe(hint);
+    expect(kit).toHaveBeenCalledWith(expect.anything(), undefined, undefined, undefined, {
+      role: "child",
+    });
+    expect(turns[0].input.launchInstructions).toBe(`${hint}\n${bykit.BYKIT_CHILD_HINT}`);
     expect(turns[0].input.launchInstructions).not.toContain("Emir");
-    expect(kit).not.toHaveBeenCalled();
     turns[0].finish();
+  });
+
+  it("omits bykit and owner instructions for delegated advisor and chat-only children", async () => {
+    for (const [label, modelSettings] of [
+      [
+        "advisor",
+        {
+          delegationParent: JSON.stringify({
+            parentSessionId: "parent-1",
+            runId: "run-advisor",
+            kind: "advisor",
+            model: "codex:gpt-5",
+            startedAt: 1,
+          }),
+        },
+      ],
+      [
+        "chat-only",
+        {
+          delegationParent: JSON.stringify({
+            parentSessionId: "parent-1",
+            runId: "run-chat-only",
+            kind: "subagent",
+            model: "codex:gpt-5",
+            startedAt: 1,
+          }),
+          delegationChatOnly: "on",
+        },
+      ],
+    ] as const) {
+      const hint = `Child ${label} tools.`;
+      const hints = vi.spyOn(runtimeGuidance, "harnessRuntimeHints").mockResolvedValue(hint);
+      const kit = vi.spyOn(bykit, "bykitHint").mockResolvedValue(bykit.BYKIT_CHILD_HINT);
+      cleanups.push(() => (hints.mockRestore(), kit.mockRestore()));
+      const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(1024);
+      engine.ownerInstructions = async () => "Call the owner Emir and answer in his style.";
+      const saved = await store.session(id);
+      await store.save(
+        {
+          ...saved,
+          revision: saved.revision + 1,
+          session: { ...saved.session, modelSettings: { ...modelSettings } },
+        },
+        { type: `test.child.${label}` },
+      );
+      await engine.command({
+        type: "send",
+        commandId: `child-${label}-turn`,
+        sessionId: id,
+        text: "Go.",
+      });
+      await waitForTurnStart();
+      expect(turns[0].input.launchInstructions).toBe(hint);
+      expect(turns[0].input.launchInstructions).not.toContain("Emir");
+      expect(kit).not.toHaveBeenCalled();
+      turns[0].finish();
+      hints.mockRestore();
+      kit.mockRestore();
+    }
   });
 });
 

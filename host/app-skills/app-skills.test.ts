@@ -82,3 +82,30 @@ it("honors disabling the router across the bundled and project copies", async ()
     "disabled",
   );
 });
+
+it("installs the bundled bykit skill so providers can discover, read, and not delete it", async () => {
+  const home = mkdtempSync(join(tmpdir(), "bycoda-bykit-skill-"));
+  homes.push(home);
+  installAppSkills(home);
+
+  const skill = listHostSkills(null, home).find((item) => item.name === "bykit");
+  expect(skill).toMatchObject({ scope: "user", source: "bycoda" });
+  expect(skill?.description).toContain("bykit");
+  expect(() => deleteHostSkill(skill?.path, null, home)).toThrow(/cannot be deleted/);
+
+  const discovered = (await searchHarnessSkills(home, { query: "bykit" }, home)).skills[0];
+  expect(discovered).toMatchObject({
+    name: "bykit",
+    source: "bycoda",
+    active: true,
+    enabled: true,
+  });
+
+  const read = await readHarnessSkill(
+    home,
+    { name: "bykit", source: discovered.source, maxChars: 16000 },
+    home,
+  );
+  expect(read.text).toBe(APP_SKILLS.bykit["SKILL.md"]);
+  expect(read.nextOffset).toBeNull();
+});

@@ -206,7 +206,11 @@ import {
   readSavedCommands,
 } from "./skills/provider-command";
 import { savedPromptWords } from "./sessions/saved-prompt";
-import { DELEGATION_PARENT_KEY } from "../src/shared/model/host-contracts/delegation";
+import {
+  DELEGATION_CHAT_ONLY_KEY,
+  DELEGATION_PARENT_KEY,
+  decodeDelegationParent,
+} from "../src/shared/model/host-contracts/delegation";
 import {
   delegatedChatOnlyHistory,
   privateDelegateDirectory,
@@ -1152,6 +1156,13 @@ export class HostEngine {
   private async turnHint(session: Session): Promise<{ hint: string; ownerInstructions: string }> {
     // A delegated child never gets the owner's persona and style: it does not talk to the owner.
     const child = !!session.modelSettings?.[DELEGATION_PARENT_KEY];
+    const delegation = decodeDelegationParent(session.modelSettings?.[DELEGATION_PARENT_KEY]);
+    const chatOnly = session.modelSettings?.[DELEGATION_CHAT_ONLY_KEY] === "on";
+    const bykitRole = !child
+      ? "owner"
+      : !chatOnly && delegation?.kind !== "advisor"
+        ? "child"
+        : null;
     const [runtime, kit, owner] = await Promise.all([
       harnessRuntimeHints(
         session.id,
@@ -1160,7 +1171,9 @@ export class HostEngine {
         true,
         (role) => this.runtimeToolCapabilities?.(session, role) ?? Promise.resolve({}),
       ),
-      child ? Promise.resolve("") : bykitHint(this.store),
+      bykitRole
+        ? bykitHint(this.store, undefined, undefined, undefined, { role: bykitRole })
+        : Promise.resolve(""),
       child ? Promise.resolve("") : Promise.resolve(this.ownerInstructions?.() ?? ""),
     ]);
     const ownerInstructions = owner?.trim() ?? "";
