@@ -1,5 +1,6 @@
-//! Lets the Host read the work items a message names. The main window answers, because it
-//! knows the group locks and the hidden Jira projects. The chat need not be open in a window.
+//! Lets the Host read the work items a message names. The primary workspace window answers
+//! (`main` while it exists, otherwise the oldest remaining one), because it knows the group
+//! locks and the hidden Jira projects. The chat need not be open in a window.
 use super::{pending_window_issuer_matches, receipts, ControlHost, Pending};
 use serde_json::{json, Value};
 use std::sync::mpsc;
@@ -31,8 +32,8 @@ pub(crate) fn read(
     input: &Value,
     source: &crate::remote::NativeServiceReply,
 ) -> Result<Value, String> {
-    let window = app
-        .get_webview_window("main")
+    let window = crate::window::primary_workspace_label(app)
+        .and_then(|label| app.get_webview_window(&label))
         .ok_or("The app window is unavailable")?;
     let issuer = receipts::capture(&window)?;
     let state = app.state::<ControlHost>();
