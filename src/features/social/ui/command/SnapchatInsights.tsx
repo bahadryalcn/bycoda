@@ -15,6 +15,7 @@ import { Button } from "../../../../shared/ui/Button";
 import { CollectionFooter } from "../../../../shared/ui/ContinuousList";
 import { DateRangePicker, type DateRange } from "../../../../shared/ui/DateRangePicker";
 import { dateKey } from "../../../../shared/ui/date-time/values";
+import { snapchatInsightBounds } from "./snapchatInsightBounds";
 import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
@@ -49,15 +50,6 @@ function utcDate(value: string) {
 
 function datePeriod(start: string, end: string) {
   return start === end ? utcDate(start) : `${utcDate(start)} – ${utcDate(end)}`;
-}
-
-function insightBounds(
-  range: DateRange | null,
-): Pick<SnapchatInsightsQuery, "startDate" | "endDate"> {
-  if (!range) return {};
-  const end = new Date(range.end);
-  end.setDate(end.getDate() + 1);
-  return { startDate: dateKey(range.start), endDate: dateKey(end) };
 }
 
 function insightKey(row: SnapchatInsightRow) {
@@ -152,7 +144,7 @@ function Metrics({ client, accountId, disabled }: ReadProps) {
   const [granularity, setGranularity] = useState<SnapchatInsightGranularity>("LIFETIME");
   const [range, setRange] = useState<DateRange | null>(null);
   const recent = granularity !== "LIFETIME";
-  const bounds = recent ? insightBounds(range) : {};
+  const bounds = recent ? snapchatInsightBounds(range) : {};
 
   return (
     <div className="social-card">
