@@ -153,7 +153,10 @@ pub(super) fn start_ssh_job(
                     Some(&machine.environment_id),
                     "environment.describe",
                     json!({}),
-                )?;
+                )
+                // A server with `AllowTcpForwarding no` closes the forward and keeps ssh
+                // running; its stderr, not the RPC error, names the reason.
+                .map_err(|error| tunnel.forwarding_refusal().map_or(error, str::to_owned))?;
                 Ok((tunnel, descriptor))
             };
             let (tunnel, descriptor) = match connect(&target) {

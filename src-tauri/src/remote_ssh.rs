@@ -873,6 +873,15 @@ fn host_refused(stderr: &str) -> bool {
     })
 }
 
+pub(crate) const FORWARDING_PROHIBITED: &str = "The SSH server does not allow port forwarding (AllowTcpForwarding). Ask its administrator to enable it for this user, then try again.";
+
+/// ssh's report that the server's policy (`AllowTcpForwarding no`) refused the forward.
+fn forwarding_prohibited(stderr: &str) -> bool {
+    stderr
+        .lines()
+        .any(|line| line.contains("open failed") && line.contains("administratively prohibited"))
+}
+
 /// `(host, port)` that `ssh -G` resolved for a target, or `None` when the
 /// connection goes through a proxy, where that address is not the one dialled.
 fn parse_ssh_config_dump(output: &str) -> Option<(String, u16)> {
@@ -1065,6 +1074,21 @@ impl Tunnel {
     }
     fn alive(&self) -> bool {
         matches!(self.child().try_wait(), Ok(None))
+    }
+    /// After a request through this tunnel failed: the SSH server's refusal to forward,
+    /// if ssh reported one. ssh keeps running and writes the reason as it closes the
+    /// socket, so this waits briefly for it.
+    pub fn forwarding_refusal(&self) -> Option<&'static str> {
+        let deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            if forwarding_prohibited(&self.stderr.lock().unwrap_or_else(PoisonError::into_inner)) {
+                return Some(FORWARDING_PROHIBITED);
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
     }
     /// Takes over a running ssh and collects what it prints to stderr.
     fn adopt(mut child: Child, port: u16) -> Self {

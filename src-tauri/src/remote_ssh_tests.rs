@@ -1094,6 +1094,24 @@ fn a_refused_forward_is_told_from_a_dead_tunnel() {
     assert!(!tunnels.take_host_refusal("m"), "a report is used once");
     assert!(!tunnels.take_host_refusal("other"));
 }
+// Regression for #1849: a server with `AllowTcpForwarding no` surfaced as a generic
+// "host connection closed" error while ssh's stderr named the real reason.
+#[test]
+fn a_forward_refused_by_server_policy_is_named() {
+    assert!(forwarding_prohibited(
+        "channel 2: open failed: administratively prohibited: open failed\n"
+    ));
+    assert!(!forwarding_prohibited(
+        "channel 2: open failed: connect failed: Connection refused\n"
+    ));
+    let tunnel = Tunnel::adopt(long_lived_child(), 1);
+    tunnel
+        .stderr
+        .lock()
+        .unwrap()
+        .push_str("channel 2: open failed: administratively prohibited: open failed\n");
+    assert_eq!(tunnel.forwarding_refusal(), Some(FORWARDING_PROHIBITED));
+}
 #[test]
 fn ssh_config_dumps_give_the_address_ssh_would_dial() {
     let dump = "user me\nhostname 10.0.0.7\nport 2200\nidentityfile ~/.ssh/id_ed25519\n";
