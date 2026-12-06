@@ -192,6 +192,10 @@ export async function encodeFrameSequence(
     exitError = error;
   }
   await feeding;
-  if (feedError) throw feedError;
+  // A write into a pipe ffmpeg already closed only echoes its exit; the exit error names the cause.
+  const pipeClosed = ["EPIPE", "ERR_STREAM_DESTROYED"].includes(
+    String((feedError as NodeJS.ErrnoException | undefined)?.code),
+  );
+  if (feedError && !(exitError && pipeClosed)) throw feedError;
   if (exitError) throw exitError;
 }
