@@ -712,33 +712,21 @@ export function CopyTranscriptButton({
 /** What the subagent was asked, clamped until the reader opens it. */
 function PromptCard({ prompt }: { prompt: string }) {
   const t = useT();
-  const assignment = delegatedBriefText(prompt);
+  const text = delegatedBriefText(prompt) ?? prompt;
   return (
     <Surface as="section" variant="card" padding="sm" aria-label={t("Prompt")} className="mb-2">
       <Text as="div" size="secondary" tone="inherit" leading="normal">
         <SectionLabel>{t("Prompt")}</SectionLabel>
-        <ClampText lines={6} moreLabel={assignment ? t("Show more") : t("Show full prompt")}>
+        <ClampText lines={6} moreLabel={t("Show more")}>
           <Text
             as="p"
             size="inherit"
             tone="secondary"
             className="min-w-0 whitespace-pre-wrap break-words"
           >
-            {assignment ?? prompt}
+            {text}
           </Text>
         </ClampText>
-        {assignment ? (
-          <Disclosure variant="row" summary={t("Show full prompt")}>
-            <Text
-              as="p"
-              size="secondary"
-              tone="secondary"
-              className="min-w-0 whitespace-pre-wrap break-words"
-            >
-              {prompt}
-            </Text>
-          </Disclosure>
-        ) : null}
       </Text>
     </Surface>
   );
