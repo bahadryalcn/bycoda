@@ -9,7 +9,7 @@ import {
   hkdfSync,
   randomBytes,
 } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -424,7 +424,8 @@ describe("encrypted mobile LAN access", () => {
     const folder = await mkdtemp(join(tmpdir(), "bycoda-mobile-lan-"));
     folders.push(folder);
     const file = join(folder, "mobile-lan.json");
-    await writeFile(file, "{not json");
+    // A damaged file reads as access off (#1517); an unreadable path still fails the load.
+    await mkdir(file);
     const ports: number[] = [];
     const make: typeof createLanGateway = () => {
       const gateway = createServer();
@@ -455,6 +456,7 @@ describe("encrypted mobile LAN access", () => {
       make,
     );
     await expect(access.status()).rejects.toThrow();
+    await rm(file, { recursive: true });
     await writeFile(
       file,
       JSON.stringify({
