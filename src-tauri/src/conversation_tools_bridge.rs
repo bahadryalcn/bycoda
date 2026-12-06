@@ -755,9 +755,33 @@ fn summarize_review_record(bounded: &Value, original: &Value) -> Value {
     }
 }
 
+/// Actions whose long text is a stored record (a note body, a task, automation, crew, epic or sprint
+/// definition) rather than input that is executed or sent verbatim. Only these may show the owner
+/// a shortened preview of their own text; shell input, messages, commits and posts are reviewed in
+/// full or refused as too large.
+fn review_shortens_text(action: &str) -> bool {
+    action.starts_with("notes.")
+        || action.starts_with("notebook.")
+        || action.starts_with("sprints.")
+        || matches!(
+            action,
+            "tasks.create"
+                | "tasks.update"
+                | "automations.create"
+                | "automations.update"
+                | "crews.save"
+                | "crews.agent.save"
+                | "epics.create"
+                | "epics.update"
+                | "epics.replan"
+                | "work.compose"
+        )
+}
+
 /// The input the owner reviews: written file content becomes a bounded preview with its size and
-/// digest. An input too large for the approval text shortens its long strings, then reduces the
-/// stored `current` record to its identity, revision and digest.
+/// digest. An input too large for the approval text shortens its long strings (only the stored
+/// `current` record unless `review_shortens_text`), then reduces `current` to its identity,
+/// revision and digest.
 fn management_review_input(action: &str, input: &Value) -> Result<Value, String> {
     if !input.is_object() {
         return Err("Management input required".into());
@@ -774,7 +798,14 @@ fn management_review_input(action: &str, input: &Value) -> Result<Value, String>
         if review_size(&review_input) <= MANAGEMENT_REVIEW_BYTES {
             break;
         }
-        review_input = bound_review_strings(&review_input, chars);
+        if review_shortens_text(action) {
+            review_input = bound_review_strings(&review_input, chars);
+        } else if let Some(current) = review_input
+            .get("current")
+            .map(|current| bound_review_strings(current, chars))
+        {
+            review_input["current"] = current;
+        }
     }
     if review_size(&review_input) > MANAGEMENT_REVIEW_BYTES {
         if let (Some(bounded), Some(original)) = (review_input.get("current"), input.get("current"))
@@ -1894,6 +1925,30 @@ mod tests {
         request["input"]["operation"]["input"] = json!({"requestId":"reorder", "ids": (0..100).map(|index| format!("task-{index}")).collect::<Vec<_>>(), "current": tasks});
         let (message, _) = management_approval_message(&request).unwrap();
         assert!(message.contains("task-99") && message.len() < 40000);
+    }
+    /// #1658: text that is executed or sent verbatim is never shown to the owner shortened.
+    #[test]
+    fn management_approval_refuses_oversized_verbatim_input() {
+        let mut request = json!({
+            "action":"management.write.authorize", "threadId":"thread", "projectId":"project",
+            "cwd":"C:\\project", "environmentId":"host",
+            "input":{"operation":{"action":"terminals.write", "input":{}, "operationHash":"a".repeat(64)}}
+        });
+        for action in [
+            "terminals.write",
+            "social.send",
+            "git.commit",
+            "sessions.message",
+        ] {
+            request["input"]["operation"]["action"] = json!(action);
+            request["input"]["operation"]["input"] =
+                json!({"requestId":"write","terminalId":"terminal","data":"x".repeat(40000)});
+            assert_eq!(
+                management_approval_message(&request).unwrap_err(),
+                "Management approval is too large",
+                "{action}"
+            );
+        }
     }
     #[test]
     fn management_approval_is_exact_bounded_and_never_accepts_arbitrary_actions() {
