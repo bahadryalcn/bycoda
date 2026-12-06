@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { t } from "../../../../shared/i18n";
+import { startForegroundPolling } from "../../../../shared/lib/foregroundPolling";
 import { pathKey } from "../../../../shared/lib/paths";
 import { isLocalSyncMachine } from "../../../connections/public/localSync";
 import { parseRemotePath } from "../../../connections/public/remoteProjects";
@@ -11,6 +12,8 @@ import type { SocialShellState } from "./screens";
 import { pickPreferredMachine, projectIdForCwd, type WorkspaceChoice } from "./workspaceSelection";
 
 const SAVED_HOST_KEY = "bycoda.social.host";
+/** How often the foreground window re-reads the Host AI state. */
+const AI_STATE_POLL_MS = 30_000;
 
 type HostRecord = SocialShellState & {
   /** A snapshot has been read at least once. */
@@ -164,6 +167,33 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
       alive = false;
     };
   }, [client, machineId, attempt, updateHost]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Refreshes the Host's AI state while the window is in the foreground, so a stop or resume made by an agent, the phone or another window shows here.
+  useEffect(() => {
+    if (!client) return;
+    let alive = true;
+    const poll = startForegroundPolling(
+      () =>
+        client.sectionSnapshot({ section: "accounts", limit: 1 }).then(
+          (response) => {
+            const snapshot = response.snapshot;
+            if (!alive || !snapshot) return;
+            updateHost(machineId, {
+              unreachable: false,
+              hostOnline: snapshot.hostOnline,
+              aiStopped: snapshot.aiStopped === true,
+            });
+          },
+          () => undefined,
+        ),
+      AI_STATE_POLL_MS,
+      { immediate: false },
+    );
+    return () => {
+      alive = false;
+      poll.stop();
+    };
+  }, [client, machineId, updateHost]);
 
   const shellFor = useCallback(
     (id: string): SocialShellState => {

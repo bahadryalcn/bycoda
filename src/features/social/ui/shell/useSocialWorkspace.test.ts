@@ -9,8 +9,15 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   remoteRequest: vi.fn(),
   sectionSnapshot: vi.fn(),
+  poll: undefined as undefined | (() => unknown),
 }));
 
+vi.mock("../../../../shared/lib/foregroundPolling", () => ({
+  startForegroundPolling: (refresh: () => unknown) => {
+    mocks.poll = refresh;
+    return { stop: vi.fn() };
+  },
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("../../../connections/model/connections", () => ({ remoteRequest: mocks.remoteRequest }));
 vi.mock("../../model/socialClient", () => ({
@@ -100,6 +107,21 @@ it("connects this computer, lists the Hosts and reads the first Host's scheduler
   expect(latest.shell).toEqual({ hostOnline: true, unreachable: false, aiStopped: false });
   expect(latest.problem).toBe("");
   expect(mocks.sectionSnapshot).toHaveBeenCalledWith("m1", { section: "accounts", limit: 1 });
+});
+
+it("follows an AI stop or resume made elsewhere on the next foreground refresh", async () => {
+  await mount();
+  expect(latest.shell.aiStopped).toBe(false);
+  mocks.sectionSnapshot.mockImplementation(async () => snapshotOf({ aiStopped: true }));
+  await act(async () => {
+    await mocks.poll?.();
+  });
+  expect(latest.shell.aiStopped).toBe(true);
+  mocks.sectionSnapshot.mockImplementation(async () => snapshotOf({ aiStopped: false }));
+  await act(async () => {
+    await mocks.poll?.();
+  });
+  expect(latest.shell.aiStopped).toBe(false);
 });
 
 it("shows no connection error while Hosts are still being discovered", async () => {
