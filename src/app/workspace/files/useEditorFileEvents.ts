@@ -11,11 +11,13 @@ import {
   withSurfacePanes,
   type WorkspaceTab,
 } from "../../../features/workspace/model/layout";
+import type { ProjectTerminalDock } from "../../../features/projects/model/projectTerminal";
 import { dropOpenFiles } from "../helpers/tabHelpers";
 
 export interface EditorFileEventDeps {
   tabsRef: MutableRefObject<WorkspaceTab[]>;
   setTabs: (update: WorkspaceTab[] | ((previous: WorkspaceTab[]) => WorkspaceTab[])) => void;
+  setProjectTerminals: Dispatch<SetStateAction<ProjectTerminalDock[]>>;
   setDirtyFiles: Dispatch<SetStateAction<Set<string>>>;
   setComposerFocused: Dispatch<SetStateAction<boolean>>;
 }
@@ -30,7 +32,7 @@ export interface EditorFileEvents {
 
 /** Reacts to file moves, deletes, pins, dirty state and pane file selection. */
 export function useEditorFileEvents(deps: EditorFileEventDeps): EditorFileEvents {
-  const { tabsRef, setTabs, setDirtyFiles, setComposerFocused } = deps;
+  const { tabsRef, setTabs, setProjectTerminals, setDirtyFiles, setComposerFocused } = deps;
 
   const onFileMoved = useCallback(
     (from: string, to: string) => {
@@ -60,8 +62,19 @@ export function useEditorFileEvents(deps: EditorFileEventDeps): EditorFileEvents
           };
         }),
       );
+      // Project dock terminals too: a dock is not a tab, and its shells open inside subfolders.
+      setProjectTerminals((docks) => {
+        let changed = false;
+        const next = docks.map((dock) => {
+          const files = dock.pane.files.map((file) => rebaseTerminalFile(file, from, to));
+          if (files.every((file, index) => file === dock.pane.files[index])) return dock;
+          changed = true;
+          return { ...dock, pane: { ...dock.pane, files } };
+        });
+        return changed ? next : docks;
+      });
     },
-    [setTabs],
+    [setTabs, setProjectTerminals],
   );
 
   const onFileDeleted = useCallback(
