@@ -876,14 +876,16 @@ export class McpHub {
     this.externalMcp(`http://127.0.0.1:${port}/mcp/conversation`).catch(() => undefined);
   }
 
-  shutdown(): void {
+  /** Resolves once every server has exited or had its process tree killed. */
+  async shutdown(): Promise<void> {
     this.closing = true;
     for (const reset of this.connectionResets) reset();
     // Waiters must not spawn after shutdown.
     for (const ticket of this.slotQueue) ticket.closed = true;
-    for (const child of this.children.values()) child.stop();
+    const stopped = [...this.children.values()].map((child) => child.stopForShutdown());
     this.children.clear();
     this.wakeWaiters();
+    await Promise.all(stopped);
   }
 }
 

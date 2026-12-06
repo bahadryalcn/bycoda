@@ -6,6 +6,8 @@ import { createInterface } from "node:readline";
 
 if (process.env.FAKE_MCP_START_LOG)
   appendFileSync(process.env.FAKE_MCP_START_LOG, `${process.pid}\n`);
+// Like a server holding a socket or browser open, it keeps running after stdin closes.
+if (process.env.FAKE_MCP_IGNORE_EOF) setInterval(() => undefined, 1_000);
 
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 createInterface({ input: process.stdin }).on("line", (line) => {

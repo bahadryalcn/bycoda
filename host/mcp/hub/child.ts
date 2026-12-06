@@ -1,7 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { recordDuration } from "../../diagnostics/perf-metrics";
 import { resolveHubLaunch } from "./launch";
-import { hubChildLeadsGroup, killProcessTree, reapProcessGroup } from "./process-tree";
+import {
+  hubChildLeadsGroup,
+  killProcessTree,
+  reapProcessGroup,
+  TREE_KILL_DEADLINE_MS,
+} from "./process-tree";
 import { splitStdoutLines } from "./stdout-lines";
 import type { InventoryDefinition } from "./inventory";
 import type { HubCache } from "./cache";
@@ -400,8 +405,23 @@ export class McpChild {
 
   /** Closes stdin, then kills the process tree if it has not exited after the grace period. */
   stop(): void {
+    this.end(false, () => undefined);
+  }
+
+  /**
+   * The Host is exiting: resolves once the launcher has exited or its tree was killed, with the
+   * kill timer referenced so the exit cannot skip it. A detached POSIX child gets no signal when
+   * the Host ends, and a Windows tree cannot be found once its launcher is gone, so Windows kills
+   * the tree before closing stdin.
+   */
+  stopForShutdown(): Promise<void> {
+    return new Promise((resolve) => this.end(true, resolve));
+  }
+
+  /** `done` runs once the launcher has exited or its tree was killed. */
+  private end(shutdown: boolean, done: () => void): void {
     const proc = this.proc;
-    if (!proc) return;
+    if (!proc) return done();
     this.proc = undefined;
     this.ready = undefined;
     this.handshaken = false;
@@ -409,14 +429,29 @@ export class McpChild {
     this.spawnedAt = undefined;
     clearTimeout(this.idleTimer);
     this.rejectAll(new Error(`${this.name} MCP server stopped`));
+    if (proc.exitCode !== null || proc.signalCode !== null) done();
+    else {
+      const treeFirst = shutdown && !hubChildLeadsGroup();
+      if (treeFirst) killProcessTree(proc);
+      let giveUp: ReturnType<typeof setTimeout> | undefined;
+      const kill = setTimeout(() => {
+        if (!treeFirst) killProcessTree(proc);
+        // The exit below reports the kill; a launcher that survives it must not hold shutdown.
+        giveUp = setTimeout(done, TREE_KILL_DEADLINE_MS);
+        if (!shutdown) giveUp.unref();
+      }, this.options.stopGraceMs ?? STOP_GRACE_MS);
+      if (!shutdown) kill.unref();
+      proc.once("exit", () => {
+        clearTimeout(kill);
+        clearTimeout(giveUp);
+        done();
+      });
+    }
     try {
       proc.stdin?.end();
     } catch {
-      // The process is already gone; the kill timer below is harmless.
+      // The process is already gone; the kill timer above is harmless.
     }
-    const kill = setTimeout(() => killProcessTree(proc), this.options.stopGraceMs ?? STOP_GRACE_MS);
-    kill.unref();
-    proc.once("exit", () => clearTimeout(kill));
     this.options.onCapacityChange?.();
   }
 }

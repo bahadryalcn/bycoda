@@ -267,4 +267,19 @@ describe("MCP hub capacity", () => {
     await busy;
     expect(pids(dir, "fake-b")).toHaveLength(0);
   });
+
+  it("waits at shutdown until a server that ignores stdin EOF is killed", async () => {
+    const dir = tempDir();
+    const hub = hubWith(dir, [definition("fake-a", dir, { FAKE_MCP_IGNORE_EOF: "1" })], {
+      stopGraceMs: 200,
+    });
+    await hub.serve("fake-a", "s1", tool("echo", { text: "a" }));
+    await until(() => pids(dir, "fake-a")[0] > 0);
+    const pid = pids(dir, "fake-a")[0];
+
+    await hub.shutdown();
+
+    // The Host exits right after this drain, so the server must already be gone.
+    expect(alive(pid)).toBe(false);
+  });
 });
