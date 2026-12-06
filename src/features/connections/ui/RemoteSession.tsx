@@ -2585,7 +2585,8 @@ function ConnectedRemoteSession({
       }
       cachedSessionSnapshots.delete(snapshotKey(machine.id, id));
       // The Host never accepts a deleted session id again, so the tab's next create needs new ones.
-      forgetDraftCreation(creationIdentityKey, id);
+      // The tab is bound to the deleted conversation, so no create of its own is in flight.
+      forgetDraftCreation(creationIdentityKey);
       // Takes along what was kept meanwhile. The store doesn't clear rows that are still moving.
       void unsent.move(id, shell.id).catch((error: unknown) => console.warn(error));
       // A chat on this computer has its tab's id, so its unsent messages are the tab's.

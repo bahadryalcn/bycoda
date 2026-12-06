@@ -9,13 +9,19 @@ it("forgets the reserved identity of a deleted conversation so the tab can creat
   localStorage.setItem(key, "reserved");
   localStorage.setItem(draftCreateRequestKey(key), "request");
   localStorage.setItem(`${key}:snapshot`, "{}");
-  forgetDraftCreation(key, "reserved");
+  forgetDraftCreation(key);
   expect(localStorage.length).toBe(0);
 });
 
-it("keeps the identity when another conversation was deleted", () => {
+it("forgets the identity when the Host assigned the deleted conversation its own id", () => {
+  // A Host without managed creation ignores the reserved id, which was still the command id.
   const key = draftCreationKey("env", { id: "tab", cwd: "/work" });
+  const other = draftCreationKey("env", { id: "other-tab", cwd: "/work" });
   localStorage.setItem(key, "reserved");
-  forgetDraftCreation(key, "other");
-  expect(localStorage.getItem(key)).toBe("reserved");
+  localStorage.setItem(draftCreateRequestKey(key), "request");
+  localStorage.setItem(other, "kept");
+  forgetDraftCreation(key);
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(localStorage.getItem(draftCreateRequestKey(key))).toBeNull();
+  expect(localStorage.getItem(other)).toBe("kept");
 });

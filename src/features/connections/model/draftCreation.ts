@@ -16,12 +16,13 @@ export function draftCreateRequestKey(creationKey: string): string {
 }
 
 /**
- * Drops the reserved identity of a creation whose conversation the Host deleted. Ids are never
+ * Drops the reserved identity of the tab whose bound conversation the Host deleted. Ids are never
  * reused, so the next create from the same tab must reserve a new session id and request id.
+ * The stored id may differ from the deleted one: a Host without managed creation assigns its own
+ * session id, while the reserved id was still sent as the create's command id.
  */
-export function forgetDraftCreation(creationKey: string, deletedSessionId: string): void {
+export function forgetDraftCreation(creationKey: string): void {
   try {
-    if (localStorage.getItem(creationKey) !== deletedSessionId) return;
     localStorage.removeItem(creationKey);
     localStorage.removeItem(draftCreateRequestKey(creationKey));
     localStorage.removeItem(`${creationKey}:snapshot`);
