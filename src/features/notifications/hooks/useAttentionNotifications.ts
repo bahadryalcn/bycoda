@@ -11,19 +11,22 @@ import {
   flashFor,
   sessionPhase,
   taskbarAttention,
+  turnKey,
   type SessionPhase,
 } from "../model/attention";
 import { attentionRulesFor, subscribeAttentionRules } from "../model/attentionRules";
 import { socialWaitingCount, subscribeSocialWaiting } from "../model/socialWaiting";
 import {
   announceBackgroundFinish,
+  announceSessionFinished,
   announceSessionIssue,
   isWindowFocused,
   subscribeAttention,
 } from "../model/notifications";
 
 /**
- * Two things the turn-end hook in App cannot see:
+ * Turn-end announcements for Host-owned sessions and the taskbar:
+ * - a turn that ended normally (the finish banner, sound and notification-center row),
  * - an agent that finished while background commands keep the turn open, and
  * - the taskbar badge/flash for sessions that want the user.
  */
@@ -32,6 +35,8 @@ export function useAttentionNotifications(
   activeSessionId: string | undefined,
 ) {
   const phases = useRef(new Map<string, SessionPhase>());
+  // The turn whose end was announced, so a repeated render of the same idle turn says nothing.
+  const finishedTurns = useRef(new Map<string, string>());
   const shownCount = useRef(0);
   // The native call failed, so the next sync must resend even an unchanged count.
   const nativeRetry = useRef(false);
@@ -52,6 +57,16 @@ export function useAttentionNotifications(
         enteredBackgroundFinish(previous.get(session.id), phase)
       ) {
         void announceBackgroundFinish(session, session.id === activeSessionId);
+      }
+      // A turn that was open in the previous render and is now idle ended normally here; issues
+      // (failed, usage limit, retry, stop) are announced above.
+      const before = previous.get(session.id);
+      if (!issue && before !== undefined && before !== "idle" && phase === "idle") {
+        const turn = turnKey(session);
+        if (finishedTurns.current.get(session.id) !== turn) {
+          finishedTurns.current.set(session.id, turn);
+          void announceSessionFinished(session, session.id === activeSessionId);
+        }
       }
     }
     phases.current = next;
