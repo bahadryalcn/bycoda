@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { version as appVersion } from "../../../package.json";
 import { GithubStarPrompt } from "../../../src/app/shell/GithubStarPrompt";
 import { SidebarUpdateFooter } from "../../../src/app/shell/SidebarUpdate";
+import { UpdateReleaseNotes } from "../../../src/app/shell/UpdateReleaseNotes";
 import { SidebarAccountFooter } from "../../../src/app/shell/SidebarAccountFooter";
 import { RailAction } from "../../../src/app/shell/RailAction";
 import { RailToolGroup } from "../../../src/app/shell/RailToolGroup";
@@ -80,12 +81,28 @@ function Fixture() {
 
 function UpdateImpactFixture() {
   const kind = params.get("impact");
+  const withNotes = kind === "app-notes";
   const target =
     kind === "ssh"
       ? { machineId: "remote" }
       : kind === "host" || kind === "loading" || kind === "error"
         ? ("local-host" as const)
         : ("app" as const);
+  const sampleNotes = [
+    "### Added",
+    "",
+    "- Source Control shows checks for the current branch's pull request above the commit graph.",
+    "- Usage shows Antigravity quota information.",
+    "",
+    "### Changed",
+    "",
+    "- Bundled Bykit updated to 0.4.1 (multi-file `read`, `refs`, `deps` and `diff A..B`).",
+    "- Merged worktrees are cleaned up automatically when their retention policy allows it.",
+    "",
+    "### Fixed",
+    "",
+    "- All sessions stays open when selected and recovers sessions with no project.",
+  ].join("\n");
   return (
     <ConfirmDialog
       request={{
@@ -95,44 +112,51 @@ function UpdateImpactFixture() {
             : kind === "host"
               ? "Update this computer's host now?"
               : "Update available",
-        message: "Browser fixture · bycoda 0.8.0",
+        message: withNotes
+          ? "bycoda 0.8.0 is available (you have 0.7.50)."
+          : "Browser fixture · bycoda 0.8.0",
+        size: withNotes ? "md" : undefined,
+        height: withNotes ? "tall" : undefined,
         danger: true,
         confirmLabel: kind === "host" || kind === "ssh" ? "Stop and update" : "Install and restart",
         body: (
-          <UpdateImpactDetails
-            target={target}
-            failed={kind === "error"}
-            rows={
-              kind === "error" || kind === "loading"
-                ? undefined
-                : [
-                    {
-                      id: "local",
-                      name: "Work PC",
-                      local: true,
-                      affected: kind !== "ssh",
-                      running: kind === "idle" ? 0 : 3,
-                      desktopRunning: kind === "idle" ? 0 : 1,
-                    },
-                    {
-                      id: "remote",
-                      name: "Studio Mac",
-                      local: false,
-                      affected: kind === "ssh",
-                      running: kind === "idle" ? 0 : 2,
-                      desktopRunning: 0,
-                    },
-                    {
-                      id: "offline",
-                      name: "Offline laptop",
-                      local: false,
-                      affected: false,
-                      running: null,
-                      desktopRunning: null,
-                    },
-                  ]
-            }
-          />
+          <>
+            <UpdateImpactDetails
+              target={target}
+              failed={kind === "error"}
+              rows={
+                kind === "error" || kind === "loading"
+                  ? undefined
+                  : [
+                      {
+                        id: "local",
+                        name: "Work PC",
+                        local: true,
+                        affected: kind !== "ssh",
+                        running: kind === "idle" || withNotes ? 0 : 3,
+                        desktopRunning: kind === "idle" || withNotes ? 0 : 1,
+                      },
+                      {
+                        id: "remote",
+                        name: "Studio Mac",
+                        local: false,
+                        affected: kind === "ssh",
+                        running: kind === "idle" || withNotes ? 0 : 2,
+                        desktopRunning: 0,
+                      },
+                      {
+                        id: "offline",
+                        name: "Offline laptop",
+                        local: false,
+                        affected: false,
+                        running: null,
+                        desktopRunning: null,
+                      },
+                    ]
+              }
+            />
+            {withNotes ? <UpdateReleaseNotes notes={sampleNotes} /> : null}
+          </>
         ),
       }}
       onSettle={() => {}}

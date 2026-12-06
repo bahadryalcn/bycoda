@@ -13,7 +13,7 @@ import { settleUpdateCheck } from "./updateProbeBackoff";
 import { appName } from "../../shared/lib/appName";
 import { toast } from "../../shared/ui/ToastRegion";
 import { createElement } from "react";
-import { UpdateImpact } from "../../features/connections/ui/UpdateImpact";
+import { AppUpdateConfirmBody } from "../shell/UpdateReleaseNotes";
 
 export type UpdaterPhase = "idle" | "checking" | "current" | "available" | "downloading" | "error";
 
@@ -24,9 +24,6 @@ export type UpdaterSnapshot = {
   progress?: number;
   error?: string;
 };
-
-/** Longest slice of release notes shown in the confirmation; the rest is in What’s New. */
-const MAX_NOTES = 1200;
 
 let pendingUpdate: Update | null = null;
 let probeSerial = 0;
@@ -204,15 +201,21 @@ async function runUpdateFlowOnce(
   }
 }
 
+export type InstallUpdateOptions = {
+  /** Caller already showed the update details, release notes and interruption impact. */
+  confirmed?: boolean;
+};
+
 export function installPendingUpdate(
   onProgress?: (snapshot: UpdaterSnapshot) => void,
+  options?: InstallUpdateOptions,
 ): Promise<UpdaterSnapshot> {
   if (installation)
     return installation.then((snapshot) => {
       onProgress?.(snapshot);
       return snapshot;
     });
-  installation = installPendingUpdateOnce(onProgress).finally(() => {
+  installation = installPendingUpdateOnce(onProgress, options).finally(() => {
     installation = null;
   });
   return installation;
@@ -220,6 +223,7 @@ export function installPendingUpdate(
 
 async function installPendingUpdateOnce(
   onProgress?: (snapshot: UpdaterSnapshot) => void,
+  options?: InstallUpdateOptions,
 ): Promise<UpdaterSnapshot> {
   const currentVersion = await readAppVersion();
   const update = pendingUpdate;
@@ -229,23 +233,23 @@ async function installPendingUpdateOnce(
     return idle;
   }
 
-  const notes = update.body?.trim();
-  const detail = notes
-    ? `\n\n${notes.length > MAX_NOTES ? `${notes.slice(0, MAX_NOTES - 1)}…` : notes}`
-    : "";
-  const approved = await confirmInApp({
-    title: t("Update available"),
-    message:
-      t("{p0} {p1} is available (you have {p2}).", {
+  if (!options?.confirmed) {
+    const notes = update.body?.trim() ?? "";
+    const approved = await confirmInApp({
+      title: t("Update available"),
+      message: t("{p0} {p1} is available (you have {p2}).", {
         p0: PRODUCT_IDENTITY.displayName,
         p1: update.version,
         p2: currentVersion,
-      }) + detail,
-    body: createElement(UpdateImpact, { target: "app" }),
-    confirmLabel: t("Install and restart"),
-    tone: "danger",
-  });
-  if (!approved) return { phase: "available", currentVersion, availableVersion: update.version };
+      }),
+      body: createElement(AppUpdateConfirmBody, { notes }),
+      size: notes ? "md" : undefined,
+      height: notes ? "tall" : undefined,
+      confirmLabel: t("Install and restart"),
+      tone: "danger",
+    });
+    if (!approved) return { phase: "available", currentVersion, availableVersion: update.version };
+  }
 
   let downloaded = 0;
   let contentLength = 0;

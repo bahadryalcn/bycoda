@@ -11,6 +11,10 @@ export type AppConfirmRequest = {
   message: string;
   /** Structured preview rendered by the shared confirmation dialog. */
   body?: ReactNode;
+  /** Dialog width; defaults to `"sm"`. Use `"md"` for structured previews like release notes. */
+  size?: "sm" | "md";
+  /** Dialog height; defaults to `"auto"`. Use `"tall"` for scrolling previews. */
+  height?: "auto" | "tall";
   /** The real action, e.g. "Delete branch". Cancel is always the secondary choice. */
   confirmLabel: string;
   /** Cancel wording in the same language as the rest of the dialog; defaults to the interface "Cancel". */

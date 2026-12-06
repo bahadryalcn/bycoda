@@ -5,9 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmSessionDelete } from "../../features/sessions/model/confirmSessionDelete";
 import { confirmInApp } from "../../shared/model/appConfirm";
 import { AppConfirmHost } from "./AppConfirmHost";
+import { AppUpdateConfirmBody } from "./UpdateReleaseNotes";
 
 const mocks = vi.hoisted(() => ({ isTauri: vi.fn(() => true), ask: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ isTauri: mocks.isTauri }));
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: mocks.isTauri,
+  invoke: vi.fn().mockResolvedValue([]),
+}));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: mocks.ask }));
 
 let root: Root;
@@ -68,6 +72,34 @@ describe("app confirmation host", () => {
     await act(async () => button("Cancel")!.click());
     expect(await pending).toBe(false);
     expect(mocks.ask).not.toHaveBeenCalled();
+  });
+  it("renders formatted Markdown release notes in the app update confirmation dialog", async () => {
+    mocks.isTauri.mockReturnValue(false);
+    try {
+      const pending = confirmInApp({
+        title: "Update available",
+        message: "bycoda 0.7.50 is available (you have 0.7.49).",
+        confirmLabel: "Install and restart",
+        tone: "danger",
+        size: "md",
+        height: "tall",
+        body: createElement(AppUpdateConfirmBody, {
+          notes: "### Added\n\n- Bundled `read` helper",
+        }),
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      });
+      const dialog = document.querySelector('[role="dialog"]')!;
+      expect(dialog.textContent).toContain("bycoda 0.7.50 is available (you have 0.7.49).");
+      expect(dialog.textContent).not.toContain("### Added");
+      expect(dialog.querySelector("h3")?.textContent).toBe("Added");
+      expect(dialog.querySelector("code")?.textContent).toBe("read");
+      await act(async () => button("Cancel")!.click());
+      expect(await pending).toBe(false);
+    } finally {
+      mocks.isTauri.mockReturnValue(true);
+    }
   });
   it("shows the shared dialog, never the platform dialog, with the target and a danger action", async () => {
     const { pending } = await open({ count: 1, title: "Fix login" });

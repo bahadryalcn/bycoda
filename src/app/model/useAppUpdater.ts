@@ -11,6 +11,7 @@ import {
   installPendingUpdate,
   probeForUpdate,
   readAppVersion,
+  type InstallUpdateOptions,
   type UpdaterSnapshot,
 } from "./updater";
 
@@ -101,14 +102,17 @@ async function probe(explicit = false) {
   }
 }
 
-export async function installAppUpdate(onSnapshot: (next: UpdaterSnapshot) => void) {
+export async function installAppUpdate(
+  onSnapshot: (next: UpdaterSnapshot) => void,
+  options?: InstallUpdateOptions,
+) {
   if (installing) return;
   installing = true;
   try {
     const next = await installPendingUpdate((progress) => {
       setAppUpdateSnapshot(progress);
       onSnapshot(progress);
-    });
+    }, options);
     if (next) {
       setAppUpdateSnapshot(next);
       onSnapshot(next);
@@ -120,6 +124,7 @@ export async function installAppUpdate(onSnapshot: (next: UpdaterSnapshot) => vo
 
 export function useAppUpdater() {
   const current = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Manage the shared update probe timer and channel/backoff subscriptions while mounted.
   useEffect(() => {
     consumers += 1;
     if (consumers === 1) {
