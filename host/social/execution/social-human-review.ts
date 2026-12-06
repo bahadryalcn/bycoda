@@ -25,13 +25,20 @@ export async function holdForHuman(
   const kind: NeedsHumanKind = screen ? "unexpected" : "verification";
   const url = screen ? screen.snapshot.url : (human?.detail?.url ?? "");
   const screenshotId = human?.detail?.screenshotId;
-  await new NeedsHumanQueue(s.audience, s.now).open({
-    accountId,
-    kind,
-    url,
-    jobId: job.id,
-    ...(screenshotId === undefined ? {} : { screenshotId }),
-  });
+  const queue = new NeedsHumanQueue(s.audience, s.now);
+  // The layered driver already opened an item with the detected kind for this job; a second one
+  // with a generic kind would list the same held post twice.
+  const alreadyOpen = (await queue.list()).some(
+    (item) => item.accountId === accountId && item.jobId === job.id,
+  );
+  if (!alreadyOpen)
+    await queue.open({
+      accountId,
+      kind,
+      url,
+      jobId: job.id,
+      ...(screenshotId === undefined ? {} : { screenshotId }),
+    });
   job.status = "review";
   job.reviewReason = screen ? "unexpected_screen" : "needs_human";
   job.error = screen

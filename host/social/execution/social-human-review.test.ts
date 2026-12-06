@@ -62,6 +62,19 @@ describe("holdForHuman", () => {
     ]);
   });
 
+  it("reuses the item the layered driver opened for the same job", async () => {
+    const { s, settings } = service();
+    await new NeedsHumanQueue(settings).open({
+      accountId: "acc",
+      kind: "captcha",
+      url: "https://x.example/c",
+      jobId: "job-1",
+    });
+    const error = new SocialPlatformError("needs_human", undefined, { url: "https://x.example/c" });
+    expect(await holdForHuman(s, job(), "acc", error)).toBe(true);
+    expect(await new NeedsHumanQueue(settings).list()).toMatchObject([{ kind: "captcha" }]);
+  });
+
   it("leaves every other error to the caller", async () => {
     const { s, settings } = service();
     const target = job();
