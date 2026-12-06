@@ -5484,10 +5484,23 @@ export class SocialService implements SocialServiceApi {
           `instagram:${hash(JSON.stringify([p.actorId, threadId, kind]))}`,
           input,
           false,
-          (id, bytes) => this.instagramMedia.register(p.actorId, id, kind, bytes),
+          {
+            registerAttachment: (id, bytes) =>
+              this.instagramMedia.register(p.actorId, id, kind, bytes),
+          },
         );
       }
-      return this.videoUploads.call(p.actorId, input, youtubeApi);
+      // Finished videos join media custody, so the same claims and retention sweep apply.
+      return this.videoUploads.call(p.actorId, input, youtubeApi, {
+        registerVideo: (id, staged, size, sha256) =>
+          this.mediaCustody.registerStagedUpload(
+            { accountId: `owner:${p.actorId}` },
+            id,
+            staged,
+            size,
+            sha256,
+          ),
+      });
     });
   }
   async readInstagramAttachment(id: string, query: URLSearchParams) {

@@ -3529,7 +3529,10 @@ describe("Merkezi sosyal servis", () => {
         0, 0, 0, 20, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0,
       ]).toString("base64"),
     });
-    await s.social.uploadVideo(owner, { mode: "finish", uploadId });
+    // #1626: a finished video joins media custody like an uploaded image.
+    await expect(s.social.uploadVideo(owner, { mode: "finish", uploadId })).resolves.toMatchObject({
+      managed: { mediaId: uploadId, uploadClaimId: uploadId, revision: 1 },
+    });
     const campaign = await s.call<SocialCampaign>(
       "campaigns.create",
       {

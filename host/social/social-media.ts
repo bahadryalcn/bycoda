@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, type Hash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, readdir, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { YOUTUBE_MAX_VIDEO_BYTES } from "../../src/integrations/social/youtube-upload";
@@ -19,6 +19,20 @@ type Upload = {
   /** Absolute bound: refreshing `expires` can never outlive it. */
   deadline: number;
   busy: boolean;
+  /** SHA-256 of the committed chunks; chunks are sequential, so this is the file digest. */
+  digest: Hash;
+};
+export type ManagedVideo = { mediaId: string; uploadClaimId: string; revision: number };
+export type VideoFinish = {
+  /** Instagram Direct attachments: their own custody path takes the bytes. */
+  registerAttachment?: (uploadId: string, bytes: Uint8Array) => Promise<void>;
+  /** Moves the staged file into media custody; on failure the staged file stays in place. */
+  registerVideo?: (
+    uploadId: string,
+    staged: string,
+    size: number,
+    sha256: string,
+  ) => Promise<ManagedVideo>;
 };
 /** Owner-selected bytes only. No arbitrary local paths or remote URLs are read. */
 export class SocialVideoUploads {
@@ -32,8 +46,8 @@ export class SocialVideoUploads {
     actor: string,
     input: Record<string, unknown>,
     youtubeApi = false,
-    registerAttachment?: (uploadId: string, bytes: Uint8Array) => Promise<void>,
-  ): Promise<{ uploadId: string; offset?: number }> {
+    { registerAttachment, registerVideo }: VideoFinish = {},
+  ): Promise<{ uploadId: string; offset?: number; managed?: ManagedVideo }> {
     await this.authorize();
     const staging = join(this.directory, "media", "incoming");
     for (const [id, state] of this.pending)
@@ -65,6 +79,7 @@ export class SocialVideoUploads {
         expires: started + IDLE_EXPIRY_MS,
         deadline: started + Math.max(MAX_LIFETIME_MS, Math.ceil(size / MIN_UPLOAD_BYTES_PER_MS)),
         busy: true,
+        digest: createHash("sha256"),
       });
       try {
         await this.authorize();
@@ -133,6 +148,7 @@ export class SocialVideoUploads {
         } finally {
           await handle.close();
         }
+        state.digest.update(bytes);
         state.offset += bytes.length;
         state.expires = Math.min(this.now() + IDLE_EXPIRY_MS, state.deadline);
       } else if (input.mode === "finish") {
@@ -157,6 +173,17 @@ export class SocialVideoUploads {
         )
           throw new Error("Upload an MP4/WebM video. File extension alone is insufficient.");
         await this.authorize();
+        if (registerVideo) {
+          // copy(): a failed registration leaves the digest usable for a retried finish.
+          const managed = await registerVideo(
+            uploadId,
+            join(staging, uploadId),
+            state.size,
+            state.digest.copy().digest("hex"),
+          );
+          this.pending.delete(uploadId);
+          return { uploadId, offset: state.offset, managed };
+        }
         await rename(join(staging, uploadId), join(this.directory, "media", uploadId));
         this.pending.delete(uploadId);
       } else throw new Error("Unsupported video upload step.");
