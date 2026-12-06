@@ -5955,6 +5955,12 @@ fn ensure_merge_base(root: &Path, base: &str, head: &str) -> Result<(), String> 
     if merge_base_exists(root, base, head) {
         return Ok(());
     }
+    // `--deepen` in a full clone would cut the history of every branch at a new boundary.
+    if !git_is_shallow(root) {
+        return Err(format!(
+            "Cannot find a merge base for {base} and {head}. Fetch more history and try again."
+        ));
+    }
     if let Some(remote) = github_fetch_remote(root) {
         for deepen in ["50", "200", "800"] {
             git_checked(root, &["fetch", "--no-tags", "--deepen", deepen, &remote])?;
@@ -5968,6 +5974,10 @@ fn ensure_merge_base(root: &Path, base: &str, head: &str) -> Result<(), String> 
     ))
 }
 
+fn git_is_shallow(root: &Path) -> bool {
+    git_run(root, &["rev-parse", "--is-shallow-repository"]).is_some_and(|out| out.trim() == "true")
+}
+
 fn merge_base_exists(root: &Path, base: &str, head: &str) -> bool {
     git_output(root, &["merge-base", base, head]).is_some()
 }
@@ -5978,7 +5988,13 @@ fn ensure_git_commit(root: &Path, oid: &str) -> Result<(), String> {
         return Ok(());
     }
     if let Some(remote) = github_fetch_remote(root) {
-        git_checked(root, &["fetch", "--no-tags", "--depth", "1", &remote, oid])?;
+        // `--depth` in a full clone writes .git/shallow and makes the user's whole clone shallow;
+        // only an already shallow clone fetches the commit alone.
+        if git_is_shallow(root) {
+            git_checked(root, &["fetch", "--no-tags", "--depth", "1", &remote, oid])?;
+        } else {
+            git_checked(root, &["fetch", "--no-tags", &remote, oid])?;
+        }
     }
     if git_output(root, &["cat-file", "-e", &spec]).is_some() {
         return Ok(());
@@ -13700,6 +13716,9 @@ mod tests {
         assert!(git_output(&local.0, &["cat-file", "-e", &spec]).is_none());
         ensure_git_commit(&local.0, &oid).unwrap();
         assert!(git_output(&local.0, &["cat-file", "-e", &spec]).is_some());
+        // A full clone must never be turned shallow by a pull request diff.
+        assert!(!git_is_shallow(&local.0));
+        assert!(!local.0.join(".git/shallow").exists());
     }
 
     #[test]
