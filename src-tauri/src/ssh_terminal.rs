@@ -9,7 +9,7 @@ pub struct SshProjectTerminal {
 }
 
 fn project_args(target: &crate::remote_ssh::SshTarget, cwd: &str) -> Result<Vec<String>, String> {
-    let endpoint = crate::server_inventory::host_ssh_endpoint(target);
+    let endpoint = crate::server_inventory::configured_host_ssh_endpoint(target);
     let mut args = crate::ssh_security::connection_args(&endpoint)?;
     if let Some(alias) = &target.host_key_alias {
         args.extend(["-o".into(), format!("HostKeyAlias={alias}")]);

@@ -604,9 +604,46 @@ fn resolve_endpoint(
         .machine
         .and_then(|machine| machine.ssh)
         .ok_or("Machine has no SSH connection")?;
-    let endpoint = host_ssh_endpoint(&target);
+    let endpoint = configured_host_ssh_endpoint(&target);
     ssh_security::validate_endpoint(&endpoint)?;
     Ok(endpoint)
+}
+
+/// The endpoint for a paired machine's SSH features. They run `ssh -F none`, so an alias or a
+/// port and user set only in `~/.ssh/config` are resolved here (as the Host tunnel's ssh does).
+pub(crate) fn configured_host_ssh_endpoint(target: &crate::remote_ssh::SshTarget) -> SshEndpoint {
+    let endpoint = host_ssh_endpoint(target);
+    match crate::remote_ssh::ssh_config_dump(target) {
+        Some(dump) => apply_ssh_config(endpoint, target, &dump),
+        None => endpoint,
+    }
+}
+
+/// Takes the real host name, user and port from `ssh -G` output unless the saved target
+/// states them itself.
+fn apply_ssh_config(
+    mut endpoint: SshEndpoint,
+    target: &crate::remote_ssh::SshTarget,
+    dump: &str,
+) -> SshEndpoint {
+    let field = |name: &str| {
+        dump.lines()
+            .find_map(|line| line.strip_prefix(name)?.strip_prefix(' '))
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    };
+    if let Some(host) = field("hostname") {
+        endpoint.host = host.to_string();
+    }
+    if endpoint.user.is_none() {
+        endpoint.user = field("user").map(str::to_string);
+    }
+    if target.port.is_none() {
+        if let Some(port) = field("port").and_then(|port| port.parse().ok()) {
+            endpoint.port = port;
+        }
+    }
+    endpoint
 }
 
 pub(crate) fn host_ssh_endpoint(target: &crate::remote_ssh::SshTarget) -> SshEndpoint {
@@ -744,6 +781,32 @@ mod tests {
         );
         assert_eq!(host_ssh_endpoint(&target).user.as_deref(), Some("alice"));
         assert!(with_identity_file(&json!({"id":"local","name":"Local","endpoint":"http://localhost","environmentId":"env","token":"fixture"}), Some("C:/keys/work".into())).is_err());
+    }
+    #[test]
+    fn a_paired_machine_saved_as_an_ssh_config_alias_dials_its_configured_host_user_and_port() {
+        let alias = crate::remote_ssh::SshTarget {
+            target: "devbox".into(),
+            identity_file: None,
+            port: None,
+            remote_port: 3776,
+            alternate: None,
+            host_key_alias: None,
+        };
+        let dump = "user alice\nhostname 10.0.0.5\nport 2222\n";
+        let endpoint = apply_ssh_config(host_ssh_endpoint(&alias), &alias, dump);
+        assert_eq!(endpoint.host, "10.0.0.5");
+        assert_eq!(endpoint.user.as_deref(), Some("alice"));
+        assert_eq!(endpoint.port, 2222);
+        // What the saved target states itself wins over the config.
+        let explicit = crate::remote_ssh::SshTarget {
+            target: "bob@devbox".into(),
+            port: Some(2200),
+            ..alias
+        };
+        let endpoint = apply_ssh_config(host_ssh_endpoint(&explicit), &explicit, dump);
+        assert_eq!(endpoint.user.as_deref(), Some("bob"));
+        assert_eq!(endpoint.port, 2200);
+        assert_eq!(endpoint.host, "10.0.0.5");
     }
     #[test]
     fn forward_mode_extension_keeps_legacy_records_and_canonical_identity() {
