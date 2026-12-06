@@ -1240,6 +1240,15 @@ fn assistant_and_desktop_owner_routes_are_finite_and_not_shared_reads() {
         rpc_timeout("assistant.request", &json!({"op":"snapshot"})),
         DEFAULT_RPC_TIMEOUT
     );
+    // A whole preview file travels in one reply, so it outlasts a slow link.
+    assert!(
+        rpc_timeout("workspace.run", &json!({"command": "read_binary_file"}))
+            > std::time::Duration::from_secs(100)
+    );
+    assert_eq!(
+        rpc_timeout("workspace.run", &json!({"command": "read_file_info"})),
+        DEFAULT_RPC_TIMEOUT
+    );
 }
 
 #[test]

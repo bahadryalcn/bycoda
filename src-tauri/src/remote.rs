@@ -523,6 +523,12 @@ fn rpc_timeout(method: &str, params: &Value) -> std::time::Duration {
         {
             std::time::Duration::from_secs(1800)
         }
+        // One reply carries up to 10 MB of base64 (about 13.4 MB); a 1 Mbit/s link needs ~110 s.
+        "workspace.run"
+            if params.get("command").and_then(Value::as_str) == Some("read_binary_file") =>
+        {
+            std::time::Duration::from_secs(150)
+        }
         // A thread send waits for the assistant's reply; its contract allows 150 s so the
         // phone's own 120 s wait decides. Keep the durable request identity past that deadline.
         "assistant.request" if params.get("op").and_then(Value::as_str) == Some("threads.send") => {
