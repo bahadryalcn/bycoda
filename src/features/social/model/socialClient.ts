@@ -1,5 +1,5 @@
 import { t } from "../../../shared/i18n";
-import { YOUTUBE_MAX_VIDEO_BYTES } from "../../../integrations/social/youtube-upload";
+import { documentSizeProblem, imageSizeProblem, videoSizeProblem } from "./socialUploadLimits";
 import {
   INSTAGRAM_DIRECT_MEDIA_LIMITS,
   type InstagramDirectMediaKind,
@@ -762,15 +762,16 @@ export function socialClient(machineId: string) {
         input,
       ),
     upload: async (file: File) => {
-      if (file.size > 5 * 1024 * 1024) throw new Error(t("Images can be at most 5 MiB."));
+      const problem = imageSizeProblem(file);
+      if (problem) throw new Error(problem);
       const bytes = new Uint8Array(await file.arrayBuffer());
       return remoteRequest<ManagedSocialUpload>(machineId, "social.media.upload", {
         base64: bytesToBase64(bytes),
       });
     },
     uploadDocument: async (file: File) => {
-      if (file.type !== "application/pdf" || !file.size || file.size > 5 * 1024 * 1024)
-        throw new Error(t("Select a PDF document up to 5 MiB."));
+      const problem = documentSizeProblem(file);
+      if (problem) throw new Error(problem);
       const bytes = new Uint8Array(await file.arrayBuffer());
       return remoteRequest<ManagedSocialUpload>(machineId, "social.media.upload", {
         kind: "document",
@@ -782,15 +783,8 @@ export function socialClient(machineId: string) {
       progress?: (percent: number) => void,
       youtubeAccountId?: string,
     ) => {
-      if (
-        file.size < 12 ||
-        file.size > (youtubeAccountId ? YOUTUBE_MAX_VIDEO_BYTES : 64 * 1024 * 1024)
-      )
-        throw new Error(
-          youtubeAccountId
-            ? t("MP4 or WebM videos for YouTube can be at most 256 GiB.")
-            : t("MP4/WebM videos can be at most 64 MiB."),
-        );
+      const problem = videoSizeProblem(file, youtubeAccountId);
+      if (problem) throw new Error(problem);
       return uploadChunks(file, undefined, progress, youtubeAccountId);
     },
     // Instagram Direct uses the same owner-scoped upload transport.
