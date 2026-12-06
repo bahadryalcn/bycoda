@@ -417,7 +417,7 @@ export function draftProblems(input: RuleInput): Problem[] {
     problems.push({ text: t("Write the post or attach media.") });
   if (!draft.accountIds.length) problems.push({ text: t("Choose at least one account.") });
   const link = draft.link.trim();
-  if (link && !isHttpUrl(link))
+  if (link && !isPublicMediaUrl(link))
     problems.push({ text: t("Enter a link that starts with https://.") });
   if (draft.when === "later") {
     const at = scheduledMs(draft);

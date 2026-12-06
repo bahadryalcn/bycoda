@@ -448,11 +448,14 @@ describe("draftProblems time, link and repeat", () => {
     );
   });
 
-  it("accepts only http and https links", () => {
+  it("accepts only https links", () => {
     expect(texts(draftProblems(input({ link: "ftp://example.com" }, [x])))).toEqual([
       "Enter a link that starts with https://.",
     ]);
     expect(texts(draftProblems(input({ link: "example.com" }, [x])))).toEqual([
+      "Enter a link that starts with https://.",
+    ]);
+    expect(texts(draftProblems(input({ link: "http://example.com" }, [x])))).toEqual([
       "Enter a link that starts with https://.",
     ]);
     expect(draftProblems(input({ link: "https://example.com/a" }, [x]))).toEqual([]);
