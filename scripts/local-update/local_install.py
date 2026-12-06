@@ -30,6 +30,28 @@ def mac_app_update_paths(app, package_id):
     (archive / '.metadata_never_index').touch(exist_ok=True)
     return job / 'previous.bundle', job / 'staged.bundle'
 
+def prune_superseded_rollbacks(release, component, package_id, applications=None):
+    """Only the newest install keeps recovery data (database backups, the previous app
+    installation or bundle); older packages' copies are superseded and would otherwise
+    grow without bound and make reinstalling an earlier package look like an interrupted
+    update. Best effort: a failed prune never fails a finished install."""
+    name = 'rollback-' + component
+    if release.parent.name != 'runs' or not (release / name).is_dir():
+        return
+    for other in release.parent.iterdir():
+        target = other / name
+        if other == release or not target.is_dir() or (target / 'windows-recovery.json').exists():
+            continue
+        shutil.rmtree(target, ignore_errors=True)
+    if component == 'app' and os.name != 'nt':
+        archive = (applications or MAC_APPLICATIONS) / '.bycoda-update.noindex'
+        if archive.is_dir():
+            for job in archive.iterdir():
+                if job.is_dir() and job.name != package_id and (job / 'previous.bundle').is_dir():
+                    shutil.rmtree(job / 'previous.bundle', ignore_errors=True)
+                    with contextlib.suppress(OSError):
+                        job.rmdir()
+
 def desktop_db():
     return (pathlib.Path(os.environ['APPDATA']) / 'com.bycoda.desktop/bycoda.db'
             if os.name == 'nt' else pathlib.Path.home() / 'Library/Application Support/com.bycoda.desktop/bycoda.db')
@@ -675,6 +697,10 @@ def main(launch_key=None):
         try:
             report('starting')
             (host_install if component == 'host' else app_install)(release, manifest, report)
+            try:
+                prune_superseded_rollbacks(release, component, manifest['id'])
+            except Exception as prune_error:
+                print('Could not prune superseded rollback data: ' + str(prune_error), file=sys.stderr)
         except Exception as error:
             if hasattr(error, 'cmd'):
                 log_command_failure(error)

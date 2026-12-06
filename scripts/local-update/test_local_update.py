@@ -97,6 +97,26 @@ class LocalUpdateTests(unittest.TestCase):
         for name in ('host_mode', 'unbooted_app_host', 'app_active_count', 'host_installation_exists'):
             self.assertIn('def ' + name + '(', script)
 
+    def test_prune_keeps_only_the_newest_installs_rollback_data(self):
+        with temp_dir() as folder:
+            root = pathlib.Path(folder)
+            runs = root / 'runs'
+            current, older, failed = runs / 'new-local', runs / 'old-local', runs / 'failed-local'
+            for run_dir in (current, older, failed):
+                (run_dir / 'rollback-app').mkdir(parents=True)
+                (run_dir / 'rollback-app' / 'desktop.db').write_text('db')
+            (failed / 'rollback-app' / 'windows-recovery.json').write_text('{}')
+            archive = root / 'Applications' / '.bycoda-update.noindex'
+            (archive / 'old-local' / 'previous.bundle').mkdir(parents=True)
+            (archive / 'new-local' / 'previous.bundle').mkdir(parents=True)
+            local_install.prune_superseded_rollbacks(current, 'app', 'new-local', root / 'Applications')
+            self.assertTrue((current / 'rollback-app' / 'desktop.db').exists())
+            self.assertFalse((older / 'rollback-app').exists())
+            self.assertTrue((failed / 'rollback-app').exists())
+            self.assertTrue((archive / 'new-local' / 'previous.bundle').exists())
+            if os.name != 'nt':
+                self.assertFalse((archive / 'old-local').exists())
+
     @unittest.skipUnless(os.name == 'nt', 'Windows-native pnpm manager cache')
     def test_exact_cached_pnpm_does_not_mutate_global_shim_or_accept_wrong_version(self):
         from local_update import cached_pnpm_environment
