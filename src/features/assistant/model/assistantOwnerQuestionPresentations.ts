@@ -1,5 +1,6 @@
 import { t } from "../../../shared/i18n";
 import { z } from "zod";
+import { classifyCommandFailure } from "../../connections/public/connections";
 import {
   AssistantOwnerQuestionPresentSchema,
   AssistantOwnerQuestionSchema,
@@ -91,6 +92,26 @@ export function saveOwnerQuestionPresentation(storage: Storage, raw: OwnerQuesti
   }
   return freeze(value);
 }
+/** Removes the exact retained record, if it is still the one stored under its key. */
+function forget(storage: Storage, value: OwnerQuestionPresentation, serialized: string) {
+  const key = recordKey(value);
+  if (storage.getItem(key) !== serialized) return;
+  storage.removeItem(key);
+  storage.setItem(
+    indexKey(value.environmentId),
+    JSON.stringify(index(storage, value.environmentId).filter((item) => item !== key)),
+  );
+}
+
+/** The owner drops a question whose save can no longer be confirmed or was refused. */
+export function discardOwnerQuestionPresentation(
+  storage: Storage,
+  value: OwnerQuestionPresentation,
+) {
+  const captured = schema.parse(value);
+  forget(storage, captured, JSON.stringify(captured));
+}
+
 export async function retryOwnerQuestionPresentation(
   value: OwnerQuestionPresentation,
   storage: Storage,
@@ -113,8 +134,23 @@ export async function retryOwnerQuestionPresentation(
         "The saved question draft does not match its original question. Keep it and refresh the question.",
       ),
     );
+  let result: AssistantResponse;
   try {
-    const result = await request(structuredClone(captured.input), captured.environmentId);
+    result = await request(structuredClone(captured.input), captured.environmentId);
+  } catch (cause) {
+    if (classifyCommandFailure(cause) !== "definitive")
+      throw new OwnerQuestionPresentationPending(captured);
+    // The Host answered with a refusal, so nothing was stored and the same request cannot
+    // succeed later (a newer owner turn, twenty open decisions): drop the record and keep the
+    // Host's reason instead of a retry card that blames the connection.
+    try {
+      forget(storage, captured, serialized);
+    } catch {
+      /* The owner can still discard the card. */
+    }
+    throw cause;
+  }
+  try {
     assert();
     const question = AssistantOwnerQuestionSchema.parse(result.ownerQuestion),
       drafts = captured.input.questions;
@@ -141,13 +177,7 @@ export async function retryOwnerQuestionPresentation(
       throw new Error("unverified");
     // A cleanup failure cannot turn an acknowledged question into another creation.
     try {
-      if (storage.getItem(key) === serialized) {
-        storage.removeItem(key);
-        storage.setItem(
-          indexKey(captured.environmentId),
-          JSON.stringify(index(storage, captured.environmentId).filter((item) => item !== key)),
-        );
-      }
+      forget(storage, captured, serialized);
     } catch {
       /* Exact intent remains recoverable; future retries use the same Host receipt. */
     }

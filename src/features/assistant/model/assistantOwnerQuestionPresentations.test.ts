@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import {
+  discardOwnerQuestionPresentation,
   saveOwnerQuestionPresentation,
   pendingOwnerQuestionPresentations,
   retryOwnerQuestionPresentation,
@@ -49,6 +50,24 @@ it("retains exact presentation identity through unknown delivery and does not re
   expect(port).toHaveBeenCalledExactlyOnceWith(f.value.input, "host");
   expect(pendingOwnerQuestionPresentations(f.storage, "host")).toEqual([f.value]);
   expect(pendingOwnerQuestionPresentations(f.storage, "different-host")).toEqual([]);
+});
+it("drops the record and keeps the Host's reason when the Host refuses the question", async () => {
+  const f = fixture(),
+    refusal = new Error(
+      "Host rejected request: Twenty owner decisions are already pending; resolve one before adding another.",
+    ),
+    port = vi.fn(async () => {
+      throw refusal;
+    });
+  await expect(retryOwnerQuestionPresentation(f.value, f.storage, port, () => true)).rejects.toBe(
+    refusal,
+  );
+  expect(pendingOwnerQuestionPresentations(f.storage, "host")).toEqual([]);
+});
+it("lets the owner discard a question that cannot be confirmed", () => {
+  const f = fixture();
+  discardOwnerQuestionPresentation(f.storage, f.value);
+  expect(pendingOwnerQuestionPresentations(f.storage, "host")).toEqual([]);
 });
 it("refuses immutable identity changes and hidden contributors before another creation request", async () => {
   const f = fixture(),
