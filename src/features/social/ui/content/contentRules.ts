@@ -101,11 +101,19 @@ export function characterLimit(
   return configured;
 }
 
-/** Platform count: text plus link. Telegram channel bot posts count UTF-16 units. */
-export function characterCount(account: SocialAccount, text: string, link?: string): number {
+/** Platform count: text plus link. Telegram channel bot posts and API Facebook Reels count UTF-16 units. */
+export function characterCount(
+  account: SocialAccount,
+  text: string,
+  link?: string,
+  shape: { reel?: boolean } = {},
+): number {
   const content = [text, link].filter(Boolean).join("\n");
   if (account.platform === "x") return xPostWeight(content);
-  return isTelegramChannelBot(account) ? content.length : socialCharacterCount(content);
+  const utf16 =
+    isTelegramChannelBot(account) ||
+    (account.platform === "facebook" && account.connection !== "browser" && shape.reel);
+  return utf16 ? content.length : socialCharacterCount(content);
 }
 
 function isHttpUrl(value: string): boolean {
@@ -350,7 +358,7 @@ export function youtubeProblems(options: PlatformDraft["youtube"], probe?: Media
   const problems: string[] = [];
   const title = options?.title?.trim() ?? "";
   if (!title) problems.push(t("Enter a YouTube title."));
-  else if (Array.from(title).length > YOUTUBE_TITLE_MAX)
+  else if (title.length > YOUTUBE_TITLE_MAX)
     problems.push(t("YouTube titles can be at most {p0} characters.", { p0: YOUTUBE_TITLE_MAX }));
   if (!options?.privacy) problems.push(t("Choose YouTube privacy."));
   if (options?.madeForKids === undefined)
@@ -451,7 +459,9 @@ export function draftProblems(input: RuleInput): Problem[] {
     });
     const platform = draft.platform[account.id];
     const story = isInstagramStory(account, draft);
-    const count = story ? 0 : characterCount(account, draft.text.trim(), withUtm(link, draft.utm));
+    const count = story ? 0 : characterCount(account, draft.text.trim(), withUtm(link, draft.utm), {
+          reel: draft.platform[account.id]?.facebook?.target === "reel",
+        });
     if (limit !== undefined && count > limit)
       add(t("Content for this account can be at most {p0} characters.", { p0: limit }));
     if (usesInstagramApi(account)) {

@@ -247,13 +247,21 @@ describe("TikTok rules", () => {
 });
 
 describe("YouTube and Reddit boundaries", () => {
-  it("accepts a title of exactly 100 characters and counts emoji as one character each", () => {
+  it("accepts a title of exactly 100 UTF-16 units, as the Host counts, so an emoji counts twice", () => {
     const options = { privacy: "private" as const, madeForKids: false };
     expect(youtubeProblems({ ...options, title: "x".repeat(100) })).toEqual([]);
-    expect(youtubeProblems({ ...options, title: "😀".repeat(100) })).toEqual([]);
-    expect(youtubeProblems({ ...options, title: "😀".repeat(101) })).toEqual([
+    expect(youtubeProblems({ ...options, title: "😀".repeat(50) })).toEqual([]);
+    expect(youtubeProblems({ ...options, title: "😀".repeat(51) })).toEqual([
       "YouTube titles can be at most 100 characters.",
     ]);
+  });
+
+  it("counts an API Facebook Reel caption in UTF-16 units like the adapter", () => {
+    const fb = account({ id: "fb1", platform: "facebook" });
+    expect(characterCount(fb, "😀")).toBe(1);
+    expect(characterCount(fb, "😀", undefined, { reel: true })).toBe(2);
+    const browser = account({ id: "fb2", platform: "facebook", connection: "browser" });
+    expect(characterCount(browser, "😀", undefined, { reel: true })).toBe(1);
   });
 
   it("treats a blank title as missing and a made-for-kids answer of no as an answer", () => {
