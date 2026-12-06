@@ -420,16 +420,40 @@ impl Inner {
         self.workers.retain(|id, _| !ids.contains(id));
         self.scratch.retain(|id, _| !ids.contains(id));
         self.active.retain(|id, _| !ids.contains(id));
-        self.pending.retain(|_, pending| {
+        self.pending.retain(|id, pending| {
             if pending.window != label {
                 return true;
             }
             let _ = pending
                 .reply
                 .send(json!({"ok":false,"error":"bycoda window closed"}));
+            release_unstarted_effect(id, pending);
             false
         });
         ids
+    }
+    /// Requests a reloaded page was asked can never be answered: `control_reply` accepts only
+    /// the original, now closed, issuer. Those whose effect had not started release their
+    /// privacy permit (their callers still time out as before); a started effect keeps its
+    /// uncertain-outcome hold.
+    fn release_issuer_effects(&self, issuer: &Arc<WindowIssuer>) {
+        for (id, pending) in &self.pending {
+            if pending
+                .window_issuer
+                .as_ref()
+                .is_some_and(|owner| Arc::ptr_eq(owner, issuer))
+            {
+                release_unstarted_effect(id, pending);
+            }
+        }
+    }
+}
+
+/// A request dropped before its effect was authorized cannot have changed anything, so its
+/// retained privacy permit is released instead of blocking every later privacy transition.
+fn release_unstarted_effect(id: &str, pending: &Pending) {
+    if !pending.effect_started {
+        crate::conversation_tools_bridge::privacy_scope_capture::settle_effect(id);
     }
 }
 pub struct ControlHost {
@@ -2042,6 +2066,7 @@ pub(crate) fn page_reloaded(app: &AppHandle, issuer: &Arc<WindowIssuer>) {
     inner
         .active
         .retain(|_, turn| !Arc::ptr_eq(&turn.issuer, issuer));
+    inner.release_issuer_effects(issuer);
 }
 
 pub fn window_closed(app: &AppHandle, label: &str) {
