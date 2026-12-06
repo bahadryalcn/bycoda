@@ -33,18 +33,25 @@ function fixture(natural = true, gpuValue?: { name: string; cuda?: string }) {
       ...(natural ? { accelerated: false } : {}),
     };
   });
-  const run = vi.fn(async (_program: string, args: string[], _signal: AbortSignal) => {
-    if (args.includes("venv")) venv = true;
-    if (args.includes("index"))
-      return "torch (2.14.1+cu130)\nAvailable versions: 2.14.1+cu130, 2.14.0+cu130";
-    if (args[0] !== "-c") return "";
-    const config = JSON.parse(args[2]);
-    return JSON.stringify({
-      ...config,
-      whisperPath: config.whisperPath ?? args[3],
-      ...(natural ? { ttsPath: config.ttsPath ?? args[4] } : {}),
-    });
-  });
+  const run = vi.fn(
+    async (
+      _program: string,
+      args: string[],
+      _signal: AbortSignal,
+      _options?: { tmpdir?: string; watch?: readonly string[] },
+    ) => {
+      if (args.includes("venv")) venv = true;
+      if (args.includes("index"))
+        return "torch (2.14.1+cu130)\nAvailable versions: 2.14.1+cu130, 2.14.0+cu130";
+      if (args[0] !== "-c") return "";
+      const config = JSON.parse(args[2]);
+      return JSON.stringify({
+        ...config,
+        whisperPath: config.whisperPath ?? args[3],
+        ...(natural ? { ttsPath: config.ttsPath ?? args[4] } : {}),
+      });
+    },
+  );
   const mkdir = vi.fn(async () => {});
   const preparePython = vi.fn(async () => "downloaded-python");
   const gpu = vi.fn(async () => gpuValue);

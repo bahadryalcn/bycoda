@@ -1,4 +1,5 @@
 import { mapAsync } from "../async-collections";
+import type { WorkSubmission } from "../../src/shared/model/host-contracts/work";
 import { buildTaskStop } from "../../src/shared/model/host-contracts/task-stop";
 import { writerWorkspaces } from "../workspaces/writer-workspaces.test-support";
 import type { TaskWorkspaceServices } from "../tasks/task-workspace-runtime";
@@ -118,7 +119,7 @@ it("retires an epic's undispatched planner and final-review Work when the owner 
   const f = await setup();
   const created = await f.epics.create(f.input());
   const storage = new WorkStorage(f.store, Date.now);
-  const waiting = async (kind: string, occurrence: string) => {
+  const waiting = async (kind: WorkSubmission["source"]["kind"], occurrence: string) => {
     const record = await storage.submit({
       source: { kind, id: created.id, occurrence },
       projectId: created.leadProjectId,

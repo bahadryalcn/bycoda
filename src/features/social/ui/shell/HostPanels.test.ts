@@ -68,6 +68,7 @@ function render(patch: Partial<HostPanelsProps> = {}) {
     root.render(
       createElement(HostPanels, {
         machineId: "m1",
+        projects: [],
         active: true,
         screen: "command",
         visited: ["command"],

@@ -28,7 +28,7 @@ vi.mock("../../sessions", () => import("../../sessions/ui/HarnessIcon"));
 vi.mock("../../projects", () => import("../../projects/ui/SearchableProjectPicker"));
 
 const invoke = vi.fn();
-const ask = vi.fn(async () => true);
+const ask = vi.fn(async (..._args: unknown[]) => true);
 vi.mock("../model/mcpConfigTarget", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../model/mcpConfigTarget")>();
   return {
@@ -65,6 +65,7 @@ function makeHub(over: Partial<McpHub> = {}): McpHub {
     dismissError: vi.fn(),
     refresh: vi.fn(async () => {}),
     setMode: vi.fn(async () => {}),
+    repairLoading: vi.fn(async () => {}),
     setDirect: vi.fn(async () => {}),
     signIn: vi.fn(async () => {}),
     signOut: vi.fn(async () => {}),

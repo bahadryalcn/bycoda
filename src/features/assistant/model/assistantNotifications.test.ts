@@ -33,7 +33,6 @@ function fixture() {
   const advance = (ms: number) => (clock += ms);
   const ports = { request, deliver, lead, projectPaths, current, now, storage: localStorage };
   return { ...ports, advance, ports, pump: new AssistantNotificationDelivery(ports) };
-  return { ...ports, ports, pump: new AssistantNotificationDelivery(ports) };
 }
 it("reads the full notification from the polled snapshot and only for an enabled, set-up profile", () => {
   expect(currentNotification(snapshot, "event-one")).toEqual(notification);

@@ -29,14 +29,7 @@ describe("addTag", () => {
         })),
       },
     });
-    const result = await addTag(
-      asClient(client),
-      [
-        { id: "p1", tags: ["vip"] },
-        { id: "p2", tags: [] },
-      ],
-      "lead",
-    );
+    const result = await addTag(asClient(client), [{ id: "p1" }, { id: "p2" }], "lead");
     expect(result.done).toBe(2);
     expect(client.people.update).toHaveBeenCalledWith({
       personId: "p1",

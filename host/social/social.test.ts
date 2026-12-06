@@ -2863,7 +2863,7 @@ describe("Merkezi sosyal servis", () => {
     ]);
     const optedOut = (await s.social.list<SocialContact>("contact"))
       .filter((contact) => contact.optedOut)
-      .map((contact) => contact.handle ?? contact.name)
+      .map((contact) => contact.name)
       .sort();
     expect(optedOut).toEqual(["bare", "phrase"]);
   });

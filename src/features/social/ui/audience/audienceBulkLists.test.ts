@@ -72,14 +72,7 @@ describe("runPerPerson", () => {
 describe("addTag", () => {
   it("trims the tag, leaves a person who already has it unchanged and asks once per person", async () => {
     const client = clientMock();
-    const result = await addTag(
-      asClient(client),
-      [
-        { id: "p1", tags: ["vip"] },
-        { id: "p1", tags: ["vip"] },
-      ],
-      "  vip ",
-    );
+    const result = await addTag(asClient(client), [{ id: "p1" }, { id: "p1" }], "  vip ");
     expect(result.done).toBe(1);
     expect(client.people.update).toHaveBeenCalledTimes(1);
     expect(client.people.update).toHaveBeenCalledWith({ personId: "p1", patch: { tags: ["vip"] } });
@@ -95,14 +88,7 @@ describe("addTag", () => {
         }),
       },
     });
-    const result = await addTag(
-      asClient(client),
-      [
-        { id: "p1", tags: [] },
-        { id: "p2", tags: [] },
-      ],
-      "lead",
-    );
+    const result = await addTag(asClient(client), [{ id: "p1" }, { id: "p2" }], "lead");
     expect(result).toEqual({ done: 1, failed: [{ personId: "p1", reason: "Locked." }] });
   });
 });

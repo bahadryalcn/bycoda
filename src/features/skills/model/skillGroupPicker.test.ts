@@ -15,7 +15,7 @@ import {
 } from "./skillGroupPicker";
 import type { Skill } from "./skills";
 it("gives AI-proposed groups commands no other group uses", () => {
-  const proposal = [
+  const proposal: { name: string; skillNames: string[]; invocation?: string }[] = [
     { name: "testing", skillNames: ["a"] },
     { name: "", skillNames: ["b"] },
     { name: "", skillNames: ["c"] },

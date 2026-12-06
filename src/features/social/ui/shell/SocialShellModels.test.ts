@@ -136,6 +136,7 @@ function render(id: string) {
     retry: vi.fn(),
     shellFor: () => shell,
     projectFor: () => `${id}-project`,
+    projectsFor: () => [{ id: `${id}-project`, name: id, cwd: `/work/${id}` }],
   });
   return act(async () =>
     root.render(

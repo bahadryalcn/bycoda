@@ -40,6 +40,7 @@ async function fixture(providerSessionId?: string) {
         harness: "claude",
         model: "claude:test",
         runtimeMode: "supervised",
+        modelSettings: {},
         blocks: [
           { id: "user", role: "user", text: "Plan it" },
           { id: "tasks", role: "tasks", text: "", taskList },
