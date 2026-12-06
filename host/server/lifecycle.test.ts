@@ -105,6 +105,24 @@ describe("host shutdown drains", () => {
     expect(closing.pendingDrains()).toEqual([]);
   });
 
+  it("restores and closes the Tailscale phone listener like the LAN one (#1511)", async () => {
+    const server = new EventEmitter();
+    const mobileTailnet = { start: vi.fn(async () => undefined), close: vi.fn(async () => {}) };
+    const runtime = await createLifecycleRuntime(
+      dependenciesWith({
+        server,
+        mobileTailnet,
+        browserRuntime: { schedulePrewarm: () => () => undefined },
+      }) as never,
+      () => undefined,
+    );
+    server.emit("listening");
+    await runtime.startup;
+    expect(mobileTailnet.start).toHaveBeenCalledOnce();
+    await runtime.closeResources();
+    expect(mobileTailnet.close).toHaveBeenCalledOnce();
+  });
+
   it("waits for Assistant room commands to close on shutdown (#1099)", async () => {
     let finish!: () => void;
     const commandsClosed = new Promise<void>((resolve) => {
