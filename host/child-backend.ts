@@ -491,7 +491,18 @@ export class HostChildBackend implements ChildBackend {
           }
           return stdout as T;
         } catch (error) {
-          if (originSlot) this.httpTargets.retainUnknown(originSlot);
+          if (originSlot) {
+            // A status query starts no service (it fails whenever none runs), so its slot is free.
+            let released = false;
+            if ((args.args as string[])[1] === "status")
+              try {
+                this.httpTargets.releaseUnused(originSlot);
+                released = true;
+              } catch {
+                /* an observed origin stays retained below */
+              }
+            if (!released) this.httpTargets.retainUnknown(originSlot);
+          }
           throw error;
         }
       }
