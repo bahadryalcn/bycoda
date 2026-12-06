@@ -28,6 +28,7 @@ import {
   type MotionValue,
   type Transition,
 } from "motion/react";
+import { useT } from "../../../i18n";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./donut-chart.module.css";
 
@@ -344,6 +345,7 @@ export function DonutChart({
   ref,
   className,
 }: DonutChartProps) {
+  const t = useT();
   const reduced = useReducedMotionSafe();
   const figure = useRef<HTMLElement>(null);
   useImperativeHandle(ref, () => figure.current as HTMLElement);
@@ -703,13 +705,16 @@ export function DonutChart({
   const members = (item: Slice) =>
     item.members
       ? item.members.length > 2
-        ? `${item.members
-            .slice(0, 2)
-            .map((member) => member.label)
-            .join(", ")} and ${item.members.length - 2} more`
-        : item.members.map((member) => member.label).join(" and ")
+        ? t("{p0}, {p1} and {p2} more", {
+            p0: item.members[0]!.label,
+            p1: item.members[1]!.label,
+            p2: item.members.length - 2,
+          })
+        : item.members.length === 2
+          ? t("{p0} and {p1}", { p0: item.members[0]!.label, p1: item.members[1]!.label })
+          : item.members.map((member) => member.label).join(" ")
       : null;
-  const ringLabel = `${label}. Use the arrow keys to read each segment.`;
+  const ringLabel = t("{p0}. Use the arrow keys to read each segment.", { p0: label });
 
   return (
     <figure

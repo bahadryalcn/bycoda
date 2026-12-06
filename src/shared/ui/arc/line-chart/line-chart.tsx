@@ -27,6 +27,7 @@ import {
   useTransform,
   type MotionValue,
 } from "motion/react";
+import { useT } from "../../../i18n";
 import { motionTokens } from "../lib/motion-tokens";
 import { useStableCallback } from "../../../hooks/useStableCallback";
 import { useHoverIntent } from "../../Tooltip";
@@ -326,6 +327,7 @@ export function LineChart({
   ref,
   className,
 }: LineChartProps) {
+  const t = useT();
   const reduced = useReducedMotionSafe();
   const figure = useRef<HTMLElement>(null);
   const plot = useRef<HTMLDivElement>(null);
@@ -651,10 +653,22 @@ export function LineChart({
     ? `${reading.label}: ${visible.map((line) => `${line.label} ${format(reading.values[line.key] ?? 0, line)}`).join(", ")}`
     : empty
       ? emptyLabel
-      : `${visible.length} of ${series.length} series shown`;
+      : t("{p0} of {p1} series shown", { p0: visible.length, p1: series.length });
   const summary = empty
-    ? `${label}. ${emptyLabel}.`
-    : `${label}, ${data[0]!.label} to ${data[last]!.label}. ${visible.map((line) => `${line.label}, latest ${format(data[last]!.values[line.key] ?? 0, line)}`).join(". ")}.`;
+    ? t("{p0}. {p1}.", { p0: label, p1: emptyLabel })
+    : t("{p0}, {p1} to {p2}. {p3}.", {
+        p0: label,
+        p1: data[0]!.label,
+        p2: data[last]!.label,
+        p3: visible
+          .map((line) =>
+            t("{p0}, latest {p1}", {
+              p0: line.label,
+              p1: format(data[last]!.values[line.key] ?? 0, line),
+            }),
+          )
+          .join(". "),
+      });
   const picks = axisPicks(data, plotWidth);
   const allHidden = !empty && visible.length === 0;
   const tipX = reduced ? tipTargetX : tipSpringX,
