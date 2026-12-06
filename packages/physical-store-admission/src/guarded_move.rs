@@ -85,28 +85,6 @@ fn copy_difference(source: &[SnapshotEntry], copy: &[SnapshotEntry]) -> Option<&
     None
 }
 
-#[cfg(test)]
-mod tests {
-    use super::same_modified;
-    use std::time::{Duration, UNIX_EPOCH};
-
-    fn at(seconds: u64, nanos: u32) -> Option<cap_std::time::SystemTime> {
-        Some(cap_std::time::SystemTime::from_std(
-            UNIX_EPOCH + Duration::new(seconds, nanos),
-        ))
-    }
-
-    #[test]
-    fn modified_time_matches_within_destination_granularity() {
-        // ext4 keeps nanoseconds; HFS+ and ext2 keep whole seconds, FAT even seconds.
-        assert!(same_modified(&at(100, 183_381_631), &at(100, 0)));
-        assert!(same_modified(&at(101, 900_000_000), &at(100, 0)));
-        assert!(!same_modified(&at(103, 0), &at(100, 0)));
-        assert!(same_modified(&None, &None));
-        assert!(!same_modified(&at(1, 0), &None));
-    }
-}
-
 /// On success the original source remains in recovery under `source`. On error,
 /// inspect the returned phase and retain both private directories and receipt.
 /// Receipt bytes must identify original, stage, recovery and destination paths.
@@ -244,4 +222,26 @@ pub fn move_with_recovery(
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_modified;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    fn at(seconds: u64, nanos: u32) -> Option<cap_std::time::SystemTime> {
+        Some(cap_std::time::SystemTime::from_std(
+            UNIX_EPOCH + Duration::new(seconds, nanos),
+        ))
+    }
+
+    #[test]
+    fn modified_time_matches_within_destination_granularity() {
+        // ext4 keeps nanoseconds; HFS+ and ext2 keep whole seconds, FAT even seconds.
+        assert!(same_modified(&at(100, 183_381_631), &at(100, 0)));
+        assert!(same_modified(&at(101, 900_000_000), &at(100, 0)));
+        assert!(!same_modified(&at(103, 0), &at(100, 0)));
+        assert!(same_modified(&None, &None));
+        assert!(!same_modified(&at(1, 0), &None));
+    }
 }
