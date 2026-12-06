@@ -260,4 +260,30 @@ describe("releaseAwaitingApproval", () => {
     await releaseAwaitingApproval(s, "draftId", "draft-1");
     expect(seen).toEqual(["held:queued"]);
   });
+
+  it("keeps a held campaign job's future time and moves a past one to now", async () => {
+    const future = job({
+      id: "future",
+      status: "review",
+      reviewReason: "awaiting_approval",
+      scheduledAt: 900,
+    });
+    const past = job({
+      id: "past",
+      status: "review",
+      reviewReason: "awaiting_approval",
+      scheduledAt: 10,
+    });
+    const s = {
+      now: () => 50,
+      writeJob: async (value: SocialJob) => value,
+      jobArchive: {
+        jobPages: async function* () {
+          yield [future, past];
+        },
+      },
+    } as never;
+    await releaseAwaitingApproval(s, "campaignId", "campaign-1");
+    expect([future.scheduledAt, past.scheduledAt]).toEqual([900, 50]);
+  });
 });

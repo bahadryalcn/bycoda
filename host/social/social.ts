@@ -2648,8 +2648,12 @@ export class SocialService implements SocialServiceApi {
           throw new Error(
             "A dispatched send cannot be recalled. Stop the account to prevent later sends.",
           );
-        if (job.status === "queued") {
+        if (
+          job.status === "queued" ||
+          (job.status === "review" && job.reviewReason === "awaiting_approval")
+        ) {
           job.status = "cancelled";
+          delete job.reviewReason;
           job.error = "Cancelled by user/session.";
           await this.writeJob(job);
         }
@@ -5505,7 +5509,8 @@ export class SocialService implements SocialServiceApi {
     if (
       !initial ||
       initial.expiresAt === undefined ||
-      initial.expiresAt > this.now() + 60000 ||
+      // Only a credential without a refresh token can belong to a platform that renews early.
+      initial.expiresAt > this.now() + refreshLeadMs(!initial.refreshToken) ||
       !this.refreshCredential
     )
       return initial;
@@ -5514,17 +5519,19 @@ export class SocialService implements SocialServiceApi {
       if (
         !credential ||
         credential.expiresAt === undefined ||
-        credential.expiresAt > this.now() + 60000
+        credential.expiresAt > this.now() + refreshLeadMs(!credential.refreshToken)
       )
         return credential;
       const account = await this.get<SocialAccount>("account", accountId);
       if (account.platform === "x" && account.connection !== "browser" && !account.xApiProduct)
         return undefined;
+      const renewsItself = renewsAccessToken(account.platform);
       if (
+        credential.expiresAt > this.now() + refreshLeadMs(renewsItself) ||
         !account.connected ||
         account.paused ||
         account.connection === "browser" ||
-        (!credential.refreshToken && !renewsAccessToken(account.platform)) ||
+        (!credential.refreshToken && !renewsItself) ||
         account.executorId !== this.store.environmentId ||
         !enabledOAuthPlatform(account.platform)?.refresh
       )
@@ -5544,6 +5551,8 @@ export class SocialService implements SocialServiceApi {
         refreshed = await this.refreshCredential!(account, credential);
       } catch (error) {
         await this.recordRefreshFailure(account, failed, error);
+        // An early renewal that failed leaves its still-valid token in use until a retry works.
+        if (renewsItself && credential.expiresAt > this.now()) return credential;
         throw new SocialPlatformError("expired");
       }
       // The provider may have rotated the refresh token, so the old one is already dead:
@@ -5893,7 +5902,7 @@ export class SocialService implements SocialServiceApi {
             account.connection !== "browser" &&
             account.executorId === this.store.environmentId &&
             account.expiresAt !== undefined &&
-            account.expiresAt <= this.now() + 60000 &&
+            account.expiresAt <= this.now() + refreshLeadMs(renewsAccessToken(account.platform)) &&
             enabledOAuthPlatform(account.platform)?.refresh !== undefined,
         );
         // Accounts whose refresh already failed never hold the barrier: a rejected grant waits

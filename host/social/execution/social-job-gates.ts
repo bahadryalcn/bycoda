@@ -119,7 +119,8 @@ export async function releaseAwaitingApproval(
     for (const job of page) {
       job.status = "queued";
       delete job.reviewReason;
-      job.scheduledAt = s.now();
+      // A campaign job keeps its intended future publish time; a held reply (due already) goes now.
+      job.scheduledAt = Math.max(job.scheduledAt, s.now());
       await s.writeJob(job);
     }
 }
