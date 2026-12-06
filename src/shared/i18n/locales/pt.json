@@ -1,4 +1,7 @@
 {
+  "YouTube titles cannot contain < or > characters.": "Os títulos do YouTube não podem conter os caracteres < ou >.",
+  "YouTube descriptions cannot contain < or > characters.": "As descrições do YouTube não podem conter os caracteres < ou >.",
+  "YouTube descriptions can be at most {p0} bytes.": "As descrições do YouTube podem ter no máximo {p0} bytes.",
   "That combination is not a valid shortcut": "Essa combinação não é um atalho válido",
   "{p0} needs a number key from 1 to 8": "{p0} precisa de uma tecla numérica de 1 a 8",
   "Already used by {p0}": "Já usado por {p0}",

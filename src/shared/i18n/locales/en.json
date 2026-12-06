@@ -1,4 +1,7 @@
 {
+  "YouTube titles cannot contain < or > characters.": "YouTube titles cannot contain < or > characters.",
+  "YouTube descriptions cannot contain < or > characters.": "YouTube descriptions cannot contain < or > characters.",
+  "YouTube descriptions can be at most {p0} bytes.": "YouTube descriptions can be at most {p0} bytes.",
   "That combination is not a valid shortcut": "That combination is not a valid shortcut",
   "{p0} needs a number key from 1 to 8": "{p0} needs a number key from 1 to 8",
   "Already used by {p0}": "Already used by {p0}",

@@ -1,4 +1,7 @@
 {
+  "YouTube titles cannot contain < or > characters.": "YouTube 标题不能包含 < 或 > 字符。",
+  "YouTube descriptions cannot contain < or > characters.": "YouTube 说明不能包含 < 或 > 字符。",
+  "YouTube descriptions can be at most {p0} bytes.": "YouTube 说明最多 {p0} 字节。",
   "That combination is not a valid shortcut": "该组合不是有效的快捷键",
   "{p0} needs a number key from 1 to 8": "{p0} 需要 1 到 8 的数字键",
   "Already used by {p0}": "已被 {p0} 使用",

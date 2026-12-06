@@ -44,6 +44,7 @@ import {
 export const X_IMAGE_MAX = 4;
 export const META_IMAGE_MAX = 4;
 export const YOUTUBE_TITLE_MAX = 100;
+const YOUTUBE_DESCRIPTION_MAX_BYTES = 5000;
 export const REEL_SECONDS = { min: 4, max: 60 } as const;
 export const REEL_SIZE = { minWidth: 540, minHeight: 960 } as const;
 export const REEL_MIN_FPS = 23;
@@ -83,11 +84,14 @@ function isTelegramChannelBot(account: SocialAccount): boolean {
   );
 }
 
+/** Platforms whose API adapters enforce a caption limit counted in UTF-16 units, link included. */
+const API_CAPTION_PLATFORMS: ReadonlySet<string> = new Set(["tiktok", "instagram", "linkedin"]);
+
 /** Character limit for one variant: the configured limit, tightened by the platform's own rules. */
 export function characterLimit(
   account: SocialAccount,
   policies: SocialPolicies | undefined,
-  shape: { reel?: boolean; hasMedia?: boolean },
+  shape: { reel?: boolean; hasMedia?: boolean; tiktokPhoto?: boolean },
 ): number | undefined {
   const configured = socialLimit(
     effectiveSocialPolicy(policies ?? DEFAULT_SOCIAL_POLICIES, account.platform),
@@ -95,13 +99,23 @@ export function characterLimit(
   );
   if (account.platform === "facebook" && account.connection !== "browser" && shape.reel)
     return Math.min(configured ?? Infinity, 2200);
+  // The API adapters refuse longer captions, so the composer says so before the post is saved.
+  if (API_CAPTION_PLATFORMS.has(account.platform) && account.connection !== "browser") {
+    const own =
+      account.platform === "linkedin"
+        ? 3000
+        : account.platform === "tiktok" && shape.tiktokPhoto
+          ? 4000
+          : 2200;
+    return Math.min(configured ?? Infinity, own);
+  }
   if (isTelegramChannelBot(account))
     return Math.min(configured ?? Infinity, shape.hasMedia ? 1024 : 4096);
   if (account.platform === "x") return Math.min(configured ?? Infinity, X_POST_WEIGHT_LIMIT);
   return configured;
 }
 
-/** Platform count: text plus link. Telegram channel bot posts and API Facebook Reels count UTF-16 units. */
+/** Platform count: text plus link. Telegram channel bot posts, API Facebook Reels and API TikTok, Instagram and LinkedIn captions count UTF-16 units. */
 export function characterCount(
   account: SocialAccount,
   text: string,
@@ -112,7 +126,8 @@ export function characterCount(
   if (account.platform === "x") return xPostWeight(content);
   const utf16 =
     isTelegramChannelBot(account) ||
-    (account.platform === "facebook" && account.connection !== "browser" && shape.reel);
+    (account.platform === "facebook" && account.connection !== "browser" && shape.reel) ||
+    (API_CAPTION_PLATFORMS.has(account.platform) && account.connection !== "browser");
   return utf16 ? content.length : socialCharacterCount(content);
 }
 
@@ -354,12 +369,22 @@ export function tiktokProblems(
   return problems;
 }
 
+/** What the YouTube API adapter refuses in a description: angle brackets and more than 5000 UTF-8 bytes. */
+export function youtubeDescriptionProblems(description: string): string[] {
+  if (/[<>]/.test(description))
+    return [t("YouTube descriptions cannot contain < or > characters.")];
+  return new TextEncoder().encode(description).length > YOUTUBE_DESCRIPTION_MAX_BYTES
+    ? [t("YouTube descriptions can be at most {p0} bytes.", { p0: YOUTUBE_DESCRIPTION_MAX_BYTES })]
+    : [];
+}
+
 export function youtubeProblems(options: PlatformDraft["youtube"], probe?: MediaProbe): string[] {
   const problems: string[] = [];
   const title = options?.title?.trim() ?? "";
   if (!title) problems.push(t("Enter a YouTube title."));
   else if (title.length > YOUTUBE_TITLE_MAX)
     problems.push(t("YouTube titles can be at most {p0} characters.", { p0: YOUTUBE_TITLE_MAX }));
+  else if (/[<>]/.test(title)) problems.push(t("YouTube titles cannot contain < or > characters."));
   if (!options?.privacy) problems.push(t("Choose YouTube privacy."));
   if (options?.madeForKids === undefined)
     problems.push(t("Say whether the video is made for kids."));
@@ -456,6 +481,7 @@ export function draftProblems(input: RuleInput): Problem[] {
     const limit = characterLimit(account, input.snapshot?.policies, {
       reel: draft.platform[account.id]?.facebook?.target === "reel",
       hasMedia: draft.media.length > 0,
+      tiktokPhoto: draft.platform[account.id]?.tiktok?.mediaType === "photo",
     });
     const platform = draft.platform[account.id];
     const story = isInstagramStory(account, draft);
@@ -560,6 +586,10 @@ export function draftProblems(input: RuleInput): Problem[] {
         add(text);
     if (account.platform === "youtube")
       for (const text of youtubeProblems(platform?.youtube, videoProbe(draft.media))) add(text);
+    if (account.platform === "youtube" && account.connection !== "browser") {
+      const description = [draft.text.trim(), withUtm(link, draft.utm)].filter(Boolean).join("\n");
+      for (const text of youtubeDescriptionProblems(description)) add(text);
+    }
     if (account.platform === "reddit") {
       for (const text of redditProblems(platform?.reddit)) add(text);
       if (draft.repeat.enabled) add(t("Turn off repeat for Reddit posts."));

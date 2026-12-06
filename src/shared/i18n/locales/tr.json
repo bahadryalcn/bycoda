@@ -1,4 +1,7 @@
 {
+  "YouTube titles cannot contain < or > characters.": "YouTube başlıkları < veya > karakterlerini içeremez.",
+  "YouTube descriptions cannot contain < or > characters.": "YouTube açıklamaları < veya > karakterlerini içeremez.",
+  "YouTube descriptions can be at most {p0} bytes.": "YouTube açıklamaları en fazla {p0} bayt olabilir.",
   "That combination is not a valid shortcut": "Bu kombinasyon geçerli bir kısayol değil",
   "{p0} needs a number key from 1 to 8": "{p0} için 1 ile 8 arasında bir rakam tuşu gerekir",
   "Already used by {p0}": "Zaten {p0} tarafından kullanılıyor",

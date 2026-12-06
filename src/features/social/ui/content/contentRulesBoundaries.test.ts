@@ -9,11 +9,13 @@ import { emptyDraft, type ContentDraft, type ContentMedia } from "./contentDraft
 import {
   buildVariants,
   characterCount,
+  characterLimit,
   draftProblems,
   mediaProblems,
   redditProblems,
   reelProblems,
   tiktokProblems,
+  youtubeDescriptionProblems,
   youtubeProblems,
   type RuleInput,
 } from "./contentRules";
@@ -546,5 +548,29 @@ describe("buildVariants shape", () => {
       height: 0,
       frameRate: 30,
     });
+  });
+});
+
+describe("API caption limits and YouTube description rules", () => {
+  it("limits TikTok, Instagram and LinkedIn API captions like their adapters", () => {
+    const api = (platform: "tiktok" | "instagram" | "linkedin", connection = "oauth") =>
+      account({ id: platform, platform, connection: connection as SocialAccount["connection"] });
+    expect(characterLimit(api("tiktok"), undefined, {})).toBe(2200);
+    expect(characterLimit(api("tiktok"), undefined, { tiktokPhoto: true })).toBe(4000);
+    expect(characterLimit(api("instagram"), undefined, {})).toBe(2200);
+    expect(characterLimit(api("linkedin"), undefined, {})).toBe(3000);
+    expect(characterLimit(api("instagram", "browser"), undefined, {})).toBeUndefined();
+    expect(characterCount(api("instagram"), "😀")).toBe(2);
+  });
+
+  it("refuses YouTube descriptions with angle brackets or more than 5000 UTF-8 bytes", () => {
+    expect(youtubeDescriptionProblems("fine")).toEqual([]);
+    expect(youtubeDescriptionProblems("<Button>")).toEqual([
+      "YouTube descriptions cannot contain < or > characters.",
+    ]);
+    expect(youtubeDescriptionProblems("é".repeat(2501))).toEqual([
+      "YouTube descriptions can be at most 5000 bytes.",
+    ]);
+    expect(youtubeDescriptionProblems("é".repeat(2500))).toEqual([]);
   });
 });
