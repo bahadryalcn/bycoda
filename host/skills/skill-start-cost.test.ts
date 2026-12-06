@@ -82,6 +82,7 @@ it("measures only descriptions after applying source, provider, precedence and e
   });
   expect(rows[5]).toMatchObject({ certainty: "controlled" });
   expect(rows[5].skills).toContainEqual({ name: "winner", descriptionCharacters: 8 });
+  expect(rows[6]).toMatchObject({ provider: "omp", certainty: "observed" });
   expect(rows[2]).toMatchObject({ certainty: "unknown" });
   expect((await measurement(target, null)).skills).toContainEqual({
     name: "winner",
@@ -95,9 +96,17 @@ it("reports observed discovery before effective launch restrictions", async () =
     certainty: "observed",
     skills: [],
   });
+  await expect(measurement("omp")).resolves.toMatchObject({
+    certainty: "observed",
+    skills: [],
+  });
   await writeSkill(project, ".agents/skills", "targeted", "metadata", { target: HARNESSES[0] });
   await expect(measurement(explicitPathsProvider)).resolves.toMatchObject({
     certainty: "controlled",
+    skills: [],
+  });
+  await expect(measurement("omp")).resolves.toMatchObject({
+    certainty: "observed",
     skills: [],
   });
 });

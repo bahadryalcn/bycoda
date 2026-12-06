@@ -141,7 +141,7 @@ async function discoverCommands(
   );
 }
 
-/** Preserve the provider's configured/package skills; never reconstruct its catalog from our disk scan. */
+/** Preserve stock Pi's configured/package skills; never reconstruct its catalog from our disk scan. */
 export async function allowedPiSkillPaths(
   flavor: PiFlavor,
   cwd: string,
@@ -149,13 +149,8 @@ export async function allowedPiSkillPaths(
   signal?: AbortSignal,
   retirementOwnerKey?: string,
 ): Promise<string[]> {
-  const data = await discoverCommands(
-    flavor,
-    cwd,
-    flavor.id === "omp" ? "get_available_commands" : "get_commands",
-    signal,
-    retirementOwnerKey,
-  );
+  if (flavor.id !== "pi") throw new Error("Skill path probing requires stock Pi.");
+  const data = await discoverCommands(flavor, cwd, "get_commands", signal, retirementOwnerKey);
   return allowedPiSkillPathsFromData(data, policy);
 }
 
