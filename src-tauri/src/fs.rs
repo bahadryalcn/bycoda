@@ -4292,6 +4292,11 @@ fn git_discard_selection_for(root: &Path, relatives: Option<&[String]>) -> Resul
     if relatives.is_some_and(|paths| paths.len() > 100_000) {
         return Err("Too many Git paths".into());
     }
+    if let Some(nested) = relatives.and_then(|paths| paths.iter().find(|p| p.ends_with('/'))) {
+        return Err(format!(
+            "{nested} is a separate repository; discard its changes there"
+        ));
+    }
     let selected = relatives
         .map(|paths| {
             paths
@@ -4307,7 +4312,10 @@ fn git_discard_selection_for(root: &Path, relatives: Option<&[String]>) -> Resul
         .files
         .into_iter()
         .filter(|file| {
+            // Git lists an untracked nested repository or in-tree worktree as one `dir/` record
+            // and never descends into it: Discard all leaves it alone.
             file.unstaged
+                && !file.relative.ends_with('/')
                 && selected
                     .as_ref()
                     .is_none_or(|paths| paths.contains(&file.relative))
@@ -11758,6 +11766,30 @@ mod tests {
         );
         assert_eq!(git_run(&dir.0, &["show", ":a[1].txt"]).unwrap(), "staged\n");
         assert!(!dir.0.join("new.txt").exists());
+    }
+
+    #[test]
+    fn git_discard_all_leaves_an_untracked_nested_repository_alone() {
+        let dir = tmp("git-discard-nested");
+        if !init_git_commit(&dir.0, &[("a.txt", "base\n")]) {
+            return;
+        }
+        std::fs::write(dir.0.join("a.txt"), "draft\n").unwrap();
+        std::fs::write(dir.0.join("loose.txt"), "loose\n").unwrap();
+        let nested = dir.0.join("nested");
+        std::fs::create_dir(&nested).unwrap();
+        assert!(git_run(&nested, &["init", "-q"]).is_some());
+        std::fs::write(nested.join("inside.txt"), "inside\n").unwrap();
+        assert!(git_discard_selection_for(&dir.0, Some(&["nested/".into()]))
+            .unwrap_err()
+            .contains("separate repository"));
+        git_discard_all_for(&dir.0).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("a.txt")).unwrap(),
+            "base\n"
+        );
+        assert!(!dir.0.join("loose.txt").exists());
+        assert!(nested.join("inside.txt").exists());
     }
 
     #[test]
