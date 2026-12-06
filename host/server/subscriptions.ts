@@ -272,8 +272,11 @@ export function createSubscriptionsRuntime(
                   dependencies.engine.store.projectVersion(projectId),
                 );
             }
+            const rewindKept = target.tail === true && target.rewindKept === true;
             const tailKey =
-              target.tail === true ? tailStreamKey(principalId, target.sessionId) : undefined;
+              target.tail === true
+                ? tailStreamKey(principalId, target.sessionId, rewindKept)
+                : undefined;
             // An incremental read of a windowed tail stream keeps the window's first block.
             const windowStart =
               tailKey && !context.forceSnapshot
@@ -294,7 +297,9 @@ export function createSubscriptionsRuntime(
                 ),
             );
             const sync =
-              tailKey && read.kind !== "unchanged" ? streamDeltas.encode(tailKey, read) : read;
+              tailKey && read.kind !== "unchanged"
+                ? streamDeltas.encode(tailKey, read, rewindKept)
+                : read;
             sourceEpoch = sync.kind === "unchanged" ? sync.sourceEpoch : sync.value.sourceEpoch;
             if (sync.kind === "unchanged")
               return {

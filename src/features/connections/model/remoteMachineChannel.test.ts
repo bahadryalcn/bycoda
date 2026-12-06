@@ -1239,6 +1239,57 @@ it("opens a tail stream only on a capable host and rebuilds its compact deltas",
   stop();
 });
 
+it("asks for a kept rewind archive only on a capable host and puts it back into each delta", async () => {
+  const { emit, calls } = nativeFixture("ws-rewind");
+  vi.mocked(cachedRemoteCapabilities).mockReturnValue([
+    "transport.ws.sessions.v2",
+    "transport.ws.bulk.v2",
+    "transport.ws.sessions.tail.v1",
+    "transport.ws.sessions.tail.rewindKept.v1",
+  ]);
+  const listener = vi.fn((changes: import("./protocol").MachineChanges) => ({
+    appliedRevision: changes.sessions[0].revision,
+  }));
+  const stop = subscribeRemoteMachineChannel(
+    "ws-rewind",
+    { inlineSync: true, sessions: [{ sessionId: "s", revision: 4 }] },
+    listener,
+  );
+  await flushNative();
+  expect(calls("subscriptions.open")[0]?.[1]).toMatchObject({
+    target: { kind: "session", sessionId: "s", tail: true, rewindKept: true },
+  });
+  const rewindHistory = [{ id: "r1", createdAt: 1, fromBlockId: "a", blocks: [] }];
+  const first = streamView(5);
+  first.session = { ...first.session, rewindHistory } as typeof first.session;
+  emit("session", "s", first);
+  await flushNative();
+  const {
+    session: { blocks: _blocks, ...session },
+    ...metadata
+  } = streamView(6);
+  emit(
+    "session",
+    "s",
+    {
+      kind: "delta",
+      base: 5,
+      value: { ...metadata, session },
+      blockIds: [],
+      blocks: [],
+      rewindHistoryKept: true,
+    },
+    2,
+    "delta",
+  );
+  await flushNative();
+  expect(listener.mock.calls[1]![0].sessions[0].sync).toMatchObject({
+    kind: "delta",
+    value: { session: { rewindHistory } },
+  });
+  stop();
+});
+
 it("keeps the other WebSocket streams when one consumer fails with a non-transport error", async () => {
   const { port, emit, calls } = nativeFixture("ws-isolated");
   const errors = vi.fn();

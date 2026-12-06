@@ -2,6 +2,7 @@ import {
   HOST_OPERATOR_CAPABILITY,
   HOST_ORCHESTRATE_CAPABILITY,
 } from "../../src/features/sessions/model/hostWorkModes";
+import { STREAM_REWIND_KEPT_CAPABILITY } from "../../src/features/connections/model/sessionStreamDelta";
 import {
   HOST_PROTOCOL_VERSION,
   providerSteerCapability,
@@ -137,6 +138,7 @@ export function createEnvironmentRuntime(
         "transport.ws.devices.video.v1",
         "devices.touch.v1",
         "transport.ws.sessions.tail.v1",
+        STREAM_REWIND_KEPT_CAPABILITY,
         "transport.ws.projects.delta.v1",
         "sessions.approvalOccurrence.v1",
         "sessions.approvalGrants.v1",

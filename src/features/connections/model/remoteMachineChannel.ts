@@ -33,6 +33,7 @@ import {
 } from "../../../shared/model/host-contracts";
 import { createTauriHostConnection } from "../../../platform/tauri/hostConnection";
 import {
+  STREAM_REWIND_KEPT_CAPABILITY,
   STREAM_TAIL_CAPABILITY,
   createStreamDeltaState,
   expandStreamDelta,
@@ -548,7 +549,7 @@ function sessionStreamUpdate(
     const value = sessionSnapshot(data, id, !!tail);
     if (metadata.revision !== undefined && metadata.revision !== value.revision)
       throw new Error("Host snapshot revision changed");
-    if (tail) rememberStreamSnapshot(tail, value.session.blocks);
+    if (tail) rememberStreamSnapshot(tail, value.session.blocks, value.session);
     return { kind: "snapshot", value };
   }
   const delta = streamDeltaSchema.parse(tail ? expandStreamDelta(data, tail) : data) as Extract<
@@ -576,7 +577,12 @@ function sessionStreamUpdate(
   )
     throw new Error("Invalid changed transcript blocks");
   if (tail)
-    rememberStreamDelta(tail, delta.blockIds, delta.blocks as { id: string; text: string }[]);
+    rememberStreamDelta(
+      tail,
+      delta.blockIds,
+      delta.blocks as { id: string; text: string }[],
+      delta.value.session,
+    );
   return delta as unknown as Extract<SessionSync, { kind: "delta" }>;
 }
 
@@ -633,6 +639,12 @@ function transportDemand(machineId: string, channel: Channel): MachineChangesReq
         !!environmentId &&
         !!cachedRemoteCapabilities(environmentId)?.includes(STREAM_TAIL_CAPABILITY);
       const tailState = tail ? createStreamDeltaState() : undefined;
+      // An older Host refuses the unknown target option; one without the capability resends
+      // the whole rewind archive with every streamed delta.
+      const rewindKept =
+        tail &&
+        !!environmentId &&
+        !!cachedRemoteCapabilities(environmentId)?.includes(STREAM_REWIND_KEPT_CAPABILITY);
       const projectDelta =
         kind === "project" &&
         !!environmentId &&
@@ -647,7 +659,12 @@ function transportDemand(machineId: string, channel: Channel): MachineChangesReq
         release =
           kind === "session"
             ? route.runtime.retain(
-                { kind: "session", sessionId: id, ...(tail ? { tail: true as const } : {}) },
+                {
+                  kind: "session",
+                  sessionId: id,
+                  ...(tail ? { tail: true as const } : {}),
+                  ...(rewindKept ? { rewindKept: true as const } : {}),
+                },
                 {
                   parse: (data, metadata) => sessionStreamUpdate(data, id, metadata, tailState),
                   commit: async (update, input) => {

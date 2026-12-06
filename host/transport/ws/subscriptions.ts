@@ -68,17 +68,19 @@ const streamRetryMaxMs = 30_000;
 /** Data no retry can fix; consumers resync at once. */
 class StreamResyncRequired extends Error {}
 /**
- * The resource a target reads, without its wire-form options (`tail`, `delta`), so an
- * invalidation of the plain target also reaches the compact-form streams of it.
+ * The resource a target reads, without its wire-form options (`tail`, `delta`, `rewindKept`),
+ * so an invalidation of the plain target also reaches the compact-form streams of it.
  */
 function streamResource(target: HostStreamTarget): string {
   const {
     tail: _tail,
     delta: _delta,
+    rewindKept: _rewindKept,
     ...resource
   } = target as HostStreamTarget & {
     tail?: true;
     delta?: true;
+    rewindKept?: true;
   };
   return JSON.stringify(resource);
 }

@@ -12,11 +12,25 @@ type State = {
   texts: Map<string, string>;
   /** First block of a windowed stream; absent for a full-transcript stream. */
   firstId?: string;
+  /** The rewind archive the receiver holds, as the memoized projection that was sent. */
+  rewind: RewindArchive;
 };
 
-/** Sender-state key for one principal's tail stream of a session; ids may contain ":". */
-export function tailStreamKey(principalId: string, sessionId: string): string {
-  return JSON.stringify([principalId, sessionId]);
+type RewindArchive = { history: unknown; truncated: unknown };
+
+const rewindOf = (session: Record<string, unknown>): RewindArchive => ({
+  history: session.rewindHistory,
+  truncated: session.rewindHistoryTruncated,
+});
+
+/**
+ * Sender-state key for one principal's tail stream of a session; ids may contain ":". A
+ * stream that keeps an unchanged rewind archive (`rewindKept`) has its own state.
+ */
+export function tailStreamKey(principalId: string, sessionId: string, rewindKept = false): string {
+  return JSON.stringify(
+    rewindKept ? [principalId, sessionId, "rewindKept"] : [principalId, sessionId],
+  );
 }
 
 /** The session id inside a `tailStreamKey`. */
@@ -41,7 +55,13 @@ export class StreamDeltaEncoder {
       : undefined;
   }
 
-  encode(key: string, sync: SessionSync): SessionSync {
+  /**
+   * `rewindKept`: the receiver opened the stream with `target.rewindKept`, so a delta whose
+   * rewind archive is the one this stream sent last leaves it out and says so with
+   * `rewindHistoryKept`. Other receivers replace the whole session metadata from each delta
+   * and always get the archive.
+   */
+  encode(key: string, sync: SessionSync, rewindKept = false): SessionSync {
     if (sync.kind === "unchanged") return sync;
     if (sync.kind === "snapshot") {
       const blocks = sync.value.session.blocks;
@@ -50,6 +70,7 @@ export class StreamDeltaEncoder {
         ids: blocks.map((block) => block.id),
         texts: new Map(blocks.map((block) => [block.id, block.text])),
         firstId: sync.value.history ? blocks[0]?.id : undefined,
+        rewind: rewindOf(sync.value.session as unknown as Record<string, unknown>),
       });
       return sync;
     }
@@ -82,18 +103,38 @@ export class StreamDeltaEncoder {
       for (const id of texts.keys()) if (!kept.has(id)) texts.delete(id);
     }
     for (const block of sync.blocks) texts.set(block.id, block.text);
+    const session = sync.value.session as unknown as Record<string, unknown>;
+    const rewind = rewindOf(session);
+    // The projection is memoized per archive, so identity means the archive did not change.
+    const rewindKeptNow =
+      rewindKept &&
+      !!previous &&
+      previous.rewind.history === rewind.history &&
+      previous.rewind.truncated === rewind.truncated;
     this.states.set(key, {
       revision: sync.value.revision,
       ids: sync.blockIds,
       texts,
       firstId: previous ? previous.firstId : sync.partial ? sync.blockIds[0] : undefined,
+      rewind,
     });
     const { blockIds, ...rest } = sync;
+    let value = sync.value;
+    if (rewindKeptNow) {
+      const {
+        rewindHistory: _history,
+        rewindHistoryTruncated: _truncated,
+        ...kept
+      } = sync.value.session;
+      value = { ...sync.value, session: kept } as typeof value;
+    }
     return {
       ...rest,
+      value,
       ...(sameIds ? {} : { blockIds }),
       blocks,
       ...(appends.length ? { textAppends: appends } : {}),
+      ...(rewindKeptNow ? { rewindHistoryKept: true } : {}),
     } as unknown as SessionSync;
   }
 
