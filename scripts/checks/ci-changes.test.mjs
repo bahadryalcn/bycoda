@@ -38,16 +38,40 @@ test("docs are inert; shared application/native/fixture inputs keep their real d
   assert.equal(classifyChanges(["scripts/local-update/local_update.py"]).gates.python, true);
   assert(gates.every((gate) => classifyChanges(["pnpm-lock.yaml"]).gates[gate]));
   assert(gates.every((gate) => classifyChanges([".github/workflows/ci.yml"]).gates[gate]));
-  for (const file of ["src/app/shell/Sidebar.tsx", "host/notes.ts", "public/brand/logo.svg"]) {
+  for (const file of ["src/app/shell/Sidebar.tsx", "public/brand/logo.svg"]) {
     const result = classifyChanges([file]);
     assert.equal(result.gates.web, true);
     assert.equal(result.gates.host, true);
+    assert.equal(result.gates.browser, true);
     assert.equal(result.gates.native, false, file);
     assert.equal(result.gates.rpm, false, file);
   }
+  const hostOnly = classifyChanges(["host/notes.ts"]);
+  assert.equal(hostOnly.gates.host, true);
+  assert.equal(hostOnly.gates.scripts, true);
+  assert.equal(hostOnly.gates.web, false);
+  assert.equal(hostOnly.gates.browser, false);
+  assert.equal(hostOnly.gates.native, false);
+  assert.equal(hostOnly.gates.rpm, false);
+
+  const hostTestOnly = classifyChanges(["host/providers/provider-transport.test.ts"]);
+  assert.equal(hostTestOnly.gates.host, true);
+  assert.equal(hostTestOnly.gates.web, false);
+  assert.equal(hostTestOnly.gates.browser, false);
+  assert.equal(hostTestOnly.gates.scripts, false);
+
+  const hostWorkspace = classifyChanges(["host/workspaces/workspace-contracts.ts"]);
+  assert.equal(hostWorkspace.gates.host, true);
+  assert.equal(hostWorkspace.gates.web, true);
+  assert.equal(hostWorkspace.gates.browser, true);
+
+  const hostBrowser = classifyChanges(["host/sync/stream-delta.ts"]);
+  assert.equal(hostBrowser.gates.host, true);
+  assert.equal(hostBrowser.gates.browser, true);
+  assert.equal(hostBrowser.gates.web, false);
 });
 
-test("only desktop styles and Web unit tests can skip Host on a pull request", () => {
+test("desktop styles and Web unit tests skip Host while keeping Web, Browser and Scripts", () => {
   const webOnly = [
     "src/features/sessions/ui/SubagentRow.module.css",
     "src/shared/ui/Button.module.css",
@@ -55,10 +79,11 @@ test("only desktop styles and Web unit tests can skip Host on a pull request", (
     "src/features/workspace/model/workspaceTabGroups.test.ts",
   ];
   const pr = { pullRequest: true };
-  const selection = classifyChanges(webOnly, pr).gates;
-  assert.equal(selection.host, false);
-  for (const gate of ["web", "browser", "scripts"]) assert.equal(selection[gate], true);
-  assert.equal(classifyChanges(webOnly).gates.host, true);
+  for (const options of [pr, {}]) {
+    const selection = classifyChanges(webOnly, options).gates;
+    assert.equal(selection.host, false);
+    for (const gate of ["web", "browser", "scripts"]) assert.equal(selection[gate], true);
+  }
   for (const file of [
     "host/sessions/store.ts",
     "src/app/model/appUiControl.ts",
@@ -93,6 +118,13 @@ test("Host dependency and Rust include inventories keep required CI jobs selecte
     checked.add(file);
     assert.equal(classifyChanges([file], { pullRequest: true }).gates.host, true, file);
     pending.push(...(imports.get(file) ?? []));
+  }
+  for (const { from, to } of edges) {
+    if (from.startsWith("src/") && to.startsWith("host/")) {
+      const result = classifyChanges([to]);
+      assert.equal(result.gates.web, true, `${from} -> ${to}`);
+      assert.equal(result.gates.browser, true, `${from} -> ${to}`);
+    }
   }
 });
 
@@ -250,7 +282,7 @@ test("Git detection includes renamed old/new paths, deleted files, staged and un
   git("commit", "-qm", "desktop stylesheet only");
   const css = { root, base: cssBase, ci: true };
   assert.equal(detectChanges({ ...css, event: "pull_request" }).gates.host, false);
-  assert.equal(detectChanges({ ...css, event: "push" }).gates.host, true);
+  assert.equal(detectChanges({ ...css, event: "push" }).gates.host, false);
   assert(gates.every((gate) => detectChanges({ ...css, event: "merge_group" }).gates[gate]));
 });
 

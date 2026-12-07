@@ -20,6 +20,10 @@ const nativeEmbeddedInputs = new Set([
 ]);
 const desktopStyles = /^src\/(?:app\/|features\/[^/]+\/ui\/|shared\/ui\/|styles\/).+\.css$/;
 const webTest = /^src\/.+\.test\.ts$/;
+const hostTest = /^host\/.+\.test\.ts$/;
+// Host modules imported by desktop UI (`src/`) or browser fixtures (`tests/browser/`).
+const hostWebInputs = /^host\/workspaces\//;
+const hostBrowserInputs = /^host\/(?:browser|sync|workspaces)\//;
 
 // Documents the web bundle imports with `?raw`; tests assert on their text, so editing one
 // selects the same gates as a `src/` change.
@@ -31,7 +35,10 @@ const bundledDocuments = new Set([
   "docs/guides/third-party-data.md",
 ]);
 
-export function classifyChanges(paths, { full = false, reason, pullRequest = false } = {}) {
+export function classifyChanges(
+  paths,
+  { full = false, reason, pullRequest: _pullRequest = false } = {},
+) {
   const selected = Object.fromEntries(gates.map((gate) => [gate, false]));
   const files = [];
   const reasons = [];
@@ -81,13 +88,30 @@ export function classifyChanges(paths, { full = false, reason, pullRequest = fal
       select("scripts", "python");
       continue;
     }
-    // The Host imports src and script fixtures import Host helpers. Native
-    // checks need the inventoried Rust includes, not every production UI asset.
-    if (/^(src\/|host\/|public\/)/.test(file)) {
-      select("web", "browser", "scripts");
+    // Host tests only exercise the Host suite (except shared fixtures).
+    if (hostTest.test(file) && !file.startsWith("host/fixtures/")) {
+      select("host");
+      continue;
+    }
+    // Host production code always runs Host + Scripts; only inventoried cross-root
+    // consumers trigger Web, Browser, Native or RPM.
+    if (file.startsWith("host/")) {
+      select("host", "scripts");
       if (nativeEmbeddedInputs.has(file) || file.startsWith("host/fixtures/")) {
+        select("web", "browser", "native", "rpm");
+      } else {
+        if (hostWebInputs.test(file)) select("web");
+        if (hostBrowserInputs.test(file)) select("browser");
+      }
+      continue;
+    }
+    // The Host imports src and script fixtures import shared helpers. Native
+    // checks need the inventoried Rust includes, not every production UI asset.
+    if (/^(src\/|public\/)/.test(file)) {
+      select("web", "browser", "scripts");
+      if (nativeEmbeddedInputs.has(file)) {
         select("host", "native", "rpm");
-      } else if (!pullRequest || !(desktopStyles.test(file) || webTest.test(file))) {
+      } else if (!(desktopStyles.test(file) || webTest.test(file))) {
         select("host");
       }
       continue;

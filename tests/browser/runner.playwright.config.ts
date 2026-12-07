@@ -30,6 +30,12 @@ const directory = artifactPath(
 const baseURL = `http://127.0.0.1:${port}`;
 const setup = base.globalSetup;
 
+const requestedWorkers = Number(process.env.BYCODA_BROWSER_WORKERS ?? (process.env.CI ? 2 : 1));
+const workers =
+  suite.id === "render-budget" || !Number.isInteger(requestedWorkers) || requestedWorkers < 1
+    ? 1
+    : Math.min(requestedWorkers, 4);
+
 export default defineConfig({
   ...base,
   testDir: fileURLToPath(new URL("./", import.meta.url)),
@@ -38,7 +44,7 @@ export default defineConfig({
   outputDir: resolve(directory, "results"),
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  workers: 1,
+  workers,
   reporter: [["line"], ["json", { outputFile: resolve(directory, "report.json") }]],
   globalSetup: setup
     ? (Array.isArray(setup) ? setup : [setup]).map((path) =>
@@ -67,6 +73,12 @@ export default defineConfig({
     command: `node scripts/checks/browser-fixture-server.mjs --suite ${suite.id}`,
     url: `${baseURL}${suite.fixture.path}`,
     reuseExistingServer: false,
-    env: { BYCODA_BROWSER_PORT: String(port), BYCODA_BROWSER_RUN_DIR: directory },
+    env: {
+      BYCODA_BROWSER_PORT: String(port),
+      BYCODA_BROWSER_RUN_DIR: directory,
+      ...(process.env.BYCODA_BROWSER_SHARED_BUILD_ROOT
+        ? { BYCODA_BROWSER_SHARED_BUILD_ROOT: process.env.BYCODA_BROWSER_SHARED_BUILD_ROOT }
+        : {}),
+    },
   },
 });

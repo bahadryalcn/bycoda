@@ -35,8 +35,13 @@ try {
         console.log("Host portable: no unchanged reviewed graphs; integration covers every file");
         continue;
       }
-      // The macOS subset runs as one pull-request shard, whatever this job's count.
-      const shardCount = scope === "portable" || scope === "macos" ? 1 : count;
+      // The macOS subset runs as one shard, and the Windows subset runs in up to 3 shards.
+      const shardCount =
+        scope === "portable" || scope === "macos"
+          ? 1
+          : scope === "windows"
+            ? Math.min(count, 3)
+            : count;
       scopes.set(
         scope,
         await verifyShardCoverage(context, specifications, shardCount, `Host ${scope}`),
@@ -89,8 +94,11 @@ try {
   const macos = scopes.get("macos");
   for (const file of macos)
     assert(integration.has(file), `macOS file outside integration: ${file}`);
+  const windows = scopes.get("windows");
+  for (const file of windows)
+    assert(integration.has(file), `Windows file outside integration: ${file}`);
   console.log(
-    `Host scopes: ${portable.size} portable once + ${integration.size} integration per OS = ${all.size} files; no omissions or overlap; ${macos.size} macOS-specific on pull requests`,
+    `Host scopes: ${portable.size} portable once + ${integration.size} integration per OS = ${all.size} files; no omissions or overlap; ${macos.size} macOS-specific, ${windows.size} Windows-specific`,
   );
 } finally {
   if (previousScope === undefined) delete process.env.BYCODA_HOST_TEST_SCOPE;

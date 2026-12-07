@@ -127,7 +127,11 @@ export async function main(args = process.argv.slice(2)) {
     const suiteDirectory = join(directory, suite.id);
     mkdirSync(suiteDirectory, { recursive: true });
     const started = Date.now();
-    const env = { BYCODA_BROWSER_SUITE: suite.id, BYCODA_BROWSER_RUN_DIR: suiteDirectory };
+    const env = {
+      BYCODA_BROWSER_SUITE: suite.id,
+      BYCODA_BROWSER_RUN_DIR: suiteDirectory,
+      BYCODA_BROWSER_SHARED_BUILD_ROOT: join(directory, "shared-fixture-dist"),
+    };
     if (!values.list) env.BYCODA_BROWSER_PORT = String(await reservePort(suite.fixture.fixedPort));
     const command = [
       "--config",

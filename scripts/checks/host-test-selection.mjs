@@ -50,14 +50,15 @@ export function portableHostTests(root = hostTestRoot, manifest = reviewed) {
 // store reaches everything), so only the test's own imports count.
 const macosTestMarker = /darwin|mac ?os|launchd|launchctl|keychain|fsevents|apfs|osascript/i;
 const darwinBranch = /["'`]darwin["'`]/;
+const windowsTestMarker =
+  /win32|windows|powershell|pwsh|icacls|conpty|crlf|backslash|cmd\.exe|taskkill|named ?pipe|schtasks|appdata|pathext|guardian|symlink|junction/i;
+const win32Branch = /["'`]win32["'`]/;
 const relativeImport =
   /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](\.{1,2}\/[^"']*|\.{1,2})["']/g;
 
 const sourceExtensions = [".ts", ".tsx", ".mts", ".mjs", ".js"];
 
-// Pull requests run only these files on macOS; Linux and Windows still run every
-// file there, and macOS runs the whole integration scope after the merge.
-export function macosHostTests(root = hostTestRoot) {
+function platformHostTests(root, testMarker, branchPattern) {
   const host = join(root, "host");
   // One directory listing answers every import lookup without a stat per candidate.
   const files = new Set(
@@ -66,8 +67,8 @@ export function macosHostTests(root = hostTestRoot) {
       .map((entry) => join(host, entry)),
   );
   const branches = new Map();
-  const branchesOnDarwin = (file) => {
-    if (!branches.has(file)) branches.set(file, darwinBranch.test(readFileSync(file, "utf8")));
+  const branchesOnPlatform = (file) => {
+    if (!branches.has(file)) branches.set(file, branchPattern.test(readFileSync(file, "utf8")));
     return branches.get(file);
   };
   const imported = (test, specifier) => {
@@ -83,10 +84,10 @@ export function macosHostTests(root = hostTestRoot) {
     .filter((file) => file.endsWith(".test.ts"))
     .filter((test) => {
       const text = readFileSync(test, "utf8");
-      if (macosTestMarker.test(text)) return true;
+      if (testMarker.test(text)) return true;
       for (const [, specifier] of text.matchAll(relativeImport)) {
         const source = imported(test, specifier);
-        if (source && branchesOnDarwin(source)) return true;
+        if (source && branchesOnPlatform(source)) return true;
       }
       return false;
     })
@@ -94,7 +95,18 @@ export function macosHostTests(root = hostTestRoot) {
     .sort();
 }
 
-export const hostTestScopes = ["all", "portable", "integration", "macos"];
+// Pull requests and routine main pushes run these platform-specific subsets on
+// macOS and Windows; Linux runs every file, and release/merge-queue/nightly/manual
+// runs execute the full integration scope on all three OSes.
+export function macosHostTests(root = hostTestRoot) {
+  return platformHostTests(root, macosTestMarker, darwinBranch);
+}
+
+export function windowsHostTests(root = hostTestRoot) {
+  return platformHostTests(root, windowsTestMarker, win32Branch);
+}
+
+export const hostTestScopes = ["all", "portable", "integration", "macos", "windows"];
 
 export function hostTestSelection(scope = "all", root = hostTestRoot, manifest = reviewed) {
   if (!hostTestScopes.includes(scope)) throw new Error(`Unknown BYCODA_HOST_TEST_SCOPE: ${scope}`);
@@ -105,6 +117,13 @@ export function hostTestSelection(scope = "all", root = hostTestRoot, manifest =
     const selected = macosHostTests(root).filter((file) => !portable.includes(file));
     return {
       include: selected.length ? selected : ["host/__no_macos_specific_tests__.test.ts"],
+      exclude: [],
+    };
+  }
+  if (scope === "windows") {
+    const selected = windowsHostTests(root).filter((file) => !portable.includes(file));
+    return {
+      include: selected.length ? selected : ["host/__no_windows_specific_tests__.test.ts"],
       exclude: [],
     };
   }

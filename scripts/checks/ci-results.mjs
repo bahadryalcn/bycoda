@@ -12,11 +12,17 @@ import { pathToFileURL } from "node:url";
 import { gates, repositoryRoot } from "./ci-changes.mjs";
 import { browserCiVariants, expectedCiSelection, validateBrowserReceipt } from "./browser-ci.mjs";
 
+export function isFullCrossOsEvent(eventName, ref = "") {
+  if (typeof ref === "string" && ref.startsWith("refs/heads/release/")) return true;
+  return ["merge_group", "workflow_dispatch", "schedule"].includes(eventName);
+}
+
 // The one definition of the Host matrix: the workflow runs these rows and Check
 // expects exactly their evidence. Reviewed portable graphs run once inside Linux's
-// full scope. A pull request runs only the macOS-specific files on macOS, in one
-// shard; every other event keeps macOS on the whole integration scope.
-export function hostMatrix(eventName) {
+// full scope. Pull requests and routine main pushes run the platform-specific
+// subsets on macOS (1 shard) and Windows (3 shards); release branches, merge
+// queue, nightly schedule and manual runs execute the full integration scope.
+export function hostMatrix(eventName, ref = "") {
   const rows = (os, scope, count) =>
     Array.from({ length: count }, (_, index) => ({
       os,
@@ -24,16 +30,28 @@ export function hostMatrix(eventName) {
       shard: index + 1,
       "shard-count": count,
     }));
+  const full = isFullCrossOsEvent(eventName, ref);
   return [
     ...rows("ubuntu-latest", "all", 4),
-    ...(eventName === "pull_request"
-      ? rows("macos-latest", "macos", 1)
-      : rows("macos-latest", "integration", 2)),
-    ...rows("windows-latest", "integration", 6),
+    ...(full ? rows("macos-latest", "integration", 2) : rows("macos-latest", "macos", 1)),
+    ...(full ? rows("windows-latest", "integration", 6) : rows("windows-latest", "windows", 3)),
   ];
 }
-const hostVariantsFor = (eventName) =>
-  hostMatrix(eventName).map((row) => `${row.os}-${row.shard}-of-${row["shard-count"]}`);
+
+// The one definition of the browser-full matrix: routine main pushes run all
+// Chromium shards (8); release branches, merge queue, nightly schedule and manual
+// runs also include all WebKit shards (4).
+export function browserMatrix(eventName, ref = "") {
+  const full = isFullCrossOsEvent(eventName, ref);
+  return browserCiVariants()
+    .filter((entry) => full || entry.project === "chromium")
+    .map(({ project, shard, count }) => ({ project, shard, count }));
+}
+
+const hostVariantsFor = (eventName, ref) =>
+  hostMatrix(eventName, ref).map((row) => `${row.os}-${row.shard}-of-${row["shard-count"]}`);
+const browserVariantsFor = (eventName, ref) =>
+  browserMatrix(eventName, ref).map((row) => `${row.project}-${row.shard}-of-${row.count}`);
 const webBootVariant = "linux-1-of-2";
 const requiresWebBoot = (job, variant) => job === "web" && variant === webBootVariant;
 const webBootReport = "temp/test-results/web-ci/boot.json";
@@ -48,7 +66,9 @@ export const jobs = {
   host: {
     gate: "host",
     // Every variant any event records; `variantsFor` names the set one event must produce.
-    variants: [...new Set(["pull_request", "push"].flatMap(hostVariantsFor))],
+    variants: [
+      ...new Set(["pull_request", "workflow_dispatch"].flatMap((e) => hostVariantsFor(e))),
+    ],
     variantsFor: hostVariantsFor,
     requiredFiles: ["temp/test-results/host-ci/results.json"],
   },
@@ -76,13 +96,14 @@ export const jobs = {
   },
   "browser-full": {
     gate: "browser",
-    events: ["push", "workflow_dispatch", "merge_group"],
+    events: ["push", "workflow_dispatch", "merge_group", "schedule"],
     variants: browserCiVariants().map((entry) => entry.variant),
+    variantsFor: browserVariantsFor,
     requiredFiles: ["temp/test-results/browser-full/run.json"],
   },
 };
-export const expectedVariants = (contract, eventName) =>
-  contract.variantsFor?.(eventName) ?? contract.variants;
+export const expectedVariants = (contract, eventName, ref = "") =>
+  contract.variantsFor?.(eventName, ref) ?? contract.variants;
 const validResults = new Set(["success", "failure", "cancelled", "skipped"]);
 const exactKeys = (value, names) => {
   assert(value && typeof value === "object" && !Array.isArray(value), "Expected an object");
@@ -291,6 +312,7 @@ export function evaluateResults({
   runId,
   runAttempt,
   eventName = "push",
+  ref = "",
 }) {
   const errors = [];
   const selected = needs?.changes?.outputs ?? {};
@@ -311,7 +333,7 @@ export function evaluateResults({
     }
     const key = `${report.job}/${report.variant}`;
     // A shard another event would run means the matrix and this policy disagree.
-    if (!expectedVariants(jobs[report.job], eventName).includes(report.variant))
+    if (!expectedVariants(jobs[report.job], eventName, ref).includes(report.variant))
       errors.push(`Unexpected evidence for ${eventName}: ${key}`);
     const earlier = reports.get(key);
     if (earlier && earlier.runAttempt === report.runAttempt)
@@ -341,7 +363,7 @@ export function evaluateResults({
       errors.push(`${name}: ${result ?? "missing"} (not an explicitly irrelevant skip)`);
       continue;
     }
-    for (const variant of expectedVariants(contract, eventName)) {
+    for (const variant of expectedVariants(contract, eventName, ref)) {
       const report = reports.get(`${name}/${variant}`);
       if (!report || report.result !== "success")
         errors.push(`Missing successful evidence: ${name}/${variant}`);
@@ -401,13 +423,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       evidence: readEvidence(options.directory),
       ...identity,
       eventName: process.env.GITHUB_EVENT_NAME,
+      ref: process.env.GITHUB_REF,
     });
     console.log(JSON.stringify(result, null, 2));
     if (!result.success) process.exitCode = 1;
   } else if (command === "host-matrix") {
-    const matrix = JSON.stringify(hostMatrix(process.env.GITHUB_EVENT_NAME));
+    const matrix = JSON.stringify(
+      hostMatrix(process.env.GITHUB_EVENT_NAME, process.env.GITHUB_REF),
+    );
     console.log(matrix);
     if (process.env.GITHUB_OUTPUT)
       appendFileSync(process.env.GITHUB_OUTPUT, `host_matrix=${matrix}\n`);
-  } else throw new Error("Usage: ci-results.mjs record|check|host-matrix [options]");
+  } else if (command === "browser-matrix") {
+    const matrix = JSON.stringify(
+      browserMatrix(process.env.GITHUB_EVENT_NAME, process.env.GITHUB_REF),
+    );
+    console.log(matrix);
+    if (process.env.GITHUB_OUTPUT)
+      appendFileSync(process.env.GITHUB_OUTPUT, `browser_matrix=${matrix}\n`);
+  } else throw new Error("Usage: ci-results.mjs record|check|host-matrix|browser-matrix [options]");
 }

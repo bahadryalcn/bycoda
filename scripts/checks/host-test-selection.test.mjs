@@ -4,7 +4,12 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { hostTestSelection, macosHostTests, portableHostTests } from "./host-test-selection.mjs";
+import {
+  hostTestSelection,
+  macosHostTests,
+  portableHostTests,
+  windowsHostTests,
+} from "./host-test-selection.mjs";
 
 test("only unchanged reviewed graphs move out of all-OS integration coverage", () => {
   const root = mkdtempSync(join(tmpdir(), "bycoda-host-selection-"));
@@ -99,13 +104,28 @@ test("the macOS scope keeps tests that name macOS or import a Host source branch
   }
 });
 
-test("the maintained macOS scope is a real, bounded subset of the Host tests", () => {
-  const { include, exclude } = hostTestSelection("macos");
-  assert.deepEqual(exclude, []);
-  assert(include.includes("host/native-authority/deployment.test.ts"));
-  assert(include.every((file) => /^host\/.+\.test\.ts$/.test(file)));
+test("the maintained macOS and Windows scopes are real, bounded subsets of the Host tests", () => {
+  const { include: macosInclude, exclude: macosExclude } = hostTestSelection("macos");
+  assert.deepEqual(macosExclude, []);
+  assert(macosInclude.includes("host/native-authority/deployment.test.ts"));
+  assert(macosInclude.every((file) => /^host\/.+\.test\.ts$/.test(file)));
   // The scope exists to spare the scarce macOS runners; past this it no longer does.
-  assert(include.length > 40 && include.length < 400, `macOS scope: ${include.length} files`);
+  assert(
+    macosInclude.length > 40 && macosInclude.length < 400,
+    `macOS scope: ${macosInclude.length} files`,
+  );
+
+  const { include: winInclude, exclude: winExclude } = hostTestSelection("windows");
+  assert.deepEqual(winExclude, []);
+  assert(winInclude.every((file) => /^host\/.+\.test\.ts$/.test(file)));
+  assert(
+    winInclude.length > 100 && winInclude.length < 600,
+    `Windows scope: ${winInclude.length} files`,
+  );
+  assert.deepEqual(
+    windowsHostTests().filter((file) => !portableHostTests().includes(file)),
+    winInclude,
+  );
 });
 
 test("invalid scopes and ambiguous or escaping review entries fail closed", () => {

@@ -7,6 +7,9 @@ on:
   pull_request:
   merge_group:
     types: [checks_requested]
+  schedule:
+    # Nightly full cross-OS matrix (including WebKit and full Windows/macOS integration).
+    - cron: "0 3 * * *"
   workflow_dispatch:
     inputs:
       deterministic_task_cache:
@@ -18,8 +21,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main') || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
   changes:
@@ -34,6 +37,7 @@ jobs:
       python: ${{ steps.detect.outputs.python }}
       source_sha: ${{ steps.detect.outputs.source_sha }}
       host_matrix: ${{ steps.host-matrix.outputs.host_matrix }}
+      browser_matrix: ${{ steps.browser-matrix.outputs.browser_matrix }}
       windows_runs_on: ${{ steps.windows-runner.outputs.windows_runs_on }}
       windows_self_hosted: ${{ steps.windows-runner.outputs.windows_self_hosted }}
     steps:
@@ -60,6 +64,9 @@ jobs:
       - id: host-matrix
         name: List the Host shards this event runs (the final Check expects the same rows)
         run: node scripts/checks/ci-results.mjs host-matrix
+      - id: browser-matrix
+        name: List the Browser shards this event runs (the final Check expects the same rows)
+        run: node scripts/checks/ci-results.mjs browser-matrix
       - id: windows-runner
         name: Route trusted Windows work (PRs and disabled opt-in stay hosted)
         env:
@@ -123,10 +130,10 @@ jobs:
         # one non-cancelling queue; Linux/macOS retain their hosted parallelism.
         # Rows of { os, scope, shard, shard-count } from hostMatrix in
         # scripts/checks/ci-results.mjs, which also tells Check what to expect:
-        # Linux 4 shards of the full scope and Windows 6 of integration on every
-        # event; macOS 2 of integration, or on a pull request 1 shard of the
-        # macOS-specific files. Reviewed portable graphs run once inside Linux's
-        # full scope; any source drift returns them to integration automatically.
+        # Linux 4 shards of the full scope on every event; on pull requests and
+        # routine main pushes, macOS 1 shard (macos) and Windows 3 shards (windows);
+        # on release branches, merge queue, nightly schedule and manual runs,
+        # macOS 2 and Windows 6 of integration.
         include: ${{ fromJSON(needs.changes.outputs.host_matrix) }}
     env:
       BYCODA_HOST_TEST_SCOPE: ${{ matrix.scope }}
@@ -256,7 +263,7 @@ jobs:
         if: matrix.shard == 1
         run: pnpm run typecheck:packages
       - name: Check code invariants ratchet
-        if: matrix.shard == 1
+        if: matrix.shard == 2
         run: pnpm run check:invariants
       - name: Typecheck the application
         if: matrix.shard == 1
@@ -269,7 +276,7 @@ jobs:
           pnpm test --shard=${{ matrix.shard }}/2
           --reporter=default --reporter=json --outputFile.json=temp/test-results/web-ci/results.json
       - run: pnpm run check:types:tests
-        if: matrix.shard == 1
+        if: matrix.shard == 2
       - id: playwright
         name: Read pinned web boot browser version
         if: matrix.shard == 1
@@ -674,6 +681,7 @@ jobs:
           path: |
             temp/test-results/browser-ci/
             !temp/test-results/browser-ci/**/fixture-dist/**
+            !temp/test-results/browser-ci/**/shared-fixture-dist/**
             !temp/test-results/browser-ci/**/vite-cache/**
 
   browser-full:
@@ -689,19 +697,11 @@ jobs:
       fail-fast: false
       max-parallel: 12
       matrix:
-        include:
-          - { project: chromium, shard: 1, count: 8 }
-          - { project: chromium, shard: 2, count: 8 }
-          - { project: chromium, shard: 3, count: 8 }
-          - { project: chromium, shard: 4, count: 8 }
-          - { project: chromium, shard: 5, count: 8 }
-          - { project: chromium, shard: 6, count: 8 }
-          - { project: chromium, shard: 7, count: 8 }
-          - { project: chromium, shard: 8, count: 8 }
-          - { project: webkit, shard: 1, count: 4 }
-          - { project: webkit, shard: 2, count: 4 }
-          - { project: webkit, shard: 3, count: 4 }
-          - { project: webkit, shard: 4, count: 4 }
+        # Rows of { project, shard, count } from browserMatrix in
+        # scripts/checks/ci-results.mjs, which also tells Check what to expect:
+        # Chromium 8 shards on routine main pushes; Chromium 8 + WebKit 4 on
+        # release branches, merge queue, nightly schedule and manual runs.
+        include: ${{ fromJSON(needs.changes.outputs.browser_matrix) }}
     env:
       BYCODA_BROWSER_ARTIFACT_DIR: temp/test-results/browser-full
     steps:
@@ -762,6 +762,7 @@ jobs:
           path: |
             temp/test-results/browser-full/
             !temp/test-results/browser-full/**/fixture-dist/**
+            !temp/test-results/browser-full/**/shared-fixture-dist/**
             !temp/test-results/browser-full/**/vite-cache/**
 
   complete:
