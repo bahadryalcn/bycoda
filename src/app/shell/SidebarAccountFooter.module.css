@@ -23,6 +23,16 @@
   justify-content: flex-end;
   margin-inline-start: auto;
 }
+/* Usage takes the room the actions leave; they wrap below it before it loses its one control. */
+.usage {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-inline-size: var(--ui-control-height-compact);
+}
+.usage:empty {
+  display: none;
+}
 .status {
   display: flex;
   min-inline-size: 0;
@@ -45,6 +55,10 @@
 }
 .footer[data-sidebar-account-footer="compact"] .actions {
   margin-inline-start: 0;
+}
+.footer[data-sidebar-account-footer="compact"] .usage {
+  flex: none;
+  justify-content: center;
 }
 .footer[data-sidebar-account-footer="compact"] .personal {
   padding-block-start: var(--space-3);

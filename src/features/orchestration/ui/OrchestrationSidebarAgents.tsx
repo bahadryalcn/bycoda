@@ -86,7 +86,7 @@ export function OrchestrationSidebarAgents({
   // button rather than as another line of text.
   return (
     <div className="relative mt-1.5">
-      <Text as="div" size="micro" tone="secondary" className="mb-0.5 px-0.5 tabular-nums">
+      <Text as="div" size="caption" tone="secondary" className="mb-0.5 px-0.5 tabular-nums">
         {t("{p0}/{p1} done", { p0: done, p1: summary.tasks.length })}
       </Text>
       {/*
@@ -117,7 +117,7 @@ export function OrchestrationSidebarAgents({
               key={task.sessionId}
               data-orchestration-agent={task.sessionId}
               // Expanding lights the whole row, header and detail together.
-              {...surfaceAttributes({ radius: "row", variant: open ? "selection" : "page" })}
+              {...surfaceAttributes({ radius: "row", variant: open ? "selected" : "page" })}
             >
               <Button
                 variant="item"
@@ -142,7 +142,7 @@ export function OrchestrationSidebarAgents({
                   {task.title}
                 </Text>
                 <Text
-                  size="micro"
+                  size="caption"
                   tone={
                     task.status === "failed"
                       ? "danger"
@@ -176,7 +176,7 @@ export function OrchestrationSidebarAgents({
                 <div className="space-y-2 pb-3 ps-6 pe-2">
                   <Text
                     as="p"
-                    size="micro"
+                    size="caption"
                     tone="secondary"
                     className="flex min-w-0 flex-wrap items-start gap-1.5"
                   >
@@ -246,7 +246,7 @@ export function OrchestrationSidebarAgents({
             <Text
               as="p"
               id={`${reasonId}-blocker`}
-              size="micro"
+              size="caption"
               tone="warning"
               leading="relaxed"
               className="px-0.5"
@@ -260,7 +260,7 @@ export function OrchestrationSidebarAgents({
             <Text
               as="p"
               id={`${reasonId}-wait`}
-              size="micro"
+              size="caption"
               tone="warning"
               leading="relaxed"
               className="px-0.5"

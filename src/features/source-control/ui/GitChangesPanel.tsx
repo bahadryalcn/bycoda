@@ -552,12 +552,12 @@ export function GitChangesPanel({
           )}
           {repository?.pointer}
           {busy && !localProgressVisible ? (
-            <LoadingText size="micro" tone="secondary" className="wrap-anywhere">
+            <LoadingText size="caption" tone="secondary" className="wrap-anywhere">
               {pending ?? busyLabel(busy)}
             </LoadingText>
           ) : !busy && status ? (
             <LiveText
-              size="micro"
+              size="caption"
               tone="secondary"
               className="min-w-0 wrap-anywhere"
               text={status}

@@ -47,7 +47,7 @@ export function SessionFolderPicker({ folders, saving, onPick, onDismiss }: Prop
       textValue: folder ? folder.name : row.kind === "new" ? row.name : "",
       icon: folder ? <Folder className="icon-sm" /> : <Plus className="icon-sm text-skill" />,
       trailing: folder ? (
-        <Text size="micro" tone="secondary" className="tabular-nums">
+        <Text size="caption" tone="secondary" className="tabular-nums">
           {folder.sessionIds.length}
         </Text>
       ) : undefined,

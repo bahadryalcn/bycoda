@@ -67,7 +67,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
 }
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="fx-row">
-    <span className="text-ui-micro text-(--ui-text-muted)">{label}</span>
+    <span className="text-ui-caption text-(--ui-text-muted)">{label}</span>
     <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>
   </div>
 );

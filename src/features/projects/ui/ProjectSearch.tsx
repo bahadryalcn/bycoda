@@ -422,7 +422,7 @@ function ProjectSearchContent({
         </InlineError>
       ) : null}
       {replaceSummary ? (
-        <Text size="micro" tone="secondary" className="px-3 py-1">
+        <Text size="caption" tone="secondary" className="px-3 py-1">
           {replaceSummary}
         </Text>
       ) : null}
@@ -430,7 +430,7 @@ function ProjectSearchContent({
       {loading || error || query.trim() ? (
         <Text
           as="div"
-          size="micro"
+          size="caption"
           tone="secondary"
           className="flex min-h-8 shrink-0 items-center gap-2 px-3 py-1.5"
         >

@@ -404,7 +404,7 @@ export function CreateSkillForm({
       />
       {parentClosed ? (
         <LiveText
-          size="micro"
+          size="caption"
           tone="secondary"
           className="mb-2 block"
           text={t("Preparing session checkpoint. Your draft is kept.")}

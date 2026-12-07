@@ -102,7 +102,7 @@ export function CollectionRow({
             )}
           >
             <Text
-              size="micro"
+              size="caption"
               tone="secondary"
               as="span"
               className="inline-flex items-center gap-1"

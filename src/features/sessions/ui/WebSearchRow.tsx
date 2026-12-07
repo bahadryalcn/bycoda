@@ -116,10 +116,10 @@ function SourceCard({
         </ClampText>
         <span className="flex min-w-0 items-center gap-1">
           <SiteIcon domain={source.domain} load={load} />
-          <Text size="micro" tone="muted" truncate className="min-w-0 flex-1">
+          <Text size="caption" tone="muted" truncate className="min-w-0 flex-1">
             {source.domain}
           </Text>
-          <Text size="micro" tone="muted" className="shrink-0">
+          <Text size="caption" tone="muted" className="shrink-0">
             {format.formatNumber(index)}
           </Text>
         </span>

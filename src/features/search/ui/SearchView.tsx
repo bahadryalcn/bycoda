@@ -514,7 +514,7 @@ export function SearchView({
   const noResults = !empty && rowCount === 0 && !loading && !error && !conversationError;
   const limitNotice =
     !empty && resultsCurrent && (truncated || (!chatMode && grouped.omitted > 0)) ? (
-      <Text as="p" size="micro" tone="muted" className="px-2.5 py-1">
+      <Text as="p" size="caption" tone="muted" className="px-2.5 py-1">
         {truncated ? t("Results limited to the first matches") : t("Showing first matches")}
         {!chatMode && grouped.omitted > 0
           ? ` · ${grouped.omitted} ${t("more loaded matches")}`

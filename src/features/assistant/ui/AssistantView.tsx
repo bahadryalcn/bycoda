@@ -460,7 +460,7 @@ export function AssistantView(props: AssistantViewProps) {
               {view === "Today" && snapshot.workHoursActive === false && (
                 <Text
                   as="p"
-                  size="micro"
+                  size="caption"
                   tone="secondary"
                   leading="inherit"
                   className={styles.muted}

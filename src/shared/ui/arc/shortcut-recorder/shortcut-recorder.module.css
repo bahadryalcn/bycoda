@@ -37,7 +37,7 @@
   background: var(--ui-tone-neutral-subtle);
   color: var(--ui-tone-neutral-fg);
   font-family: var(--font-body);
-  font-size: var(--ui-font-micro);
+  font-size: var(--ui-font-caption);
   font-weight: 500;
   line-height: 1;
   letter-spacing: 0;

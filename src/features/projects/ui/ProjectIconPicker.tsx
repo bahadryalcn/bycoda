@@ -95,7 +95,7 @@ export function ProjectIconPicker({
             content: (
               <>
                 <ProjectMascot project={project} name={icon.name} className="size-6 shrink-0" />
-                <Text truncate size="micro" tone="secondary" className="max-w-full">
+                <Text truncate size="caption" tone="secondary" className="max-w-full">
                   {icon.label.split(" / ")[0]}
                 </Text>
               </>

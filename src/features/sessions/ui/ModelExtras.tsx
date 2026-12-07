@@ -229,7 +229,7 @@ export function ModelExtrasPanel({
               <Tooltip label={t("Changed from default")} asChild>
                 <span
                   {...surfaceAttributes(
-                    { radius: "pill", variant: "accent-marker" },
+                    { radius: "pill", tone: "accent", toneFill: "solid" },
                     "size-1.5 shrink-0",
                   )}
                 />
@@ -436,7 +436,7 @@ export function ModelExtras({
           <Text
             as="span"
             tone="neutral"
-            {...surfaceAttributes({ radius: "sm", variant: "selection" }, "px-1")}
+            {...surfaceAttributes({ radius: "sm", tone: "neutral" }, "px-1")}
           >
             {changed}
           </Text>
@@ -493,7 +493,7 @@ export function TogglePill({
       onClick={() => onSettingsChange({ ...values, [setting.id]: on ? "false" : "true" })}
       className="max-w-28"
     >
-      <Text size="micro" tone={on ? "inherit" : "secondary"} truncate>
+      <Text size="caption" tone={on ? "inherit" : "secondary"} truncate>
         {label}
       </Text>
     </Button>

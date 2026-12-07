@@ -158,7 +158,7 @@ export function ConversationThreadList({
                     ? t("Job planning · {p0}", { p0: scopeName })
                     : scopeName}
                 </Text>
-                <Text size="micro" tone="muted" leading="inherit" className={styles.threadTime}>
+                <Text size="caption" tone="muted" leading="inherit" className={styles.threadTime}>
                   {threadTime(thread.updatedAt)}
                 </Text>
               </span>

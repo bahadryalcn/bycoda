@@ -72,7 +72,7 @@ export function GitCommitBlameView({
             >
               <Text
                 as="div"
-                size="micro"
+                size="caption"
                 tone="secondary"
                 {...surfaceAttributes(
                   { variant: "canvas" },

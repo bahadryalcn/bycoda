@@ -542,7 +542,7 @@ const WideRow = memo(function WideRow(props: RowProps & { columns: string; works
             </Text>
           </Tooltip>
         }
-        <Text as="span" size="micro" tone="secondary" truncate>
+        <Text as="span" size="caption" tone="secondary" truncate>
           <Code size="inherit">{commit.shortSha}</Code>
         </Text>
       </Button>

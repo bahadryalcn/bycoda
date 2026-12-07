@@ -3,5 +3,5 @@
   font-size: var(--diff-code-font, var(--ui-font-caption));
 }
 .diff-meta-text {
-  font-size: var(--diff-meta-font, var(--ui-font-micro));
+  font-size: var(--diff-meta-font, var(--ui-font-caption));
 }

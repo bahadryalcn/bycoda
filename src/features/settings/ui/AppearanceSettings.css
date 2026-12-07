@@ -100,7 +100,7 @@
   grid-template-columns: minmax(0, 1fr);
   block-size: clamp(3.25rem, 8cqi, 5.5rem);
   overflow: hidden;
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
   box-shadow: inset 0 0 0 1px var(--color-stroke);
 }
 .appearance-mode-preview[data-split] {
@@ -119,7 +119,7 @@
   inset-block-start: 16%;
   inset-inline: 14%;
   block-size: 36%;
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
   background: var(--palette-raised);
 }
 .appearance-tone::after {
@@ -129,7 +129,7 @@
   inset-inline-start: 14%;
   inline-size: 40%;
   block-size: max(5px, 9%);
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
   background: var(--palette-raised);
 }
 .appearance-tone > b {

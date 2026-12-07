@@ -167,7 +167,7 @@ function showCard(anchor: HTMLElement, entry: GitBlameLine) {
       [
         {
           text: entry.shortSha,
-          roles: { size: "micro", tone: "muted" },
+          roles: { size: "caption", tone: "muted" },
           className: "cm-blameCardSha",
         },
         { text: entry.author, roles: { weight: "medium" }, className: "cm-blameCardAuthor" },

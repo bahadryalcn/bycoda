@@ -6,7 +6,7 @@
  * option rows rendered with ListRow. Other recipes join it with `composes: row from` and
  * only set the variables below, so a row never restyles its own states.
  *
- *   --list-row-height   dense 28 (default, --ui-control-height-sm); menu rows use -md
+ *   --list-row-height   dense 28 (default, --ui-control-height-sm); size="md" (.menu) is the taller opt-in
  *   --list-row-inset    inline padding
  * States: hover and keyboard-active are --ui-surface-hover, selected is --ui-surface-selected,
  * pressed is --ui-surface-pressed. Selected never changes the border; danger tints the text.

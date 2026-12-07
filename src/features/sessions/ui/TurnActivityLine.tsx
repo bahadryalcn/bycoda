@@ -141,7 +141,7 @@ function TurnActivityClock({ origin }: { origin?: number }) {
   return (
     <Text
       aria-hidden
-      size="micro"
+      size="caption"
       tone="inherit"
       className="shrink-0 tabular-nums text-(--transcript-ink-faint)"
     >

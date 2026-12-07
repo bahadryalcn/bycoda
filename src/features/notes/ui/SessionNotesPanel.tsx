@@ -461,7 +461,7 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
                           {row.note.title}
                         </Text>
                         {time ? (
-                          <Text size="micro" tone="secondary" className="shrink-0 tabular-nums">
+                          <Text size="caption" tone="secondary" className="shrink-0 tabular-nums">
                             {time}
                           </Text>
                         ) : null}

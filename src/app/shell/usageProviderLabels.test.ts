@@ -1,7 +1,13 @@
 import { expect, it } from "vitest";
 import type { ProviderRateLimits } from "../../features/providers/model/rateLimits";
 import { t } from "../../shared/i18n";
-import { updatedLabel, usageErrorMessage, usageWindows } from "./usageProviderLabels";
+import {
+  peakUsedPercent,
+  updatedLabel,
+  usageAttentionTone,
+  usageErrorMessage,
+  usageWindows,
+} from "./usageProviderLabels";
 
 const limits = {
   provider: "codex",
@@ -24,6 +30,22 @@ it("preserves checked and updated labels at every time boundary", () => {
       updatedLabel({ ...limits, resetCredits: { availableCount: 0, credits: [] } }, now, t),
     ).toBe(`Updated ${suffix}`);
   }
+});
+
+it("takes the fullest window as a provider's peak and tones it at 80 and 90 percent", () => {
+  const window = (usedPercent: number) => ({ usedPercent, windowMinutes: 5, resetsAt: null });
+  expect(peakUsedPercent(limits)).toBe(0);
+  expect(peakUsedPercent({ ...limits, session: window(24), weekly: window(93) })).toBe(93);
+  // An overrun reads as a full window, never past it.
+  expect(peakUsedPercent({ ...limits, monthly: window(140) })).toBe(100);
+  expect([0, 79, 80, 89, 90, 100].map(usageAttentionTone)).toEqual([
+    null,
+    null,
+    "warning",
+    "warning",
+    "danger",
+    "danger",
+  ]);
 });
 
 it("keeps window identity and ordering and preserves error text", () => {

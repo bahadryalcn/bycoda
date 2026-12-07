@@ -1299,7 +1299,7 @@ test("composer access keeps the icon button size when opened", async ({ page }) 
   // Button wraps its content, so the text label is the childless span outside the hidden icon.
   const label = access.locator("span:not([aria-hidden]):not(:has(*))");
   const chevron = access.locator(":scope > svg, [data-button-chevron]");
-  // The icon-only shield's hint explains the mode; its name is the accessible name.
+  // The shield's hint explains the mode; its name is the accessible name.
   await expectHint(
     page,
     access,
@@ -1319,8 +1319,9 @@ test("composer access keeps the icon button size when opened", async ({ page }) 
       }, width);
       await expect(access).toHaveAccessibleName("Full access");
       await expect(access.locator("span[aria-hidden] > svg")).toBeVisible();
-      await expect(access).toHaveText("");
-      await expect(label).toBeHidden();
+      // Off the default the mode earns its name; a narrow composer keeps the shield alone.
+      await expect(access).toHaveText("Full access");
+      await expect(label).toBeVisible({ visible: width >= 800 });
       await expect(chevron).toBeHidden();
       // The ghost Button keeps a 1px transparent border: no visible outline at rest.
       await expect(access).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
@@ -1342,7 +1343,7 @@ test("composer access keeps the icon button size when opened", async ({ page }) 
       if (width >= 800) {
         await access.click();
         await expect(access).toHaveAttribute("aria-expanded", "true");
-        await expect(label).toBeHidden();
+        await expect(label).toBeVisible();
         await expect(chevron).toBeHidden();
         await expect(access).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
         expect(await access.boundingBox()).toEqual(accessBounds);

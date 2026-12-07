@@ -71,7 +71,7 @@ export function ProviderSignInPanel({
           : (idleTitle ?? t("Authentication required"))}
       </Heading>
       {complete ? (
-        <Text as="p" size="micro" tone="secondary" className="mt-1 max-w-56">
+        <Text as="p" size="caption" tone="secondary" className="mt-1 max-w-56">
           {completeDescription ?? t("You can retry your last message now.")}
         </Text>
       ) : null}

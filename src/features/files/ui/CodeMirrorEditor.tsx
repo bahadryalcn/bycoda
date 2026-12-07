@@ -1543,7 +1543,7 @@ function DiffChunkNav({
         </Button>
         <UiText
           as="span"
-          size="micro"
+          size="caption"
           tone="secondary"
           weight="medium"
           className="min-w-10 text-center tabular-nums select-none"
@@ -1583,7 +1583,7 @@ function DiffChunkStat({
     return embedded ? null : <span className="min-w-0 flex-1" />;
   }
   return (
-    <span className="flex min-w-0 shrink-0 items-center gap-1.5 font-sans text-ui-micro font-medium tabular-nums">
+    <span className="flex min-w-0 shrink-0 items-center gap-1.5 font-sans text-ui-caption font-medium tabular-nums">
       {additions > 0 ? (
         <span className="text-(--ui-tone-success-fg)">
           +{format.formatNumber(additions, { maximumFractionDigits: 0 })}

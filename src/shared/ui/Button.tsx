@@ -11,7 +11,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
-import type { PopoverAlign, PopoverSide } from "../lib/popover";
+import type { PopoverSide } from "../lib/popover";
 import { observeResize } from "../lib/observeResize";
 import { actionContentAttributes } from "./ActionHost";
 import { Check, ChevronDown, ChevronRight, ChevronUp } from "./icons";
@@ -79,16 +79,14 @@ type CommonButtonProps = ComponentPropsWithRef<"button"> & {
   size?: ButtonSize;
   /** Opt-in padding roles; logical inline variables may be set by an ancestor container layout. */
   padding?: ControlPadding;
-  /** Space for an overlaid end action: inline 20px action plus 8px gap; control uses compact control height. */
-  reserveEndAction?: "inline" | "control" | "interaction";
-  /** Compact icon target (28px, --ui-control-height-compact); independent from glyph size and typography. */
-  iconTarget?: "compact";
+  /** Space for an overlaid end action: `control` reserves the compact control height; `interaction`
+   *  reserves it only while the owning `ActionHost` is hovered, focused or open. */
+  reserveEndAction?: "control" | "interaction";
   /** Coarse-pointer controls may opt into the density-aware full control hit target. */
   touchTarget?: "control";
-  /** Preserve ghost feedback while underlining a file/title action on hover. */
-  hoverUnderline?: boolean;
-  /** Recovery actions can remain underlined until pointer hover, retaining their hierarchy and hit area. */
-  textDecoration?: "rest-underline";
+  /** Underline the label without changing hierarchy or hit area: `hover` for a file or title
+   *  action, `rest` for a recovery action that drops its underline under the pointer. */
+  underline?: "hover" | "rest";
   /** File/image chooser edge (populated data-has-image stays solid); immediate native-drop wrapper may expose data-over.
    * Preview keeps a pane hairline and preview-card radius; normal hover/selection feedback stays in control. */
   frame?: "dropzone" | "preview";
@@ -138,14 +136,8 @@ type CommonButtonProps = ComponentPropsWithRef<"button"> & {
   tooltipVariant?: "detail";
   /** Tooltip placement. Default `bottom`. */
   tooltipSide?: PopoverSide;
-  tooltipAlign?: PopoverAlign;
   /** Wider tooltip cap (`max-w-80`) for paths and long detail lines. */
   tooltipWide?: boolean;
-  /** When the tooltip opens. `always` (default): pointer hover and keyboard focus. `focus`:
-   *  keyboard focus only, for controls whose pointer users already see the same detail (a rail
-   *  row showing its full text on hover elsewhere). Replaces a wrapping `<Tooltip>` that
-   *  toggled itself off for pointers. */
-  tooltipOn?: "always" | "focus";
   /** Display only, shown as key caps in the tooltip: the owner resolves the current binding
    *  (`useKeybindingShortcut`) and handles the keys. Accepts `Mod+K`, `Ctrl+Shift+P`, `⌘⇧P`,
    *  `Esc Esc` and `A / B` alternatives. */
@@ -198,12 +190,10 @@ type CommonButtonProps = ComponentPropsWithRef<"button"> & {
    *  chevron while the owning `ActionHost` row is hovered or focused. Pass `undefined` to keep
    *  the chevron always visible (for example while open). */
   restingIcon?: ReactNode;
-  /** Fires once when the primary pointer stays down for `longPressDelay` ms (touch and
-   *  mouse). The click that follows that press is suppressed. Keyboard and the plain
-   *  click are unchanged, so the long-press action needs an equivalent menu or shortcut. */
+  /** Fires once when the primary pointer stays down for 500 ms (touch and mouse). The click
+   *  that follows that press is suppressed. Keyboard and the plain click are unchanged, so the
+   *  long-press action needs an equivalent menu or shortcut. */
   onLongPress?: (event: PointerEvent<HTMLButtonElement>) => void;
-  /** Hold time for `onLongPress` in milliseconds. Default 500. */
-  longPressDelay?: number;
   /** One-line label: text that does not fit ends in an ellipsis and the control may shrink
    *  (`min-width: 0`) inside a flex row. The clip sits on the control itself, so
    *  `tooltipWhen="overflow"` measures the same element. Replaces `className="truncate"`. */
@@ -262,9 +252,8 @@ const isTrue = (value: unknown) => value === true || value === "true";
  * While `loading`, a text action shows a start spinner beside its label, or beside `loadingLabel` ("Saving…") when given; its width is reserved at rest. The pending action is the progress indicator: show no separate saving notice, badge or card for it.
  * For confirmed async results, set `success` and translated `successLabel`; the action owns its check, label and announcement. At rest the button shows only its label (no reserved icon slot); the confirmed width, check included, is reserved inside the label. Clear success when its draft or target changes.
  * @group actions
- * @use Any click that runs an action, opens something or navigates. Use variant="chip" for a compact icon and readable value. Give icon-only actions an accessible name and reserve tooltips for shortcuts, reasons or details. Use padding roles and reserveEndAction for row geometry; controlHeight and controlMinHeight preserve content and density.
- * Default is variant="secondary" size="sm"; toolbar and icon-only actions pass variant="ghost", a destructive action is tone="danger". Size md has one caller and lg none: use sm or xs.
- * @avoid Choosing between modes: SegmentedControl or RadioGroup. Navigation to an external page: Button variant="link" with openExternal. Icon action inside a row/tab host: InlineAction. Joined related actions: ButtonGroup.
+ * @use Any click that runs an action, opens something or navigates. Three resting looks: `primary` (filled) for the one main action of a view; `secondary` (default) or `outline` (bordered) for every other form or dialog action; `ghost` (text on the canvas until hover) for toolbars, rows and icon-only actions, with `chip`, `item`, `tab`, `link` and `caption` as its structural forms. A destructive action is tone="danger"; state (selected, pressed, loading, error tone) earns fill and colour, never the resting look. Give icon-only actions an accessible name and reserve tooltips for shortcuts, reasons or details. Use padding roles and reserveEndAction for row geometry; controlHeight and controlMinHeight preserve content and density. Use size sm (default) or xs; md and lg are for touch-first surfaces.
+ * @avoid A second primary in the same view, or a bordered action in a toolbar or row: use ghost. A local class that adds a border, fill or colour to a resting button. Choosing between modes: SegmentedControl or RadioGroup. Navigation to an external page: Button variant="link" with openExternal. Icon action inside a row/tab host: InlineAction. Joined related actions: ButtonGroup.
  */
 export function Button({
   variant = "secondary",
@@ -274,10 +263,8 @@ export function Button({
   shape = "default",
   padding,
   reserveEndAction,
-  iconTarget,
   touchTarget,
-  hoverUnderline,
-  textDecoration,
+  underline,
   frame,
   controlHeight,
   controlMinHeight,
@@ -297,9 +284,7 @@ export function Button({
   tooltipDetails,
   tooltipVariant,
   tooltipSide = "bottom",
-  tooltipAlign,
   tooltipWide,
-  tooltipOn = "always",
   shortcut,
   disabledReason,
   startIcon,
@@ -320,7 +305,6 @@ export function Button({
   opens = "down",
   restingIcon,
   onLongPress,
-  longPressDelay = 500,
   truncate = false,
   leading,
   textSize,
@@ -524,7 +508,6 @@ export function Button({
     details: hintDetails,
     shortcut: hintShortcut,
     side: tooltipSide,
-    align: tooltipAlign,
     variant: tooltipVariant,
     wide: tooltipWide,
     describe: false,
@@ -581,10 +564,8 @@ export function Button({
       structural || variant === "link" || layout === "media" ? layout : undefined,
     "data-button-size": size,
     "data-reserve-end-action": reserveEndAction,
-    "data-icon-target": iconTarget,
     "data-touch-target": touchTarget,
-    "data-button-hover-underline": hoverUnderline || undefined,
-    "data-button-text-decoration": textDecoration,
+    "data-button-underline": underline,
     "data-button-frame": frame,
     "data-control-height": controlHeight,
     "data-control-min-height": controlMinHeight,
@@ -604,7 +585,7 @@ export function Button({
       ...controlPaddingStyle(padding),
       ...(reserveEndAction
         ? {
-            paddingInlineEnd: `var(--control-padding-end, ${reserveEndAction === "inline" ? "calc(var(--space-1) * 7)" : reserveEndAction === "interaction" ? "var(--button-interaction-end, 0px)" : "var(--ui-control-height-compact)"})`,
+            paddingInlineEnd: `var(--control-padding-end, ${reserveEndAction === "interaction" ? "var(--button-interaction-end, 0px)" : "var(--ui-control-height-compact)"})`,
           }
         : {}),
       ...(lines ? { "--clamp-lines": lines } : {}),
@@ -630,7 +611,7 @@ export function Button({
     },
     onPointerEnter: (event: PointerEvent<HTMLButtonElement>) => {
       props.onPointerEnter?.(event);
-      if (tooltipOn !== "focus") hint.trigger.onPointerEnter(event);
+      hint.trigger.onPointerEnter(event);
     },
     onPointerLeave: (event: PointerEvent<HTMLButtonElement>) => {
       props.onPointerLeave?.(event);
@@ -651,7 +632,7 @@ export function Button({
         state.timer = window.setTimeout(() => {
           state.fired = true;
           onLongPress(target);
-        }, longPressDelay);
+        }, 500);
         longPress.current = state;
       }
       onPointerDown?.(event);

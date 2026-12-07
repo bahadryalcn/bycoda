@@ -72,13 +72,17 @@ for (const theme of ["light", "dark"])
         const style = getComputedStyle(row);
         return {
           inset: parseFloat(style.paddingBlockStart),
+          endInset: parseFloat(style.paddingBlockEnd),
           gap:
             row.nextElementSibling!.getBoundingClientRect().top -
             row.getBoundingClientRect().bottom,
         };
       });
+      // Two-line rows take the shared described-row inset on both edges, so the hover fill
+      // clears the text and neighbours keep their distance without a gap between the rows.
       expect(spacing.inset).toBeGreaterThanOrEqual(6);
-      expect(spacing.gap).toBeGreaterThanOrEqual(4);
+      expect(spacing.endInset).toBeGreaterThanOrEqual(6);
+      expect(spacing.gap).toBeGreaterThanOrEqual(0);
       await expect(firstRow).toBeFocused();
       await page.keyboard.press("ArrowDown");
       await expect(menu.getByRole("menuitem").nth(1)).toBeFocused();

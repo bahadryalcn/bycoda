@@ -103,19 +103,28 @@
   block-size: var(--ui-space-5);
 }
 @media (forced-colors: none) {
-  .track[data-inline-value] .segment[data-index="0"] {
-    /* The tint keeps the centered value legible where it crosses the fill edge. */
-    background: color-mix(in srgb, var(--segment-0) 24%, var(--ui-tone-neutral-subtle));
-    box-shadow: inset 0 calc(var(--ui-space-1) / -2) var(--segment-0);
+  /* An inline value rests as text on the canvas; only a warning or danger tone colours it. */
+  .track[data-inline-value] {
+    background: none;
+  }
+  .track[data-inline-value] :is(.segment, .overflow) {
+    display: none;
   }
 }
 .inlineValue {
   position: relative;
+  color: var(--text-secondary);
   font-size: var(--ui-font-caption);
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+}
+.meter[data-tone="warning"] .inlineValue {
+  color: var(--ui-tone-warning-fg);
+}
+.meter[data-tone="danger"] .inlineValue {
+  color: var(--ui-tone-danger-fg);
 }
 /* Past the limit the used colours stay, struck through by a hatch; highlighting the overage floods it with the danger colour. */
 .overflow {
@@ -297,6 +306,11 @@
   }
   .track {
     border: 1px solid CanvasText;
+  }
+  /* The bar is drawn here, so the track keeps a width of its own: sized by the value alone,
+     the value's Canvas backing would cover the whole fill. */
+  .track[data-inline-value] {
+    min-inline-size: var(--ui-space-12);
   }
   .segment,
   .swatch {

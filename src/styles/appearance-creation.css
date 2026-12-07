@@ -46,7 +46,7 @@
   max-inline-size: 34rem;
   block-size: auto;
   border: 1px solid var(--color-stroke);
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
 }
 .design-studio-column {
   gap: 0.75rem;

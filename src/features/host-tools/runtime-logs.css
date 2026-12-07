@@ -135,7 +135,7 @@
 
 .runtime-logs-host {
   color: var(--runtime-log-muted);
-  font-size: var(--ui-font-micro);
+  font-size: var(--ui-font-caption);
   min-inline-size: 0;
   white-space: nowrap;
   overflow: clip;
@@ -368,7 +368,7 @@
 .runtime-logs-empty p {
   max-inline-size: 44ch;
   margin: 0;
-  font-size: var(--ui-font-micro);
+  font-size: var(--ui-font-caption);
   line-height: 1.6;
   color: var(--runtime-log-muted);
 }
@@ -388,7 +388,7 @@
 .runtime-logs-sources {
   padding-block-start: 7px;
   border-block-start: 1px solid var(--color-stroke);
-  font-size: var(--ui-font-micro);
+  font-size: var(--ui-font-caption);
   color: var(--runtime-log-muted);
 }
 
@@ -455,7 +455,7 @@
   min-inline-size: 0;
   max-inline-size: 100%;
   border: 1px solid var(--color-stroke);
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
   background: var(--ui-surface-raised);
 }
 .runtime-logs-panel .runtime-logs-monitor-name {
@@ -489,7 +489,7 @@
   justify-content: start;
   min-block-size: 24px;
   padding-inline: 4px;
-  font-size: var(--ui-font-micro);
+  font-size: var(--ui-font-caption);
 }
 
 .runtime-logs-footer .runtime-logs-totals {

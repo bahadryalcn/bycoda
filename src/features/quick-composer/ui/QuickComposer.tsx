@@ -937,7 +937,7 @@ export function QuickComposer({
             <span className="max-[450px]:hidden">{RUNTIME_MODE_LABEL[runtimeMode]}</span>
           </Button>
         ) : null}
-        <Text size="micro" tone="secondary" className="ms-auto flex shrink-0 items-center gap-3">
+        <Text size="caption" tone="secondary" className="ms-auto flex shrink-0 items-center gap-3">
           {attachments.loading ? <LoadingText>{t("Adding attachment…")}</LoadingText> : null}
           <Button
             variant="primary"
@@ -1044,7 +1044,7 @@ export function QuickComposer({
                     onClick={() => chooseAt(index)}
                   >
                     <CommandLabel name={command.name} />
-                    <Text size="micro" tone="secondary">
+                    <Text size="caption" tone="secondary">
                       {command.description}
                     </Text>
                   </ListRow>
@@ -1142,7 +1142,7 @@ export function QuickComposer({
                       <Text size="inherit" tone="inherit" truncate>
                         {projectDisplayName(path)}
                       </Text>
-                      <Text truncate size="micro" tone="secondary" className="ms-auto ps-3">
+                      <Text truncate size="caption" tone="secondary" className="ms-auto ps-3">
                         {prettyParent(path)}
                       </Text>
                     </ListRow>

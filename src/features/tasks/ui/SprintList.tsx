@@ -112,7 +112,7 @@ export function SprintList({
                             onClick={() => onSelect(id)}
                           >
                             <span className="sprint-catalog-record">
-                              <Text as="span" size="secondary" weight="medium" truncate>
+                              <Text as="span" size="secondary" tone="primary" truncate>
                                 {sprint.name}
                               </Text>
                               <span className="sprint-catalog-meta">

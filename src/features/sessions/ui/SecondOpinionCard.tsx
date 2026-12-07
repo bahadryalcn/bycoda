@@ -28,7 +28,7 @@ export function SecondOpinionCard({ card }: Props) {
         <Icon className="icon-sm shrink-0 text-(--transcript-ink-chrome)" aria-hidden />
         {handoff ? t("Handoff") : t("Second opinion")}
       </Text>
-      <Text as="div" size="micro" tone="secondary" className="min-w-0">
+      <Text as="div" size="caption" tone="secondary" className="min-w-0">
         <HarnessRoute from={card.from} to={card.to} />
       </Text>
       <HandoffFileCount files={card.files} />

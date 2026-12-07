@@ -30,10 +30,9 @@ for (const width of [390, 800, 1280])
       const briefing = page.getByRole("button", { name: "Open Daily briefing" });
       await expect(projectReview).toBeVisible();
       await expect(scan).toHaveAccessibleDescription(/Project scan/);
-      await expect(scan.getByText(/^Project scan · Daily at /)).toBeVisible();
-      await expect(scan.getByText(/^Next: /)).toBeVisible();
+      await expect(scan.getByText(/ · Project scan · Daily at .* · Next: /)).toBeVisible();
       await expect(briefing.getByText("Pending", { exact: true })).toBeVisible();
-      await expect(briefing.getByText(/^Next: /)).toBeVisible();
+      await expect(briefing.getByText(/ · Next: /)).toBeVisible();
       await expect(page.getByText("New automation", { exact: true })).toBeVisible();
       const scanTitle = scan.getByText("Review code health", { exact: true });
       expect(await scanTitle.evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(

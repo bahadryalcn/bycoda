@@ -355,7 +355,7 @@ it("reserves inline actions without forwarding layout props or changing its name
           {
             variant: "item",
             padding: { start: "xs", end: "none" },
-            reserveEndAction: "inline",
+            reserveEndAction: "control",
             controlHeight: "fill",
             motion: "none",
           },
@@ -365,7 +365,7 @@ it("reserves inline actions without forwarding layout props or changing its name
     );
     const button = container.querySelector("button")!;
     expect(button.textContent).toBe("Project");
-    expect(button.dataset.reserveEndAction).toBe("inline");
+    expect(button.dataset.reserveEndAction).toBe("control");
     expect(button.dataset.controlHeight).toBe("fill");
     expect(button.style.paddingInlineStart).toBe("var(--control-padding-start, var(--space-1))");
     expect(button.hasAttribute("reserveEndAction")).toBe(false);
@@ -373,13 +373,13 @@ it("reserves inline actions without forwarding layout props or changing its name
       root.render(
         createElement(
           Button,
-          { iconOnly: true, label: "Expand group", iconTarget: "compact", motion: "none" },
+          { iconOnly: true, label: "Expand group", size: "xs", motion: "none" },
           "+",
         ),
       ),
     );
     expect(button.getAttribute("aria-label")).toBe("Expand group");
-    expect(button.dataset.iconTarget).toBe("compact");
+    expect(button.dataset.buttonSize).toBe("xs");
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
@@ -451,13 +451,13 @@ it("opts a ghost file action into hover underline without changing its native ac
   try {
     await act(async () =>
       root.render(
-        createElement(Button, { variant: "ghost", hoverUnderline: true, onClick }, "file.ts"),
+        createElement(Button, { variant: "ghost", underline: "hover", onClick }, "file.ts"),
       ),
     );
     const button = container.querySelector("button")!;
-    expect(button.dataset.buttonHoverUnderline).toBe("true");
+    expect(button.dataset.buttonUnderline).toBe("hover");
     expect(button.dataset.buttonHierarchy).toBe("ghost");
-    expect(button.hasAttribute("hoverUnderline")).toBe(false);
+    expect(button.hasAttribute("underline")).toBe(false);
     await act(async () => button.click());
     expect(onClick).toHaveBeenCalledOnce();
   } finally {
@@ -500,18 +500,12 @@ it("retains ghost recovery activation while opting into rest underline", async (
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   try {
     await act(async () =>
-      root.render(
-        createElement(
-          Button,
-          { variant: "ghost", textDecoration: "rest-underline", onClick },
-          "Retry",
-        ),
-      ),
+      root.render(createElement(Button, { variant: "ghost", underline: "rest", onClick }, "Retry")),
     );
     const button = container.querySelector("button")!;
-    expect(button.dataset.buttonTextDecoration).toBe("rest-underline");
+    expect(button.dataset.buttonUnderline).toBe("rest");
     expect(button.dataset.buttonHierarchy).toBe("ghost");
-    expect(button.hasAttribute("textDecoration")).toBe(false);
+    expect(button.hasAttribute("underline")).toBe(false);
     await act(async () => button.click());
     expect(onClick).toHaveBeenCalledOnce();
   } finally {

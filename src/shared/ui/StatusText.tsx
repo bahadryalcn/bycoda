@@ -1,5 +1,6 @@
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { StatusGlyph, statusBadgeTone, type BadgeStatus } from "./Badge";
+import { StatusDot } from "./StatusDot";
 import { textAttributes } from "./Text";
 import styles from "./StatusText.module.css";
 
@@ -25,9 +26,10 @@ const STATUS: Record<StatusTextTone, BadgeStatus> = {
 };
 
 /**
- * Status as a 14px icon and one word in the tone colour, caption size, no pill: running (spinner, accent), needs you
- * (warning), failed (danger), done (success), idle (neutral). The caller maps its domain status to a tone and a label;
- * the tone fixes colour and icon so "Failed" reads the same everywhere.
+ * Status as a small dot and one word, caption size, no pill: running (spinner, accent text), needs you (warning),
+ * failed (danger), done (success dot, secondary text), idle (muted dot, secondary text). The caller maps its domain
+ * status to a tone and a label; the tone fixes colour so "Failed" reads the same everywhere.
+ * Rule: count = number, status = dot + text, badge = attention.
  * @group feedback
  * @use The state of a run, job, epic, delivery or permission in a row, card or header.
  * @avoid A status already apparent from the adjacent action: show the action alone. A count, tag or filled label: Badge. Run/job/check status that needs a pill: StatusBadge. A bare dot: StatusDot.
@@ -42,7 +44,8 @@ export function StatusText({ tone, icon, wrap, className, children, ...props }: 
       {...textAttributes(
         {
           size: "caption",
-          tone: tone === "idle" ? "secondary" : statusBadgeTone(status),
+          // Resting states (done, idle) read as secondary text; the dot alone carries their colour.
+          tone: tone === "idle" || tone === "done" ? "secondary" : statusBadgeTone(status),
           wrap: wrap ? "anywhere" : undefined,
         },
         [styles.status, className].filter(Boolean).join(" "),
@@ -50,7 +53,12 @@ export function StatusText({ tone, icon, wrap, className, children, ...props }: 
       data-status={tone}
     >
       <span className={styles.icon} aria-hidden="true">
-        {icon ?? <StatusGlyph status={status} size="sm" />}
+        {icon ??
+          (tone === "running" ? (
+            <StatusGlyph status={status} size="sm" />
+          ) : (
+            <StatusDot tone={tone === "idle" ? "muted" : statusBadgeTone(status)} />
+          ))}
       </span>
       {children}
     </span>

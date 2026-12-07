@@ -290,18 +290,19 @@ html[data-performance-no-blur] [data-transcript-preview] {
   --transcript-column-filter: none;
 }
 
-/* Message actions: "always" keeps the row quiet until its reply is hovered or focused; "hover"
-   hides it until then. The live turn stays reachable (quiet), and keyboard focus and touch (no
-   hover) show it in full. "hidden" is not offered, so Copy stays reachable. */
+/* Message actions: "hover" (the default) hides the row until its reply is hovered or focused;
+   "always" keeps it quiet until then. The live turn stays reachable (quiet), and keyboard focus
+   and touch (no hover) show it in full. The row is only faded, never removed, so its buttons stay
+   in the tab order and the accessibility tree. "hidden" is not offered, so Copy stays reachable. */
 @media (hover: hover) {
   :is(html, [data-transcript-preview]) {
     --transcript-actions-quiet-opacity: 0.4;
-    --transcript-actions-opacity: var(--transcript-actions-quiet-opacity);
-    --transcript-actions-pointer: auto;
-  }
-  :is(html, [data-transcript-preview])[data-transcript-actions="hover"] {
     --transcript-actions-opacity: 0;
     --transcript-actions-pointer: none;
+  }
+  :is(html, [data-transcript-preview])[data-transcript-actions="always"] {
+    --transcript-actions-opacity: var(--transcript-actions-quiet-opacity);
+    --transcript-actions-pointer: auto;
   }
   .transcript-turn-live {
     --transcript-actions-opacity: var(--transcript-actions-quiet-opacity);

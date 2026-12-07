@@ -1,6 +1,6 @@
 /*
- * Session rows adapt to the sidebar's own width, not the window's. Details
- * drop in a fixed order as it narrows; the model name is shortened last.
+ * Session rows adapt to the sidebar's own width, not the window's: the working
+ * status drops its word as it narrows.
  */
 [data-session-list] {
   container: session-list / inline-size;
@@ -47,41 +47,14 @@ html.has-native-glass:not(.theme-light) .bycoda-sidebar [data-session-card][data
   position: relative;
 }
 
-.session-row-model-short {
-  display: none;
-}
-
-@container session-list (max-width: 250px) {
-  [data-session-density="standard"] .session-row-separator {
-    display: none;
-  }
-}
-
-@container session-list (max-width: 215px) {
-  .session-row-model-full {
-    display: none;
-  }
-
-  .session-row-model-short {
-    display: inline;
-  }
-}
-
-/* One-line rows keep the title readable: the provider icon stays, the name goes. */
-@container session-list (max-width: 280px) {
-  .session-row-compact-model {
-    display: none;
-  }
-}
-
-/* The working badge drops its word first as the sidebar narrows; mark and time stay. */
+/* The working status drops its word first as the sidebar narrows; mark and time stay. */
 @container session-list (max-width: 250px) {
   [data-session-working-badge] .session-working-label {
     display: none;
   }
 }
 
-/* One-line rows share their line with the model and actions, so they need more room. */
+/* One-line rows share their line with the title and actions, so they need more room. */
 @container session-list (max-width: 320px) {
   [data-session-density="compact"] [data-session-working-badge] .session-working-label {
     display: none;

@@ -95,7 +95,7 @@ export function FilePreview({ preview, status, cwd, onOpenFile, variant = "card"
         {filePath && onOpenFile ? (
           <Button
             variant="ghost"
-            hoverUnderline
+            underline="hover"
             className="min-w-0 flex-1 text-start font-mono"
             truncate
             tooltip={path}
@@ -121,7 +121,7 @@ export function FilePreview({ preview, status, cwd, onOpenFile, variant = "card"
           <DiffStat
             additions={added}
             deletions={deleted}
-            size="micro"
+            size="caption"
             weight="medium"
             className="shrink-0 font-sans"
           />
@@ -187,12 +187,12 @@ function PreviewLine({
       )}
     >
       <span className={`absolute inset-y-0 left-0 w-0.5 ${bar}`} />
-      <Text size="micro" tone="muted" className="w-7 shrink-0 pe-1 text-end font-mono">
+      <Text size="caption" tone="muted" className="w-7 shrink-0 pe-1 text-end font-mono">
         {line.number ?? " "}
       </Text>
       {showGutter ? (
         <Text
-          size="micro"
+          size="caption"
           tone={markTone}
           weight="medium"
           className="w-3 shrink-0 text-center font-mono"
@@ -201,7 +201,7 @@ function PreviewLine({
         </Text>
       ) : null}
       <Text
-        size="micro"
+        size="caption"
         tone="inherit"
         leading="relaxed"
         truncate={!scrollable}

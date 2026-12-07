@@ -72,7 +72,7 @@ function Cell({
       data-specimen-state={state}
       className={`grid min-w-0 gap-1 ${narrow ? "max-w-[7.5rem]" : ""}`}
     >
-      <span className="text-ui-micro text-(--ui-text-secondary)">{state}</span>
+      <span className="text-ui-caption text-(--ui-text-secondary)">{state}</span>
       {children}
     </div>
   );

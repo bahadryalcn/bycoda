@@ -96,7 +96,7 @@ export function GitConflictRows({
                     {name}
                   </Text>
                   {dir ? (
-                    <Text size="micro" tone="muted" className="ms-1.5">
+                    <Text size="caption" tone="muted" className="ms-1.5">
                       {dir}
                     </Text>
                   ) : null}
@@ -123,7 +123,7 @@ export function GitConflictRows({
               <Tooltip label={info.title} asChild>
                 <Text
                   aria-label={info.label}
-                  size="micro"
+                  size="caption"
                   tone="danger"
                   weight="medium"
                   className="w-5 shrink-0 text-end font-mono"

@@ -776,7 +776,7 @@ function InboxCommitStop({ commit, last }: { commit: InboxCommit; last: boolean 
           <Text as="span" size="inherit" tone="secondary" truncate className="min-w-0 flex-1">
             {commit.messageHeadline}
           </Text>
-          <Text as="span" size="micro" tone="secondary" className="shrink-0 font-mono">
+          <Text as="span" size="caption" tone="secondary" className="shrink-0 font-mono">
             {commit.oid.slice(0, 7)}
           </Text>
         </Button>

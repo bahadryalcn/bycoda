@@ -241,7 +241,7 @@ export function CheckRepairForm({
         <>
           {error ? <Alert tone="danger">{presentCiRepairError(error.reason)}</Alert> : null}
           <PickerFooter align="between" className="gap-3 px-3 py-2.5">
-            <Text as="p" size="micro" tone="secondary" className="min-w-0 break-words">
+            <Text as="p" size="caption" tone="secondary" className="min-w-0 break-words">
               {selectedTitle}
             </Text>
             <Button

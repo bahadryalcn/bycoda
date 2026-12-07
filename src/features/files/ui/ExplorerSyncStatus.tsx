@@ -43,7 +43,7 @@ export function ExplorerSyncStatus({
         data-remote-data-state={state.phase}
         aria-busy={busy}
         as="div"
-        size="micro"
+        size="caption"
         tone="muted"
         leading="none"
         className="flex shrink-0 items-center gap-1 pe-1.5"

@@ -92,7 +92,7 @@ export function ProfileNumber({
 }) {
   const [raw, setRaw] = useState(String(value ?? ""));
   const endAdornment: ReactNode = unit ? (
-    <Text size="micro" tone="secondary" leading="inherit" className={styles.unit}>
+    <Text size="caption" tone="secondary" leading="inherit" className={styles.unit}>
       {unit}
     </Text>
   ) : undefined;

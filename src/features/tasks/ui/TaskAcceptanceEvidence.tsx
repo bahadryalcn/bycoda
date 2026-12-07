@@ -83,7 +83,7 @@ export function TaskAcceptanceEvidence({ task, onOpenReview, isOpeningSession }:
         {report && matches ? (
           <Text
             as="div"
-            size="micro"
+            size="caption"
             tone="secondary"
             className="flex flex-wrap items-center justify-between gap-1"
           >
@@ -110,7 +110,7 @@ export function TaskAcceptanceEvidence({ task, onOpenReview, isOpeningSession }:
           </Text>
         ) : null}
         {report && matches ? null : (
-          <Text as="p" size="micro" tone="secondary">
+          <Text as="p" size="caption" tone="secondary">
             {report
               ? t(
                   "The recorded evidence does not match the current acceptance criteria. Recheck the task.",
@@ -158,7 +158,7 @@ export function TaskAcceptanceEvidence({ task, onOpenReview, isOpeningSession }:
                 </Text>
               ) : null}
               {record?.evidence.length ? (
-                <Text as="ul" size="micro" className="space-y-1">
+                <Text as="ul" size="caption" className="space-y-1">
                   {record.evidence.map((evidence, evidenceIndex) => (
                     <li key={evidenceIndex} className="whitespace-pre-wrap break-all">
                       {evidence}

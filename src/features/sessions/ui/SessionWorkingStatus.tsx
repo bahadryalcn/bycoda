@@ -49,7 +49,7 @@ export function SessionWorkingStatus({
     <Tooltip label={labelled ? undefined : [reason, elapsed].filter(Boolean).join(", ")} asChild>
       <Text
         as="span"
-        size={labelled ? "inherit" : "micro"}
+        size={labelled ? "inherit" : "caption"}
         tone="inherit"
         data-session-working-status
         data-session-waiting={held ? "" : undefined}

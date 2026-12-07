@@ -107,9 +107,9 @@ describe("appearance preferences", () => {
     expect(root.style.getPropertyValue("--appearance-transcript-chrome-ink")).toBe("70%");
     expect(root.style.getPropertyValue("--appearance-contrast-scale")).toBe("1.5");
   });
-  it("defaults file references to colored with a tone per kind and rejects unknown tones", () => {
+  it("defaults file references to plain with a tone per kind and rejects unknown tones", () => {
     expect(normalizeAppearancePreferences({})).toMatchObject({
-      transcriptFileRefs: "colored",
+      transcriptFileRefs: "plain",
       fileToneCode: "info",
       fileToneMarkup: "warning",
       fileToneDocs: "feature",
@@ -127,7 +127,7 @@ describe("appearance preferences", () => {
         fileToneMedia: "orchestration",
       } as never),
     ).toMatchObject({
-      transcriptFileRefs: "colored",
+      transcriptFileRefs: "plain",
       fileToneCode: "info",
       fileToneDocs: "danger",
       fileToneMedia: "orchestration",

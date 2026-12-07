@@ -22,6 +22,7 @@ import {
 import {
   errorRateLimits,
   unavailableRateLimits,
+  type ProviderRateLimits,
   type RateLimitProvider,
 } from "../../features/providers/model/rateLimits";
 import {
@@ -40,6 +41,8 @@ import { useKeybindingShortcut } from "../../features/settings/public/useKeybind
 import { ConversationToolsButton } from "../../features/host-tools/ConversationToolsButton";
 import type { ConversationTools } from "../../features/host-tools/SessionHostTools";
 import { UsageProviderChip } from "./UsageProviderChip";
+import { peakUsedPercent } from "./usageProviderLabels";
+import { StatusDot } from "../../shared/ui/StatusDot";
 import { WorkingIndicator } from "../../shared/ui/WorkingIndicator";
 import {
   saveUsageDisplayAccount,
@@ -71,8 +74,22 @@ export type UsageFooterSession = {
   providerSessionId?: string;
 };
 
+// The strip width under which that many icon-and-mark chips no longer fit side by side.
+const FULLEST_ONLY_BELOW: Record<number, string> = {
+  2: "@max-[4.75rem]/usage:hidden",
+  3: "@max-[7.25rem]/usage:hidden",
+  4: "@max-[9.5rem]/usage:hidden",
+  5: "@max-[12rem]/usage:hidden",
+};
+
+/**
+ * Provider usage as quiet text: one chip per provider, each opening its details. `single`
+ * is the form for a rail or the title bar: one icon button for the fullest provider.
+ * Terminal props keep the terminal controls beside the strip where no title bar hosts them.
+ */
 export function UsageFooter({
   embedded = false,
+  single = false,
   providers,
   session,
   terminals = [],
@@ -88,6 +105,7 @@ export function UsageFooter({
   onManageAccounts,
 }: {
   embedded?: boolean;
+  single?: boolean;
   providers: RateLimitProvider[];
   session?: UsageFooterSession;
   terminals?: RunningTerminal[];
@@ -103,8 +121,6 @@ export function UsageFooter({
   onManageAccounts?: (provider: ProviderAccountProvider) => void;
 }) {
   const t = useT();
-  // The live binding (user overrides included), so the hint matches what the shortcut does.
-  const terminalShortcut = useKeybindingShortcut("Terminal: New");
   const showStandardUsage = session?.harness !== "pi";
   const wantClaude = showStandardUsage && providers.includes("claude");
   const wantCodex = showStandardUsage && providers.includes("codex");
@@ -277,11 +293,6 @@ export function UsageFooter({
     wantClaude || wantCodex || showOpencodeChip || showGrokChip || showAntigravityChip;
   const showTerminals = terminals.length > 0;
   const showTerminalButton = Boolean(onNewTerminal || onShowTerminal || terminalUnavailableReason);
-  const terminalLabel =
-    projectTerminalActive || terminalUnavailableReason ? t("Terminal") : t("New Terminal");
-  const onTerminalClick = projectTerminalActive
-    ? (onShowTerminal ?? onNewTerminal)
-    : (onNewTerminal ?? onShowTerminal);
   const ariaLabel =
     showUsage || session?.harness === "pi"
       ? t("Provider usage")
@@ -291,129 +302,233 @@ export function UsageFooter({
           ? t("Session")
           : undefined;
 
+  const chips = [
+    wantClaude ? (
+      <UsageProviderChip
+        key="claude"
+        limits={claude}
+        usageOnly
+        iconOnly={single}
+        now={now}
+        accounts={claudeAccounts}
+        accountId={claudeAccountId}
+        onSelectUsageAccount={(accountId) => saveUsageDisplayAccount("claude", accountId)}
+        onSelectAccount={(accountId) => selectAccount("claude", accountId)}
+        onAddAccount={registerProviderAccount}
+        onManageAccounts={onManageAccounts ? () => onManageAccounts("claude") : undefined}
+        onConsumeReset={(creditId) => consumeReset("claude", claudeAccountId, creditId)}
+        onReconnect={reconnectClaude}
+        refreshing={refreshing}
+        onRefresh={claudeAccountAvailable ? (accountId) => refresh("claude", accountId) : undefined}
+      />
+    ) : null,
+    wantCodex ? (
+      <UsageProviderChip
+        key="codex"
+        limits={codex}
+        usageOnly
+        iconOnly={single}
+        now={now}
+        accounts={codexAccounts}
+        accountId={codexAccountId}
+        onSelectUsageAccount={(accountId) => saveUsageDisplayAccount("codex", accountId)}
+        onSelectAccount={(accountId) => selectAccount("codex", accountId)}
+        onAddAccount={registerProviderAccount}
+        onManageAccounts={onManageAccounts ? () => onManageAccounts("codex") : undefined}
+        onConsumeReset={(creditId) => consumeReset("codex", codexAccountId, creditId)}
+        onReconnect={reconnectCodex}
+        refreshing={refreshing}
+        onRefresh={(accountId) => refresh("codex", accountId)}
+      />
+    ) : null,
+    showOpencodeChip ? (
+      <UsageProviderChip
+        key="opencode"
+        limits={opencode}
+        iconOnly={single}
+        now={now}
+        refreshing={refreshing}
+        onRefresh={() => refresh("opencode")}
+      />
+    ) : null,
+    showGrokChip ? (
+      <UsageProviderChip
+        key="grok"
+        limits={grok}
+        iconOnly={single}
+        now={now}
+        refreshing={refreshing}
+        onRefresh={() => refresh("grok")}
+      />
+    ) : null,
+    showAntigravityChip ? (
+      <UsageProviderChip
+        key="antigravity"
+        limits={antigravity}
+        iconOnly={single}
+        now={now}
+        refreshing={refreshing}
+        onRefresh={() => refresh("antigravity")}
+      />
+    ) : null,
+  ].filter((chip) => chip != null);
+  // One button stands for every provider: the fullest one, so a warning or limit is never the
+  // hidden one. The conversation's own provider wins a tie.
+  const fullest = [claude, codex, opencode, grok, antigravity]
+    .filter((limits) => chips.some((chip) => chip.key === limits.provider))
+    .reduce<ProviderRateLimits | undefined>((best, limits) => {
+      if (!best) return limits;
+      const lead = peakUsedPercent(limits) - peakUsedPercent(best);
+      return lead > 0 || (lead === 0 && limits.provider === session?.harness) ? limits : best;
+    }, undefined);
+  const strip =
+    session?.harness === "pi" ? (
+      <PiUsage model={session.model} now={now} iconOnly={single} />
+    ) : showUsage ? (
+      single ? (
+        chips.find((chip) => chip.key === fullest?.provider)
+      ) : (
+        // Too narrow for one mark per provider, the strip keeps the fullest instead of
+        // scrolling a warning out of sight. Every chip keeps its wrapper, so the fullest
+        // changing never remounts an open popover.
+        chips.map((chip) => (
+          <span
+            key={chip.key}
+            className={
+              chip.key === fullest?.provider
+                ? "contents"
+                : `contents ${FULLEST_ONLY_BELOW[chips.length] ?? ""}`
+            }
+          >
+            {chip}
+          </span>
+        ))
+      )
+    ) : session ? (
+      <SessionChip key={session.id ?? session.harness} session={session} single={single} />
+    ) : null;
+
   return (
     <Text
       as="footer"
-      size="micro"
+      size="caption"
       tone="secondary"
       aria-label={ariaLabel}
       {...surfaceAttributes(
         embedded ? {} : { frame: "pane", edge: "top" },
-        `flex h-(--ui-control-height-compact) min-w-0 items-center gap-1 ${embedded ? "flex-1" : "shrink-0 px-1.5"}`,
+        single
+          ? "flex shrink-0 items-center justify-center"
+          : `flex h-(--ui-control-height-compact) min-w-0 items-center gap-1 ${embedded ? "flex-1" : "shrink-0 px-1.5"}`,
       )}
     >
-      {/* Size quota detail against the space left for the strip, after fixed footer actions. */}
-      <ScrollArea
-        axis="x"
-        scrollbar="hidden"
-        data-provider-usage
-        className="@container/usage flex min-w-0 flex-1 items-center gap-0.5 overscroll-x-contain"
-      >
-        {session?.harness === "pi" ? (
-          <PiUsage model={session.model} now={now} />
-        ) : showUsage ? (
-          <>
-            {wantClaude ? (
-              <UsageProviderChip
-                limits={claude}
-                usageOnly
-                now={now}
-                accounts={claudeAccounts}
-                accountId={claudeAccountId}
-                onSelectUsageAccount={(accountId) => saveUsageDisplayAccount("claude", accountId)}
-                onSelectAccount={(accountId) => selectAccount("claude", accountId)}
-                onAddAccount={registerProviderAccount}
-                onManageAccounts={onManageAccounts ? () => onManageAccounts("claude") : undefined}
-                onConsumeReset={(creditId) => consumeReset("claude", claudeAccountId, creditId)}
-                onReconnect={reconnectClaude}
-                refreshing={refreshing}
-                onRefresh={
-                  claudeAccountAvailable ? (accountId) => refresh("claude", accountId) : undefined
-                }
-              />
-            ) : null}
-            {wantCodex ? (
-              <UsageProviderChip
-                limits={codex}
-                usageOnly
-                now={now}
-                accounts={codexAccounts}
-                accountId={codexAccountId}
-                onSelectUsageAccount={(accountId) => saveUsageDisplayAccount("codex", accountId)}
-                onSelectAccount={(accountId) => selectAccount("codex", accountId)}
-                onAddAccount={registerProviderAccount}
-                onManageAccounts={onManageAccounts ? () => onManageAccounts("codex") : undefined}
-                onConsumeReset={(creditId) => consumeReset("codex", codexAccountId, creditId)}
-                onReconnect={reconnectCodex}
-                refreshing={refreshing}
-                onRefresh={(accountId) => refresh("codex", accountId)}
-              />
-            ) : null}
-            {showOpencodeChip ? (
-              <UsageProviderChip
-                limits={opencode}
-                now={now}
-                refreshing={refreshing}
-                onRefresh={() => refresh("opencode")}
-              />
-            ) : null}
-            {showGrokChip ? (
-              <UsageProviderChip
-                limits={grok}
-                now={now}
-                refreshing={refreshing}
-                onRefresh={() => refresh("grok")}
-              />
-            ) : null}
-            {showAntigravityChip ? (
-              <UsageProviderChip
-                limits={antigravity}
-                now={now}
-                refreshing={refreshing}
-                onRefresh={() => refresh("antigravity")}
-              />
-            ) : null}
-          </>
-        ) : session ? (
-          <SessionChip key={session.id ?? session.harness} session={session} />
-        ) : null}
-      </ScrollArea>
+      {single ? (
+        <div data-provider-usage className="flex shrink-0 items-center">
+          {strip}
+        </div>
+      ) : (
+        // Size quota detail against the space left for the strip, after fixed footer actions.
+        <ScrollArea
+          axis="x"
+          scrollbar="hidden"
+          data-provider-usage
+          className="@container/usage flex min-w-0 flex-1 items-center gap-0.5 overscroll-x-contain"
+        >
+          {strip}
+        </ScrollArea>
+      )}
       {tools || showTerminals || showTerminalButton ? (
         <div className="ms-auto flex shrink-0 items-center gap-1">
-          {tools ? <ConversationToolsButton tools={tools} /> : null}
-          {showTerminals ? (
-            <RunningTerminalChip
-              terminals={terminals}
-              open={terminalOpen}
-              onToggle={onToggleTerminal}
-            />
-          ) : showTerminalButton ? (
-            <Button
-              iconOnly
-              label={terminalLabel}
-              shortcut={
-                !projectTerminalActive && !terminalUnavailableReason ? terminalShortcut : undefined
-              }
-              variant="ghost"
-              motion="none"
-              type="button"
-              size="sm"
-              aria-pressed={projectTerminalVisible}
-              data-usage-guide="terminal-toggle"
-              disabled={!!terminalUnavailableReason}
-              disabledReason={terminalUnavailableReason ?? undefined}
-              onClick={onTerminalClick}
-            >
-              <Terminal className="icon-sm" aria-hidden />
-            </Button>
-          ) : null}
+          <TerminalControls
+            terminals={terminals}
+            terminalOpen={terminalOpen}
+            onToggleTerminal={onToggleTerminal}
+            onNewTerminal={onNewTerminal}
+            onShowTerminal={onShowTerminal}
+            terminalUnavailableReason={terminalUnavailableReason}
+            projectTerminalActive={projectTerminalActive}
+            projectTerminalVisible={projectTerminalVisible}
+            tools={tools}
+          />
         </div>
       ) : null}
     </Text>
   );
 }
 
-function SessionChip({ session }: { session: UsageFooterSession }) {
+/**
+ * Conversation tools and the terminal toggle; a running terminal takes the toggle's place.
+ * They sit in the title bar, or beside the usage strip where no title bar hosts them.
+ */
+export function TerminalControls({
+  terminals = [],
+  terminalOpen = false,
+  onToggleTerminal,
+  onNewTerminal,
+  onShowTerminal,
+  terminalUnavailableReason,
+  projectTerminalActive = false,
+  projectTerminalVisible = projectTerminalActive,
+  tools,
+}: {
+  terminals?: RunningTerminal[];
+  terminalOpen?: boolean;
+  onToggleTerminal?: (fileId: string) => void;
+  onNewTerminal?: () => void;
+  onShowTerminal?: () => void;
+  terminalUnavailableReason?: string;
+  projectTerminalActive?: boolean;
+  projectTerminalVisible?: boolean;
+  tools?: ConversationTools;
+}) {
+  const t = useT();
+  // The live binding (user overrides included), so the hint matches what the shortcut does.
+  const terminalShortcut = useKeybindingShortcut("Terminal: New");
+  const showTerminalButton = Boolean(onNewTerminal || onShowTerminal || terminalUnavailableReason);
+  const onTerminalClick = projectTerminalActive
+    ? (onShowTerminal ?? onNewTerminal)
+    : (onNewTerminal ?? onShowTerminal);
+  return (
+    <>
+      {tools ? <ConversationToolsButton tools={tools} /> : null}
+      {terminals.length > 0 ? (
+        <RunningTerminalChip
+          terminals={terminals}
+          open={terminalOpen}
+          onToggle={onToggleTerminal}
+        />
+      ) : showTerminalButton ? (
+        <Button
+          iconOnly
+          label={
+            projectTerminalActive || terminalUnavailableReason ? t("Terminal") : t("New Terminal")
+          }
+          shortcut={
+            !projectTerminalActive && !terminalUnavailableReason ? terminalShortcut : undefined
+          }
+          variant="ghost"
+          motion="none"
+          type="button"
+          size="sm"
+          aria-pressed={projectTerminalVisible}
+          data-usage-guide="terminal-toggle"
+          disabled={!!terminalUnavailableReason}
+          disabledReason={terminalUnavailableReason ?? undefined}
+          onClick={onTerminalClick}
+        >
+          <Terminal className="icon-sm" aria-hidden />
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+function SessionChip({
+  session,
+  single = false,
+}: {
+  session: UsageFooterSession;
+  single?: boolean;
+}) {
   const t = useT();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -442,6 +557,8 @@ function SessionChip({ session }: { session: UsageFooterSession }) {
   };
 
   if (!canLogin) {
+    // A resting provider name is not worth a rail slot; the composer already names it.
+    if (single) return null;
     return (
       <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap">
         <HarnessIcon harness={session.harness} className="icon-sm shrink-0" />
@@ -465,12 +582,18 @@ function SessionChip({ session }: { session: UsageFooterSession }) {
         onClick={() => setOpen((value) => !value)}
       >
         <HarnessIcon harness={session.harness} className="icon-sm shrink-0" />
-        <span>{HARNESS_LABEL[session.harness]}</span>
-        {authRequired ? (
-          <Text size="caption" tone="warning">
-            {t("Sign in")}
-          </Text>
-        ) : null}
+        {single ? (
+          <StatusDot tone="warning" appearance="solid" />
+        ) : (
+          <>
+            <span>{HARNESS_LABEL[session.harness]}</span>
+            {authRequired ? (
+              <Text size="caption" tone="warning">
+                {t("Sign in")}
+              </Text>
+            ) : null}
+          </>
+        )}
       </Button>
       {open ? (
         <Popover

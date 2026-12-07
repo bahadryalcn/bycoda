@@ -12,7 +12,6 @@ import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { ActionHost, InlineMoreAction } from "../../../shared/ui/ActionHost";
 import { BadgeList } from "../../../shared/ui/BadgeList";
 import { InboxAvatar } from "./InboxPresentation";
-import { Badge } from "../../../shared/ui/Badge";
 import { CollectionFooter, ContinuousList } from "../../../shared/ui/ContinuousList";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
@@ -1206,10 +1205,10 @@ export function JiraBoardView({
                     {column.name}
                   </Heading>
                   {group?.loaded ? (
-                    <Badge variant="count" size="xs">
+                    <Text as="span" size="caption" tone="secondary" className="tabular-nums">
                       {visible(issues).length}
                       {group.token ? "+" : ""}
-                    </Badge>
+                    </Text>
                   ) : null}
                 </header>
                 {!column.statusIds.length ? (
@@ -1317,10 +1316,10 @@ export function JiraBoardView({
                         </Text>
                       ) : null}
                       {group.loaded ? (
-                        <Badge variant="count" size="xs">
+                        <Text as="span" size="caption" tone="secondary" className="tabular-nums">
                           {visible(group.issues).length}
                           {group.token || group.stale ? "+" : ""}
-                        </Badge>
+                        </Text>
                       ) : null}
                     </span>
                   }

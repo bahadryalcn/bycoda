@@ -251,7 +251,7 @@ export function GeneratedImage({
             <>
               <Text
                 as="div"
-                size="micro"
+                size="caption"
                 tone="inherit"
                 className="mt-1.5 flex min-w-0 items-center gap-2 text-(--transcript-ink-faint)"
                 data-generated-image-caption={generation ? "" : undefined}

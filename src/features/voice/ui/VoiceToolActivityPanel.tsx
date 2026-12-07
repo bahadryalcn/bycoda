@@ -86,12 +86,12 @@ export function VoiceActionsButton({
       {count ? (
         <Text
           as="span"
-          size="micro"
+          size="caption"
           leading="tight"
           tone="inherit"
           {...surfaceAttributes(
             running
-              ? { radius: "pill", variant: "info-foreground" }
+              ? { radius: "pill", tone: "info", toneFill: "solid" }
               : { radius: "pill", tone: "neutral", toneFill: "solid" },
             styles.count,
           )}

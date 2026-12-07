@@ -179,7 +179,7 @@ export function FileMentionPicker({
                           : t("Files"),
         meta:
           workItem?.kind === "hint" || scopeHint ? (
-            <Code size="micro" tone="secondary">
+            <Code size="caption" tone="secondary">
               @{workItem?.token ?? scopeHint}
             </Code>
           ) : workItem ? (

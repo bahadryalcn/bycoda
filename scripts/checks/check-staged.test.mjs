@@ -41,6 +41,19 @@ test("reads the index version and never rewrites a partially staged working file
   assert.equal(readFileSync(join(root, "file.ts"), "utf8"), "owner's unstaged draft\n");
   assert.equal(git("write-tree"), indexBefore);
 });
+test("reads multiple batches without losing byte boundaries or order", (t) => {
+  const { root, git } = fixture(t);
+  for (let index = 0; index < 13; index++) {
+    const text = index === 0 ? "" : "// TÃ¼rkÃ§e " + index + "\n";
+    writeFileSync(join(root, "file-" + index + ".ts"), text);
+  }
+  git("add", ".");
+  const blobs = stagedBlobs(root);
+  assert.equal(blobs.length, 13);
+  const emptyBlob = blobs.find(({ file }) => file === "file-0.ts");
+  assert.deepEqual(emptyBlob, { file: "file-0.ts", text: "" });
+  assert.deepEqual(blobs.at(-1), { file: "file-9.ts", text: "// TÃ¼rkÃ§e 9\n" });
+});
 test("skips the generated host-contracts manifest even when it is oversized", (t) => {
   const { root, git } = fixture(t);
   const dir = join(root, "src/shared/model/host-contracts/generated");

@@ -24,12 +24,12 @@ it("ProviderAccountSubtitle takes size, tone and truncate, also on the fallback"
     const html = renderToStaticMarkup(
       createElement(ProviderAccountSubtitle, {
         ...props,
-        size: "micro",
+        size: "caption",
         tone: "muted",
         truncate: true,
       }),
     );
-    expect(html).toContain('data-size="micro"');
+    expect(html).toContain('data-size="caption"');
     expect(html).toContain('data-tone="muted"');
     expect(html).toContain('data-truncate="true"');
   }
@@ -79,11 +79,11 @@ it("translates account readiness in Turkish", async () => {
 it("AccountStatusLabel keeps its detail ink by default and takes the new roles", () => {
   const plain = renderToStaticMarkup(createElement(AccountStatusLabel, { status }));
   expect(plain).toContain('data-tone="muted"');
-  expect(plain).not.toContain('data-size="micro"');
+  expect(plain).not.toContain('data-size="caption"');
   const roled = renderToStaticMarkup(
-    createElement(AccountStatusLabel, { status, size: "micro", tone: "danger", truncate: true }),
+    createElement(AccountStatusLabel, { status, size: "caption", tone: "danger", truncate: true }),
   );
-  expect(roled).toContain('data-size="micro"');
+  expect(roled).toContain('data-size="caption"');
   expect(roled).toContain('data-tone="danger"');
   expect(roled).toContain('data-truncate="true"');
 });

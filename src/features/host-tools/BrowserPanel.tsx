@@ -1446,7 +1446,7 @@ function ProjectBrowserPanel({
                   src={frame.src}
                   alt={t("Shared host browser")}
                   {...surfaceAttributes(
-                    { focusRing: "preview-inset" },
+                    { focusRing: "inset" },
                     canInput ? "host-browser-frame host-frame-interactive" : "host-browser-frame",
                   )}
                   style={canPageInput && cursor ? { cursor } : undefined}
@@ -1802,7 +1802,7 @@ function ProjectBrowserPanel({
                           {index === 1 ? (
                             <Text
                               as="span"
-                              size="micro"
+                              size="caption"
                               tone="primary"
                               leading="snug"
                               truncate

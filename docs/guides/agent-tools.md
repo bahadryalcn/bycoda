@@ -426,15 +426,16 @@ The assistant reading surface and text ink are in `application.transcript`
 (`surface`, `surfaceOpacity`, `surfaceBlur`, `bodyInk`, `chromeInk`, `cards`,
 `actions`). Patch them with `kind: "transcript"`; `surface` accepts `reply`,
 `column` or `off`, `cards` accepts `inset`, `outline` or `solid`, and `actions`
-accepts `always` or `hover`. `assistantMessageOpacity` is an alias of
+accepts `always` or `hover` (the default for an unset preference). `assistantMessageOpacity` is an alias of
 `surfaceOpacity`, so older clients keep working.
 
 File references in replies (a workspace file or folder written as a link or as
-inline code) show the file-type icon on a tinted chip. In Settings > Chat >
-Fine-tune reading, **File references** switches them between colored and plain
-and picks a color for each kind: code, markup and web, documents, data and
+inline code) show the file-type icon beside the name in the link color, with no
+chip around them. In Settings > Chat > Fine-tune reading, **File references**
+switches them between plain (the default) and colored, which tints each name by
+its kind with a color you pick: code, markup and web, documents, data and
 config, media, archives, folders and other files. The same values are in
-`application.transcript`: `fileRefs` (`colored` or `plain`) and `fileToneCode`,
+`application.transcript`: `fileRefs` (`colored` or `plain`, `plain` when unset) and `fileToneCode`,
 `fileToneMarkup`, `fileToneDocs`, `fileToneData`, `fileToneMedia`,
 `fileToneArchive`, `fileToneFolder`, `fileToneOther`. Each tone is one of `info`,
 `success`, `warning`, `danger`, `feature`, `orchestration`, `accent` or

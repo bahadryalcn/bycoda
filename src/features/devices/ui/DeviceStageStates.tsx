@@ -1,14 +1,14 @@
-import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { Text } from "../../../shared/ui/Text";
 import type { ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n/technical";
 import { Button } from "../../../shared/ui/Button";
+import { CollectionRow } from "../../../shared/ui/CollectionRow";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { LoadingText } from "../../../shared/ui/LoadingText";
-import { Smartphone } from "../../../shared/ui/icons";
 import { StateIllustration } from "../../../shared/ui/StateIllustration";
 import type { DeviceSummary } from "../types";
+import { DevicePlatformIcon } from "./DevicePlatformIcon";
 
 /** The one "how to connect a device" help, shared by the connect and no-device states. */
 function HowToConnect() {
@@ -102,41 +102,23 @@ export function DeviceConnectState({
   );
 }
 
-/** One device as a row: icon tile, name, facts line and its action. */
+/** The chosen device that shows no screen yet: platform glyph, name, facts line and its one action. */
 function DeviceRow({
   item,
   facts,
   action,
-  framed = false,
 }: {
   item: DeviceSummary;
   facts: string;
   action: ReactNode;
-  framed?: boolean;
 }) {
   return (
-    <div
-      {...surfaceAttributes(
-        framed ? { frame: "card", radius: "card", variant: "card" } : { separator: "pane-block" },
-        "device-panel-device-row",
-      )}
-      data-booted={item.booted}
-    >
-      <Text
-        size="inherit"
-        tone="secondary"
-        {...surfaceAttributes(
-          { frame: "pane", edge: "all", radius: "control" },
-          "device-panel-device-tile",
-        )}
-        aria-hidden
-      >
-        <Smartphone className="icon-sm" />
-      </Text>
+    <div className="device-panel-device-row" data-booted={item.booted}>
+      <DevicePlatformIcon platform={item.platform} active={item.booted} />
       <span className="device-panel-device-text">
         <Text
           truncate
-          size="body"
+          size="secondary"
           tone="primary"
           weight="medium"
           leading="inherit"
@@ -272,7 +254,6 @@ export function DeviceWaitingState({
         className="device-panel-waiting"
       >
         <DeviceRow
-          framed
           item={device}
           facts={facts(device)}
           action={
@@ -325,16 +306,13 @@ export function DeviceWaitingState({
         leading="inherit"
         className="device-panel-waiting"
       >
-        <Smartphone className="device-panel-state-icon" tone="secondary" aria-hidden />
-        <p className="device-panel-waiting-text">
-          <LiveText
-            text={
-              live
-                ? t("Loading device screen…")
-                : t("Resume live view to follow the device screen.")
-            }
-          />
-        </p>
+        {live ? (
+          <LoadingText>{t("Loading device screen…")}</LoadingText>
+        ) : (
+          <p className="device-panel-waiting-text">
+            <LiveText text={t("Resume live view to follow the device screen.")} />
+          </p>
+        )}
       </Text>
     );
   // An error means discovery failed, so the alert above explains it instead of "no devices".
@@ -365,29 +343,20 @@ export function DeviceWaitingState({
       leading="inherit"
       className="device-panel-waiting"
     >
-      <div
-        {...surfaceAttributes(
-          { frame: "card", edge: "all", radius: "card" },
-          "device-panel-device-list",
-        )}
-      >
+      <div className="device-panel-device-list">
         {devices.map((item) => (
-          <DeviceRow
+          <CollectionRow
             key={item.id}
-            item={item}
-            facts={facts(item)}
-            action={
-              <Button
-                aria-label={
-                  item.booted
-                    ? t("Open {p0}", { p0: item.name })
-                    : t("Select {p0}", { p0: item.name })
-                }
-                onClick={() => onSelect(item.id, item.booted)}
-              >
-                {item.booted ? t("Open") : t("Select")}
-              </Button>
-            }
+            data-booted={item.booted}
+            leading={<DevicePlatformIcon platform={item.platform} active={item.booted} />}
+            title={item.name}
+            secondary={facts(item)}
+            onOpen={() => onSelect(item.id, item.booted)}
+            primary={{
+              "aria-label": item.booted
+                ? t("Open {p0}", { p0: item.name })
+                : t("Select {p0}", { p0: item.name }),
+            }}
           />
         ))}
       </div>

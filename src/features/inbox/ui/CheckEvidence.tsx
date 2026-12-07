@@ -159,7 +159,7 @@ function CheckAnnotation({
       {excerpt.length ? (
         <Text
           as="div"
-          size="micro"
+          size="caption"
           tone="inherit"
           leading="relaxed"
           className="overflow-x-auto py-2 font-mono"
@@ -222,7 +222,7 @@ function CheckAnnotation({
             {messageTitle}
           </Text>
           {messageLines.length ? (
-            <OutputBlock size="micro" leading="relaxed" className="mt-1.5 max-h-60 overflow-auto">
+            <OutputBlock size="caption" leading="relaxed" className="mt-1.5 max-h-60 overflow-auto">
               {messageLines.join("\n")}
             </OutputBlock>
           ) : null}

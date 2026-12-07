@@ -13,7 +13,7 @@ export function VerificationSummary({ verification }: { verification: TaskVerifi
   if (!command && !review) return null;
   const passed = command && !command.timedOut && command.exitCode === 0;
   return (
-    <Text as="div" size="micro" tone="secondary" className="mt-1.5 space-y-1">
+    <Text as="div" size="caption" tone="secondary" className="mt-1.5 space-y-1">
       {command ? (
         <Disclosure
           defaultOpen={!passed}

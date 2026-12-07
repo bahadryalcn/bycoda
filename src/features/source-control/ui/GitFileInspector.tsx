@@ -156,7 +156,7 @@ function FileHistoryDialog({ request, onClose, onOpenCommit }: DialogProps) {
                 align="start"
                 onClick={() => onOpenCommit(commit)}
               >
-                <Text size="micro" tone="muted" className="shrink-0 font-mono">
+                <Text size="caption" tone="muted" className="shrink-0 font-mono">
                   {commit.shortSha}
                 </Text>
                 <Text as="span" size="inherit" tone="primary" truncate className="min-w-0 flex-1">

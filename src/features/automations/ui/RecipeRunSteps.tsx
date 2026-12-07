@@ -83,7 +83,7 @@ export function RecipeRunSteps({
   const stop = stopText(instance);
   return (
     <div className="grid min-w-0 gap-1 px-4 pb-3">
-      <Text size="micro" tone="muted">
+      <Text size="caption" tone="muted">
         {t("Version {p0}", { p0: instance.version })}
       </Text>
       <ol className="grid min-w-0 gap-1">
@@ -94,7 +94,7 @@ export function RecipeRunSteps({
           return (
             <li key={step.id} className="grid min-w-0 gap-0.5">
               <div className="flex min-w-0 items-center gap-2">
-                <Text size="micro" tone="muted" className="w-5 shrink-0 text-center tabular-nums">
+                <Text size="caption" tone="muted" className="w-5 shrink-0 text-center tabular-nums">
                   {index + 1}
                 </Text>
                 <Text size="secondary" tone="neutral" truncate className="min-w-0 flex-1">
@@ -110,7 +110,7 @@ export function RecipeRunSteps({
                 ) : null}
               </div>
               {result?.summary ? (
-                <Text size="micro" tone="muted" truncate className="ps-8">
+                <Text size="caption" tone="muted" truncate className="ps-8">
                   {result.summary}
                 </Text>
               ) : null}
@@ -139,7 +139,7 @@ export function RecipeRunSteps({
         />
       ) : null}
       {stop ? (
-        <Text size="micro" tone="danger" className="break-words">
+        <Text size="caption" tone="danger" className="break-words">
           {stop}
         </Text>
       ) : null}

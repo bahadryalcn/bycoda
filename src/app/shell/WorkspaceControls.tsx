@@ -15,9 +15,10 @@ export { UsageIcon } from "../../shared/ui/icons";
 const refreshView = () => window.dispatchEvent(new Event(WORKSPACE_REFRESH_EVENT));
 
 /**
- * Window-wide controls sit inline when the workspace footer has room and fold into one
- * overflow menu when it is narrow. Both forms stay mounted; the `footer` container query
- * shows one, so a resize never re-renders.
+ * Window-wide controls. In the title bar they are one More menu, so the tabs keep the room.
+ * In a workspace footer (a window whose title bar hosts no controls) they sit inline when it
+ * has room and fold into the same menu when it is narrow. Both forms stay mounted; the
+ * `footer` container query shows one, so a resize never re-renders.
  */
 export function WorkspaceControls({ canRefresh = true }: { canRefresh?: boolean }) {
   const t = useT();
@@ -98,7 +99,8 @@ function WorkspaceControlsMenu({ canRefresh }: { canRefresh: boolean }) {
         motion="none"
         type="button"
         aria-haspopup="menu"
-        expanded={open}
+        // The state only: an overflow trigger draws no disclosure chevron beside its icon.
+        aria-expanded={open}
         data-workspace-control="more"
         data-tauri-drag-region="false"
         onClick={() => setOpen(!open)}

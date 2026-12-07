@@ -616,7 +616,7 @@ function ProjectDevServersPanel({
           {[...new Set(server.endpoints.map((item) => `:${item.port}`))].join(" ") ||
             t("No listening ports")}
         </Code>
-        <Text size="micro" tone="secondary" leading="inherit" className="dev-server-meta">
+        <Text size="caption" tone="secondary" leading="inherit" className="dev-server-meta">
           {server.process ? `PID ${server.process.pid}` : t("Process not started")}
           {" · "}
           {server.managed

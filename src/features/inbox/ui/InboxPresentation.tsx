@@ -1,6 +1,7 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import type { BadgeTone } from "../../../shared/ui/Badge";
+import type { StatusTextTone } from "../../../shared/ui/StatusText";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import type { BadgeListItem } from "../../../shared/ui/BadgeList";
 import { labelColor } from "../../../shared/lib/colorUtils";
@@ -108,6 +109,15 @@ export type InboxStatusMark = {
   /** Translated. */
   label: string;
 };
+
+/** The shared status role for an inbox status tone. */
+export function statusTextTone(tone: BadgeTone): StatusTextTone {
+  if (tone === "success") return "done";
+  if (tone === "danger") return "failed";
+  if (tone === "info") return "running";
+  if (tone === "warning") return "needs-you";
+  return "idle";
+}
 
 /** Status reads from the glyph first and the color second, so it survives color blindness. */
 export function inboxStatusMark(item: InboxItem): InboxStatusMark {

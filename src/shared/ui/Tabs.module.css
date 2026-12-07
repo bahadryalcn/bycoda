@@ -60,7 +60,7 @@
     gap: var(--space-1);
     padding: var(--space-1);
     border: 1px solid var(--color-stroke);
-    border-radius: calc(var(--radius-control) + var(--space-1));
+    border-radius: calc(var(--ui-radius-control) + var(--space-1));
     /* Recessed in both themes: a content tint, which darkens light grounds and lightens dark ones. */
     background: color-mix(in oklab, var(--color-content) 6%, transparent);
   }
@@ -73,7 +73,7 @@
     inline-size: var(--tab-indicator-inline-size, 0);
     block-size: var(--tab-indicator-block-size, 0);
     translate: var(--tab-indicator-x, 0) var(--tab-indicator-y, 0);
-    border-radius: var(--radius-control);
+    border-radius: var(--ui-radius-control);
     background: var(--ui-surface-raised);
     box-shadow:
       var(--shadow-resting),

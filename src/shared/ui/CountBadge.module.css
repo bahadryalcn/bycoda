@@ -7,14 +7,19 @@
   min-inline-size: 0.875rem;
   padding-inline: var(--ui-space-1);
   border-radius: var(--radius-pill);
-  background: var(--ui-tone-accent-solid);
-  color: var(--ui-tone-accent-on-solid);
+  /* Resting: a plain number on the canvas (the ring colour masks the icon under it). */
+  background: var(--color-background-base);
+  color: var(--text-secondary);
   box-shadow: 0 0 0 1.5px var(--color-background-base);
-  font-size: var(--ui-font-micro);
-  font-weight: 600;
+  font-size: var(--ui-font-caption);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   white-space: nowrap;
+}
+.badge[data-count-badge-tone="accent"] {
+  background: var(--ui-tone-accent-solid);
+  color: var(--ui-tone-accent-on-solid);
 }
 .badge[data-count-badge-tone="warning"] {
   background: var(--ui-tone-warning-solid);

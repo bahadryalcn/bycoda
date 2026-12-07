@@ -97,14 +97,14 @@ it("TextField, TextareaField and SearchInput take textSize and leading on the ty
       null,
       createElement(TextField, { label: "A", textSize: "secondary", leading: "tight" }),
       createElement(TextareaField, { label: "B", textSize: "body" }),
-      createElement(SearchInput, { "aria-label": "C", textSize: "micro" }),
+      createElement(SearchInput, { "aria-label": "C", textSize: "caption" }),
       createElement(TextField, { label: "D" }),
     ),
   );
   const field = view.container.querySelectorAll("input")[0]!;
   expect(field.dataset).toMatchObject({ size: "secondary", leading: "tight" });
   expect(view.container.querySelector("textarea")!.dataset.size).toBe("body");
-  expect(view.container.querySelectorAll("input")[1]!.dataset.size).toBe("micro");
+  expect(view.container.querySelectorAll("input")[1]!.dataset.size).toBe("caption");
   const plain = view.container.querySelectorAll("input")[2]!;
   expect(plain.dataset.size).toBeUndefined();
   expect(plain.dataset.leading).toBeUndefined();

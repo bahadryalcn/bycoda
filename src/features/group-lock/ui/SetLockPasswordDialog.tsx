@@ -205,7 +205,7 @@ export function SetLockPasswordDialog({ mode, onClose, onDone }: Props) {
         ) : null}
         <Text
           as="ul"
-          size="micro"
+          size="caption"
           tone="muted"
           leading="snug"
           className="flex list-disc flex-col gap-1 ps-4"

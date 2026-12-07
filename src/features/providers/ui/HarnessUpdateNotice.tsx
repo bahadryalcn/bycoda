@@ -131,7 +131,7 @@ export function HarnessUpdateNotice() {
         ))}
       </div>
       {anyUpdated ? (
-        <Text as="p" size="micro" tone="muted" className="pt-2">
+        <Text as="p" size="caption" tone="muted" className="pt-2">
           {t("CLI version verified. Model discovery can be retried in Providers.")}
         </Text>
       ) : null}
@@ -159,7 +159,7 @@ function HarnessUpdateRow({
               {HARNESS_TITLE[update.harness]}
             </Text>
             {state.status !== "updated" ? (
-              <Text size="micro" tone="muted" className="break-words tabular-nums">
+              <Text size="caption" tone="muted" className="break-words tabular-nums">
                 {update.installed} → {update.latest}
               </Text>
             ) : null}
@@ -167,7 +167,7 @@ function HarnessUpdateRow({
         </div>
         {state.status === "updated" ? (
           <Text
-            size="micro"
+            size="caption"
             tone="success"
             className="flex flex-wrap items-center justify-end gap-1 tabular-nums"
           >

@@ -47,7 +47,7 @@ it("textAttributes inherits every unset role and optionalTextAttributes adds not
     "data-leading": "inherit",
   });
   // A set size brings its own line height, so no leading is written.
-  expect(textAttributes({ size: "micro" })["data-leading"]).toBeUndefined();
+  expect(textAttributes({ size: "caption" })["data-leading"]).toBeUndefined();
   expect(optionalTextAttributes({}, "placed")).toEqual({ className: "placed" });
   expect(optionalTextAttributes({ tone: "muted" }, "placed")).toMatchObject({
     "data-tone": "muted",
@@ -63,8 +63,8 @@ it("Code is monospaced code that inherits its type unless a role is set", async 
     tone: "inherit",
   });
   plain.done();
-  const chip = await render(createElement(Code, { variant: "chip", size: "micro" }, "pnpm"));
-  expect(chip.element?.dataset).toMatchObject({ variant: "chip", size: "micro" });
+  const chip = await render(createElement(Code, { variant: "chip", size: "caption" }, "pnpm"));
+  expect(chip.element?.dataset).toMatchObject({ variant: "chip", size: "caption" });
   chip.done();
 });
 
@@ -111,12 +111,14 @@ it("components that render their own text take size and tone and are unchanged w
   live.done();
   const path = await render(
     createElement(MiddleTruncate, {
-      size: "micro",
+      size: "caption",
       tone: "secondary",
       children: "src/app/App.tsx",
     }),
   );
-  expect(path.container.querySelector('[data-size="micro"][data-tone="secondary"]')).not.toBeNull();
+  expect(
+    path.container.querySelector('[data-size="caption"][data-tone="secondary"]'),
+  ).not.toBeNull();
   path.done();
   const time = await render(createElement(Timestamp, { value: 1_700_000_000_000, tone: "muted" }));
   const stamp = time.container.querySelector("time");

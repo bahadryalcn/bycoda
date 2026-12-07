@@ -28,16 +28,6 @@
   grid-column: 1 / -1;
   overflow-wrap: anywhere;
 }
-.task-planning-caption {
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-.task-row-select {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  cursor: pointer;
-}
 .task-status-details {
   display: grid;
   gap: 0.75rem;

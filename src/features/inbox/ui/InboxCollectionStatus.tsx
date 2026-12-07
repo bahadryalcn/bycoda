@@ -19,7 +19,7 @@ export function InboxCollectionStatus({
   return (
     <Text
       as="div"
-      size="micro"
+      size="caption"
       tone="secondary"
       data-inbox-list-status
       className="flex shrink-0 items-center justify-between gap-2 px-3 py-1.5 tabular-nums"

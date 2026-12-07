@@ -338,7 +338,7 @@ function ProjectDiagnosticsPanel({
             </Text>
             <Meter label={t("Computer memory")} value={memoryUsed} warning={75} danger={90} />
             <Text
-              size="micro"
+              size="caption"
               tone="inherit"
               leading="inherit"
               as="div"
@@ -362,7 +362,7 @@ function ProjectDiagnosticsPanel({
       ) : null}
       {sample ? (
         <Text
-          size="micro"
+          size="caption"
           tone="inherit"
           leading="inherit"
           as="div"

@@ -26,10 +26,6 @@
   gap: 1rem;
   min-inline-size: 0;
 }
-.task-detail-instructions .agent-markdown {
-  font-size: var(--ui-font-secondary);
-  line-height: 1.6;
-}
 .task-detail-list {
   display: grid;
   gap: 0.25rem;

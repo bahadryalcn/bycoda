@@ -159,7 +159,7 @@ export function TaskFormRow({
       <span className="task-form-row-text">
         <span>{label}</span>
         {description ? (
-          <Text size="micro" tone="secondary" leading="inherit" className="task-form-row-desc">
+          <Text size="caption" tone="secondary" leading="inherit" className="task-form-row-desc">
             {description}
           </Text>
         ) : null}

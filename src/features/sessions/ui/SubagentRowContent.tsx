@@ -92,7 +92,7 @@ export function SubagentRowContent({
           )}
           {badge}
           {handle ? (
-            <Text size="micro" tone="muted" truncate className="min-w-0 shrink-[8]">
+            <Text size="caption" tone="muted" truncate className="min-w-0 shrink-[8]">
               @{handle}
             </Text>
           ) : null}
@@ -100,13 +100,13 @@ export function SubagentRowContent({
         {subtitle || detail ? (
           <span className={styles.meta}>
             {subtitle ? (
-              <Text size="micro" tone="muted" truncate className="max-w-[55%] shrink-0">
+              <Text size="caption" tone="muted" truncate className="max-w-[55%] shrink-0">
                 {subtitle}
                 {detail ? " ·" : ""}
               </Text>
             ) : null}
             {detail ? (
-              <Text size="micro" tone="muted" truncate className="min-w-0 flex-1">
+              <Text size="caption" tone="muted" truncate className="min-w-0 flex-1">
                 {detail}
               </Text>
             ) : null}

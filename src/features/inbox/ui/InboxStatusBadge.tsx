@@ -1,5 +1,5 @@
-import { Badge } from "../../../shared/ui/Badge";
-import type { InboxStatusMark } from "./InboxPresentation";
+import { StatusText } from "../../../shared/ui/StatusText";
+import { statusTextTone, type InboxStatusMark } from "./InboxPresentation";
 
 /** Lifecycle and owner attention remain separate meanings in detail headers. */
 export function InboxStatusBadge({
@@ -13,14 +13,10 @@ export function InboxStatusBadge({
 }) {
   return (
     <>
-      <Badge size="xs" tone={mark.tone} appearance="subtle" icon={<mark.Icon strokeWidth={1.75} />}>
+      <StatusText tone={statusTextTone(mark.tone)} icon={<mark.Icon strokeWidth={1.75} />}>
         {label}
-      </Badge>
-      {attention ? (
-        <Badge size="xs" tone="warning">
-          {attention}
-        </Badge>
-      ) : null}
+      </StatusText>
+      {attention ? <StatusText tone="needs-you">{attention}</StatusText> : null}
     </>
   );
 }

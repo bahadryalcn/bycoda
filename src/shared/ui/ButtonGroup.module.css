@@ -13,7 +13,7 @@
   position: relative;
   display: flex;
   align-items: stretch;
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
   background: var(--ui-surface);
 }
 

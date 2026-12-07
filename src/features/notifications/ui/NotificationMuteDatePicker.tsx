@@ -62,7 +62,7 @@ export function NotificationMuteDatePicker({ projectIds, onChanged, onCancel }: 
         }
       }}
     >
-      <Text as="p" size="micro" tone="secondary" className="mb-3 px-1">
+      <Text as="p" size="caption" tone="secondary" className="mb-3 px-1">
         {t("Mute all notifications until")}
       </Text>
       <DateTimePanel

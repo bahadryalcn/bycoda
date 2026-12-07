@@ -146,10 +146,10 @@ export function TranscriptPreview({
               <p>{t("I also added a regression test so it stays fixed.")}</p>
               <p className={styles.refs}>
                 {PREVIEW_REFERENCES.map(([name, isDir, label]) => (
-                  // Same chip as a reply: shared inline code at caption size with the reference's tint.
+                  // Same reference as a reply: shared inline code at caption size with the reference's ink.
                   <Code
                     key={name}
-                    variant="chip"
+                    variant="plain"
                     size="caption"
                     {...fileReferenceChip(name, isDir)}
                   >

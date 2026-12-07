@@ -29,6 +29,7 @@ test("preflight mirrors the cheap CI gates that failed main after local checks p
     "check:feature-skills",
     "check:colors",
     "check:ui-drift",
+    "check:ui-vocabulary",
     "check:structure",
     "check:ui-catalog",
     "check:baselines",

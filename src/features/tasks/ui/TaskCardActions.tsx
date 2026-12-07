@@ -34,6 +34,7 @@ import {
   X,
 } from "../../../shared/ui/icons";
 import { isStewardProposal } from "../model/stewardClient";
+import { taskGroup } from "../model/taskGroups";
 import "./task-board.css";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { workCrewId } from "../../../shared/model/host-contracts/work-executor";
@@ -370,6 +371,8 @@ export function TaskActions({
   };
   const regular = overflow.filter((action) => !action.danger);
   const danger = overflow.filter((action) => action.danger);
+  const group = taskGroup(task);
+  const needsOwner = group === "needsYou" || group === "blocked" || taskRequiresInstructions(task);
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Isolation only: keeps action clicks and keys from opening the card; the buttons inside own interaction.
     <div
@@ -385,7 +388,8 @@ export function TaskActions({
       {lead ? (
         <Button
           truncate
-          variant={lead.id === "blocked" ? "ghost" : "secondary"}
+          // The lead action is framed only while the task waits for the owner.
+          variant={lead.id !== "blocked" && needsOwner ? "secondary" : "ghost"}
           size="sm"
           startIcon={lead.icon}
           loading={lead.loading}

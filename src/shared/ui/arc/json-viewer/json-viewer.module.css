@@ -242,7 +242,7 @@
   justify-content: flex-end;
   gap: var(--space-1);
   padding-inline: var(--space-1);
-  border-radius: 0 var(--ui-control-radius) var(--ui-control-radius) 0;
+  border-radius: 0 var(--ui-radius-control) var(--ui-radius-control) 0;
   background: transparent;
   opacity: 0;
   pointer-events: none;

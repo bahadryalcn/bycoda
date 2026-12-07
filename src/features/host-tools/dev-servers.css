@@ -66,7 +66,7 @@
   white-space: nowrap;
 }
 .dev-server-ports {
-  font-size: var(--ui-font-micro);
+  font-size: var(--ui-font-caption);
   color: var(--host-tool-muted);
 }
 .dev-server-selection,

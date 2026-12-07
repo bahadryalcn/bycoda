@@ -405,7 +405,7 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
             size="inline"
             kind="empty"
             inset="row"
-            descriptionText={{ size: "micro" }}
+            descriptionText={{ size: "caption" }}
             description={t("No ACP agents configured. Use Add agent or browse the registry.")}
           />
         ) : null}
@@ -641,7 +641,7 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
                   size="inline"
                   kind="empty"
                   inset="row"
-                  descriptionText={{ size: "micro" }}
+                  descriptionText={{ size: "caption" }}
                   description={t("No ACP registry entries found.")}
                 />
               ) : null}

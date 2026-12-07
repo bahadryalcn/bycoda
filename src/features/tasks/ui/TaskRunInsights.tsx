@@ -187,7 +187,7 @@ export function TaskMetricsComparison({ tasks }: { tasks: HostTask[] }) {
                 <ModelLabel model={group.model} harness={group.harness} />
               </Text>
               {group.workflowId ? (
-                <Text as="p" size="micro" tone="secondary" className="break-words">
+                <Text as="p" size="caption" tone="secondary" className="break-words">
                   {t("Workflow {p0}, version {p1}", {
                     p0: group.workflowId,
                     p1: String(group.workflowVersion ?? t("Unknown")),
@@ -195,7 +195,7 @@ export function TaskMetricsComparison({ tasks }: { tasks: HostTask[] }) {
                 </Text>
               ) : null}
               {Object.keys(group.modelSettings).length ? (
-                <Text as="p" size="micro" tone="secondary" className="break-words">
+                <Text as="p" size="caption" tone="secondary" className="break-words">
                   {Object.entries(group.modelSettings)
                     .map(([key, value]) => `${key}: ${value}`)
                     .join(" · ")}
@@ -222,14 +222,14 @@ export function TaskMetricsComparison({ tasks }: { tasks: HostTask[] }) {
                 </DescriptionItem>
               </DescriptionList>
               {group.unknownTimeSamples || group.unknownTokenSamples || group.unknownCostSamples ? (
-                <Text as="p" size="micro" tone="warning">
+                <Text as="p" size="caption" tone="warning">
                   {t(
                     "Some usage readings are missing. Partial readings are not shown as complete totals.",
                   )}
                 </Text>
               ) : null}
               {group.criteriaVariants > 1 || group.objectiveVariants > 1 ? (
-                <Text as="p" size="micro" tone="secondary">
+                <Text as="p" size="caption" tone="secondary">
                   {t(
                     "This group contains different objectives or criteria. Review task comparability before drawing conclusions.",
                   )}

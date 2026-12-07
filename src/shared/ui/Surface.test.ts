@@ -61,7 +61,7 @@ it.each(variants)("paints %s through the existing semantic ground", (variant) =>
   );
 });
 
-it.each(["none", "pane", "card", "transparent", "danger", "warning", "accent"] as const)(
+it.each(["none", "pane", "card", "transparent", "danger", "accent"] as const)(
   "supports opt-in frame %s",
   (frame) => {
     expect(surfaceAttributes({ frame })["data-surface-frame"]).toBe(frame);
@@ -78,7 +78,6 @@ it.each([
   "inline-start",
   "inline-end",
   "block",
-  "inline",
   "top",
   "bottom",
   "left",
@@ -109,16 +108,13 @@ it("moves a responsive start frame with the owning layout's stacked flag", () =>
   ).toContain('data-surface-edge="responsive-start"');
 });
 
-it.each(["solid", "dashed"] as const)(
-  "supports border style %s without changing width",
-  (borderStyle) => {
-    const appearance: SurfaceAppearance = { borderStyle };
-    expect(surfaceAttributes(appearance)["data-surface-border-style"]).toBe(borderStyle);
-    expect(renderToStaticMarkup(createElement(Surface, appearance))).toContain(
-      `data-surface-border-style="${borderStyle}"`,
-    );
-  },
-);
+it("supports a dashed border style without changing width", () => {
+  const appearance: SurfaceAppearance = { borderStyle: "dashed" };
+  expect(surfaceAttributes(appearance)["data-surface-border-style"]).toBe("dashed");
+  expect(renderToStaticMarkup(createElement(Surface, appearance))).toContain(
+    'data-surface-border-style="dashed"',
+  );
+});
 
 it("keeps an icon well at the existing large radius without changing its box", () => {
   expect(surfaceAttributes({ radius: "well" })["data-surface-radius"]).toBe("well");
@@ -156,7 +152,7 @@ it("floats a static panel with the shared elevation token", () => {
   );
 });
 
-const rings = ["pane", "accent", "tone-accent", "tone-neutral"] as const;
+const rings = ["pane", "tone-accent", "tone-neutral"] as const;
 it.each(rings)("draws the %s ring as an inset one-pixel box-shadow", (ring) => {
   expect(surfaceAttributes({ ring })["data-surface-ring"]).toBe(ring);
   expect(renderToStaticMarkup(createElement(Surface, { ring }))).toContain(
@@ -186,10 +182,6 @@ it("supports opt-in settings row boundaries", () => {
 
 it("supports a combined logical start corner frame", () => {
   expect(surfaceAttributes({ frame: "pane", edge: "start" })["data-surface-edge"]).toBe("start");
-});
-
-it("rounds the top of a dock while leaving its bottom square", () => {
-  expect(surfaceAttributes({ radius: "dock-top" })["data-surface-radius"]).toBe("dock-top");
 });
 
 it("supports the 1.5px base cutout frame", () => {
@@ -236,10 +228,6 @@ it("supports account-list dividers without dividing empty-to-editor", () => {
   );
 });
 
-it.each(["neutral-hover", "info-foreground"] as const)("uses existing %s fill", (variant) => {
-  expect(surfaceAttributes({ variant })["data-surface-variant"]).toBe(variant);
-});
-
 it("frames a detaching surface with the existing focus color", () => {
   expect(surfaceAttributes({ frame: "focus" })["data-surface-frame"]).toBe("focus");
 });
@@ -256,31 +244,8 @@ it("supports responsive end frames and muted marker frames", () => {
   );
 });
 
-it("supports right control corners", () => {
-  expect(surfaceAttributes({ radius: "right-control" })["data-surface-radius"]).toBe(
-    "right-control",
-  );
-});
-
-it.each(["attachment", "accent-marker", "selection"] as const)(
-  "preserves %s existing consumer fill",
-  (variant) => {
-    expect(surfaceAttributes({ variant })["data-surface-variant"]).toBe(variant);
-  },
-);
-
-it("preserves the two-pixel base outer cutout", () => {
-  expect(surfaceAttributes({ ring: "base-outer" })["data-surface-ring"]).toBe("base-outer");
-});
-
-it("supports token-based inset focus for interactive previews", () => {
-  expect(surfaceAttributes({ focusRing: "preview-inset" })["data-surface-focus-ring"]).toBe(
-    "preview-inset",
-  );
-});
-
-it("supports an outer focus outline for the gradient dial", () => {
-  expect(surfaceAttributes({ focusRing: "outer" })["data-surface-focus-ring"]).toBe("outer");
+it("preserves the attachment consumer fill", () => {
+  expect(surfaceAttributes({ variant: "attachment" })["data-surface-variant"]).toBe("attachment");
 });
 
 it("frames color stops with the strong content boundary", () => {
@@ -293,20 +258,9 @@ it.each(["on-solid", "user-color"] as const)("supports %s static ground", (varia
   expect(surfaceAttributes({ variant })["data-surface-variant"]).toBe(variant);
 });
 
-it.each(["chat-start", "chat-end"] as const)("preserves %s message corner roles", (radius) => {
-  expect(surfaceAttributes({ radius })["data-surface-radius"]).toBe(radius);
-});
-
 it("supports the settings preview corner", () => {
   expect(surfaceAttributes({ radius: "preview" })["data-surface-radius"]).toBe("preview");
 });
-
-it.each(["chat-control-start", "chat-control-end"] as const)(
-  "preserves %s message corner role",
-  (radius) => {
-    expect(surfaceAttributes({ radius })["data-surface-radius"]).toBe(radius);
-  },
-);
 
 it("supports settings search reveal and marked provider sibling boundaries", () => {
   expect(surfaceAttributes({ reveal: "row" })["data-surface-reveal"]).toBe("row");

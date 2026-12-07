@@ -82,7 +82,7 @@
   align-items: center;
   justify-content: center;
   min-inline-size: 0;
-  font-size: var(--ui-font-micro);
+  font-size: var(--ui-font-caption);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }

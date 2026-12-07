@@ -92,7 +92,7 @@ export function InterfaceReadabilityGroup({ appearance: a }: { appearance: Appea
                 {option.tag ? (
                   <Text
                     as="span"
-                    size="micro"
+                    size="caption"
                     tone="muted"
                     leading="inherit"
                     className="diff-swatch-tag"

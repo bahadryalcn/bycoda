@@ -163,7 +163,7 @@ export function OnboardingWorkspace() {
                     >
                       {label}
                     </Text>
-                    <Text as="small" size="micro" tone="muted" leading="snug">
+                    <Text as="small" size="caption" tone="muted" leading="snug">
                       {description}
                     </Text>
                   </div>

@@ -140,7 +140,12 @@ export function SubagentRunStatus({
             <span className={styles.listProgress}>
               <SubagentProgress status={status} label={label} />
             </span>
-            <Text size="micro" tone="muted" truncate className={`${styles.listMeta} tabular-nums`}>
+            <Text
+              size="caption"
+              tone="muted"
+              truncate
+              className={`${styles.listMeta} tabular-nums`}
+            >
               {clock}
               {strip.total ? " · " : null}
               <StepCount strip={strip} status={status} />
@@ -150,7 +155,7 @@ export function SubagentRunStatus({
           <>
             <span className={styles.cardState}>
               {state}
-              <Text size="micro" tone="muted" truncate className="tabular-nums">
+              <Text size="caption" tone="muted" truncate className="tabular-nums">
                 {clock}
                 {strip.total ? " · " : null}
                 <StepCount strip={strip} status={status} />
@@ -166,14 +171,14 @@ export function SubagentRunStatus({
     <span className={styles.status} data-subagent-state data-subagent-lifecycle={status}>
       <span className={styles.statusLine}>
         {state}
-        <Text size="micro" tone="muted" className="shrink-0">
+        <Text size="caption" tone="muted" className="shrink-0">
           {clock}
         </Text>
       </span>
       <span className={styles.rail}>
         <StepStrip cells={strip.cells} className={styles.strip} />
         {strip.total ? (
-          <Text size="micro" tone="muted" className={`${styles.count} tabular-nums`}>
+          <Text size="caption" tone="muted" className={`${styles.count} tabular-nums`}>
             {strip.total}
             {strip.failed && status !== "failed" ? (
               <Text size="inherit" tone="danger" weight="medium">

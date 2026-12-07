@@ -4,7 +4,7 @@ import { chatPathInfo } from "../model/chatPathChecks";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { fileReferenceKind, splitFileLocation } from "../../../shared/lib/fileReferenceKind";
 
-/** Class and kind attribute that give a link or inline code the file reference chip (file-references.css). */
+/** Class and kind attribute that give a link or inline code the file reference look (file-references.css). */
 export function fileReferenceChip(name: string, isDir: boolean) {
   return { className: "file-ref", "data-file-kind": fileReferenceKind(name, isDir) } as const;
 }
@@ -29,7 +29,7 @@ export function FileReferenceStatus({
 }
 
 /**
- * The inside of a file reference chip: the file-type icon (a folder icon for a directory), the
+ * The inside of a file reference: the file-type icon (a folder icon for a directory), the
  * label, and a trailing line location (`:711`, `#L13`) shown quieter as " · L711". Both the link
  * and the inline code form render it, so a reference looks the same either way.
  */

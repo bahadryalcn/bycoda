@@ -127,7 +127,7 @@ export function VoiceLauncher({
         className={slot ? undefined : styles.launcherMark}
         value={avatar}
         name={name}
-        size="micro"
+        size="caption"
         tone="secondary"
         weight="medium"
         leading="none"

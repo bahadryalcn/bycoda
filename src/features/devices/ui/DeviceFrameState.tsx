@@ -98,7 +98,7 @@ export function DeviceFrameState({
     <Tooltip label={capturedTitle(shownFrame?.capturedAt)} asChild>
       <Text
         truncate
-        size="micro"
+        size="caption"
         tone="primary"
         leading="inherit"
         {...surfaceAttributes(

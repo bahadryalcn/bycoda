@@ -163,7 +163,7 @@ function Percent({ value }: { value: number | null }) {
 function DefaultMark() {
   const t = useT();
   return (
-    <Text size="micro" tone="secondary">
+    <Text size="caption" tone="secondary">
       {t("Default model")}
     </Text>
   );
@@ -330,7 +330,7 @@ export function ModelAccountList({
                         {account.id === defaultAccountId ? (
                           <Text
                             data-model-default-account
-                            size="micro"
+                            size="caption"
                             tone="secondary"
                             wrap="anywhere"
                           >
@@ -341,7 +341,7 @@ export function ModelAccountList({
                       {detail ? (
                         <Text
                           as="span"
-                          size="micro"
+                          size="caption"
                           tone={(account.usedPercent ?? 0) >= USAGE_DANGER ? "danger" : "secondary"}
                           wrap="anywhere"
                           className="block"

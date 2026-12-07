@@ -19,7 +19,7 @@ const ALERT_TONE: Record<TaskStatusTone, AlertTone> = {
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="min-w-0">
-      <Text as="p" size="micro" tone="muted">
+      <Text as="p" size="caption" tone="muted">
         {label}
       </Text>
       <Text as="p" tone="secondary" size="inherit" className="whitespace-pre-wrap break-words">
@@ -93,7 +93,7 @@ export function TaskStatusReason({ task, status }: { task: HostTask; status: Tas
           <div className="space-y-1.5">
             {facts}
             {task.status === "blocked" ? (
-              <Text as="p" size="micro" tone="muted">
+              <Text as="p" size="caption" tone="muted">
                 {t(
                   "Dependent tasks stay queued until this task passes its checks and is delivered. Independent queued tasks can continue.",
                 )}

@@ -2092,7 +2092,7 @@ function TurnMetricsBadge({
         >
           <div className="text-ui-caption leading-4 text-(--ui-tone-neutral-fg)">{headline}</div>
           {detail ? (
-            <div className="text-ui-micro leading-4 text-(--transcript-ink-chrome)">{detail}</div>
+            <div className="text-ui-caption leading-4 text-(--transcript-ink-chrome)">{detail}</div>
           ) : null}
         </Popover>
       ) : null}
@@ -2569,7 +2569,7 @@ function ShellRunCard({ run, embedded }: { run: ShellRun; embedded?: boolean }) 
           </span>
           {status ? (
             <span
-              className={`shrink-0 text-ui-micro ${run.timedOut ? "text-(--ui-tone-warning-fg)" : "text-(--ui-tone-danger-fg)"}`}
+              className={`shrink-0 text-ui-caption ${run.timedOut ? "text-(--ui-tone-warning-fg)" : "text-(--ui-tone-danger-fg)"}`}
             >
               {status}
             </span>
@@ -2935,7 +2935,7 @@ function UserMessageBlock({
           </div>
         ) : null}
         {waitingSteer ? (
-          <Text as="em" size="micro" tone="muted" className="px-3.5 font-sans">
+          <Text as="em" size="caption" tone="muted" className="px-3.5 font-sans">
             {t("Steers when ready")}
           </Text>
         ) : null}

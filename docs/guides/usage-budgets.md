@@ -1,8 +1,8 @@
 # Usage budgets
 
 Open **Settings > Usage & limits** for usage reports, provider quotas and local
-budgets. This page sits beside Providers in the Agents group. The workspace usage
-footer and existing provider-usage links open it directly.
+budgets. This page sits beside Providers in the Agents group. The usage summary
+in the sidebar and existing provider-usage links open it directly.
 
 Token totals and recorded time appear as soon as the local logs are read. Cost estimates
 use built-in prices until the model price list arrives. Open **Limits** to load quotas and
@@ -74,20 +74,23 @@ Limits restored at launch are not switched. Conversations running through a Host
 the setting saved on that computer. Tasks, epics, crews, stewards, automations and
 Assistant work keep their own limit handling and never switch through this setting.
 
-The model picker, workspace footer and Usage & limits use the same account
+The model picker, sidebar usage summary and Usage & limits use the same account
 reading. If a refresh fails, the last measured percentage stays visible with its
 age. A new account or a reading that has passed its reset may be unavailable
 until the provider answers. Connected mobile clients use the same Host cache.
-The footer shows each quota percentage inside its bar, then shows provider
-icons in the narrowest layout. Open a provider for all quota windows
+The summary sits at the bottom of the sidebar: each quota percentage as text, coloured
+from 80% used, or one provider icon with a mark where the sidebar is narrow. A compact
+rail shows the fullest provider only; with no sidebar on screen that icon joins the title
+bar. Settings, search, Inbox, Notes, Servers and Automations views show no summary. Open
+a provider for all quota windows
 and reset times. **Refresh usage** sits beside the provider heading. If a
 Codex conversation's account was removed, its usage card can read the
 current default account. When a quota read fails, open **Details** for the
 cause. A signed-out Claude or Codex account in Usage & limits has its own
 sign-in action and refreshes its quota after sign-in.
 
-Grok shows the signed-in Grok Build CLI's plan quota in this view and the workspace
-footer. The used/remaining preference applies to its provider-reported credit usage
+Grok shows the signed-in Grok Build CLI's plan quota in this view and the sidebar
+summary. The used/remaining preference applies to its provider-reported credit usage
 percentage; the quota window and reset come from its current billing period.
 Grok uses its single CLI login rather than Bycoda's isolated account profiles.
 Missing credentials, unsupported CLI versions and failed reads remain explicit;

@@ -119,7 +119,7 @@ React effect a reason comment and write no `useMemo`/`useCallback`/`memo` in fol
 React Compiler compiles in full; add no function it skips (`pnpm check:compiler`). Suppress one line only, with `-- <reason>`. A fix for
 one of these defect classes adds a regression test. Code, rules and docs are in English.
 
-`pnpm check:structure`, `pnpm check:invariants`, `pnpm check:ui-drift`,
+`pnpm check:structure`, `pnpm check:invariants`, `pnpm check:ui-drift`, `pnpm check:ui-vocabulary`,
 `pnpm check:compiler`, `pnpm lint:baseline` and `pnpm check:types:tests` are ratchets: their baselines may
 only fall, and a cleanup lowers them (`--ratchet`). `pnpm check:baselines` rejects a
 per-rule total above the base branch unless `scripts/checks/baseline-approvals.json`

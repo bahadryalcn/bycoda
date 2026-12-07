@@ -1082,7 +1082,7 @@ function ScopedRuntimeLogsPanel({
         </Tooltip>
         <LiveText className="sr-only" text={stateLabel} />
         <Text
-          size="micro"
+          size="caption"
           tone="inherit"
           leading="inherit"
           as="div"
@@ -1123,7 +1123,7 @@ function ScopedRuntimeLogsPanel({
             </InfoTooltip>
           ) : null}
         </Text>
-        <Text size="micro" tone="inherit" leading="inherit" className="runtime-logs-totals">
+        <Text size="caption" tone="inherit" leading="inherit" className="runtime-logs-totals">
           {errorCount > 0 && <span data-level="error">{t("{p0} errors", { p0: errorCount })}</span>}
           {warningCount > 0 && (
             <span data-level="warn">{t("{p0} warnings", { p0: warningCount })}</span>

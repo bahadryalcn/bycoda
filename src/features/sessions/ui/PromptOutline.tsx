@@ -308,7 +308,6 @@ export const PromptOutline = memo(function PromptOutline({
         label={menuLabel}
         size="lg"
         maxHeight={360}
-        density="compact"
         windowed
         initialActiveId={activeId ?? undefined}
         // Numbered single-line rows: the list scans like a table of contents, the current turn checked.

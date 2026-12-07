@@ -63,7 +63,7 @@ export function PlanStepsBurst({ blockId, startedAt }: { blockId: string; starte
                   <circle cx="8" cy="8" r="7.25" stroke="var(--mode-color)" strokeWidth="1.5" />
                 </svg>
                 <Text
-                  size="micro"
+                  size="caption"
                   tone="inherit"
                   leading="none"
                   weight="medium"

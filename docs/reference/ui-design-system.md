@@ -620,8 +620,9 @@ consumed by name. Do not copy a value into feature CSS.
 - Arc scale outside Arc: `--radius-control|panel|surface|pill`, `--space-1..16` and `--accent`
   are global with Arc's values. `--control-height-*`, `--surface*` and `--border*` stay
   Arc-scoped (density/scope specific); outside Arc use `--ui-control-height-*`, `--ui-surface-*`
-  and `--color-stroke`/`--ui-pane-border`. `--ui-radius-control` and `--ui-radius-panel` alias
-  `--ui-control-radius` and `--ui-radius-card`.
+  and `--color-stroke`/`--ui-pane-border`. `--ui-radius-control` is the canonical control radius;
+  Arc maps its `--radius-control` to this role. `--ui-radius-panel` aliases
+  `--ui-radius-card`.
 - Spacing: `--ui-space-{1,2,3,4,5,6,8,10,12}` (4px per unit, rem) are the semantic steps
   (4 glyph to label, 8 between independent controls, 12 list and popup gutter, 16 form gutter,
   24 between sections); use 0 directly. `--ui-list-gutter` (`--ui-space-2`) is the one inline
@@ -665,7 +666,6 @@ keep their values; the rest are additive. Utilities set size and line height tog
 
 | Role      | Token                 | Size | Line | Utility             |
 | --------- | --------------------- | ---- | ---- | ------------------- |
-| micro     | `--ui-font-micro`     | 11px | 16px | `text-ui-micro`     |
 | caption   | `--ui-font-caption`   | 12px | 16px | `text-ui-caption`   |
 | secondary | `--ui-font-secondary` | 13px | 18px | `text-ui-secondary` |
 | body      | `--ui-font-body`      | 14px | 20px | `text-ui-body`      |
@@ -674,14 +674,13 @@ keep their values; the rest are additive. Utilities set size and line height tog
 
 Mechanical migration of ad-hoc sizes:
 
-| Found                                                       | Use                 |
-| ----------------------------------------------------------- | ------------------- |
-| `text-[9px]`, `[10px]`, `[10.5px]`, `[11px]`                | `text-ui-micro`     |
-| `text-[12px]`, `text-xs`, `text-(length:--ui-font-caption)` | `text-ui-caption`   |
-| `text-[13px]`, `text-(length:--ui-font-secondary)`          | `text-ui-secondary` |
-| `text-[14px]`, `text-sm`                                    | `text-ui-body`      |
-| `text-[15px]`, `[16px]`, `text-base`                        | `text-ui-title`     |
-| `text-[17px]`..`[20px]`, `text-lg`/`xl`                     | `text-ui-heading`   |
+| Found                                                                | Use                 |
+| -------------------------------------------------------------------- | ------------------- |
+| `text-[9px]`..`[12px]`, `text-xs`, `text-(length:--ui-font-caption)` | `text-ui-caption`   |
+| `text-[13px]`, `text-(length:--ui-font-secondary)`                   | `text-ui-secondary` |
+| `text-[14px]`, `text-sm`                                             | `text-ui-body`      |
+| `text-[15px]`, `[16px]`, `text-base`                                 | `text-ui-title`     |
+| `text-[17px]`..`[20px]`, `text-lg`/`xl`                              | `text-ui-heading`   |
 
 Larger display sizes (welcome, brand) stay local to their theme class. Weights are 400
 and 500 only: replace `font-semibold`/`font-bold`/520/550/560/600/650 with
@@ -820,7 +819,7 @@ collection 36, settings row 48 minimum.
 (menus, popovers, dialogs, toasts); pill only for switch, status dot and count. One
 token name has one value; `--radius-panel` / `--ui-radius-panel` resolve to one role.
 
-**Type roles:** micro 11 (count, kbd only), caption 12 (buttons, tabs, badges,
+**Type roles:** caption 12 (buttons, tabs, badges, counts, kbd,
 section labels, metadata), secondary 13 (text entry, rows, menus, chips, body of
 tools), body 14 (reading), title 16, heading 20. Weights 400 and 500 only. Control
 modules read `--ui-font-*`, never Arc `--text-*` directly.

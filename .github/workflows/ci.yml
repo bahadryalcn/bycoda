@@ -94,7 +94,7 @@ jobs:
         # instead of hiding later failures behind the first one.
         run: |
           status=0
-          for gate in format:check lint:baseline check:locales check:feature-skills check:colors check:ui-drift check:structure check:ui-catalog; do
+          for gate in format:check lint:baseline check:locales check:feature-skills check:colors check:ui-drift check:ui-vocabulary check:structure check:ui-catalog; do
             echo "::group::pnpm $gate"
             if ! pnpm "$gate"; then echo "::error title=Repository quality gate::pnpm $gate failed"; status=1; fi
             echo "::endgroup::"

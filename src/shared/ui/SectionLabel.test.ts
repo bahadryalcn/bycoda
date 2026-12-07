@@ -19,7 +19,7 @@ describe("SectionLabel", () => {
   it("marks the rail variant as the sidebar header and keeps caption size for any size prop", () => {
     const container = document.createElement("div");
     container.innerHTML = renderToStaticMarkup(
-      createElement(SectionLabel, { variant: "rail", size: "micro", children: "Projects" }),
+      createElement(SectionLabel, { variant: "rail", size: "caption", children: "Projects" }),
     );
     const row = container.firstElementChild!;
     expect(row.getAttribute("data-variant")).toBe("rail");

@@ -16,7 +16,7 @@ export function ObjectInspector({ value }: { value: unknown }) {
     seen.add(item);
     if (depth >= 5)
       return (
-        <OutputBlock size="micro" tone="inherit">
+        <OutputBlock size="caption" tone="inherit">
           {runtimeLogDetailsText(item, 3_000)}
         </OutputBlock>
       );
@@ -25,7 +25,7 @@ export function ObjectInspector({ value }: { value: unknown }) {
       <Disclosure
         defaultOpen={depth === 0}
         size="sm"
-        textSize="micro"
+        textSize="caption"
         className="runtime-log-object-node"
         summary={
           <Code>{`${Array.isArray(item) ? t("Array") : t("Object")} (${entries.length})`}</Code>

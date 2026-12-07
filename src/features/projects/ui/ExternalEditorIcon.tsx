@@ -21,7 +21,7 @@ export function ExternalEditorIcon({ id }: { id: string }) {
     return (
       <Text
         aria-hidden="true"
-        size="micro"
+        size="caption"
         tone="primary"
         weight="medium"
         {...surfaceAttributes(

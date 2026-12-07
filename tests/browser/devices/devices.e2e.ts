@@ -249,12 +249,13 @@ for (const theme of ["light", "dark"])
     test(`device multi-row selection ${theme} ${width}`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/devices/device-stage.html?multi&theme=${theme}`);
-      const rows = page.locator(".device-panel-device-list .device-panel-device-row");
+      const rows = page.locator(".device-panel-device-list [data-collection-row]");
       await expect(rows).toHaveCount(2);
       await expect(rows.nth(0)).toContainText("First emulator");
       await expect(rows.nth(1)).toContainText("Second emulator");
+      // Resting rows are quiet: no separator between them.
       await expect(rows.nth(0)).toHaveCSS("border-block-start-width", "0px");
-      await expect(rows.nth(1)).toHaveCSS("border-block-start-width", "1px");
+      await expect(rows.nth(1)).toHaveCSS("border-block-start-width", "0px");
       await rows
         .first()
         .locator("..")

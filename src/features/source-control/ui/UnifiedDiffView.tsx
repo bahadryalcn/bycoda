@@ -1081,7 +1081,7 @@ function VirtualRows({
       {splitRows ? (
         <div
           aria-hidden="true"
-          className="flex border-b border-stroke text-ui-micro text-(--ui-text-muted)"
+          className="flex border-b border-stroke text-ui-caption text-(--ui-text-muted)"
         >
           <span className="min-w-0 flex-1 px-3 py-0.5">{t("Before")}</span>
           <span className="min-w-0 flex-1 border-l border-stroke px-3 py-0.5">{t("After")}</span>
@@ -1578,7 +1578,7 @@ function DiffCounts({ additions, deletions }: { additions: number; deletions: nu
     <DiffStat
       additions={additions}
       deletions={deletions}
-      size="micro"
+      size="caption"
       weight="medium"
       className="font-sans"
     />

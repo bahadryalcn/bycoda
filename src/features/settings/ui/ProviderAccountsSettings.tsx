@@ -629,7 +629,7 @@ export function ProviderAccountsSettings({
           {standaloneHarness ? (
             <Row label={t("Use the Cursor CLI sign-in on this machine.")}>
               {cliMissing ? (
-                <Text size="micro" tone="secondary">
+                <Text size="caption" tone="secondary">
                   {t("Install the CLI first, then sign in.")}
                 </Text>
               ) : (

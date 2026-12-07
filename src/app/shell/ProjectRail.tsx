@@ -1879,7 +1879,7 @@ function ProjectGroupSection({
             headerWaiting && t("Waiting"),
           ]}
           onClick={onToggleCollapsed}
-          iconTarget="compact"
+          size="xs"
           className="shrink-0 @max-[140px]/rail:flex-1"
         />
         {/* The name keeps a readable minimum while hover reveals the group actions beside it. */}
@@ -2419,7 +2419,7 @@ function ProjectCard({
                     {hostLabel || t("another machine")}
                   </Text>
                   <Text
-                    size="micro"
+                    size="caption"
                     tone="muted"
                     className="col-start-2 min-w-0 wrap-anywhere"
                     dir="auto"
@@ -2792,7 +2792,7 @@ function ProjectGitChangeMark({ change }: { change: ProjectGitChange }) {
           aria-hidden="true"
           additions={change.additions}
           deletions={change.deletions}
-          size="micro"
+          size="caption"
         />
       ) : null}
       <Text

@@ -606,7 +606,6 @@ export function TerminalTools({
               returnFocusRef={menuAnchor}
               label={t("Terminal pane actions")}
               size="lg"
-              density="compact"
               ignore="[data-terminal-pane-menu-trigger]"
               items={menuItems}
               onClose={() => setMenuOpen(false)}

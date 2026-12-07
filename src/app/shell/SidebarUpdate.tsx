@@ -250,7 +250,7 @@ export function SidebarUpdate({
           >
             {label}
           </Text>
-          <Text as="span" size="micro" tone="inherit" className="ms-auto block shrink-0">
+          <Text as="span" size="caption" tone="inherit" className="ms-auto block shrink-0">
             v{snapshot.currentVersion}
           </Text>
         </span>

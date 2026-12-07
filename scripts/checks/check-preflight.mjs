@@ -64,6 +64,11 @@ export const preflightGates = [
     command: node("scripts/checks/check-ui-drift.mjs"),
   },
   {
+    job: "repository-hygiene",
+    name: "UI vocabulary budget",
+    command: node("scripts/checks/check-ui-vocabulary.mjs"),
+  },
+  {
     job: "web",
     name: "React Compiler coverage ratchet",
     command: node("scripts/checks/check-compiler-coverage.mjs"),

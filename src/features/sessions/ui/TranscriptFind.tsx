@@ -266,7 +266,7 @@ export const TranscriptFind = memo(function TranscriptFind({
               trailing={
                 <>
                   <LiveText
-                    size="micro"
+                    size="caption"
                     tone="secondary"
                     className="min-w-[10ch] shrink-0 whitespace-nowrap text-end tabular-nums"
                     text={countLabel}

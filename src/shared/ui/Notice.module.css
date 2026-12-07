@@ -1,24 +1,6 @@
-/* One notice motion: opacity plus a short rise on enter. Reduced motion is a plain fade. */
-@keyframes notice-enter {
-  from {
-    opacity: 0;
-    transform: translateY(0.25rem);
-  }
-}
-@keyframes notice-fade {
-  from {
-    opacity: 0;
-  }
-}
-
+/* The one enter (surface-motion.css): opacity plus a short rise; reduced motion is a plain fade. */
 .enter {
-  animation: notice-enter var(--motion-duration-standard) var(--motion-ease-standard) both;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .enter {
-    animation-name: notice-fade;
-  }
+  animation: global(ui-enter) var(--motion-duration-standard) var(--motion-ease-standard) both;
 }
 
 /* NoticeCard: one notice anatomy for a transcript or pane: a toned glyph column, a strong

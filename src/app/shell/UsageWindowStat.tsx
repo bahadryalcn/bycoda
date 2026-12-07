@@ -26,7 +26,7 @@ export function UsageWindowStat({ window, now }: { window: RateLimitWindow; now:
       label={label}
       inlineValue={formatUsagePercentWith(shown, format)}
       valueText={valueText}
-      className="w-12 shrink-0"
+      className="shrink-0"
       segments={[{ id: "used", label: t("used"), value: pct }]}
       limit={100}
       unit="%"

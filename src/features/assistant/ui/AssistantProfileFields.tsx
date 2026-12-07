@@ -163,7 +163,7 @@ export function AssistantProfileFields({
           label={t("Allow profanity")}
           description={t("Style only. Never aimed at anyone.")}
           hintClassName={styles.muted}
-          hintSize="micro"
+          hintSize="caption"
           checked={value.allowProfanity === true}
           onCheckedChange={(allowProfanity) => onChange({ allowProfanity })}
         />

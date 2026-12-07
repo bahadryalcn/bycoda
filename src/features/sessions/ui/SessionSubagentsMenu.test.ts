@@ -62,7 +62,8 @@ describe("SessionSubagentsMenu", () => {
     render([{ ...row("a", "done"), harness: "claude" }]);
     act(() => container.querySelector<HTMLElement>("[data-composer-subagents-trigger]")!.click());
     const item = document.querySelector('[role="menuitem"]');
-    expect(item?.getAttribute("aria-label")).toContain("Agent a, Sonnet, Done");
+    expect(item?.getAttribute("aria-label")).toContain("Agent a, Done");
+    expect(item?.getAttribute("aria-description")).toBe("Sonnet");
     expect(item?.textContent).toContain("Sonnet");
     expect(item?.textContent).toContain("1m 5s");
     expect(item?.textContent).not.toContain("Done");

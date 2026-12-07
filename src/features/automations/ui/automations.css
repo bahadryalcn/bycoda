@@ -28,11 +28,10 @@
   gap: var(--ui-space-1);
   min-inline-size: 0;
 }
-.automation-list-row-timing {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--ui-space-1) var(--ui-space-2);
+.automation-list-row-part {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 .automation-list-row-switch {
   margin-block-start: var(--ui-space-2);

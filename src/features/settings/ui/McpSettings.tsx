@@ -878,7 +878,7 @@ function McpConnections({
                             rowWarning ? (
                               <span className="inline-flex items-center gap-1.5">
                                 {trailingText && !rowAction ? (
-                                  <Text as="span" size="micro" tone="secondary">
+                                  <Text as="span" size="caption" tone="secondary">
                                     {trailingText}
                                   </Text>
                                 ) : null}

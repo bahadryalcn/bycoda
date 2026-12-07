@@ -1,5 +1,6 @@
+import type { MouseEvent } from "react";
 import { useT } from "../../../shared/i18n";
-import type { RuntimeMode } from "../model/session";
+import { DEFAULT_RUNTIME_MODE, type RuntimeMode } from "../model/session";
 import { Button } from "../../../shared/ui/Button";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
@@ -11,7 +12,8 @@ type Props = {
   onChange: (mode: RuntimeMode) => void;
   onClose?: () => void;
   busy?: boolean;
-  iconOnly?: boolean;
+  /** The composer toolbar trigger: an icon at the default mode, icon and name at any other. */
+  toolbar?: boolean;
   /** Modes the harness cannot honour, with why. They show, but cannot be picked. */
   unavailable?: Partial<Record<RuntimeMode, string>>;
 };
@@ -23,7 +25,7 @@ export function AccessPicker({
   onChange,
   onClose,
   busy = false,
-  iconOnly = false,
+  toolbar = false,
   unavailable,
 }: Props) {
   const t = useT();
@@ -54,23 +56,33 @@ export function AccessPicker({
           if (restoreFocus) onClose?.();
         }}
         tooltip={current.hint}
-        // The compact trigger is a plain toolbar icon, like the composer's other icon tools.
+        // The toolbar trigger rests as a plain icon. A mode other than the safe default earns
+        // its name (and full access its warning ink) until the composer gets narrow.
         renderTrigger={
-          iconOnly
-            ? ({ props, open, selected }) => (
-                <Button
-                  {...props}
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  label={current.label}
-                  startIcon={selected[0]?.icon}
-                  selected={open}
-                  data-access-picker-trigger=""
-                  data-access-picker-compact=""
-                  onMouseDown={(event) => event.preventDefault()}
-                />
-              )
+          toolbar
+            ? ({ props, open, selected }) => {
+                const trigger = {
+                  ...props,
+                  variant: "ghost",
+                  size: "sm",
+                  startIcon: selected[0]?.icon,
+                  selected: open,
+                  "data-access-picker-trigger": "",
+                  "data-access-picker-compact": "",
+                  onMouseDown: (event: MouseEvent) => event.preventDefault(),
+                } as const;
+                return value === DEFAULT_RUNTIME_MODE ? (
+                  <Button {...trigger} iconOnly label={current.label} />
+                ) : (
+                  <Button
+                    {...trigger}
+                    aria-label={current.label}
+                    tone={value === "full-access" ? "warning" : undefined}
+                  >
+                    <span className="@max-[31rem]/chat-composer:hidden">{current.label}</span>
+                  </Button>
+                );
+              }
             : undefined
         }
         triggerProps={{

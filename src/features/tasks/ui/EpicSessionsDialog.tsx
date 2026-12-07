@@ -62,7 +62,7 @@ export function EpicSessionsDialog({
                 <OverflowTooltip
                   label={`${task.branch} ${task.worktreeCwd ?? task.workspace?.checkoutCwd ?? task.cwd}`}
                 >
-                  <Text size="micro" tone="secondary" truncate>
+                  <Text size="caption" tone="secondary" truncate>
                     {task.branch}
                   </Text>
                 </OverflowTooltip>

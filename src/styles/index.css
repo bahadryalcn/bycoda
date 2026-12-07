@@ -85,10 +85,8 @@ html.appearance-word-wrap .agent-markdown .markdown-code-numbered-line {
   --container-rail-wide: 240px;
   /* Preserve descenders in compact labels, including two 10px lines in a 30px tab. */
   --leading-label: 1.4;
-  /* Semantic type scale (compact desktop). Use text-ui-micro|caption|secondary|body|title|heading.
+  /* Semantic type scale (compact desktop). Use text-ui-caption|secondary|body|title|heading.
      Sizes come from the --ui-font-* roles in :root; do not add text-[Npx]. */
-  --text-ui-micro: var(--ui-font-micro);
-  --text-ui-micro--line-height: var(--ui-leading-micro);
   --text-ui-caption: var(--ui-font-caption);
   --text-ui-caption--line-height: var(--ui-leading-caption);
   --text-ui-secondary: var(--ui-font-secondary);
@@ -110,7 +108,7 @@ html.appearance-word-wrap .agent-markdown .markdown-code-numbered-line {
       calc(var(--appearance-stroke-strength, 7%) * 1.5 * var(--ui-stroke-boost, 1)),
     transparent
   );
-  /* Find-match highlights only (file preview search, Surface "selection"). Rows and chips use the
+  /* Find-match highlights only (file preview search). Rows and chips use the
      state ladder (--ui-surface-hover|selected|pressed) and --ui-fill-* instead. */
   --color-selection: color-mix(
     in srgb,
@@ -488,7 +486,7 @@ html.theme-light {
 }
 
 :root {
-  --ui-font-micro: 0.6875rem;
+  /* Chrome type is two steps, caption (12) and secondary (13); body (14) is reading text. */
   --ui-font-caption: 0.75rem;
   --ui-font-secondary: 0.8125rem;
   --ui-font-body: 0.875rem;
@@ -499,7 +497,6 @@ html.theme-light {
   --ui-font-scene-label-small: clamp(7px, 1.2cqi, 9px);
   --ui-font-scene-title: clamp(10px, 2.4cqi, 21px);
   --ui-font-scene-subtitle: clamp(7px, 1.1cqi, 10px);
-  --ui-leading-micro: 1rem;
   --ui-leading-caption: 1rem;
   --ui-leading-secondary: 1.125rem;
   --ui-leading-body: 1.25rem;
@@ -712,8 +709,6 @@ html.theme-light {
   --ui-row-inset-block: var(--ui-space-2);
   --ui-row-inset-block-compact: var(--ui-space-1);
   --ui-row-inset-inline: var(--ui-space-4);
-  /* Group and fieldset titles weigh one step above a field label (500). */
-  --ui-weight-group-title: 600;
   /* Card frames use the control radius; the name stays for existing consumers. */
   --ui-radius-card: var(--ui-radius-control);
   /* One scrollbar family for native bars, custom rails (editor, rulers) and the terminal.
@@ -808,7 +803,10 @@ html.theme-light {
   --ui-control-height-md: var(--ui-control-height);
   --ui-control-height-lg: 2.5rem;
   --ui-control-height-panel: 3.5rem;
-  --ui-control-radius: 0.5rem;
+  /* Control radius: --ui-radius-control is the one name. --radius-control is the Arc layer's own
+     name for it and is read only inside src/shared/ui/arc. */
+  --ui-radius-control: 0.5rem;
+  --radius-control: var(--ui-radius-control);
   --ui-drop-target-radius: 0.625rem;
   --ui-preview-card-radius: 0.5625rem;
   --ui-drop-target-border-width: 1.5px;
@@ -882,7 +880,6 @@ html.theme-light {
      field, select and card overrides. Density- and scope-specific Arc roles
      (--control-height-*, --surface*, --border*) are intentionally NOT global: outside Arc they
      must use the --ui-* roles. */
-  --radius-control: var(--ui-control-radius);
   --radius-panel: var(--ui-radius-popup);
   --radius-surface: var(--ui-radius-popup);
   --radius-pill: 9999px;
@@ -913,11 +910,9 @@ html.theme-light {
   /* Radius roles (One component system spec): control 8, inset = control - 2, row 6, popup 12.
      Pill only for switch, status dot and count. One name, one value: --radius-panel,
      --radius-surface and --ui-radius-panel alias the popup role. */
-  --ui-radius-control: var(--ui-control-radius);
   --ui-radius-inset: calc(var(--ui-radius-control) - 2px);
   --ui-radius-row: 0.375rem;
   --ui-radius-panel: var(--ui-radius-popup);
-  --control-radius: var(--ui-control-radius);
   /* Neutral ink fills over whatever lies beneath (transparent base): hairlines, quiet wells,
      inline chips and dividers that must stay translucent over images and glass. Opaque steps use
      --ui-surface-*; text uses --ui-text-*. */
@@ -3143,7 +3138,7 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .pointer-drop-hint[data-action="blocked"] {
@@ -3710,7 +3705,7 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   width: 24px;
   margin-right: 8px;
   color: var(--ui-text-muted);
-  font-size: var(--ui-font-micro);
+  font-size: var(--ui-font-caption);
 }
 
 .markdown-code-token {

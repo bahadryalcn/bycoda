@@ -234,12 +234,14 @@ test("working sessions and usage meters stay contained in narrow and short works
         const meters = chip.locator("[data-compact]");
         await expect(meters, context).toHaveCount(2);
         for (const meter of await meters.all()) {
-          if (width === 390) {
-            await expect(meter, context).toBeHidden();
-          } else {
-            await expect(meter, context).toBeVisible();
-            expect((await meter.boundingBox())?.width, context).toBeCloseTo(48, 0);
-          }
+          // Text-wide values fit beside each other down to the narrowest window.
+          await expect(meter, context).toBeVisible();
+          // A resting quota is text on the canvas: as wide as its value, with no track fill.
+          expect((await meter.boundingBox())?.width, context).toBeLessThan(48);
+          await expect(meter.getByRole("meter"), context).toHaveCSS(
+            "background-color",
+            "rgba(0, 0, 0, 0)",
+          );
         }
         const contained = await chip.evaluate((node) => {
           const outer = node.getBoundingClientRect();

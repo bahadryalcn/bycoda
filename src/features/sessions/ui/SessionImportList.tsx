@@ -124,7 +124,7 @@ export function ProviderSection({
             {label}
           </Text>
           <Text
-            size="micro"
+            size="caption"
             tone="muted"
             className="shrink-0 whitespace-nowrap text-end tabular-nums"
           >
@@ -231,7 +231,7 @@ function FolderSection({
             <MiddleTruncate
               mode="path"
               title={folder.path}
-              size="micro"
+              size="caption"
               tone="muted"
               className="min-w-0 flex-1"
             >
@@ -248,7 +248,7 @@ function FolderSection({
             </Tooltip>
           ) : null}
           <Text
-            size="micro"
+            size="caption"
             tone="muted"
             className="shrink-0 whitespace-nowrap text-end tabular-nums"
           >
@@ -282,7 +282,7 @@ function FolderSection({
                         </Text>
                       </OverflowTooltip>
                       {imported ? (
-                        <Text size="micro" tone="muted" className="shrink-0">
+                        <Text size="caption" tone="muted" className="shrink-0">
                           {t("imported")}
                         </Text>
                       ) : isHistoryOnly(item) ? (
@@ -302,19 +302,19 @@ function FolderSection({
                         </Tooltip>
                       ) : null}
                       {item.kind !== "interactive" ? (
-                        <Text size="micro" tone="muted" className="shrink-0">
+                        <Text size="caption" tone="muted" className="shrink-0">
                           {item.kind === "exec" ? t("automation") : t("subagent")}
                         </Text>
                       ) : null}
                       <Text
-                        size="micro"
+                        size="caption"
                         tone="secondary"
                         className="shrink-0 whitespace-nowrap text-end"
                       >
                         {formatImportDate(item.lastAt)}
                       </Text>
                       <Text
-                        size="micro"
+                        size="caption"
                         tone="secondary"
                         className="shrink-0 whitespace-nowrap text-end @max-[480px]/import-rows:hidden"
                       >

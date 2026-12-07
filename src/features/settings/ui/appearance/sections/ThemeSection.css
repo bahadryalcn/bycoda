@@ -32,6 +32,6 @@
 
 .theme-preview-main[data-image] .theme-preview-reply {
   padding: 0.375rem;
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
   background: var(--color-background-base);
 }

@@ -2,12 +2,13 @@ import { Text } from "../../../shared/ui/Text";
 import { Heading } from "../../../shared/ui/Heading";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { ClampText } from "../../../shared/ui/ClampText";
+import { Code } from "../../../shared/ui/Code";
 import { Surface } from "../../../shared/ui/Surface";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { Fragment, useState, type ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { StatusDot } from "../../../shared/ui/StatusDot";
+import { StatusText, type StatusTextTone } from "../../../shared/ui/StatusText";
 import { AgentMarkdown } from "../../sessions/public/AgentMarkdown";
 import { taskWorkspaceState } from "../../workspaces/public/taskWorkspaceState";
 import type { HostTask, TaskOwnerNotice } from "../model/hostTasks";
@@ -40,6 +41,16 @@ export function taskDisplayStatus(task: HostTask): TaskStatusLine {
     : status;
 }
 
+/** Maps the task status line to the five shared status roles. */
+export function statusTextTone(status: TaskStatusLine): StatusTextTone {
+  if (status.kind === "running" || status.kind === "verifying" || status.kind === "correcting")
+    return "running";
+  if (status.tone === "danger") return "failed";
+  if (status.tone === "warning") return "needs-you";
+  if (status.tone === "success") return "done";
+  return "idle";
+}
+
 /** The task's one-line state: tone glyph, label and a clamped reason. With
  * `onOpen`, the whole line opens the full details. */
 export function TaskStatusText({
@@ -52,10 +63,7 @@ export function TaskStatusText({
   useLocale();
   const content = (
     <>
-      <StatusDot tone={status.tone} label={status.label} className="me-1 inline-block" />
-      <Text weight="medium" size="inherit" tone="inherit">
-        {status.label}
-      </Text>
+      <StatusText tone={statusTextTone(status)}>{status.label}</StatusText>
       {status.detail ? (
         <Text tone="secondary" size="inherit">
           {" · "}
@@ -79,7 +87,7 @@ export function TaskStatusText({
         onOpen();
       }}
     >
-      <ClampText as="span" lines={2} expandable={false} size="micro" tone="secondary">
+      <ClampText as="span" lines={2} expandable={false} size="caption" tone="secondary">
         {content}
       </ClampText>
     </Button>
@@ -88,7 +96,7 @@ export function TaskStatusText({
       as="p"
       lines={2}
       expandable={false}
-      size="micro"
+      size="caption"
       tone="secondary"
       data-task-status-line={status.kind}
       className="break-words text-start"
@@ -134,7 +142,7 @@ export function TaskOwnerNotices({ task }: { task: HostTask }) {
           if (rows.length === 0) return null;
           return (
             <div key={group.kind} className="space-y-0.5">
-              <Text as="p" size="micro" tone="muted">
+              <Text as="p" size="caption" tone="muted">
                 {group.label()}
               </Text>
               <ul className="space-y-0.5">
@@ -230,8 +238,10 @@ export function TaskOutcomeSummary({ task }: { task: HostTask }) {
       <SectionLabel as="h3">{t("What was done")}</SectionLabel>
       {summary ? <ClampedMarkdown text={summary} /> : null}
       {diff ? (
-        <Text as="p" size="micro" tone="muted" className="font-mono">
-          {diff}
+        <Text as="p" size="caption" tone="muted">
+          <Code size="inherit" tone="inherit">
+            {diff}
+          </Code>
         </Text>
       ) : null}
     </section>

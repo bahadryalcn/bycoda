@@ -534,7 +534,7 @@ test("real consumers share the compact row: project group menu and MenuRow", asy
   const rows = group.getByRole("menuitem");
   expect(await rows.count()).toBeGreaterThan(3);
   const lock = group.getByRole("menuitem", { name: "Lock group" });
-  expect(await height(lock)).toBe(32);
+  expect(await height(lock)).toBe(28);
   await lock.hover();
   await settle(page);
   expect(await background(lock)).toBe(await roleColor(page, "--ui-surface-hover"));
@@ -571,7 +571,7 @@ test("standalone Arc context menu: keyboard, danger highlight roles and focus re
       return color;
     }),
   );
-  expect(await height(menu.getByRole("menuitem", { name: "Copy link" }))).toBe(32);
+  expect(await height(menu.getByRole("menuitem", { name: "Copy link" }))).toBe(28);
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(target).toBeFocused();

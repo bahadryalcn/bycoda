@@ -201,7 +201,7 @@ function LocalAgentTabView({
       </div>
       <Text
         as="footer"
-        size="micro"
+        size="caption"
         tone="secondary"
         {...surfaceAttributes(
           { frame: "pane", edge: "top" },

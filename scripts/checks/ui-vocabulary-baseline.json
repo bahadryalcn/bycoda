@@ -1,0 +1,1323 @@
+{
+  "note": "Size of the shared UI vocabulary, counted per file by scripts/checks/check-ui-vocabulary.mjs. Totals may only fall; lower them with --ratchet after a deletion.",
+  "counts": {
+    "src/app/shell/GithubStarPrompt.module.css": {
+      "feature-css-lines": 16
+    },
+    "src/app/shell/Sidebar.module.css": {
+      "feature-css-lines": 62
+    },
+    "src/app/shell/SidebarAccountFooter.module.css": {
+      "feature-css-lines": 66
+    },
+    "src/app/shell/projectRailRow.css": {
+      "feature-css-lines": 205
+    },
+    "src/app/shell/session-recovery.css": {
+      "feature-css-lines": 104
+    },
+    "src/app/shell/sessionList.css": {
+      "feature-css-lines": 84
+    },
+    "src/app/shell/toolNavigation.css": {
+      "feature-css-lines": 67
+    },
+    "src/features/account/ui/account.module.css": {
+      "feature-css-lines": 74
+    },
+    "src/features/account/ui/accountNotifications.module.css": {
+      "feature-css-lines": 30
+    },
+    "src/features/account/ui/accountSections.module.css": {
+      "feature-css-lines": 13
+    },
+    "src/features/assistant/ui/AssistantAvatar.module.css": {
+      "feature-css-lines": 20
+    },
+    "src/features/assistant/ui/AssistantBriefingCard.module.css": {
+      "feature-css-lines": 77
+    },
+    "src/features/assistant/ui/AssistantHistory.module.css": {
+      "feature-css-lines": 68
+    },
+    "src/features/assistant/ui/AssistantKeepAwakeStatus.module.css": {
+      "feature-css-lines": 3
+    },
+    "src/features/assistant/ui/AssistantMemoryPanel.module.css": {
+      "feature-css-lines": 119
+    },
+    "src/features/assistant/ui/AssistantNoteCard.module.css": {
+      "feature-css-lines": 16
+    },
+    "src/features/assistant/ui/AssistantOwnerQuestions.module.css": {
+      "feature-css-lines": 46
+    },
+    "src/features/assistant/ui/AssistantPresenceIndicator.module.css": {
+      "feature-css-lines": 38
+    },
+    "src/features/assistant/ui/AssistantProfileFields.module.css": {
+      "feature-css-lines": 48
+    },
+    "src/features/assistant/ui/AssistantRemoteAccess.module.css": {
+      "feature-css-lines": 57
+    },
+    "src/features/assistant/ui/AssistantSessions.module.css": {
+      "feature-css-lines": 168
+    },
+    "src/features/assistant/ui/AssistantSettings.module.css": {
+      "feature-css-lines": 40
+    },
+    "src/features/assistant/ui/AssistantSetup.module.css": {
+      "feature-css-lines": 30
+    },
+    "src/features/assistant/ui/AssistantView.module.css": {
+      "feature-css-lines": 103
+    },
+    "src/features/assistant/ui/ManualSessionSupervision.module.css": {
+      "feature-css-lines": 51
+    },
+    "src/features/assistant/ui/builder/AssistantBuilder.module.css": {
+      "feature-css-lines": 101
+    },
+    "src/features/assistant/ui/room/CollectionToolbar.module.css": {
+      "feature-css-lines": 11
+    },
+    "src/features/assistant/ui/room/Conversation.module.css": {
+      "feature-css-lines": 209
+    },
+    "src/features/assistant/ui/room/Jobs.module.css": {
+      "feature-css-lines": 247
+    },
+    "src/features/assistant/ui/room/NotesTab.module.css": {
+      "feature-css-lines": 145
+    },
+    "src/features/assistant/ui/room/RoomShell.module.css": {
+      "feature-css-lines": 122
+    },
+    "src/features/assistant/ui/room/RoomTabs.module.css": {
+      "feature-css-lines": 40
+    },
+    "src/features/assistant/ui/room/TodayTab.module.css": {
+      "feature-css-lines": 98
+    },
+    "src/features/assistant/ui/room/TrashPanel.module.css": {
+      "feature-css-lines": 36
+    },
+    "src/features/assistant/ui/settings/costUsage.module.css": {
+      "feature-css-lines": 24
+    },
+    "src/features/assistant/ui/settings/folders/assistantFolders.module.css": {
+      "feature-css-lines": 17
+    },
+    "src/features/assistant/ui/settings/schedule.module.css": {
+      "feature-css-lines": 82
+    },
+    "src/features/assistant/ui/settings/settings.module.css": {
+      "feature-css-lines": 6
+    },
+    "src/features/assistant/ui/settings/work.module.css": {
+      "feature-css-lines": 21
+    },
+    "src/features/automations/ui/automations.css": {
+      "feature-css-lines": 99
+    },
+    "src/features/connections/ui/ServerTerminalSession.module.css": {
+      "feature-css-lines": 16
+    },
+    "src/features/connections/ui/ServersView.css": {
+      "feature-css-lines": 33
+    },
+    "src/features/connections/ui/connections-settings.css": {
+      "feature-css-lines": 46
+    },
+    "src/features/connections/ui/external-tunnels.css": {
+      "feature-css-lines": 69
+    },
+    "src/features/connections/ui/phone-pairing.css": {
+      "feature-css-lines": 33
+    },
+    "src/features/crews/ui/MemberAvatar.css": {
+      "feature-css-lines": 32
+    },
+    "src/features/decision-models/ui/decisionModels.css": {
+      "feature-css-lines": 32
+    },
+    "src/features/devices/DevicePanel.css": {
+      "feature-css-lines": 386
+    },
+    "src/features/files/editor/editorBlame.css": {
+      "feature-css-lines": 17
+    },
+    "src/features/files/ui/EditorBlameResize.module.css": {
+      "feature-css-lines": 6
+    },
+    "src/features/files/ui/FileViews.module.css": {
+      "feature-css-lines": 63
+    },
+    "src/features/files/ui/SheetGridView.css": {
+      "feature-css-lines": 28
+    },
+    "src/features/files/ui/explorerDragPreview.css": {
+      "feature-css-lines": 26
+    },
+    "src/features/files/ui/fileTreePage.css": {
+      "feature-css-lines": 19
+    },
+    "src/features/files/ui/pdfTextLayer.css": {
+      "feature-css-lines": 61
+    },
+    "src/features/group-lock/ui/GroupPrivacy.css": {
+      "feature-css-lines": 50
+    },
+    "src/features/host-tools/BrowserPanel.css": {
+      "feature-css-lines": 315
+    },
+    "src/features/host-tools/DesktopControlSettings.module.css": {
+      "feature-css-lines": 45
+    },
+    "src/features/host-tools/DesktopControlStrip.module.css": {
+      "feature-css-lines": 40
+    },
+    "src/features/host-tools/browser-annotation.css": {
+      "feature-css-lines": 70
+    },
+    "src/features/host-tools/dev-servers.css": {
+      "feature-css-lines": 212
+    },
+    "src/features/host-tools/diagnostics-panel.css": {
+      "feature-css-lines": 121
+    },
+    "src/features/host-tools/host-tools.css": {
+      "feature-css-lines": 382
+    },
+    "src/features/host-tools/runtime-logs.css": {
+      "feature-css-lines": 516
+    },
+    "src/features/host-tools/tools-workspace.css": {
+      "feature-css-lines": 192
+    },
+    "src/features/inbox/ui/InboxView.css": {
+      "feature-css-lines": 70
+    },
+    "src/features/inbox/ui/jira-board.css": {
+      "feature-css-lines": 68
+    },
+    "src/features/messaging/ui/RichMailEditor.module.css": {
+      "feature-css-lines": 59
+    },
+    "src/features/messaging/ui/emailBody.module.css": {
+      "feature-css-lines": 38
+    },
+    "src/features/notes/ui/note-editor.css": {
+      "feature-css-lines": 48
+    },
+    "src/features/notes/ui/notes.css": {
+      "feature-css-lines": 324
+    },
+    "src/features/notes/ui/sessionNotes.css": {
+      "feature-css-lines": 69
+    },
+    "src/features/notifications/ui/ProjectNotificationSettings.css": {
+      "feature-css-lines": 79
+    },
+    "src/features/onboarding/ui/featureHighlights.css": {
+      "feature-css-lines": 12
+    },
+    "src/features/onboarding/ui/guideHub.css": {
+      "feature-css-lines": 175
+    },
+    "src/features/onboarding/ui/onboarding.css": {
+      "feature-css-lines": 469
+    },
+    "src/features/onboarding/ui/usageGuide.css": {
+      "feature-css-lines": 177
+    },
+    "src/features/permissions/ui/PermissionRow.module.css": {
+      "feature-css-lines": 9
+    },
+    "src/features/search/ui/search.css": {
+      "feature-css-lines": 95
+    },
+    "src/features/sessions/ui/AssistantManagedBadge.module.css": {
+      "feature-css-lines": 7
+    },
+    "src/features/sessions/ui/AttachmentChip.module.css": {
+      "feature-css-lines": 85
+    },
+    "src/features/sessions/ui/AttachmentTokenText.module.css": {
+      "feature-css-lines": 32
+    },
+    "src/features/sessions/ui/BycodaSession.css": {
+      "feature-css-lines": 120
+    },
+    "src/features/sessions/ui/ChatCitationText.module.css": {
+      "feature-css-lines": 73
+    },
+    "src/features/sessions/ui/ComposerAttachmentHighlight.module.css": {
+      "feature-css-lines": 14
+    },
+    "src/features/sessions/ui/ComposerCitations.module.css": {
+      "feature-css-lines": 51
+    },
+    "src/features/sessions/ui/ComposerHighlight.module.css": {
+      "feature-css-lines": 121
+    },
+    "src/features/sessions/ui/ComposerInlineEditor.module.css": {
+      "feature-css-lines": 42
+    },
+    "src/features/sessions/ui/ComposerTips.css": {
+      "feature-css-lines": 54
+    },
+    "src/features/sessions/ui/CrewScene.css": {
+      "feature-css-lines": 140
+    },
+    "src/features/sessions/ui/FenceCard.module.css": {
+      "feature-css-lines": 27
+    },
+    "src/features/sessions/ui/MarkdownModeToggle.module.css": {
+      "feature-css-lines": 16
+    },
+    "src/features/sessions/ui/MediaPlayer.module.css": {
+      "feature-css-lines": 229
+    },
+    "src/features/sessions/ui/PlanStepsBurst.css": {
+      "feature-css-lines": 59
+    },
+    "src/features/sessions/ui/PromptOutline.css": {
+      "feature-css-lines": 15
+    },
+    "src/features/sessions/ui/QuestionForm.module.css": {
+      "feature-css-lines": 164
+    },
+    "src/features/sessions/ui/SubagentRow.module.css": {
+      "feature-css-lines": 396
+    },
+    "src/features/sessions/ui/SubagentSheet.module.css": {
+      "feature-css-lines": 27
+    },
+    "src/features/sessions/ui/SubagentTabView.module.css": {
+      "feature-css-lines": 23
+    },
+    "src/features/sessions/ui/TerminalResult.module.css": {
+      "feature-css-lines": 37
+    },
+    "src/features/sessions/ui/ToolInspectionSplitDiff.module.css": {
+      "feature-css-lines": 38
+    },
+    "src/features/sessions/ui/TranscriptSelectionMenu.module.css": {
+      "feature-css-lines": 34
+    },
+    "src/features/sessions/ui/TranslationResultDialog.module.css": {
+      "feature-css-lines": 91
+    },
+    "src/features/sessions/ui/WorkItemMentionChip.module.css": {
+      "feature-css-lines": 29
+    },
+    "src/features/sessions/ui/WorkspaceToolbar.module.css": {
+      "feature-css-lines": 35
+    },
+    "src/features/sessions/ui/chat-controls.css": {
+      "feature-css-lines": 398
+    },
+    "src/features/sessions/ui/crewClassicColor.css": {
+      "feature-css-lines": 19
+    },
+    "src/features/sessions/ui/notification-sheet.css": {
+      "feature-css-lines": 165
+    },
+    "src/features/sessions/ui/session-notes-layout.css": {
+      "feature-css-lines": 58
+    },
+    "src/features/settings/ui/AppearancePreviews.css": {
+      "feature-css-lines": 63
+    },
+    "src/features/settings/ui/AppearanceSettings.css": {
+      "feature-css-lines": 168
+    },
+    "src/features/settings/ui/ArchiveSettings.css": {
+      "feature-css-lines": 13
+    },
+    "src/features/settings/ui/BycodaSettings.css": {
+      "feature-css-lines": 206
+    },
+    "src/features/settings/ui/ChatSettings.css": {
+      "feature-css-lines": 52
+    },
+    "src/features/settings/ui/ExternalMcpAccess.module.css": {
+      "feature-css-lines": 57
+    },
+    "src/features/settings/ui/GeneralSettings.css": {
+      "feature-css-lines": 4
+    },
+    "src/features/settings/ui/InboxSettings.css": {
+      "feature-css-lines": 65
+    },
+    "src/features/settings/ui/LiveBackgroundCanvas.css": {
+      "feature-css-lines": 29
+    },
+    "src/features/settings/ui/McpSettings.module.css": {
+      "feature-css-lines": 39
+    },
+    "src/features/settings/ui/NotificationsSettings.css": {
+      "feature-css-lines": 19
+    },
+    "src/features/settings/ui/ProviderDefaults.css": {
+      "feature-css-lines": 29
+    },
+    "src/features/settings/ui/ProviderSettings.css": {
+      "feature-css-lines": 338
+    },
+    "src/features/settings/ui/SettingsCollection.css": {
+      "feature-css-lines": 117
+    },
+    "src/features/settings/ui/SettingsLoadingSurface.css": {
+      "feature-css-lines": 84
+    },
+    "src/features/settings/ui/ShortcutSettings.module.css": {
+      "feature-css-lines": 103
+    },
+    "src/features/settings/ui/TerminalSettings.css": {
+      "feature-css-lines": 86
+    },
+    "src/features/settings/ui/WorkspaceSettings.css": {
+      "feature-css-lines": 5
+    },
+    "src/features/settings/ui/appearance/controls/BackgroundImage.module.css": {
+      "feature-css-lines": 37
+    },
+    "src/features/settings/ui/appearance/controls/BackgroundLibrary.module.css": {
+      "feature-css-lines": 55
+    },
+    "src/features/settings/ui/appearance/controls/BackgroundPreview.module.css": {
+      "feature-css-lines": 72
+    },
+    "src/features/settings/ui/appearance/controls/CrewStageCard.css": {
+      "feature-css-lines": 12
+    },
+    "src/features/settings/ui/appearance/controls/FontPicker.css": {
+      "feature-css-lines": 13
+    },
+    "src/features/settings/ui/appearance/controls/GradientStrip.module.css": {
+      "feature-css-lines": 62
+    },
+    "src/features/settings/ui/appearance/controls/InterfaceSections.css": {
+      "feature-css-lines": 44
+    },
+    "src/features/settings/ui/appearance/controls/LayerStack.module.css": {
+      "feature-css-lines": 97
+    },
+    "src/features/settings/ui/appearance/controls/SceneStrip.module.css": {
+      "feature-css-lines": 36
+    },
+    "src/features/settings/ui/appearance/controls/ThemeControls.css": {
+      "feature-css-lines": 331
+    },
+    "src/features/settings/ui/appearance/controls/TranscriptPreview.module.css": {
+      "feature-css-lines": 150
+    },
+    "src/features/settings/ui/appearance/controls/TypographySamples.css": {
+      "feature-css-lines": 70
+    },
+    "src/features/settings/ui/appearance/sections/ThemeSection.css": {
+      "feature-css-lines": 37
+    },
+    "src/features/settings/ui/integrations/IntegrationsSettings.css": {
+      "feature-css-lines": 114
+    },
+    "src/features/settings/ui/policies.css": {
+      "feature-css-lines": 21
+    },
+    "src/features/skills/ui/RecommendedSkills.module.css": {
+      "feature-css-lines": 82
+    },
+    "src/features/skills/ui/SkillsPage.module.css": {
+      "feature-css-lines": 322
+    },
+    "src/features/social/ui/accounts/accounts.css": {
+      "feature-css-lines": 242
+    },
+    "src/features/social/ui/accounts/platform/facebook.css": {
+      "feature-css-lines": 71
+    },
+    "src/features/social/ui/accounts/platform/instagram.css": {
+      "feature-css-lines": 83
+    },
+    "src/features/social/ui/accounts/platform/snapchat.css": {
+      "feature-css-lines": 66
+    },
+    "src/features/social/ui/accounts/platform/tiktok.css": {
+      "feature-css-lines": 81
+    },
+    "src/features/social/ui/accounts/platform/x.css": {
+      "feature-css-lines": 81
+    },
+    "src/features/social/ui/accounts/youtube/youtube.css": {
+      "feature-css-lines": 74
+    },
+    "src/features/social/ui/audience/audience.css": {
+      "feature-css-lines": 320
+    },
+    "src/features/social/ui/browser/needs-human.css": {
+      "feature-css-lines": 44
+    },
+    "src/features/social/ui/command/account-requests.css": {
+      "feature-css-lines": 40
+    },
+    "src/features/social/ui/command/command.css": {
+      "feature-css-lines": 171
+    },
+    "src/features/social/ui/common/activity-row.css": {
+      "feature-css-lines": 55
+    },
+    "src/features/social/ui/common/common.css": {
+      "feature-css-lines": 150
+    },
+    "src/features/social/ui/content/content.css": {
+      "feature-css-lines": 407
+    },
+    "src/features/social/ui/inbox/inbox.css": {
+      "feature-css-lines": 238
+    },
+    "src/features/social/ui/linkedin/linkedin.css": {
+      "feature-css-lines": 84
+    },
+    "src/features/social/ui/shell/social-shell.css": {
+      "feature-css-lines": 87
+    },
+    "src/features/source-control/ui/CheckoutHeader.module.css": {
+      "feature-css-lines": 154
+    },
+    "src/features/source-control/ui/GitGraphLayout.module.css": {
+      "feature-css-lines": 24
+    },
+    "src/features/source-control/ui/GitGraphList.module.css": {
+      "feature-css-lines": 66
+    },
+    "src/features/source-control/ui/UnifiedDiffView.css": {
+      "feature-css-lines": 7
+    },
+    "src/features/source-control/ui/WorkspaceSourceControl.module.css": {
+      "feature-css-lines": 6
+    },
+    "src/features/source-control/ui/WorktreesPage.module.css": {
+      "feature-css-lines": 94
+    },
+    "src/features/source-control/ui/conflict-layout.css": {
+      "feature-css-lines": 255
+    },
+    "src/features/tasks/ui/sprints.css": {
+      "feature-css-lines": 199
+    },
+    "src/features/tasks/ui/task-board.css": {
+      "feature-css-lines": 160
+    },
+    "src/features/tasks/ui/task-detail.css": {
+      "feature-css-lines": 36
+    },
+    "src/features/tasks/ui/task-epics.css": {
+      "feature-css-lines": 161
+    },
+    "src/features/tasks/ui/task-form.css": {
+      "feature-css-lines": 149
+    },
+    "src/features/tasks/ui/task-ops.css": {
+      "feature-css-lines": 75
+    },
+    "src/features/tasks/ui/tasks-shell.css": {
+      "feature-css-lines": 178
+    },
+    "src/features/tasks/ui/tasks.css": {
+      "feature-css-lines": 86
+    },
+    "src/features/terminal/ui/TerminalTools.module.css": {
+      "feature-css-lines": 81
+    },
+    "src/features/terminal/ui/terminal.css": {
+      "feature-css-lines": 104
+    },
+    "src/features/today/ui/today.module.css": {
+      "feature-css-lines": 65
+    },
+    "src/features/usage/ui/UsageAnalytics.css": {
+      "feature-css-lines": 427
+    },
+    "src/features/usage/ui/UsagePage.css": {
+      "feature-css-lines": 205
+    },
+    "src/features/usage/ui/UsageVisualizations.css": {
+      "feature-css-lines": 59
+    },
+    "src/features/voice/ui/DictationButton.module.css": {
+      "feature-css-lines": 43
+    },
+    "src/features/voice/ui/VoiceCompanion.module.css": {
+      "feature-css-lines": 352
+    },
+    "src/features/voice/ui/VoiceJobReview.module.css": {
+      "feature-css-lines": 6
+    },
+    "src/features/voice/ui/VoiceOverlayWindow.module.css": {
+      "feature-css-lines": 109
+    },
+    "src/features/voice/ui/VoiceSettings.module.css": {
+      "feature-css-lines": 20
+    },
+    "src/features/voice/ui/VoiceSetupSteps.module.css": {
+      "feature-css-lines": 12
+    },
+    "src/features/voice/ui/VoiceToolActivityPanel.module.css": {
+      "feature-css-lines": 52
+    },
+    "src/features/voice/ui/VoiceVisualizer.module.css": {
+      "feature-css-lines": 128
+    },
+    "src/features/voice/ui/companion/VoiceCompanionParts.module.css": {
+      "feature-css-lines": 301
+    },
+    "src/features/voice/ui/companion/VoiceCore.module.css": {
+      "feature-css-lines": 109
+    },
+    "src/features/workspaces/ui/WorkspaceManagedRow.module.css": {
+      "feature-css-lines": 63
+    },
+    "src/features/workspaces/ui/WorkspacePolicySettings.module.css": {
+      "feature-css-lines": 35
+    },
+    "src/shared/ui/ActionHost.tsx": {
+      "shared-components": 4,
+      "shared-props": 22
+    },
+    "src/shared/ui/Alert.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/AnsiText.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/ApprovalRequest.tsx": {
+      "shared-components": 2,
+      "shared-props": 12
+    },
+    "src/shared/ui/Badge.tsx": {
+      "shared-components": 3,
+      "shared-props": 12
+    },
+    "src/shared/ui/BadgeList.tsx": {
+      "shared-components": 1,
+      "shared-props": 8
+    },
+    "src/shared/ui/BadgeSpecimen.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/BrandMark.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/Button.tsx": {
+      "shared-components": 1,
+      "shared-props": 54
+    },
+    "src/shared/ui/ButtonGroup.tsx": {
+      "shared-components": 2,
+      "shared-props": 5
+    },
+    "src/shared/ui/Charts.tsx": {
+      "shared-components": 5
+    },
+    "src/shared/ui/Checkbox.tsx": {
+      "shared-components": 2,
+      "shared-props": 11
+    },
+    "src/shared/ui/ClampText.tsx": {
+      "shared-components": 1,
+      "shared-props": 8
+    },
+    "src/shared/ui/Code.tsx": {
+      "shared-components": 1,
+      "shared-props": 1
+    },
+    "src/shared/ui/CollectionRow.tsx": {
+      "shared-components": 1,
+      "shared-props": 12
+    },
+    "src/shared/ui/CollectionSpecimen.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/ColorPickerPopover.tsx": {
+      "shared-components": 2,
+      "shared-props": 4
+    },
+    "src/shared/ui/Combobox.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/ConfirmDialog.tsx": {
+      "shared-components": 2
+    },
+    "src/shared/ui/ConfirmMorph.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/ContextMenu.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/ContinuousList.tsx": {
+      "shared-components": 2,
+      "shared-props": 25
+    },
+    "src/shared/ui/ControlBehaviorMatrix.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/ControlSpecimen.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/CopyButton.tsx": {
+      "shared-components": 1,
+      "shared-props": 9
+    },
+    "src/shared/ui/CountBadge.tsx": {
+      "shared-components": 1,
+      "shared-props": 4
+    },
+    "src/shared/ui/DatePicker.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/DateRangePicker.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/DateTimePicker.tsx": {
+      "shared-components": 2
+    },
+    "src/shared/ui/DateTimeRangePicker.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/DescriptionList.tsx": {
+      "shared-components": 2
+    },
+    "src/shared/ui/DiffStat.tsx": {
+      "shared-components": 1,
+      "shared-props": 5
+    },
+    "src/shared/ui/Disclosure.tsx": {
+      "shared-components": 1,
+      "shared-props": 22
+    },
+    "src/shared/ui/DisclosureSpecimen.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/Divider.tsx": {
+      "shared-components": 1,
+      "shared-props": 5
+    },
+    "src/shared/ui/DraftToken.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/DropdownMenu.tsx": {
+      "shared-components": 1,
+      "shared-props": 23
+    },
+    "src/shared/ui/EffortScale.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/EmptyState.tsx": {
+      "shared-components": 1,
+      "shared-props": 13
+    },
+    "src/shared/ui/ErrorDetails.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/ExpandingSearch.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/FailureState.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/Field.tsx": {
+      "shared-components": 3,
+      "shared-props": 12
+    },
+    "src/shared/ui/FieldGroup.tsx": {
+      "shared-components": 1,
+      "shared-props": 8
+    },
+    "src/shared/ui/FileField.tsx": {
+      "shared-components": 1,
+      "shared-props": 11
+    },
+    "src/shared/ui/FilterTrigger.tsx": {
+      "shared-components": 1,
+      "shared-props": 5
+    },
+    "src/shared/ui/FloatingButtonGroup.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/GithubMark.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/Heading.tsx": {
+      "shared-components": 1,
+      "shared-props": 7
+    },
+    "src/shared/ui/HoverCard.tsx": {
+      "shared-props": 5
+    },
+    "src/shared/ui/ImageAnnotationCanvas.tsx": {
+      "shared-components": 2,
+      "shared-props": 8
+    },
+    "src/shared/ui/ImageCompare.tsx": {
+      "shared-components": 1,
+      "shared-props": 2
+    },
+    "src/shared/ui/ImageLightbox.tsx": {
+      "shared-components": 1,
+      "shared-props": 13
+    },
+    "src/shared/ui/InfoPopover.tsx": {
+      "shared-components": 2
+    },
+    "src/shared/ui/InlineEdit.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/InlineError.tsx": {
+      "shared-components": 2,
+      "shared-props": 13
+    },
+    "src/shared/ui/JsonViewer.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/Link.tsx": {
+      "shared-components": 1,
+      "shared-props": 2
+    },
+    "src/shared/ui/ListRow.tsx": {
+      "shared-components": 1,
+      "shared-props": 6
+    },
+    "src/shared/ui/LiveText.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/LoadingText.tsx": {
+      "shared-components": 1,
+      "shared-props": 10
+    },
+    "src/shared/ui/MatchText.tsx": {
+      "shared-components": 1,
+      "shared-props": 3
+    },
+    "src/shared/ui/MatrixPartsSpecimen.tsx": {
+      "shared-components": 2
+    },
+    "src/shared/ui/MediaToolbar.tsx": {
+      "shared-components": 2,
+      "shared-props": 2
+    },
+    "src/shared/ui/MenuRow.tsx": {
+      "shared-components": 1,
+      "shared-props": 2
+    },
+    "src/shared/ui/MessageTimeline.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/Meter.tsx": {
+      "shared-components": 1,
+      "shared-props": 12
+    },
+    "src/shared/ui/MiddleTruncate.tsx": {
+      "shared-components": 1,
+      "shared-props": 6
+    },
+    "src/shared/ui/Modal.tsx": {
+      "shared-components": 4,
+      "shared-props": 33
+    },
+    "src/shared/ui/Motion.tsx": {
+      "shared-components": 1,
+      "shared-props": 1
+    },
+    "src/shared/ui/NativePopupHost.tsx": {
+      "shared-components": 3
+    },
+    "src/shared/ui/Notice.tsx": {
+      "shared-components": 4
+    },
+    "src/shared/ui/NoticeCard.tsx": {
+      "shared-components": 1,
+      "shared-props": 12
+    },
+    "src/shared/ui/NotificationBell.tsx": {
+      "shared-components": 1,
+      "shared-props": 6
+    },
+    "src/shared/ui/NumberField.tsx": {
+      "shared-components": 1,
+      "shared-props": 2
+    },
+    "src/shared/ui/OutputBlock.tsx": {
+      "shared-components": 1,
+      "shared-props": 8
+    },
+    "src/shared/ui/PaneHeader.tsx": {
+      "shared-components": 3,
+      "shared-props": 20
+    },
+    "src/shared/ui/PanelHeader.tsx": {
+      "shared-components": 1,
+      "shared-props": 14
+    },
+    "src/shared/ui/PasswordField.tsx": {
+      "shared-components": 1,
+      "shared-props": 1
+    },
+    "src/shared/ui/Popover.tsx": {
+      "shared-components": 1,
+      "shared-props": 29
+    },
+    "src/shared/ui/PopoverSearchHeader.tsx": {
+      "shared-components": 1,
+      "shared-props": 16
+    },
+    "src/shared/ui/Portal.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/PrivateEmail.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/Progress.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/PromptField.tsx": {
+      "shared-components": 1,
+      "shared-props": 26
+    },
+    "src/shared/ui/RadioGroup.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/RadioTileGroup.tsx": {
+      "shared-components": 1,
+      "shared-props": 13
+    },
+    "src/shared/ui/Sash.tsx": {
+      "shared-components": 1,
+      "shared-props": 15
+    },
+    "src/shared/ui/ScrollArea.tsx": {
+      "shared-components": 1,
+      "shared-props": 4
+    },
+    "src/shared/ui/SearchInput.tsx": {
+      "shared-components": 2,
+      "shared-props": 8
+    },
+    "src/shared/ui/SearchableSelect.tsx": {
+      "shared-components": 1,
+      "shared-props": 6
+    },
+    "src/shared/ui/SearchableSelectGroupFilter.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/SearchableSelectList.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/SectionLabel.tsx": {
+      "shared-components": 1,
+      "shared-props": 25
+    },
+    "src/shared/ui/SegmentedControl.tsx": {
+      "shared-components": 1,
+      "shared-props": 1
+    },
+    "src/shared/ui/Select.tsx": {
+      "shared-components": 3,
+      "shared-props": 15
+    },
+    "src/shared/ui/Sheet.tsx": {
+      "shared-components": 1,
+      "shared-props": 39
+    },
+    "src/shared/ui/ShortcutKbd.tsx": {
+      "shared-components": 2,
+      "shared-props": 1
+    },
+    "src/shared/ui/ShortcutRecorder.tsx": {
+      "shared-components": 1,
+      "shared-props": 1
+    },
+    "src/shared/ui/Skeleton.tsx": {
+      "shared-components": 2,
+      "shared-props": 8
+    },
+    "src/shared/ui/SkeletonList.tsx": {
+      "shared-components": 1,
+      "shared-props": 11
+    },
+    "src/shared/ui/Slider.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/SortableDataTable.tsx": {
+      "shared-components": 3
+    },
+    "src/shared/ui/Spinner.tsx": {
+      "shared-components": 1,
+      "shared-props": 5
+    },
+    "src/shared/ui/SplitButton.tsx": {
+      "shared-components": 1,
+      "shared-props": 11
+    },
+    "src/shared/ui/StatTile.tsx": {
+      "shared-components": 2,
+      "shared-props": 5
+    },
+    "src/shared/ui/StateIllustration.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/StatusDot.tsx": {
+      "shared-components": 1,
+      "shared-props": 8
+    },
+    "src/shared/ui/StatusText.tsx": {
+      "shared-components": 1,
+      "shared-props": 4
+    },
+    "src/shared/ui/StepStrip.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/Stepper.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/SubTabs.tsx": {
+      "shared-components": 1,
+      "shared-props": 1
+    },
+    "src/shared/ui/Surface.tsx": {
+      "shared-components": 1,
+      "shared-props": 4
+    },
+    "src/shared/ui/SurfaceLoading.tsx": {
+      "shared-components": 1,
+      "shared-props": 8
+    },
+    "src/shared/ui/Switch.tsx": {
+      "shared-components": 1,
+      "shared-props": 4
+    },
+    "src/shared/ui/TabLabel.tsx": {
+      "shared-components": 2,
+      "shared-props": 9
+    },
+    "src/shared/ui/Tabs.tsx": {
+      "shared-components": 5,
+      "shared-props": 23
+    },
+    "src/shared/ui/TagInput.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/TargetChips.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/Text.tsx": {
+      "shared-components": 1,
+      "shared-props": 13
+    },
+    "src/shared/ui/TextField.tsx": {
+      "shared-components": 1,
+      "shared-props": 6
+    },
+    "src/shared/ui/TextareaField.tsx": {
+      "shared-components": 1,
+      "shared-props": 3
+    },
+    "src/shared/ui/TimePicker.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/Timeline.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/Timestamp.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/ToastCard.tsx": {
+      "shared-components": 1,
+      "shared-props": 19
+    },
+    "src/shared/ui/ToastRegion.tsx": {
+      "shared-components": 4,
+      "shared-props": 7
+    },
+    "src/shared/ui/Tooltip.tsx": {
+      "shared-components": 2,
+      "shared-props": 7
+    },
+    "src/shared/ui/TreeRow.tsx": {
+      "shared-components": 5
+    },
+    "src/shared/ui/UsageMeter.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/WorkingIndicator.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/arc/activity-heatmap/activity-heatmap.tsx": {
+      "shared-components-arc": 2,
+      "shared-props-arc": 16
+    },
+    "src/shared/ui/arc/alert/alert.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 12
+    },
+    "src/shared/ui/arc/badge/badge.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 7
+    },
+    "src/shared/ui/arc/bar-chart/bar-chart.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 17
+    },
+    "src/shared/ui/arc/button/button.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 4
+    },
+    "src/shared/ui/arc/combobox/combobox.tsx": {
+      "shared-components-arc": 6,
+      "shared-props-arc": 13
+    },
+    "src/shared/ui/arc/confirm-morph/confirm-morph.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 28
+    },
+    "src/shared/ui/arc/context-menu/context-menu.tsx": {
+      "shared-components-arc": 2,
+      "shared-props-arc": 3
+    },
+    "src/shared/ui/arc/context-menu/native-context-menu.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 17
+    },
+    "src/shared/ui/arc/donut-chart/donut-chart.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 22
+    },
+    "src/shared/ui/arc/empty-state/empty-state.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 9
+    },
+    "src/shared/ui/arc/expanding-button-group/expanding-button-group.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 26
+    },
+    "src/shared/ui/arc/expanding-search/expanding-search.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 33
+    },
+    "src/shared/ui/arc/floating-button-group/floating-button-group.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 17
+    },
+    "src/shared/ui/arc/image-compare/image-compare.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 10
+    },
+    "src/shared/ui/arc/inline-edit/inline-edit.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 11
+    },
+    "src/shared/ui/arc/input/input.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 12
+    },
+    "src/shared/ui/arc/json-viewer/json-viewer.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 21
+    },
+    "src/shared/ui/arc/lib/field-description.tsx": {
+      "shared-components-arc": 3
+    },
+    "src/shared/ui/arc/lib/field-message.tsx": {
+      "shared-components-arc": 1
+    },
+    "src/shared/ui/arc/line-chart/line-chart.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 19
+    },
+    "src/shared/ui/arc/progress/progress.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 8
+    },
+    "src/shared/ui/arc/radio-group/radio-group.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 9
+    },
+    "src/shared/ui/arc/segmented-control/segmented-control.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 10
+    },
+    "src/shared/ui/arc/select/select.tsx": {
+      "shared-components-arc": 3
+    },
+    "src/shared/ui/arc/shortcut-recorder/shortcut-keys.tsx": {
+      "shared-components-arc": 3,
+      "shared-props-arc": 8
+    },
+    "src/shared/ui/arc/shortcut-recorder/shortcut-recorder.tsx": {
+      "shared-components-arc": 2,
+      "shared-props-arc": 26
+    },
+    "src/shared/ui/arc/skeleton/skeleton.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 8
+    },
+    "src/shared/ui/arc/slider/slider.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 37
+    },
+    "src/shared/ui/arc/sortable-data-table/sortable-data-table.tsx": {
+      "shared-components-arc": 1
+    },
+    "src/shared/ui/arc/sortable-data-table/table-parts.tsx": {
+      "shared-components-arc": 3
+    },
+    "src/shared/ui/arc/sortable-data-table/table-types.ts": {
+      "shared-props-arc": 21
+    },
+    "src/shared/ui/arc/stepper/stepper.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 12
+    },
+    "src/shared/ui/arc/switch/switch.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 5
+    },
+    "src/shared/ui/arc/tag-input/tag-input.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 22
+    },
+    "src/shared/ui/arc/textarea/textarea.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 17
+    },
+    "src/shared/ui/arc/timeline/timeline.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 12
+    },
+    "src/shared/ui/arc/toast-stack/toast-stack.tsx": {
+      "shared-components-arc": 2,
+      "shared-props-arc": 22
+    },
+    "src/shared/ui/arc/tree-view/tree-row.tsx": {
+      "shared-components-arc": 5,
+      "shared-props-arc": 5
+    },
+    "src/shared/ui/arc/usage-meter/usage-meter.tsx": {
+      "shared-components-arc": 1,
+      "shared-props-arc": 15
+    },
+    "src/shared/ui/date-time/CalendarGrid.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/date-time/DateTimePanel.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/date-time/PickerShell.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/date-time/RangePicker.tsx": {
+      "shared-components": 1,
+      "shared-props": 10
+    },
+    "src/shared/ui/date-time/SinglePicker.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/date-time/TimeColumns.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/date-time/ValueEntry.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/date-time/types.ts": {
+      "shared-props": 21
+    },
+    "src/shared/ui/dropdownMenuModel.ts": {
+      "shared-props": 21
+    },
+    "src/shared/ui/dropdownMenuWindow.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/icons.tsx": {
+      "shared-components": 194,
+      "shared-props": 2
+    },
+    "src/shared/ui/identity/Avatar.tsx": {
+      "shared-components": 1,
+      "shared-props": 8
+    },
+    "src/shared/ui/identity/HarnessIcon.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/picker/PickerChoice.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/picker/PickerCloseButton.tsx": {
+      "shared-components": 1
+    },
+    "src/shared/ui/picker/PickerList.tsx": {
+      "shared-components": 3,
+      "shared-props": 22
+    },
+    "src/shared/ui/picker/PickerPopover.tsx": {
+      "shared-components": 1,
+      "shared-props": 23
+    },
+    "src/shared/ui/settings/SettingsFeedback.tsx": {
+      "shared-components": 1,
+      "shared-props": 13
+    },
+    "src/shared/ui/settings/SettingsRows.tsx": {
+      "shared-components": 4
+    },
+    "src/shared/ui/settings/SettingsSaveBar.tsx": {
+      "shared-components": 1,
+      "shared-props": 15
+    },
+    "src/shared/ui/settings/settingsInputs.tsx": {
+      "shared-components": 4
+    },
+    "src/styles/arc.css": {
+      "font-size-roles": 7,
+      "radius-roles": 2,
+      "style-tokens": 107
+    },
+    "src/styles/bycoda.css": {
+      "style-tokens": 20
+    },
+    "src/styles/file-references.css": {
+      "style-tokens": 11
+    },
+    "src/styles/inbox-avatar.css": {
+      "style-tokens": 6
+    },
+    "src/styles/index.css": {
+      "font-size-roles": 14,
+      "radius-roles": 12,
+      "style-tokens": 426
+    },
+    "src/styles/palette.css": {
+      "style-tokens": 649
+    },
+    "src/styles/stepped-motion.css": {
+      "style-tokens": 6
+    },
+    "src/styles/surface-motion.css": {
+      "style-tokens": 6
+    },
+    "src/styles/surface-roles.css": {
+      "radius-roles": 2,
+      "style-tokens": 7
+    },
+    "src/styles/theme-transition.css": {
+      "style-tokens": 2
+    },
+    "src/styles/transcript-surface.css": {
+      "style-tokens": 33
+    },
+    "src/styles/working-row.css": {
+      "style-tokens": 4
+    }
+  }
+}

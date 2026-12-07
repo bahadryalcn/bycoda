@@ -1,5 +1,29 @@
 import { useSyncExternalStore } from "react";
 
+/** One element the title bar renders and another part of the window portals into. */
+function createSlot() {
+  // An object field instead of a reassigned `let`: the value is read through the store.
+  const slot: { element: HTMLElement | null } = { element: null };
+  const listeners = new Set<() => void>();
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  return {
+    subscribe,
+    get: () => slot.element,
+    set(element: HTMLElement | null) {
+      if (slot.element === element) return;
+      slot.element = element;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+const noElement = () => null;
+
 /**
  * The title bar's slot for the active single chat's own actions (project quick actions,
  * background-work indicator, status). The title bar renders the slot; the chat pane
@@ -7,39 +31,45 @@ import { useSyncExternalStore } from "react";
  * actions together instead of a second toolbar row. Without a slot (a test, or a
  * window with no title bar) the pane keeps rendering its actions inline.
  */
-// An object field instead of a reassigned module `let`: the value is read through the store.
-const slot: { element: HTMLElement | null } = { element: null };
-const listeners = new Set<() => void>();
+const { subscribe: subscribeActions, get: getActions, set: setActions } = createSlot();
 
-function setSlotElement(element: HTMLElement | null) {
-  if (slot.element === element) return;
-  slot.element = element;
-  for (const listener of listeners) listener();
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+/**
+ * The title bar's slot for the window-wide controls (terminal, conversation tools, More).
+ * The workspace portals them here, so the window has no permanent status band. Without a
+ * slot (a detached window, a test) the workspace keeps them in its own footer.
+ */
+const { subscribe: subscribeControls, get: getControls, set: setControls } = createSlot();
 
 /** The element chat actions render into, or null when no title bar is mounted. */
 export function useTitleBarActionsSlot(): HTMLElement | null {
-  return useSyncExternalStore(
-    subscribe,
-    () => slot.element,
-    () => null,
-  );
+  return useSyncExternalStore(subscribeActions, getActions, noElement);
 }
 
 /** Render once inside the title bar, between the tab strip and the window controls. */
 export function TitleBarActionsSlot() {
   return (
     <div
-      ref={setSlotElement}
+      ref={setActions}
       data-titlebar-actions
       className="flex min-w-0 shrink items-center gap-1 px-1 empty:hidden"
+    />
+  );
+}
+
+/** The element window-wide controls render into, or null when no title bar hosts them. */
+export function useTitleBarControlsSlot(): HTMLElement | null {
+  return useSyncExternalStore(subscribeControls, getControls, noElement);
+}
+
+/** Render once at the title bar's trailing edge, before the native window buttons. */
+export function TitleBarControlsSlot() {
+  return (
+    <div
+      ref={setControls}
+      data-titlebar-controls
+      // Presses on these controls and the gaps between them never start a window drag.
+      data-tauri-drag-region="false"
+      className="flex shrink-0 items-center gap-0.5 px-1 empty:hidden"
     />
   );
 }

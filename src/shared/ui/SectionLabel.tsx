@@ -27,13 +27,13 @@ export type SectionLabelClassNames = {
 
 export type SectionLabelProps = Omit<ComponentPropsWithRef<"div">, "children"> & {
   /**
-   * `section` (default) heads a group of rows; `rail` is the sidebar section header (caption size, medium weight,
+   * `section` (default) heads a group of rows; `rail` is the sidebar section header (13px secondary step, medium weight,
    * the same leading gutter and 16px mark column as ListRow); `menu` and `inline` are standalone captions
    * where section actions and disclosure do not apply.
    */
   variant?: "section" | "rail" | "menu" | "inline";
-  /** Compatibility names; group captions share the smallest existing type role (micro). */
-  size?: "caption" | "micro" | "secondary";
+  /** Group captions use the shared caption type role. */
+  size?: "caption" | "secondary";
   /**
    * One line with an ellipsis, for the `inline` and `menu` variants (the section row always
    * truncates). Needs a block box: a flex or grid item.
@@ -95,7 +95,7 @@ export type SectionLabelProps = Omit<ComponentPropsWithRef<"div">, "children"> &
 /**
  * Section caption over a list or group: caption size, medium weight, secondary colour, sentence case, never uppercase.
  * Optional `count`, trailing `actions` (always visible) and `collapsible` (heading wraps the button; actions stay outside).
- * `variant="rail"` is the sidebar section header: caption size, medium weight, gutter and mark column shared with ListRow. Its empty rows are EmptyState `size="inline"` without an icon.
+ * `variant="rail"` is the sidebar section header: 13px secondary step, medium weight, gutter and mark column shared with ListRow. Its empty rows are EmptyState `size="inline"` without an icon.
  * `variant="menu"` is a compact standalone menu caption.
  * `variant="inline"` renders a standalone span without a row or actions.
  * `labelAction` (collapsible) splits the row: the chevron collapses, the label text opens the section's page.

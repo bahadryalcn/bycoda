@@ -14,6 +14,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { rules as uiDriftRules, ruleScopes as uiDriftScopes } from "./check-ui-drift.mjs";
+import {
+  counterScopes as vocabularyScopes,
+  counters as vocabularyCounters,
+} from "./check-ui-vocabulary.mjs";
 import { lint } from "./lint-config.mjs";
 import { rules as pluginRules } from "./oxlint-plugin/index.mjs";
 
@@ -52,6 +56,12 @@ export const engines = {
     baseline: "scripts/checks/ui-drift-baseline.json",
     command: "pnpm check:ui-drift",
     suppress: "// ui-drift-ignore: <rule> -- <reason>",
+  },
+  "ui-vocabulary": {
+    definitions: "scripts/checks/check-ui-vocabulary.mjs (counters)",
+    baseline: "scripts/checks/ui-vocabulary-baseline.json",
+    command: "pnpm check:ui-vocabulary",
+    suppress: "none; a counter is a total, a rise needs an entry in baseline-approvals.json",
   },
   "ast-grep (Rust)": {
     definitions: `${astGrepRulesDir}/*.yml`,
@@ -206,6 +216,13 @@ export function collectRules(root = defaultRoot) {
     text,
     source: "scripts/checks/check-ui-drift.mjs",
   }));
+  const uiVocabulary = Object.entries(vocabularyCounters).map(([id, text]) => ({
+    id,
+    engine: "ui-vocabulary",
+    scope: vocabularyScopes[id],
+    text,
+    source: "scripts/checks/check-ui-vocabulary.mjs",
+  }));
   const dir = path.join(root, astGrepRulesDir);
   const astGrep = fs
     .readdirSync(dir)
@@ -217,7 +234,14 @@ export function collectRules(root = defaultRoot) {
         `${astGrepRulesDir}/${file}`,
       ),
     );
-  return [...plugin, ...configuredRules(config), ...categories, ...uiDrift, ...astGrep];
+  return [
+    ...plugin,
+    ...configuredRules(config),
+    ...categories,
+    ...uiDrift,
+    ...uiVocabulary,
+    ...astGrep,
+  ];
 }
 
 /** A rule is defined in one place only and is switched on. */

@@ -1,9 +1,5 @@
 import { t, useT } from "../../../shared/i18n";
-import {
-  DropdownMenu,
-  type DropdownMenuAction,
-  type DropdownMenuItem,
-} from "../../../shared/ui/DropdownMenu";
+import type { DropdownMenuAction, DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import {
   DEFAULT_SESSION_SIDEBAR_FILTERS,
   hasActiveSessionFilters,
@@ -16,47 +12,31 @@ import { HarnessIcon } from "./HarnessIcon";
 import { ArrowDown, CircleDot, FolderTree } from "../../../shared/ui/icons";
 import { useAssistantIdentity } from "../../assistant/model/assistantClient";
 import {
-  type SessionListDensity,
   type SessionListDisplay,
   updateSessionListDisplay,
   useSessionListDisplay,
 } from "../model/sessionListDisplay";
 import { OPEN_SESSION_IMPORT_EVENT } from "../import/importModel";
 
-type Props = {
-  x: number;
-  y: number;
+/**
+ * One section of the session list's View menu: the rows (shown as a flyout) and the handler for
+ * a picked row id, which returns false when the id belongs to another section.
+ */
+export type SessionMenuSection = {
+  items: DropdownMenuItem[];
+  pick: (id: string) => boolean;
+};
+
+type FilterOptions = {
   harnesses: HarnessId[];
   filters: SessionSidebarFilters;
   onChange: (filters: SessionSidebarFilters) => void;
-  onClose: () => void;
   local?: boolean;
   /** Offers the Settled row; only this computer's Host keeps settled records. */
   settled?: boolean;
   allowedTimeFilters?: readonly SessionTimeFilter[];
   defaultFilters?: SessionSidebarFilters;
 };
-
-const DENSITY_OPTIONS: { id: SessionListDensity; label: string }[] = [
-  {
-    id: "compact",
-    get label() {
-      return t("Compact");
-    },
-  },
-  {
-    id: "standard",
-    get label() {
-      return t("Standard");
-    },
-  },
-  {
-    id: "detailed",
-    get label() {
-      return t("Detailed");
-    },
-  },
-];
 
 const TIME_OPTIONS: { id: SessionTimeFilter; label: string }[] = [
   {
@@ -85,18 +65,16 @@ const TIME_OPTIONS: { id: SessionTimeFilter; label: string }[] = [
   },
 ];
 
-export function SessionFiltersMenu({
-  x,
-  y,
+/** Filter rows for the View menu's "Filter sessions" flyout; every toggle keeps the menu open. */
+export function useSessionFilterItems({
   harnesses,
   filters,
   onChange,
-  onClose,
   local = true,
   settled = false,
   allowedTimeFilters,
   defaultFilters = DEFAULT_SESSION_SIDEBAR_FILTERS,
-}: Props) {
+}: FilterOptions): SessionMenuSection {
   const t = useT();
   const hiddenHarnesses = new Set(filters.hiddenHarnesses);
 
@@ -128,7 +106,15 @@ export function SessionFiltersMenu({
     label: string,
     checked: boolean,
     extra?: Partial<DropdownMenuAction>,
-  ) => ({ kind: "item", id, label, checked, ...extra }) satisfies DropdownMenuAction;
+  ) =>
+    ({
+      kind: "item",
+      id,
+      label,
+      checked,
+      closeOnSelect: false,
+      ...extra,
+    }) satisfies DropdownMenuAction;
   const radio = (id: string, label: string, checked: boolean) =>
     check(id, label, checked, { selectionRole: "radio" });
   const actions: Record<string, () => void> = {};
@@ -206,37 +192,37 @@ export function SessionFiltersMenu({
   if (hasActiveSessionFilters(filters, defaultFilters.time)) {
     items.push(
       { kind: "sep" },
-      toggle({ kind: "item", id: "clear", label: t("Clear filters") }, () =>
+      toggle({ kind: "item", id: "clear", label: t("Clear filters"), closeOnSelect: false }, () =>
         onChange(defaultFilters),
       ),
     );
   }
 
-  return (
-    <DropdownMenu
-      anchor={{ x, y }}
-      label={t("Filter sessions")}
-      items={items}
-      size="sm"
-      closeOnSelect={false}
-      onPick={(id) => actions[id]?.()}
-      onClose={onClose}
-    />
-  );
+  return {
+    items,
+    pick: (id) => {
+      const run = actions[id];
+      run?.();
+      return Boolean(run);
+    },
+  };
 }
 
-export function SessionViewMenu({
-  x,
-  y,
-  onClose,
+/** Layout rows for the View menu's "Layout" flyout: grouping, sort, density, fields and import. */
+export function useSessionLayoutItems({
   canImport = false,
   organization,
-}: Pick<Props, "x" | "y" | "onClose"> & {
+}: {
   canImport?: boolean;
   organization?: { view: GlobalSessionListView; onChange: (view: GlobalSessionListView) => void };
-}) {
+}): SessionMenuSection {
   const t = useT();
   const display = useSessionListDisplay();
+  const densities = [
+    { id: "compact", label: t("Compact") },
+    { id: "standard", label: t("Standard") },
+    { id: "detailed", label: t("Detailed") },
+  ] as const;
   const fields = [
     { id: "showModel" as const, label: t("Providers") },
     { id: "showBranch" as const, label: t("Show branch") },
@@ -263,6 +249,7 @@ export function SessionViewMenu({
             icon,
             checked: organization.view.groupBy === id,
             selectionRole: "radio",
+            closeOnSelect: false,
           })),
         },
         {
@@ -276,70 +263,66 @@ export function SessionViewMenu({
             label,
             checked: organization.view.sort === id,
             selectionRole: "radio",
+            closeOnSelect: false,
           })),
         },
         { kind: "sep" },
       ]
     : [];
-  return (
-    <DropdownMenu
-      anchor={{ x, y }}
-      label={t("View")}
-      size="sm"
-      items={[
-        ...organizationItems,
-        ...DENSITY_OPTIONS.map(({ id, label }): DropdownMenuAction => ({
-          kind: "item",
-          id,
-          label,
-          checked: display.density === id,
-          selectionRole: "radio",
-        })),
-        { kind: "sep" },
-        ...fields.map(({ id, label }): DropdownMenuAction => ({
-          kind: "item",
-          id,
-          label,
-          checked: display[id],
-        })),
-        ...(canImport
-          ? [
-              { kind: "sep" as const },
-              { kind: "item" as const, id: "import", label: t("Import history") },
-            ]
-          : []),
-      ]}
-      closeOnSelect={false}
-      onPick={(id) => {
-        if (organization) {
-          const group = grouping.find((option) => option.id === id);
-          const sort = sorts.find((option) => option.id === id);
-          if (group) {
-            organization.onChange({ ...organization.view, groupBy: group.id });
-            return;
-          }
-          if (sort) {
-            organization.onChange({ ...organization.view, sort: sort.id });
-            return;
-          }
-        }
-        if (id === "import") {
-          onClose();
-          window.dispatchEvent(new Event(OPEN_SESSION_IMPORT_EVENT));
-          return;
-        }
-        const density = DENSITY_OPTIONS.find((option) => option.id === id)?.id;
-        const field = fields.find((option) => option.id === id)?.id;
-        const change: Partial<SessionListDisplay> | undefined = density
-          ? { density }
-          : field
-            ? { [field]: !display[field] }
-            : undefined;
-        if (change) updateSessionListDisplay(change);
-      }}
-      onClose={onClose}
-    />
-  );
+  const items: DropdownMenuItem[] = [
+    ...organizationItems,
+    ...densities.map(({ id, label }): DropdownMenuAction => ({
+      kind: "item",
+      id,
+      label,
+      checked: display.density === id,
+      selectionRole: "radio",
+      closeOnSelect: false,
+    })),
+    { kind: "sep" },
+    ...fields.map(({ id, label }): DropdownMenuAction => ({
+      kind: "item",
+      id,
+      label,
+      checked: display[id],
+      closeOnSelect: false,
+    })),
+    ...(canImport
+      ? [
+          { kind: "sep" as const },
+          { kind: "item" as const, id: "import", label: t("Import history"), closeOnSelect: true },
+        ]
+      : []),
+  ];
+  const handlePick = (id: string) => {
+    if (organization) {
+      const group = grouping.find((option) => option.id === id);
+      const sort = sorts.find((option) => option.id === id);
+      if (group) {
+        organization.onChange({ ...organization.view, groupBy: group.id });
+        return true;
+      }
+      if (sort) {
+        organization.onChange({ ...organization.view, sort: sort.id });
+        return true;
+      }
+    }
+    if (canImport && id === "import") {
+      window.dispatchEvent(new Event(OPEN_SESSION_IMPORT_EVENT));
+      return true;
+    }
+    const density = densities.find((option) => option.id === id)?.id;
+    const field = fields.find((option) => option.id === id)?.id;
+    const change: Partial<SessionListDisplay> | undefined = density
+      ? { density }
+      : field
+        ? { [field]: !display[field] }
+        : undefined;
+    if (!change) return false;
+    updateSessionListDisplay(change);
+    return true;
+  };
+  return { items, pick: handlePick };
 }
 
 /** The managed-sessions row names the assistant when it is local and has a name. */

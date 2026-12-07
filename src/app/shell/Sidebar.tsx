@@ -114,7 +114,6 @@ import { openExternal } from "../../platform/tauri/openExternal";
 import {
   Archive,
   Chatting,
-  MoreHorizontal,
   CheckList,
   CircleDot,
   Clock,
@@ -361,6 +360,7 @@ import type { RecentSessionsSource } from "./LastSessionsSection";
 import { LiveAgentsPreview } from "../../features/sessions/ui/LiveAgentsPreview";
 import { ProjectRail } from "./ProjectRail";
 import { SidebarAccountFooter } from "./SidebarAccountFooter";
+import { SidebarUsageSlot } from "./SidebarUsageSlot";
 import { ActionHost, InlineAction } from "../../shared/ui/ActionHost";
 import { detailTooltipFrame, Tooltip, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
 import { Spinner } from "../../shared/ui/Spinner";
@@ -371,7 +371,10 @@ import { SidebarToolRow, useSidebarTools } from "./SidebarTools";
 import { useKeybindingShortcut } from "../../features/settings/model/useKeybindingShortcut";
 import { Popover } from "../../shared/ui/Popover";
 import { useProjectMenu } from "./useProjectMenu";
-import { SessionFiltersMenu, SessionViewMenu } from "../../features/sessions/ui/SessionFiltersMenu";
+import {
+  useSessionFilterItems,
+  useSessionLayoutItems,
+} from "../../features/sessions/ui/SessionFiltersMenu";
 import {
   SessionSettleAction,
   SessionSettleButton,
@@ -1026,7 +1029,9 @@ function SidebarComponent({
   const workingSessionsRail =
     workingSessionCount > 0
       ? {
-          badge: <CountBadge count={workingSessionCount} data-workspace-working-count="" />,
+          badge: (
+            <CountBadge count={workingSessionCount} tone="accent" data-workspace-working-count="" />
+          ),
           label:
             workingSessionCount === 1
               ? t("{p0} working session", { p0: workingSessionCount })
@@ -1511,11 +1516,6 @@ function SidebarComponent({
     updateGlobalListPrefs({ ...globalListPrefs, view });
   const setGlobalScopedProjects = (scopedProjects: string[]) =>
     updateGlobalListPrefs({ ...globalListPrefs, scopedProjects });
-  const [filterMenu, setFilterMenu] = useState<{
-    x: number;
-    y: number;
-    kind: "filter" | "view";
-  } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [sessionSearchExpanded, setSessionSearchExpanded] = useState(false);
   const sessionSearchRef = useRef<ExpandingSearchHandle>(null);
@@ -2225,28 +2225,24 @@ function SidebarComponent({
     status,
   ]);
 
-  // Search and the filter menu belong to the sessions tab: leaving it drops them.
+  // Search belongs to the sessions tab: leaving it drops the query.
   const [sessionsTabShown, setSessionsTabShown] = useState(tab === "sessions");
   if (sessionsTabShown !== (tab === "sessions")) {
     setSessionsTabShown(tab === "sessions");
-    if (tab !== "sessions") {
-      setFilterMenu(null);
-      setSearchQuery("");
-    }
+    if (tab !== "sessions") setSearchQuery("");
   }
 
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Dismisses open context/filter menus when the sidebar scroll container scrolls.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Dismisses open context menus when the sidebar scroll container scrolls.
   useEffect(() => {
-    if (!sessionMenu && !globalSessionMenu && !folderMenu && !filterMenu) return;
+    if (!sessionMenu && !globalSessionMenu && !folderMenu) return;
     const onScroll = () => {
       closeSessionMenu();
       setFolderMenu(null);
-      setFilterMenu(null);
     };
     const scrollParent = sessionsScrollRef.current ?? window;
     scrollParent.addEventListener("scroll", onScroll, true);
     return () => scrollParent.removeEventListener("scroll", onScroll, true);
-  }, [sessionMenu, globalSessionMenu, folderMenu, filterMenu]);
+  }, [sessionMenu, globalSessionMenu, folderMenu]);
 
   const commitSessionFolders = (next: SessionFolder[]) => {
     sessionFoldersRef.current = next;
@@ -2622,7 +2618,6 @@ function SidebarComponent({
     selection.beginContextMenu(sessionId);
     referenceCopyRequest.current++;
     setReferenceCopy(null);
-    setFilterMenu(null);
     setFolderMenu(null);
     setSessionMenu({ x: e.clientX, y: e.clientY, sessionId });
   };
@@ -2630,7 +2625,6 @@ function SidebarComponent({
   const onFolderContextMenu = (folderId: string, e: ReactMouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
-    setFilterMenu(null);
     setSessionMenu(null);
     setFolderMenu({ x: e.clientX, y: e.clientY, folderId });
   };
@@ -2641,7 +2635,6 @@ function SidebarComponent({
       return;
     }
     const rect = anchor.getBoundingClientRect();
-    setFilterMenu(null);
     setSessionMenu(null);
     // Right-aligned to the action, like the filter menu; the menu keeps itself on screen.
     setFolderMenu({ x: Math.max(4, rect.right - 260), y: rect.bottom + 2, folderId });
@@ -3246,7 +3239,6 @@ function SidebarComponent({
         event.preventDefault();
         event.stopPropagation();
         closeSessionMenu();
-        setFilterMenu(null);
         setGlobalSessionMenu({ x: event.clientX, y: event.clientY, session });
       },
       archive: (session, archived) => {
@@ -3472,25 +3464,63 @@ function SidebarComponent({
     saveSessionSidebarFilters(next);
   };
 
-  const onSessionOptionsClick = (
-    event: Pick<ReactMouseEvent<HTMLButtonElement>, "currentTarget">,
-    kind: "filter" | "view",
-  ) => {
-    if (filterMenu?.kind === kind) {
-      setFilterMenu(null);
-      return;
-    }
-    const rect = event.currentTarget.getBoundingClientRect();
-    setSessionMenu(null);
-    setFolderMenu(null);
-    // The menu aligns its end edge to this point, under the button's end edge.
-    setFilterMenu({ x: rect.right, y: rect.bottom + 2, kind });
-  };
-
-  // The session list's own tools sit in the Workspace header row: an inline filter that opens from
-  // its icon, bulk select and the filter popover. The global search stays the top-left Search.
+  // The session list's own tools sit in the Workspace header row: the inline search and one View
+  // menu that holds bulk select and the filter and layout flyouts. The global search stays the
+  // top-left Search.
   const showSessionTools = tab === "sessions" && (lastSessionsOpen || Boolean(cwd));
   if (!showSessionTools && sessionSearchExpanded) setSessionSearchExpanded(false);
+  const filterOptions = useSessionFilterItems({
+    harnesses: sessionHarnesses,
+    local: !remoteProject,
+    settled: lastSessionsOpen || !remoteProject || !!projectLifecycleViews,
+    filters: lastSessionsOpen ? globalSessionFilters : sessionFilters,
+    defaultFilters: lastSessionsOpen ? GLOBAL_SESSION_FILTERS : undefined,
+    onChange: lastSessionsOpen ? setGlobalSessionFilters : onSessionFiltersChange,
+  });
+  const layoutOptions = useSessionLayoutItems({
+    canImport: !remoteProject || lastSessionsOpen,
+    organization: lastSessionsOpen
+      ? { view: globalListView, onChange: setGlobalListView }
+      : undefined,
+  });
+  const viewItems: DropdownMenuItem[] = [
+    ...(!lastSessionsOpen
+      ? [
+          {
+            kind: "item" as const,
+            id: "select",
+            label: selectionMode ? t("Stop selecting") : t("Select sessions"),
+            checked: selectionMode,
+            icon: <CheckList className="icon-sm" />,
+          },
+        ]
+      : []),
+    {
+      kind: "item",
+      id: "filter",
+      label: t("Filter sessions"),
+      icon: <ListFilter className="icon-sm" />,
+      submenu: filterOptions.items,
+    },
+    {
+      kind: "item",
+      id: "view",
+      label: t("Layout"),
+      icon: <SlidersHorizontal className="icon-sm" />,
+      submenu: layoutOptions.items,
+    },
+  ];
+  const onViewPick = (id: string) => {
+    if (id === "select") {
+      if (selectionMode) clearSessionSelection();
+      else {
+        setSessionMenu(null);
+        selection.enterMode();
+      }
+    } else if (!filterOptions.pick(id)) layoutOptions.pick(id);
+  };
+  // A non-default filter or bulk selection keeps the View button marked, so a narrowed list never looks complete.
+  const viewActive = selectionMode || filtersActive;
   const remoteWorkspaceStatus =
     remoteProject && !lastSessionsOpen ? (
       <SidebarRemoteWorkspaceStatus
@@ -3521,42 +3551,8 @@ function SidebarComponent({
           onQueryChange={setSearchQuery}
         />
       </div>
-      {!sessionSearchExpanded && !lastSessionsOpen ? (
-        <SessionsHeaderButton
-          label={selectionMode ? t("Stop selecting") : t("Select sessions")}
-          active={selectionMode}
-          onClick={() => {
-            if (selectionMode) {
-              clearSessionSelection();
-              return;
-            }
-            setSessionMenu(null);
-            selection.enterMode();
-          }}
-        >
-          <CheckList className="icon-xs" strokeWidth={1.75} />
-        </SessionsHeaderButton>
-      ) : null}
       {!sessionSearchExpanded ? (
-        <SessionsHeaderButton
-          label={t("Filter sessions")}
-          active={filtersActive}
-          open={filterMenu?.kind === "filter"}
-          hasPopup
-          onClick={(event) => onSessionOptionsClick(event, "filter")}
-        >
-          <ListFilter className="icon-xs" strokeWidth={1.75} />
-        </SessionsHeaderButton>
-      ) : null}
-      {!sessionSearchExpanded ? (
-        <SessionsHeaderButton
-          label={t("View")}
-          open={filterMenu?.kind === "view"}
-          hasPopup
-          onClick={(event) => onSessionOptionsClick(event, "view")}
-        >
-          <SlidersHorizontal className="icon-xs" strokeWidth={1.75} />
-        </SessionsHeaderButton>
+        <SessionOptions items={viewItems} active={viewActive} onPick={onViewPick} />
       ) : null}
     </div>
   ) : null;
@@ -3584,45 +3580,14 @@ function SidebarComponent({
             label: t("Search sessions"),
             icon: <Search className="icon-sm" />,
           },
-          ...(!lastSessionsOpen
-            ? [
-                {
-                  kind: "item" as const,
-                  id: "select",
-                  label: selectionMode ? t("Stop selecting") : t("Select sessions"),
-                  checked: selectionMode,
-                  icon: <CheckList className="icon-sm" />,
-                },
-              ]
-            : []),
-          {
-            kind: "item",
-            id: "filter",
-            label: t("Filter sessions"),
-            checked: filtersActive,
-            icon: <ListFilter className="icon-sm" />,
-          },
-          {
-            kind: "item",
-            id: "view",
-            label: t("View"),
-            icon: <SlidersHorizontal className="icon-sm" />,
-          },
+          ...viewItems,
         ]
       : [];
-    const onToolbarPick = (id: string, anchor: HTMLButtonElement) => {
+    const onToolbarPick = (id: string) => {
       if (id === "search") sessionSearchRef.current?.expand();
-      else if (id === "filter" || id === "view")
-        onSessionOptionsClick({ currentTarget: anchor }, id);
-      else if (id === "select") {
-        if (selectionMode) clearSessionSelection();
-        else {
-          setSessionMenu(null);
-          selection.enterMode();
-        }
-      }
+      else onViewPick(id);
     };
-    const activeTools = selectionMode || filtersActive || searchQuery.trim().length > 0;
+    const activeTools = viewActive || searchQuery.trim().length > 0;
     const sessionOptions =
       projectless && toolbarItems.length > 0 ? (
         <SessionOptions items={toolbarItems} active={activeTools} onPick={onToolbarPick} />
@@ -4112,7 +4077,6 @@ function SidebarComponent({
                             event.preventDefault();
                             event.stopPropagation();
                             closeSessionMenu();
-                            setFilterMenu(null);
                             setFolderMenu(null);
                             selection.beginContextMenu(globalSessionKey(session));
                             setGlobalSessionMenu({ x: event.clientX, y: event.clientY, session });
@@ -4319,12 +4283,21 @@ function SidebarComponent({
               />
             </div>
             {compactProjectRail ? (
-              <SidebarUpdateFooter
-                noticesOnly
-                update={updateNotice}
-                onOpenWhatsNew={onOpenWhatsNew}
-                onDismissUpdate={onDismissUpdate}
-              />
+              <>
+                <SidebarUpdateFooter
+                  noticesOnly
+                  update={updateNotice}
+                  onOpenWhatsNew={onOpenWhatsNew}
+                  onDismissUpdate={onDismissUpdate}
+                />
+                {/* Beside the compact rail the pane has the room for usage percentages. */}
+                {sidebarVisible ? (
+                  <SidebarUsageSlot
+                    place="pane"
+                    className="flex shrink-0 items-center px-2 pb-1 empty:hidden"
+                  />
+                ) : null}
+              </>
             ) : (
               <SidebarAccountFooter
                 notificationTriggerRef={sidebarVisible ? notificationTriggerRef : undefined}
@@ -4439,29 +4412,6 @@ function SidebarComponent({
           projects={visibleRecents}
           onPick={onNewListedSession}
           onClose={() => setNewSessionProjectOpen(false)}
-        />
-      ) : null}
-      {filterMenu?.kind === "filter" ? (
-        <SessionFiltersMenu
-          x={filterMenu.x}
-          y={filterMenu.y}
-          harnesses={sessionHarnesses}
-          local={!remoteProject}
-          settled={lastSessionsOpen || !remoteProject || !!projectLifecycleViews}
-          filters={lastSessionsOpen ? globalSessionFilters : sessionFilters}
-          defaultFilters={lastSessionsOpen ? GLOBAL_SESSION_FILTERS : undefined}
-          onChange={lastSessionsOpen ? setGlobalSessionFilters : onSessionFiltersChange}
-          onClose={() => setFilterMenu(null)}
-        />
-      ) : filterMenu?.kind === "view" ? (
-        <SessionViewMenu
-          x={filterMenu.x}
-          y={filterMenu.y}
-          canImport={!remoteProject || lastSessionsOpen}
-          organization={
-            lastSessionsOpen ? { view: globalListView, onChange: setGlobalListView } : undefined
-          }
-          onClose={() => setFilterMenu(null)}
         />
       ) : null}
       {linkingSession ? (
@@ -5336,12 +5286,13 @@ function SessionOptions({
 }: {
   items: DropdownMenuItem[];
   active: boolean;
-  onPick: (id: string, anchor: HTMLButtonElement) => void;
+  onPick: (id: string) => void;
 }) {
   const t = useT();
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const label = t("More actions");
+  const label = t("View");
+  // The flyouts' filter and layout rows keep the menu open for the next toggle; select closes it.
   return (
     <>
       <Button
@@ -5353,10 +5304,11 @@ function SessionOptions({
         selected={open || active}
         aria-haspopup="menu"
         aria-expanded={open}
+        onPointerDown={(event) => event.stopPropagation()}
         onClick={() => setOpen(!open)}
         data-session-selection-keep
       >
-        <MoreHorizontal className="icon-sm" />
+        <SlidersHorizontal className="icon-sm" />
       </Button>
       {open ? (
         <DropdownMenu
@@ -5365,9 +5317,7 @@ function SessionOptions({
           closeOnSelect
           items={items}
           onClose={() => setOpen(false)}
-          onPick={(id) => {
-            if (anchor.current) onPick(id, anchor.current);
-          }}
+          onPick={onPick}
         />
       ) : null}
     </>
@@ -5402,41 +5352,6 @@ function BulkBarAction({
       disabledReason={disabledReason}
       onClick={onClick}
       className="grid place-items-center disabled:pointer-events-none"
-    >
-      {children}
-    </Button>
-  );
-}
-
-function SessionsHeaderButton({
-  label,
-  active = false,
-  open = false,
-  hasPopup = false,
-  onClick,
-  children,
-}: {
-  label: string;
-  active?: boolean;
-  open?: boolean;
-  hasPopup?: boolean;
-  onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void;
-  children: ReactNode;
-}) {
-  useLocale();
-  return (
-    <Button
-      iconOnly
-      label={label}
-      selected={open || active}
-      variant="ghost"
-      motion="none"
-      type="button"
-      aria-expanded={open}
-      aria-haspopup={hasPopup ? "menu" : undefined}
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={onClick}
-      className="relative grid place-items-center"
     >
       {children}
     </Button>
@@ -6263,7 +6178,8 @@ const SessionCard = memo(function SessionCard({
     ) : null;
   const providerMarks = showModel ? (
     <span data-session-row-model className="flex shrink-0">
-      <SessionProviderMarks history={providerHistory} maximum={compact ? 3 : detailed ? 6 : 4} />
+      {/* A one-line row leads with the current provider only; its details list the earlier ones. */}
+      <SessionProviderMarks history={providerHistory} maximum={compact ? 1 : detailed ? 6 : 4} />
     </span>
   ) : null;
   const BranchIcon = worktree ? FolderTree : GitBranch;
@@ -6452,6 +6368,8 @@ const SessionCard = memo(function SessionCard({
       <ActionHost
         selected={isSelected || isActive}
         padding={cardPadding}
+        // A one-line row is one control tall and follows the interface density.
+        controlMinHeight={compact ? "control" : undefined}
         hoverReveal
         ground={appearance.ground ?? (showProjectAppearance ? project.backgroundColor : undefined)}
         data-session-card={session.id}
@@ -6485,7 +6403,7 @@ const SessionCard = memo(function SessionCard({
         interactionTone="primary"
         {...surfaceAttributes(
           { frame: "transparent", radius: "row" },
-          `relative flex w-full ${onPlaceOnPane || onListDrop || onPopOut ? "cursor-grab" : "cursor-default"} select-none touch-none flex-col items-stretch gap-0 text-left ${dragging ? "opacity-0" : ""} ${pressMotion?.className ?? ""}`,
+          `relative flex w-full ${onPlaceOnPane || onListDrop || onPopOut ? "cursor-grab" : "cursor-default"} select-none touch-none flex-col items-stretch justify-center gap-0 text-left ${dragging ? "opacity-0" : ""} ${pressMotion?.className ?? ""}`,
         )}
       >
         {/* The landing mark (line, group frame) is drawn on this card by setDropIndicator. */}
@@ -6585,13 +6503,23 @@ const SessionCard = memo(function SessionCard({
                   {projectIcon}
                 </span>
               ) : null}
+              {compact ? providerMarks : null}
               <ClampText
                 as="span"
                 lines={1}
                 expandable={false}
                 size="secondary"
                 tone="primary"
-                weight="medium"
+                // A one-line row is plain text. The open row and a row that needs the user earn
+                // the weight; a running row already shows its activity mark.
+                weight={
+                  compact &&
+                  !isActive &&
+                  !isSelected &&
+                  (idle || working || statusKind === "opening" || statusKind === "draft")
+                    ? "regular"
+                    : "medium"
+                }
                 leading="snug"
                 className="min-w-0 flex-1"
               >
@@ -6608,7 +6536,6 @@ const SessionCard = memo(function SessionCard({
               <BackgroundSessionMark owner={session.backgroundOwner} />
               <StartedSessionMark startedBy={session.startedBy} cwd={session.cwd} />
               {compact ? machineMark : null}
-              {compact ? providerMarks : null}
             </Button>
           )}
           {compact ? actions : null}
