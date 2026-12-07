@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const evidence = "../../../temp/verification/wp5";
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [800, 1280]) {
+{
+  for (const { theme, width } of themeByWidth([800, 1280])) {
     test(`machine rows in every status: ${theme} ${width}`, async ({ page }) => {
       test.setTimeout(60_000);
       await page.setViewportSize({ width, height: 1000 });

@@ -168,7 +168,9 @@ export const preflightGates = [
 export function preflightOptions(args) {
   const options = {
     concurrency: Math.max(1, Math.min(6, Math.floor(availableParallelism() / 2))),
-    timeoutMs: 300000,
+    // A hang guard per gate. The slowest ratchets take most of five minutes beside other
+    // sessions' work and longer on a saturated machine, so the guard must not sit at that mark.
+    timeoutMs: 900000,
   };
   for (let index = 0; index < args.length; index++) {
     const argument = args[index];
@@ -257,7 +259,7 @@ function runGate(gate, { root, timeoutMs }) {
 
 export async function runPreflight(
   gates,
-  { root = repositoryRoot, concurrency = 4, timeoutMs = 300000, onResult = () => {} } = {},
+  { root = repositoryRoot, concurrency = 4, timeoutMs = 900000, onResult = () => {} } = {},
 ) {
   const results = Array.from({ length: gates.length });
   let next = 0;

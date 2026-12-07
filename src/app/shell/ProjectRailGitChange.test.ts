@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ProjectRail } from "./ProjectRail";
 import { savePinnedProjects } from "../../features/projects/model/recents";
 import { loadRailSectionCollapse } from "../../features/projects/model/railSections";
+import { tooltipText } from "../../shared/ui/testing/tooltipText.test-support";
 
 type Stats = { files: number; additions: number; deletions: number } | null;
 const stats = new Map<string, Stats>();
@@ -55,19 +56,6 @@ async function renderRail(paths: string[], pinnedPaths: string[] = []) {
 
 const rowButton = (container: HTMLElement, path: string) =>
   container.querySelector<HTMLButtonElement>(`[data-project-path="${path}"] > button`)!;
-
-/** Hovers a control until the shared tooltip opens and returns its text. */
-async function tooltipText(element: HTMLElement): Promise<string> {
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerover", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 520));
-  });
-  const text = document.querySelector('[role="tooltip"]')?.textContent ?? "";
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerout", { bubbles: true }));
-  });
-  return text;
-}
 
 it("keeps wide detail and compact mark in one decorative slot, with the full change in the name and tooltip", async () => {
   stats.set("/work/both", { files: 3, additions: 120149, deletions: 1344 });

@@ -215,6 +215,7 @@ it("settles the session despite a failed original stop/lease, still reports it o
 it("retries only actual persistence bookkeeping and reuses the already completed original stop", async () => {
   const f = await fixture();
   vi.spyOn(console, "error").mockImplementation(() => {});
+  clock.speed = 10;
   const saved = f.store.save.bind(f.store);
   let failed = false;
   vi.spyOn(f.store, "save").mockImplementation(async (value, event, options) => {
@@ -371,6 +372,7 @@ it("retains the accepted cancel callback until real settlement and uses only ori
 it("restores the original approval event after one real persistence failure and completes exact settlement", async () => {
   const f = await fixture();
   vi.spyOn(console, "error").mockImplementation(() => {});
+  clock.speed = 10;
   const receipt = await f.send();
   const save = f.store.save.bind(f.store);
   const failure = new Error("approval event write failed");

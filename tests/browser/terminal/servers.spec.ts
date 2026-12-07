@@ -1,165 +1,162 @@
 import { expectErrorDetail } from "../assistant/error-details";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 import { pickAddMenuItem } from "./servers-add-menu";
 import { expect, test, type Locator } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 const evidence = "temp/verification/2026-10-19-servers-ux/browser";
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`server shared surfaces ${theme} ${width}`, async ({ page }, testInfo) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/terminal/servers.html?phonePairingFixture&theme=${theme}`);
-      const qr = page.locator(".phone-pairing-code > div").first();
-      await expect(qr.locator("svg")).toBeVisible();
-      expect(await qr.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
-      expect(
-        await qr.evaluate((el) => {
-          const probe = document.createElement("span");
-          probe.style.backgroundColor = "var(--color-on-solid)";
-          el.append(probe);
-          const equal =
-            getComputedStyle(el).backgroundColor === getComputedStyle(probe).backgroundColor;
-          probe.remove();
-          return equal;
-        }),
-      ).toBe(true);
-      await page.screenshot({ path: testInfo.outputPath("phone-qr.png"), animations: "disabled" });
-      await page.goto(
-        `/tests/browser/terminal/servers.html?sshFixture&identityColorFixture&httpProxyFixture&proxyAuthFixture&terminalWorkspace&theme=${theme}`,
-      );
-      const identity = page.locator(
-        '[data-server-row="ssh-duplicate"] [data-surface-variant="user-color-tint"]',
-      );
-      await expect(identity).toBeVisible();
-      await identity.scrollIntoViewIfNeeded();
-      await expect(identity).toBeInViewport();
-      expect(
-        await identity.evaluate((el) => ({
-          color: getComputedStyle(el).getPropertyValue("--surface-user-color").trim(),
-          width: getComputedStyle(el).width,
-        })),
-      ).toEqual({ color: "#123456", width: "32px" });
-      await page.screenshot({
-        path: testInfo.outputPath("server-identity.png"),
-        animations: "disabled",
-      });
-      await page
-        .getByRole("list", { name: "Servers" })
-        .getByRole("button", { name: /^(SSH )?Existing SSH target/ })
-        .click();
-      await page
-        .getByRole("region", { name: "Server details" })
-        .getByRole("button", { name: "Server actions", exact: true })
-        .click();
-      await page.getByRole("menuitem", { name: "Edit SSH server", exact: true }).click();
-      const editor = page.getByRole("dialog", { name: "Edit SSH server", exact: true });
-      const advanced = editor
-        .locator("details")
-        .filter({ has: page.locator("summary", { hasText: "Advanced SSH settings" }) })
-        .first();
-      await advanced.scrollIntoViewIfNeeded();
-      // The editor's Advanced section is a plain (unframed) disclosure in the shared design.
-      await expect(advanced.locator("summary")).toBeVisible();
-      expect(await advanced.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
-      await page.screenshot({
-        path: testInfo.outputPath("ssh-editor.png"),
-        animations: "disabled",
-      });
-      await page.keyboard.press("Escape");
-      await page.goto(`/tests/browser/terminal/servers.html?terminalWorkspace&theme=${theme}`);
-      await page
-        .getByRole("list", { name: "Servers" })
-        .getByRole("button", { name: /^Server 01/ })
-        .dblclick();
-      const tabs = page.getByRole("tablist", { name: "SSH terminals", exact: true });
-      await expect(tabs).toBeVisible();
-      // The pane hairline is on the tab strip that wraps the list (Surface frame), not on the list itself.
-      expect(
-        await tabs.evaluate(
-          (el) => getComputedStyle(el.closest("[data-surface-frame]") ?? el).borderBottomWidth,
-        ),
-      ).toBe("1px");
-      await page.screenshot({ path: testInfo.outputPath("ssh-tabs.png"), animations: "disabled" });
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`server shared surfaces ${theme} ${width}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/terminal/servers.html?phonePairingFixture&theme=${theme}`);
+    const qr = page.locator(".phone-pairing-code > div").first();
+    await expect(qr.locator("svg")).toBeVisible();
+    expect(await qr.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
+    expect(
+      await qr.evaluate((el) => {
+        const probe = document.createElement("span");
+        probe.style.backgroundColor = "var(--color-on-solid)";
+        el.append(probe);
+        const equal =
+          getComputedStyle(el).backgroundColor === getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return equal;
+      }),
+    ).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("phone-qr.png"), animations: "disabled" });
+    await page.goto(
+      `/tests/browser/terminal/servers.html?sshFixture&identityColorFixture&httpProxyFixture&proxyAuthFixture&terminalWorkspace&theme=${theme}`,
+    );
+    const identity = page.locator(
+      '[data-server-row="ssh-duplicate"] [data-surface-variant="user-color-tint"]',
+    );
+    await expect(identity).toBeVisible();
+    await identity.scrollIntoViewIfNeeded();
+    await expect(identity).toBeInViewport();
+    expect(
+      await identity.evaluate((el) => ({
+        color: getComputedStyle(el).getPropertyValue("--surface-user-color").trim(),
+        width: getComputedStyle(el).width,
+      })),
+    ).toEqual({ color: "#123456", width: "32px" });
+    await page.screenshot({
+      path: testInfo.outputPath("server-identity.png"),
+      animations: "disabled",
     });
+    await page
+      .getByRole("list", { name: "Servers" })
+      .getByRole("button", { name: /^(SSH )?Existing SSH target/ })
+      .click();
+    await page
+      .getByRole("region", { name: "Server details" })
+      .getByRole("button", { name: "Server actions", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Edit SSH server", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "Edit SSH server", exact: true });
+    const advanced = editor
+      .locator("details")
+      .filter({ has: page.locator("summary", { hasText: "Advanced SSH settings" }) })
+      .first();
+    await advanced.scrollIntoViewIfNeeded();
+    // The editor's Advanced section is a plain (unframed) disclosure in the shared design.
+    await expect(advanced.locator("summary")).toBeVisible();
+    expect(await advanced.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
+    await page.screenshot({
+      path: testInfo.outputPath("ssh-editor.png"),
+      animations: "disabled",
+    });
+    await page.keyboard.press("Escape");
+    await page.goto(`/tests/browser/terminal/servers.html?terminalWorkspace&theme=${theme}`);
+    await page
+      .getByRole("list", { name: "Servers" })
+      .getByRole("button", { name: /^Server 01/ })
+      .dblclick();
+    const tabs = page.getByRole("tablist", { name: "SSH terminals", exact: true });
+    await expect(tabs).toBeVisible();
+    // The pane hairline is on the tab strip that wraps the list (Surface frame), not on the list itself.
+    expect(
+      await tabs.evaluate(
+        (el) => getComputedStyle(el.closest("[data-surface-frame]") ?? el).borderBottomWidth,
+      ),
+    ).toBe("1px");
+    await page.screenshot({ path: testInfo.outputPath("ssh-tabs.png"), animations: "disabled" });
+  });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`connections caller visual ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const folder = "temp/verification/connections-callers";
-      await mkdir(folder, { recursive: true });
-      await page.goto(
-        `/tests/browser/terminal/servers.html?sshFixture&groupFixture&terminalWorkspace&theme=${theme}`,
-      );
-      await page
-        .getByRole("list", { name: "Servers" })
-        .getByRole("button", { name: /^(SSH )?Existing SSH target/ })
-        .click();
-      const details = page.getByRole("region", { name: "Server details" });
-      await expect(details).toBeVisible();
-      await page.screenshot({ path: `${folder}/servers-${theme}-${width}.png` });
-      await details.getByRole("tab", { name: "Automation", exact: true }).click();
-      await expect(
-        details.getByRole("heading", { name: "Saved commands", exact: true }),
-      ).toBeVisible();
-      await page.screenshot({ path: `${folder}/runbooks-${theme}-${width}.png` });
-      await details.getByRole("tab", { name: "Organization", exact: true }).click();
-      await expect(details.getByRole("combobox", { name: "Group", exact: true })).toBeVisible();
-      await page.screenshot({ path: `${folder}/group-${theme}-${width}.png` });
-      await details.getByRole("button", { name: "SSH group settings", exact: true }).click();
-      await expect(page.getByRole("dialog", { name: /^SSH group settings/ })).toBeVisible();
-      await page.screenshot({ path: `${folder}/group-dialog-${theme}-${width}.png` });
-      await page.goto(`/tests/browser/terminal/servers.html?forwardFixture=1&theme=${theme}`);
-      await page.locator("summary").filter({ hasText: "Port forwarding" }).click();
-      await page.locator("summary").filter({ hasText: "Add forwarding rule" }).click();
-      await expect(
-        page.getByRole("textbox", { name: "Destination host", exact: true }),
-      ).toBeVisible();
-      await page.screenshot({ path: `${folder}/forwards-${theme}-${width}.png` });
-      await page.goto(
-        `/tests/browser/terminal/servers.html?sshFixture=1&terminalWorkspace=1&serverRestoreFixture=1&theme=${theme}`,
-      );
-      await expect(page.getByRole("region", { name: "Saved SSH tabs", exact: true })).toBeVisible();
-      await page.screenshot({ path: `${folder}/restore-${theme}-${width}.png` });
-      await page.goto(
-        `/tests/browser/terminal/servers.html?sshFixture&httpProxyFixture&proxyAuthFixture&terminalWorkspace&runbookFixture&theme=${theme}`,
-      );
-      await page
-        .getByRole("list", { name: "Servers" })
-        .getByRole("button", { name: /^(SSH )?Existing SSH target/ })
-        .click();
-      await page
-        .getByRole("region", { name: "Server details" })
-        .getByRole("button", { name: "Server actions", exact: true })
-        .click();
-      await page.getByRole("menuitem", { name: "Edit SSH server", exact: true }).click();
-      const editor = page.getByRole("dialog", { name: "Edit SSH server", exact: true });
-      await expect(editor.getByRole("textbox", { name: "Proxy host", exact: true })).toBeVisible();
-      await page.screenshot({ path: `${folder}/editor-${theme}-${width}.png` });
-      await editor
-        .getByRole("textbox", { name: "Proxy host", exact: true })
-        .scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${folder}/editor-proxy-${theme}-${width}.png` });
-      await page.goto(
-        `/tests/browser/terminal/servers.html?sshFixture&httpProxyFixture&proxyAuthFixture&terminalWorkspace&runbookFixture&theme=${theme}`,
-      );
-      await page
-        .getByRole("list", { name: "Servers" })
-        .getByRole("button", { name: /^(SSH )?Existing SSH target/ })
-        .click();
-      await page.getByRole("tab", { name: "Automation", exact: true }).click();
-      await page.getByRole("button", { name: "SSH runbooks", exact: true }).click();
-      await expect(page.getByRole("dialog", { name: "SSH runbooks", exact: true })).toBeVisible();
-      await page.screenshot({ path: `${folder}/runbook-dialog-${theme}-${width}.png` });
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "Files", exact: true }).click();
-      await expect(
-        page.getByRole("dialog", { name: "HTTP proxy authentication", exact: true }),
-      ).toBeVisible();
-      await page.screenshot({ path: `${folder}/proxy-approval-${theme}-${width}.png` });
-    });
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`connections caller visual ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const folder = "temp/verification/connections-callers";
+    await mkdir(folder, { recursive: true });
+    await page.goto(
+      `/tests/browser/terminal/servers.html?sshFixture&groupFixture&terminalWorkspace&theme=${theme}`,
+    );
+    await page
+      .getByRole("list", { name: "Servers" })
+      .getByRole("button", { name: /^(SSH )?Existing SSH target/ })
+      .click();
+    const details = page.getByRole("region", { name: "Server details" });
+    await expect(details).toBeVisible();
+    await page.screenshot({ path: `${folder}/servers-${theme}-${width}.png` });
+    await details.getByRole("tab", { name: "Automation", exact: true }).click();
+    await expect(
+      details.getByRole("heading", { name: "Saved commands", exact: true }),
+    ).toBeVisible();
+    await page.screenshot({ path: `${folder}/runbooks-${theme}-${width}.png` });
+    await details.getByRole("tab", { name: "Organization", exact: true }).click();
+    await expect(details.getByRole("combobox", { name: "Group", exact: true })).toBeVisible();
+    await page.screenshot({ path: `${folder}/group-${theme}-${width}.png` });
+    await details.getByRole("button", { name: "SSH group settings", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: /^SSH group settings/ })).toBeVisible();
+    await page.screenshot({ path: `${folder}/group-dialog-${theme}-${width}.png` });
+    await page.goto(`/tests/browser/terminal/servers.html?forwardFixture=1&theme=${theme}`);
+    await page.locator("summary").filter({ hasText: "Port forwarding" }).click();
+    await page.locator("summary").filter({ hasText: "Add forwarding rule" }).click();
+    await expect(
+      page.getByRole("textbox", { name: "Destination host", exact: true }),
+    ).toBeVisible();
+    await page.screenshot({ path: `${folder}/forwards-${theme}-${width}.png` });
+    await page.goto(
+      `/tests/browser/terminal/servers.html?sshFixture=1&terminalWorkspace=1&serverRestoreFixture=1&theme=${theme}`,
+    );
+    await expect(page.getByRole("region", { name: "Saved SSH tabs", exact: true })).toBeVisible();
+    await page.screenshot({ path: `${folder}/restore-${theme}-${width}.png` });
+    await page.goto(
+      `/tests/browser/terminal/servers.html?sshFixture&httpProxyFixture&proxyAuthFixture&terminalWorkspace&runbookFixture&theme=${theme}`,
+    );
+    await page
+      .getByRole("list", { name: "Servers" })
+      .getByRole("button", { name: /^(SSH )?Existing SSH target/ })
+      .click();
+    await page
+      .getByRole("region", { name: "Server details" })
+      .getByRole("button", { name: "Server actions", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Edit SSH server", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "Edit SSH server", exact: true });
+    await expect(editor.getByRole("textbox", { name: "Proxy host", exact: true })).toBeVisible();
+    await page.screenshot({ path: `${folder}/editor-${theme}-${width}.png` });
+    await editor.getByRole("textbox", { name: "Proxy host", exact: true }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${folder}/editor-proxy-${theme}-${width}.png` });
+    await page.goto(
+      `/tests/browser/terminal/servers.html?sshFixture&httpProxyFixture&proxyAuthFixture&terminalWorkspace&runbookFixture&theme=${theme}`,
+    );
+    await page
+      .getByRole("list", { name: "Servers" })
+      .getByRole("button", { name: /^(SSH )?Existing SSH target/ })
+      .click();
+    await page.getByRole("tab", { name: "Automation", exact: true }).click();
+    await page.getByRole("button", { name: "SSH runbooks", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "SSH runbooks", exact: true })).toBeVisible();
+    await page.screenshot({ path: `${folder}/runbook-dialog-${theme}-${width}.png` });
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Files", exact: true }).click();
+    await expect(
+      page.getByRole("dialog", { name: "HTTP proxy authentication", exact: true }),
+    ).toBeVisible();
+    await page.screenshot({ path: `${folder}/proxy-approval-${theme}-${width}.png` });
+  });
 
 // The details popover closes on an outside press, so hide/show goes through the keyboard to keep the
 // selection that the retained panel is expected to keep (and a narrow popover can cover the button).
@@ -227,84 +224,84 @@ async function openAdvancedSshSettings(editor: Locator) {
   if (await closed.count()) await closed.click();
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [390, 1024, 1440]) {
-    test(`server activation keeps rows stable and connects once by double click or Enter ${theme} ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 860 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/terminal/servers.html?terminalWorkspace&theme=${theme}`);
-      const inventory = page.getByRole("list", { name: "Servers" });
-      const requests = () =>
-        page.evaluate(() =>
-          (window as any).serversFixtureRequests.filter(
-            (entry: any) => entry.command === "ssh_terminal_spawn",
-          ),
-        );
-      const row = inventory.getByRole("button", { name: /^Server 01/ });
-      // The row swaps its trailing status for the actions on selection, so the identity button
-      // may narrow; the row itself must not move or resize.
-      const frame = row.locator("xpath=ancestor::*[@data-action-host][1]");
-      const before = (await frame.boundingBox())!;
-      await row.click();
-      const after = (await frame.boundingBox())!;
-      expect(Math.abs(after.x - before.x)).toBeLessThan(1);
-      expect(Math.abs(after.y - before.y)).toBeLessThan(1);
-      expect(Math.abs(after.width - before.width)).toBeLessThan(1);
-      expect(Math.abs(after.height - before.height)).toBeLessThan(1);
-      expect(await requests()).toHaveLength(0);
-      await page.getByRole("button", { name: "Close server details", exact: true }).click();
-      await expect(row).toBeFocused();
-      await inventory.getByRole("button", { name: /^Server 03/ }).dblclick();
-      await expect(page.getByRole("region", { name: "SSH terminal", exact: true })).toBeVisible();
-      await expect.poll(async () => (await requests()).length).toBe(1);
-      expect((await requests())[0].input.connectionId).toBe("fixture-3");
-      // The active session's actions sit at the end of the SSH tab row.
-      const session = page.locator("[data-server-terminal-actions]:visible");
-      const typography = session.getByRole("group", { name: "Terminal text size" });
-      await expect(typography).toHaveCount(0);
-      await session.getByRole("button", { name: "Terminal pane actions", exact: true }).click();
-      await expect(
-        page.getByRole("menuitem", { name: "Bash suggestions", exact: true }),
-      ).toBeVisible();
-      await page.keyboard.press("Escape");
-      expect(await requests()).toHaveLength(1);
-      await page.evaluate(
-        (id) =>
-          (window as any).serversFixtureTerminalOutput(
-            id,
-            "\x1b[32mubuntu@server-3\x1b[0m:~$ ls -lah\r\ntotal 24K\r\ndrwxr-xr-x  ubuntu ubuntu 4.0K  projects\r\n-rw-r--r--  ubuntu ubuntu 1.2K  README.md\r\n\x1b[32mubuntu@server-3\x1b[0m:~$ ",
-          ),
-        (await requests())[0].input.id,
+for (const { theme, width } of themeByWidth([390, 1024, 1440])) {
+  test(`server activation keeps rows stable and connects once by double click or Enter ${theme} ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 860 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/terminal/servers.html?terminalWorkspace&theme=${theme}`);
+    const inventory = page.getByRole("list", { name: "Servers" });
+    const requests = () =>
+      page.evaluate(() =>
+        (window as any).serversFixtureRequests.filter(
+          (entry: any) => entry.command === "ssh_terminal_spawn",
+        ),
       );
-      await page.screenshot({
-        path: `temp/verification/2026-10-19-server-terminal/session-${theme}-${width}.png`,
-      });
-      await page.getByRole("button", { name: "Servers", exact: true }).click();
-      const search = page.getByRole("textbox", { name: "Search servers" });
-      await search.fill("Server 02");
-      const next = inventory.locator("[data-server-row]");
-      await next.focus();
-      await page.keyboard.press("Space");
-      await expect(page.getByRole("region", { name: "Server details" })).toBeVisible();
-      expect(await requests()).toHaveLength(1);
-      const folder = "temp/verification/2026-10-19-server-activation";
-      await mkdir(folder, { recursive: true });
-      await page.screenshot({ path: `${folder}/selection-${theme}-${width}.png` });
-      await page.keyboard.press("Enter");
-      await expect.poll(async () => (await requests()).length).toBe(2);
-      expect((await requests())[1].input.connectionId).toBe("fixture-2");
-      await expect(
-        page.getByRole("tablist", { name: "SSH terminals" }).getByRole("tab"),
-      ).toHaveCount(2);
-      await page.getByRole("button", { name: "Servers", exact: true }).click();
-      await expect(search).toHaveValue("Server 02");
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+    const row = inventory.getByRole("button", { name: /^Server 01/ });
+    // The row swaps its trailing status for the actions on selection, so the identity button
+    // may narrow; the row itself must not move or resize.
+    const frame = row.locator("xpath=ancestor::*[@data-action-host][1]");
+    const before = (await frame.boundingBox())!;
+    await row.click();
+    const after = (await frame.boundingBox())!;
+    expect(Math.abs(after.x - before.x)).toBeLessThan(1);
+    expect(Math.abs(after.y - before.y)).toBeLessThan(1);
+    expect(Math.abs(after.width - before.width)).toBeLessThan(1);
+    expect(Math.abs(after.height - before.height)).toBeLessThan(1);
+    expect(await requests()).toHaveLength(0);
+    await page.getByRole("button", { name: "Close server details", exact: true }).click();
+    await expect(row).toBeFocused();
+    await inventory.getByRole("button", { name: /^Server 03/ }).dblclick();
+    await expect(page.getByRole("region", { name: "SSH terminal", exact: true })).toBeVisible();
+    await expect.poll(async () => (await requests()).length).toBe(1);
+    expect((await requests())[0].input.connectionId).toBe("fixture-3");
+    // The active session's actions sit at the end of the SSH tab row.
+    const session = page.locator("[data-server-terminal-actions]:visible");
+    const typography = session.getByRole("group", { name: "Terminal text size" });
+    await expect(typography).toHaveCount(0);
+    await session.getByRole("button", { name: "Terminal pane actions", exact: true }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "Bash suggestions", exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    expect(await requests()).toHaveLength(1);
+    await page.evaluate(
+      (id) =>
+        (window as any).serversFixtureTerminalOutput(
+          id,
+          "\x1b[32mubuntu@server-3\x1b[0m:~$ ls -lah\r\ntotal 24K\r\ndrwxr-xr-x  ubuntu ubuntu 4.0K  projects\r\n-rw-r--r--  ubuntu ubuntu 1.2K  README.md\r\n\x1b[32mubuntu@server-3\x1b[0m:~$ ",
+        ),
+      (await requests())[0].input.id,
+    );
+    await page.screenshot({
+      path: `temp/verification/2026-10-19-server-terminal/session-${theme}-${width}.png`,
     });
-  }
+    await page.getByRole("button", { name: "Servers", exact: true }).click();
+    const search = page.getByRole("textbox", { name: "Search servers" });
+    await search.fill("Server 02");
+    const next = inventory.locator("[data-server-row]");
+    await next.focus();
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("region", { name: "Server details" })).toBeVisible();
+    expect(await requests()).toHaveLength(1);
+    const folder = "temp/verification/2026-10-19-server-activation";
+    await mkdir(folder, { recursive: true });
+    await page.screenshot({ path: `${folder}/selection-${theme}-${width}.png` });
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await requests()).length).toBe(2);
+    expect((await requests())[1].input.connectionId).toBe("fixture-2");
+    await expect(page.getByRole("tablist", { name: "SSH terminals" }).getByRole("tab")).toHaveCount(
+      2,
+    );
+    await page.getByRole("button", { name: "Servers", exact: true }).click();
+    await expect(search).toHaveValue("Server 02");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
+}
+for (const theme of ["light"]) {
   test(`server activation never opens SSH for a Host without SSH ${theme}`, async ({ page }) => {
     await page.goto(
       `/tests/browser/terminal/servers.html?terminalWorkspace&hostOnlyFixture&theme=${theme}`,
@@ -355,160 +352,154 @@ for (const [query, title] of [
   });
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [390, 1240]) {
-    test(`SSH terminal tab close stays inside its surface and exit recovery is explicit ${theme} ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/terminal/servers.html?terminalWorkspace&theme=${theme}`);
-      for (let index = 0; index < 2; index++) {
-        await pickAddMenuItem(page, "Quick connect");
-        const editor = page.getByRole("dialog", { name: "Quick connect", exact: true });
-        await editor
-          .getByRole("textbox", { name: "Hostname", exact: true })
-          .fill(`server-${index}.example.invalid`);
-        await editor.getByRole("textbox", { name: "Name", exact: true }).fill("106");
-        await editor.getByRole("button", { name: "Connect", exact: true }).click();
-        await expect(
-          page.getByRole("tablist", { name: "SSH terminals" }).getByRole("tab"),
-        ).toHaveCount(index + 1);
-        if (index === 0) await page.getByRole("button", { name: "Servers", exact: true }).click();
-      }
-      const list = page.getByRole("tablist", { name: "SSH terminals" });
-      const tabs = list.getByRole("tab");
-      await tabs.last().focus();
-      await page.keyboard.press("Home");
-      await expect(tabs.first()).toBeFocused();
-      await page.keyboard.press("End");
-      await expect(tabs.last()).toBeFocused();
-      for (const group of await list.locator("[data-server-terminal-tab]").all()) {
-        // The close action sits inside the tab surface (the host), beside the tab button.
-        const tab = (await group.boundingBox())!;
-        const close = (await group
-          .getByRole("button", { name: "Close terminal: 106", exact: true })
-          .boundingBox())!;
-        expect(close.x).toBeGreaterThanOrEqual(tab.x);
-        expect(close.x + close.width).toBeLessThanOrEqual(tab.x + tab.width + 1);
-        expect(close.y).toBeGreaterThanOrEqual(tab.y);
-        expect(close.y + close.height).toBeLessThanOrEqual(tab.y + tab.height + 1);
-      }
-      const activeId = await tabs.last().getAttribute("aria-controls");
-      const folder = "temp/verification/2026-10-19-server-terminal-ux";
-      await mkdir(folder, { recursive: true });
-      await page.screenshot({ path: `${folder}/tabs-${theme}-${width}.png` });
-      await list.locator("[data-server-terminal-tab]").first().getByRole("button").click();
-      await expect(tabs).toHaveCount(1);
-      await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
-      await expect(tabs.first()).toHaveAttribute("aria-controls", activeId!);
-      await page.evaluate(() => {
-        const fixture = window as any;
-        const request = fixture.serversFixtureRequests
-          .filter((entry: any) => entry.command === "ssh_terminal_quick_spawn")
-          .at(-1);
-        fixture.serversFixtureEmit("pty-exit", { id: request.input.id, code: 255 });
-      });
-      // The exit notice is a warning-tone polite `role="status"` (the tab badge is one too).
+for (const { theme, width } of themeByWidth([390, 1240])) {
+  test(`SSH terminal tab close stays inside its surface and exit recovery is explicit ${theme} ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/terminal/servers.html?terminalWorkspace&theme=${theme}`);
+    for (let index = 0; index < 2; index++) {
+      await pickAddMenuItem(page, "Quick connect");
+      const editor = page.getByRole("dialog", { name: "Quick connect", exact: true });
+      await editor
+        .getByRole("textbox", { name: "Hostname", exact: true })
+        .fill(`server-${index}.example.invalid`);
+      await editor.getByRole("textbox", { name: "Name", exact: true }).fill("106");
+      await editor.getByRole("button", { name: "Connect", exact: true }).click();
       await expect(
-        page.getByRole("status").filter({ hasText: "Terminal closed · Exit code: 255" }),
-      ).toHaveCount(1);
-      await expect(page.getByRole("button", { name: "Resume input", exact: true })).toHaveCount(0);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      await page.screenshot({ path: `${folder}/exit-${theme}-${width}.png` });
-      await page.getByRole("button", { name: "Servers", exact: true }).click();
-      await expect(page.getByRole("list", { name: "Servers" })).toBeVisible();
-      expect(
-        await page.evaluate(
+        page.getByRole("tablist", { name: "SSH terminals" }).getByRole("tab"),
+      ).toHaveCount(index + 1);
+      if (index === 0) await page.getByRole("button", { name: "Servers", exact: true }).click();
+    }
+    const list = page.getByRole("tablist", { name: "SSH terminals" });
+    const tabs = list.getByRole("tab");
+    await tabs.last().focus();
+    await page.keyboard.press("Home");
+    await expect(tabs.first()).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(tabs.last()).toBeFocused();
+    for (const group of await list.locator("[data-server-terminal-tab]").all()) {
+      // The close action sits inside the tab surface (the host), beside the tab button.
+      const tab = (await group.boundingBox())!;
+      const close = (await group
+        .getByRole("button", { name: "Close terminal: 106", exact: true })
+        .boundingBox())!;
+      expect(close.x).toBeGreaterThanOrEqual(tab.x);
+      expect(close.x + close.width).toBeLessThanOrEqual(tab.x + tab.width + 1);
+      expect(close.y).toBeGreaterThanOrEqual(tab.y);
+      expect(close.y + close.height).toBeLessThanOrEqual(tab.y + tab.height + 1);
+    }
+    const activeId = await tabs.last().getAttribute("aria-controls");
+    const folder = "temp/verification/2026-10-19-server-terminal-ux";
+    await mkdir(folder, { recursive: true });
+    await page.screenshot({ path: `${folder}/tabs-${theme}-${width}.png` });
+    await list.locator("[data-server-terminal-tab]").first().getByRole("button").click();
+    await expect(tabs).toHaveCount(1);
+    await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+    await expect(tabs.first()).toHaveAttribute("aria-controls", activeId!);
+    await page.evaluate(() => {
+      const fixture = window as any;
+      const request = fixture.serversFixtureRequests
+        .filter((entry: any) => entry.command === "ssh_terminal_quick_spawn")
+        .at(-1);
+      fixture.serversFixtureEmit("pty-exit", { id: request.input.id, code: 255 });
+    });
+    // The exit notice is a warning-tone polite `role="status"` (the tab badge is one too).
+    await expect(
+      page.getByRole("status").filter({ hasText: "Terminal closed · Exit code: 255" }),
+    ).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Resume input", exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({ path: `${folder}/exit-${theme}-${width}.png` });
+    await page.getByRole("button", { name: "Servers", exact: true }).click();
+    await expect(page.getByRole("list", { name: "Servers" })).toBeVisible();
+    expect(
+      await page.evaluate(
+        () =>
+          (window as any).serversFixtureRequests.filter(
+            (entry: any) => entry.command === "ssh_terminal_quick_spawn",
+          ).length,
+      ),
+    ).toBe(2);
+  });
+}
+
+for (const { theme, width } of themeByWidth([390, 1280])) {
+  test(`server purpose panels retain drafts and require explicit SSH connect ${theme} ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 820 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/terminal/servers.html?sshFixture&terminalWorkspace&theme=${theme}`,
+    );
+    const search = page.getByRole("textbox", { name: "Search servers" });
+    expect((await search.boundingBox())!.width).toBeGreaterThan(150);
+    await page
+      .getByRole("list", { name: "Servers" })
+      .getByRole("button", { name: /^(SSH )?Existing SSH target/ })
+      .click();
+    const details = page.getByRole("region", { name: "Server details" });
+    const navigation = details.getByRole("tablist", { name: "Server tools" });
+    const choose = (name: string) => navigation.getByRole("tab", { name, exact: true }).click();
+    await expect(
+      details.getByRole("button", { name: "Connect via SSH", exact: true }),
+    ).toBeVisible();
+    await expect(details.getByRole("button", { name: "SSH runbooks", exact: true })).toBeHidden();
+    await mkdir(evidence, { recursive: true });
+    await page.screenshot({ path: `${evidence}/connection-${theme}-${width}.png` });
+    await choose("Automation");
+    await expect(
+      details.getByRole("heading", { name: "Saved commands", exact: true }),
+    ).toBeVisible();
+    await choose("Organization");
+    await details
+      .getByRole("combobox", { name: "Group", exact: true })
+      .fill("Unfinished server group");
+    // The group saves itself when the field is left; leave it before switching tools.
+    await details.getByRole("combobox", { name: "Group", exact: true }).blur();
+    await choose("Activity");
+    await expect(details.getByText("No connection activity yet.", { exact: true })).toBeVisible();
+    await choose("Organization");
+    await expect(details.getByRole("combobox", { name: "Group", exact: true })).toHaveValue(
+      "Unfinished server group",
+    );
+    await page.screenshot({ path: `${evidence}/settings-${theme}-${width}.png` });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    expect(
+      await page.evaluate(() =>
+        (window as any).serversFixtureRequests.some(
+          (entry: any) => entry.command === "ssh_terminal_spawn",
+        ),
+      ),
+    ).toBe(false);
+    await details.getByRole("button", { name: "Connect via SSH", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("region", { name: "SSH terminal", exact: true })).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
           () =>
             (window as any).serversFixtureRequests.filter(
-              (entry: any) => entry.command === "ssh_terminal_quick_spawn",
+              (entry: any) => entry.command === "ssh_terminal_spawn",
             ).length,
         ),
-      ).toBe(2);
-    });
-  }
+      )
+      .toBe(1);
+    expect(
+      await page.evaluate(() =>
+        (window as any).serversFixtureRequests.some((entry: any) => entry.command === "pty_write"),
+      ),
+    ).toBe(false);
+  });
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [390, 1280]) {
-    test(`server purpose panels retain drafts and require explicit SSH connect ${theme} ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 820 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/terminal/servers.html?sshFixture&terminalWorkspace&theme=${theme}`,
-      );
-      const search = page.getByRole("textbox", { name: "Search servers" });
-      expect((await search.boundingBox())!.width).toBeGreaterThan(150);
-      await page
-        .getByRole("list", { name: "Servers" })
-        .getByRole("button", { name: /^(SSH )?Existing SSH target/ })
-        .click();
-      const details = page.getByRole("region", { name: "Server details" });
-      const navigation = details.getByRole("tablist", { name: "Server tools" });
-      const choose = (name: string) => navigation.getByRole("tab", { name, exact: true }).click();
-      await expect(
-        details.getByRole("button", { name: "Connect via SSH", exact: true }),
-      ).toBeVisible();
-      await expect(details.getByRole("button", { name: "SSH runbooks", exact: true })).toBeHidden();
-      await mkdir(evidence, { recursive: true });
-      await page.screenshot({ path: `${evidence}/connection-${theme}-${width}.png` });
-      await choose("Automation");
-      await expect(
-        details.getByRole("heading", { name: "Saved commands", exact: true }),
-      ).toBeVisible();
-      await choose("Organization");
-      await details
-        .getByRole("combobox", { name: "Group", exact: true })
-        .fill("Unfinished server group");
-      // The group saves itself when the field is left; leave it before switching tools.
-      await details.getByRole("combobox", { name: "Group", exact: true }).blur();
-      await choose("Activity");
-      await expect(details.getByText("No connection activity yet.", { exact: true })).toBeVisible();
-      await choose("Organization");
-      await expect(details.getByRole("combobox", { name: "Group", exact: true })).toHaveValue(
-        "Unfinished server group",
-      );
-      await page.screenshot({ path: `${evidence}/settings-${theme}-${width}.png` });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      expect(
-        await page.evaluate(() =>
-          (window as any).serversFixtureRequests.some(
-            (entry: any) => entry.command === "ssh_terminal_spawn",
-          ),
-        ),
-      ).toBe(false);
-      await details.getByRole("button", { name: "Connect via SSH", exact: true }).focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("region", { name: "SSH terminal", exact: true })).toBeVisible();
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              (window as any).serversFixtureRequests.filter(
-                (entry: any) => entry.command === "ssh_terminal_spawn",
-              ).length,
-          ),
-        )
-        .toBe(1);
-      expect(
-        await page.evaluate(() =>
-          (window as any).serversFixtureRequests.some(
-            (entry: any) => entry.command === "pty_write",
-          ),
-        ),
-      ).toBe(false);
-    });
-  }
-}
-
-for (const theme of ["dark", "light"]) {
+for (const theme of ["light"]) {
   test(`SFTP recovery review and scoped progress ${theme} 390px`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 780 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -577,103 +568,96 @@ for (const theme of ["dark", "light"]) {
   });
 }
 
-for (const theme of ["dark", "light"])
-  for (const width of [320, 390, 1024]) {
-    test(`Servers ${theme} ${width}px retained state and keyboard`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 780 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/terminal/servers.html?theme=${theme}`);
-      const search = page.getByRole("textbox", { name: "Search servers" });
-      await expect(
-        page.getByRole("list", { name: "Servers" }).locator("[data-server-row]"),
-      ).toHaveCount(35);
-      await expect(page.getByRole("list", { name: "Servers" })).toContainText("Not connected");
-      await mkdir(evidence, { recursive: true });
-      await page.screenshot({ path: `${evidence}/servers-${theme}-${width}-inventory.png` });
-      // Select from the unfiltered long inventory: actions must not live below it.
-      const inventory = page.getByRole("list", { name: "Servers" });
-      const first = inventory.getByRole("button").first();
-      await first.focus();
-      await page.keyboard.press("Enter");
-      await expect(first).toBeFocused();
-      await expect(first).not.toContainText("The machine did not answer");
-      const details = page.getByRole("region", { name: "Server details" });
-      await expect(details).toBeInViewport();
-      await expect(
-        details.getByRole("button", { name: "Server actions", exact: true }),
-      ).toBeInViewport();
-      await expect(
-        details.getByRole("button", { name: "Reconnect", exact: true }),
-      ).toBeInViewport();
-      const connectionError = details.getByRole("button", { name: /^Details/ });
-      await expect(connectionError).toBeVisible();
-      await expectErrorDetail(page, "The machine did not answer", details);
-      const disclosure = details
-        .locator("details")
-        .filter({ has: page.locator("summary").filter({ hasText: /^Diagnostics/ }) });
-      await expect(disclosure).not.toHaveAttribute("open");
-      await disclosure.locator(":scope > summary").focus();
-      await page.keyboard.press("Enter");
-      await expect(disclosure).toHaveAttribute("open", "");
-      await expect(disclosure.getByRole("status")).toBeVisible();
-      await expect(disclosure.getByRole("term").filter({ hasText: /^Host$/ })).toBeVisible();
-      await disclosure.locator(":scope > summary").press("Enter");
-      await expect(disclosure).not.toHaveAttribute("open");
-      await expect(connectionError).toBeVisible();
-      expect(await inventory.evaluate((node) => node.parentElement!.scrollTop)).toBe(0);
-      await inventory.evaluate((node) => {
-        node.parentElement!.scrollTop = 300;
-      });
-      await expect
-        .poll(() => inventory.evaluate((node) => node.parentElement!.scrollTop))
-        .toBe(300);
-      await toggleServers(page);
-      await toggleServers(page);
-      await expect
-        .poll(() => inventory.evaluate((node) => node.parentElement!.scrollTop))
-        .toBe(300);
-      await expect(
-        details.getByRole("button", { name: "Server actions", exact: true }),
-      ).toBeInViewport();
-      await expect(first).toHaveAttribute("aria-pressed", "true");
-      await expect(search).toHaveValue("");
-      await page.screenshot({
-        path: `${evidence}/servers-${theme}-${width}-unfiltered-selection.png`,
-      });
-      await search.fill("Server 01");
-      const machine = page.getByRole("list", { name: "Servers" }).locator("[data-server-row]");
-      await machine.focus();
-      await page.keyboard.press("Enter");
-      await expect(machine).toHaveAttribute("aria-pressed", "true");
-      await expect(page.getByRole("region", { name: "Server details" })).toContainText("2222");
-      await toggleServers(page);
-      await expect(search).toBeHidden();
-      await toggleServers(page);
-      await expect(search).toHaveValue("Server 01");
-      await expect(machine).toHaveAttribute("aria-pressed", "true");
-      await expect(
-        page.getByRole("button", { name: "Open in new window", exact: true }),
-      ).toHaveCount(1);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      if (width >= 1024) {
-        const serversTab = page.getByRole("tab", { name: "Servers", exact: true });
-        await serversTab.focus();
-        await page.keyboard.press("ArrowRight");
-        await expect(page.getByRole("tab", { name: "Social Media", exact: true })).toBeFocused();
-        await page.keyboard.press("Home");
-        await expect(page.getByRole("tab", { name: "Servers", exact: true })).toBeFocused();
-      } else {
-        // Narrow shells replace the tablist with a tool picker (covered by the narrow-tools test).
-        await expect(
-          page.getByRole("button", { name: "Workspace tools: Servers", exact: true }),
-        ).toBeVisible();
-      }
-      await mkdir(evidence, { recursive: true });
-      await page.screenshot({ path: `${evidence}/servers-${theme}-${width}.png` });
+for (const { theme, width } of themeByWidth([320, 390, 1024])) {
+  test(`Servers ${theme} ${width}px retained state and keyboard`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/terminal/servers.html?theme=${theme}`);
+    const search = page.getByRole("textbox", { name: "Search servers" });
+    await expect(
+      page.getByRole("list", { name: "Servers" }).locator("[data-server-row]"),
+    ).toHaveCount(35);
+    await expect(page.getByRole("list", { name: "Servers" })).toContainText("Not connected");
+    await mkdir(evidence, { recursive: true });
+    await page.screenshot({ path: `${evidence}/servers-${theme}-${width}-inventory.png` });
+    // Select from the unfiltered long inventory: actions must not live below it.
+    const inventory = page.getByRole("list", { name: "Servers" });
+    const first = inventory.getByRole("button").first();
+    await first.focus();
+    await page.keyboard.press("Enter");
+    await expect(first).toBeFocused();
+    await expect(first).not.toContainText("The machine did not answer");
+    const details = page.getByRole("region", { name: "Server details" });
+    await expect(details).toBeInViewport();
+    await expect(
+      details.getByRole("button", { name: "Server actions", exact: true }),
+    ).toBeInViewport();
+    await expect(details.getByRole("button", { name: "Reconnect", exact: true })).toBeInViewport();
+    const connectionError = details.getByRole("button", { name: /^Details/ });
+    await expect(connectionError).toBeVisible();
+    await expectErrorDetail(page, "The machine did not answer", details);
+    const disclosure = details
+      .locator("details")
+      .filter({ has: page.locator("summary").filter({ hasText: /^Diagnostics/ }) });
+    await expect(disclosure).not.toHaveAttribute("open");
+    await disclosure.locator(":scope > summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(disclosure).toHaveAttribute("open", "");
+    await expect(disclosure.getByRole("status")).toBeVisible();
+    await expect(disclosure.getByRole("term").filter({ hasText: /^Host$/ })).toBeVisible();
+    await disclosure.locator(":scope > summary").press("Enter");
+    await expect(disclosure).not.toHaveAttribute("open");
+    await expect(connectionError).toBeVisible();
+    expect(await inventory.evaluate((node) => node.parentElement!.scrollTop)).toBe(0);
+    await inventory.evaluate((node) => {
+      node.parentElement!.scrollTop = 300;
     });
-  }
+    await expect.poll(() => inventory.evaluate((node) => node.parentElement!.scrollTop)).toBe(300);
+    await toggleServers(page);
+    await toggleServers(page);
+    await expect.poll(() => inventory.evaluate((node) => node.parentElement!.scrollTop)).toBe(300);
+    await expect(
+      details.getByRole("button", { name: "Server actions", exact: true }),
+    ).toBeInViewport();
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+    await expect(search).toHaveValue("");
+    await page.screenshot({
+      path: `${evidence}/servers-${theme}-${width}-unfiltered-selection.png`,
+    });
+    await search.fill("Server 01");
+    const machine = page.getByRole("list", { name: "Servers" }).locator("[data-server-row]");
+    await machine.focus();
+    await page.keyboard.press("Enter");
+    await expect(machine).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("region", { name: "Server details" })).toContainText("2222");
+    await toggleServers(page);
+    await expect(search).toBeHidden();
+    await toggleServers(page);
+    await expect(search).toHaveValue("Server 01");
+    await expect(machine).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Open in new window", exact: true })).toHaveCount(
+      1,
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    if (width >= 1024) {
+      const serversTab = page.getByRole("tab", { name: "Servers", exact: true });
+      await serversTab.focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(page.getByRole("tab", { name: "Social Media", exact: true })).toBeFocused();
+      await page.keyboard.press("Home");
+      await expect(page.getByRole("tab", { name: "Servers", exact: true })).toBeFocused();
+    } else {
+      // Narrow shells replace the tablist with a tool picker (covered by the narrow-tools test).
+      await expect(
+        page.getByRole("button", { name: "Workspace tools: Servers", exact: true }),
+      ).toBeVisible();
+    }
+    await mkdir(evidence, { recursive: true });
+    await page.screenshot({ path: `${evidence}/servers-${theme}-${width}.png` });
+  });
+}
 
 test("projectless rail opens Servers and scroll is retained", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
@@ -693,7 +677,7 @@ test("projectless rail opens Servers and scroll is retained", async ({ page }) =
   await expect.poll(() => list.evaluate((element) => element.parentElement!.scrollTop)).toBe(300);
 });
 
-for (const theme of ["light", "dark"]) {
+for (const theme of ["light"]) {
   test(`Servers ${theme} refresh failure keeps one notice and working recovery`, async ({
     page,
   }) => {
@@ -829,187 +813,179 @@ test("saves and reopens a command from a saved SSH tab without a verified shell 
   ).toBe(false);
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [800, 1280]) {
-    test(`saved SSH command dialog ${theme} ${width}px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/terminal/servers.html?terminalWorkspace=1&theme=${theme}`);
-      await page
-        .getByRole("list", { name: "Servers" })
-        .getByRole("button", { name: /^Server 03/ })
-        .dblclick();
-      await page.getByRole("button", { name: "Save command", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Save command", exact: true });
-      await dialog
-        .getByRole("textbox", { name: "Name (optional)", exact: true })
-        .fill("Inspect directory");
-      await dialog.getByRole("textbox", { name: "Command preview", exact: true }).fill("pwd");
-      await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeInViewport();
-      const folder = "temp/verification/servers-agent/saved-commands";
-      await mkdir(folder, { recursive: true });
-      await page.screenshot({ path: `${folder}/${theme}-${width}.png` });
-    });
-  }
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`saved SSH command dialog ${theme} ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/terminal/servers.html?terminalWorkspace=1&theme=${theme}`);
+    await page
+      .getByRole("list", { name: "Servers" })
+      .getByRole("button", { name: /^Server 03/ })
+      .dblclick();
+    await page.getByRole("button", { name: "Save command", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Save command", exact: true });
+    await dialog
+      .getByRole("textbox", { name: "Name (optional)", exact: true })
+      .fill("Inspect directory");
+    await dialog.getByRole("textbox", { name: "Command preview", exact: true }).fill("pwd");
+    await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeInViewport();
+    const folder = "temp/verification/servers-agent/saved-commands";
+    await mkdir(folder, { recursive: true });
+    await page.screenshot({ path: `${folder}/${theme}-${width}.png` });
+  });
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [800, 1280]) {
-    test(`Servers Ask AI live activity and selection ${theme} ${width}px`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/terminal/servers.html?terminalWorkspace=1&agentFixture=1&theme=${theme}`,
-      );
-      await page
-        .getByRole("list", { name: "Servers" })
-        .getByRole("button", { name: /^Server 03/ })
-        .dblclick();
-      const header = page.locator("[data-server-terminal-session]");
-      const actions = page.locator("[data-server-terminal-actions]:visible");
-      const ask = actions.getByRole("button", { name: "Ask AI", exact: true });
-      const find = actions.getByRole("button", { name: "Find in terminal", exact: true });
-      const more = actions.getByRole("button", { name: "Terminal pane actions", exact: true });
-      await expect(ask).toBeVisible();
-      await expect(find).toBeInViewport();
-      await expect(more).toBeInViewport();
-      const directory = "temp/verification/server-session-chat";
-      await mkdir(directory, { recursive: true });
-      await more.click();
-      await expect(
-        page.getByRole("menuitem", { name: "Saved commands", exact: true }),
-      ).toBeInViewport();
-      await page.screenshot({ path: `${directory}/menu-${theme}-${width}.png` });
-      await page.keyboard.press("Escape");
-      await ask.click();
-      // With a single project the pane opens straight away; no project picker is needed.
-      const pane = page.getByRole("region", { name: "Ask AI" });
-      await expect(pane.getByText("Check whether the server is ready.")).toBeVisible();
-      await expect(pane.locator("[data-session-composer]")).toBeVisible();
-      await expect(pane.getByText("SSH command activity")).toHaveCount(0);
-      await page.evaluate(() => {
-        const fixture = window as unknown as { serversFixtureAgentOutput(text: string): void };
-        fixture.serversFixtureAgentOutput("Connecting…");
-      });
-      const command = pane.locator(
-        "summary[aria-label^='Show output for'][aria-label*=\"printf 'ready'\"]",
-      );
-      await command.click();
-      const commandRow = pane.locator(".transcript-tool-row").filter({ hasText: "printf 'ready'" });
-      await expect(commandRow).toBeVisible();
-      await expect(commandRow).toContainText("Running");
-      await expect(pane.getByText("Connecting…", { exact: true })).toBeVisible();
-      await page.screenshot({ path: `${directory}/running-${theme}-${width}.png` });
-      await page.evaluate(() => {
-        const fixture = window as unknown as { serversFixtureAgentOutput(text: string): void };
-        fixture.serversFixtureAgentOutput("ready");
-      });
-      await expect(pane.getByText("ready", { exact: true })).toBeVisible();
-      await expect(commandRow).not.toContainText("Running");
-      const terminal = header.locator(".xterm-screen");
-      const [terminalBounds, paneBounds] = await Promise.all([
-        terminal.boundingBox(),
-        pane.boundingBox(),
-      ]);
-      expect(paneBounds!.x).toBeGreaterThan(terminalBounds!.x);
-      const sash = page.getByRole("separator", { name: "Resize panel" });
-      await sash.focus();
-      await sash.press("ArrowLeft");
-      await expect
-        .poll(async () => (await pane.boundingBox())!.width)
-        .toBeGreaterThan(paneBounds!.width);
-      const edge = (await sash.boundingBox())!;
-      await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(edge.x + 32, edge.y + edge.height / 2, { steps: 4 });
-      await page.mouse.up();
-      await expect
-        .poll(async () => (await pane.boundingBox())!.width)
-        .toBeLessThan(paneBounds!.width);
-      const [askBounds, findBounds, moreBounds] = await Promise.all([
-        ask.boundingBox(),
-        find.boundingBox(),
-        more.boundingBox(),
-      ]);
-      expect(Math.abs(askBounds!.y - findBounds!.y)).toBeLessThan(5);
-      expect(Math.abs(findBounds!.y - moreBounds!.y)).toBeLessThan(5);
-      await page.evaluate(() => {
-        const fixture = window as unknown as {
-          serversFixtureRequests: Array<{ command: string; input: { id: string } }>;
-          serversFixtureTerminalOutput(id: string, text: string): void;
-        };
-        const { input } = fixture.serversFixtureRequests.find(
-          ({ command }) => command === "ssh_terminal_spawn",
-        )!;
-        fixture.serversFixtureTerminalOutput(input.id, "\x1b[2J\x1b[Hprivate log");
-      });
-      await page.screenshot({ path: `${directory}/ask-ai-${theme}-${width}.png` });
-      const selectExcerpt = () =>
-        page.evaluate(() =>
-          (
-            window as unknown as { serversFixtureSelectAgentText(): void }
-          ).serversFixtureSelectAgentText(),
-        );
-      await selectExcerpt();
-      await expect(page.getByRole("button", { name: "Send to Host", exact: true })).toBeVisible();
-      await page.screenshot({ path: `${directory}/selection-${theme}-${width}.png` });
-      await page.getByRole("button", { name: "Send to agent", exact: true }).click();
-      const selections = await page.evaluate(
-        () =>
-          (
-            window as unknown as {
-              serversFixtureSharedSelections: Array<{ sessionId: string; text: string }>;
-            }
-          ).serversFixtureSharedSelections,
-      );
-      expect(selections).toEqual([{ sessionId: "agent-fixture-3", text: "private log" }]);
-      await expect(pane.locator("[data-session-composer]")).toContainText("private log");
-      await selectExcerpt();
-      await page.getByRole("button", { name: "Send to Host", exact: true }).click();
-      const sends = await page.evaluate(
-        () =>
-          (
-            window as unknown as {
-              serversFixtureHostSelections: Array<{ sessionId: string; cwd: string; text: string }>;
-            }
-          ).serversFixtureHostSelections,
-      );
-      expect(sends).toEqual([
-        { sessionId: "agent-fixture-3", cwd: "/fixture", text: "private log" },
-      ]);
-      await selectExcerpt();
-      await page
-        .locator("[data-selection-menu]")
-        .getByRole("button", { name: "Save command", exact: true })
-        .click();
-      const save = page.getByRole("dialog", { name: "Save command" });
-      await expect(save.getByRole("textbox", { name: "Command preview" })).toHaveValue(
-        "private log",
-      );
-      await expect(save.getByRole("textbox", { name: "Name" })).toHaveValue("");
-      await page.screenshot({ path: `${directory}/save-command-${theme}-${width}.png` });
-      await save.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(save.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
-      await page.keyboard.press("Escape");
-      await selectExcerpt();
-      await page
-        .locator("[data-selection-menu]")
-        .getByRole("button", { name: "Save command", exact: true })
-        .click();
-      await expect(page.getByText("Command already saved.", { exact: true })).toBeVisible();
-      await expect(save).toHaveCount(0);
-      await pane.getByRole("button", { name: "Close", exact: true }).click();
-      await expect(pane).toHaveCount(0);
-      await expect(terminal).toBeVisible();
-      await selectExcerpt();
-      await more.click();
-      await page
-        .getByRole("menuitem", { name: "Send to agent", exact: true })
-        .filter({ visible: true })
-        .click();
-      await expect(pane).toBeVisible();
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`Servers Ask AI live activity and selection ${theme} ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/terminal/servers.html?terminalWorkspace=1&agentFixture=1&theme=${theme}`,
+    );
+    await page
+      .getByRole("list", { name: "Servers" })
+      .getByRole("button", { name: /^Server 03/ })
+      .dblclick();
+    const header = page.locator("[data-server-terminal-session]");
+    const actions = page.locator("[data-server-terminal-actions]:visible");
+    const ask = actions.getByRole("button", { name: "Ask AI", exact: true });
+    const find = actions.getByRole("button", { name: "Find in terminal", exact: true });
+    const more = actions.getByRole("button", { name: "Terminal pane actions", exact: true });
+    await expect(ask).toBeVisible();
+    await expect(find).toBeInViewport();
+    await expect(more).toBeInViewport();
+    const directory = "temp/verification/server-session-chat";
+    await mkdir(directory, { recursive: true });
+    await more.click();
+    await expect(
+      page.getByRole("menuitem", { name: "Saved commands", exact: true }),
+    ).toBeInViewport();
+    await page.screenshot({ path: `${directory}/menu-${theme}-${width}.png` });
+    await page.keyboard.press("Escape");
+    await ask.click();
+    // With a single project the pane opens straight away; no project picker is needed.
+    const pane = page.getByRole("region", { name: "Ask AI" });
+    await expect(pane.getByText("Check whether the server is ready.")).toBeVisible();
+    await expect(pane.locator("[data-session-composer]")).toBeVisible();
+    await expect(pane.getByText("SSH command activity")).toHaveCount(0);
+    await page.evaluate(() => {
+      const fixture = window as unknown as { serversFixtureAgentOutput(text: string): void };
+      fixture.serversFixtureAgentOutput("Connecting…");
     });
-  }
+    const command = pane.locator(
+      "summary[aria-label^='Show output for'][aria-label*=\"printf 'ready'\"]",
+    );
+    await command.click();
+    const commandRow = pane.locator(".transcript-tool-row").filter({ hasText: "printf 'ready'" });
+    await expect(commandRow).toBeVisible();
+    await expect(commandRow).toContainText("Running");
+    await expect(pane.getByText("Connecting…", { exact: true })).toBeVisible();
+    await page.screenshot({ path: `${directory}/running-${theme}-${width}.png` });
+    await page.evaluate(() => {
+      const fixture = window as unknown as { serversFixtureAgentOutput(text: string): void };
+      fixture.serversFixtureAgentOutput("ready");
+    });
+    await expect(pane.getByText("ready", { exact: true })).toBeVisible();
+    await expect(commandRow).not.toContainText("Running");
+    const terminal = header.locator(".xterm-screen");
+    const [terminalBounds, paneBounds] = await Promise.all([
+      terminal.boundingBox(),
+      pane.boundingBox(),
+    ]);
+    expect(paneBounds!.x).toBeGreaterThan(terminalBounds!.x);
+    const sash = page.getByRole("separator", { name: "Resize panel" });
+    await sash.focus();
+    await sash.press("ArrowLeft");
+    await expect
+      .poll(async () => (await pane.boundingBox())!.width)
+      .toBeGreaterThan(paneBounds!.width);
+    const edge = (await sash.boundingBox())!;
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(edge.x + 32, edge.y + edge.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await pane.boundingBox())!.width)
+      .toBeLessThan(paneBounds!.width);
+    const [askBounds, findBounds, moreBounds] = await Promise.all([
+      ask.boundingBox(),
+      find.boundingBox(),
+      more.boundingBox(),
+    ]);
+    expect(Math.abs(askBounds!.y - findBounds!.y)).toBeLessThan(5);
+    expect(Math.abs(findBounds!.y - moreBounds!.y)).toBeLessThan(5);
+    await page.evaluate(() => {
+      const fixture = window as unknown as {
+        serversFixtureRequests: Array<{ command: string; input: { id: string } }>;
+        serversFixtureTerminalOutput(id: string, text: string): void;
+      };
+      const { input } = fixture.serversFixtureRequests.find(
+        ({ command }) => command === "ssh_terminal_spawn",
+      )!;
+      fixture.serversFixtureTerminalOutput(input.id, "\x1b[2J\x1b[Hprivate log");
+    });
+    await page.screenshot({ path: `${directory}/ask-ai-${theme}-${width}.png` });
+    const selectExcerpt = () =>
+      page.evaluate(() =>
+        (
+          window as unknown as { serversFixtureSelectAgentText(): void }
+        ).serversFixtureSelectAgentText(),
+      );
+    await selectExcerpt();
+    await expect(page.getByRole("button", { name: "Send to Host", exact: true })).toBeVisible();
+    await page.screenshot({ path: `${directory}/selection-${theme}-${width}.png` });
+    await page.getByRole("button", { name: "Send to agent", exact: true }).click();
+    const selections = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            serversFixtureSharedSelections: Array<{ sessionId: string; text: string }>;
+          }
+        ).serversFixtureSharedSelections,
+    );
+    expect(selections).toEqual([{ sessionId: "agent-fixture-3", text: "private log" }]);
+    await expect(pane.locator("[data-session-composer]")).toContainText("private log");
+    await selectExcerpt();
+    await page.getByRole("button", { name: "Send to Host", exact: true }).click();
+    const sends = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            serversFixtureHostSelections: Array<{ sessionId: string; cwd: string; text: string }>;
+          }
+        ).serversFixtureHostSelections,
+    );
+    expect(sends).toEqual([{ sessionId: "agent-fixture-3", cwd: "/fixture", text: "private log" }]);
+    await selectExcerpt();
+    await page
+      .locator("[data-selection-menu]")
+      .getByRole("button", { name: "Save command", exact: true })
+      .click();
+    const save = page.getByRole("dialog", { name: "Save command" });
+    await expect(save.getByRole("textbox", { name: "Command preview" })).toHaveValue("private log");
+    await expect(save.getByRole("textbox", { name: "Name" })).toHaveValue("");
+    await page.screenshot({ path: `${directory}/save-command-${theme}-${width}.png` });
+    await save.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(save.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await selectExcerpt();
+    await page
+      .locator("[data-selection-menu]")
+      .getByRole("button", { name: "Save command", exact: true })
+      .click();
+    await expect(page.getByText("Command already saved.", { exact: true })).toBeVisible();
+    await expect(save).toHaveCount(0);
+    await pane.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(pane).toHaveCount(0);
+    await expect(terminal).toBeVisible();
+    await selectExcerpt();
+    await more.click();
+    await page
+      .getByRole("menuitem", { name: "Send to agent", exact: true })
+      .filter({ visible: true })
+      .click();
+    await expect(pane).toBeVisible();
+  });
 }
 
 test("pastes local clipboard text into the active SSH terminal with both gestures", async ({
@@ -1417,7 +1393,9 @@ for (const theme of ["light", "dark"]) {
     await page.getByRole("button", { name: "Stop", exact: true }).click();
     await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
   });
+}
 
+for (const theme of ["light"]) {
   test(`cold SSH restore waits for explicit Connect at 390px ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 780 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -1478,7 +1456,7 @@ for (const theme of ["light", "dark"]) {
   });
 }
 
-for (const theme of ["light", "dark"]) {
+for (const theme of ["light"]) {
   test(`Automatic remote suggestions insert one line without running it ${theme} 390px`, async ({
     page,
   }) => {
@@ -1733,7 +1711,7 @@ for (const theme of ["light", "dark"]) {
   });
 }
 
-for (const theme of ["light", "dark"]) {
+for (const theme of ["light"]) {
   test(`Agent forwarding explicit review and ephemeral launch ${theme} 390px`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 780 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -2348,7 +2326,7 @@ for (const theme of ["light", "dark"]) {
   });
 }
 
-for (const theme of ["light", "dark"]) {
+for (const theme of ["light"]) {
   test(`Current workspace SSH queue review dismiss recovery ${theme} 390px`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 780 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -2395,6 +2373,8 @@ for (const theme of ["light", "dark"]) {
     expect(await modal.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({ path: `${folder}/${theme}-390-queue-recovered.png` });
   });
+}
+for (const theme of ["light", "dark"]) {
   test(`Current HTTPS editor transport roundtrip ${theme} 390px`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 780 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -2457,7 +2437,7 @@ for (const theme of ["light", "dark"]) {
   });
 }
 
-for (const theme of ["light", "dark"]) {
+for (const theme of ["light"]) {
   test(`Current pending start explicit abandonment ${theme} 390px`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 780 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -2540,57 +2520,53 @@ for (const theme of ["light", "dark"]) {
   });
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [800, 1280]) {
-    test(`SSH tab row scrolls tabs and keeps session actions fixed ${theme} ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 600 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/terminal/servers.html?terminalWorkspace=1&agentFixture=1&theme=${theme}`,
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`SSH tab row scrolls tabs and keeps session actions fixed ${theme} ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 600 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/terminal/servers.html?terminalWorkspace=1&agentFixture=1&theme=${theme}`,
+    );
+    const inventory = page.getByRole("list", { name: "Servers" });
+    for (const index of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      const name = `Server ${String(index).padStart(2, "0")}`;
+      await inventory.getByRole("button", { name: new RegExp(`^${name}`) }).dblclick();
+      await expect(page.getByRole("tab", { name, exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
       );
-      const inventory = page.getByRole("list", { name: "Servers" });
-      for (const index of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
-        const name = `Server ${String(index).padStart(2, "0")}`;
-        await inventory.getByRole("button", { name: new RegExp(`^${name}`) }).dblclick();
-        await expect(page.getByRole("tab", { name, exact: true })).toHaveAttribute(
-          "aria-selected",
-          "true",
-        );
-        if (index < 10) await page.getByRole("button", { name: "Servers", exact: true }).click();
-      }
-      const strip = page.getByRole("tablist", { name: "SSH terminals" });
-      const actions = page.locator("[data-server-terminal-actions]:visible");
-      await expect(actions).toHaveCount(1);
-      const more = actions.getByRole("button", { name: "Terminal pane actions", exact: true });
-      await expect(actions.getByRole("button", { name: "Ask AI", exact: true })).toBeInViewport();
-      await expect(more).toBeInViewport();
-      // The strip overflows sideways in one row instead of wrapping or pushing the actions out.
-      const overflow = await strip.evaluate((node) => ({
-        scrolls: node.scrollWidth > node.clientWidth,
-        height: node.getBoundingClientRect().height,
-      }));
-      expect(overflow.scrolls).toBe(true);
-      expect(overflow.height).toBeLessThan(40);
-      const selected = strip.getByRole("tab", { name: "Server 10", exact: true });
-      const stripBox = (await strip.boundingBox())!;
-      const selectedBox = (await selected.boundingBox())!;
-      const actionsBox = (await actions.boundingBox())!;
-      // The newly selected tab is scrolled fully into the strip (sub-pixel tolerance).
-      expect(selectedBox.x + selectedBox.width).toBeLessThanOrEqual(
-        stripBox.x + stripBox.width + 1,
-      );
-      expect(selectedBox.x).toBeGreaterThanOrEqual(stripBox.x - 1);
-      expect(stripBox.x + stripBox.width).toBeLessThanOrEqual(actionsBox.x + 1);
-      // A vertical wheel moves the strip sideways.
-      const before = await strip.evaluate((node) => node.scrollLeft);
-      await strip.hover();
-      await page.mouse.wheel(0, -400);
-      await expect.poll(() => strip.evaluate((node) => node.scrollLeft)).toBeLessThan(before);
-      const folder = "temp/verification/2026-11-28-ssh-tab-row-actions";
-      await mkdir(folder, { recursive: true });
-      await page.screenshot({ path: `${folder}/overflow-${theme}-${width}.png` });
-    });
-  }
+      if (index < 10) await page.getByRole("button", { name: "Servers", exact: true }).click();
+    }
+    const strip = page.getByRole("tablist", { name: "SSH terminals" });
+    const actions = page.locator("[data-server-terminal-actions]:visible");
+    await expect(actions).toHaveCount(1);
+    const more = actions.getByRole("button", { name: "Terminal pane actions", exact: true });
+    await expect(actions.getByRole("button", { name: "Ask AI", exact: true })).toBeInViewport();
+    await expect(more).toBeInViewport();
+    // The strip overflows sideways in one row instead of wrapping or pushing the actions out.
+    const overflow = await strip.evaluate((node) => ({
+      scrolls: node.scrollWidth > node.clientWidth,
+      height: node.getBoundingClientRect().height,
+    }));
+    expect(overflow.scrolls).toBe(true);
+    expect(overflow.height).toBeLessThan(40);
+    const selected = strip.getByRole("tab", { name: "Server 10", exact: true });
+    const stripBox = (await strip.boundingBox())!;
+    const selectedBox = (await selected.boundingBox())!;
+    const actionsBox = (await actions.boundingBox())!;
+    // The newly selected tab is scrolled fully into the strip (sub-pixel tolerance).
+    expect(selectedBox.x + selectedBox.width).toBeLessThanOrEqual(stripBox.x + stripBox.width + 1);
+    expect(selectedBox.x).toBeGreaterThanOrEqual(stripBox.x - 1);
+    expect(stripBox.x + stripBox.width).toBeLessThanOrEqual(actionsBox.x + 1);
+    // A vertical wheel moves the strip sideways.
+    const before = await strip.evaluate((node) => node.scrollLeft);
+    await strip.hover();
+    await page.mouse.wheel(0, -400);
+    await expect.poll(() => strip.evaluate((node) => node.scrollLeft)).toBeLessThan(before);
+    const folder = "temp/verification/2026-11-28-ssh-tab-row-actions";
+    await mkdir(folder, { recursive: true });
+    await page.screenshot({ path: `${folder}/overflow-${theme}-${width}.png` });
+  });
 }

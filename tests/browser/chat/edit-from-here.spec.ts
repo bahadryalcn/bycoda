@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const prompt = "Inspect the attached report and improve the result.";
 const message = (page: Page) => page.locator('[data-prompt-anchor="edit-message"]');
@@ -213,35 +214,34 @@ test("touch keeps Edit from here visible without hover", async ({ browser }) => 
   await context.close();
 });
 
-for (const width of [1280, 800])
-  for (const theme of ["light", "dark"]) {
-    test(`action and dialog screenshots ${width}px ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/chat/edit-from-here.html?conflicts&${theme === "light" ? "light" : ""}`,
-      );
-      await mkdir("temp/verification/v94w2", { recursive: true });
-      const edit = message(page).getByRole("button", { name: "Edit from here", exact: true });
-      await edit.focus();
-      await expect(edit).toBeFocused();
-      await page.screenshot({
-        path: `temp/verification/v94w2/action-${width}-${theme}.png`,
-        animations: "disabled",
-      });
-      await page.keyboard.press("Enter");
-      await expect(
-        dialog(page).getByRole("switch", { name: "Also revert file changes" }),
-      ).not.toBeChecked();
-      await page.screenshot({
-        path: `temp/verification/v94w2/dialog-${width}-${theme}.png`,
-        animations: "disabled",
-      });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`action and dialog screenshots ${width}px ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/chat/edit-from-here.html?conflicts&${theme === "light" ? "light" : ""}`,
+    );
+    await mkdir("temp/verification/v94w2", { recursive: true });
+    const edit = message(page).getByRole("button", { name: "Edit from here", exact: true });
+    await edit.focus();
+    await expect(edit).toBeFocused();
+    await page.screenshot({
+      path: `temp/verification/v94w2/action-${width}-${theme}.png`,
+      animations: "disabled",
     });
-  }
+    await page.keyboard.press("Enter");
+    await expect(
+      dialog(page).getByRole("switch", { name: "Also revert file changes" }),
+    ).not.toBeChecked();
+    await page.screenshot({
+      path: `temp/verification/v94w2/dialog-${width}-${theme}.png`,
+      animations: "disabled",
+    });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
+}
 
 for (const history of [false, true]) {
   test(`a saved draft is in the composer${history ? " after earlier turns" : ""}`, async ({

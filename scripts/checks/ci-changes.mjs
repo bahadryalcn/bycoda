@@ -104,6 +104,46 @@ export function classifyChanges(paths, { full = false, reason, pullRequest = fal
       select("web", "browser", "scripts");
       continue;
     }
+    // Tooling no native, RPM or Python job executes. ci.yml, the composite actions, the
+    // scripts every job runs and the rest of scripts/setup still select full coverage below.
+    if (/^scripts\/.+\.test\.(mjs|cjs|ts)$/.test(file) || file.startsWith(".github/scripts/")) {
+      select("scripts");
+      continue;
+    }
+    if (/^\.github\/workflows\/(?!ci\.yml$)[^/]+$/.test(file)) {
+      select("scripts");
+      continue;
+    }
+    if (/^scripts\/checks\/[^/]*baseline[^/]*\.json$/.test(file)) {
+      select("web", "scripts");
+      continue;
+    }
+    if (
+      file.startsWith("scripts/release/") ||
+      /^scripts\/setup\/(bykit|update-bykit|agent-desktop|cua-driver)\.(mjs|d\.mts)$/.test(file)
+    ) {
+      select("host", "scripts");
+      continue;
+    }
+    // A Web test runs the locale check.
+    if (file.startsWith("scripts/i18n/")) {
+      select("web", "host", "scripts");
+      continue;
+    }
+    if (/^scripts\/setup\/install-linux-deps-(debian|fedora)\.sh$/.test(file)) {
+      select("native", "rpm", "scripts");
+      continue;
+    }
+    // Excluded: change selection, the result record every job writes and Windows routing.
+    if (
+      /^scripts\/(build|checks)\//.test(file) &&
+      !/^scripts\/checks\/(ci-changes|ci-results|browser-ci|browser-test-support|windows-runner-policy|windows-runner-trust|task-cache)\.mjs$/.test(
+        file,
+      )
+    ) {
+      select("web", "host", "browser", "scripts");
+      continue;
+    }
     if (/^(\.github\/|scripts\/|vendor\/|\.cargo\/|patches\/)/.test(file)) {
       everything(`Shared tooling input: ${file}`);
       continue;

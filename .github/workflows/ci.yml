@@ -33,6 +33,7 @@ jobs:
       scripts: ${{ steps.detect.outputs.scripts }}
       python: ${{ steps.detect.outputs.python }}
       source_sha: ${{ steps.detect.outputs.source_sha }}
+      host_matrix: ${{ steps.host-matrix.outputs.host_matrix }}
       windows_runs_on: ${{ steps.windows-runner.outputs.windows_runs_on }}
       windows_self_hosted: ${{ steps.windows-runner.outputs.windows_self_hosted }}
     steps:
@@ -51,8 +52,14 @@ jobs:
       - id: detect
         name: Select dependent checks (full coverage if diff is unavailable)
         env:
-          CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
+          # A pull request checks out its merge commit, whose first parent is the
+          # base tip it merges into and always lies inside fetch-depth 2. The
+          # event's base.sha can be older than that and then cannot be resolved.
+          CI_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before || 'HEAD^' }}
         run: node scripts/checks/ci-changes.mjs --ci --base "$CI_BASE" --github-output "$GITHUB_OUTPUT"
+      - id: host-matrix
+        name: List the Host shards this event runs (the final Check expects the same rows)
+        run: node scripts/checks/ci-results.mjs host-matrix
       - id: windows-runner
         name: Route trusted Windows work (PRs and disabled opt-in stay hosted)
         env:
@@ -114,21 +121,13 @@ jobs:
       matrix:
         # Hosted shards get independent VMs. Opt-in isolated Windows work shares
         # one non-cancelling queue; Linux/macOS retain their hosted parallelism.
-        include:
-          # Reviewed portable graphs run once inside Linux's full scope. Any
-          # source drift returns them to integration on every OS automatically.
-          - { os: ubuntu-latest, scope: all, shard: 1, shard-count: 4 }
-          - { os: ubuntu-latest, scope: all, shard: 2, shard-count: 4 }
-          - { os: ubuntu-latest, scope: all, shard: 3, shard-count: 4 }
-          - { os: ubuntu-latest, scope: all, shard: 4, shard-count: 4 }
-          - { os: macos-latest, scope: integration, shard: 1, shard-count: 2 }
-          - { os: macos-latest, scope: integration, shard: 2, shard-count: 2 }
-          - { os: windows-latest, scope: integration, shard: 1, shard-count: 6 }
-          - { os: windows-latest, scope: integration, shard: 2, shard-count: 6 }
-          - { os: windows-latest, scope: integration, shard: 3, shard-count: 6 }
-          - { os: windows-latest, scope: integration, shard: 4, shard-count: 6 }
-          - { os: windows-latest, scope: integration, shard: 5, shard-count: 6 }
-          - { os: windows-latest, scope: integration, shard: 6, shard-count: 6 }
+        # Rows of { os, scope, shard, shard-count } from hostMatrix in
+        # scripts/checks/ci-results.mjs, which also tells Check what to expect:
+        # Linux 4 shards of the full scope and Windows 6 of integration on every
+        # event; macOS 2 of integration, or on a pull request 1 shard of the
+        # macOS-specific files. Reviewed portable graphs run once inside Linux's
+        # full scope; any source drift returns them to integration automatically.
+        include: ${{ fromJSON(needs.changes.outputs.host_matrix) }}
     env:
       BYCODA_HOST_TEST_SCOPE: ${{ matrix.scope }}
       BYCODA_CI_TEST_BALANCE: "1"
@@ -154,17 +153,39 @@ jobs:
       - name: Resolve this shard's runtime requirements
         id: host-environment
         run: node scripts/checks/host-test-environment.mjs ${{ matrix.shard }} ${{ matrix.shard-count }}
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - id: playwright
+        name: Read pinned Playwright version
+        if: steps.host-environment.outputs.chromium == 'true'
+        shell: bash
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: chromium-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: steps.host-environment.outputs.chromium == 'true'
         with:
           path: |
             ~/.cache/ms-playwright
             ~/Library/Caches/ms-playwright
             ~/AppData/Local/ms-playwright
-          key: host-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: host-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium only for shards that exercise the real browser
         if: steps.host-environment.outputs.chromium == 'true'
-        run: pnpm exec playwright install --with-deps chromium
+        shell: bash
+        # Windows skips --with-deps: it only installs the Media Foundation feature
+        # (about 190 s), which headless screenshots never use.
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            pnpm exec playwright install chromium
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.host-environment.outputs.chromium == 'true' && steps.chromium-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/Library/Caches/ms-playwright
+            ~/AppData/Local/ms-playwright
+          key: host-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Typecheck and build Host once for this shard
         run: pnpm run host:build
       - name: Run Host test shard
@@ -253,13 +274,19 @@ jobs:
         name: Read pinned web boot browser version
         if: matrix.shard == 1
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - id: chromium-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: matrix.shard == 1
         with:
           path: ~/.cache/ms-playwright
           key: browser-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - run: pnpm exec playwright install --with-deps chromium
         if: matrix.shard == 1
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: matrix.shard == 1 && steps.chromium-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: ~/.cache/ms-playwright
+          key: browser-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Build and mount the actual production web entry (no Tauri mock)
         if: matrix.shard == 1
         run: >-
@@ -617,7 +644,9 @@ jobs:
       - id: playwright
         name: Read pinned Playwright version
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      # Restore only: this job runs on pull requests, whose caches no other ref can
+      # read. Main saves the same key from the Web and Browser full jobs.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: browser-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
@@ -641,7 +670,11 @@ jobs:
         if: always()
         with:
           name: browser-fixture-results
-          path: temp/test-results/browser-ci/
+          # The built fixture and Vite cache are reproducible from the recorded source.
+          path: |
+            temp/test-results/browser-ci/
+            !temp/test-results/browser-ci/**/fixture-dist/**
+            !temp/test-results/browser-ci/**/vite-cache/**
 
   browser-full:
     name: Browser full (${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.count }})
@@ -684,7 +717,8 @@ jobs:
           pnpm exec tsrs --noEmit -p tests/browser/tsconfig.json
       - id: playwright
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - id: browser-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: browser-${{ matrix.project }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
@@ -698,6 +732,11 @@ jobs:
             fi
           done
       - run: pnpm exec playwright install --with-deps ${{ matrix.project }}
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.browser-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: ~/.cache/ms-playwright
+          key: browser-${{ matrix.project }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Execute all assigned owners and deliberate alternate fixtures
         run: >-
           node scripts/checks/browser-tests.mjs --include-variants
@@ -719,7 +758,11 @@ jobs:
         if: always()
         with:
           name: browser-full-${{ matrix.project }}-${{ matrix.shard }}
-          path: temp/test-results/browser-full/
+          # The built fixture and Vite cache are reproducible from the recorded source.
+          path: |
+            temp/test-results/browser-full/
+            !temp/test-results/browser-full/**/fixture-dist/**
+            !temp/test-results/browser-full/**/vite-cache/**
 
   complete:
     name: Check

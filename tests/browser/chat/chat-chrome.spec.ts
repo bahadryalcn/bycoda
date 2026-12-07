@@ -1,48 +1,48 @@
 import { expect, test } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
-for (const dark of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`goal popover is inset and preserves the draft, ${width}, ${dark ? "dark" : "light"}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/chat/chat-chrome.html?goal=active&tr${dark ? "&dark" : ""}`);
-      const row = page.locator("[data-provider-goal]");
-      await row.click();
-      const panel = page.getByRole("dialog", { name: "Hedef", exact: true });
-      await expect(panel).toContainText("12.400 / 50.000 token");
-      const padding = await panel.evaluate((el) => {
-        const style = getComputedStyle(el);
-        return Math.min(
-          ...[style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].map(
-            parseFloat,
-          ),
-        );
-      });
-      expect(padding).toBeGreaterThanOrEqual(8);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      await mkdir("temp/verification/codex-goal-popover", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/codex-goal-popover/${dark ? "dark" : "light"}-${width}.png`,
-      });
-      await panel.getByRole("button", { name: "Duraklat", exact: true }).click();
-      await expect(row).toHaveAttribute("data-provider-goal", "paused");
-      await panel.getByRole("button", { name: "Hedefe devam et", exact: true }).click();
-      await expect(row).toHaveAttribute("data-provider-goal", "active");
-      await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
-        "Taslağım burada kalmalı.",
-      );
-      await panel.getByRole("button", { name: "Hedefi temizle", exact: true }).click();
-      await expect(row).toHaveCount(0);
-      await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
-        "Taslağım burada kalmalı.",
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const dark = theme === "dark";
+  test(`goal popover is inset and preserves the draft, ${width}, ${dark ? "dark" : "light"}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/chat/chat-chrome.html?goal=active&tr${dark ? "&dark" : ""}`);
+    const row = page.locator("[data-provider-goal]");
+    await row.click();
+    const panel = page.getByRole("dialog", { name: "Hedef", exact: true });
+    await expect(panel).toContainText("12.400 / 50.000 token");
+    const padding = await panel.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return Math.min(
+        ...[style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft].map(
+          parseFloat,
+        ),
       );
     });
-  }
+    expect(padding).toBeGreaterThanOrEqual(8);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await mkdir("temp/verification/codex-goal-popover", { recursive: true });
+    await page.screenshot({
+      path: `temp/verification/codex-goal-popover/${dark ? "dark" : "light"}-${width}.png`,
+    });
+    await panel.getByRole("button", { name: "Duraklat", exact: true }).click();
+    await expect(row).toHaveAttribute("data-provider-goal", "paused");
+    await panel.getByRole("button", { name: "Hedefe devam et", exact: true }).click();
+    await expect(row).toHaveAttribute("data-provider-goal", "active");
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
+      "Taslağım burada kalmalı.",
+    );
+    await panel.getByRole("button", { name: "Hedefi temizle", exact: true }).click();
+    await expect(row).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
+      "Taslağım burada kalmalı.",
+    );
+  });
 }
 
 test("goal commands stay locked during work and long objectives remain readable", async ({
@@ -204,81 +204,80 @@ test("project, find, notes and close share one working group", async ({ page }) 
   await expect(page.locator("output")).toContainText("Pane closed");
 });
 
-for (const dark of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`header actions stay fixed with named tooltips ${dark ? "dark" : "light"} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.addInitScript(() => {
-        localStorage.setItem("bycoda.language", "en");
-        localStorage.setItem(
-          "bycoda.projectActions.v1",
-          JSON.stringify({
-            "c:/project": [{ id: "dev", name: "dev", icon: "play", command: "pnpm dev", url: "" }],
-          }),
-        );
-        Object.assign(window, {
-          __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
-          __TAURI_INTERNALS__: {
-            metadata: { currentWebview: { label: "fixture" }, currentWindow: { label: "fixture" } },
-            transformCallback: () => 1,
-            invoke: async (command: string) => (command === "plugin:event|listen" ? 1 : false),
-          },
-        });
-      });
-      await page.goto(
-        `/tests/browser/chat/chat-chrome.html?count=10&caption${dark ? "&dark" : ""}`,
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const dark = theme === "dark";
+  test(`header actions stay fixed with named tooltips ${dark ? "dark" : "light"} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.addInitScript(() => {
+      localStorage.setItem("bycoda.language", "en");
+      localStorage.setItem(
+        "bycoda.projectActions.v1",
+        JSON.stringify({
+          "c:/project": [{ id: "dev", name: "dev", icon: "play", command: "pnpm dev", url: "" }],
+        }),
       );
-      const header = page.locator("header");
-      await expect(header.getByRole("button", { name: "Run dev", exact: true })).toBeVisible();
-      await expect(header.locator("[data-ebg-item]")).toHaveCount(0);
-      await expect(
-        header.getByRole("button", { name: "Close window", exact: true }),
-      ).toHaveAttribute("data-button-tone", "neutral");
-      const buttons = header.getByRole("button");
-      for (let i = 0; i < (await buttons.count()); i++) {
-        const button = buttons.nth(i);
-        const before = await button.boundingBox();
-        await button.hover();
-        const tooltip = page.getByRole("tooltip");
-        // An icon-only action named by its label shows no tooltip that would repeat the name;
-        // only actions with a shortcut or detail do.
-        if (await tooltip.isVisible({ timeout: 1000 }).catch(() => false)) {
-          await expect(tooltip).toContainText(
-            /dev|More actions|Project actions|Open project in|Find in conversation|Notes|Close pane|Minimize|Maximize|Close/,
-          );
-        }
-        const after = await button.boundingBox();
-        expect(after?.width).toBe(before?.width);
-        await page.mouse.move(0, 100);
-        await expect(tooltip).toBeHidden();
-      }
-      await header.screenshot({
-        path: `temp/verification/2026-11-13-titlebar/header-${dark ? "dark" : "light"}-${width}.png`,
+      Object.assign(window, {
+        __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
+        __TAURI_INTERNALS__: {
+          metadata: { currentWebview: { label: "fixture" }, currentWindow: { label: "fixture" } },
+          transformCallback: () => 1,
+          invoke: async (command: string) => (command === "plugin:event|listen" ? 1 : false),
+        },
       });
     });
-  }
+    await page.goto(`/tests/browser/chat/chat-chrome.html?count=10&caption${dark ? "&dark" : ""}`);
+    const header = page.locator("header");
+    await expect(header.getByRole("button", { name: "Run dev", exact: true })).toBeVisible();
+    await expect(header.locator("[data-ebg-item]")).toHaveCount(0);
+    await expect(header.getByRole("button", { name: "Close window", exact: true })).toHaveAttribute(
+      "data-button-tone",
+      "neutral",
+    );
+    const buttons = header.getByRole("button");
+    for (let i = 0; i < (await buttons.count()); i++) {
+      const button = buttons.nth(i);
+      const before = await button.boundingBox();
+      await button.hover();
+      const tooltip = page.getByRole("tooltip");
+      // An icon-only action named by its label shows no tooltip that would repeat the name;
+      // only actions with a shortcut or detail do.
+      if (await tooltip.isVisible({ timeout: 1000 }).catch(() => false)) {
+        await expect(tooltip).toContainText(
+          /dev|More actions|Project actions|Open project in|Find in conversation|Notes|Close pane|Minimize|Maximize|Close/,
+        );
+      }
+      const after = await button.boundingBox();
+      expect(after?.width).toBe(before?.width);
+      await page.mouse.move(0, 100);
+      await expect(tooltip).toBeHidden();
+    }
+    await header.screenshot({
+      path: `temp/verification/2026-11-13-titlebar/header-${dark ? "dark" : "light"}-${width}.png`,
+    });
+  });
 }
 
-for (const dark of [false, true])
-  for (const width of [800, 1280])
-    test(`transcript find surface ${dark ? "dark" : "light"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(`/tests/browser/chat/chat-chrome.html?count=10${dark ? "&dark" : ""}`);
-      await page.getByRole("button", { name: "Find in conversation", exact: true }).click();
-      const search = page.getByRole("search", { name: "Find in conversation" });
-      await expect(search).toBeVisible();
-      await search.getByRole("textbox", { name: "Find in conversation" }).fill("message");
-      const searchBox = (await search.boundingBox())!;
-      for (const label of ["Previous match", "Next match", "Close find"]) {
-        const bounds = (await search.getByRole("button", { name: label }).boundingBox())!;
-        expect(bounds.x + bounds.width).toBeLessThanOrEqual(
-          Math.min(searchBox.x + searchBox.width, width) + 1,
-        );
-      }
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/transcript-find-${dark ? "dark" : "light"}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  const dark = theme === "dark";
+  test(`transcript find surface ${dark ? "dark" : "light"} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/tests/browser/chat/chat-chrome.html?count=10${dark ? "&dark" : ""}`);
+    await page.getByRole("button", { name: "Find in conversation", exact: true }).click();
+    const search = page.getByRole("search", { name: "Find in conversation" });
+    await expect(search).toBeVisible();
+    await search.getByRole("textbox", { name: "Find in conversation" }).fill("message");
+    const searchBox = (await search.boundingBox())!;
+    for (const label of ["Previous match", "Next match", "Close find"]) {
+      const bounds = (await search.getByRole("button", { name: label }).boundingBox())!;
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(
+        Math.min(searchBox.x + searchBox.width, width) + 1,
+      );
+    }
+    await page.screenshot({
+      animations: "disabled",
+      path: `temp/verification/feature-controls/transcript-find-${dark ? "dark" : "light"}-${width}.png`,
     });
+  });
+}

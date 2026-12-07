@@ -157,6 +157,8 @@ export type GitWatchOptions = {
   now?: () => number;
   exists?: (path: string) => boolean;
   isDirectory?: (path: string) => Promise<boolean>;
+  /** Quiet time that ends a burst; tests on a real repository pass a short one. */
+  settleMs?: number;
 };
 
 type Entry = {
@@ -192,6 +194,7 @@ export class GitWatches {
   private readonly now: () => number;
   private readonly exists: (path: string) => boolean;
   private readonly isDirectory: (path: string) => Promise<boolean>;
+  private readonly settleMs: number;
 
   constructor(private readonly options: GitWatchOptions = {}) {
     this.watchPath = options.watch ?? nodeWatch;
@@ -199,6 +202,7 @@ export class GitWatches {
     this.now = options.now ?? Date.now;
     this.exists = options.exists ?? existsSync;
     this.isDirectory = options.isDirectory ?? (async (path) => (await stat(path)).isDirectory());
+    this.settleMs = options.settleMs ?? SETTLE_MS;
   }
 
   /** Starts watching `cwd`, or keeps its watch alive. */
@@ -418,7 +422,7 @@ export class GitWatches {
     entry.pending.index ||= change.index;
     entry.pending.refs ||= change.refs;
     clearTimeout(entry.timer);
-    const delay = Math.max(0, Math.min(SETTLE_MS, MAX_DELAY_MS - (now - entry.firstAt)));
+    const delay = Math.max(0, Math.min(this.settleMs, MAX_DELAY_MS - (now - entry.firstAt)));
     entry.timer = setTimeout(() => this.flush(entry), delay);
     entry.timer.unref();
   }

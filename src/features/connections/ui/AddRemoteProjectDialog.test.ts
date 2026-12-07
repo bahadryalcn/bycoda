@@ -66,6 +66,7 @@ afterEach(() => {
   container.remove();
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   localStorage.clear();
 });
 
@@ -129,7 +130,8 @@ async function render(onCancel = vi.fn()) {
   );
   for (let i = 0; i < 4; i++)
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+      else await new Promise((resolve) => setTimeout(resolve, 0));
     });
 }
 
@@ -248,12 +250,12 @@ it("retains the old folder during failed navigation and retries the requested fo
     return original(command, input);
   });
   await render();
+  // Faked before the click, so the loading delay that click starts is the one advanced.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   await act(async () => button("code").click());
   // The refresh status stays quiet until the passive loading delay has passed.
   expect(document.body.textContent).not.toContain("Refreshing folders");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, LOADING_DELAY_MS + 100));
-  });
+  await act(async () => vi.advanceTimersByTimeAsync(LOADING_DELAY_MS + 100));
   expect(document.body.textContent).toContain("Refreshing folders");
   expect(button("Open").getAttribute("aria-disabled")).toBe("true");
   await act(async () => fail(new Error("Permission denied")));
@@ -277,12 +279,12 @@ it("does not present an unreadable machine registry as a successful empty result
       ? Promise.reject(new Error("Registry unavailable"))
       : original(command, input),
   );
+  // Faked before the mount, so the quiet window the failed read starts is the one advanced.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   await render();
   // A read problem is shown only once it has lasted the quiet window.
   expect(document.body.textContent).not.toContain("Registry unavailable");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, FAILURE_GRACE_MS + 200));
-  });
+  await act(async () => vi.advanceTimersByTimeAsync(FAILURE_GRACE_MS + 200));
   expect(document.body.textContent).toContain("Registry unavailable");
   expect(document.body.textContent).not.toContain("No computers are connected yet");
   vi.mocked(invoke).mockImplementation(original);

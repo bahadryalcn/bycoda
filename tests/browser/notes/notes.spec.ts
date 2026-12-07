@@ -7,6 +7,7 @@ import {
   files,
   textDrag,
 } from "../support/external-drop";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 test("image picker keeps progress on its button and note content readable", async ({
   page,
@@ -782,124 +783,118 @@ test("exposes all formatting commands directly without an overflow menu", async 
   }
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`note shared frames preserve split draft ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/notes/notes.html?theme=${theme}&saveError`);
-      const mode = width === 1280 ? "Split" : "Source";
-      await page.getByRole("tab", { name: mode, exact: true }).click();
-      const panes = page.locator(".note-editor-pane");
-      await expect(panes).toHaveCount(width === 1280 ? 2 : 1);
-      if (width === 1280) await expect(panes.nth(1)).toHaveCSS("border-inline-start-width", "1px");
-      const editor = panes.first().locator(".cm-content");
-      await editor.click();
-      await page.keyboard.press("Control+End");
-      await page.keyboard.type("\nRetain note draft.");
-      await expect(editor).toContainText("Retain note draft.");
-      const retry = page.getByRole("button", { name: "Retry", exact: true });
-      await expect(retry).toBeVisible();
-      await page.mouse.move(0, 0);
-      await expect(retry).toHaveCSS("text-decoration-line", "underline");
-      await retry.hover();
-      await expect(retry).toHaveCSS("text-decoration-line", "none");
-      await page.screenshot({
-        path: `temp/verification/search-skills-notes/notes-${theme}-${width}.png`,
-      });
-      await retry.click();
-      await expect(retry).toHaveCount(0);
-      await page.getByRole("tab", { name: "Document", exact: true }).click();
-      await page.getByRole("tab", { name: mode, exact: true }).click();
-      await expect(editor).toContainText("Retain note draft.");
-      await page.setViewportSize({ width: 600, height: 900 });
-      await expect(page.locator(".note-mobile-navigation")).toBeVisible();
-      await expect(page.locator(".note-mobile-navigation")).toHaveCSS(
-        "border-block-end-width",
-        "1px",
-      );
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`note shared frames preserve split draft ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/notes/notes.html?theme=${theme}&saveError`);
+    const mode = width === 1280 ? "Split" : "Source";
+    await page.getByRole("tab", { name: mode, exact: true }).click();
+    const panes = page.locator(".note-editor-pane");
+    await expect(panes).toHaveCount(width === 1280 ? 2 : 1);
+    if (width === 1280) await expect(panes.nth(1)).toHaveCSS("border-inline-start-width", "1px");
+    const editor = panes.first().locator(".cm-content");
+    await editor.click();
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type("\nRetain note draft.");
+    await expect(editor).toContainText("Retain note draft.");
+    const retry = page.getByRole("button", { name: "Retry", exact: true });
+    await expect(retry).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(retry).toHaveCSS("text-decoration-line", "underline");
+    await retry.hover();
+    await expect(retry).toHaveCSS("text-decoration-line", "none");
+    await page.screenshot({
+      path: `temp/verification/search-skills-notes/notes-${theme}-${width}.png`,
     });
-  }
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`session notes caller states ${theme} ${width}`, async ({ page }, info) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 900 });
-      await page.addInitScript(
-        (panelWidth) => {
-          localStorage.setItem("bycoda.notesPanelWidth", String(panelWidth));
-        },
-        width === 800 ? 260 : 560,
-      );
-      await page.goto(`/tests/browser/notes/notes.html?panel&theme=${theme}`);
-      const panel = page.getByRole("complementary", { name: "Session notes" });
-      const noteTitle = panel
-        .getByRole("button", { name: "Note title: Release planning" })
-        .locator("[data-layer]");
-      await expect(noteTitle).toBeVisible();
-      expect(
-        await noteTitle.evaluate((title) => title.scrollWidth - title.clientWidth),
-      ).toBeLessThanOrEqual(1);
-      const editor = await sourceEditor(page);
-      await expect(editor).toContainText("Release checklist");
-      await page.getByRole("button", { name: "Switch note", exact: true }).click();
-      const picker = page.getByRole("dialog", { name: "Switch note", exact: true });
-      await expect(picker).toBeVisible();
-      await picker.getByRole("textbox", { name: "Search notes" }).fill("no such note");
-      await expect(picker).toContainText("No matching notes");
-      await page.screenshot({ path: info.outputPath(`notes-picker-${theme}-${width}.png`) });
-      await page.keyboard.press("Escape");
-      await expect(editor).toBeVisible();
-      await expect(panel.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
-      await expect(page.locator(".note-save-status")).toHaveCount(0);
-      await page.screenshot({
-        path: `temp/verification/notes-save-flow/panel-${theme}-${width}.png`,
-      });
-      await page.getByRole("tab", { name: "Document", exact: true }).click();
-      await panel.screenshot({
-        path: `temp/verification/notes-session-writing/document-${theme}-${width}.png`,
-      });
-      await page.goto(`/tests/browser/notes/notes.html?panel&recovery&theme=${theme}`);
-      const recovery = page.locator("[data-note-private-recovery]");
-      await expect(recovery).toContainText("Review changes");
-      await page.screenshot({
-        path: `temp/verification/notes-save-flow/recovery-${theme}-${width}.png`,
-      });
-      await page.goto(`/tests/browser/notes/notes.html?panel&empty&theme=${theme}`);
-      await expect(page.getByText("No notes for this session yet.", { exact: true })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/notes-save-flow/empty-${theme}-${width}.png`,
-      });
-      await page.getByRole("button", { name: "New note", exact: true }).last().click();
-      const writingArea = page.getByRole("textbox", { name: "Note body", exact: true });
-      await expect(writingArea).toBeFocused();
-      const bounds = await writingArea.boundingBox();
-      expect(bounds?.height).toBeGreaterThan(240);
-      await panel.getByRole("button", { name: "Add tag", exact: true }).click();
-      await expect(page.getByRole("textbox", { name: "Add note tag" })).toBeFocused();
-      await writingArea.click({ position: { x: 36, y: 220 } });
-      await expect(writingArea).toBeFocused();
-      await expect(
-        panel.getByRole("button", { name: "Delete note", exact: true }),
-      ).toBeInViewport();
-      await expect(panel.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
-      await panel.screenshot({
-        path: `temp/verification/notes-session-writing/blank-${theme}-${width}.png`,
-      });
-      await page.goto(`/tests/browser/notes/notes.html?panel&pendingNotes&theme=${theme}`);
-      await expect(page.getByText("Loading notes…")).toBeVisible();
-      await page.screenshot({ path: info.outputPath(`notes-loading-${theme}-${width}.png`) });
-      await page.goto(`/tests/browser/notes/notes.html?panel&failedNotes&theme=${theme}`);
-      const failure = page
-        .getByRole("alert")
-        .filter({ hasText: "Could not load or update notes." });
-      await expect(failure).toBeVisible();
-      await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
-      await page.screenshot({ path: info.outputPath(`notes-error-${theme}-${width}.png`) });
-      // The Host's reason sits behind the failure's Details control.
-      await failure.getByRole("button", { name: /^Details/ }).click();
-      await expect(page.getByText(/Fixture notes unavailable/)).toBeVisible();
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+    await page.getByRole("tab", { name: "Document", exact: true }).click();
+    await page.getByRole("tab", { name: mode, exact: true }).click();
+    await expect(editor).toContainText("Retain note draft.");
+    await page.setViewportSize({ width: 600, height: 900 });
+    await expect(page.locator(".note-mobile-navigation")).toBeVisible();
+    await expect(page.locator(".note-mobile-navigation")).toHaveCSS(
+      "border-block-end-width",
+      "1px",
+    );
+  });
+}
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`session notes caller states ${theme} ${width}`, async ({ page }, info) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(
+      (panelWidth) => {
+        localStorage.setItem("bycoda.notesPanelWidth", String(panelWidth));
+      },
+      width === 800 ? 260 : 560,
+    );
+    await page.goto(`/tests/browser/notes/notes.html?panel&theme=${theme}`);
+    const panel = page.getByRole("complementary", { name: "Session notes" });
+    const noteTitle = panel
+      .getByRole("button", { name: "Note title: Release planning" })
+      .locator("[data-layer]");
+    await expect(noteTitle).toBeVisible();
+    expect(
+      await noteTitle.evaluate((title) => title.scrollWidth - title.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    const editor = await sourceEditor(page);
+    await expect(editor).toContainText("Release checklist");
+    await page.getByRole("button", { name: "Switch note", exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "Switch note", exact: true });
+    await expect(picker).toBeVisible();
+    await picker.getByRole("textbox", { name: "Search notes" }).fill("no such note");
+    await expect(picker).toContainText("No matching notes");
+    await page.screenshot({ path: info.outputPath(`notes-picker-${theme}-${width}.png`) });
+    await page.keyboard.press("Escape");
+    await expect(editor).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    await expect(page.locator(".note-save-status")).toHaveCount(0);
+    await page.screenshot({
+      path: `temp/verification/notes-save-flow/panel-${theme}-${width}.png`,
     });
+    await page.getByRole("tab", { name: "Document", exact: true }).click();
+    await panel.screenshot({
+      path: `temp/verification/notes-session-writing/document-${theme}-${width}.png`,
+    });
+    await page.goto(`/tests/browser/notes/notes.html?panel&recovery&theme=${theme}`);
+    const recovery = page.locator("[data-note-private-recovery]");
+    await expect(recovery).toContainText("Review changes");
+    await page.screenshot({
+      path: `temp/verification/notes-save-flow/recovery-${theme}-${width}.png`,
+    });
+    await page.goto(`/tests/browser/notes/notes.html?panel&empty&theme=${theme}`);
+    await expect(page.getByText("No notes for this session yet.", { exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/notes-save-flow/empty-${theme}-${width}.png`,
+    });
+    await page.getByRole("button", { name: "New note", exact: true }).last().click();
+    const writingArea = page.getByRole("textbox", { name: "Note body", exact: true });
+    await expect(writingArea).toBeFocused();
+    const bounds = await writingArea.boundingBox();
+    expect(bounds?.height).toBeGreaterThan(240);
+    await panel.getByRole("button", { name: "Add tag", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Add note tag" })).toBeFocused();
+    await writingArea.click({ position: { x: 36, y: 220 } });
+    await expect(writingArea).toBeFocused();
+    await expect(panel.getByRole("button", { name: "Delete note", exact: true })).toBeInViewport();
+    await expect(panel.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    await panel.screenshot({
+      path: `temp/verification/notes-session-writing/blank-${theme}-${width}.png`,
+    });
+    await page.goto(`/tests/browser/notes/notes.html?panel&pendingNotes&theme=${theme}`);
+    await expect(page.getByText("Loading notes…")).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`notes-loading-${theme}-${width}.png`) });
+    await page.goto(`/tests/browser/notes/notes.html?panel&failedNotes&theme=${theme}`);
+    const failure = page.getByRole("alert").filter({ hasText: "Could not load or update notes." });
+    await expect(failure).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`notes-error-${theme}-${width}.png`) });
+    // The Host's reason sits behind the failure's Details control.
+    await failure.getByRole("button", { name: /^Details/ }).click();
+    await expect(page.getByText(/Fixture notes unavailable/)).toBeVisible();
+  });
 
 test("new session note saves explicitly and leaves no false title recovery when closed", async ({
   page,

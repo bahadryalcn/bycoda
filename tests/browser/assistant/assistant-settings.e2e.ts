@@ -1,6 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page, type Locator } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 // Real production controls, synthetic Host/provider ports. No native or provider acceptance.
 const translations: Record<string, string> = JSON.parse(
@@ -76,13 +77,7 @@ async function assertSettingsGeometry(dialog: Locator, region: Locator) {
   ).toBe(true);
 }
 
-for (const [theme, width] of [
-  ["light", 1280],
-  ["dark", 1280],
-  ["light", 800],
-  ["dark", 800],
-  ["dark", 560],
-] as const)
+for (const { theme, width } of themeByWidth([1280, 800, 560]))
   test(`assistant settings compact row containment ${theme} ${width}`, async ({ page }) => {
     const directory = "temp/verification/assistant-settings";
     await mkdir(directory, { recursive: true });
@@ -171,310 +166,299 @@ async function choose(page: Page, label: string, value: string) {
   await page.getByRole("option", { name: tr(value), exact: true }).click();
 }
 
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`assistant settings reachable sections and retained drafts ${theme} ${width}`, async ({
-      page,
-    }) => {
-      await mkdir(output, { recursive: true });
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?real-controls&desktop&manual&lang=tr&theme=${theme}`,
-      );
-      await page.getByRole("button", { name: tr("Settings"), exact: true }).click();
-      const dialog = page.getByRole("dialog").first();
-      const tab = (name: string) =>
-        dialog.getByRole("tab", {
-          name: tr(
-            (
-              { Schedule: "Work", Projects: "Access", "Computer use": "Access" } as Record<
-                string,
-                string
-              >
-            )[name] ?? name,
-          ),
-          exact: true,
-        });
-      const group = (name: string) =>
-        name === "Computer use"
-          ? dialog
-              .locator("section")
-              .and(dialog.getByRole("region", { name: tr(name), exact: true }))
-          : dialog
-              .locator("section")
-              .filter({
-                has: page.getByRole("heading", {
-                  name: tr(
-                    (
-                      {
-                        Personality: "Conversation",
-                        Conversation: "Conversation",
-                        Jobs: "Work mode",
-                      } as Record<string, string>
-                    )[name] ?? name,
-                  ),
-                  exact: true,
-                }),
-              })
-              .first();
-      const capture = async (name: string) => {
-        const box = (await dialog.boundingBox())!;
-        expect(box.x).toBeGreaterThanOrEqual(0);
-        expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
-        expect(box.y + box.height).toBeLessThanOrEqual(901);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-          true,
-        );
-        // The shared leave dialog exposes Keep editing while the assistant is inert.
-        const actionDialog =
-          name === "unsaved-close"
-            ? page.getByRole("dialog", { name: tr("Save changes before leaving?"), exact: true })
-            : dialog;
-        await expect(
-          actionDialog.getByRole("button", {
-            name: tr(name === "unsaved-close" ? "Keep editing" : "Save"),
-            exact: true,
-          }),
-        ).toBeVisible();
-        await page.screenshot({
-          path: join(output, `${theme}-${width}-${name}.png`),
-          animations: "disabled",
-        });
-      };
-      const sectionCapture = async (name: string, slug: string) => {
-        const section = group(name);
-        await expect(section).toBeVisible();
-        await section.screenshot({
-          path: join(output, `${theme}-${width}-${slug}.png`),
-          animations: "disabled",
-        });
-      };
-      await expect(dialog.getByRole("tab")).toHaveCount(4);
-      await dialog
-        .getByRole("textbox", { name: tr("Assistant name"), exact: true })
-        .fill("Settings fixture");
-      await capture("personal");
-      await sectionCapture("Identity", "identity");
-      await sectionCapture("Personality", "personality");
-      await sectionCapture("Conversation", "conversation");
-
-      const writesBefore = (await requests(page)).filter((r) =>
-        /profile.update|manual.policy|configure|resume|prepare/.test(r.input.op),
-      );
-      // Shared tabs retain keyboard activation and focus while keeping drafts mounted.
-      await tab("Personal").focus();
-      await page.keyboard.press("ArrowRight");
-      await expect(tab("Work")).toHaveAttribute("aria-selected", "true");
-      await expect(
-        dialog.getByRole("button", { name: tr("Manage models"), exact: true }),
-      ).toBeVisible();
-      await capture("work");
-
-      await tab("Schedule").click();
-      const workHours = dialog.getByRole("switch", { name: tr("Work hours"), exact: true });
-      if (!(await workHours.isChecked())) await workHours.click();
-      await choose(page, "Work hours start", "22:00");
-      await choose(page, "Work hours end", "06:00");
-      await capture("schedule");
-      await sectionCapture("Presence and hours", "presence");
-
-      await tab("Projects").click();
-      await capture("projects");
-      const projectPicker = dialog.getByRole("button", {
-        name: new RegExp(`^${tr("Selected projects")}:`),
-      });
-      await expect(projectPicker).toBeEnabled();
-      await projectPicker.click();
-      await expect(page.getByRole("option", { name: /Upstream/ })).toContainText("/fixture");
-      await page.screenshot({
-        path: join(output, `${theme}-${width}-project-picker.png`),
-        animations: "disabled",
-      });
-      await page.keyboard.press("Escape");
-      await sectionCapture("Manual session supervision", "manual-supervision");
-
-      await tab("Computer use").click();
-      const helperOptions = dialog.locator("summary").getByText(tr("Advanced helper settings"), {
-        exact: true,
-      });
-      const helperPath = dialog.getByRole("textbox", {
-        name: tr("Helper file"),
-        exact: true,
-      });
-      await expect(
-        dialog.getByRole("switch", { name: tr("Enable computer use"), exact: true }),
-      ).not.toBeChecked();
-      // Emergency stop is offered only while computer use is on.
-      await expect(
-        dialog.getByRole("button", { name: tr("Stop computer use"), exact: true }),
-      ).toHaveCount(0);
-      await capture("computer");
-      await helperOptions.click();
-      await expect(
-        dialog.getByRole("switch", { name: tr("Allow physical input"), exact: true }),
-      ).not.toBeChecked();
-      await expect(helperPath).toBeVisible();
-      await helperPath.scrollIntoViewIfNeeded();
-      await capture("computer-helper-expanded");
-      await sectionCapture("Computer use", "computer-all");
-
-      await tab("Advanced").click();
-      const supervisorLimits = dialog.locator("summary").getByText(tr("Supervisor limits"), {
-        exact: true,
-      });
-      await supervisorLimits.click();
-      await dialog
-        .getByRole("spinbutton", { name: tr("Reserve per review"), exact: true })
-        .fill("9000");
-      await dialog
-        .getByRole("spinbutton", {
-          name: tr("Summary every"),
-          exact: true,
-        })
-        .fill("25");
-      await capture("advanced");
-      await sectionCapture("Cost and context", "cost");
-      await sectionCapture("Retention and usage", "retention");
-
-      await tab("Work").click();
-      await expect(
-        dialog.getByRole("button", { name: tr("Manage models"), exact: true }),
-      ).toBeVisible();
-      await tab("Personal").click();
-      await expect(
-        dialog.getByRole("textbox", { name: tr("Assistant name"), exact: true }),
-      ).toHaveValue("Settings fixture");
-      expect(
-        (await requests(page)).filter((r) =>
-          /profile.update|manual.policy|configure|resume|prepare/.test(r.input.op),
+for (const { theme, width } of themeByWidth([1280, 800]))
+  test(`assistant settings reachable sections and retained drafts ${theme} ${width}`, async ({
+    page,
+  }) => {
+    await mkdir(output, { recursive: true });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/assistant/assistant-room.html?real-controls&desktop&manual&lang=tr&theme=${theme}`,
+    );
+    await page.getByRole("button", { name: tr("Settings"), exact: true }).click();
+    const dialog = page.getByRole("dialog").first();
+    const tab = (name: string) =>
+      dialog.getByRole("tab", {
+        name: tr(
+          (
+            { Schedule: "Work", Projects: "Access", "Computer use": "Access" } as Record<
+              string,
+              string
+            >
+          )[name] ?? name,
         ),
-      ).toEqual(writesBefore);
-      await tab("Advanced").click();
-      const reservation = dialog.getByRole("spinbutton", {
-        name: tr("Reserve per review"),
         exact: true,
       });
-      await reservation.fill("1");
-      await supervisorLimits.click();
-      await tab("Personal").click();
-      await dialog.getByRole("button", { name: tr("Save"), exact: true }).click();
-      await expect(tab("Advanced")).toHaveAttribute("aria-selected", "true");
-      await expect(reservation).toBeVisible();
-      expect((await requests(page)).filter((r) => r.input.op === "profile.update")).toHaveLength(0);
-      await reservation.fill("9000");
-      await dialog.getByRole("button", { name: tr("Save"), exact: true }).click();
-      await expect(dialog.getByRole("button", { name: tr("Saved"), exact: true })).toBeVisible();
-      expect(await page.evaluate(() => (window as any).__setupProfile)).toMatchObject({
-        name: "Settings fixture",
-        activeStart: 22,
-        activeEnd: 6,
-        perWakeTokenCap: 9000,
-        summaryRefreshMessages: 25,
-      });
-      // Models are managed globally; saving the assistant cannot rewrite their pool.
-      expect((await requests(page)).filter((r) => r.input.op === "models.pool.set")).toHaveLength(
-        0,
-      );
-      await tab("Personal").click();
-      const unsavedAddress = dialog.getByRole("textbox", {
-        name: tr("How should I address you?"),
-        exact: true,
-      });
-      await unsavedAddress.fill("Retained unsaved address");
-      await dialog.getByRole("button", { name: tr("Close"), exact: true }).click();
-      const leaveGuard = page.getByRole("dialog", {
-        name: tr("Save changes before leaving?"),
-        exact: true,
-      });
-      await expect(leaveGuard).toBeVisible();
-      await capture("unsaved-close");
-      const profileWritesBeforeKeepEditing = (await requests(page)).filter(
-        (request) => request.input.op === "profile.update",
-      );
-      await leaveGuard.getByRole("button", { name: tr("Keep editing"), exact: true }).click();
-      await expect(leaveGuard).toHaveCount(0);
-      await expect(dialog).toBeVisible();
-      await expect(unsavedAddress).toHaveValue("Retained unsaved address");
-      expect(
-        (await requests(page)).filter((request) => request.input.op === "profile.update"),
-      ).toEqual(profileWritesBeforeKeepEditing);
-      await dialog.getByRole("button", { name: tr("Close"), exact: true }).click();
-      const discard = leaveGuard.getByRole("button", {
-        name: tr("Discard and leave"),
-        exact: true,
-      });
-      await expect(discard).toBeVisible();
-      await discard.click();
-      await expect(dialog).toHaveCount(0);
-    });
-
-// Production settings and shared Button; synthetic Host receipts, no installed-app acceptance.
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`assistant save feedback ${theme} ${width}`, async ({ page }) => {
-      const captureOutput = "temp/verification/action-feedback";
-      await mkdir(captureOutput, { recursive: true });
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?real-controls&desktop&manual&theme=${theme}`,
-      );
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
-      const dialog = page.getByRole("dialog").first();
-      await dialog
-        .getByRole("textbox", { name: "Assistant name", exact: true })
-        .fill("Emir updated");
-      await dialog.getByRole("tab", { name: "Work", exact: true }).click();
-      await dialog.getByRole("button", { name: "Save", exact: true }).click();
-      const saved = dialog.getByRole("button", { name: "Saved", exact: true });
-      await expect(saved).toBeVisible();
-      await expect(saved).toBeDisabled();
-      await expect(saved).toHaveText("Saved");
-      await expect(dialog.getByText("Profile settings saved.", { exact: true })).toHaveCount(0);
-      await expect(dialog.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    const group = (name: string) =>
+      name === "Computer use"
+        ? dialog.locator("section").and(dialog.getByRole("region", { name: tr(name), exact: true }))
+        : dialog
+            .locator("section")
+            .filter({
+              has: page.getByRole("heading", {
+                name: tr(
+                  (
+                    {
+                      Personality: "Conversation",
+                      Conversation: "Conversation",
+                      Jobs: "Work mode",
+                    } as Record<string, string>
+                  )[name] ?? name,
+                ),
+                exact: true,
+              }),
+            })
+            .first();
+    const capture = async (name: string) => {
+      const box = (await dialog.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(901);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
+      // The shared leave dialog exposes Keep editing while the assistant is inert.
+      const actionDialog =
+        name === "unsaved-close"
+          ? page.getByRole("dialog", { name: tr("Save changes before leaving?"), exact: true })
+          : dialog;
+      await expect(
+        actionDialog.getByRole("button", {
+          name: tr(name === "unsaved-close" ? "Keep editing" : "Save"),
+          exact: true,
+        }),
+      ).toBeVisible();
       await page.screenshot({
-        path: join(captureOutput, `assistant-saved-${theme}-${width}.png`),
+        path: join(output, `${theme}-${width}-${name}.png`),
         animations: "disabled",
       });
-      await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
-      await dialog
-        .getByRole("textbox", { name: "Assistant name", exact: true })
-        .fill("Updated Emir");
-      await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
-      await expect(saved).toHaveCount(0);
+    };
+    const sectionCapture = async (name: string, slug: string) => {
+      const section = group(name);
+      await expect(section).toBeVisible();
+      await section.screenshot({
+        path: join(output, `${theme}-${width}-${slug}.png`),
+        animations: "disabled",
+      });
+    };
+    await expect(dialog.getByRole("tab")).toHaveCount(4);
+    await dialog
+      .getByRole("textbox", { name: tr("Assistant name"), exact: true })
+      .fill("Settings fixture");
+    await capture("personal");
+    await sectionCapture("Identity", "identity");
+    await sectionCapture("Personality", "personality");
+    await sectionCapture("Conversation", "conversation");
+
+    const writesBefore = (await requests(page)).filter((r) =>
+      /profile.update|manual.policy|configure|resume|prepare/.test(r.input.op),
+    );
+    // Shared tabs retain keyboard activation and focus while keeping drafts mounted.
+    await tab("Personal").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(tab("Work")).toHaveAttribute("aria-selected", "true");
+    await expect(
+      dialog.getByRole("button", { name: tr("Manage models"), exact: true }),
+    ).toBeVisible();
+    await capture("work");
+
+    await tab("Schedule").click();
+    const workHours = dialog.getByRole("switch", { name: tr("Work hours"), exact: true });
+    if (!(await workHours.isChecked())) await workHours.click();
+    await choose(page, "Work hours start", "22:00");
+    await choose(page, "Work hours end", "06:00");
+    await capture("schedule");
+    await sectionCapture("Presence and hours", "presence");
+
+    await tab("Projects").click();
+    await capture("projects");
+    const projectPicker = dialog.getByRole("button", {
+      name: new RegExp(`^${tr("Selected projects")}:`),
     });
+    await expect(projectPicker).toBeEnabled();
+    await projectPicker.click();
+    await expect(page.getByRole("option", { name: /Upstream/ })).toContainText("/fixture");
+    await page.screenshot({
+      path: join(output, `${theme}-${width}-project-picker.png`),
+      animations: "disabled",
+    });
+    await page.keyboard.press("Escape");
+    await sectionCapture("Manual session supervision", "manual-supervision");
+
+    await tab("Computer use").click();
+    const helperOptions = dialog.locator("summary").getByText(tr("Advanced helper settings"), {
+      exact: true,
+    });
+    const helperPath = dialog.getByRole("textbox", {
+      name: tr("Helper file"),
+      exact: true,
+    });
+    await expect(
+      dialog.getByRole("switch", { name: tr("Enable computer use"), exact: true }),
+    ).not.toBeChecked();
+    // Emergency stop is offered only while computer use is on.
+    await expect(
+      dialog.getByRole("button", { name: tr("Stop computer use"), exact: true }),
+    ).toHaveCount(0);
+    await capture("computer");
+    await helperOptions.click();
+    await expect(
+      dialog.getByRole("switch", { name: tr("Allow physical input"), exact: true }),
+    ).not.toBeChecked();
+    await expect(helperPath).toBeVisible();
+    await helperPath.scrollIntoViewIfNeeded();
+    await capture("computer-helper-expanded");
+    await sectionCapture("Computer use", "computer-all");
+
+    await tab("Advanced").click();
+    const supervisorLimits = dialog.locator("summary").getByText(tr("Supervisor limits"), {
+      exact: true,
+    });
+    await supervisorLimits.click();
+    await dialog
+      .getByRole("spinbutton", { name: tr("Reserve per review"), exact: true })
+      .fill("9000");
+    await dialog
+      .getByRole("spinbutton", {
+        name: tr("Summary every"),
+        exact: true,
+      })
+      .fill("25");
+    await capture("advanced");
+    await sectionCapture("Cost and context", "cost");
+    await sectionCapture("Retention and usage", "retention");
+
+    await tab("Work").click();
+    await expect(
+      dialog.getByRole("button", { name: tr("Manage models"), exact: true }),
+    ).toBeVisible();
+    await tab("Personal").click();
+    await expect(
+      dialog.getByRole("textbox", { name: tr("Assistant name"), exact: true }),
+    ).toHaveValue("Settings fixture");
+    expect(
+      (await requests(page)).filter((r) =>
+        /profile.update|manual.policy|configure|resume|prepare/.test(r.input.op),
+      ),
+    ).toEqual(writesBefore);
+    await tab("Advanced").click();
+    const reservation = dialog.getByRole("spinbutton", {
+      name: tr("Reserve per review"),
+      exact: true,
+    });
+    await reservation.fill("1");
+    await supervisorLimits.click();
+    await tab("Personal").click();
+    await dialog.getByRole("button", { name: tr("Save"), exact: true }).click();
+    await expect(tab("Advanced")).toHaveAttribute("aria-selected", "true");
+    await expect(reservation).toBeVisible();
+    expect((await requests(page)).filter((r) => r.input.op === "profile.update")).toHaveLength(0);
+    await reservation.fill("9000");
+    await dialog.getByRole("button", { name: tr("Save"), exact: true }).click();
+    await expect(dialog.getByRole("button", { name: tr("Saved"), exact: true })).toBeVisible();
+    expect(await page.evaluate(() => (window as any).__setupProfile)).toMatchObject({
+      name: "Settings fixture",
+      activeStart: 22,
+      activeEnd: 6,
+      perWakeTokenCap: 9000,
+      summaryRefreshMessages: 25,
+    });
+    // Models are managed globally; saving the assistant cannot rewrite their pool.
+    expect((await requests(page)).filter((r) => r.input.op === "models.pool.set")).toHaveLength(0);
+    await tab("Personal").click();
+    const unsavedAddress = dialog.getByRole("textbox", {
+      name: tr("How should I address you?"),
+      exact: true,
+    });
+    await unsavedAddress.fill("Retained unsaved address");
+    await dialog.getByRole("button", { name: tr("Close"), exact: true }).click();
+    const leaveGuard = page.getByRole("dialog", {
+      name: tr("Save changes before leaving?"),
+      exact: true,
+    });
+    await expect(leaveGuard).toBeVisible();
+    await capture("unsaved-close");
+    const profileWritesBeforeKeepEditing = (await requests(page)).filter(
+      (request) => request.input.op === "profile.update",
+    );
+    await leaveGuard.getByRole("button", { name: tr("Keep editing"), exact: true }).click();
+    await expect(leaveGuard).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(unsavedAddress).toHaveValue("Retained unsaved address");
+    expect(
+      (await requests(page)).filter((request) => request.input.op === "profile.update"),
+    ).toEqual(profileWritesBeforeKeepEditing);
+    await dialog.getByRole("button", { name: tr("Close"), exact: true }).click();
+    const discard = leaveGuard.getByRole("button", {
+      name: tr("Discard and leave"),
+      exact: true,
+    });
+    await expect(discard).toBeVisible();
+    await discard.click();
+    await expect(dialog).toHaveCount(0);
+  });
+
+// Production settings and shared Button; synthetic Host receipts, no installed-app acceptance.
+for (const { theme, width } of themeByWidth([1280, 800]))
+  test(`assistant save feedback ${theme} ${width}`, async ({ page }) => {
+    const captureOutput = "temp/verification/action-feedback";
+    await mkdir(captureOutput, { recursive: true });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/assistant/assistant-room.html?real-controls&desktop&manual&theme=${theme}`,
+    );
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const dialog = page.getByRole("dialog").first();
+    await dialog.getByRole("textbox", { name: "Assistant name", exact: true }).fill("Emir updated");
+    await dialog.getByRole("tab", { name: "Work", exact: true }).click();
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const saved = dialog.getByRole("button", { name: "Saved", exact: true });
+    await expect(saved).toBeVisible();
+    await expect(saved).toBeDisabled();
+    await expect(saved).toHaveText("Saved");
+    await expect(dialog.getByText("Profile settings saved.", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({
+      path: join(captureOutput, `assistant-saved-${theme}-${width}.png`),
+      animations: "disabled",
+    });
+    await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
+    await dialog.getByRole("textbox", { name: "Assistant name", exact: true }).fill("Updated Emir");
+    await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+    await expect(saved).toHaveCount(0);
+  });
 
 // Model pool editor captures (English copy; synthetic Host and usage-limits ports).
 const poolOutput = "temp/verification/2026-11-10-voice-operator";
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`assistant global model management link ${theme} ${width}`, async ({ page }) => {
-      await mkdir(poolOutput, { recursive: true });
-      await page.setViewportSize({ width, height: 1500 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?real-controls&desktop&manual&theme=${theme}`,
-      );
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
-      const dialog = page.getByRole("dialog").first();
-      await dialog.getByRole("tab", { name: "Work", exact: true }).click();
-      const models = dialog.getByRole("button", { name: "Manage models", exact: true });
-      await expect(models).toHaveCount(1);
-      await expect(dialog.getByRole("heading", { name: "Models", exact: true })).toHaveCount(0);
-      await models.scrollIntoViewIfNeeded();
-      await page.screenshot({
-        path: join(poolOutput, `pool-${theme}-${width}.png`),
-        animations: "disabled",
-      });
-      await page.evaluate(() => {
-        window.addEventListener("bycoda:open-models-settings", (event) => {
-          (window as any).__openedModelsTab = (event as CustomEvent).detail;
-        });
-      });
-      await models.click();
-      expect(await page.evaluate(() => (window as any).__openedModelsTab)).toBe("roles");
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+for (const { theme, width } of themeByWidth([1280, 800]))
+  test(`assistant global model management link ${theme} ${width}`, async ({ page }) => {
+    await mkdir(poolOutput, { recursive: true });
+    await page.setViewportSize({ width, height: 1500 });
+    await page.goto(
+      `/tests/browser/assistant/assistant-room.html?real-controls&desktop&manual&theme=${theme}`,
+    );
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const dialog = page.getByRole("dialog").first();
+    await dialog.getByRole("tab", { name: "Work", exact: true }).click();
+    const models = dialog.getByRole("button", { name: "Manage models", exact: true });
+    await expect(models).toHaveCount(1);
+    await expect(dialog.getByRole("heading", { name: "Models", exact: true })).toHaveCount(0);
+    await models.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: join(poolOutput, `pool-${theme}-${width}.png`),
+      animations: "disabled",
     });
+    await page.evaluate(() => {
+      window.addEventListener("bycoda:open-models-settings", (event) => {
+        (window as any).__openedModelsTab = (event as CustomEvent).detail;
+      });
+    });
+    await models.click();
+    expect(await page.evaluate(() => (window as any).__openedModelsTab)).toBe("roles");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });

@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { hostTestSelection, portableHostTests } from "./host-test-selection.mjs";
+import { hostTestSelection, macosHostTests, portableHostTests } from "./host-test-selection.mjs";
 
 test("only unchanged reviewed graphs move out of all-OS integration coverage", () => {
   const root = mkdtempSync(join(tmpdir(), "bycoda-host-selection-"));
@@ -44,6 +44,68 @@ test("only unchanged reviewed graphs move out of all-OS integration coverage", (
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("the macOS scope keeps tests that name macOS or import a Host source branching on darwin", () => {
+  const root = mkdtempSync(join(tmpdir(), "bycoda-host-macos-"));
+  const write = (file, text) => writeFileSync(join(root, file), text);
+  try {
+    mkdirSync(join(root, "host/feature/node_modules/pkg"), { recursive: true });
+    mkdirSync(join(root, "host/folder"));
+    mkdirSync(join(root, "src"));
+    write("host/plain.ts", "export const plain = 1;\n");
+    write("host/branch.ts", 'export const mac = process.platform === "darwin";\n');
+    write("host/folder/index.ts", "export const open = process.platform === 'darwin';\n");
+    write("host/deep.ts", 'export { mac } from "./branch.js";\n');
+    write("src/shared.ts", 'export type Platform = "darwin" | "linux";\n');
+    write("host/plain.test.ts", 'import { plain } from "./plain";\n');
+    write("host/named.test.ts", 'import { plain } from "./plain";\n// reads the Keychain\n');
+    write("host/feature/js.test.ts", 'import { mac } from "../branch.js";\n');
+    write("host/feature/dynamic.test.ts", 'const load = () => import("../folder");\n');
+    write("host/feature/mocked.test.ts", 'vi.mock("../branch", () => ({}));\n');
+    write("host/feature/node_modules/pkg/pkg.test.ts", "// darwin\n");
+    // Only a test's own imports count, and only Host sources.
+    write("host/deep.test.ts", 'import { mac } from "./deep";\n');
+    write("host/shared.test.ts", 'import type { Platform } from "../src/shared";\n');
+    write("host/portable.test.ts", "// launchd\n");
+    const selected = [
+      "host/feature/dynamic.test.ts",
+      "host/feature/js.test.ts",
+      "host/named.test.ts",
+      "host/portable.test.ts",
+    ];
+    assert.deepEqual(macosHostTests(root), selected);
+    const text = "// launchd\n";
+    const manifest = {
+      schemaVersion: 1,
+      tests: [
+        {
+          file: "host/portable.test.ts",
+          sources: { "host/portable.test.ts": createHash("sha256").update(text).digest("hex") },
+        },
+      ],
+    };
+    // macOS runs integration after the merge, so the subset never adds a portable file.
+    assert.deepEqual(hostTestSelection("macos", root, manifest), {
+      include: selected.slice(0, 3),
+      exclude: [],
+    });
+    for (const file of selected.slice(0, 3)) write(file, "export {};\n");
+    assert.deepEqual(hostTestSelection("macos", root, manifest).include, [
+      "host/__no_macos_specific_tests__.test.ts",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the maintained macOS scope is a real, bounded subset of the Host tests", () => {
+  const { include, exclude } = hostTestSelection("macos");
+  assert.deepEqual(exclude, []);
+  assert(include.includes("host/native-authority/deployment.test.ts"));
+  assert(include.every((file) => /^host\/.+\.test\.ts$/.test(file)));
+  // The scope exists to spare the scarce macOS runners; past this it no longer does.
+  assert(include.length > 40 && include.length < 400, `macOS scope: ${include.length} files`);
 });
 
 test("invalid scopes and ambiguous or escaping review entries fail closed", () => {

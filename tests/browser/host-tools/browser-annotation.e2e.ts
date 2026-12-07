@@ -6,6 +6,7 @@ import { WebSocket } from "ws";
 import { attachBrowserMedia } from "../../../host/browser/browser-media";
 import { SharedBrowser, type BrowserLoader } from "../../../host/browser/shared-browser";
 import type { BrowserAnnotationCapture } from "../../../src/shared/lib/browserAnnotation";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const site =
   "http://127.0.0.1:1444/tests/browser/host-tools/browser-element-target.html?token=fixture-url-token#private-fragment";
@@ -645,8 +646,8 @@ test("real browser preserves frame identity, validates parent and exact capture 
   }
 });
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
+{
+  for (const { theme, width } of themeByWidth([1280, 800])) {
     test(`inspector ${theme} ${width}`, async ({ page, browser }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(
@@ -1160,7 +1161,7 @@ test("preview recovers from stale input after Chromium navigates to an HTTP 503 
     await image.press("Enter");
     await expect
       .poll(() => f.calls.find((call) => call.method === "browser.input")?.failure)
-      .toBe("Error: Browser document changed. Refresh before interacting.");
+      .toBe("HostDomainRefusalError: Browser document changed. Refresh before interacting.");
     expect(navigationStatus).toBe(503);
     await expect(image).not.toHaveAttribute("src", oldFrame);
     await expect(image).toHaveAttribute("tabindex", "0");

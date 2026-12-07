@@ -67,7 +67,15 @@ export class LiveStreamObs {
   private nextProbe = 0;
   private pendingProbe?: Promise<unknown>;
 
-  constructor(private readonly secrets: SecretValueStore) {}
+  private readonly pause: (ms: number) => Promise<unknown>;
+
+  /** `options.delay` replaces the wait between probes in tests; request timeouts stay on the real timer. */
+  constructor(
+    private readonly secrets: SecretValueStore,
+    options: { delay?: (ms: number) => Promise<unknown> } = {},
+  ) {
+    this.pause = options.delay ?? ((ms) => delay(ms));
+  }
 
   configureView(configured: boolean) {
     this.observed = { configured };
@@ -192,7 +200,7 @@ export class LiveStreamObs {
       });
       child.unref();
       for (let attempt = 0; attempt < 12; attempt++) {
-        await delay(750);
+        await this.pause(750);
         if (await this.withObs(async () => true, 1_000).catch(() => false)) break;
       }
     }
@@ -376,7 +384,7 @@ export class LiveStreamObs {
       if (plan.vertical) await this.vertical(client, "start_streaming");
       let active = await this.activeCanvases(client, canvases);
       for (let probe = 0; probe < 12 && !this.allActive(active, canvases); probe++) {
-        await delay(250);
+        await this.pause(250);
         assertConnected();
         active = await this.activeCanvases(client, canvases);
       }
@@ -434,7 +442,7 @@ export class LiveStreamObs {
       // OBS and Aitum stop asynchronously: the output stays active until the encoder flushes.
       let after = await this.activeCanvases(client, canvases);
       for (let probe = 0; probe < 40 && (after.horizontal || after.vertical); probe++) {
-        await delay(250);
+        await this.pause(250);
         assertConnected();
         after = await this.activeCanvases(client, canvases);
       }

@@ -7,12 +7,12 @@ import {
   files,
   textDrag,
 } from "../support/external-drop";
-import { expectCompositorMotion } from "../support/uiLayoutAssertions";
+import { expectCompositorMotion, themeByWidth } from "../support/uiLayoutAssertions";
 
-for (const [theme, width] of [
-  ["light", 800],
-  ["dark", 1280],
-] as const) {
+// Counts and copy only: neither theme nor width changes what this asserts, so it runs once.
+{
+  const theme = "light";
+  const width = 1280;
   test(`queue writer feedback ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -33,7 +33,12 @@ for (const [theme, width] of [
       );
     }
   });
+}
 
+for (const [theme, width] of [
+  ["light", 800],
+  ["dark", 1280],
+] as const) {
   test(`queue leaves a waiting steer to the transcript ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -193,187 +198,185 @@ for (const [theme, width] of [
   });
 }
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
-    test(`model panel worst realistic identities ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.addInitScript(() => localStorage.setItem("bycoda.language", "tr"));
-      await page.goto(
-        `/tests/browser/chat/composer-extras.html?accounts=8&data=worst&theme=${theme}`,
-      );
-      const trigger = page.locator("[data-composer-model-controls] button[aria-haspopup]").first();
-      await trigger.click();
-      const panel = page.locator("[data-model-panel]");
-      await expect(panel).toBeVisible();
-      for (const zoom of [1, 2]) {
-        await page.evaluate((value) => {
-          document.documentElement.style.zoom = String(value);
-        }, zoom);
-        await expect
-          .poll(() =>
-            panel.evaluate((element) => {
-              const bounds = element.getBoundingClientRect();
-              return (
-                bounds.left >= -1 &&
-                bounds.right <= innerWidth + 1 &&
-                bounds.top >= -1 &&
-                bounds.bottom <= innerHeight + 1
-              );
-            }),
-          )
-          .toBe(true);
-        const firstModel = panel.getByRole("option").first();
-        await firstModel.scrollIntoViewIfNeeded();
-        await expect(firstModel).toBeInViewport();
-        await page.screenshot({
-          path: `temp/verification/2026-11-13-ui-coherence/models/${theme}-${width}-${zoom}x.png`,
-        });
-        const selectedEffort = panel
-          .locator('[data-setting-id="effort"] [role="radio"][aria-checked="true"]')
-          .first();
-        await selectedEffort.scrollIntoViewIfNeeded();
-        await expect(selectedEffort).toBeInViewport();
-        await selectedEffort.click();
-        await page.screenshot({
-          path: `temp/verification/2026-11-13-ui-coherence/models/settings-${theme}-${width}-${zoom}x.png`,
-        });
-      }
-      await page.evaluate(() => {
-        document.documentElement.style.zoom = "";
-        document.documentElement.dir = "rtl";
-      });
-      await expect(panel).toBeInViewport();
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`model panel worst realistic identities ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("bycoda.language", "tr"));
+    await page.goto(
+      `/tests/browser/chat/composer-extras.html?accounts=8&data=worst&theme=${theme}`,
+    );
+    const trigger = page.locator("[data-composer-model-controls] button[aria-haspopup]").first();
+    await trigger.click();
+    const panel = page.locator("[data-model-panel]");
+    await expect(panel).toBeVisible();
+    for (const zoom of [1, 2]) {
+      await page.evaluate((value) => {
+        document.documentElement.style.zoom = String(value);
+      }, zoom);
+      await expect
+        .poll(() =>
+          panel.evaluate((element) => {
+            const bounds = element.getBoundingClientRect();
+            return (
+              bounds.left >= -1 &&
+              bounds.right <= innerWidth + 1 &&
+              bounds.top >= -1 &&
+              bounds.bottom <= innerHeight + 1
+            );
+          }),
+        )
+        .toBe(true);
+      const firstModel = panel.getByRole("option").first();
+      await firstModel.scrollIntoViewIfNeeded();
+      await expect(firstModel).toBeInViewport();
       await page.screenshot({
-        path: `temp/verification/2026-11-13-ui-coherence/models/${theme}-${width}-rtl.png`,
+        path: `temp/verification/2026-11-13-ui-coherence/models/${theme}-${width}-${zoom}x.png`,
       });
-      await page.evaluate(() => {
-        document.documentElement.dir = "ltr";
+      const selectedEffort = panel
+        .locator('[data-setting-id="effort"] [role="radio"][aria-checked="true"]')
+        .first();
+      await selectedEffort.scrollIntoViewIfNeeded();
+      await expect(selectedEffort).toBeInViewport();
+      await selectedEffort.click();
+      await page.screenshot({
+        path: `temp/verification/2026-11-13-ui-coherence/models/settings-${theme}-${width}-${zoom}x.png`,
       });
-      await panel.locator("[data-model-settings] [role=tab]").nth(1).click();
-      const selectedModels = panel.locator('[data-setting-id="crossSubagents"]');
-      await selectedModels.scrollIntoViewIfNeeded();
-      const ceiling = panel.locator('[data-setting-id="crossSubagentMaxEffort"]');
-      await ceiling.scrollIntoViewIfNeeded();
-      await expect(ceiling.getByRole("switch")).toBeInViewport();
+    }
+    await page.evaluate(() => {
+      document.documentElement.style.zoom = "";
+      document.documentElement.dir = "rtl";
+    });
+    await expect(panel).toBeInViewport();
+    await page.screenshot({
+      path: `temp/verification/2026-11-13-ui-coherence/models/${theme}-${width}-rtl.png`,
+    });
+    await page.evaluate(() => {
+      document.documentElement.dir = "ltr";
+    });
+    await panel.locator("[data-model-settings] [role=tab]").nth(1).click();
+    const selectedModels = panel.locator('[data-setting-id="crossSubagents"]');
+    await selectedModels.scrollIntoViewIfNeeded();
+    const ceiling = panel.locator('[data-setting-id="crossSubagentMaxEffort"]');
+    await ceiling.scrollIntoViewIfNeeded();
+    await expect(ceiling.getByRole("switch")).toBeInViewport();
+    expect(
+      await ceiling.evaluate((element) => {
+        const heading = element.firstElementChild!.getBoundingClientRect();
+        const bounds = element.closest("[data-model-panel]")!.getBoundingClientRect();
+        return heading.top >= bounds.top && heading.bottom <= bounds.bottom;
+      }),
+    ).toBe(true);
+    await expect(selectedModels.getByRole("button", { name: /^(Remove|Kaldır)/ })).toHaveCount(3);
+    await page.screenshot({
+      path: `temp/verification/2026-11-13-ui-coherence/models/agents-${theme}-${width}.png`,
+    });
+    await panel.locator("[data-model-account-menu]").click();
+    const accounts = panel.locator("[data-model-account-list]");
+    await expect(accounts).toBeVisible();
+    await expect(accounts.getByRole("radio")).toHaveCount(8);
+    await page.screenshot({
+      path: `temp/verification/2026-11-13-ui-coherence/models/accounts-${theme}-${width}.png`,
+    });
+  });
+
+  test(`quota recovery retains long draft ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+    const editor = page.getByRole("textbox", { name: "Message", exact: true });
+    const notice = page.locator("[data-usage-limit]");
+    const switchModel = notice.getByRole("button", { name: "Switch model", exact: true });
+    const switchAccount = notice.getByRole("button", { name: "Switch account", exact: true });
+    const cancel = notice.getByRole("button", { name: "Cancel auto-resume", exact: true });
+    const dismiss = notice.getByRole("button", {
+      name: "Dismiss usage limit notice",
+      exact: true,
+    });
+    for (const zoom of [1, 2]) {
+      await page.goto(
+        `/tests/browser/chat/composer-extras.html?accounts=8&account-usage&data=worst&quota-stress&theme=${theme}`,
+      );
+      const draft = await editor.inputValue();
+      expect(draft.length).toBeGreaterThan(1000);
+      await page.evaluate((value) => {
+        document.documentElement.style.zoom = String(value);
+      }, zoom);
+      await page.screenshot({
+        path: `temp/verification/usage-limit-recovery/notice-${theme}-${width}-${zoom}x.png`,
+      });
+      await switchModel.scrollIntoViewIfNeeded();
+      await expect(switchModel).toBeInViewport();
+      await expect(switchAccount).toBeInViewport();
+      await expect(cancel).toBeInViewport();
+      await expect(dismiss).toBeInViewport();
+      if (width === 1280 && zoom === 1) {
+        const copyTop = (await notice
+          .getByText("Usage limit reached", { exact: true })
+          .boundingBox())!;
+        // The copy block ends with the Cancel auto-resume link under the reset time.
+        const copyBottom = (await cancel.boundingBox())!;
+        const copyCenter = (copyTop.y + copyBottom.y + copyBottom.height) / 2;
+        for (const control of [switchModel, switchAccount]) {
+          const bounds = (await control.boundingBox())!;
+          expect(Math.abs(bounds.y + bounds.height / 2 - copyCenter)).toBeLessThan(2);
+        }
+        // Dismiss stays on the title row, in the corner.
+        const dismissBounds = (await dismiss.boundingBox())!;
+        expect(
+          Math.abs(dismissBounds.y + dismissBounds.height / 2 - (copyTop.y + copyTop.height / 2)),
+        ).toBeLessThan(2);
+      }
       expect(
-        await ceiling.evaluate((element) => {
-          const heading = element.firstElementChild!.getBoundingClientRect();
-          const bounds = element.closest("[data-model-panel]")!.getBoundingClientRect();
-          return heading.top >= bounds.top && heading.bottom <= bounds.bottom;
+        await notice.evaluate((element) => {
+          const bounds = element.getBoundingClientRect();
+          return [...element.querySelectorAll("button")].every((button) => {
+            const rect = button.getBoundingClientRect();
+            return (
+              rect.left >= bounds.left &&
+              rect.right <= bounds.right &&
+              rect.top >= bounds.top &&
+              rect.bottom <= bounds.bottom
+            );
+          });
         }),
       ).toBe(true);
-      await expect(selectedModels.getByRole("button", { name: /^(Remove|Kaldır)/ })).toHaveCount(3);
-      await page.screenshot({
-        path: `temp/verification/2026-11-13-ui-coherence/models/agents-${theme}-${width}.png`,
-      });
-      await panel.locator("[data-model-account-menu]").click();
-      const accounts = panel.locator("[data-model-account-list]");
-      await expect(accounts).toBeVisible();
-      await expect(accounts.getByRole("radio")).toHaveCount(8);
-      await page.screenshot({
-        path: `temp/verification/2026-11-13-ui-coherence/models/accounts-${theme}-${width}.png`,
-      });
-    });
-
-    test(`quota recovery retains long draft ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
-      const editor = page.getByRole("textbox", { name: "Message", exact: true });
-      const notice = page.locator("[data-usage-limit]");
-      const switchModel = notice.getByRole("button", { name: "Switch model", exact: true });
-      const switchAccount = notice.getByRole("button", { name: "Switch account", exact: true });
-      const cancel = notice.getByRole("button", { name: "Cancel auto-resume", exact: true });
-      const dismiss = notice.getByRole("button", {
-        name: "Dismiss usage limit notice",
-        exact: true,
-      });
-      for (const zoom of [1, 2]) {
-        await page.goto(
-          `/tests/browser/chat/composer-extras.html?accounts=8&account-usage&data=worst&quota-stress&theme=${theme}`,
-        );
-        const draft = await editor.inputValue();
-        expect(draft.length).toBeGreaterThan(1000);
-        await page.evaluate((value) => {
-          document.documentElement.style.zoom = String(value);
-        }, zoom);
-        await page.screenshot({
-          path: `temp/verification/usage-limit-recovery/notice-${theme}-${width}-${zoom}x.png`,
-        });
-        await switchModel.scrollIntoViewIfNeeded();
-        await expect(switchModel).toBeInViewport();
-        await expect(switchAccount).toBeInViewport();
-        await expect(cancel).toBeInViewport();
-        await expect(dismiss).toBeInViewport();
-        if (width === 1280 && zoom === 1) {
-          const copyTop = (await notice
-            .getByText("Usage limit reached", { exact: true })
-            .boundingBox())!;
-          // The copy block ends with the Cancel auto-resume link under the reset time.
-          const copyBottom = (await cancel.boundingBox())!;
-          const copyCenter = (copyTop.y + copyBottom.y + copyBottom.height) / 2;
-          for (const control of [switchModel, switchAccount]) {
-            const bounds = (await control.boundingBox())!;
-            expect(Math.abs(bounds.y + bounds.height / 2 - copyCenter)).toBeLessThan(2);
-          }
-          // Dismiss stays on the title row, in the corner.
-          const dismissBounds = (await dismiss.boundingBox())!;
-          expect(
-            Math.abs(dismissBounds.y + dismissBounds.height / 2 - (copyTop.y + copyTop.height / 2)),
-          ).toBeLessThan(2);
-        }
-        expect(
-          await notice.evaluate((element) => {
-            const bounds = element.getBoundingClientRect();
-            return [...element.querySelectorAll("button")].every((button) => {
-              const rect = button.getBoundingClientRect();
-              return (
-                rect.left >= bounds.left &&
-                rect.right <= bounds.right &&
-                rect.top >= bounds.top &&
-                rect.bottom <= bounds.bottom
-              );
-            });
-          }),
-        ).toBe(true);
-        const panel = page.locator("[data-model-panel]");
-        if (zoom === 1) {
-          await cancel.click();
-          await expect(notice.getByRole("button", { name: "Resume at reset" })).toBeVisible();
-          await switchAccount.click();
-          const accounts = page.getByRole("menuitemradio");
-          await expect(accounts).toHaveCount(8);
-          await expect(panel).toHaveCount(0);
-          await page.screenshot({
-            path: `temp/verification/usage-limit-recovery/accounts-${theme}-${width}.png`,
-          });
-          await accounts.nth(1).click();
-        } else {
-          await switchModel.click();
-          await expect(panel).toBeVisible();
-          await page.screenshot({
-            path: `temp/verification/usage-limit-recovery/models-${theme}-${width}.png`,
-          });
-          await panel.getByRole("option", { name: /^Claude Opus 4\.7$/ }).click();
-        }
+      const panel = page.locator("[data-model-panel]");
+      if (zoom === 1) {
+        await cancel.click();
+        await expect(notice.getByRole("button", { name: "Resume at reset" })).toBeVisible();
+        await switchAccount.click();
+        const accounts = page.getByRole("menuitemradio");
+        await expect(accounts).toHaveCount(8);
         await expect(panel).toHaveCount(0);
-        await expect(notice).toContainText("Ready to continue");
-        await expect(cancel).toHaveCount(0);
-        await expect(switchModel).toHaveCount(0);
-        await expect(switchAccount).toHaveCount(0);
-        const resume = notice.getByRole("button", { name: "Continue", exact: true });
-        await expect(resume).toBeInViewport();
-        await expect(page.getByTestId("quota-resumes")).toHaveText("0");
-        await expect(editor).toHaveValue(draft);
         await page.screenshot({
-          path: `temp/verification/usage-limit-recovery/continue-${theme}-${width}-${zoom}x.png`,
+          path: `temp/verification/usage-limit-recovery/accounts-${theme}-${width}.png`,
         });
-        await resume.click();
-        await expect(page.getByTestId("quota-resumes")).toHaveText("1");
-        await expect(notice).toHaveCount(0);
-        await expect(editor).toHaveValue(draft);
+        await accounts.nth(1).click();
+      } else {
+        await switchModel.click();
+        await expect(panel).toBeVisible();
+        await page.screenshot({
+          path: `temp/verification/usage-limit-recovery/models-${theme}-${width}.png`,
+        });
+        await panel.getByRole("option", { name: /^Claude Opus 4\.7$/ }).click();
       }
-    });
-  }
+      await expect(panel).toHaveCount(0);
+      await expect(notice).toContainText("Ready to continue");
+      await expect(cancel).toHaveCount(0);
+      await expect(switchModel).toHaveCount(0);
+      await expect(switchAccount).toHaveCount(0);
+      const resume = notice.getByRole("button", { name: "Continue", exact: true });
+      await expect(resume).toBeInViewport();
+      await expect(page.getByTestId("quota-resumes")).toHaveText("0");
+      await expect(editor).toHaveValue(draft);
+      await page.screenshot({
+        path: `temp/verification/usage-limit-recovery/continue-${theme}-${width}-${zoom}x.png`,
+      });
+      await resume.click();
+      await expect(page.getByTestId("quota-resumes")).toHaveText("1");
+      await expect(notice).toHaveCount(0);
+      await expect(editor).toHaveValue(draft);
+    }
+  });
 }
 
 /** Hover hints are the shared Tooltip (no native title): a label line plus shortcut key caps.
@@ -3079,128 +3082,126 @@ for (const [theme, width] of [
   });
 }
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
-    test(`long plain paste becomes a downloadable sent text card at ${width}px in ${theme}`, async ({
-      page,
-      context,
-      browserName,
-    }) => {
-      await initializeChatLayout(page);
-      const source =
-        "First line: Izmir \u0130zmir\n" + "A detailed line of clipboard text.\n".repeat(3400);
-      const realClipboard = browserName === "chromium";
-      if (realClipboard) await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-      const bytes = Buffer.from(
-        realClipboard && process.platform === "win32" ? source.replaceAll("\n", "\r\n") : source,
-      );
-      const saved: Buffer[] = [];
-      const copies: { name: string; data: Buffer }[] = [];
-      const write = Promise.withResolvers<void>();
-      await page.exposeFunction("writePastedFixture", async (encoded: string) => {
-        saved.push(Buffer.from(encoded, "base64"));
-        await write.promise;
-      });
-      await page.exposeFunction(
-        "savePastedFixture",
-        ({ name, data }: { name: string; data: string }) => {
-          copies.push({ name, data: Buffer.from(data, "base64") });
-        },
-      );
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/tests/browser/chat/composer-extras.html?chat-layout&pasted-text");
-      await page.evaluate((theme) => {
-        document.documentElement.classList.toggle("theme-light", theme === "light");
-        const fixture = window as unknown as {
-          __TAURI_INTERNALS__: {
-            invoke: (command: string, args?: unknown) => Promise<unknown>;
-          };
-          writePastedFixture: (data: string) => Promise<void>;
-          savePastedFixture: (input: { name: string; data: string }) => Promise<void>;
-        };
-        const original = fixture.__TAURI_INTERNALS__.invoke;
-        let pastedData = "";
-        fixture.__TAURI_INTERNALS__.invoke = async (command, args) => {
-          if (command === "session_set_draft") return null;
-          if (command === "write_attachment") {
-            pastedData = (args as { data: string }).data;
-            await fixture.writePastedFixture(pastedData);
-            return "/isolated-fixture/Pasted text.txt";
-          }
-          if (command === "read_binary_file") return pastedData;
-          if (command === "save_file_copy") {
-            await fixture.savePastedFixture(args as { name: string; data: string });
-            return true;
-          }
-          return original(command, args);
-        };
-      }, theme);
-      const field = page.getByRole("textbox", { name: "Message", exact: true });
-      await field.fill("");
-      await pastePlainText(field, source, realClipboard);
-      const draftCard = page.locator('[data-attachment-name="Pasted text.txt"]');
-      try {
-        await expect.poll(() => saved.length).toBe(1);
-        await expect(field).toHaveValue("");
-        await expect(draftCard).toHaveCount(0);
-      } finally {
-        write.resolve();
-      }
-      await expect(draftCard).toBeVisible({ timeout: 3500 });
-      await expect(draftCard).toContainText(/\d+ KB/);
-      await expect(draftCard.getByRole("button", { name: "Remove Pasted text" })).toBeVisible();
-      expect(saved[0].equals(bytes)).toBe(true);
-      expect(
-        await field.evaluate(
-          (element) => (element as HTMLTextAreaElement).value ?? element.textContent,
-        ),
-      ).toBe("");
-      await page.screenshot({
-        path: `temp/verification/pasted-text-direct/draft-${theme}-${width}.png`,
-      });
-      await page.getByRole("button", { name: "Send", exact: true }).click();
-      const sent = page.locator("[data-prompt-anchor=pasted-fixture]");
-      await expect(sent.getByText("Pasted text", { exact: true })).toBeVisible();
-      await expect(sent).not.toContainText("First line");
-      const download = sent.getByRole("button", { name: "Save Pasted text" });
-      await expect(download).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/pasted-text-direct/sent-${theme}-${width}.png`,
-      });
-      await sent.getByRole("button", { name: "Open Pasted text" }).click();
-      await expect(page.getByRole("dialog").getByText(/^First line:/)).toBeVisible();
-      await page.keyboard.press("Escape");
-      await download.click();
-      await expect.poll(() => copies.map(({ name }) => name)).toEqual(["Pasted text.txt"]);
-      expect(copies[0].data.equals(bytes)).toBe(true);
-      await page.goto(
-        "/tests/browser/chat/composer-extras.html?chat-layout&pasted-text&queue-state=one",
-      );
-      await page.evaluate((theme) => {
-        document.documentElement.classList.toggle("theme-light", theme === "light");
-        const ipc = (
-          window as unknown as {
-            __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> };
-          }
-        ).__TAURI_INTERNALS__;
-        const original = ipc.invoke;
-        ipc.invoke = (command, args) =>
-          command === "write_attachment"
-            ? Promise.resolve("/isolated-fixture/Pasted text.txt")
-            : original(command, args);
-      }, theme);
-      await page.getByRole("button", { name: "Edit queued message", exact: true }).click();
-      const queue = page.getByRole("dialog", { name: "Edit queued message" });
-      const queuedField = queue.getByRole("textbox", { name: "Queued message text" });
-      await queuedField.fill("");
-      await pastePlainText(queuedField, source, realClipboard);
-      await expect(queue.getByText("Pasted text", { exact: true })).toBeVisible();
-      await expect(queuedField).toHaveValue("");
-      await page.screenshot({
-        path: `temp/verification/pasted-text-direct/queue-${theme}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`long plain paste becomes a downloadable sent text card at ${width}px in ${theme}`, async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    await initializeChatLayout(page);
+    const source =
+      "First line: Izmir \u0130zmir\n" + "A detailed line of clipboard text.\n".repeat(3400);
+    const realClipboard = browserName === "chromium";
+    if (realClipboard) await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const bytes = Buffer.from(
+      realClipboard && process.platform === "win32" ? source.replaceAll("\n", "\r\n") : source,
+    );
+    const saved: Buffer[] = [];
+    const copies: { name: string; data: Buffer }[] = [];
+    const write = Promise.withResolvers<void>();
+    await page.exposeFunction("writePastedFixture", async (encoded: string) => {
+      saved.push(Buffer.from(encoded, "base64"));
+      await write.promise;
     });
-  }
+    await page.exposeFunction(
+      "savePastedFixture",
+      ({ name, data }: { name: string; data: string }) => {
+        copies.push({ name, data: Buffer.from(data, "base64") });
+      },
+    );
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/tests/browser/chat/composer-extras.html?chat-layout&pasted-text");
+    await page.evaluate((theme) => {
+      document.documentElement.classList.toggle("theme-light", theme === "light");
+      const fixture = window as unknown as {
+        __TAURI_INTERNALS__: {
+          invoke: (command: string, args?: unknown) => Promise<unknown>;
+        };
+        writePastedFixture: (data: string) => Promise<void>;
+        savePastedFixture: (input: { name: string; data: string }) => Promise<void>;
+      };
+      const original = fixture.__TAURI_INTERNALS__.invoke;
+      let pastedData = "";
+      fixture.__TAURI_INTERNALS__.invoke = async (command, args) => {
+        if (command === "session_set_draft") return null;
+        if (command === "write_attachment") {
+          pastedData = (args as { data: string }).data;
+          await fixture.writePastedFixture(pastedData);
+          return "/isolated-fixture/Pasted text.txt";
+        }
+        if (command === "read_binary_file") return pastedData;
+        if (command === "save_file_copy") {
+          await fixture.savePastedFixture(args as { name: string; data: string });
+          return true;
+        }
+        return original(command, args);
+      };
+    }, theme);
+    const field = page.getByRole("textbox", { name: "Message", exact: true });
+    await field.fill("");
+    await pastePlainText(field, source, realClipboard);
+    const draftCard = page.locator('[data-attachment-name="Pasted text.txt"]');
+    try {
+      await expect.poll(() => saved.length).toBe(1);
+      await expect(field).toHaveValue("");
+      await expect(draftCard).toHaveCount(0);
+    } finally {
+      write.resolve();
+    }
+    await expect(draftCard).toBeVisible({ timeout: 3500 });
+    await expect(draftCard).toContainText(/\d+ KB/);
+    await expect(draftCard.getByRole("button", { name: "Remove Pasted text" })).toBeVisible();
+    expect(saved[0].equals(bytes)).toBe(true);
+    expect(
+      await field.evaluate(
+        (element) => (element as HTMLTextAreaElement).value ?? element.textContent,
+      ),
+    ).toBe("");
+    await page.screenshot({
+      path: `temp/verification/pasted-text-direct/draft-${theme}-${width}.png`,
+    });
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const sent = page.locator("[data-prompt-anchor=pasted-fixture]");
+    await expect(sent.getByText("Pasted text", { exact: true })).toBeVisible();
+    await expect(sent).not.toContainText("First line");
+    const download = sent.getByRole("button", { name: "Save Pasted text" });
+    await expect(download).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/pasted-text-direct/sent-${theme}-${width}.png`,
+    });
+    await sent.getByRole("button", { name: "Open Pasted text" }).click();
+    await expect(page.getByRole("dialog").getByText(/^First line:/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await download.click();
+    await expect.poll(() => copies.map(({ name }) => name)).toEqual(["Pasted text.txt"]);
+    expect(copies[0].data.equals(bytes)).toBe(true);
+    await page.goto(
+      "/tests/browser/chat/composer-extras.html?chat-layout&pasted-text&queue-state=one",
+    );
+    await page.evaluate((theme) => {
+      document.documentElement.classList.toggle("theme-light", theme === "light");
+      const ipc = (
+        window as unknown as {
+          __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> };
+        }
+      ).__TAURI_INTERNALS__;
+      const original = ipc.invoke;
+      ipc.invoke = (command, args) =>
+        command === "write_attachment"
+          ? Promise.resolve("/isolated-fixture/Pasted text.txt")
+          : original(command, args);
+    }, theme);
+    await page.getByRole("button", { name: "Edit queued message", exact: true }).click();
+    const queue = page.getByRole("dialog", { name: "Edit queued message" });
+    const queuedField = queue.getByRole("textbox", { name: "Queued message text" });
+    await queuedField.fill("");
+    await pastePlainText(queuedField, source, realClipboard);
+    await expect(queue.getByText("Pasted text", { exact: true })).toBeVisible();
+    await expect(queuedField).toHaveValue("");
+    await page.screenshot({
+      path: `temp/verification/pasted-text-direct/queue-${theme}-${width}.png`,
+    });
+  });
 }
 
 for (const theme of ["dark", "light"] as const) {

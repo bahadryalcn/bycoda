@@ -2110,6 +2110,20 @@ pub(crate) fn http_chunk(
     stream.write_all(&bytes[offset..end]).unwrap();
 }
 
+/// Keeps the fixture socket open until the test has the bulk reply (or gave up and
+/// dropped the sender). The client hashes and parses the body after the last chunk
+/// is served; closing the socket on a timer fails that reply as interrupted on a
+/// slow runner.
+async fn hold_until_settled(
+    socket: &mut ServerSocket,
+    settled: tokio::sync::oneshot::Receiver<()>,
+) {
+    tokio::select! {
+        _ = settled => {}
+        () = async { while socket.next().await.is_some() {} } => {}
+    }
+}
+
 #[test]
 fn bulk_unary_download_keeps_other_rpc_and_socket_read_loop_available() {
     let _serial = BULK_TEST
@@ -2123,6 +2137,7 @@ fn bulk_unary_download_keeps_other_rpc_and_socket_read_loop_available() {
     );
     let data = bytes.clone();
     let (started_tx, started_rx) = mpsc::sync_channel(1);
+    let (settled_tx, settled_rx) = tokio::sync::oneshot::channel();
     let server = Server::spawn(move |listener| async move {
         let mut socket = accept(&listener).await;
         hello(
@@ -2159,8 +2174,7 @@ fn bulk_unary_download_keeps_other_rpc_and_socket_read_loop_available() {
             .await
             .unwrap();
         }
-        // Keep WS alive until the native completion callback validates the body.
-        let _ = time::timeout(Duration::from_millis(150), socket.next()).await;
+        hold_until_settled(&mut socket, settled_rx).await;
     });
     let broker = Arc::new(HostWsBroker::default());
     let route = server.route();
@@ -2187,7 +2201,9 @@ fn bulk_unary_download_keeps_other_rpc_and_socket_read_loop_available() {
             RequestOptions::default(),
         )
         .unwrap();
-    let reply = call.join().unwrap().unwrap();
+    let reply = call.join().unwrap();
+    let _ = settled_tx.send(());
+    let reply = reply.unwrap();
     assert_eq!(reply.result[0]["name"].as_str().unwrap().len(), 1_200_000);
     broker.shutdown();
 }
@@ -2225,6 +2241,7 @@ fn bulk_transient_chunk_drop_retries_same_offset_and_completes() {
         .unwrap(),
     );
     let data = bytes.clone();
+    let (settled_tx, settled_rx) = tokio::sync::oneshot::channel();
     let server = Server::spawn(move |listener| async move {
         let mut socket = accept(&listener).await;
         hello(&mut socket, &["projects.list"], "host.1").await;
@@ -2244,18 +2261,18 @@ fn bulk_transient_chunk_drop_retries_same_offset_and_completes() {
             .await
             .unwrap();
         }
-        let _ = time::timeout(Duration::from_millis(150), socket.next()).await;
+        hold_until_settled(&mut socket, settled_rx).await;
     });
     let broker = HostWsBroker::default();
-    let reply = broker
-        .request(
-            &server.route(),
-            "window.a",
-            "projects.list",
-            json!({}),
-            RequestOptions::default(),
-        )
-        .unwrap();
+    let reply = broker.request(
+        &server.route(),
+        "window.a",
+        "projects.list",
+        json!({}),
+        RequestOptions::default(),
+    );
+    let _ = settled_tx.send(());
+    let reply = reply.unwrap();
     assert_eq!(reply.result[0]["name"].as_str().unwrap().len(), 140_000);
     broker.shutdown();
 }

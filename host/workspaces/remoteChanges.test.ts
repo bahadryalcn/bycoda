@@ -390,29 +390,36 @@ it("signals task-list invalidation by metadata etag only", async () => {
 });
 
 it("wakes a task-only long poll when the task etag changes", async () => {
-  const changes = new RemoteChanges();
-  let taskEtag = "one";
-  const waiting = changes.read(
-    {
-      instanceId: changes.instanceId,
+  // Every reader here is an in-memory stub, so the first safety read runs on fake time.
+  vi.useFakeTimers();
+  try {
+    const changes = new RemoteChanges();
+    let taskEtag = "one";
+    const waiting = changes.read(
+      {
+        instanceId: changes.instanceId,
+        sessions: [],
+        projects: [],
+        tasksKnown: "one",
+        waitMs: 2_000,
+      },
+      () => undefined,
+      async () => ({ etag: "", sessions: [] }),
+      undefined,
+      async () => taskEtag,
+    );
+    setTimeout(() => {
+      taskEtag = "two";
+    }, 150);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(waiting).resolves.toMatchObject({
+      tasks: { etag: "two" },
       sessions: [],
       projects: [],
-      tasksKnown: "one",
-      waitMs: 2_000,
-    },
-    () => undefined,
-    async () => ({ etag: "", sessions: [] }),
-    undefined,
-    async () => taskEtag,
-  );
-  setTimeout(() => {
-    taskEtag = "two";
-  }, 150);
-  await expect(waiting).resolves.toMatchObject({
-    tasks: { etag: "two" },
-    sessions: [],
-    projects: [],
-  });
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 const noSessions = async () => ({ etag: "", sessions: [] });
@@ -496,27 +503,34 @@ it("validates git subscriptions", async () => {
 });
 
 it("wakes a long poll when a requested git etag changes", async () => {
-  const changes = new RemoteChanges();
-  let etag = "0.0";
-  const started = Date.now();
-  const polling = changes.read(
-    {
-      instanceId: changes.instanceId,
-      sessions: [],
-      projects: [],
-      git: [{ cwd: "/r", known: "0.0" }],
-      waitMs: 5000,
-    },
-    () => undefined,
-    noSessions,
-    undefined,
-    undefined,
-    async () => ({ etag, watching: true }),
-  );
-  setTimeout(() => (etag = "0.1"), 150);
-  const result = await polling;
-  expect(Date.now() - started).toBeLessThan(2000);
-  expect(result.git).toEqual([
-    { cwd: "/r", etag: "0.1", index: false, refs: true, watching: true },
-  ]);
+  // Every reader here is an in-memory stub, so the first safety read runs on fake time.
+  vi.useFakeTimers();
+  try {
+    const changes = new RemoteChanges();
+    let etag = "0.0";
+    const started = Date.now();
+    const polling = changes.read(
+      {
+        instanceId: changes.instanceId,
+        sessions: [],
+        projects: [],
+        git: [{ cwd: "/r", known: "0.0" }],
+        waitMs: 5000,
+      },
+      () => undefined,
+      noSessions,
+      undefined,
+      undefined,
+      async () => ({ etag, watching: true }),
+    );
+    setTimeout(() => (etag = "0.1"), 150);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const result = await polling;
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(result.git).toEqual([
+      { cwd: "/r", etag: "0.1", index: false, refs: true, watching: true },
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -1,15 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import {
   HostBranchDeliveryService,
   DeliveryEffectNotAppliedError,
   type DeliveryPublicationAdapter,
 } from "./branch-delivery";
 import { hostGitExec } from "./git-exec-pool";
+import { createGitRepository } from "./git-repository.test-support";
 import { hostGitRepositoryKey } from "./git-mutations";
 import type { ManagedWorkspace, WorkspaceOperation } from "../workspaces/workspace-contracts";
 import type {
@@ -24,36 +25,51 @@ afterEach(() => {
   for (const path of dirs.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 const owner = { ownerId: "owner", authorizationId: "trusted-owner-session" };
+const run = (path: string, ...args: string[]) =>
+  execFileSync("git", args, {
+    cwd: path,
+    windowsHide: true,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+
+// The target repository with its "base" commit on main and the "source work"
+// commit on by/test is built once per file; each test copies it and checks the
+// branch out into its own worktree.
+let template: { directory: string; baseCommit: string; sourceHead: string } | undefined;
+afterAll(() => {
+  if (template) rmSync(template.directory, { recursive: true, force: true, maxRetries: 3 });
+  template = undefined;
+});
+function deliveryTemplate() {
+  if (template) return template;
+  const directory = mkdtempSync(join(tmpdir(), "bycoda-delivery-template-"));
+  createGitRepository(directory, {
+    files: { "shared.txt": "base\n", "unrelated.txt": "base\n", "staged.txt": "base\n" },
+    message: "base",
+  });
+  const baseCommit = run(directory, "rev-parse", "HEAD");
+  run(directory, "checkout", "-qb", "by/test");
+  writeFileSync(join(directory, "shared.txt"), "source\n");
+  run(directory, "commit", "-qam", "source work");
+  const sourceHead = run(directory, "rev-parse", "HEAD");
+  run(directory, "checkout", "-q", "main");
+  template = { directory, baseCommit, sourceHead };
+  return template;
+}
+
 async function fixture() {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "bycoda-delivery-")));
   dirs.push(root);
   const cwd = join(root, "repo");
   const source = join(root, "source");
-  const run = (path: string, ...args: string[]) =>
-    execFileSync("git", args, {
-      cwd: path,
-      windowsHide: true,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    }).trim();
-  run(root, "init", "-q", "--initial-branch=main", cwd);
+  const { directory, baseCommit, sourceHead } = deliveryTemplate();
+  cpSync(directory, cwd, { recursive: true });
   const git = (...args: string[]) => run(cwd, ...args);
-  git("config", "user.name", "Delivery Test");
-  git("config", "user.email", "delivery@example.test");
-  git("config", "commit.gpgsign", "false");
-  git("config", "core.autocrlf", "false");
+  // The copied files have new timestamps; record them so the index is clean.
+  git("update-index", "-q", "--refresh");
   const write = (name: string, text: string, path = cwd) => writeFileSync(join(path, name), text);
-  write("shared.txt", "base\n");
-  write("unrelated.txt", "base\n");
-  write("staged.txt", "base\n");
-  git("add", ".");
-  git("commit", "-qm", "base");
-  const baseCommit = git("rev-parse", "HEAD");
-  git("worktree", "add", "-qb", "by/test", source);
-  write("shared.txt", "source\n", source);
-  run(source, "add", "shared.txt");
-  run(source, "commit", "-qm", "source work");
-  const sourceHead = run(source, "rev-parse", "HEAD");
+  git("worktree", "add", "-q", source, "by/test");
   let workspace: ManagedWorkspace = {
     id: "workspace",
     repositoryId: await hostGitRepositoryKey(cwd),

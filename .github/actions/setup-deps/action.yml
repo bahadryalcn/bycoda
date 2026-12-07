@@ -38,7 +38,8 @@ runs:
       if: inputs.install == 'true'
       shell: bash
       run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+    - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      id: store-cache
       # The isolated local runner already retains its own pnpm store. Avoid
       # downloading a remote tar over that warm store; frozen install still runs.
       if: inputs.install == 'true' && runner.environment != 'self-hosted'
@@ -51,3 +52,10 @@ runs:
       if: inputs.install == 'true'
       shell: bash
       run: pnpm install --frozen-lockfile --prefer-offline
+    - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      # Only main saves: a cache saved from a pull request, tag or other branch
+      # is unreadable elsewhere and only spends the shared quota.
+      if: inputs.install == 'true' && runner.environment != 'self-hosted' && steps.store-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: ${{ inputs.cache-prefix }}-${{ runner.os }}-${{ runner.arch }}-node${{ inputs.node-version }}-pnpm${{ steps.manager.outputs.version }}-${{ hashFiles('package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc', '.pnpmfile.cjs', 'patches/**') }}

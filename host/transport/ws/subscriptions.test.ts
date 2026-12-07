@@ -42,7 +42,13 @@ function client(connectionId: string, principalId = "device") {
 function fixture(options: Partial<ConstructorParameters<typeof HostSubscriptionHub>[0]> = {}) {
   let revision = 1;
   const load = vi.fn(async () => ({ revision, data: { revision } }));
-  const hub = new HostSubscriptionHub({ environmentId: "environment", load, ...options });
+  // Short retry and coalescing timers; tests that prove the production values pass them.
+  const hub = new HostSubscriptionHub({
+    environmentId: "environment",
+    load,
+    timing: { retryBaseMs: 5, coalesceMs: 5 },
+    ...options,
+  });
   hubs.push(hub);
   return {
     hub,
@@ -53,6 +59,10 @@ function fixture(options: Partial<ConstructorParameters<typeof HostSubscriptionH
     },
   };
 }
+// An empty timing option leaves the hub on its production defaults (500 ms, 250 ms). Tests that
+// subscribe right after an abort also keep them: the returning consumer's second baseline read
+// must stay inside the coalescing window while the test counts loads and snapshots.
+const productionTiming = {};
 const snapshots = (events: SubscriptionEvent[]) =>
   events.filter((event) => event.params.kind === "snapshot");
 const cursor = (event: SubscriptionEvent): StreamCursor => event.params.cursor;
@@ -339,6 +349,7 @@ it("collection deletion invalidation retires old replay and in-flight reads with
   const held = deferred<{ revision: number; data: { sessions: string[] } }>();
   let reads = 0;
   const { hub } = fixture({
+    timing: productionTiming,
     maxConcurrentReads: 1,
     load: async () => {
       reads++;
@@ -421,7 +432,7 @@ it("reads again for a consumer that returns after its stream's read was aborted"
     if (calls === 2) return new Promise<never>(() => {});
     return { revision: calls, data: { revision: calls } };
   });
-  const { hub } = fixture({ load });
+  const { hub } = fixture({ load, timing: productionTiming });
   const first = client("one");
   subscribe(hub, first.owner, "sub");
   await expectSnapshots(first.events, 1);
@@ -442,7 +453,7 @@ it("frees a detached read's slot at abort so another stream loads while the aban
       ? first.promise
       : { data: { revision: 2 } },
   );
-  const { hub } = fixture({ load, maxConcurrentReads: 1 });
+  const { hub } = fixture({ load, maxConcurrentReads: 1, timing: productionTiming });
   const detached = client("one");
   subscribe(hub, detached.owner);
   await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
@@ -699,7 +710,7 @@ it("makes progress during unrelated commits instead of repeatedly discarding pen
 });
 
 it("coalesces targeted invalidations for at least 250ms without loading another stream", async () => {
-  const { hub, load } = fixture();
+  const { hub, load } = fixture({ timing: productionTiming });
   const a = client("coalesced"),
     b = client("unrelated");
   subscribe(hub, a.owner);
@@ -725,7 +736,7 @@ it("refreshes a healthy stream before another stream's backoff expires", async (
       return { revision: 1, data: { revision: 1 } };
     });
     const healthy = { kind: "session", sessionId: "healthy" } as const;
-    const { hub } = fixture({ load });
+    const { hub } = fixture({ load, timing: productionTiming });
     subscribe(hub, client("failing").owner);
     await vi.advanceTimersByTimeAsync(0); // The failing stream schedules its retry first.
     subscribe(hub, client("healthy").owner, "healthy", healthy);
@@ -781,7 +792,7 @@ it("aborts a detached reader and lets the next stream read before the original w
         : Promise.resolve({ data: { fresh: true } });
     },
   );
-  const { hub } = fixture({ load, maxConcurrentReads: 1 });
+  const { hub } = fixture({ load, maxConcurrentReads: 1, timing: productionTiming });
   const first = client("first");
   const next = client("next");
   subscribe(hub, first.owner, "first", { kind: "session", sessionId: "first" });

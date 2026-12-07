@@ -8,11 +8,7 @@ export default defineConfig({
     outDir: "temp/build/browser-chat-artifacts",
     emptyOutDir: false,
     rolldownOptions: {
-      input: [
-        "tests/browser/chat/transcript.html",
-        "tests/browser/chat/artifact-formats.html",
-        "tests/browser/workspace/workspace-rewind.html",
-      ],
+      input: ["tests/browser/chat/transcript.html", "tests/browser/chat/artifact-formats.html"],
     },
   },
   preview: { host: "127.0.0.1", port: 1449, strictPort: true },

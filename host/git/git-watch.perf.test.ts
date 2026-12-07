@@ -137,7 +137,10 @@ describe("GitWatches checkpoint refs on a real repository (perf)", () => {
         GIT_COMMITTER_EMAIL: "t@t",
       },
     });
-  const settle = (ms = 900) => new Promise((resolve) => setTimeout(resolve, ms));
+  // A short debounce, so the quiet window still covers a file-system event that
+  // arrives up to 370 ms late.
+  const settleMs = 30;
+  const quietWindow = () => new Promise((resolve) => setTimeout(resolve, 400));
   const revs = (watches: GitWatches) =>
     watches.etag(repo).split(".").map(Number) as [number, number];
 
@@ -154,20 +157,24 @@ describe("GitWatches checkpoint refs on a real repository (perf)", () => {
 
   // perf P8: writing refs/bycoda/checkpoints/** must not bump the refs revision.
   it("does not report a refs change when a checkpoint ref is written", async () => {
-    const watches = new GitWatches();
+    const watches = new GitWatches({ settleMs });
     try {
       expect((await watches.read(repo)).watching).toBe(true);
       // Precondition: the watcher does see a real branch.
       const start = revs(watches);
       git("branch", "feature");
-      await settle();
+      await vi.waitFor(() => expect(revs(watches)[1]).toBeGreaterThan(start[1]), {
+        timeout: 5000,
+        interval: 10,
+      });
+      // The rest of the branch's burst lands before the baseline is read.
+      await quietWindow();
       const afterBranch = revs(watches);
-      expect(afterBranch[1]).toBeGreaterThan(start[1]);
 
       const tree = git("rev-parse", "HEAD^{tree}").trim();
       git("update-ref", "refs/bycoda/checkpoints/session-1/turn-1/before", tree);
       git("update-ref", "refs/bycoda/checkpoints/session-1/turn-1/after", tree);
-      await settle();
+      await quietWindow();
       expect(revs(watches)).toEqual(afterBranch);
     } finally {
       watches.close();

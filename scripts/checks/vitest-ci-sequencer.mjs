@@ -13,10 +13,39 @@ export function partitionFiles(files, count) {
         ? candidate
         : lightest,
     );
-    shard.files.push(file.specification);
+    shard.files.push(...(file.specifications ?? [file.specification]));
     shard.duration += file.duration;
   }
   return shards;
+}
+
+// Files that need the same expensive runner setup (a Chromium install) stay on one
+// shard. check-host-test-shards.mjs fails when a Host browser test is missing here.
+export const colocatedFiles = [
+  [
+    "host/conversation/conversation-visual-tools.test.ts",
+    "host/conversation/inline-visual-preview.test.ts",
+  ],
+];
+
+// Merges each group into one unit that partitionFiles places as a whole.
+export function colocate(files, groups = colocatedFiles) {
+  const units = [];
+  const merged = new Map();
+  for (const entry of files) {
+    const file = entry.key.split("\0")[0];
+    const group = groups.findIndex((names) => names.includes(file));
+    let unit = group === -1 ? undefined : merged.get(group);
+    if (!unit) {
+      unit = { key: entry.key, duration: 0, specifications: [] };
+      units.push(unit);
+      if (group !== -1) merged.set(group, unit);
+    }
+    if (entry.key < unit.key) unit.key = entry.key;
+    unit.duration += entry.duration;
+    unit.specifications.push(entry.specification);
+  }
+  return units;
 }
 
 export function ciTestSequence(suite) {
@@ -35,7 +64,7 @@ export function ciTestSequence(suite) {
             specification,
           };
         });
-        return partitionFiles(files, count)[index - 1].files;
+        return partitionFiles(colocate(files), count)[index - 1].files;
       }
     },
   };

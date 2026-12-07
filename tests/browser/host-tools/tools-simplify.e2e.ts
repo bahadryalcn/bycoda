@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const fixture = "/tests/browser/host-tools/host-tools.html?detached=1";
 const captures = "temp/verification/2026-10-26-tools-simplify";
@@ -63,58 +64,54 @@ async function openBrowser(page: Page) {
   await expect(page.locator(".host-browser-frame")).toBeVisible();
 }
 
-for (const theme of ["dark", "light"] as const) {
-  for (const width of [360, 480]) {
-    test(`all tools keep their content and a single leading selector at ${width}px in ${theme}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`${fixture}&theme=${theme}`);
-      for (const tool of tools) {
-        await selectTool(page, tool.name);
-        if (tool.id === "devices") {
-          // Opening the panel only observes the device host; connecting is explicit.
-          await page.getByRole("button", { name: "Connect devices", exact: true }).click();
-          await page.getByRole("button", { name: "Start emulator", exact: true }).click();
-          await expect(
-            page.getByRole("img", { name: "Current device screen", exact: true }),
-          ).toBeVisible();
-          await expect(page.locator(".device-panel-setup")).toHaveCount(0);
-        } else if (tool.id === "browser") {
-          await openBrowser(page);
-          await expect(
-            page.getByRole("textbox", { name: "Text to type into host browser", exact: true }),
-          ).toHaveCount(0);
-        } else if (tool.id === "servers") {
-          await expect(
-            page.getByRole("list", { name: "Development servers", exact: true }),
-          ).toBeVisible();
-          await expect(page.locator(".dev-server-form")).toHaveCount(0);
-        } else if (tool.id === "logs") {
-          await expect(page.locator(".runtime-log-row").first()).toBeVisible();
-          await expect(page.locator(".runtime-logs-monitor-setup")).toHaveCount(0);
-          await expect(
-            page.getByRole("region", { name: "Log timeline", exact: true }),
-          ).toBeVisible();
-        } else {
-          expect(await methodCount(page, "resources.read")).toBe(0);
-          await page.getByRole("button", { name: "Sample now", exact: true }).click();
-          await expect(page.locator(".resource-value").first()).toHaveText("2.4%");
-          await expect(
-            page.getByRole("img", { name: /^bycoda host CPU: Latest 2.4%/ }),
-          ).toBeVisible();
-        }
-        await expectCompactHeader(page);
-        await expectNoHorizontalOverflow(page);
-        if (width === 480) {
-          await page.screenshot({
-            path: `${captures}/${theme}-${tool.id}-480.png`,
-            animations: "disabled",
-          });
-        }
+for (const { theme, width } of themeByWidth([360, 480], "dark")) {
+  test(`all tools keep their content and a single leading selector at ${width}px in ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${fixture}&theme=${theme}`);
+    for (const tool of tools) {
+      await selectTool(page, tool.name);
+      if (tool.id === "devices") {
+        // Opening the panel only observes the device host; connecting is explicit.
+        await page.getByRole("button", { name: "Connect devices", exact: true }).click();
+        await page.getByRole("button", { name: "Start emulator", exact: true }).click();
+        await expect(
+          page.getByRole("img", { name: "Current device screen", exact: true }),
+        ).toBeVisible();
+        await expect(page.locator(".device-panel-setup")).toHaveCount(0);
+      } else if (tool.id === "browser") {
+        await openBrowser(page);
+        await expect(
+          page.getByRole("textbox", { name: "Text to type into host browser", exact: true }),
+        ).toHaveCount(0);
+      } else if (tool.id === "servers") {
+        await expect(
+          page.getByRole("list", { name: "Development servers", exact: true }),
+        ).toBeVisible();
+        await expect(page.locator(".dev-server-form")).toHaveCount(0);
+      } else if (tool.id === "logs") {
+        await expect(page.locator(".runtime-log-row").first()).toBeVisible();
+        await expect(page.locator(".runtime-logs-monitor-setup")).toHaveCount(0);
+        await expect(page.getByRole("region", { name: "Log timeline", exact: true })).toBeVisible();
+      } else {
+        expect(await methodCount(page, "resources.read")).toBe(0);
+        await page.getByRole("button", { name: "Sample now", exact: true }).click();
+        await expect(page.locator(".resource-value").first()).toHaveText("2.4%");
+        await expect(
+          page.getByRole("img", { name: /^bycoda host CPU: Latest 2.4%/ }),
+        ).toBeVisible();
       }
-    });
-  }
+      await expectCompactHeader(page);
+      await expectNoHorizontalOverflow(page);
+      if (width === 480) {
+        await page.screenshot({
+          path: `${captures}/${theme}-${tool.id}-480.png`,
+          animations: "disabled",
+        });
+      }
+    }
+  });
 }
 
 test("the compact tool menu preserves keyboard navigation and returns focus", async ({ page }) => {

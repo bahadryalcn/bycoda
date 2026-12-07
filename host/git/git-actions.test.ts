@@ -21,6 +21,7 @@ import {
   runGitAction,
   type GitActionCommand,
 } from "./git-actions";
+import { createGitRepository } from "./git-repository.test-support";
 
 // Each real-Git scenario spawns several processes. Windows process admission
 // can exceed the default budget while independent Host suites are running.
@@ -37,17 +38,22 @@ const temp = (prefix: string) => {
   return dir;
 };
 
-function repo() {
+// The repository starts on `main` with one shared "initial" commit (file.txt), copied
+// from a template. `withoutCommits` builds an empty repository by hand instead, for a
+// test whose own first commit must be the root commit.
+function repo({ withoutCommits = false } = {}) {
   const cwd = temp("bycoda-git-actions-");
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true }).trim();
-  git("init", "-q");
-  git("checkout", "-q", "-b", "main");
-  git("config", "user.name", "Test");
-  git("config", "user.email", "test@example.test");
-  git("config", "commit.gpgsign", "false");
-  // A Windows runner defaults to autocrlf=true, which rewrites the files these tests read back.
-  git("config", "core.autocrlf", "false");
+  if (withoutCommits) {
+    git("init", "-q");
+    git("checkout", "-q", "-b", "main");
+    git("config", "user.name", "Test");
+    git("config", "user.email", "test@example.test");
+    git("config", "commit.gpgsign", "false");
+    // A Windows runner defaults to autocrlf=true, which rewrites the files these tests read back.
+    git("config", "core.autocrlf", "false");
+  } else createGitRepository(cwd);
   const write = (name: string, text: string) => writeFileSync(join(cwd, name), text);
   const commit = (name: string, text: string, message = `edit ${name}`) => {
     write(name, text);
@@ -501,7 +507,8 @@ describe("commits, branches, tags", () => {
   });
 
   it("cherry-picks, reverts, resets and undoes the last commit", async () => {
-    const r = repo();
+    // The last assertion needs `base` to be the root commit.
+    const r = repo({ withoutCommits: true });
     const base = r.commit("a.txt", "base\n");
     r.git("checkout", "-q", "-b", "side");
     const picked = r.commit("b.txt", "side\n", "side work");

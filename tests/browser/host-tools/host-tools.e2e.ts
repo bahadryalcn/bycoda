@@ -1,69 +1,69 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 const fixture = "/tests/browser/host-tools/host-tools.html";
 const captures = "temp/verification/2026-10-12-tools-usability/browser";
 /** Container width (px) from which the tool tab strip replaces the narrow selector (48rem). */
 const NARROW_TOOLS_WIDTH = 768;
 
-for (const scheme of ["dark", "light"] as const) {
-  for (const width of [1280, 800]) {
-    test(`workspace translucency preserves accessibility and pane ownership: ${scheme} ${width}`, async ({
-      page,
-      context,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`${fixture}?theme=${scheme}`);
-      await expect(page.locator(".host-tools")).toBeVisible();
-      // Model the real app shell around the isolated tool consumer. This tests
-      // renderer compositing and fallbacks, not native window effect support.
-      await page.evaluate(() => {
-        const root = document.getElementById("root")!;
-        root.classList.add("app-canvas");
-        const main = document.createElement("main");
-        main.className = "body-glass";
-        main.style.cssText = "height:100%;display:flex;flex-direction:column";
-        main.append(...root.childNodes);
-        root.append(main);
-        document.documentElement.classList.add("has-native-glass", "glass-body");
-        document.documentElement.style.setProperty("--main-opacity", "0.42");
-      });
-      const alpha = (selector: string) =>
-        page
-          .locator(selector)
-          .first()
-          .evaluate((node) => {
-            const canvas = document.createElement("canvas").getContext("2d")!;
-            canvas.fillStyle = getComputedStyle(node).backgroundColor;
-            canvas.fillRect(0, 0, 1, 1);
-            return canvas.getImageData(0, 0, 1, 1).data[3] / 255;
-          });
-      await expect.poll(() => alpha(".app-canvas")).toBe(scheme === "dark" ? 0 : 1);
-      await expect.poll(() => alpha(".host-tools")).toBe(scheme === "dark" ? 0 : 1);
-      expect(await alpha(".body-glass")).toBeCloseTo(scheme === "dark" ? 0.42 : 1, 2);
-      if (scheme === "dark") {
-        await page.evaluate(() => document.documentElement.classList.remove("glass-body"));
-        expect(await alpha(".host-tools")).toBe(1);
-        await page.evaluate(() => document.documentElement.classList.add("glass-body"));
-        const cdp = await context.newCDPSession(page);
-        try {
-          for (const media of ["prefers-reduced-transparency", "forced-colors"]) {
-            await cdp.send("Emulation.setEmulatedMedia", {
-              features: [{ name: media, value: media === "forced-colors" ? "active" : "reduce" }],
-            });
-            await expect.poll(() => alpha(".app-canvas")).toBe(1);
-            expect(await alpha(".body-glass")).toBe(1);
-            expect(await alpha(".host-tools")).toBe(1);
-          }
-        } finally {
-          await cdp.send("Emulation.setEmulatedMedia", { features: [] });
-          await cdp.detach();
-        }
-      }
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-      ).toBe(true);
+// Dark carries the glass and media fallbacks, light the opaque path: both stay.
+for (const { theme: scheme, width } of themeByWidth([1280, 800], "dark")) {
+  test(`workspace translucency preserves accessibility and pane ownership: ${scheme} ${width}`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${fixture}?theme=${scheme}`);
+    await expect(page.locator(".host-tools")).toBeVisible();
+    // Model the real app shell around the isolated tool consumer. This tests
+    // renderer compositing and fallbacks, not native window effect support.
+    await page.evaluate(() => {
+      const root = document.getElementById("root")!;
+      root.classList.add("app-canvas");
+      const main = document.createElement("main");
+      main.className = "body-glass";
+      main.style.cssText = "height:100%;display:flex;flex-direction:column";
+      main.append(...root.childNodes);
+      root.append(main);
+      document.documentElement.classList.add("has-native-glass", "glass-body");
+      document.documentElement.style.setProperty("--main-opacity", "0.42");
     });
-  }
+    const alpha = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((node) => {
+          const canvas = document.createElement("canvas").getContext("2d")!;
+          canvas.fillStyle = getComputedStyle(node).backgroundColor;
+          canvas.fillRect(0, 0, 1, 1);
+          return canvas.getImageData(0, 0, 1, 1).data[3] / 255;
+        });
+    await expect.poll(() => alpha(".app-canvas")).toBe(scheme === "dark" ? 0 : 1);
+    await expect.poll(() => alpha(".host-tools")).toBe(scheme === "dark" ? 0 : 1);
+    expect(await alpha(".body-glass")).toBeCloseTo(scheme === "dark" ? 0.42 : 1, 2);
+    if (scheme === "dark") {
+      await page.evaluate(() => document.documentElement.classList.remove("glass-body"));
+      expect(await alpha(".host-tools")).toBe(1);
+      await page.evaluate(() => document.documentElement.classList.add("glass-body"));
+      const cdp = await context.newCDPSession(page);
+      try {
+        for (const media of ["prefers-reduced-transparency", "forced-colors"]) {
+          await cdp.send("Emulation.setEmulatedMedia", {
+            features: [{ name: media, value: media === "forced-colors" ? "active" : "reduce" }],
+          });
+          await expect.poll(() => alpha(".app-canvas")).toBe(1);
+          expect(await alpha(".body-glass")).toBe(1);
+          expect(await alpha(".host-tools")).toBe(1);
+        }
+      } finally {
+        await cdp.send("Emulation.setEmulatedMedia", { features: [] });
+        await cdp.detach();
+      }
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+  });
 }
 
 async function selectTool(page: Page, name: string, scope: Page | Locator = page) {
@@ -85,118 +85,113 @@ async function selectTool(page: Page, name: string, scope: Page | Locator = page
   await page.getByRole("option", { name, exact: true }).click();
 }
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`detached tools surfaces ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(`/tests/browser/host-tools/host-tools.html?theme=${theme}`);
-      await selectTool(page, "Logs");
-      await page.getByRole("button", { name: "Panel placement", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Move Logs to layout", exact: true }).click();
-      const toolbar = page.locator(
-        ".tools-workspace-pane:has(.host-tools) > .tools-workspace-toolbar",
-      );
-      await expect(toolbar).toBeVisible();
-      const colors = await toolbar.evaluate((node) => {
-        const probe = document.createElement("span");
-        probe.style.background = "var(--ui-workspace-panel)";
-        node.appendChild(probe);
-        const expected = getComputedStyle(probe).backgroundColor;
-        probe.remove();
-        const style = getComputedStyle(node);
-        return { background: style.backgroundColor, expected, border: style.borderBottomWidth };
-      });
-      expect(colors.background).toBe(colors.expected);
-      expect(colors.border).toBe("0px");
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/tools-toolbar-${theme}-${width}.png`,
-      });
-      await page.goto(`/tests/browser/host-tools/host-tools.html?detached=1&theme=${theme}`);
-      const window = page.locator(".host-tools-window");
-      await expect(window).toBeVisible();
-      const windowColors = await window.evaluate((node) => {
-        const probe = document.createElement("span");
-        probe.style.background = "var(--ui-workspace-canvas)";
-        node.appendChild(probe);
-        const expected = getComputedStyle(probe).backgroundColor;
-        probe.remove();
-        return { actual: getComputedStyle(node).backgroundColor, expected };
-      });
-      expect(windowColors.actual).toBe(windowColors.expected);
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/tools-window-${theme}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`detached tools surfaces ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/tests/browser/host-tools/host-tools.html?theme=${theme}`);
+    await selectTool(page, "Logs");
+    await page.getByRole("button", { name: "Panel placement", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Move Logs to layout", exact: true }).click();
+    const toolbar = page.locator(
+      ".tools-workspace-pane:has(.host-tools) > .tools-workspace-toolbar",
+    );
+    await expect(toolbar).toBeVisible();
+    const colors = await toolbar.evaluate((node) => {
+      const probe = document.createElement("span");
+      probe.style.background = "var(--ui-workspace-panel)";
+      node.appendChild(probe);
+      const expected = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      const style = getComputedStyle(node);
+      return { background: style.backgroundColor, expected, border: style.borderBottomWidth };
     });
+    expect(colors.background).toBe(colors.expected);
+    expect(colors.border).toBe("0px");
+    await page.screenshot({
+      animations: "disabled",
+      path: `temp/verification/feature-controls/tools-toolbar-${theme}-${width}.png`,
+    });
+    await page.goto(`/tests/browser/host-tools/host-tools.html?detached=1&theme=${theme}`);
+    const window = page.locator(".host-tools-window");
+    await expect(window).toBeVisible();
+    const windowColors = await window.evaluate((node) => {
+      const probe = document.createElement("span");
+      probe.style.background = "var(--ui-workspace-canvas)";
+      node.appendChild(probe);
+      const expected = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return { actual: getComputedStyle(node).backgroundColor, expected };
+    });
+    expect(windowColors.actual).toBe(windowColors.expected);
+    await page.screenshot({
+      animations: "disabled",
+      path: `temp/verification/feature-controls/tools-window-${theme}-${width}.png`,
+    });
+  });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`host browser chrome and recents surfaces ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.addInitScript(() =>
-        localStorage.setItem(
-          "bycoda.hostBrowser.recentUrls",
-          JSON.stringify(["https://example.com/one", "https://example.com/two"]),
-        ),
-      );
-      await page.goto(`/tests/browser/host-tools/host-tools.html?theme=${theme}`);
-      await selectTool(page, "Host browser");
-      const bar = page.locator(".host-browser-bar");
-      const rows = page.locator(".host-browser-recents li");
-      await expect(bar).toBeVisible();
-      await expect(page.locator(".host-browser-stage")).toHaveCSS("border-radius", "0px");
-      await expect(rows).toHaveCount(2);
-      const values = await bar.evaluate((node) => {
-        const probe = document.createElement("span");
-        probe.style.background = "var(--ui-workspace-panel)";
-        probe.style.borderBottom = "1px solid var(--ui-pane-border)";
-        node.appendChild(probe);
-        const expected = getComputedStyle(probe);
-        const s = getComputedStyle(node);
-        const result = {
-          background: s.backgroundColor,
-          expectedBackground: expected.backgroundColor,
-          width: s.borderBottomWidth,
-          border: s.borderBottomColor,
-          expectedBorder: expected.borderBottomColor,
-        };
-        probe.remove();
-        return result;
-      });
-      expect(values.background).toBe(values.expectedBackground);
-      expect(values.width).toBe("1px");
-      expect(values.border).toBe(values.expectedBorder);
-      await expect(rows.nth(0)).toHaveCSS("border-top-width", "0px");
-      await expect(rows.nth(1)).toHaveCSS("border-top-width", "1px");
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/host-browser-chrome-${theme}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`host browser chrome and recents surfaces ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "bycoda.hostBrowser.recentUrls",
+        JSON.stringify(["https://example.com/one", "https://example.com/two"]),
+      ),
+    );
+    await page.goto(`/tests/browser/host-tools/host-tools.html?theme=${theme}`);
+    await selectTool(page, "Host browser");
+    const bar = page.locator(".host-browser-bar");
+    const rows = page.locator(".host-browser-recents li");
+    await expect(bar).toBeVisible();
+    await expect(page.locator(".host-browser-stage")).toHaveCSS("border-radius", "0px");
+    await expect(rows).toHaveCount(2);
+    const values = await bar.evaluate((node) => {
+      const probe = document.createElement("span");
+      probe.style.background = "var(--ui-workspace-panel)";
+      probe.style.borderBottom = "1px solid var(--ui-pane-border)";
+      node.appendChild(probe);
+      const expected = getComputedStyle(probe);
+      const s = getComputedStyle(node);
+      const result = {
+        background: s.backgroundColor,
+        expectedBackground: expected.backgroundColor,
+        width: s.borderBottomWidth,
+        border: s.borderBottomColor,
+        expectedBorder: expected.borderBottomColor,
+      };
+      probe.remove();
+      return result;
     });
-for (const theme of ["dark", "light"])
-  for (const width of [1280, 800]) {
-    test(`host browser viewport menu presets ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 850 });
-      await page.goto(`${fixture}?theme=${theme}`);
-      await selectTool(page, "Host browser");
-      await page.getByRole("button", { name: "Open website", exact: true }).click();
-      await expect(
-        page.getByRole("img", { name: "Shared host browser", exact: true }),
-      ).toBeVisible();
-      const trigger = page.getByRole("button", { name: "Browser viewport", exact: true });
-      await trigger.click();
-      await page.getByRole("button", { name: /^Preset:/ }).click();
-      const fourK = page.getByRole("option", { name: "4K (3840 × 2160)", exact: true });
-      await expect(fourK).toBeVisible();
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/browser-profiles/viewport-menu-${theme}-${width}.png`,
-      });
-      await fourK.click();
-      await expect(trigger).toContainText("3840 × 2160");
+    expect(values.background).toBe(values.expectedBackground);
+    expect(values.width).toBe("1px");
+    expect(values.border).toBe(values.expectedBorder);
+    await expect(rows.nth(0)).toHaveCSS("border-top-width", "0px");
+    await expect(rows.nth(1)).toHaveCSS("border-top-width", "1px");
+    await page.screenshot({
+      animations: "disabled",
+      path: `temp/verification/feature-controls/host-browser-chrome-${theme}-${width}.png`,
     });
-  }
+  });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`host browser viewport menu presets ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto(`${fixture}?theme=${theme}`);
+    await selectTool(page, "Host browser");
+    await page.getByRole("button", { name: "Open website", exact: true }).click();
+    await expect(page.getByRole("img", { name: "Shared host browser", exact: true })).toBeVisible();
+    const trigger = page.getByRole("button", { name: "Browser viewport", exact: true });
+    await trigger.click();
+    await page.getByRole("button", { name: /^Preset:/ }).click();
+    const fourK = page.getByRole("option", { name: "4K (3840 × 2160)", exact: true });
+    await expect(fourK).toBeVisible();
+    await page.screenshot({
+      animations: "disabled",
+      path: `temp/verification/browser-profiles/viewport-menu-${theme}-${width}.png`,
+    });
+    await fourK.click();
+    await expect(trigger).toContainText("3840 × 2160");
+  });
+}
 
 test("tools share a compact responsive top bar", async ({ page }) => {
   for (const width of [390, 768, 1440, 1920]) {
@@ -357,67 +352,64 @@ test("direct UI API opens devices on the right, selects a Mac, moves and closes 
   expect((await api("ui.tools.status")).open).toBe(false);
 });
 
-for (const theme of ["dark", "light"]) {
-  for (const width of [800, 1280]) {
-    test(`shows neutral log canvas, source prefixes and six distinct severity colors: ${theme} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(fixture + `?log-levels=1&theme=${theme}`);
-      await selectTool(page, "Logs");
-      const timeline = page.locator(".runtime-logs-timeline");
-      await expect(timeline.locator('[data-level="success"]')).toHaveCount(1);
-      for (const kind of ["server", "browser"]) {
-        const row = timeline.locator(`.runtime-log-row[data-source="${kind}"]`).first();
-        await expect(
-          row.locator(".runtime-log-meta").getByRole("img", {
-            name: kind === "server" ? "Server" : "Browser",
-            exact: true,
-          }),
-        ).toBeVisible();
-      }
-      const colors = await timeline.evaluate((area) =>
-        ["error", "warn", "info", "debug", "http", "success"].map(
-          (level) =>
-            getComputedStyle(area.querySelector(`[data-level="${level}"] .runtime-log-level`)!)
-              .color,
-        ),
-      );
-      expect(new Set(colors).size).toBe(6);
-      const neutral = await timeline.evaluate((area) => getComputedStyle(area).backgroundColor);
-      const channels = (neutral.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number);
-      expect(channels).toHaveLength(3);
-      expect(Math.max(...channels) - Math.min(...channels)).toBeLessThanOrEqual(8);
-      const first = timeline
-        .locator('.runtime-log-row[data-source="browser"][data-level="info"]')
-        .first();
-      await first.getByRole("checkbox").check();
-      await expect(first).toHaveAttribute("data-surface-variant", "selected");
-      await first.locator("summary").click();
-      await expect(first.locator(".runtime-log-full-message")).toBeVisible();
-      await expect(first.locator(".runtime-log-object-tree")).toContainText("example");
-      const error = timeline
-        .locator('.runtime-log-row[data-source="browser"][data-level="error"]')
-        .first();
-      await error.locator("summary").click();
-      await expect(error.locator("pre").last()).toContainText("loadActivity");
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      await page.screenshot({
-        path: `temp/verification/component-families/log-row-${theme}-${width}.png`,
-      });
-      await first.getByRole("checkbox").uncheck();
-      await page.getByRole("button", { name: "Filters", exact: true }).click();
-      const filters = page.getByRole("dialog", { name: "Log filters", exact: true });
-      await filters.getByRole("button", { name: "Log level: All levels", exact: true }).click();
-      await page.getByRole("option", { name: "HTTP", exact: true }).click();
-      await page.keyboard.press("Escape");
-      await expect(timeline.locator(".runtime-log-row")).toHaveCount(1);
-      await expect(timeline.getByText("GET /dashboard 200 in 12ms", { exact: true })).toBeVisible();
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`shows neutral log canvas, source prefixes and six distinct severity colors: ${theme} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(fixture + `?log-levels=1&theme=${theme}`);
+    await selectTool(page, "Logs");
+    const timeline = page.locator(".runtime-logs-timeline");
+    await expect(timeline.locator('[data-level="success"]')).toHaveCount(1);
+    for (const kind of ["server", "browser"]) {
+      const row = timeline.locator(`.runtime-log-row[data-source="${kind}"]`).first();
+      await expect(
+        row.locator(".runtime-log-meta").getByRole("img", {
+          name: kind === "server" ? "Server" : "Browser",
+          exact: true,
+        }),
+      ).toBeVisible();
+    }
+    const colors = await timeline.evaluate((area) =>
+      ["error", "warn", "info", "debug", "http", "success"].map(
+        (level) =>
+          getComputedStyle(area.querySelector(`[data-level="${level}"] .runtime-log-level`)!).color,
+      ),
+    );
+    expect(new Set(colors).size).toBe(6);
+    const neutral = await timeline.evaluate((area) => getComputedStyle(area).backgroundColor);
+    const channels = (neutral.match(/\d+(?:\.\d+)?/g) ?? []).slice(0, 3).map(Number);
+    expect(channels).toHaveLength(3);
+    expect(Math.max(...channels) - Math.min(...channels)).toBeLessThanOrEqual(8);
+    const first = timeline
+      .locator('.runtime-log-row[data-source="browser"][data-level="info"]')
+      .first();
+    await first.getByRole("checkbox").check();
+    await expect(first).toHaveAttribute("data-surface-variant", "selected");
+    await first.locator("summary").click();
+    await expect(first.locator(".runtime-log-full-message")).toBeVisible();
+    await expect(first.locator(".runtime-log-object-tree")).toContainText("example");
+    const error = timeline
+      .locator('.runtime-log-row[data-source="browser"][data-level="error"]')
+      .first();
+    await error.locator("summary").click();
+    await expect(error.locator("pre").last()).toContainText("loadActivity");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({
+      path: `temp/verification/component-families/log-row-${theme}-${width}.png`,
     });
-  }
+    await first.getByRole("checkbox").uncheck();
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    const filters = page.getByRole("dialog", { name: "Log filters", exact: true });
+    await filters.getByRole("button", { name: "Log level: All levels", exact: true }).click();
+    await page.getByRole("option", { name: "HTTP", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(timeline.locator(".runtime-log-row")).toHaveCount(1);
+    await expect(timeline.getByText("GET /dashboard 200 in 12ms", { exact: true })).toBeVisible();
+  });
 }
 
 test("resource charts show empty and sampled states without overflow", async ({ page }) => {
@@ -611,7 +603,9 @@ test("keeps the log workspace within narrow and wide layouts", async ({ page }) 
   }
 });
 
-for (const theme of ["light", "dark"]) {
+{
+  // The picker's contents do not depend on the theme: one run.
+  const theme = "light";
   test(`lists the local tool machine once in ${theme} mode`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${fixture}?theme=${theme}`);
@@ -624,43 +618,43 @@ for (const theme of ["light", "dark"]) {
     await expect(picker.getByRole("option", { name: "Fixture MacBook" })).toBeVisible();
     await page.screenshot({ path: `temp/verification/local-machine-picker/${theme}.png` });
   });
+}
 
-  for (const width of [1280, 800]) {
-    test(`lists the remote project Host once in Devices at ${width}px in ${theme} mode`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(`${fixture}?remote-machine-picker&theme=${theme}`);
-      await selectTool(page, "Devices");
-      const machine = page.getByRole("button", { name: /^Tool machine:/ });
-      await expect(machine).toHaveAccessibleName("Tool machine: Fixture MacBook");
-      await machine.click();
-      const picker = page.getByRole("listbox", { name: "Tool machine" });
-      const owner = picker.getByRole("option", { name: /Fixture MacBook/ });
-      const local = picker.getByRole("option", { name: "This computer" });
-      await expect(owner).toHaveCount(1);
-      await expect(owner).toContainText("Project host");
-      await expect(owner).toHaveAttribute("aria-selected", "true");
-      await local.click();
-      await machine.click();
-      await expect(local).toHaveAttribute("aria-selected", "true");
-      await page.screenshot({
-        path: `temp/verification/project-host-picker/${theme}-${width}.png`,
-        animations: "disabled",
-      });
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "Setup and access", exact: true }).click();
-      const setup = page.getByRole("dialog", { name: "Setup and access" });
-      await setup.getByRole("button", { name: /^Tool machine:/ }).click();
-      await expect(owner).toHaveCount(1);
-      await expect(owner).toContainText("Project host");
-      await expect(local).toHaveAttribute("aria-selected", "true");
-      await page.screenshot({
-        path: `temp/verification/project-host-picker/setup-${theme}-${width}.png`,
-        animations: "disabled",
-      });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`lists the remote project Host once in Devices at ${width}px in ${theme} mode`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${fixture}?remote-machine-picker&theme=${theme}`);
+    await selectTool(page, "Devices");
+    const machine = page.getByRole("button", { name: /^Tool machine:/ });
+    await expect(machine).toHaveAccessibleName("Tool machine: Fixture MacBook");
+    await machine.click();
+    const picker = page.getByRole("listbox", { name: "Tool machine" });
+    const owner = picker.getByRole("option", { name: /Fixture MacBook/ });
+    const local = picker.getByRole("option", { name: "This computer" });
+    await expect(owner).toHaveCount(1);
+    await expect(owner).toContainText("Project host");
+    await expect(owner).toHaveAttribute("aria-selected", "true");
+    await local.click();
+    await machine.click();
+    await expect(local).toHaveAttribute("aria-selected", "true");
+    await page.screenshot({
+      path: `temp/verification/project-host-picker/${theme}-${width}.png`,
+      animations: "disabled",
     });
-  }
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Setup and access", exact: true }).click();
+    const setup = page.getByRole("dialog", { name: "Setup and access" });
+    await setup.getByRole("button", { name: /^Tool machine:/ }).click();
+    await expect(owner).toHaveCount(1);
+    await expect(owner).toContainText("Project host");
+    await expect(local).toHaveAttribute("aria-selected", "true");
+    await page.screenshot({
+      path: `temp/verification/project-host-picker/setup-${theme}-${width}.png`,
+      animations: "disabled",
+    });
+  });
 }
 
 test("switching from the project host clears the previous browser controls", async ({ page }) => {
@@ -1337,36 +1331,33 @@ test("shared host danger feedback preserves server selection and recovery in bot
   }
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`final browser panel states ${theme} ${width}`, async ({ page }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`${fixture}?theme=${theme}`);
-      await selectTool(page, "Host browser");
-      await page.getByRole("button", { name: "Open website", exact: true }).click();
-      await expect(
-        page.getByRole("img", {
-          name: "Shared host browser",
-        }),
-      ).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/browser-direct-controls/browser-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-      await page.getByRole("button", { name: "Browser viewport", exact: true }).click();
-      await expect(
-        page.getByRole("dialog", { name: "Browser viewport", exact: true }),
-      ).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/browser-direct-controls/viewport-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-      await page.keyboard.press("Escape");
-      await expect(page.getByRole("dialog", { name: "Browser viewport", exact: true })).toHaveCount(
-        0,
-      );
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`final browser panel states ${theme} ${width}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${fixture}?theme=${theme}`);
+    await selectTool(page, "Host browser");
+    await page.getByRole("button", { name: "Open website", exact: true }).click();
+    await expect(
+      page.getByRole("img", {
+        name: "Shared host browser",
+      }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/browser-direct-controls/browser-${theme}-${width}.png`,
+      animations: "disabled",
     });
+    await page.getByRole("button", { name: "Browser viewport", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Browser viewport", exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/browser-direct-controls/viewport-${theme}-${width}.png`,
+      animations: "disabled",
+    });
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Browser viewport", exact: true })).toHaveCount(
+      0,
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });

@@ -156,7 +156,14 @@ function EventRow({
               }}
             />
           ) : (
-            <span key={channel} aria-hidden="true" className={layout.absent} />
+            // Hidden, but keeps its column as wide as in the rows that have this channel.
+            <Checkbox
+              key={channel}
+              className={layout.absent}
+              label={channelLabel(channel)}
+              checked={false}
+              readOnly
+            />
           ),
         )}
       </div>

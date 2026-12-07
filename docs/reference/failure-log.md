@@ -349,6 +349,17 @@ Host startup rejection and Stop tests can exceed the default polling window
 while checkpoint work settles. Use `engine.waitForRun` with the accepted run
 ID before checking the settled status or transcript. Keep assertions about
 immediate command acceptance before releasing any held startup work.
+In queue lease tests, wait for the accepted run to settle before moving the
+fake clock and wait for the fixture's next provider start after advancing it.
+Polling with the same fake clock can time out before real checkpoint I/O finishes.
+
+### Task title typing exceeded the render budget
+
+- **What happened:** The worker model and account picker received the whole
+  draft and rendered again on every title edit.
+- **Rule:** Pass the picker and description field stable props for their own
+  fields and merge changes into the current draft. Verify title typing against
+  the existing render budget.
 
 ### Host tests that failed only on a loaded runner
 
@@ -360,11 +371,29 @@ immediate command acceptance before releasing any held startup work.
   eight-second budget. One parked a child process on a promise that nothing
   referenced, so the parked call and its open file handle were collected and the
   child ended before the test killed it.
+  Later a script test gave a Node child ten seconds to start, load the package
+  script and exit; beside the other gates on a busy machine it timed out and
+  blocked every push. The pre-push gate's own five-minute cap then cut off three
+  ratchets that take almost that long beside other sessions' work.
 - **Rule:** Assert order or count, never an absolute duration. Seed bulk fixture
   rows in one transaction. When a wait covers a real process or a durable
-  commit, give that wait its own deadline and say why next to it. A child that
+  commit, give that wait its own deadline and say why next to it. A deadline on
+  a spawned process only guards against a hang, so size it for a loaded gate,
+  not for the idle run. A child that
   must stay parked keeps its pending promise reachable, for example by holding
   the resolver in a timer callback.
+
+### A killed process tree reported as still owned on macOS
+
+- **What happened:** Host startup recovery killed an earlier command's process
+  tree and then probed it. On macOS a process group that holds only unreaped
+  zombies answers the probe with a permission error until the parent reaps
+  them, and the recovery treated that first answer as final. The row stayed
+  blocked although the tree was dead; Linux reports such a group as gone, so
+  the test passed there.
+- **Rule:** After a kill signal was accepted, a permission error from a liveness
+  probe is not a result. Keep probing until the process is reported gone or the
+  termination deadline passes, and report the permission error only then.
 
 ### Repeated full local runs
 

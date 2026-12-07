@@ -70,6 +70,7 @@ function fixture(options: Partial<DevServersOptions> = {}) {
     spawnProcess: spawnProcess as unknown as typeof spawn,
     shellProfile: null,
     graceMs: 0,
+    startSettleMs: 0,
     cacheMs: 1000,
     ...options,
   });
@@ -1030,7 +1031,8 @@ describe("host dev server management", () => {
 });
 
 it("uses only an explicit bind-error port to report a conflict without configured expectedPort", async () => {
-  const { service, discovery, spawnProcess } = fixture();
+  // The bind error arrives after the spawn, so this start needs the production settle window.
+  const { service, discovery, spawnProcess } = fixture({ startSettleMs: undefined });
   spawnProcess.mockImplementation(() => {
     discovery.live.set(105, { ...root, pid: 105, startedAt: "new-managed" });
     const child = Object.assign(new EventEmitter(), {

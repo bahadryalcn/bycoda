@@ -463,6 +463,79 @@ it.runIf(process.platform !== "win32")(
   },
 );
 
+it("keeps polling through the EPERM a killed, not yet reaped process group reports (macOS) and retires on ESRCH", async () => {
+  const { store, cwd } = await fixture();
+  const now = Date.now();
+  await seedEarlierOwner(store, {
+    id: "zombie-group-op",
+    cwd,
+    kind: "session",
+    ownerId: "session-zombie",
+    command: "node -e ...",
+    physicalIdentity: { pid: 6666, hostPid: 6000, spawnObservedAt: now },
+  });
+  let killed = false;
+  let reaped = false;
+  const wait = vi.fn(async () => {
+    reaped = true;
+  });
+  const summary = await reconcileShellOwnership(store, {
+    platform: "darwin",
+    currentPid: 9999,
+    bootId: () => undefined,
+    now: () => now,
+    uptimeSeconds: () => 3600,
+    signal: (target, sig) => {
+      if (sig === "SIGKILL") {
+        killed = true;
+        return;
+      }
+      if (reaped) throw esrch();
+      // A zombie still answers its own PID; its group answers EPERM until reaped.
+      if (killed && target < 0) throw eperm();
+    },
+    wait,
+  });
+  expect(summary).toEqual({ retired: 1, blocked: 0, kept: 0 });
+  expect(wait).toHaveBeenCalledOnce();
+  expect(await hasShellPhysicalOwner(store, "session", "session-zombie")).toBe(false);
+});
+
+it("keeps a killed tree fenced when its group still reports EPERM at the termination deadline", async () => {
+  const { store, cwd } = await fixture();
+  const now = Date.now();
+  await seedEarlierOwner(store, {
+    id: "eperm-after-kill-op",
+    cwd,
+    kind: "session",
+    ownerId: "session-eperm-after-kill",
+    command: "stuck",
+    physicalIdentity: { pid: 6667, hostPid: 6000, spawnObservedAt: now },
+  });
+  let killed = false;
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const summary = await reconcileShellOwnership(store, {
+      platform: "darwin",
+      currentPid: 9999,
+      bootId: () => undefined,
+      now: () => now,
+      uptimeSeconds: () => 3600,
+      signal: (_target, sig) => {
+        if (sig === "SIGKILL") killed = true;
+        else if (killed) throw eperm();
+      },
+      wait: async () => {},
+      terminationDeadlineMs: 10,
+    });
+    expect(summary).toEqual({ retired: 0, blocked: 1, kept: 0 });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("permission denied"));
+  } finally {
+    warn.mockRestore();
+  }
+  await expect(assertShellOwnershipAvailable(store, cwd)).rejects.toThrow("eperm-after-kill-op");
+});
+
 it("keeps blocking when a live process from an earlier instance cannot be verified or stopped (EPERM / timeout)", async () => {
   const { store, cwd } = await fixture();
   const now = Date.now();

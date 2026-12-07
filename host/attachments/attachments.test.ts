@@ -5,6 +5,7 @@ import {
   rmdirSync,
   rmSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
   symlinkSync,
 } from "node:fs";
@@ -304,7 +305,8 @@ it.each(["managed", "session"] as const)(
     await expect(read()).resolves.toMatchObject({
       data: Buffer.from("report").toString("base64"),
       size: 6,
-      servedPath: fallback,
+      // The product serves the resolved path; the temp root may be a symlink or a short name.
+      servedPath: realpathSync.native(fallback),
     });
     mkdirSync(worktree, { recursive: true });
     await expect(read()).rejects.toMatchObject({ message: FILE_GONE_MESSAGE, retryable: false });

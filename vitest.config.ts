@@ -6,19 +6,26 @@ export default defineConfig({
   resolve: {
     // The reused Windows node_modules contains top-level and pnpm package copies.
     // These identity-bearing ESM packages must share one test module instance.
-    alias: Object.fromEntries(
-      [
-        "@codemirror/state",
-        "@codemirror/view",
-        "@codemirror/language",
-        "@codemirror/commands",
-        "@lezer/common",
-        "@lezer/highlight",
-      ].map((name) => [
-        name,
-        fileURLToPath(new URL(`./node_modules/${name}/dist/index.js`, import.meta.url)),
-      ]),
-    ),
+    alias: {
+      ...Object.fromEntries(
+        [
+          "@codemirror/state",
+          "@codemirror/view",
+          "@codemirror/language",
+          "@codemirror/commands",
+          "@lezer/common",
+          "@lezer/highlight",
+        ].map((name) => [
+          name,
+          fileURLToPath(new URL(`./node_modules/${name}/dist/index.js`, import.meta.url)),
+        ]),
+      ),
+      // Isolation reloads motion in every DOM test file. Its single-file CommonJS
+      // build replaces a few hundred separate ES modules per file.
+      "motion/react": fileURLToPath(
+        new URL("./node_modules/motion/dist/cjs/react.js", import.meta.url),
+      ),
+    },
   },
   test: {
     sequence: ciTestSequence("web"),

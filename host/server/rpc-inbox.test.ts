@@ -33,6 +33,11 @@ function inboxHost(list?: (projectId: string) => Promise<unknown>, visibleIds?: 
       { id: "a", cwd: "/a" },
       { id: "b", cwd: "/b" },
     ]),
+    // Phone visibility reads the project directory, not the plain project list.
+    directoryProjects: vi.fn(async () => [
+      { id: "a", cwd: "/a", explicitlyOpened: true },
+      { id: "b", cwd: "/b" },
+    ]),
     deviceAuthorityByHash: vi.fn(async () =>
       visibleIds ? { kind: "phone" } : { kind: "desktop" },
     ),

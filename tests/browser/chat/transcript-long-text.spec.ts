@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 for (const theme of ["light", "dark"])
   test(`sent skill group shows its members (${theme})`, async ({ page }) => {
@@ -167,132 +168,130 @@ test("pressing a long message reads it in the chat and Expand keeps the dialog",
   await expect(page.getByRole("tooltip")).toHaveCount(0);
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`long message Markdown (${theme}, ${width}px)`, async ({ page }) => {
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`long message Markdown (${theme}, ${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tests/browser/chat/transcript.html?longText");
+    await page.locator("#root").evaluate((root) => (root.style.maxWidth = "100%"));
+    await page.evaluate((theme) => {
+      document.documentElement.classList.toggle("dark", theme === "dark");
+      document.documentElement.classList.toggle("theme-light", theme === "light");
+    }, theme);
+    const captures = "temp/verification/user-message-markdown";
+    const heading = page.locator(".user-message-bubble h1");
+    await expect(heading).toHaveText("Selectable excerpt");
+    const bounds = (await heading.boundingBox())!;
+    expect(bounds.x + bounds.width).toBeLessThan(width);
+    await page.screenshot({
+      animations: "disabled",
+      path: `${captures}/card-${theme}-${width}.png`,
+    });
+    await page.getByRole("button", { name: "Expand", exact: true }).click();
+    await expect(
+      page.getByRole("dialog").getByRole("heading", { name: "Selectable excerpt" }),
+    ).toBeVisible();
+    await page.screenshot({
+      animations: "disabled",
+      path: `${captures}/dialog-${theme}-${width}.png`,
+    });
+  });
+
+for (const { theme, width } of themeByWidth([1280, 800]))
+  for (const zoom of [1, 2])
+    test(`technical error disclosure ${theme} ${width} zoom ${zoom}`, async ({ page }) => {
+      const captures = join(
+        process.cwd(),
+        "temp/verification/2026-11-13-ui-coherence/transcript-errors",
+      );
+      await mkdir(captures, { recursive: true });
+      await writeFile(
+        join(captures, "README.md"),
+        "Production AgentTranscript and shared ErrorDetails rendered with synthetic HTTP/JSON, long international diagnostics and plain errors at the fixture data boundary. CSS zoom simulates 200% layout, not native browser zoom. No live provider or installed application acceptance.\n",
+      );
       await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/chat/transcript.html?longText");
-      await page.locator("#root").evaluate((root) => (root.style.maxWidth = "100%"));
-      await page.evaluate((theme) => {
-        document.documentElement.classList.toggle("dark", theme === "dark");
-        document.documentElement.classList.toggle("theme-light", theme === "light");
-      }, theme);
-      const captures = "temp/verification/user-message-markdown";
-      const heading = page.locator(".user-message-bubble h1");
-      await expect(heading).toHaveText("Selectable excerpt");
-      const bounds = (await heading.boundingBox())!;
-      expect(bounds.x + bounds.width).toBeLessThan(width);
-      await page.screenshot({
-        animations: "disabled",
-        path: `${captures}/card-${theme}-${width}.png`,
-      });
-      await page.getByRole("button", { name: "Expand", exact: true }).click();
+      await page.goto("/tests/browser/chat/transcript.html?technical-errors");
+      await page.evaluate(
+        ({ theme, zoom }) => {
+          document.documentElement.classList.toggle("dark", theme === "dark");
+          document.documentElement.classList.toggle("theme-light", theme === "light");
+          // Environment stress only. Production markup and component styles remain unchanged.
+          document.documentElement.style.zoom = String(zoom);
+        },
+        { theme, zoom },
+      );
       await expect(
-        page.getByRole("dialog").getByRole("heading", { name: "Selectable excerpt" }),
+        page.getByText("Workspace policy changed. Select a working copy before sending.", {
+          exact: true,
+        }),
       ).toBeVisible();
+      const summary = "Provider quota check failed. Choose another account.";
+      await expect(page.getByText(summary, { exact: true })).toBeVisible();
+      await expect(page.getByText("API Error: HTTP 502", { exact: false })).toHaveCount(0);
+      // A usage limit says everything in its title and reset line, so it offers no Details.
+      const limit = page.getByRole("status").filter({ hasText: "Weekly limit reached" });
+      await expect(limit).toHaveCount(1);
+      await expect(
+        limit.getByText("resets Dec 5, 8am (Europe/Istanbul)", { exact: true }),
+      ).toBeVisible();
+      await expect(limit.getByRole("button", { name: /^Details/ })).toHaveCount(0);
+      await expect(page.getByText("API Error: HTTP 429", { exact: false })).toHaveCount(0);
+      const trigger = page.getByRole("button", {
+        name: `Details: ${summary}`,
+        exact: true,
+      });
+      await trigger.focus();
+      await expect(trigger).toBeFocused();
+      await trigger.press("Enter");
+      const dialog = page.getByRole("dialog", {
+        name: `Details: ${summary}`,
+        exact: true,
+      });
+      await expect(dialog).toBeVisible();
+      const raw = await page.evaluate(
+        () => (window as unknown as { fixtureTechnicalError: string }).fixtureTechnicalError,
+      );
+      await expect(dialog.getByLabel("Error details", { exact: true })).toHaveText(raw);
+      await expect(
+        dialog.getByRole("button", { name: "Copy details", exact: true }),
+      ).toBeInViewport();
+      expect(
+        await dialog.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          return (
+            box.left >= -1 &&
+            box.right <= innerWidth + 1 &&
+            box.top >= -1 &&
+            box.bottom <= innerHeight + 1
+          );
+        }),
+      ).toBe(true);
       await page.screenshot({
+        path: join(captures, `${theme}-${width}-zoom-${zoom}-details.png`),
         animations: "disabled",
-        path: `${captures}/dialog-${theme}-${width}.png`,
+      });
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expect(trigger).toBeFocused();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
+      await page.screenshot({
+        path: join(captures, `${theme}-${width}-zoom-${zoom}-summary.png`),
+        animations: "disabled",
+      });
+      const error = page
+        .getByRole("alert")
+        .filter({ hasText: "The provider is temporarily unavailable." });
+      await error.getByRole("button", { name: /^Details:/ }).press("Enter");
+      const errorDetails = page.getByRole("dialog", {
+        name: /The provider is temporarily unavailable/,
+      });
+      await expect(errorDetails.getByLabel("Error details")).toContainText("req_503");
+      await expect(errorDetails.getByRole("button", { name: "Copy details" })).toBeInViewport();
+      await page.screenshot({
+        path: join(captures, `${theme}-${width}-zoom-${zoom}-provider-error.png`),
+        animations: "disabled",
       });
     });
-
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    for (const zoom of [1, 2])
-      test(`technical error disclosure ${theme} ${width} zoom ${zoom}`, async ({ page }) => {
-        const captures = join(
-          process.cwd(),
-          "temp/verification/2026-11-13-ui-coherence/transcript-errors",
-        );
-        await mkdir(captures, { recursive: true });
-        await writeFile(
-          join(captures, "README.md"),
-          "Production AgentTranscript and shared ErrorDetails rendered with synthetic HTTP/JSON, long international diagnostics and plain errors at the fixture data boundary. CSS zoom simulates 200% layout, not native browser zoom. No live provider or installed application acceptance.\n",
-        );
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto("/tests/browser/chat/transcript.html?technical-errors");
-        await page.evaluate(
-          ({ theme, zoom }) => {
-            document.documentElement.classList.toggle("dark", theme === "dark");
-            document.documentElement.classList.toggle("theme-light", theme === "light");
-            // Environment stress only. Production markup and component styles remain unchanged.
-            document.documentElement.style.zoom = String(zoom);
-          },
-          { theme, zoom },
-        );
-        await expect(
-          page.getByText("Workspace policy changed. Select a working copy before sending.", {
-            exact: true,
-          }),
-        ).toBeVisible();
-        const summary = "Provider quota check failed. Choose another account.";
-        await expect(page.getByText(summary, { exact: true })).toBeVisible();
-        await expect(page.getByText("API Error: HTTP 502", { exact: false })).toHaveCount(0);
-        // A usage limit says everything in its title and reset line, so it offers no Details.
-        const limit = page.getByRole("status").filter({ hasText: "Weekly limit reached" });
-        await expect(limit).toHaveCount(1);
-        await expect(
-          limit.getByText("resets Dec 5, 8am (Europe/Istanbul)", { exact: true }),
-        ).toBeVisible();
-        await expect(limit.getByRole("button", { name: /^Details/ })).toHaveCount(0);
-        await expect(page.getByText("API Error: HTTP 429", { exact: false })).toHaveCount(0);
-        const trigger = page.getByRole("button", {
-          name: `Details: ${summary}`,
-          exact: true,
-        });
-        await trigger.focus();
-        await expect(trigger).toBeFocused();
-        await trigger.press("Enter");
-        const dialog = page.getByRole("dialog", {
-          name: `Details: ${summary}`,
-          exact: true,
-        });
-        await expect(dialog).toBeVisible();
-        const raw = await page.evaluate(
-          () => (window as unknown as { fixtureTechnicalError: string }).fixtureTechnicalError,
-        );
-        await expect(dialog.getByLabel("Error details", { exact: true })).toHaveText(raw);
-        await expect(
-          dialog.getByRole("button", { name: "Copy details", exact: true }),
-        ).toBeInViewport();
-        expect(
-          await dialog.evaluate((node) => {
-            const box = node.getBoundingClientRect();
-            return (
-              box.left >= -1 &&
-              box.right <= innerWidth + 1 &&
-              box.top >= -1 &&
-              box.bottom <= innerHeight + 1
-            );
-          }),
-        ).toBe(true);
-        await page.screenshot({
-          path: join(captures, `${theme}-${width}-zoom-${zoom}-details.png`),
-          animations: "disabled",
-        });
-        await page.keyboard.press("Escape");
-        await expect(dialog).toBeHidden();
-        await expect(trigger).toBeFocused();
-        expect(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-          ),
-        ).toBe(true);
-        await page.screenshot({
-          path: join(captures, `${theme}-${width}-zoom-${zoom}-summary.png`),
-          animations: "disabled",
-        });
-        const error = page
-          .getByRole("alert")
-          .filter({ hasText: "The provider is temporarily unavailable." });
-        await error.getByRole("button", { name: /^Details:/ }).press("Enter");
-        const errorDetails = page.getByRole("dialog", {
-          name: /The provider is temporarily unavailable/,
-        });
-        await expect(errorDetails.getByLabel("Error details")).toContainText("req_503");
-        await expect(errorDetails.getByRole("button", { name: "Copy details" })).toBeInViewport();
-        await page.screenshot({
-          path: join(captures, `${theme}-${width}-zoom-${zoom}-provider-error.png`),
-          animations: "disabled",
-        });
-      });

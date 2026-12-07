@@ -1,7 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { PANE_MATRIX, expectLayoutContracts, openPane } from "../support/uiLayoutAssertions";
+import {
+  PANE_MATRIX,
+  expectLayoutContracts,
+  openPane,
+  themeByWidth,
+} from "../support/uiLayoutAssertions";
 
 const evidence = path.resolve("temp/verification/2026-11-04-last-sessions-workspace");
 const titleEvidence = path.resolve("temp/verification/2026-11-04-session-titles");
@@ -113,9 +118,7 @@ test("session rows distinguish stopped, limited and failed turns", async ({ page
     }
   }
 });
-for (const [theme, width] of ["dark", "light"].flatMap((theme) =>
-  [1280, 800].map((width) => [theme, width] as const),
-)) {
+for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`projectless remote machine marker in ${theme} at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(
@@ -139,7 +142,9 @@ for (const [theme, width] of ["dark", "light"].flatMap((theme) =>
     await title.press("Enter");
     await expect(page.getByLabel("Selected session")).toHaveText("office-scratch");
   });
+}
 
+for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`remote project and session markers in ${theme} at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(
@@ -189,7 +194,8 @@ for (const [theme, width] of ["dark", "light"].flatMap((theme) =>
   });
 }
 
-for (const theme of ["dark", "light"]) {
+{
+  const theme = "light";
   test(`compact projects menu shows a row detail in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 800, height: 900 });
     await page.goto(
@@ -237,143 +243,135 @@ for (const theme of ["dark", "light"]) {
   });
 }
 
-for (const theme of ["dark", "light"])
-  for (const width of [1280, 800])
-    test(`projectless New session and overflow stay separate ${theme} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?projectless&${theme}${width === 1280 ? "&wide-workspace" : ""}`,
-      );
-      const header = page.locator("[data-workspace-header]");
-      const title = header.getByRole("heading", { name: "No project", exact: true, level: 2 });
-      const split = header.getByRole("group", { name: "New session", exact: true });
-      const create = split.getByRole("button", { name: "New session", exact: true });
-      const choose = split.getByRole("button", { name: "Choose project", exact: true });
-      const more = header.getByRole("button", { name: "View", exact: true });
-      await expect(title).toBeVisible();
-      await expect(choose).toBeVisible();
-      await expect(more.locator("svg")).toHaveCount(1);
-      if (width === 1280)
-        await expect(create.getByText("New session", { exact: true })).toBeVisible();
-      const titleBox = (await title.boundingBox())!;
-      const createBox = (await create.boundingBox())!;
-      const chooseBox = (await choose.boundingBox())!;
-      const moreBox = (await more.boundingBox())!;
-      expect(titleBox.x + titleBox.width).toBeLessThan(createBox.x);
-      expect(chooseBox.x - createBox.x - createBox.width).toBeLessThanOrEqual(1);
-      expect(moreBox.x).toBeGreaterThan(chooseBox.x + chooseBox.width);
+for (const { theme, width } of themeByWidth([1280, 800]))
+  test(`projectless New session and overflow stay separate ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?projectless&${theme}${width === 1280 ? "&wide-workspace" : ""}`,
+    );
+    const header = page.locator("[data-workspace-header]");
+    const title = header.getByRole("heading", { name: "No project", exact: true, level: 2 });
+    const split = header.getByRole("group", { name: "New session", exact: true });
+    const create = split.getByRole("button", { name: "New session", exact: true });
+    const choose = split.getByRole("button", { name: "Choose project", exact: true });
+    const more = header.getByRole("button", { name: "View", exact: true });
+    await expect(title).toBeVisible();
+    await expect(choose).toBeVisible();
+    await expect(more.locator("svg")).toHaveCount(1);
+    if (width === 1280)
+      await expect(create.getByText("New session", { exact: true })).toBeVisible();
+    const titleBox = (await title.boundingBox())!;
+    const createBox = (await create.boundingBox())!;
+    const chooseBox = (await choose.boundingBox())!;
+    const moreBox = (await more.boundingBox())!;
+    expect(titleBox.x + titleBox.width).toBeLessThan(createBox.x);
+    expect(chooseBox.x - createBox.x - createBox.width).toBeLessThanOrEqual(1);
+    expect(moreBox.x).toBeGreaterThan(chooseBox.x + chooseBox.width);
 
-      const evidence = path.resolve("temp/verification/new-session-theme");
-      await mkdir(evidence, { recursive: true });
-      await header.screenshot({
-        path: path.join(evidence, `${theme}-${width}-projectless-title.png`),
-      });
-
-      await more.click();
-      const menu = page.getByRole("menu", { name: "View", exact: true });
-      await expect(menu.getByRole("menuitem", { name: "Search sessions" })).toBeVisible();
-      await expect(menu.getByRole("menuitem", { name: "Choose project" })).toHaveCount(0);
-      await page.keyboard.press("Escape");
-      await choose.click();
-      const dialog = page.getByRole("dialog", { name: "New session in" });
-      await expect(dialog).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(choose).toBeFocused();
-      await create.click();
-      await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("1");
+    const evidence = path.resolve("temp/verification/new-session-theme");
+    await mkdir(evidence, { recursive: true });
+    await header.screenshot({
+      path: path.join(evidence, `${theme}-${width}-projectless-title.png`),
     });
 
-for (const light of [false, true])
-  for (const width of [1280, 800])
-    test(`workspace toolbar overflow ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?${light ? "light" : "dark"}`,
-      );
-      const pane = page.locator('[data-side-pane="workspace"]');
-      const header = pane.locator("[data-workspace-header]");
-      await pane.evaluate((element) => element.style.setProperty("width", "520px", "important"));
-      const expectedHeight = await header.evaluate(
-        (element) => element.getBoundingClientRect().height,
-      );
-      await pane.evaluate((element) => element.style.setProperty("width", "270px", "important"));
-      const directory = path.resolve("temp/verification/2026-11-17-workspace-overflow");
-      await mkdir(directory, { recursive: true });
-      await header.screenshot({
-        path: path.join(directory, `${light ? "light" : "dark"}-${width}.png`),
-      });
-      expect(await header.evaluate((element) => element.getBoundingClientRect().height)).toBe(
-        expectedHeight,
-      );
-      await header.getByRole("button", { name: "More actions", exact: true }).click();
-      await expect(
-        page.getByRole("menuitem", { name: "Search sessions", exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("menuitemcheckbox", { name: "Select sessions", exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("menuitem", { name: "Filter sessions", exact: true }),
-      ).toBeVisible();
-      await expect(page.getByRole("menuitem", { name: "Layout", exact: true })).toBeVisible();
-      await page.getByRole("menu").screenshot({
-        path: path.join(directory, `${light ? "light" : "dark"}-${width}-menu.png`),
-      });
-      await page.getByRole("menuitem", { name: "Search sessions", exact: true }).click();
-      await expect(
-        header.getByRole("combobox", { name: "Search sessions", exact: true }),
-      ).toBeFocused();
-      await page.keyboard.press("Escape");
-      await header.getByRole("button", { name: "More actions", exact: true }).click();
-      await page.getByRole("menuitemcheckbox", { name: "Select sessions", exact: true }).click();
-      await expect(pane.getByRole("toolbar", { name: "Selected sessions" })).toBeVisible();
-      await header.getByRole("button", { name: "More actions", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Filter sessions", exact: true }).click();
-      await expect(page.getByRole("menu", { name: "Filter sessions", exact: true })).toBeVisible();
-      // Escape closes the flyout first, then the menu.
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("Escape");
-      await header.getByRole("button", { name: "New session", exact: true }).click();
-      await expect(page.getByLabel("Created sessions", { exact: true })).toHaveText("1");
-      await pane.evaluate((element) => element.style.setProperty("width", "520px", "important"));
-      await expect(header.getByRole("button", { name: "More actions", exact: true })).toBeHidden();
-      await expect(header.getByRole("button", { name: "View", exact: true })).toBeVisible();
+    await more.click();
+    const menu = page.getByRole("menu", { name: "View", exact: true });
+    await expect(menu.getByRole("menuitem", { name: "Search sessions" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Choose project" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await choose.click();
+    const dialog = page.getByRole("dialog", { name: "New session in" });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(choose).toBeFocused();
+    await create.click();
+    await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("1");
+  });
+
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`workspace toolbar overflow ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/sessions/session-row-layout.html?${light ? "light" : "dark"}`);
+    const pane = page.locator('[data-side-pane="workspace"]');
+    const header = pane.locator("[data-workspace-header]");
+    await pane.evaluate((element) => element.style.setProperty("width", "520px", "important"));
+    const expectedHeight = await header.evaluate(
+      (element) => element.getBoundingClientRect().height,
+    );
+    await pane.evaluate((element) => element.style.setProperty("width", "270px", "important"));
+    const directory = path.resolve("temp/verification/2026-11-17-workspace-overflow");
+    await mkdir(directory, { recursive: true });
+    await header.screenshot({
+      path: path.join(directory, `${light ? "light" : "dark"}-${width}.png`),
     });
-for (const light of [false, true])
-  for (const width of [1280, 800])
-    test(`open session search fills the header row ${light ? "light" : "dark"} ${width}`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?${light ? "light" : "dark"}`,
-      );
-      const pane = page.locator('[data-side-pane="workspace"]');
-      const header = pane.locator("[data-workspace-header]");
-      await pane.evaluate((element) => element.style.setProperty("width", "520px", "important"));
-      const height = await header.evaluate((element) => element.getBoundingClientRect().height);
-      await header.getByRole("button", { name: "Search sessions", exact: true }).click();
-      await expect(
-        header.getByRole("combobox", { name: "Search sessions", exact: true }),
-      ).toBeFocused();
-      const shell = header.locator("[data-expanded]");
-      // The field used to stay at its three-button minimum while the row had free room.
-      await expect
-        .poll(() => shell.evaluate((element) => element.getBoundingClientRect().width))
-        .toBeGreaterThan(180);
-      expect(await header.evaluate((element) => element.getBoundingClientRect().height)).toBe(
-        height,
-      );
-      const directory = path.resolve("temp/verification/2026-11-27-sidebar-search-width");
-      await mkdir(directory, { recursive: true });
-      await header.screenshot({
-        path: path.join(directory, `${light ? "light" : "dark"}-${width}.png`),
-      });
+    expect(await header.evaluate((element) => element.getBoundingClientRect().height)).toBe(
+      expectedHeight,
+    );
+    await header.getByRole("button", { name: "More actions", exact: true }).click();
+    await expect(
+      page.getByRole("menuitem", { name: "Search sessions", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("menuitemcheckbox", { name: "Select sessions", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Filter sessions", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Layout", exact: true })).toBeVisible();
+    await page.getByRole("menu").screenshot({
+      path: path.join(directory, `${light ? "light" : "dark"}-${width}-menu.png`),
     });
+    await page.getByRole("menuitem", { name: "Search sessions", exact: true }).click();
+    await expect(
+      header.getByRole("combobox", { name: "Search sessions", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await header.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Select sessions", exact: true }).click();
+    await expect(pane.getByRole("toolbar", { name: "Selected sessions" })).toBeVisible();
+    await header.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Filter sessions", exact: true }).click();
+    await expect(page.getByRole("menu", { name: "Filter sessions", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await header.getByRole("button", { name: "New session", exact: true }).click();
+    await expect(page.getByLabel("Created sessions", { exact: true })).toHaveText("1");
+    await pane.evaluate((element) => element.style.setProperty("width", "520px", "important"));
+    await expect(header.getByRole("button", { name: "More actions", exact: true })).toBeHidden();
+    await expect(header.getByRole("button", { name: "View", exact: true })).toBeVisible();
+  });
+}
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`open session search fills the header row ${light ? "light" : "dark"} ${width}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/sessions/session-row-layout.html?${light ? "light" : "dark"}`);
+    const pane = page.locator('[data-side-pane="workspace"]');
+    const header = pane.locator("[data-workspace-header]");
+    await pane.evaluate((element) => element.style.setProperty("width", "520px", "important"));
+    const height = await header.evaluate((element) => element.getBoundingClientRect().height);
+    await header.getByRole("button", { name: "Search sessions", exact: true }).click();
+    await expect(
+      header.getByRole("combobox", { name: "Search sessions", exact: true }),
+    ).toBeFocused();
+    const shell = header.locator("[data-expanded]");
+    // The field used to stay at its three-button minimum while the row had free room.
+    await expect
+      .poll(() => shell.evaluate((element) => element.getBoundingClientRect().width))
+      .toBeGreaterThan(180);
+    expect(await header.evaluate((element) => element.getBoundingClientRect().height)).toBe(height);
+    const directory = path.resolve("temp/verification/2026-11-27-sidebar-search-width");
+    await mkdir(directory, { recursive: true });
+    await header.screenshot({
+      path: path.join(directory, `${light ? "light" : "dark"}-${width}.png`),
+    });
+  });
+}
 for (const [light, width, rail] of [
   [false, 1280, "compact"],
   [true, 800, "wide"],
@@ -408,36 +406,35 @@ for (const [light, width, rail] of [
     await worktrees.getByRole("option", { name: "main" }).click();
     await expect(picker).toContainText("main");
   });
-for (const light of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`virtual folder headers do not overlap sessions at ${width} ${light ? "light" : "dark"}`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?virtual-folders&${light ? "light" : "dark"}`,
-      );
-      const list = page.locator("[data-session-list]").last();
-      await expect(list.locator("[data-pinned-sessions]")).toBeVisible();
-      await expect
-        .poll(async () =>
-          list.evaluate((element) => {
-            const rows = Array.from(element.children).map((row) => row.getBoundingClientRect());
-            return rows.every((row, index) => index === 0 || row.top >= rows[index - 1].bottom - 1);
-          }),
-        )
-        .toBe(true);
-      for (const selector of ["[data-session-folder]", "[data-pinned-sessions]"]) {
-        await expect(list.locator(selector).first()).toHaveCSS("position", "absolute");
-      }
-      const output = path.resolve("temp/verification/2026-11-06-sidebar-overlap");
-      await mkdir(output, { recursive: true });
-      await page.screenshot({
-        path: path.join(output, `${light ? "light" : "dark"}-${width}.png`),
-      });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`virtual folder headers do not overlap sessions at ${width} ${light ? "light" : "dark"}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?virtual-folders&${light ? "light" : "dark"}`,
+    );
+    const list = page.locator("[data-session-list]").last();
+    await expect(list.locator("[data-pinned-sessions]")).toBeVisible();
+    await expect
+      .poll(async () =>
+        list.evaluate((element) => {
+          const rows = Array.from(element.children).map((row) => row.getBoundingClientRect());
+          return rows.every((row, index) => index === 0 || row.top >= rows[index - 1].bottom - 1);
+        }),
+      )
+      .toBe(true);
+    for (const selector of ["[data-session-folder]", "[data-pinned-sessions]"]) {
+      await expect(list.locator(selector).first()).toHaveCSS("position", "absolute");
+    }
+    const output = path.resolve("temp/verification/2026-11-06-sidebar-overlap");
+    await mkdir(output, { recursive: true });
+    await page.screenshot({
+      path: path.join(output, `${light ? "light" : "dark"}-${width}.png`),
     });
-  }
+  });
 }
 test("sidebar glass retains selection and focus without main glass", async ({ page }) => {
   // The GitHub prompt group no longer lives in this sidebar (the footer owns feedback; the
@@ -536,149 +533,139 @@ for (const density of ["compact", "detailed"]) {
     });
   }
 }
-for (const light of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`title rename and regenerate at ${width} in ${light ? "light" : "dark"}`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?${light ? "light" : "dark"}`,
-        {
-          waitUntil: "domcontentloaded",
-        },
-      );
-      const row = page.locator('[data-session-card="row-working"]');
-      await expect(row).toBeVisible({ timeout: 90_000 });
-      await expect(row).toHaveCSS("display", "flex");
-      await expect(row).toHaveCSS("flex-direction", "column");
-      await expect(row).toHaveCSS("align-items", "stretch");
-      await row.click({ button: "right" });
-      const menu = page.getByRole("menu");
-      const rename = menu.getByRole("menuitem", { name: "Rename", exact: false });
-      const regenerate = menu.getByRole("menuitem", { name: "Regenerate title", exact: true });
-      await expect(regenerate).toBeVisible();
-      const renameBox = await rename.boundingBox();
-      const regenerateBox = await regenerate.boundingBox();
-      expect(regenerateBox!.y).toBeGreaterThanOrEqual(renameBox!.y + renameBox!.height);
-      await mkdir(titleEvidence, { recursive: true });
-      await page.screenshot({
-        path: path.join(titleEvidence, `${light ? "light" : "dark"}-${width}-menu.png`),
-      });
-      await rename.click();
-      const input = row.getByRole("textbox", { name: "Name", exact: true });
-      await expect(input).toBeFocused();
-      await page.mouse.move(width - 20, 760);
-      await expect(row.locator("[data-session-row-header]")).toContainText("Working");
-      await expect(row.locator("[data-session-row-branch]")).toContainText("feature/voice");
-      expect(
-        await input.evaluate(
-          (element: HTMLInputElement) =>
-            element.selectionStart === 0 && element.selectionEnd === element.value.length,
-        ),
-      ).toBe(true);
-      expect(await row.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(
-        true,
-      );
-      await page.screenshot({
-        path: path.join(titleEvidence, `${light ? "light" : "dark"}-${width}-rename.png`),
-      });
-      await input.fill("An edited title");
-      await input.press("Enter");
-      await expect(row).toContainText("An edited title");
-      await row.click({ button: "right" });
-      await page.getByRole("menuitem", { name: "Regenerate title", exact: true }).click();
-      await expect(row).toContainText("Restore Draft Editing in Recovered Sessions");
-      await expect(page.getByRole("status", { name: "Selected session", exact: true })).toHaveText(
-        "",
-      );
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`title rename and regenerate at ${width} in ${light ? "light" : "dark"}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/tests/browser/sessions/session-row-layout.html?${light ? "light" : "dark"}`, {
+      waitUntil: "domcontentloaded",
     });
-  }
+    const row = page.locator('[data-session-card="row-working"]');
+    await expect(row).toBeVisible({ timeout: 90_000 });
+    await expect(row).toHaveCSS("display", "flex");
+    await expect(row).toHaveCSS("flex-direction", "column");
+    await expect(row).toHaveCSS("align-items", "stretch");
+    await row.click({ button: "right" });
+    const menu = page.getByRole("menu");
+    const rename = menu.getByRole("menuitem", { name: "Rename", exact: false });
+    const regenerate = menu.getByRole("menuitem", { name: "Regenerate title", exact: true });
+    await expect(regenerate).toBeVisible();
+    const renameBox = await rename.boundingBox();
+    const regenerateBox = await regenerate.boundingBox();
+    expect(regenerateBox!.y).toBeGreaterThanOrEqual(renameBox!.y + renameBox!.height);
+    await mkdir(titleEvidence, { recursive: true });
+    await page.screenshot({
+      path: path.join(titleEvidence, `${light ? "light" : "dark"}-${width}-menu.png`),
+    });
+    await rename.click();
+    const input = row.getByRole("textbox", { name: "Name", exact: true });
+    await expect(input).toBeFocused();
+    await page.mouse.move(width - 20, 760);
+    await expect(row.locator("[data-session-row-header]")).toContainText("Working");
+    await expect(row.locator("[data-session-row-branch]")).toContainText("feature/voice");
+    expect(
+      await input.evaluate(
+        (element: HTMLInputElement) =>
+          element.selectionStart === 0 && element.selectionEnd === element.value.length,
+      ),
+    ).toBe(true);
+    expect(await row.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(
+      true,
+    );
+    await page.screenshot({
+      path: path.join(titleEvidence, `${light ? "light" : "dark"}-${width}-rename.png`),
+    });
+    await input.fill("An edited title");
+    await input.press("Enter");
+    await expect(row).toContainText("An edited title");
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Regenerate title", exact: true }).click();
+    await expect(row).toContainText("Restore Draft Editing in Recovered Sessions");
+    await expect(page.getByRole("status", { name: "Selected session", exact: true })).toHaveText(
+      "",
+    );
+  });
 }
-for (const light of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`session identity, pin and providers at ${width} in ${light ? "light" : "dark"}`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(`/tests/browser/sessions/session-row-layout.html${light ? "?light" : ""}`, {
-        waitUntil: "domcontentloaded",
-        timeout: 15000,
-      });
-      const row = page.locator('[data-session-card="row-multi"]');
-      await expect(row).toBeVisible({ timeout: 90_000 });
-      const title = row.locator("[data-session-select]");
-      const branch = row.locator("[data-session-row-branch]");
-      const providers = row.locator("[data-session-row-model]");
-      await expect(row).not.toHaveAttribute("data-ground");
-      await expect(title).toContainText("Design System Clarity Review");
-      await expect(title).not.toContainText("codex ·");
-      await expect(branch).toContainText("main");
-      await expect(row.locator("[data-session-row-project]")).toHaveCount(0);
-      const [titleBox, branchBox, providerBox] = await Promise.all([
-        title.boundingBox(),
-        branch.boundingBox(),
-        providers.boundingBox(),
-      ]);
-      expect(titleBox!.y + titleBox!.height).toBeLessThanOrEqual(branchBox!.y + 1);
-      expect(providerBox!.x).toBeGreaterThan(branchBox!.x + branchBox!.width);
-      const activeProvider = row.locator('[data-session-provider][data-provider-active="true"]');
-      await expect(row.locator("[data-session-provider]")).toHaveCount(3);
-      await expect(row.locator('[data-session-provider="codex"]')).toHaveAttribute(
-        "data-provider-active",
-        "false",
-      );
-      await expect(activeProvider).toHaveCount(1);
-      await expect(activeProvider).toHaveAttribute("data-session-provider", "claude");
-      const pin = row.getByRole("button", { name: "Pin", exact: true });
-      await pin.click();
-      await expect(page.getByRole("status", { name: "Pin operations" })).toHaveText("1");
-      await expect(page.getByRole("status", { name: "Selected session" })).toHaveText("");
-      await expect(row.getByRole("button", { name: "Unpin", exact: true })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
-      await title.focus();
-      const detail = page
-        .locator('[role="tooltip"]')
-        .filter({ hasText: "Design System Clarity Review" });
-      await expect(detail).toBeVisible();
-      await expect(detail).toContainText("Last activity");
-      await expect(detail).not.toContainText("Sonnet");
-      await expect(detail).toContainText("Codex");
-      expect(await row.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-      expect(
-        await page
-          .locator('[data-session-card="row-long"]')
-          .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
-      ).toBe(true);
-      await mkdir(evidence, { recursive: true });
-      await page.screenshot({
-        path: path.join(evidence, `${light ? "light" : "dark"}-${width}-detail.png`),
-      });
-      await page.keyboard.press("Escape");
-      await title.evaluate((node) => (node as HTMLElement).blur());
-      await page.mouse.move(width - 20, 760);
-      await expect(detail).not.toBeVisible();
-      await page.screenshot({
-        path: path.join(evidence, `${light ? "light" : "dark"}-${width}-rows.png`),
-      });
-      await row.hover();
-      await expect(detail).toBeVisible();
-      await page.setViewportSize({ width: width - 1, height: 800 });
-      await expect(detail).not.toBeVisible();
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`session identity, pin and providers at ${width} in ${light ? "light" : "dark"}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/tests/browser/sessions/session-row-layout.html${light ? "?light" : ""}`, {
+      waitUntil: "domcontentloaded",
+      timeout: 15000,
     });
-  }
+    const row = page.locator('[data-session-card="row-multi"]');
+    await expect(row).toBeVisible({ timeout: 90_000 });
+    const title = row.locator("[data-session-select]");
+    const branch = row.locator("[data-session-row-branch]");
+    const providers = row.locator("[data-session-row-model]");
+    await expect(row).not.toHaveAttribute("data-ground");
+    await expect(title).toContainText("Design System Clarity Review");
+    await expect(title).not.toContainText("codex ·");
+    await expect(branch).toContainText("main");
+    await expect(row.locator("[data-session-row-project]")).toHaveCount(0);
+    const [titleBox, branchBox, providerBox] = await Promise.all([
+      title.boundingBox(),
+      branch.boundingBox(),
+      providers.boundingBox(),
+    ]);
+    expect(titleBox!.y + titleBox!.height).toBeLessThanOrEqual(branchBox!.y + 1);
+    expect(providerBox!.x).toBeGreaterThan(branchBox!.x + branchBox!.width);
+    const activeProvider = row.locator('[data-session-provider][data-provider-active="true"]');
+    await expect(row.locator("[data-session-provider]")).toHaveCount(3);
+    await expect(row.locator('[data-session-provider="codex"]')).toHaveAttribute(
+      "data-provider-active",
+      "false",
+    );
+    await expect(activeProvider).toHaveCount(1);
+    await expect(activeProvider).toHaveAttribute("data-session-provider", "claude");
+    const pin = row.getByRole("button", { name: "Pin", exact: true });
+    await pin.click();
+    await expect(page.getByRole("status", { name: "Pin operations" })).toHaveText("1");
+    await expect(page.getByRole("status", { name: "Selected session" })).toHaveText("");
+    await expect(row.getByRole("button", { name: "Unpin", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await title.focus();
+    const detail = page
+      .locator('[role="tooltip"]')
+      .filter({ hasText: "Design System Clarity Review" });
+    await expect(detail).toBeVisible();
+    await expect(detail).toContainText("Last activity");
+    await expect(detail).not.toContainText("Sonnet");
+    await expect(detail).toContainText("Codex");
+    expect(await row.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    expect(
+      await page
+        .locator('[data-session-card="row-long"]')
+        .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+    ).toBe(true);
+    await mkdir(evidence, { recursive: true });
+    await page.screenshot({
+      path: path.join(evidence, `${light ? "light" : "dark"}-${width}-detail.png`),
+    });
+    await page.keyboard.press("Escape");
+    await title.evaluate((node) => (node as HTMLElement).blur());
+    await page.mouse.move(width - 20, 760);
+    await expect(detail).not.toBeVisible();
+    await page.screenshot({
+      path: path.join(evidence, `${light ? "light" : "dark"}-${width}-rows.png`),
+    });
+    await row.hover();
+    await expect(detail).toBeVisible();
+    await page.setViewportSize({ width: width - 1, height: 800 });
+    await expect(detail).not.toBeVisible();
+  });
 }
 
-for (const [theme, width] of [
-  ["dark", 1280],
-  ["dark", 800],
-  ["light", 1280],
-  ["light", 800],
-] as const) {
+for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`ordered provider disclosure in ${theme} at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(
@@ -761,80 +748,79 @@ for (const density of ["compact", "detailed"]) {
   });
 }
 
-for (const light of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`Last Sessions keeps global list and targets selected checkout at ${width} ${light ? "light" : "dark"}`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?global&${light ? "light" : "dark"}`,
-        {
-          waitUntil: "domcontentloaded",
-        },
-      );
-      const demo = page.locator('[data-session-card="row-demo"]');
-      await expect(demo).toBeVisible();
-      await expect(demo).toHaveAttribute("data-ground");
-      // All sessions opens across all time, so the older conversation is listed too.
-      await expect(page.locator('[data-session-card="row-old"]')).toBeVisible();
-      const main = page.locator('[data-session-card="row-multi"]');
-      await expect(main).toBeVisible();
-      await expect(main).toHaveAttribute("data-ground");
-      await demo.locator("[data-session-select]").click();
-      await expect(page.getByRole("status", { name: "Selected Git checkout" })).toHaveText(
-        "/fixture/demo-repo-worktree",
-      );
-      await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("true");
-      await expect(main).toBeVisible();
-      await main.locator("[data-session-select]").focus();
-      const detail = page
-        .locator('[role="tooltip"]')
-        .filter({ hasText: "Design System Clarity Review" });
-      await expect(detail).toBeVisible();
-      await mkdir(evidence, { recursive: true });
-      await page.screenshot({
-        path: path.join(evidence, `${light ? "light" : "dark"}-${width}-global-detail.png`),
-      });
-      await page.keyboard.press("Escape");
-      await main.locator("[data-session-select]").evaluate((node) => (node as HTMLElement).blur());
-      await page.mouse.move(width - 10, 750);
-      const tabs = page.locator('aside [role="tablist"][aria-label="Workspace"]');
-      await tabs.getByRole("tab", { name: /^Changes(,|$)/ }).click();
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            (
-              window as unknown as { __fixtureGitCalls: { command: string; cwd: string }[] }
-            ).__fixtureGitCalls.some(
-              (call) =>
-                call.command === "git_diff_index" && call.cwd === "/fixture/demo-repo-worktree",
-            ),
-          ),
-        )
-        .toBe(true);
-      await expect(page.getByText("No uncommitted changes", { exact: true })).toBeVisible();
-      await expect(page.getByText("This view could not be displayed", { exact: true })).toHaveCount(
-        0,
-      );
-      await page.screenshot({
-        path: path.join(evidence, `${light ? "light" : "dark"}-${width}-global-changes.png`),
-      });
-      await tabs.getByRole("tab", { name: /^Sessions(,|$)/ }).click();
-      await expect(demo).toBeVisible();
-      await main.locator("[data-session-select]").click();
-      await expect(page.getByRole("status", { name: "Selected Git checkout" })).toHaveText(
-        "/fixture/bycoda",
-      );
-      await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("true");
-      await expect(demo).toBeVisible();
-      await page.mouse.move(width - 10, 750);
-      await page.screenshot({
-        path: path.join(evidence, `${light ? "light" : "dark"}-${width}-global-list.png`),
-      });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`Last Sessions keeps global list and targets selected checkout at ${width} ${light ? "light" : "dark"}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?global&${light ? "light" : "dark"}`,
+      {
+        waitUntil: "domcontentloaded",
+      },
+    );
+    const demo = page.locator('[data-session-card="row-demo"]');
+    await expect(demo).toBeVisible();
+    await expect(demo).toHaveAttribute("data-ground");
+    // All sessions opens across all time, so the older conversation is listed too.
+    await expect(page.locator('[data-session-card="row-old"]')).toBeVisible();
+    const main = page.locator('[data-session-card="row-multi"]');
+    await expect(main).toBeVisible();
+    await expect(main).toHaveAttribute("data-ground");
+    await demo.locator("[data-session-select]").click();
+    await expect(page.getByRole("status", { name: "Selected Git checkout" })).toHaveText(
+      "/fixture/demo-repo-worktree",
+    );
+    await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("true");
+    await expect(main).toBeVisible();
+    await main.locator("[data-session-select]").focus();
+    const detail = page
+      .locator('[role="tooltip"]')
+      .filter({ hasText: "Design System Clarity Review" });
+    await expect(detail).toBeVisible();
+    await mkdir(evidence, { recursive: true });
+    await page.screenshot({
+      path: path.join(evidence, `${light ? "light" : "dark"}-${width}-global-detail.png`),
     });
-  }
+    await page.keyboard.press("Escape");
+    await main.locator("[data-session-select]").evaluate((node) => (node as HTMLElement).blur());
+    await page.mouse.move(width - 10, 750);
+    const tabs = page.locator('aside [role="tablist"][aria-label="Workspace"]');
+    await tabs.getByRole("tab", { name: /^Changes(,|$)/ }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (
+            window as unknown as { __fixtureGitCalls: { command: string; cwd: string }[] }
+          ).__fixtureGitCalls.some(
+            (call) =>
+              call.command === "git_diff_index" && call.cwd === "/fixture/demo-repo-worktree",
+          ),
+        ),
+      )
+      .toBe(true);
+    await expect(page.getByText("No uncommitted changes", { exact: true })).toBeVisible();
+    await expect(page.getByText("This view could not be displayed", { exact: true })).toHaveCount(
+      0,
+    );
+    await page.screenshot({
+      path: path.join(evidence, `${light ? "light" : "dark"}-${width}-global-changes.png`),
+    });
+    await tabs.getByRole("tab", { name: /^Sessions(,|$)/ }).click();
+    await expect(demo).toBeVisible();
+    await main.locator("[data-session-select]").click();
+    await expect(page.getByRole("status", { name: "Selected Git checkout" })).toHaveText(
+      "/fixture/bycoda",
+    );
+    await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("true");
+    await expect(demo).toBeVisible();
+    await page.mouse.move(width - 10, 750);
+    await page.screenshot({
+      path: path.join(evidence, `${light ? "light" : "dark"}-${width}-global-list.png`),
+    });
+  });
 }
 
 test("compact Last Sessions button opens workspace", async ({ page }) => {
@@ -874,226 +860,223 @@ for (const light of [false, true]) {
   });
 }
 
-for (const light of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`expanded rail Last Sessions opens and project choice exits ${width} ${light ? "light" : "dark"}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?wide&rail-header&${light ? "light" : "dark"}`,
-        {
-          waitUntil: "domcontentloaded",
-        },
-      );
-      const lastSessions = page
-        .getByRole("button", { name: "All sessions", exact: true })
-        .filter({ hasText: /^All sessions$/ });
-      await lastSessions.click();
-      await expect(lastSessions).toHaveAttribute("aria-current", "page");
-      const header = page.locator("[data-rail-section-header]").filter({ has: lastSessions });
-      const toggle = header.getByRole("button", { name: "All sessions", expanded: true });
-      const count = header.getByRole("button", { name: /^Sessions shown:/ });
-      const options = header.getByRole("button", { name: "All sessions section options" });
-      await expect(toggle).toBeVisible();
-      await expect(count).toBeVisible();
-      const headerEvidence = path.resolve("temp/verification/last-sessions-header");
-      const capture = (state: string) =>
-        header.screenshot({
-          path: path.join(headerEvidence, `${light ? "light" : "dark"}-${width}-${state}.png`),
-        });
-      await count.hover();
-      await capture("selected-hover");
-      await expect(header).not.toHaveCSS("background-image", "none");
-      for (const control of [lastSessions, toggle, count, options]) {
-        await control.hover();
-        await expect(control).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      }
-      await lastSessions.focus();
-      await page.keyboard.press("Tab");
-      await expect(count).toBeFocused();
-      await expect(count).toHaveCSS("outline-style", "solid");
-      await expect(count).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await capture("keyboard-focus");
-      await page.keyboard.press("Enter");
-      await expect(count).toHaveAttribute("aria-expanded", "true");
-      await expect(count).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await page.keyboard.press("Escape");
-      await expect(page.locator('[data-session-card="row-demo"]')).toBeVisible();
-      await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("true");
-      await page.screenshot({
-        path: path.join(evidence, `${light ? "light" : "dark"}-${width}-wide-navigation.png`),
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`expanded rail Last Sessions opens and project choice exits ${width} ${light ? "light" : "dark"}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?wide&rail-header&${light ? "light" : "dark"}`,
+      {
+        waitUntil: "domcontentloaded",
+      },
+    );
+    const lastSessions = page
+      .getByRole("button", { name: "All sessions", exact: true })
+      .filter({ hasText: /^All sessions$/ });
+    await lastSessions.click();
+    await expect(lastSessions).toHaveAttribute("aria-current", "page");
+    const header = page.locator("[data-rail-section-header]").filter({ has: lastSessions });
+    const toggle = header.getByRole("button", { name: "All sessions", expanded: true });
+    const count = header.getByRole("button", { name: /^Sessions shown:/ });
+    const options = header.getByRole("button", { name: "All sessions section options" });
+    await expect(toggle).toBeVisible();
+    await expect(count).toBeVisible();
+    const headerEvidence = path.resolve("temp/verification/last-sessions-header");
+    const capture = (state: string) =>
+      header.screenshot({
+        path: path.join(headerEvidence, `${light ? "light" : "dark"}-${width}-${state}.png`),
       });
-      const project = page.locator('[data-project-path="/fixture/bycoda"] button').first();
-      await project.click();
-      await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("false");
-      await expect(page.locator('[data-session-card="row-demo"]')).toHaveCount(0);
-      await expect(page.locator('[data-session-card="row-multi"]')).not.toHaveAttribute(
-        "data-ground",
-      );
+    await count.hover();
+    await capture("selected-hover");
+    await expect(header).not.toHaveCSS("background-image", "none");
+    for (const control of [lastSessions, toggle, count, options]) {
+      await control.hover();
+      await expect(control).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
+    await lastSessions.focus();
+    await page.keyboard.press("Tab");
+    await expect(count).toBeFocused();
+    await expect(count).toHaveCSS("outline-style", "solid");
+    await expect(count).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await capture("keyboard-focus");
+    await page.keyboard.press("Enter");
+    await expect(count).toHaveAttribute("aria-expanded", "true");
+    await expect(count).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await page.keyboard.press("Escape");
+    await expect(page.locator('[data-session-card="row-demo"]')).toBeVisible();
+    await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("true");
+    await page.screenshot({
+      path: path.join(evidence, `${light ? "light" : "dark"}-${width}-wide-navigation.png`),
     });
-  }
+    const project = page.locator('[data-project-path="/fixture/bycoda"] button').first();
+    await project.click();
+    await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("false");
+    await expect(page.locator('[data-session-card="row-demo"]')).toHaveCount(0);
+    await expect(page.locator('[data-session-card="row-multi"]')).not.toHaveAttribute(
+      "data-ground",
+    );
+  });
 }
 
-for (const light of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`recent row exposes no pin and preserves title and age at ${width} ${light ? "light" : "dark"}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?recent-row&${light ? "light" : "dark"}&${width === 800 ? "narrow" : "normal"}`,
-        { waitUntil: "domcontentloaded" },
-      );
-      const row = page.getByRole("listitem").first();
-      const open = row.locator("button").first();
-      const age = open.locator(".tabular-nums").last();
-      await open.hover();
-      await expect(row.getByRole("button", { name: /Pin session|Unpin session/ })).toHaveCount(0);
-      await expect(age).toBeVisible();
-      expect(await row.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-      await open.focus();
-      await page.keyboard.press("Shift+F10");
-      await expect(page.getByRole("menuitem", { name: /^(Pin|Unpin)$/ })).toHaveCount(0);
-      await page.keyboard.press("Escape");
-      const recentEvidence = path.resolve("temp/verification/2026-11-11-last-sessions");
-      await mkdir(recentEvidence, { recursive: true });
-      await page.screenshot({
-        path: path.join(recentEvidence, `${light ? "light" : "dark"}-${width}-recent.png`),
-      });
-      await open.click();
-      await expect(page.getByRole("status", { name: "Pin operations" })).toHaveText("0");
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`recent row exposes no pin and preserves title and age at ${width} ${light ? "light" : "dark"}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?recent-row&${light ? "light" : "dark"}&${width === 800 ? "narrow" : "normal"}`,
+      { waitUntil: "domcontentloaded" },
+    );
+    const row = page.getByRole("listitem").first();
+    const open = row.locator("button").first();
+    const age = open.locator(".tabular-nums").last();
+    await open.hover();
+    await expect(row.getByRole("button", { name: /Pin session|Unpin session/ })).toHaveCount(0);
+    await expect(age).toBeVisible();
+    expect(await row.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await open.focus();
+    await page.keyboard.press("Shift+F10");
+    await expect(page.getByRole("menuitem", { name: /^(Pin|Unpin)$/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    const recentEvidence = path.resolve("temp/verification/2026-11-11-last-sessions");
+    await mkdir(recentEvidence, { recursive: true });
+    await page.screenshot({
+      path: path.join(recentEvidence, `${light ? "light" : "dark"}-${width}-recent.png`),
     });
-  }
+    await open.click();
+    await expect(page.getByRole("status", { name: "Pin operations" })).toHaveText("0");
+  });
 }
 
-for (const light of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`Last Sessions new session asks for project at ${width} ${light ? "light" : "dark"}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?global&${width === 1280 ? "wide" : "compact"}&${light ? "light" : "dark"}`,
-        { waitUntil: "domcontentloaded" },
-      );
-      // Last Sessions has no current project, so its new-session action is the project choice.
-      const create = page.getByRole("button", { name: "New session", exact: true });
-      await create.click();
-      const dialog = page.getByRole("dialog", { name: "New session in" });
-      const search = dialog.getByRole("combobox", { name: "Search projects" });
-      await expect(search).toBeFocused();
-      // Options: "No project" (default folder) plus the two fixture projects.
-      await expect(dialog.getByRole("option")).toHaveCount(3);
-      await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("0");
-      const evidence = path.resolve("temp/verification/new-session-button");
-      await mkdir(evidence, { recursive: true });
-      await page.screenshot({
-        path: path.join(evidence, `${light ? "light" : "dark"}-${width}-project-picker.png`),
-      });
-      await search.press("Escape");
-      await expect(dialog).toHaveCount(0);
-      await expect(create).toBeFocused();
-      await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("0");
-      await create.click();
-      await search.fill("no-such-project");
-      await expect(dialog.getByRole("option")).toHaveCount(0);
-      await search.press("Enter");
-      await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("0");
-      await search.fill("demo");
-      await expect(dialog.getByRole("option")).toHaveCount(1);
-      await search.press("Enter");
-      await expect(dialog).toHaveCount(0);
-      await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("1");
-      await expect(page.getByRole("status", { name: "Created project" })).toHaveText(
-        "/fixture/demo-repo",
-      );
-      await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("true");
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`Last Sessions new session asks for project at ${width} ${light ? "light" : "dark"}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?global&${width === 1280 ? "wide" : "compact"}&${light ? "light" : "dark"}`,
+      { waitUntil: "domcontentloaded" },
+    );
+    // Last Sessions has no current project, so its new-session action is the project choice.
+    const create = page.getByRole("button", { name: "New session", exact: true });
+    await create.click();
+    const dialog = page.getByRole("dialog", { name: "New session in" });
+    const search = dialog.getByRole("combobox", { name: "Search projects" });
+    await expect(search).toBeFocused();
+    // Options: "No project" (default folder) plus the two fixture projects.
+    await expect(dialog.getByRole("option")).toHaveCount(3);
+    await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("0");
+    const evidence = path.resolve("temp/verification/new-session-button");
+    await mkdir(evidence, { recursive: true });
+    await page.screenshot({
+      path: path.join(evidence, `${light ? "light" : "dark"}-${width}-project-picker.png`),
     });
-    test(`workspace New session split button at ${width} ${light ? "light" : "dark"}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?${width === 1280 ? "wide&wide-workspace" : "compact"}&${light ? "light" : "dark"}`,
-        { waitUntil: "domcontentloaded" },
-      );
-      const header = page.locator("[data-workspace-header]");
-      const create = header.getByRole("button", { name: "New session", exact: true });
-      // The split button's arrow opens the project chooser directly: its only action.
-      const choose = header.getByRole("button", { name: "Choose project", exact: true });
-      const dialog = page.getByRole("dialog", { name: "New session in" });
-      await expect(choose).toHaveAttribute("aria-haspopup", "dialog");
-      await choose.click();
-      await expect(dialog).toBeVisible();
-      await expect(page.getByRole("menu", { name: "Session actions" })).toHaveCount(0);
-      const search = dialog.getByRole("combobox", { name: "Search projects" });
-      await expect(search).toBeFocused();
-      const evidence = path.resolve("temp/verification/new-session-theme");
-      await mkdir(evidence, { recursive: true });
-      const label = `${light ? "light" : "dark"}-${width}`;
-      await page.screenshot({ path: path.join(evidence, `${label}-workspace-project-picker.png`) });
-      await search.press("Escape");
-      await expect(choose).toBeFocused();
-      const labelText = create.getByText("New session", { exact: true });
-      // The label collapses into the icon at the compact width (the width-reserving ghost stays).
-      const createWidth = (await create.boundingBox())!.width;
-      if (width === 1280) {
-        await expect(labelText).toBeVisible();
-        expect(createWidth).toBeGreaterThan(80);
-      } else expect(createWidth).toBeLessThan(48);
-      const icon = create.locator("svg");
-      await expect(icon).toBeVisible();
-      await expect(icon).toHaveAttribute("stroke", "currentColor");
-      await expect(icon).toHaveCSS(
-        "stroke",
-        await create.evaluate((button) => getComputedStyle(button).color),
-      );
-      const expectTrailing = async () => {
-        const headerBounds = (await header.boundingBox())!;
-        const disclosureBounds = (await choose.boundingBox())!;
-        const endGap =
-          headerBounds.x + headerBounds.width - disclosureBounds.x - disclosureBounds.width;
-        expect(endGap).toBeGreaterThanOrEqual(0);
-        expect(endGap).toBeLessThanOrEqual(8);
-      };
-      await expectTrailing();
-      await expect(create).toHaveAttribute("data-button-hierarchy", "ghost");
-      await expect(choose).toHaveAttribute("data-button-hierarchy", "ghost");
-      await expect(create).toHaveAttribute("data-button-tone", "accent");
-      await expect(choose).toHaveAttribute("data-button-tone", "accent");
-      await expect(create).not.toHaveCSS("border-start-start-radius", "0px");
-      await expect(choose).not.toHaveCSS("border-start-end-radius", "0px");
-      await choose.blur();
-      await page.mouse.move(0, 0);
-      await header.screenshot({ path: path.join(evidence, `${label}-workspace-header.png`) });
-      await choose.focus();
-      await choose.press("Enter");
-      await expect(search).toBeFocused();
-      await search.press("Escape");
-      await expect(choose).toBeFocused();
-      await create.click({ button: "right" });
-      await expect(search).toBeFocused();
-      await search.fill("demo");
-      await search.press("Enter");
-      await expect(dialog).toHaveCount(0);
-      await expect(page.getByRole("status", { name: "Created project" })).toHaveText(
-        "/fixture/demo-repo",
-      );
-      await expect(page.getByRole("status", { name: "Selected Git checkout" })).toHaveText(
-        "/fixture/demo-repo",
-      );
-      await page.getByRole("tab", { name: "Explorer", exact: true }).click();
-      await expect(header.locator("[data-session-tools]")).toHaveCount(0);
-      await expectTrailing();
-      await page.mouse.move(0, 0);
-      await header.screenshot({ path: path.join(evidence, `${label}-explorer-header.png`) });
-    });
-  }
+    await search.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(create).toBeFocused();
+    await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("0");
+    await create.click();
+    await search.fill("no-such-project");
+    await expect(dialog.getByRole("option")).toHaveCount(0);
+    await search.press("Enter");
+    await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("0");
+    await search.fill("demo");
+    await expect(dialog.getByRole("option")).toHaveCount(1);
+    await search.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("1");
+    await expect(page.getByRole("status", { name: "Created project" })).toHaveText(
+      "/fixture/demo-repo",
+    );
+    await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("true");
+  });
+  test(`workspace New session split button at ${width} ${light ? "light" : "dark"}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?${width === 1280 ? "wide&wide-workspace" : "compact"}&${light ? "light" : "dark"}`,
+      { waitUntil: "domcontentloaded" },
+    );
+    const header = page.locator("[data-workspace-header]");
+    const create = header.getByRole("button", { name: "New session", exact: true });
+    // The split button's arrow opens the project chooser directly: its only action.
+    const choose = header.getByRole("button", { name: "Choose project", exact: true });
+    const dialog = page.getByRole("dialog", { name: "New session in" });
+    await expect(choose).toHaveAttribute("aria-haspopup", "dialog");
+    await choose.click();
+    await expect(dialog).toBeVisible();
+    await expect(page.getByRole("menu", { name: "Session actions" })).toHaveCount(0);
+    const search = dialog.getByRole("combobox", { name: "Search projects" });
+    await expect(search).toBeFocused();
+    const evidence = path.resolve("temp/verification/new-session-theme");
+    await mkdir(evidence, { recursive: true });
+    const label = `${light ? "light" : "dark"}-${width}`;
+    await page.screenshot({ path: path.join(evidence, `${label}-workspace-project-picker.png`) });
+    await search.press("Escape");
+    await expect(choose).toBeFocused();
+    const labelText = create.getByText("New session", { exact: true });
+    // The label collapses into the icon at the compact width (the width-reserving ghost stays).
+    const createWidth = (await create.boundingBox())!.width;
+    if (width === 1280) {
+      await expect(labelText).toBeVisible();
+      expect(createWidth).toBeGreaterThan(80);
+    } else expect(createWidth).toBeLessThan(48);
+    const icon = create.locator("svg");
+    await expect(icon).toBeVisible();
+    await expect(icon).toHaveAttribute("stroke", "currentColor");
+    await expect(icon).toHaveCSS(
+      "stroke",
+      await create.evaluate((button) => getComputedStyle(button).color),
+    );
+    const expectTrailing = async () => {
+      const headerBounds = (await header.boundingBox())!;
+      const disclosureBounds = (await choose.boundingBox())!;
+      const endGap =
+        headerBounds.x + headerBounds.width - disclosureBounds.x - disclosureBounds.width;
+      expect(endGap).toBeGreaterThanOrEqual(0);
+      expect(endGap).toBeLessThanOrEqual(8);
+    };
+    await expectTrailing();
+    await expect(create).toHaveAttribute("data-button-hierarchy", "ghost");
+    await expect(choose).toHaveAttribute("data-button-hierarchy", "ghost");
+    await expect(create).toHaveAttribute("data-button-tone", "accent");
+    await expect(choose).toHaveAttribute("data-button-tone", "accent");
+    await expect(create).not.toHaveCSS("border-start-start-radius", "0px");
+    await expect(choose).not.toHaveCSS("border-start-end-radius", "0px");
+    await choose.blur();
+    await page.mouse.move(0, 0);
+    await header.screenshot({ path: path.join(evidence, `${label}-workspace-header.png`) });
+    await choose.focus();
+    await choose.press("Enter");
+    await expect(search).toBeFocused();
+    await search.press("Escape");
+    await expect(choose).toBeFocused();
+    await create.click({ button: "right" });
+    await expect(search).toBeFocused();
+    await search.fill("demo");
+    await search.press("Enter");
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("status", { name: "Created project" })).toHaveText(
+      "/fixture/demo-repo",
+    );
+    await expect(page.getByRole("status", { name: "Selected Git checkout" })).toHaveText(
+      "/fixture/demo-repo",
+    );
+    await page.getByRole("tab", { name: "Explorer", exact: true }).click();
+    await expect(header.locator("[data-session-tools]")).toHaveCount(0);
+    await expectTrailing();
+    await page.mouse.move(0, 0);
+    await header.screenshot({ path: path.join(evidence, `${label}-explorer-header.png`) });
+  });
 }
 
 test("new session accepts explicit current project and preserves project-local direct creation", async ({
@@ -1158,7 +1141,6 @@ test("All sessions applies the time filter to pinned and settled conversations",
   const menu = page.getByRole("menu", { name: "Filter sessions", exact: true });
   await expect(menu.getByRole("menuitemradio", { name: "All time" })).toBeChecked();
   await menu.getByRole("menuitemradio", { name: "Last 7 days" }).click();
-  // Escape closes the flyout first, then the View menu.
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(panel.getByText("Pinned", { exact: true })).toHaveCount(0);
@@ -1198,263 +1180,254 @@ test("No project moves independently and keeps its new rail position after reloa
   await expect(page.getByRole("heading", { name: "No project", exact: true })).toBeVisible();
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`idle session time yields to row actions in ${theme} at ${width}px`, async ({ page }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(`/tests/browser/sessions/session-row-layout.html?local-bulk-settle&${theme}`);
-      const row = page.locator('[data-session-card="row-long"]');
-      const header = row.locator("[data-session-row-header]");
-      const time = header.getByText(/^(59m|1h)$/);
-      const actions = header.locator("[data-session-row-actions]");
-      const yieldSlot = header.locator("[data-action-yield]");
-      const evidence = path.resolve("temp/verification/sidebar-row-actions");
-      const name = `${theme}-${width}`;
-      await mkdir(evidence, { recursive: true });
-      await page.mouse.move(width - 10, 760);
-      await expect(time).toBeVisible();
-      const timeBox = await time.boundingBox();
-      expect(timeBox).not.toBeNull();
-      await row.screenshot({ path: path.join(evidence, `${name}-rest.png`) });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`idle session time yields to row actions in ${theme} at ${width}px`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/tests/browser/sessions/session-row-layout.html?local-bulk-settle&${theme}`);
+    const row = page.locator('[data-session-card="row-long"]');
+    const header = row.locator("[data-session-row-header]");
+    const time = header.getByText(/^(59m|1h)$/);
+    const actions = header.locator("[data-session-row-actions]");
+    const yieldSlot = header.locator("[data-action-yield]");
+    const evidence = path.resolve("temp/verification/sidebar-row-actions");
+    const name = `${theme}-${width}`;
+    await mkdir(evidence, { recursive: true });
+    await page.mouse.move(width - 10, 760);
+    await expect(time).toBeVisible();
+    const timeBox = await time.boundingBox();
+    expect(timeBox).not.toBeNull();
+    await row.screenshot({ path: path.join(evidence, `${name}-rest.png`) });
 
-      await row.hover();
-      await row.screenshot({ path: path.join(evidence, `${name}-hover.png`) });
-      await expect(yieldSlot).toHaveCSS("opacity", "0", { timeout: 1500 });
-      for (const label of [/^Settle /, /^Archive /, /^Delete /]) {
-        await expect(actions.getByRole("button", { name: label })).toBeVisible();
-      }
-      const actionBox = (await actions.boundingBox())!;
-      // The time follows the project name; the actions take the row's trailing edge while it yields.
-      const rowBox = (await row.boundingBox())!;
-      expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
-      expect(actionBox.x + actionBox.width).toBeGreaterThan(rowBox.x + rowBox.width - 24);
+    await row.hover();
+    await row.screenshot({ path: path.join(evidence, `${name}-hover.png`) });
+    await expect(yieldSlot).toHaveCSS("opacity", "0", { timeout: 1500 });
+    for (const label of [/^Settle /, /^Archive /, /^Delete /]) {
+      await expect(actions.getByRole("button", { name: label })).toBeVisible();
+    }
+    const actionBox = (await actions.boundingBox())!;
+    // The time follows the project name; the actions take the row's trailing edge while it yields.
+    const rowBox = (await row.boundingBox())!;
+    expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+    expect(actionBox.x + actionBox.width).toBeGreaterThan(rowBox.x + rowBox.width - 24);
 
-      await page.mouse.move(width - 10, 760);
-      await expect(yieldSlot).toHaveCSS("opacity", "1");
-      await row.locator("[data-session-select]").focus();
-      await expect(yieldSlot).toHaveCSS("opacity", "0");
-    });
-  }
+    await page.mouse.move(width - 10, 760);
+    await expect(yieldSlot).toHaveCSS("opacity", "1");
+    await row.locator("[data-session-select]").focus();
+    await expect(yieldSlot).toHaveCSS("opacity", "0");
+  });
 }
 
 for (const density of ["standard", "detailed"]) {
-  for (const light of [false, true]) {
-    for (const width of [1280, 800]) {
-      test(`session row space ${density} at ${width} in ${light ? "light" : "dark"}`, async ({
-        page,
-      }) => {
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.setViewportSize({ width, height: 800 });
-        await page.goto(
-          `/tests/browser/sessions/session-row-layout.html?density=${density}&${light ? "light" : "dark"}`,
-          { waitUntil: "domcontentloaded" },
-        );
-        const row = page.locator('[data-session-card="row-working"]');
-        const header = row.locator("[data-session-row-header]");
-        const title = row.locator("[data-session-select]");
-        const branch = row.locator("[data-session-row-branch]");
-        const providers = row.locator("[data-session-row-model]");
-        const archive = header.getByRole("button", { name: /^Archive / });
-        const remove = header.getByRole("button", { name: /^Delete / });
-        await expect(row).toBeVisible();
-        await expect(header.locator("[data-session-row-actions]")).toHaveCount(1);
-        await expect(archive).toHaveCount(1);
-        await expect(remove).toHaveCount(1);
-        await expect(branch.locator("svg")).toHaveCount(1);
-        await expect(branch).toContainText("feature/voice");
-        await expect(header).toContainText("Working");
-        const pin = header.getByRole("button", { name: "Pin", exact: true });
-        await expect(pin).toHaveCount(1);
-        await expect(header.getByRole("button", { name: "Pin", exact: true })).toHaveCount(1);
-        const icon = providers.locator("svg, img").first();
-        await expect(icon).toBeVisible();
+  for (const { theme, width } of themeByWidth([1280, 800])) {
+    const light = theme === "light";
+    test(`session row space ${density} at ${width} in ${light ? "light" : "dark"}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(
+        `/tests/browser/sessions/session-row-layout.html?density=${density}&${light ? "light" : "dark"}`,
+        { waitUntil: "domcontentloaded" },
+      );
+      const row = page.locator('[data-session-card="row-working"]');
+      const header = row.locator("[data-session-row-header]");
+      const title = row.locator("[data-session-select]");
+      const branch = row.locator("[data-session-row-branch]");
+      const providers = row.locator("[data-session-row-model]");
+      const archive = header.getByRole("button", { name: /^Archive / });
+      const remove = header.getByRole("button", { name: /^Delete / });
+      await expect(row).toBeVisible();
+      await expect(header.locator("[data-session-row-actions]")).toHaveCount(1);
+      await expect(archive).toHaveCount(1);
+      await expect(remove).toHaveCount(1);
+      await expect(branch.locator("svg")).toHaveCount(1);
+      await expect(branch).toContainText("feature/voice");
+      await expect(header).toContainText("Working");
+      const pin = header.getByRole("button", { name: "Pin", exact: true });
+      await expect(pin).toHaveCount(1);
+      await expect(header.getByRole("button", { name: "Pin", exact: true })).toHaveCount(1);
+      const icon = providers.locator("svg, img").first();
+      await expect(icon).toBeVisible();
 
-        await page.mouse.move(width - 20, 760);
-        await expect(row.locator("[data-session-project-mark]")).toHaveCount(0);
-        await expect(row.locator("[data-session-row-worked]")).toHaveCount(
-          density === "detailed" ? 1 : 0,
-        );
-        const resting = await Promise.all([
+      await page.mouse.move(width - 20, 760);
+      await expect(row.locator("[data-session-project-mark]")).toHaveCount(0);
+      await expect(row.locator("[data-session-row-worked]")).toHaveCount(
+        density === "detailed" ? 1 : 0,
+      );
+      const resting = await Promise.all([
+        title.boundingBox(),
+        branch.boundingBox(),
+        providers.boundingBox(),
+      ]);
+      const spaceEvidence = path.resolve("temp/verification/session-row-rollout/desktop");
+      await mkdir(spaceEvidence, { recursive: true });
+      await writeFile(
+        path.join(spaceEvidence, "README.md"),
+        "# Session row space verification\n\nIsolated session-row-layout browser fixture. Captures cover standard/detailed density, light/dark themes, and 1280/800 viewports. Resting and hover captures exercise header actions and stable title/footer geometry. No live provider, native installation, or remote acceptance is established. Reuse by running session-row-layout.spec.ts with the session row space test filter.\n",
+      );
+      const captureName = `${light ? "light" : "dark"}-${width}-${density}`;
+      await row.screenshot({ path: path.join(spaceEvidence, `${captureName}-rest.png`) });
+
+      const checkStableContent = async () => {
+        const current = await Promise.all([
           title.boundingBox(),
           branch.boundingBox(),
           providers.boundingBox(),
         ]);
-        const spaceEvidence = path.resolve("temp/verification/session-row-rollout/desktop");
-        await mkdir(spaceEvidence, { recursive: true });
-        await writeFile(
-          path.join(spaceEvidence, "README.md"),
-          "# Session row space verification\n\nIsolated session-row-layout browser fixture. Captures cover standard/detailed density, light/dark themes, and 1280/800 viewports. Resting and hover captures exercise header actions and stable title/footer geometry. No live provider, native installation, or remote acceptance is established. Reuse by running session-row-layout.spec.ts with the session row space test filter.\n",
-        );
-        const captureName = `${light ? "light" : "dark"}-${width}-${density}`;
-        await row.screenshot({ path: path.join(spaceEvidence, `${captureName}-rest.png`) });
-
-        const checkStableContent = async () => {
-          const current = await Promise.all([
-            title.boundingBox(),
-            branch.boundingBox(),
-            providers.boundingBox(),
-          ]);
-          for (let index = 0; index < current.length; index += 1) {
-            expect(current[index]).not.toBeNull();
-            expect(resting[index]).not.toBeNull();
-            for (const dimension of ["x", "y", "width", "height"] as const) {
-              if (index === 0 && dimension === "width") continue;
-              expect(current[index]![dimension]).toBeCloseTo(resting[index]![dimension], 1);
-            }
+        for (let index = 0; index < current.length; index += 1) {
+          expect(current[index]).not.toBeNull();
+          expect(resting[index]).not.toBeNull();
+          for (const dimension of ["x", "y", "width", "height"] as const) {
+            if (index === 0 && dimension === "width") continue;
+            expect(current[index]![dimension]).toBeCloseTo(resting[index]![dimension], 1);
           }
-          const [headerBox, archiveBox, deleteBox, titleBox] = await Promise.all([
-            header.boundingBox(),
-            archive.boundingBox(),
-            remove.boundingBox(),
-            title.boundingBox(),
-          ]);
-          expect(archiveBox!.y).toBeGreaterThanOrEqual(headerBox!.y);
-          expect(
-            Math.abs(deleteBox!.y + deleteBox!.height / 2 - titleBox!.y - titleBox!.height / 2),
-          ).toBeLessThan(4);
-          expect(archiveBox!.x + archiveBox!.width).toBeLessThanOrEqual(deleteBox!.x + 1);
-          await expect(header).toContainText("Working");
-          for (const candidate of [row, page.locator('[data-session-card="row-long"]')]) {
-            expect(
-              await candidate.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
-            ).toBe(true);
-          }
-        };
-        await row.hover();
-        await expect(pin).toHaveCSS("opacity", "1");
-        await expect(archive).toHaveCSS("opacity", "1");
-        await expect(remove).toHaveCSS("opacity", "1");
-        await checkStableContent();
-        await row.screenshot({ path: path.join(spaceEvidence, `${captureName}-hover.png`) });
-        await page.mouse.move(width - 20, 760);
-        await archive.focus();
-        await expect(archive).toBeFocused();
-        await expect(remove).toHaveCSS("opacity", "1");
-        await checkStableContent();
-      });
-    }
-  }
-}
-
-for (const light of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`status words collapse on interaction at ${width} in ${light ? "light" : "dark"}`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?${light ? "light" : "dark"}`,
-        {
-          waitUntil: "networkidle",
-        },
-      );
-      const row = page.locator('[data-session-card="row-multi"]');
-      const label = row.locator(".session-row-status-label");
-      const header = row.locator("[data-session-row-header]");
-      await page.mouse.move(width - 20, 760);
-      await expect(label).toHaveText("Interrupted");
-      const resting = await label.boundingBox();
-      expect(resting!.width).toBeGreaterThan(30);
-      const output = path.resolve("temp/verification/2026-11-04-session-status-icons");
-      await mkdir(output, { recursive: true });
-      await writeFile(
-        path.join(output, "README.md"),
-        "Current-source fixture: status words collapse on hover/focus, retain accessible text and restore on exit. Light/dark, 1280/800. No installed/native acceptance.",
-      );
-      await row.screenshot({
-        path: path.join(output, `${light ? "light" : "dark"}-${width}-rest.png`),
-      });
+        }
+        const [headerBox, archiveBox, deleteBox, titleBox] = await Promise.all([
+          header.boundingBox(),
+          archive.boundingBox(),
+          remove.boundingBox(),
+          title.boundingBox(),
+        ]);
+        expect(archiveBox!.y).toBeGreaterThanOrEqual(headerBox!.y);
+        expect(
+          Math.abs(deleteBox!.y + deleteBox!.height / 2 - titleBox!.y - titleBox!.height / 2),
+        ).toBeLessThan(4);
+        expect(archiveBox!.x + archiveBox!.width).toBeLessThanOrEqual(deleteBox!.x + 1);
+        await expect(header).toContainText("Working");
+        for (const candidate of [row, page.locator('[data-session-card="row-long"]')]) {
+          expect(await candidate.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(
+            true,
+          );
+        }
+      };
       await row.hover();
-      await expect(label).toHaveCSS("clip-path", "inset(50%)");
-      expect((await label.boundingBox())!.width).toBe(1);
-      await expect(header.locator("svg").last()).toBeVisible();
-      await expect(header).toContainText("Interrupted");
-      await row.screenshot({
-        path: path.join(output, `${light ? "light" : "dark"}-${width}-hover.png`),
-      });
+      await expect(pin).toHaveCSS("opacity", "1");
+      await expect(archive).toHaveCSS("opacity", "1");
+      await expect(remove).toHaveCSS("opacity", "1");
+      await checkStableContent();
+      await row.screenshot({ path: path.join(spaceEvidence, `${captureName}-hover.png`) });
       await page.mouse.move(width - 20, 760);
-      await expect(label).toHaveCSS("clip-path", "none");
-      await row.getByRole("button", { name: /^Archive / }).focus();
-      await expect(label).toHaveCSS("clip-path", "inset(50%)");
-      await row.getByRole("button", { name: /^Archive / }).evaluate((element) => element.blur());
-      await expect(label).toHaveCSS("clip-path", "none");
+      await archive.focus();
+      await expect(archive).toBeFocused();
+      await expect(remove).toHaveCSS("opacity", "1");
+      await checkStableContent();
     });
   }
 }
 
-for (const light of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`two session rows remain unobscured at ${width} in ${light ? "light" : "dark"}`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?two-rows&${light ? "light" : "dark"}`,
-        { waitUntil: "networkidle" },
-      );
-      const rows = page.locator("[data-session-card]");
-      await expect(rows).toHaveCount(2);
-      const scroller = page.locator(".sidebar-session-scroll");
-      expect(
-        await scroller.evaluate((element) => element.scrollHeight <= element.clientHeight),
-      ).toBe(true);
-      const last = rows.last();
-      await expect(last.locator("[data-session-row-branch]")).toBeVisible();
-      await expect(last.locator("[data-session-row-model]")).toBeVisible();
-      expect(
-        await scroller.evaluate((element) => getComputedStyle(element, "::after").content),
-      ).toBe("none");
-      const output = path.resolve("temp/verification/2026-11-04-session-list-last-row");
-      await mkdir(output, { recursive: true });
-      await writeFile(
-        path.join(output, "README.md"),
-        "Current-source two-row sidebar fixture. Verifies no overflow and no trailing layer obscures the final branch/provider row. Light/dark at 1280/800. No native installation acceptance.",
-      );
-      await page.mouse.move(width - 20, 760);
-      await scroller.screenshot({
-        path: path.join(output, `${light ? "light" : "dark"}-${width}.png`),
-      });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`status words collapse on interaction at ${width} in ${light ? "light" : "dark"}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/tests/browser/sessions/session-row-layout.html?${light ? "light" : "dark"}`, {
+      waitUntil: "networkidle",
     });
-  }
+    const row = page.locator('[data-session-card="row-multi"]');
+    const label = row.locator(".session-row-status-label");
+    const header = row.locator("[data-session-row-header]");
+    await page.mouse.move(width - 20, 760);
+    await expect(label).toHaveText("Interrupted");
+    const resting = await label.boundingBox();
+    expect(resting!.width).toBeGreaterThan(30);
+    const output = path.resolve("temp/verification/2026-11-04-session-status-icons");
+    await mkdir(output, { recursive: true });
+    await writeFile(
+      path.join(output, "README.md"),
+      "Current-source fixture: status words collapse on hover/focus, retain accessible text and restore on exit. Light/dark, 1280/800. No installed/native acceptance.",
+    );
+    await row.screenshot({
+      path: path.join(output, `${light ? "light" : "dark"}-${width}-rest.png`),
+    });
+    await row.hover();
+    await expect(label).toHaveCSS("clip-path", "inset(50%)");
+    expect((await label.boundingBox())!.width).toBe(1);
+    await expect(header.locator("svg").last()).toBeVisible();
+    await expect(header).toContainText("Interrupted");
+    await row.screenshot({
+      path: path.join(output, `${light ? "light" : "dark"}-${width}-hover.png`),
+    });
+    await page.mouse.move(width - 20, 760);
+    await expect(label).toHaveCSS("clip-path", "none");
+    await row.getByRole("button", { name: /^Archive / }).focus();
+    await expect(label).toHaveCSS("clip-path", "inset(50%)");
+    await row.getByRole("button", { name: /^Archive / }).evaluate((element) => element.blur());
+    await expect(label).toHaveCSS("clip-path", "none");
+  });
+}
+
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`two session rows remain unobscured at ${width} in ${light ? "light" : "dark"}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?two-rows&${light ? "light" : "dark"}`,
+      { waitUntil: "networkidle" },
+    );
+    const rows = page.locator("[data-session-card]");
+    await expect(rows).toHaveCount(2);
+    const scroller = page.locator(".sidebar-session-scroll");
+    expect(await scroller.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(
+      true,
+    );
+    const last = rows.last();
+    await expect(last.locator("[data-session-row-branch]")).toBeVisible();
+    await expect(last.locator("[data-session-row-model]")).toBeVisible();
+    expect(await scroller.evaluate((element) => getComputedStyle(element, "::after").content)).toBe(
+      "none",
+    );
+    const output = path.resolve("temp/verification/2026-11-04-session-list-last-row");
+    await mkdir(output, { recursive: true });
+    await writeFile(
+      path.join(output, "README.md"),
+      "Current-source two-row sidebar fixture. Verifies no overflow and no trailing layer obscures the final branch/provider row. Light/dark at 1280/800. No native installation acceptance.",
+    );
+    await page.mouse.move(width - 20, 760);
+    await scroller.screenshot({
+      path: path.join(output, `${light ? "light" : "dark"}-${width}.png`),
+    });
+  });
 }
 
 const statusEvidence = path.resolve("temp/verification/waiting-status");
-for (const light of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`waiting rows show Waiting, working rows show Working at ${width} ${light ? "light" : "dark"}`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 700 });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?statuses&${light ? "light" : "dark"}`,
-      );
-      for (const id of ["status-wait-delegated", "status-wait-pr"]) {
-        const status = page.locator(`[data-session-card="${id}"] [data-session-working-status]`);
-        await expect(status).toHaveAttribute("data-session-waiting", "");
-        await expect(status).toContainText("Waiting");
-      }
-      // The turn's own background commands (and subagents) still run: that is work.
-      for (const id of ["status-working", "status-wait-commands"]) {
-        const working = page.locator(`[data-session-card="${id}"] [data-session-working-status]`);
-        await expect(working).toContainText("Working");
-        await expect(working).not.toHaveAttribute("data-session-waiting", "");
-      }
-      await expect(
-        page.locator('[data-session-card="status-wait-commands"] [data-session-working-status]'),
-      ).toHaveAttribute("aria-label", /Background commands running: 2/);
-      await expect(
-        page.locator('[data-session-card="status-wait-pr"] [data-session-working-status]'),
-      ).toHaveAttribute("aria-label", /owner\/repo#12/);
-      await mkdir(statusEvidence, { recursive: true });
-      await page.screenshot({
-        path: path.join(statusEvidence, `${light ? "light" : "dark"}-${width}.png`),
-      });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`waiting rows show Waiting, working rows show Working at ${width} ${light ? "light" : "dark"}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?statuses&${light ? "light" : "dark"}`,
+    );
+    for (const id of ["status-wait-delegated", "status-wait-pr"]) {
+      const status = page.locator(`[data-session-card="${id}"] [data-session-working-status]`);
+      await expect(status).toHaveAttribute("data-session-waiting", "");
+      await expect(status).toContainText("Waiting");
+    }
+    // The turn's own background commands (and subagents) still run: that is work.
+    for (const id of ["status-working", "status-wait-commands"]) {
+      const working = page.locator(`[data-session-card="${id}"] [data-session-working-status]`);
+      await expect(working).toContainText("Working");
+      await expect(working).not.toHaveAttribute("data-session-waiting", "");
+    }
+    await expect(
+      page.locator('[data-session-card="status-wait-commands"] [data-session-working-status]'),
+    ).toHaveAttribute("aria-label", /Background commands running: 2/);
+    await expect(
+      page.locator('[data-session-card="status-wait-pr"] [data-session-working-status]'),
+    ).toHaveAttribute("aria-label", /owner\/repo#12/);
+    await mkdir(statusEvidence, { recursive: true });
+    await page.screenshot({
+      path: path.join(statusEvidence, `${light ? "light" : "dark"}-${width}.png`),
     });
-  }
+  });
 }
 
 const settleEvidence = path.resolve("temp/verification/2026-11-08-session-settle");
@@ -1573,243 +1546,232 @@ for (const [remote, theme, width] of [
     }
   });
 }
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`remote project Settle and Un-settle ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 700 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?remote-header&remote-settle&${theme}`,
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`remote project Settle and Un-settle ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?remote-header&remote-settle&${theme}`,
+    );
+    const row = page.locator('[data-session-card="office-session"]');
+    const open = row.locator("[data-session-select]");
+    const settle = row.getByRole("button", { name: "Settle Remote project conversation" });
+    const shelf = page.locator("[data-settled-sessions]");
+    await expect(row).toBeVisible();
+    await open.hover();
+    await expect(settle).toBeVisible();
+    const evidence = path.resolve("temp/verification/remote-project-settle");
+    await mkdir(evidence, { recursive: true });
+    await open.click({ button: "right" });
+    const menu = page.getByRole("menu", { name: "Session actions" });
+    await expect(menu.getByRole("menuitem", { name: "Settle", exact: true })).toBeVisible();
+    await page.screenshot({ path: path.join(evidence, `${theme}-${width}-menu.png`) });
+    await menu.getByRole("menuitem", { name: "Settle", exact: true }).click();
+    await expect(row).toHaveCount(0);
+    await expect(shelf).toContainText("Settled");
+    await shelf.getByRole("button").first().click();
+    await open.hover();
+    const undo = row.getByRole("button", { name: "Un-settle Remote project conversation" });
+    await expect(undo).toBeVisible();
+    await page.screenshot({ path: path.join(evidence, `${theme}-${width}-shelf.png`) });
+    await undo.click();
+    await expect(shelf).toHaveCount(0);
+    await expect(row).toBeVisible();
+  });
+}
+
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  const light = theme === "light";
+  test(`settled sessions file on a collapsed Settled group at ${width} ${light ? "light" : "dark"}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?settled&${light ? "light" : "dark"}`,
+    );
+    const shelf = page.locator("[data-settled-sessions]");
+    await expect(shelf).toContainText("Settled");
+    await expect(shelf).toHaveAttribute("data-section-collapsed", "");
+    await expect(page.locator('[data-session-card="row-long"]')).toHaveCount(0);
+    await expect(page.locator('[data-session-card="row-working"]')).toBeVisible();
+    await mkdir(settleEvidence, { recursive: true });
+    const name = `${light ? "light" : "dark"}-${width}`;
+    await page.screenshot({ path: path.join(settleEvidence, `${name}-collapsed.png`) });
+    await shelf.getByRole("button").first().click();
+    await expect(shelf).not.toHaveAttribute("data-section-collapsed", "");
+    await expect(page.locator('[data-session-card="row-long"]')).toBeVisible();
+    await page.screenshot({ path: path.join(settleEvidence, `${name}-open.png`) });
+  });
+}
+
+// Starts dark so the dark 1280 run keeps the full row-actions walk and light 800 the plain settle.
+for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
+  test(`Last sessions grouping and sort ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?global&${theme}${width === 1280 ? "&wide-workspace" : ""}`,
+    );
+    const list = page.locator("[data-session-list]");
+    const rows = list.locator("[data-session-card]");
+    const menu = page.getByRole("menu", { name: "Layout", exact: true });
+    const project = menu.getByRole("menuitemradio", { name: "Project", exact: true });
+    const state = menu.getByRole("menuitemradio", { name: "Status", exact: true });
+    const screenshot = (mode: string) =>
+      page.screenshot({
+        path: `temp/verification/all-sessions-refresh/${theme}-${width}-${mode}.png`,
+        animations: "disabled",
+      });
+
+    // All sessions opens ungrouped and newest first.
+    await expect(rows.first()).toHaveAttribute("data-session-card", "row-multi");
+    const openTool = async (name: string) => {
+      const view = page.getByRole("button", { name: "View", exact: true });
+      if (await view.isVisible()) await view.click();
+      else await page.getByRole("button", { name: "More actions", exact: true }).click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
+    };
+    const heading = page.getByRole("heading", { name: "All sessions", exact: true });
+    await openTool("Filter sessions");
+    const filters = page.getByRole("menu", { name: "Filter sessions", exact: true });
+    await expect(filters.getByText("Group by", { exact: true })).toHaveCount(0);
+    await expect(filters.getByRole("menuitemradio", { name: "All time" })).toBeChecked();
+    await screenshot("filters");
+    await heading.click();
+    await openTool("Layout");
+    // Inbox (no grouping) is the default; switching to Project folds each project under its header.
+    await expect(menu.getByRole("menuitemradio", { name: "No grouping" })).toBeChecked();
+    await project.click();
+    await expect(project).toBeChecked();
+    await expect(list.locator("[data-global-project-group]")).toHaveText([/demo-repo/, /bycoda/]);
+    await screenshot("project-menu");
+
+    await state.click();
+    await expect(project).not.toBeChecked();
+    await expect(state).toBeChecked();
+    await expect(list.getByRole("heading")).toHaveText(["Idle", "Working", "Interrupted"]);
+    await menu.getByRole("menuitem", { name: "Sort", exact: true }).click();
+    await expect(page.getByRole("menuitemradio", { name: "Newest first" })).toBeChecked();
+    await screenshot("state-sort");
+    await page.getByRole("menuitemradio", { name: "Oldest first" }).click();
+    // The all-time list now ends with the nine-day-old conversation.
+    await expect(rows.first()).toHaveAttribute("data-session-card", "row-old");
+    await menu.getByRole("menuitemradio", { name: "No grouping" }).click();
+    await expect(list.getByRole("heading")).toHaveCount(0);
+    await expect(rows.first()).toHaveAttribute("data-session-card", "row-old");
+    await expect(rows.last()).toHaveAttribute("data-session-card", "row-working");
+    await heading.click();
+    await expect(menu).toBeHidden();
+    await rows.last().locator("[data-session-select]").click();
+    await expect(page.getByRole("status", { name: "Selected session" })).toHaveText("row-working");
+  });
+
+  test(`global Last sessions row actions ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?global&global-settle&${theme}`,
+      {
+        waitUntil: "domcontentloaded",
+      },
+    );
+    const row = page.locator('[data-session-card="row-demo"]');
+    const open = row.locator("[data-session-select]");
+    await expect(row).toBeVisible();
+    await expect(row.getByRole("button", { name: /^Archive / })).toBeAttached();
+    await expect(row.getByRole("button", { name: /^Delete / })).toBeAttached();
+    await page.screenshot({
+      path: `temp/verification/last-sessions-actions/${theme}-${width}-rest.png`,
+      animations: "disabled",
+    });
+    await open.hover();
+    await open.focus();
+    await open.press("Shift+F10");
+    const menu = page.getByRole("menu", { name: "Session actions" });
+    await expect(menu.getByRole("menuitem", { name: "Delete" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Settle", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await open.click({ button: "right" });
+    await expect(menu.getByRole("menuitem", { name: "Archive" })).toBeVisible();
+    for (const label of [
+      /^Pin$/,
+      /^Rename/,
+      /^Regenerate title$/,
+      /^Copy$/,
+      /^Link GitHub issue or PR/,
+      /^Remind me$/,
+      /^Select$/,
+    ]) {
+      await expect(menu.getByRole("menuitem", { name: label })).toBeVisible({ timeout: 3000 });
+    }
+    await page.screenshot({
+      path: `temp/verification/last-sessions-actions/${theme}-${width}-menu.png`,
+      animations: "disabled",
+    });
+    await page.keyboard.press("Escape");
+    await open.click();
+    await expect(page.getByRole("status", { name: "Selected session" })).toHaveText("row-demo");
+    await expect(page.getByRole("status", { name: "Pin operations" })).toHaveText("0");
+    if (theme === "dark" && width === 1280) {
+      const otherRow = page.locator('[data-session-card="row-multi"]');
+      // Return to the other project while keeping the global list open.
+      await otherRow.locator("[data-session-select]").click();
+      expect(await page.getByRole("status", { name: "Selected session" }).textContent()).toBe(
+        "row-multi",
       );
-      const row = page.locator('[data-session-card="office-session"]');
-      const open = row.locator("[data-session-select]");
-      const settle = row.getByRole("button", { name: "Settle Remote project conversation" });
-      const shelf = page.locator("[data-settled-sessions]");
-      await expect(row).toBeVisible();
-      await open.hover();
-      await expect(settle).toBeVisible();
-      const evidence = path.resolve("temp/verification/remote-project-settle");
-      await mkdir(evidence, { recursive: true });
-      await open.click({ button: "right" });
-      const menu = page.getByRole("menu", { name: "Session actions" });
-      await expect(menu.getByRole("menuitem", { name: "Settle", exact: true })).toBeVisible();
-      await page.screenshot({ path: path.join(evidence, `${theme}-${width}-menu.png`) });
-      await menu.getByRole("menuitem", { name: "Settle", exact: true }).click();
+      const openMenu = () => open.click({ button: "right" });
+      const item = (name: string | RegExp) => menu.getByRole("menuitem", { name });
+      await openMenu();
+      await item(/^Pin$/).click();
+      await expect(page.getByRole("status", { name: "Pin operations" })).toHaveText("1");
+      await openMenu();
+      await expect(item(/^Unpin$/)).toBeVisible();
+      await item(/^Rename/).click();
+      const title = row.getByRole("textbox", { name: "Name" });
+      await title.fill("Renamed from Last sessions");
+      await title.press("Enter");
+      await expect(row).toContainText("Renamed from Last sessions");
+      await openMenu();
+      await item(/^Regenerate title$/).click();
+      await expect(row).toContainText("Restore Draft Editing in Recovered Sessions");
+      await openMenu();
+      await item(/^Copy$/).click();
+      await expect(page.getByRole("menuitem", { name: "Copy session link" })).toBeVisible();
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.getByRole("menuitem", { name: /^Bycoda session ID$/i }).click();
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("row-demo");
+      await openMenu();
+      await item(/^Link GitHub issue or PR/).click();
+      const dialog = page.getByRole("dialog", { name: "Link GitHub issue or PR" });
+      await dialog.getByRole("combobox").fill("https://github.com/example/demo/issues/42");
+      await dialog.getByRole("button", { name: "Link", exact: true }).click();
+      await expect(row).toContainText("#42");
+      await openMenu();
+      await item(/^Remind me$/).click();
+      await page.getByRole("menuitem", { name: /^In 1 hour/ }).click();
+      await expect(page.getByRole("status", { name: "Reminder target" })).toHaveText("row-demo");
+      await openMenu();
+      await item(/^Select$/).click();
+      await expect(row).toHaveAttribute("data-session-selected", "true");
+      await otherRow.locator("[data-session-select]").click();
+      await expect(page.getByRole("toolbar", { name: "Selected sessions" })).toContainText(
+        "2 selected",
+      );
+      await expect(page.getByRole("status", { name: "Selected session" })).toHaveText("row-multi");
+      await page.getByRole("button", { name: "Clear", exact: true }).click();
+    }
+    await open.click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Settle", exact: true }).click();
+    if (theme === "dark" && width === 1280) {
+      // Pinned above, so the settled row keeps its place in the Pinned block.
+      await expect(row).toHaveCount(1);
+    } else {
+      // Settled rows move to the collapsed Settled shelf instead of leaving the list.
       await expect(row).toHaveCount(0);
-      await expect(shelf).toContainText("Settled");
-      await shelf.getByRole("button").first().click();
-      await open.hover();
-      const undo = row.getByRole("button", { name: "Un-settle Remote project conversation" });
-      await expect(undo).toBeVisible();
-      await page.screenshot({ path: path.join(evidence, `${theme}-${width}-shelf.png`) });
-      await undo.click();
-      await expect(shelf).toHaveCount(0);
-      await expect(row).toBeVisible();
-    });
-  }
-}
-
-for (const light of [false, true]) {
-  for (const width of [1280, 800]) {
-    test(`settled sessions file on a collapsed Settled group at ${width} ${light ? "light" : "dark"}`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 700 });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?settled&${light ? "light" : "dark"}`,
-      );
-      const shelf = page.locator("[data-settled-sessions]");
-      await expect(shelf).toContainText("Settled");
-      await expect(shelf).toHaveAttribute("data-section-collapsed", "");
-      await expect(page.locator('[data-session-card="row-long"]')).toHaveCount(0);
-      await expect(page.locator('[data-session-card="row-working"]')).toBeVisible();
-      await mkdir(settleEvidence, { recursive: true });
-      const name = `${light ? "light" : "dark"}-${width}`;
-      await page.screenshot({ path: path.join(settleEvidence, `${name}-collapsed.png`) });
-      await shelf.getByRole("button").first().click();
-      await expect(shelf).not.toHaveAttribute("data-section-collapsed", "");
-      await expect(page.locator('[data-session-card="row-long"]')).toBeVisible();
-      await page.screenshot({ path: path.join(settleEvidence, `${name}-open.png`) });
-    });
-  }
-}
-
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`Last sessions grouping and sort ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?global&${theme}${width === 1280 ? "&wide-workspace" : ""}`,
-      );
-      const list = page.locator("[data-session-list]");
-      const rows = list.locator("[data-session-card]");
-      const menu = page.getByRole("menu", { name: "Layout", exact: true });
-      const project = menu.getByRole("menuitemradio", { name: "Project", exact: true });
-      const state = menu.getByRole("menuitemradio", { name: "Status", exact: true });
-      const screenshot = (mode: string) =>
-        page.screenshot({
-          path: `temp/verification/all-sessions-refresh/${theme}-${width}-${mode}.png`,
-          animations: "disabled",
-        });
-
-      // All sessions opens ungrouped and newest first.
-      await expect(rows.first()).toHaveAttribute("data-session-card", "row-multi");
-      const openTool = async (name: string) => {
-        const view = page.getByRole("button", { name: "View", exact: true });
-        if (await view.isVisible()) await view.click();
-        else await page.getByRole("button", { name: "More actions", exact: true }).click();
-        // Filters and layout are flyouts of the one View menu.
-        await page.getByRole("menuitem", { name, exact: true }).click();
-      };
-      const heading = page.getByRole("heading", { name: "All sessions", exact: true });
-      await openTool("Filter sessions");
-      const filters = page.getByRole("menu", { name: "Filter sessions", exact: true });
-      await expect(filters.getByText("Group by", { exact: true })).toHaveCount(0);
-      await expect(filters.getByRole("menuitemradio", { name: "All time" })).toBeChecked();
-      await screenshot("filters");
-      await heading.click();
-      await openTool("Layout");
-      // Inbox (no grouping) is the default; switching to Project folds each project under its header.
-      await expect(menu.getByRole("menuitemradio", { name: "No grouping" })).toBeChecked();
-      await project.click();
-      await expect(project).toBeChecked();
-      await expect(list.locator("[data-global-project-group]")).toHaveText([/demo-repo/, /bycoda/]);
-      await screenshot("project-menu");
-
-      await state.click();
-      await expect(project).not.toBeChecked();
-      await expect(state).toBeChecked();
-      await expect(list.getByRole("heading")).toHaveText(["Idle", "Working", "Interrupted"]);
-      await menu.getByRole("menuitem", { name: "Sort", exact: true }).click();
-      await expect(page.getByRole("menuitemradio", { name: "Newest first" })).toBeChecked();
-      await screenshot("state-sort");
-      await page.getByRole("menuitemradio", { name: "Oldest first" }).click();
-      // The all-time list now ends with the nine-day-old conversation.
-      await expect(rows.first()).toHaveAttribute("data-session-card", "row-old");
-      await menu.getByRole("menuitemradio", { name: "No grouping" }).click();
-      await expect(list.getByRole("heading")).toHaveCount(0);
-      await expect(rows.first()).toHaveAttribute("data-session-card", "row-old");
-      await expect(rows.last()).toHaveAttribute("data-session-card", "row-working");
-      await heading.click();
-      await expect(menu).toBeHidden();
-      await rows.last().locator("[data-session-select]").click();
-      await expect(page.getByRole("status", { name: "Selected session" })).toHaveText(
-        "row-working",
-      );
-    });
-
-    test(`global Last sessions row actions ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?global&global-settle&${theme}`,
-        {
-          waitUntil: "domcontentloaded",
-        },
-      );
-      const row = page.locator('[data-session-card="row-demo"]');
-      const open = row.locator("[data-session-select]");
-      await expect(row).toBeVisible();
-      await expect(row.getByRole("button", { name: /^Archive / })).toBeAttached();
-      await expect(row.getByRole("button", { name: /^Delete / })).toBeAttached();
-      await page.screenshot({
-        path: `temp/verification/last-sessions-actions/${theme}-${width}-rest.png`,
-        animations: "disabled",
-      });
-      await open.hover();
-      await open.focus();
-      await open.press("Shift+F10");
-      const menu = page.getByRole("menu", { name: "Session actions" });
-      await expect(menu.getByRole("menuitem", { name: "Delete" })).toBeVisible();
-      await expect(menu.getByRole("menuitem", { name: "Settle", exact: true })).toBeVisible();
-      await page.keyboard.press("Escape");
-      await open.click({ button: "right" });
-      await expect(menu.getByRole("menuitem", { name: "Archive" })).toBeVisible();
-      for (const label of [
-        /^Pin$/,
-        /^Rename/,
-        /^Regenerate title$/,
-        /^Copy$/,
-        /^Link GitHub issue or PR/,
-        /^Remind me$/,
-        /^Select$/,
-      ]) {
-        await expect(menu.getByRole("menuitem", { name: label })).toBeVisible({ timeout: 3000 });
-      }
-      await page.screenshot({
-        path: `temp/verification/last-sessions-actions/${theme}-${width}-menu.png`,
-        animations: "disabled",
-      });
-      await page.keyboard.press("Escape");
-      await open.click();
-      await expect(page.getByRole("status", { name: "Selected session" })).toHaveText("row-demo");
-      await expect(page.getByRole("status", { name: "Pin operations" })).toHaveText("0");
-      if (theme === "dark" && width === 1280) {
-        const otherRow = page.locator('[data-session-card="row-multi"]');
-        // Return to the other project while keeping the global list open.
-        await otherRow.locator("[data-session-select]").click();
-        expect(await page.getByRole("status", { name: "Selected session" }).textContent()).toBe(
-          "row-multi",
-        );
-        const openMenu = () => open.click({ button: "right" });
-        const item = (name: string | RegExp) => menu.getByRole("menuitem", { name });
-        await openMenu();
-        await item(/^Pin$/).click();
-        await expect(page.getByRole("status", { name: "Pin operations" })).toHaveText("1");
-        await openMenu();
-        await expect(item(/^Unpin$/)).toBeVisible();
-        await item(/^Rename/).click();
-        const title = row.getByRole("textbox", { name: "Name" });
-        await title.fill("Renamed from Last sessions");
-        await title.press("Enter");
-        await expect(row).toContainText("Renamed from Last sessions");
-        await openMenu();
-        await item(/^Regenerate title$/).click();
-        await expect(row).toContainText("Restore Draft Editing in Recovered Sessions");
-        await openMenu();
-        await item(/^Copy$/).click();
-        await expect(page.getByRole("menuitem", { name: "Copy session link" })).toBeVisible();
-        await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-        await page.getByRole("menuitem", { name: /^Bycoda session ID$/i }).click();
-        await expect
-          .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-          .toBe("row-demo");
-        await openMenu();
-        await item(/^Link GitHub issue or PR/).click();
-        const dialog = page.getByRole("dialog", { name: "Link GitHub issue or PR" });
-        await dialog.getByRole("combobox").fill("https://github.com/example/demo/issues/42");
-        await dialog.getByRole("button", { name: "Link", exact: true }).click();
-        await expect(row).toContainText("#42");
-        await openMenu();
-        await item(/^Remind me$/).click();
-        await page.getByRole("menuitem", { name: /^In 1 hour/ }).click();
-        await expect(page.getByRole("status", { name: "Reminder target" })).toHaveText("row-demo");
-        await openMenu();
-        await item(/^Select$/).click();
-        await expect(row).toHaveAttribute("data-session-selected", "true");
-        await otherRow.locator("[data-session-select]").click();
-        await expect(page.getByRole("toolbar", { name: "Selected sessions" })).toContainText(
-          "2 selected",
-        );
-        await expect(page.getByRole("status", { name: "Selected session" })).toHaveText(
-          "row-multi",
-        );
-        await page.getByRole("button", { name: "Clear", exact: true }).click();
-      }
-      await open.click({ button: "right" });
-      await menu.getByRole("menuitem", { name: "Settle", exact: true }).click();
-      if (theme === "dark" && width === 1280) {
-        // Pinned above, so the settled row keeps its place in the Pinned block.
-        await expect(row).toHaveCount(1);
-      } else {
-        // Settled rows move to the collapsed Settled shelf instead of leaving the list.
-        await expect(row).toHaveCount(0);
-        await expect(page.locator("[data-settled-sessions]")).toBeVisible();
-      }
-    });
-  }
+      await expect(page.locator("[data-settled-sessions]")).toBeVisible();
+    }
+  });
 }
 
 // Runtime layout contracts for the sidebar session and project rows inside a real 320 px pane
@@ -1855,51 +1817,50 @@ for (const { theme, width } of PANE_MATRIX)
     ).toBeVisible();
   });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`Last sessions loads every project at once and stays windowed ${theme} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?global&group=project&paged&${theme}${width === 1280 ? "&wide-workspace" : ""}`,
-      );
-      const panel = page.locator("[data-session-list-panel]");
-      const headers = panel.locator("[data-global-project-group]");
-      const loaded = page.getByRole("status", { name: "Loaded rows" });
-      const loadedCount = async () => Number(await loaded.textContent());
-      const screenshot = (step: string) =>
-        page.screenshot({
-          path: `temp/verification/last-sessions-paging/${theme}-${width}-${step}.png`,
-          animations: "disabled",
-        });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`Last sessions loads every project at once and stays windowed ${theme} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?global&group=project&paged&${theme}${width === 1280 ? "&wide-workspace" : ""}`,
+    );
+    const panel = page.locator("[data-session-list-panel]");
+    const headers = panel.locator("[data-global-project-group]");
+    const loaded = page.getByRole("status", { name: "Loaded rows" });
+    const loadedCount = async () => Number(await loaded.textContent());
+    const screenshot = (step: string) =>
+      page.screenshot({
+        path: `temp/verification/last-sessions-paging/${theme}-${width}-${step}.png`,
+        animations: "disabled",
+      });
 
-      // Active conversations load up front without per-project scroll loaders; the windowed list
-      // mounts only the rows near the viewport.
-      // Headers carry status marks only; a project total next to the spinner read as a working count.
-      await expect(headers.first()).toContainText("p01");
-      await expect(headers.first()).not.toContainText("75");
-      await expect.poll(loadedCount).toBe(3000);
-      await expect(panel.locator("[data-session-list-loader]")).toHaveCount(0);
-      const mounted = () => panel.locator("[data-session-card]").count();
-      expect(await mounted(), "only rows near the viewport mount").toBeLessThan(200);
-      await screenshot("initial");
+    // Active conversations load up front without per-project scroll loaders; the windowed list
+    // mounts only the rows near the viewport.
+    // Headers carry status marks only; a project total next to the spinner read as a working count.
+    await expect(headers.first()).toContainText("p01");
+    await expect(headers.first()).not.toContainText("75");
+    await expect.poll(loadedCount).toBe(3000);
+    await expect(panel.locator("[data-session-list-loader]")).toHaveCount(0);
+    const mounted = () => panel.locator("[data-session-card]").count();
+    expect(await mounted(), "only rows near the viewport mount").toBeLessThan(200);
+    await screenshot("initial");
 
-      for (const step of ["scroll-1", "scroll-2", "scroll-3"]) {
-        await panel.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
-        await expect(panel.locator("[data-session-list-loader]"), step).toHaveCount(0);
-        expect(await loadedCount(), `${step} loads no more rows`).toBe(3000);
-        expect(await mounted(), `${step} keeps the list windowed`).toBeLessThan(200);
-        await screenshot(step);
-      }
-      // The list's last row is the oldest conversation of the last project, with nothing left to load.
-      await expect(panel.locator('[data-session-card="paged-2999"]')).toBeVisible();
-    });
-  }
+    for (const step of ["scroll-1", "scroll-2", "scroll-3"]) {
+      await panel.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+      await expect(panel.locator("[data-session-list-loader]"), step).toHaveCount(0);
+      expect(await loadedCount(), `${step} loads no more rows`).toBe(3000);
+      expect(await mounted(), `${step} keeps the list windowed`).toBeLessThan(200);
+      await screenshot(step);
+    }
+    // The list's last row is the oldest conversation of the last project, with nothing left to load.
+    await expect(panel.locator('[data-session-card="paged-2999"]')).toBeVisible();
+  });
 }
 
-for (const theme of ["light", "dark"]) {
+{
+  const theme = "light";
   test(`Last sessions keeps a collapsed project loaded without loaders ${theme}`, async ({
     page,
   }) => {

@@ -1,7 +1,12 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { CONTINUE_PROMPT } from "../../../src/features/sessions/model/userPromptText";
-import { PANE_MATRIX, expectLayoutContracts, openPane } from "../support/uiLayoutAssertions";
+import {
+  PANE_MATRIX,
+  expectLayoutContracts,
+  openPane,
+  themeByWidth,
+} from "../support/uiLayoutAssertions";
 
 // Fixture evidence for the composer reading mode (V2-001). Captures are written
 // only when V2_CAPTURE is set; the assertions always run.
@@ -298,12 +303,8 @@ for (const light of [false, true]) {
   });
 }
 
-for (const [width, light] of [
-  [800, false],
-  [800, true],
-  [1280, false],
-  [1280, true],
-] as const) {
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  const light = theme === "light";
   const surface = `${light ? "light" : "dark"}-${width}`;
   test(`scrolling drafts stay clear of the composer controls (${surface})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
@@ -385,46 +386,46 @@ for (const [width, light] of [
   });
 }
 
-for (const width of [1280, 800]) {
-  for (const light of [false, true]) {
-    const surface = `${light ? "light" : "dark"}-${width}`;
-    test(`draft Markdown and clear text work in both composer editors (${surface})`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      for (const inline of [false, true]) {
-        await page.goto(
-          url(inline ? { inlineExamples: "repeated-pdf", turns: "2" } : { turns: "2" }, light),
-        );
-        const editor = inline ? page.locator("[data-composer-inline-input]") : field(page);
-        const clear = page.getByRole("button", { name: "Clear", exact: true });
-        const source =
-          "Aşağıdaki performans sorunlarına bakar mısın?\n\n## Bulgular (önem sırasıyla)\n\n1. **Stil hesabı eleman başına çok pahalı.** ~9,4k elemanlı DOM’da tam stil hesabı 109 ms sürüyor. CSS’te 10.337 kural, 145 `@container`, 163 `:has()` var." +
-          (inline ? " [file1]" : "");
-        await editor.focus();
-        await editor.press("ControlOrMeta+a");
-        await page.keyboard.insertText(source);
-        await expect(field(page)).toHaveValue(source);
-        const composer = page.locator("[data-composer]");
-        await expect(composer.locator('[data-draft-markdown="heading"]')).toContainText("Bulgular");
-        await editor.blur();
-        await capture(page, `draft-${inline ? "references" : "text"}-${surface}`);
-        await expect(clear).toBeVisible();
-        if (inline) await clear.click();
-        else await clear.press("Enter");
-        await expect(field(page)).toHaveValue("");
-        await expect(editor).toBeFocused();
-        await expect(clear).toBeHidden();
-        // Clear empties the whole draft, attachments included; undo brings both back together.
-        if (inline)
-          await expect(composer.getByRole("button", { name: /^Remove .*\.pdf$/ })).toHaveCount(0);
-        await editor.press("ControlOrMeta+z");
-        await expect(field(page)).toHaveValue(source);
-        if (inline)
-          await expect(editor.locator('[data-inline-reference="attachment"]')).toHaveCount(1);
-      }
-    });
-  }
+// Neither the theme nor the width changes what this asserts, so it runs once.
+for (const { theme, width } of themeByWidth([1280])) {
+  const light = theme === "light";
+  const surface = `${light ? "light" : "dark"}-${width}`;
+  test(`draft Markdown and clear text work in both composer editors (${surface})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    for (const inline of [false, true]) {
+      await page.goto(
+        url(inline ? { inlineExamples: "repeated-pdf", turns: "2" } : { turns: "2" }, light),
+      );
+      const editor = inline ? page.locator("[data-composer-inline-input]") : field(page);
+      const clear = page.getByRole("button", { name: "Clear", exact: true });
+      const source =
+        "Aşağıdaki performans sorunlarına bakar mısın?\n\n## Bulgular (önem sırasıyla)\n\n1. **Stil hesabı eleman başına çok pahalı.** ~9,4k elemanlı DOM’da tam stil hesabı 109 ms sürüyor. CSS’te 10.337 kural, 145 `@container`, 163 `:has()` var." +
+        (inline ? " [file1]" : "");
+      await editor.focus();
+      await editor.press("ControlOrMeta+a");
+      await page.keyboard.insertText(source);
+      await expect(field(page)).toHaveValue(source);
+      const composer = page.locator("[data-composer]");
+      await expect(composer.locator('[data-draft-markdown="heading"]')).toContainText("Bulgular");
+      await editor.blur();
+      await capture(page, `draft-${inline ? "references" : "text"}-${surface}`);
+      await expect(clear).toBeVisible();
+      if (inline) await clear.click();
+      else await clear.press("Enter");
+      await expect(field(page)).toHaveValue("");
+      await expect(editor).toBeFocused();
+      await expect(clear).toBeHidden();
+      // Clear empties the whole draft, attachments included; undo brings both back together.
+      if (inline)
+        await expect(composer.getByRole("button", { name: /^Remove .*\.pdf$/ })).toHaveCount(0);
+      await editor.press("ControlOrMeta+z");
+      await expect(field(page)).toHaveValue(source);
+      if (inline)
+        await expect(editor.locator('[data-inline-reference="attachment"]')).toHaveCount(1);
+    }
+  });
 }
 
 test("selecting all with an inline skill keeps suggestions closed", async ({ page }) => {
@@ -838,56 +839,57 @@ const expectedMessageFill = (node: Locator, opacity: number, opaque = false, use
     { opacity, opaque, user },
   );
 
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`dictation segments stay joined beside Stop (${light ? "light" : "dark"} ${width})`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(url({ dictation: "", goal: "" }, light));
-      const group = page.getByRole("group", { name: "Dictation", exact: true });
-      const microphone = group.getByRole("button", { name: "Dictate", exact: true });
-      const options = group.getByRole("button", { name: "Dictation language" });
-      const stop = page.getByRole("button", { name: "Stop", exact: true });
-      await expect(stop).toBeVisible();
-      await expect(microphone).toBeVisible();
-      await expect(group).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      const microphoneIcon = microphone.locator("svg");
-      const optionsIcon = options.locator("svg");
-      await expect(optionsIcon).toHaveCSS(
-        "color",
-        await microphoneIcon.evaluate((icon) => getComputedStyle(icon).color),
-      );
-      await expect(optionsIcon).toHaveCSS(
-        "stroke-width",
-        await microphoneIcon.evaluate((icon) => getComputedStyle(icon).strokeWidth),
-      );
-      await capture(page, `dictation-${light ? "light" : "dark"}-${width}`);
-      const micBox = (await microphone.boundingBox())!;
-      const optionsBox = (await options.boundingBox())!;
-      const stopBox = (await stop.boundingBox())!;
-      expect(optionsBox.x).toBeCloseTo(micBox.x + micBox.width);
-      expect(optionsBox.height).toBeCloseTo(micBox.height);
-      expect(optionsBox.width).toBeLessThan(micBox.width);
-      expect(stopBox.x).toBeGreaterThan(optionsBox.x + optionsBox.width);
-      // The transparent group draws no outline: ghost segments sit directly on the composer.
-      await expect(group).toHaveAttribute("data-surface", "transparent");
-      expect(await group.evaluate((element) => getComputedStyle(element, "::after").display)).toBe(
-        "none",
-      );
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  const light = theme === "light";
+  test(`dictation segments stay joined beside Stop (${light ? "light" : "dark"} ${width})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(url({ dictation: "", goal: "" }, light));
+    const group = page.getByRole("group", { name: "Dictation", exact: true });
+    const microphone = group.getByRole("button", { name: "Dictate", exact: true });
+    const options = group.getByRole("button", { name: "Dictation language" });
+    const stop = page.getByRole("button", { name: "Stop", exact: true });
+    await expect(stop).toBeVisible();
+    await expect(microphone).toBeVisible();
+    await expect(group).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const microphoneIcon = microphone.locator("svg");
+    const optionsIcon = options.locator("svg");
+    await expect(optionsIcon).toHaveCSS(
+      "color",
+      await microphoneIcon.evaluate((icon) => getComputedStyle(icon).color),
+    );
+    await expect(optionsIcon).toHaveCSS(
+      "stroke-width",
+      await microphoneIcon.evaluate((icon) => getComputedStyle(icon).strokeWidth),
+    );
+    await capture(page, `dictation-${light ? "light" : "dark"}-${width}`);
+    const micBox = (await microphone.boundingBox())!;
+    const optionsBox = (await options.boundingBox())!;
+    const stopBox = (await stop.boundingBox())!;
+    expect(optionsBox.x).toBeCloseTo(micBox.x + micBox.width);
+    expect(optionsBox.height).toBeCloseTo(micBox.height);
+    expect(optionsBox.width).toBeLessThan(micBox.width);
+    expect(stopBox.x).toBeGreaterThan(optionsBox.x + optionsBox.width);
+    // The transparent group draws no outline: ghost segments sit directly on the composer.
+    await expect(group).toHaveAttribute("data-surface", "transparent");
+    expect(await group.evaluate((element) => getComputedStyle(element, "::after").display)).toBe(
+      "none",
+    );
 
-      await microphone.focus();
-      await page.keyboard.press("Tab");
-      await expect(options).toBeFocused();
-      await page.keyboard.press("Enter");
-      const menu = page.getByRole("menu", { name: "Dictation language" });
-      await expect(menu).toBeVisible();
-      const menuBox = (await menu.boundingBox())!;
-      expect(menuBox.y + menuBox.height).toBeLessThan(optionsBox.y);
-      await page.keyboard.press("Escape");
-      await expect(menu).toHaveCount(0);
-      await expect(options).toBeFocused();
-    });
+    await microphone.focus();
+    await page.keyboard.press("Tab");
+    await expect(options).toBeFocused();
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("menu", { name: "Dictation language" });
+    await expect(menu).toBeVisible();
+    const menuBox = (await menu.boundingBox())!;
+    expect(menuBox.y + menuBox.height).toBeLessThan(optionsBox.y);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(options).toBeFocused();
+  });
+}
 
 for (const [light, width] of [
   [true, 800],
@@ -1217,6 +1219,9 @@ for (const light of [false, true]) {
       expect(Math.abs(end.dock - normal.dock)).toBeLessThanOrEqual(1);
     });
 
+    // The next two measure geometry and state only, so one theme covers them.
+    if (!light) return;
+
     test("one mounted textarea keeps its draft, caret and size to its content", async ({
       page,
     }) => {
@@ -1430,33 +1435,34 @@ test("reduced motion swaps the layout without an animation", async ({ page }) =>
   );
 });
 
-for (const size of [
+const SHORT_WINDOW_SIZES = [
   { width: 800, height: 800, label: "800" },
   { width: 1280, height: 560, label: "1280x560" },
-]) {
-  for (const light of [false, true]) {
-    test(`narrow and short windows keep the composer usable (${size.label}, ${light ? "light" : "dark"})`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width: size.width, height: size.height });
-      await open(page, { draft: "wrap", attach: "" }, light);
-      const theme = light ? "light" : "dark";
-      await capture(page, `${theme}-${size.label}-1-bottom-normal`);
-      await readHistory(page);
-      const compact = await state(page);
-      expect(compact.dock).toBeLessThan(size.height / 2);
-      expect(compact.field).toBeLessThanOrEqual(132 + 2);
-      await capture(page, `${theme}-${size.label}-2-reading-compact-wrapped-draft`);
-      await field(page).focus();
-      await expect(reading(page)).toHaveCount(0);
-      await capture(page, `${theme}-${size.label}-3-focused-normal`);
-      // Send and the model control stay reachable while reading.
-      await page.locator(".agent-transcript").click({ position: { x: 30, y: 30 } });
-      await expect(reading(page)).toHaveCount(1);
-      await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
-      await expect(page.locator("[data-composer-model-controls] button").first()).toBeVisible();
-    });
-  }
+];
+for (const [index, entry] of themeByWidth([800, 1280]).entries()) {
+  const size = SHORT_WINDOW_SIZES[index]!;
+  const light = entry.theme === "light";
+  test(`narrow and short windows keep the composer usable (${size.label}, ${light ? "light" : "dark"})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await open(page, { draft: "wrap", attach: "" }, light);
+    const theme = light ? "light" : "dark";
+    await capture(page, `${theme}-${size.label}-1-bottom-normal`);
+    await readHistory(page);
+    const compact = await state(page);
+    expect(compact.dock).toBeLessThan(size.height / 2);
+    expect(compact.field).toBeLessThanOrEqual(132 + 2);
+    await capture(page, `${theme}-${size.label}-2-reading-compact-wrapped-draft`);
+    await field(page).focus();
+    await expect(reading(page)).toHaveCount(0);
+    await capture(page, `${theme}-${size.label}-3-focused-normal`);
+    // Send and the model control stay reachable while reading.
+    await page.locator(".agent-transcript").click({ position: { x: 30, y: 30 } });
+    await expect(reading(page)).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+    await expect(page.locator("[data-composer-model-controls] button").first()).toBeVisible();
+  });
 }
 
 test("a real Chromium IME composition keeps the full layout and commits into the same draft", async ({
@@ -1608,27 +1614,26 @@ test.describe("touch input", () => {
   });
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`shared pane drag affordance ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/chat/composer-compact.html?split&pane-grab${theme === "light" ? "&light" : ""}`,
-      );
-      const header = page.locator("[data-session-header]").first();
-      await expect(header).toHaveCSS("cursor", "grab");
-      const box = await header.boundingBox();
-      if (!box) throw new Error("Missing pane header");
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height - 2);
-      await page.mouse.down();
-      await expect(header).toHaveCSS("cursor", "grabbing");
-      await expect.poll(() => page.evaluate(() => window.compactFixture.events.paneDrags)).toBe(1);
-      await page.mouse.up();
-      await page.screenshot({
-        path: `temp/verification/session-last-interactions/pane-${theme}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`shared pane drag affordance ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/chat/composer-compact.html?split&pane-grab${theme === "light" ? "&light" : ""}`,
+    );
+    const header = page.locator("[data-session-header]").first();
+    await expect(header).toHaveCSS("cursor", "grab");
+    const box = await header.boundingBox();
+    if (!box) throw new Error("Missing pane header");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height - 2);
+    await page.mouse.down();
+    await expect(header).toHaveCSS("cursor", "grabbing");
+    await expect.poll(() => page.evaluate(() => window.compactFixture.events.paneDrags)).toBe(1);
+    await page.mouse.up();
+    await page.screenshot({
+      path: `temp/verification/session-last-interactions/pane-${theme}-${width}.png`,
     });
+  });
 
 // Runtime layout contracts for the composer in a real 320 px pane, in both themes at both window
 // sizes. The session pane becomes the 320 px pane; the dock must fit it without clipping.
@@ -1747,25 +1752,26 @@ test("the access shield shows its name only off the default mode", async ({ page
   expect(selectedNames.size).toBeGreaterThan(1);
 });
 
-for (const width of [420, 800, 1280])
-  for (const light of [false, true])
-    test(`shows a send on the Send button and keeps the box at ${width}px ${light ? "light" : "dark"}`, async ({
-      page,
-    }, info) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(url({ sendingSteer: "", turns: "4" }, light));
-      // The steer is a normal message, its progress is on Send, and nothing sits above the chat.
-      const send = page.getByRole("button", { name: "Sending…", exact: true });
-      await expect(send).toHaveAttribute("aria-busy", "true");
-      await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-      await expect(field(page)).toBeVisible();
-      await expect(field(page)).toBeEditable();
-      await expect(page.locator('[data-prompt-anchor="sending-steer"]')).toContainText(
-        "Use the blue theme",
-      );
-      await expect(page.getByRole("button", { name: /draft$/i })).toHaveCount(0);
-      await expect(page.getByText("Waiting for the host to confirm your request.")).toHaveCount(0);
-      await page.screenshot({
-        path: info.outputPath(`sending-${width}-${light ? "light" : "dark"}.png`),
-      });
+for (const { theme, width } of themeByWidth([420, 800, 1280])) {
+  const light = theme === "light";
+  test(`shows a send on the Send button and keeps the box at ${width}px ${light ? "light" : "dark"}`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(url({ sendingSteer: "", turns: "4" }, light));
+    // The steer is a normal message, its progress is on Send, and nothing sits above the chat.
+    const send = page.getByRole("button", { name: "Sending…", exact: true });
+    await expect(send).toHaveAttribute("aria-busy", "true");
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    await expect(field(page)).toBeVisible();
+    await expect(field(page)).toBeEditable();
+    await expect(page.locator('[data-prompt-anchor="sending-steer"]')).toContainText(
+      "Use the blue theme",
+    );
+    await expect(page.getByRole("button", { name: /draft$/i })).toHaveCount(0);
+    await expect(page.getByText("Waiting for the host to confirm your request.")).toHaveCount(0);
+    await page.screenshot({
+      path: info.outputPath(`sending-${width}-${light ? "light" : "dark"}.png`),
     });
+  });
+}

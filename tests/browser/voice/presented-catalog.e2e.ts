@@ -1,45 +1,44 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const captures = join(process.cwd(), "temp/verification/presented-catalog");
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`every catalog example draws inside its column ${theme} ${width}`, async ({ page }) => {
-      await mkdir(captures, { recursive: true });
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      page.on("console", (message) => {
-        if (message.type() === "error") errors.push(message.text());
-      });
-      await page.setViewportSize({ width, height: 1000 });
-      await page.goto(`/tests/browser/voice/presented-catalog.html?theme=${theme}`);
-      await expect(page.locator("[data-spec]").first()).toBeVisible();
-      const overflowing = await page.evaluate(() =>
-        [...document.querySelectorAll<HTMLElement>("[data-spec]")]
-          .filter((section) => section.scrollWidth > section.clientWidth + 1)
-          .map((section) => section.dataset.spec),
-      );
-      expect(overflowing).toEqual([]);
-      expect(errors).toEqual([]);
-      // Meters and the heatmap animate in; the captures show them settled.
-      await page.waitForTimeout(1500);
-      for (const name of [
-        "form",
-        "Timeline",
-        "UsageMeter",
-        "StepStrip",
-        "ActivityHeatmap",
-        "JsonViewer",
-        "RowList",
-        "Link",
-      ])
-        await page
-          .locator(`[data-spec="${name}"]`)
-          .screenshot({ path: join(captures, `${name}-${theme}-${width}.png`) });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`every catalog example draws inside its column ${theme} ${width}`, async ({ page }) => {
+    await mkdir(captures, { recursive: true });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text());
     });
-  }
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(`/tests/browser/voice/presented-catalog.html?theme=${theme}`);
+    await expect(page.locator("[data-spec]").first()).toBeVisible();
+    const overflowing = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("[data-spec]")]
+        .filter((section) => section.scrollWidth > section.clientWidth + 1)
+        .map((section) => section.dataset.spec),
+    );
+    expect(overflowing).toEqual([]);
+    expect(errors).toEqual([]);
+    // Meters and the heatmap animate in; the captures show them settled.
+    await page.waitForTimeout(1500);
+    for (const name of [
+      "form",
+      "Timeline",
+      "UsageMeter",
+      "StepStrip",
+      "ActivityHeatmap",
+      "JsonViewer",
+      "RowList",
+      "Link",
+    ])
+      await page
+        .locator(`[data-spec="${name}"]`)
+        .screenshot({ path: join(captures, `${name}-${theme}-${width}.png`) });
+  });
 }
 
 test("the period, free text and list the owner chose reach the action", async ({ page }) => {

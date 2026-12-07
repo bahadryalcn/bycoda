@@ -1,6 +1,50 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { partitionFiles } from "./vitest-ci-sequencer.mjs";
+import { colocate, colocatedFiles, partitionFiles } from "./vitest-ci-sequencer.mjs";
+
+test("keeps colocated files on one shard and every file on exactly one shard", () => {
+  const groups = [["b", "e"]];
+  const files = Object.entries({ a: 100, b: 90, c: 20, d: 10, e: 5, f: 5 }).map(
+    ([name, duration]) => ({ key: `${name}\0host`, duration, specification: name }),
+  );
+  // Without the group, "b" and "e" land on different shards.
+  const apart = partitionFiles(files, 2);
+  assert.notEqual(
+    apart.findIndex((shard) => shard.files.includes("b")),
+    apart.findIndex((shard) => shard.files.includes("e")),
+  );
+  for (const count of [2, 3, 4, 6]) {
+    const shards = partitionFiles(colocate(files, groups), count);
+    assert.deepEqual(shards.flatMap((shard) => shard.files).toSorted(), [
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "f",
+    ]);
+    assert.equal(shards.filter((shard) => /[be]/.test(shard.files.join(""))).length, 1);
+    assert.equal(
+      shards.reduce((total, shard) => total + shard.duration, 0),
+      230,
+    );
+    // The assignment does not depend on discovery order; Vitest orders a shard's files.
+    const assignment = (result) => result.map((shard) => shard.files.toSorted());
+    assert.deepEqual(
+      assignment(partitionFiles(colocate(files.toReversed(), groups), count)),
+      assignment(shards),
+    );
+  }
+});
+
+test("pins the Host browser tests to one group", () => {
+  assert.deepEqual(colocatedFiles, [
+    [
+      "host/conversation/conversation-visual-tools.test.ts",
+      "host/conversation/inline-visual-preview.test.ts",
+    ],
+  ]);
+});
 
 test("balances expensive files deterministically without dropping light or new files", () => {
   const files = Object.entries({ a: 100, b: 90, c: 20, d: 10, e: 5, f: 5 }).map(

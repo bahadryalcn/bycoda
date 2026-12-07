@@ -1,20 +1,20 @@
 import { expect, test } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const fixture = "/tests/browser/connections/session-operator.html";
 const on = "Operator is on for this reply";
 
-for (const width of [1280, 800, 320])
-  for (const theme of ["dark", "light"])
-    test(`fits at ${width}px in ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 400 });
-      await page.goto(`${fixture}?theme=${theme}`);
-      await expect(page.getByRole("status")).toHaveText(on);
-      expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-        ),
-      ).toBe(true);
-    });
+for (const { theme, width } of themeByWidth([1280, 800, 320]))
+  test(`fits at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 400 });
+    await page.goto(`${fixture}?theme=${theme}`);
+    await expect(page.getByRole("status")).toHaveText(on);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
+  });
 
 test("turns off exactly this run with the keyboard, also after a reload", async ({ page }) => {
   await page.goto(fixture);

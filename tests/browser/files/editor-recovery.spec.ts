@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { FixtureDraft } from "../support/editorDraftHost";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 import type { WorkspaceTab } from "../../../src/features/workspace/model/layout";
 
 type State = {
@@ -302,56 +303,55 @@ test("pending Native copy keeps the real recovery dialog open through Escape and
   await sourceUntouched(page);
 });
 
-for (const width of [1280, 800]) {
-  for (const light of [false, true]) {
-    test(`recovery catalog, source error and opened copy ${width} ${light ? "light" : "dark"}`, async ({
-      page,
-    }, info) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/files/editor-recovery.html?catalog${light ? "&light" : ""}`);
-      await openCatalog(page);
-      await page.getByRole("button", { name: /^File recovery filters:/ }).click();
-      await page.getByRole("option", { name: /^All copies/ }).click();
-      await page.screenshot({
-        path: info.outputPath(`recovery-list-${width}-${light ? "light" : "dark"}.png`),
-        animations: "disabled",
-      });
-      await sourceRow(page).getByRole("button", { name: "Hide from list" }).click();
-      const confirmation = page.getByRole("dialog", { name: "Hide recovery copy?" });
-      await expect(confirmation).toBeVisible();
-      await page.screenshot({
-        path: info.outputPath(`recovery-hide-${width}-${light ? "light" : "dark"}.png`),
-        animations: "disabled",
-      });
-      await confirmation.getByRole("button", { name: "Cancel" }).click();
-      await page.evaluate(() =>
-        (
-          window as unknown as { editorRecoveryFixture: Controls }
-        ).editorRecoveryFixture.advanceSource(),
-      );
-      await sourceRow(page)
-        .getByRole("button", { name: "Open copy in new tab", exact: true })
-        .click();
-      await expect(sourceRow(page).getByRole("alert")).toBeVisible();
-      await page.screenshot({
-        path: info.outputPath(`recovery-error-${width}-${light ? "light" : "dark"}.png`),
-        animations: "disabled",
-      });
-      await page.getByRole("button", { name: "Refresh copies", exact: true }).click();
-      await expect(
-        sourceRow(page).getByRole("button", { name: "Open copy in new tab", exact: true }),
-      ).toBeVisible();
-      await openCopy(page);
-      await expect(recoveredEditor(page)).toContainText("Updated source revision");
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      await page.screenshot({
-        path: info.outputPath(`recovery-opened-${width}-${light ? "light" : "dark"}.png`),
-        animations: "disabled",
-      });
-      expect((await snapshot(page)).writes).toHaveLength(0);
+for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
+  const light = theme === "light";
+  test(`recovery catalog, source error and opened copy ${width} ${light ? "light" : "dark"}`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/files/editor-recovery.html?catalog${light ? "&light" : ""}`);
+    await openCatalog(page);
+    await page.getByRole("button", { name: /^File recovery filters:/ }).click();
+    await page.getByRole("option", { name: /^All copies/ }).click();
+    await page.screenshot({
+      path: info.outputPath(`recovery-list-${width}-${light ? "light" : "dark"}.png`),
+      animations: "disabled",
     });
-  }
+    await sourceRow(page).getByRole("button", { name: "Hide from list" }).click();
+    const confirmation = page.getByRole("dialog", { name: "Hide recovery copy?" });
+    await expect(confirmation).toBeVisible();
+    await page.screenshot({
+      path: info.outputPath(`recovery-hide-${width}-${light ? "light" : "dark"}.png`),
+      animations: "disabled",
+    });
+    await confirmation.getByRole("button", { name: "Cancel" }).click();
+    await page.evaluate(() =>
+      (
+        window as unknown as { editorRecoveryFixture: Controls }
+      ).editorRecoveryFixture.advanceSource(),
+    );
+    await sourceRow(page)
+      .getByRole("button", { name: "Open copy in new tab", exact: true })
+      .click();
+    await expect(sourceRow(page).getByRole("alert")).toBeVisible();
+    await page.screenshot({
+      path: info.outputPath(`recovery-error-${width}-${light ? "light" : "dark"}.png`),
+      animations: "disabled",
+    });
+    await page.getByRole("button", { name: "Refresh copies", exact: true }).click();
+    await expect(
+      sourceRow(page).getByRole("button", { name: "Open copy in new tab", exact: true }),
+    ).toBeVisible();
+    await openCopy(page);
+    await expect(recoveredEditor(page)).toContainText("Updated source revision");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({
+      path: info.outputPath(`recovery-opened-${width}-${light ? "light" : "dark"}.png`),
+      animations: "disabled",
+    });
+    expect((await snapshot(page)).writes).toHaveLength(0);
+  });
 }

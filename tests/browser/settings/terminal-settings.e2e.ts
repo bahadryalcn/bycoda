@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 for (const width of [390, 1440]) {
   test(`Turkish terminal settings and shell search: ${width}`, async ({ page }) => {
@@ -47,89 +48,93 @@ for (const width of [390, 1440]) {
   });
 }
 
-for (const theme of ["light", "dark"])
-  for (const width of [390, 768, 1024, 1440]) {
-    test(`terminal settings: ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=terminal&terminal=1&theme=${theme}&lang=en`,
-      );
-      const terminal = page.locator(".terminal-settings");
-      const collectionFrame = terminal.locator(".settings-group-content > .settings-collection");
-      await expect(collectionFrame).toHaveCSS("border-top-width", "0px");
-      await expect(collectionFrame).toHaveCSS("border-top-left-radius", "7px");
-      const local = terminal.getByRole("button", { name: /^Default terminal profile:/ });
-      // TS-12: the local-sync machine shares this computer's one shell preference, so only
-      // "This computer" and genuinely remote servers get an editable default.
-      const sync = terminal.getByRole("button", { name: /\(local sync\)/ });
-      const remote = terminal.getByRole("button", {
-        name: /^Default shell on remote server Development server with a long descriptive name:/,
-      });
-      for (const control of [local, remote]) await expect(control).toBeVisible();
-      await expect(sync).toHaveCount(0);
-      await expect(terminal.locator(".terminal-host")).toHaveCount(2);
-      await expect(terminal.locator("details, summary")).toHaveCount(0);
-      await local.focus();
-      await page.keyboard.press("Enter");
-      await page.getByRole("option", { name: /Git Bash/ }).click();
-      await expect(local).toContainText("Git Bash");
-      await remote.click();
-      await page.getByRole("option", { name: /WSL/ }).click();
-      await page.reload();
-      await expect(local).toContainText("Git Bash");
-      await expect(remote).toContainText("WSL");
-      await remote.click();
-      await page.getByRole("option", { name: /Automatic/ }).click();
-      await expect(remote).toContainText("Automatic");
-      // The shell inventory is a per-machine disclosure on the host row.
-      const inventory = terminal.getByRole("button", {
-        name: "Available shells on This computer",
-        exact: true,
-      });
-      await inventory.click();
-      await expect(inventory).toHaveAttribute("aria-expanded", "true");
-      const installed = terminal.getByRole("list", {
-        name: "Available shells on This computer",
-        exact: true,
-      });
-      const bash = installed.locator(".terminal-shell-item").filter({ hasText: "Git Bash" });
-      await expect(bash.getByRole("img", { name: "Default", exact: true })).toBeVisible();
-      await installed
-        .locator(".terminal-shell-item")
-        .filter({ hasText: "Command Prompt" })
-        .getByRole("button", { name: "Set as default" })
-        .click();
-      await expect(local).toContainText("Command Prompt");
-      await terminal.getByRole("button", { name: "Look again", exact: true }).click();
-      await expect(local).toBeEnabled();
-      expect(await page.evaluate(() => Number(sessionStorage.getItem("fixture-shell-scans")))).toBe(
-        3,
-      );
-      expect(
-        await terminal.evaluate((root) =>
-          [
-            ...root.querySelectorAll(
-              ".settings-row, .settings-group-heading, .settings-row-control, .terminal-host-row",
-            ),
-          ]
-            .filter((node) => node.scrollWidth > node.clientWidth + 1)
-            .map((node) => node.className),
-        ),
-      ).toEqual([]);
-
-      await page.locator("[data-settings-scroller]").evaluate((node) => {
-        node.scrollTop = 0;
-      });
-      mkdirSync("temp/verification/2026-10-18-terminal-settings", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/2026-10-18-terminal-settings/${theme}-${width}.png`,
-      });
-      expect(errors).toEqual([]);
+for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
+  test(`terminal settings: ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=terminal&terminal=1&theme=${theme}&lang=en`,
+    );
+    const terminal = page.locator(".terminal-settings");
+    const collectionFrame = terminal.locator(".settings-group-content > .settings-collection");
+    await expect(collectionFrame).toHaveCSS("border-top-width", "0px");
+    await expect(collectionFrame).toHaveCSS("border-top-left-radius", "7px");
+    const local = terminal.getByRole("button", { name: /^Default terminal profile:/ });
+    // TS-12: the local-sync machine shares this computer's one shell preference, so only
+    // "This computer" and genuinely remote servers get an editable default.
+    const sync = terminal.getByRole("button", { name: /\(local sync\)/ });
+    const remote = terminal.getByRole("button", {
+      name: /^Default shell on remote server Development server with a long descriptive name:/,
     });
-  }
+    for (const control of [local, remote]) await expect(control).toBeVisible();
+    await expect(sync).toHaveCount(0);
+    await expect(terminal.locator(".terminal-host")).toHaveCount(2);
+    await expect(terminal.locator("details, summary")).toHaveCount(0);
+    await local.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("option", { name: /Git Bash/ }).click();
+    await expect(local).toContainText("Git Bash");
+    await remote.click();
+    await page.getByRole("option", { name: /WSL/ }).click();
+    await page.reload();
+    await expect(local).toContainText("Git Bash");
+    await expect(remote).toContainText("WSL");
+    await remote.click();
+    await page.getByRole("option", { name: /Automatic/ }).click();
+    await expect(remote).toContainText("Automatic");
+    // The shell inventory is a per-machine disclosure on the host row.
+    const inventory = terminal.getByRole("button", {
+      name: "Available shells on This computer",
+      exact: true,
+    });
+    await inventory.click();
+    await expect(inventory).toHaveAttribute("aria-expanded", "true");
+    const installed = terminal.getByRole("list", {
+      name: "Available shells on This computer",
+      exact: true,
+    });
+    const bash = installed.locator(".terminal-shell-item").filter({ hasText: "Git Bash" });
+    // The effective shell carries a visible "Default" status instead of an action, and is the
+    // only one that does.
+    await expect(bash.locator('[data-status="done"]')).toHaveText("Default");
+    await expect(bash.locator('[data-status="done"]')).toBeVisible();
+    await expect(bash.getByRole("button", { name: "Set as default" })).toHaveCount(0);
+    await expect(installed.locator('[data-status="done"]')).toHaveCount(1);
+    await installed
+      .locator(".terminal-shell-item")
+      .filter({ hasText: "Command Prompt" })
+      .getByRole("button", { name: "Set as default" })
+      .click();
+    await expect(local).toContainText("Command Prompt");
+    await terminal.getByRole("button", { name: "Look again", exact: true }).click();
+    await expect(local).toBeEnabled();
+    expect(await page.evaluate(() => Number(sessionStorage.getItem("fixture-shell-scans")))).toBe(
+      3,
+    );
+    expect(
+      await terminal.evaluate((root) =>
+        [
+          ...root.querySelectorAll(
+            ".settings-row, .settings-group-heading, .settings-row-control, .terminal-host-row",
+          ),
+        ]
+          .filter((node) => node.scrollWidth > node.clientWidth + 1)
+          .map((node) => node.className),
+      ),
+    ).toEqual([]);
+
+    await page.locator("[data-settings-scroller]").evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    mkdirSync("temp/verification/2026-10-18-terminal-settings", { recursive: true });
+    await page.screenshot({
+      path: `temp/verification/2026-10-18-terminal-settings/${theme}-${width}.png`,
+    });
+    expect(errors).toEqual([]);
+  });
+}
 
 test("terminal shell discovery recovery and empty or missing profiles", async ({ page }) => {
   await page.goto(

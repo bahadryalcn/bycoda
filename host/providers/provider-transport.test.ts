@@ -17,6 +17,7 @@ import { discoverClaudeModels } from "../../src/integrations/harness/providers/c
 import {
   discoverPiModels,
   discoverOmpModels,
+  piCatalogTiming,
 } from "../../src/integrations/harness/providers/pi/piCatalog";
 import {
   acquireHarnessBridge,
@@ -41,6 +42,8 @@ for (let index = 2; index < process.argv.length; index++) {
   overrides[value.slice(0, equal)] = JSON.parse(value.slice(equal + 1));
 }
 if (!process.argv.includes('app-server')) record({claudeArgs: process.argv.slice(2)});
+// A version probe gets no version, as before, but at once instead of at its 10 s deadline.
+if (process.argv.includes('--version')) process.exit(1);
 let turnCounter = 0;
 readline.createInterface({input: process.stdin}).on('line', line => {
   const request = JSON.parse(line);
@@ -203,6 +206,10 @@ describe("existing providers over headless process I/O", () => {
   });
 
   it("discovers host models in parallel without probe process collisions", async () => {
+    // The fixture answers with its whole catalog at once, so the production
+    // startup window would only add waiting; piCatalog.test.ts proves the windows.
+    const productionTiming = { ...piCatalogTiming };
+    Object.assign(piCatalogTiming, { startupWindowMs: 100, quietMs: 40, pollMs: 20 });
     const [codexA, codexB, claudeA, claudeB, piA, piB, ompA, ompB] = await Promise.all([
       discoverCodexModels(directory),
       discoverCodexModels(directory),
@@ -212,7 +219,7 @@ describe("existing providers over headless process I/O", () => {
       discoverPiModels(directory),
       discoverOmpModels(directory),
       discoverOmpModels(directory),
-    ]);
+    ]).finally(() => Object.assign(piCatalogTiming, productionTiming));
     expect(codexA).toEqual(codexB);
     expect(codexA[0]).toMatchObject({ id: "codex:fixture-model" });
     expect(claudeA).toEqual(claudeB);

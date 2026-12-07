@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -7,8 +7,11 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { gates } from "./ci-changes.mjs";
 import { expectedCiSelection, digest } from "./browser-ci.mjs";
+import { hostTestScopes } from "./host-test-selection.mjs";
 import {
   evaluateResults,
+  expectedVariants,
+  hostMatrix,
   jobs,
   readEvidence,
   recordEvidence,
@@ -56,7 +59,7 @@ function passing(full = true, eventName = "push") {
   needs.changes.outputs = outputs;
   const evidence = Object.entries(jobs).flatMap(([job, contract]) =>
     full && active(contract)
-      ? contract.variants.map((variant) => ({
+      ? expectedVariants(contract, eventName).map((variant) => ({
           schemaVersion: 1,
           job,
           variant,
@@ -100,6 +103,112 @@ function passing(full = true, eventName = "push") {
   );
   return { needs, evidence, ...identity, eventName };
 }
+
+const hostShards = (macos) => [
+  ...[1, 2, 3, 4].map((n) => `ubuntu-latest-${n}-of-4`),
+  ...macos,
+  ...[1, 2, 3, 4, 5, 6].map((n) => `windows-latest-${n}-of-6`),
+];
+const pullRequestHost = hostShards(["macos-latest-1-of-1"]);
+const fullHost = hostShards(["macos-latest-1-of-2", "macos-latest-2-of-2"]);
+const hostEvidence = (input) => input.evidence.filter((entry) => entry.job === "host");
+
+test("a pull request expects one macOS Host shard, every other event two, and neither set passes for the other", () => {
+  const pullRequest = passing(true, "pull_request");
+  assert.deepEqual(
+    hostEvidence(pullRequest).map((entry) => entry.variant),
+    pullRequestHost,
+  );
+  assert.deepEqual(evaluateResults(pullRequest).errors, []);
+  for (const eventName of ["push", "merge_group", "workflow_dispatch", undefined]) {
+    const full = passing(true, eventName);
+    assert.deepEqual(
+      hostEvidence(full).map((entry) => entry.variant),
+      fullHost,
+      String(eventName),
+    );
+    assert.deepEqual(evaluateResults(full).errors, [], String(eventName));
+
+    const swapped = passing(true, eventName);
+    swapped.evidence = [
+      ...swapped.evidence.filter((entry) => entry.job !== "host"),
+      ...hostEvidence(pullRequest),
+    ];
+    assert.deepEqual(evaluateResults(swapped).errors, [
+      `Unexpected evidence for ${eventName ?? "push"}: host/macos-latest-1-of-1`,
+      "Missing successful evidence: host/macos-latest-1-of-2",
+      "Missing required report: host/macos-latest-1-of-2: temp/test-results/host-ci/results.json",
+      "Missing successful evidence: host/macos-latest-2-of-2",
+      "Missing required report: host/macos-latest-2-of-2: temp/test-results/host-ci/results.json",
+    ]);
+  }
+  const push = passing();
+  const swapped = passing(true, "pull_request");
+  swapped.evidence = [
+    ...swapped.evidence.filter((entry) => entry.job !== "host"),
+    ...hostEvidence(push),
+  ];
+  assert.deepEqual(evaluateResults(swapped).errors, [
+    "Unexpected evidence for pull_request: host/macos-latest-1-of-2",
+    "Unexpected evidence for pull_request: host/macos-latest-2-of-2",
+    "Missing successful evidence: host/macos-latest-1-of-1",
+    "Missing required report: host/macos-latest-1-of-1: temp/test-results/host-ci/results.json",
+  ]);
+  // The right shard plus the other event's shards is still a wrong matrix.
+  const both = passing(true, "pull_request");
+  both.evidence.push(...hostEvidence(push).filter((entry) => /macos/.test(entry.variant)));
+  assert.equal(evaluateResults(both).success, false);
+  assert.throws(
+    () => validateEvidence({ ...hostEvidence(push)[0], variant: "macos-latest-2-of-1" }),
+    /Unknown job variant/,
+  );
+});
+
+test("the workflow builds its Host matrix from the rows whose evidence Check expects", (t) => {
+  const variants = (eventName) =>
+    hostMatrix(eventName).map((row) => `${row.os}-${row.shard}-of-${row["shard-count"]}`);
+  assert.deepEqual(variants("pull_request"), pullRequestHost);
+  assert.deepEqual(variants("push"), fullHost);
+  assert.deepEqual(jobs.host.variantsFor("pull_request"), pullRequestHost);
+  assert.deepEqual(jobs.host.variantsFor("merge_group"), fullHost);
+  for (const eventName of ["pull_request", "push"])
+    for (const row of hostMatrix(eventName)) {
+      assert(hostTestScopes.includes(row.scope), row.scope);
+      assert.equal(
+        row.scope,
+        row.os === "ubuntu-latest"
+          ? "all"
+          : row.os === "macos-latest" && eventName === "pull_request"
+            ? "macos"
+            : "integration",
+      );
+    }
+  const root = mkdtempSync(path.join(tmpdir(), "bycoda-ci-host-matrix-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cli = fileURLToPath(new URL("./ci-results.mjs", import.meta.url));
+  for (const eventName of ["pull_request", "push"]) {
+    const output = path.join(root, `${eventName}.txt`);
+    execFileSync(process.execPath, [cli, "host-matrix"], {
+      env: { ...process.env, GITHUB_EVENT_NAME: eventName, GITHUB_OUTPUT: output },
+      windowsHide: true,
+      stdio: "pipe",
+    });
+    const written = readFileSync(output, "utf8");
+    assert.match(written, /^host_matrix=\[.*\]\n$/);
+    assert.deepEqual(JSON.parse(written.slice("host_matrix=".length)), hostMatrix(eventName));
+  }
+  const workflow = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+  for (const line of [
+    "run: node scripts/checks/ci-results.mjs host-matrix",
+    "host_matrix: ${{ steps.host-matrix.outputs.host_matrix }}",
+    "include: ${{ fromJSON(needs.changes.outputs.host_matrix) }}",
+    "BYCODA_HOST_TEST_SCOPE: ${{ matrix.scope }}",
+    "--variant ${{ matrix.os }}-${{ matrix.shard }}-of-${{ matrix.shard-count }}",
+    "--shard=${{ matrix.shard }}/${{ matrix.shard-count }}",
+  ])
+    assert(workflow.includes(line), `ci.yml lost: ${line}`);
+  assert(!/-\s*\{\s*os:/.test(workflow), "ci.yml must not keep a second, hand-written Host matrix");
+});
 
 test("the aggregate accepts full success and only explicitly irrelevant skips", () => {
   assert.equal(evaluateResults(passing()).success, true);

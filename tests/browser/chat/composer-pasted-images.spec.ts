@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const captureRoot = "temp/verification/release-0741-item-19";
 const referenceCaptureRoot = "temp/verification/composer-reference-roundtrip";
@@ -124,8 +125,8 @@ for (const [label, seedReference] of [
   });
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
+{
+  for (const { theme, width } of themeByWidth([1280, 800])) {
     test(`pasting standalone links twice keeps both chips and their spaces ${theme} ${width}`, async ({
       page,
     }, testInfo) => {
@@ -207,8 +208,8 @@ test("an unavailable plain attachment reference survives paste", async ({ page }
   await expect(page.getByText("Could not read attachments.", { exact: true })).toBeVisible();
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
+{
+  for (const { theme, width } of themeByWidth([1280, 800])) {
     test(`pasted text keeps its images in place ${theme} ${width}`, async ({ page }) => {
       await openComposer(page, theme, width);
       await pasteShopNotes(page, ["cart.png", "total.png"]);

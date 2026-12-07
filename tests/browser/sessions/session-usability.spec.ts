@@ -1,39 +1,44 @@
 import { expect, test } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
-for (const light of [true, false]) {
-  for (const width of [800, 1280]) {
-    const name = `${light ? "light" : "dark"}-${width}`;
-    test(`removed worktree recovery ${name}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 850 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?removedWorktree${light ? "&light" : ""}`,
-      );
-      const composer = page.locator("[data-composer]");
-      const direct = composer.getByRole("button", { name: "Continue in main" });
-      const choose = composer.getByRole("button", { name: "Choose worktree…" });
-      await expect(direct).toBeEnabled();
-      await expect(page.getByText("Continue with the report")).toBeVisible();
-      await expect(page.getByText(/os error 2/)).toHaveCount(0);
-      await expect(composer.getByText("Couldn’t refresh workspace status")).toHaveCount(0);
-      const draft = composer.getByRole("textbox", { name: "Message" });
-      await expect(draft).toHaveValue("Keep this integrated draft");
-      await page.screenshot({ path: `temp/verification/worktree-recovery/${name}.png` });
-      if (width === 800) {
-        await choose.click();
-        const choices = page.getByRole("dialog", { name: "Worktrees" });
-        await expect(choices.getByRole("option", { name: /feature/ })).toBeVisible();
-        await page.screenshot({ path: `temp/verification/worktree-recovery/picker-${name}.png` });
-        await choices.getByRole("option", { name: /feature/ }).click();
-      } else {
-        await direct.click();
-      }
-      await expect(choose).toHaveCount(0);
-      await expect(page.getByText(/os error 2/)).toHaveCount(0);
-      await expect(draft).toHaveValue("Keep this integrated draft");
-      await expect(draft).toBeFocused();
-    });
-  }
+// Each width runs once with the theme alternating; `light` is the fixture's query flag.
+const LIGHT_BY_WIDTH = themeByWidth([800, 1280]).map(({ theme, width }) => ({
+  light: theme === "light",
+  width,
+}));
+
+for (const { light, width } of LIGHT_BY_WIDTH) {
+  const name = `${light ? "light" : "dark"}-${width}`;
+  test(`removed worktree recovery ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-usability.html?removedWorktree${light ? "&light" : ""}`,
+    );
+    const composer = page.locator("[data-composer]");
+    const direct = composer.getByRole("button", { name: "Continue in main" });
+    const choose = composer.getByRole("button", { name: "Choose worktree…" });
+    await expect(direct).toBeEnabled();
+    await expect(page.getByText("Continue with the report")).toBeVisible();
+    await expect(page.getByText(/os error 2/)).toHaveCount(0);
+    await expect(composer.getByText("Couldn’t refresh workspace status")).toHaveCount(0);
+    const draft = composer.getByRole("textbox", { name: "Message" });
+    await expect(draft).toHaveValue("Keep this integrated draft");
+    await page.screenshot({ path: `temp/verification/worktree-recovery/${name}.png` });
+    if (width === 800) {
+      await choose.click();
+      const choices = page.getByRole("dialog", { name: "Worktrees" });
+      await expect(choices.getByRole("option", { name: /feature/ })).toBeVisible();
+      await page.screenshot({ path: `temp/verification/worktree-recovery/picker-${name}.png` });
+      await choices.getByRole("option", { name: /feature/ }).click();
+    } else {
+      await direct.click();
+    }
+    await expect(choose).toHaveCount(0);
+    await expect(page.getByText(/os error 2/)).toHaveCount(0);
+    await expect(draft).toHaveValue("Keep this integrated draft");
+    await expect(draft).toBeFocused();
+  });
 }
 
 test("normal coding session has no voice results launcher", async ({ page }) => {
@@ -50,108 +55,106 @@ test("normal coding session has no voice results launcher", async ({ page }) => 
 });
 
 for (const kind of ["projectless", "project"])
-  for (const light of [true, false])
-    for (const width of [800, 1280])
-      test(`session machine picker ${kind} ${light ? "light" : "dark"} ${width}`, async ({
-        page,
-      }) => {
-        await page.setViewportSize({ width, height: 850 });
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.goto(
-          `/tests/browser/sessions/session-usability.html?machineFixture=${kind}${light ? "&light" : ""}`,
-        );
-        const picker = page.getByRole("button", { name: /^Run on:/ });
-        await expect(picker).toContainText("This computer");
-        // The first click can land before the fixture finishes hydrating; reopen only while closed.
-        await expect(async () => {
-          if ((await page.getByRole("menu", { name: "Run on" }).count()) === 0) {
-            await picker.click();
-          }
-          await expect(page.getByRole("menuitemradio", { name: /Office Mac/ })).toBeVisible({
-            timeout: 1500,
-          });
-        }).toPass({ timeout: 10_000 });
-        await expect(page.getByRole("menuitemradio", { name: /Build PC.*Offline/ })).toBeDisabled();
-        if (width === 1280) await expect(page.locator(".crew-scene")).toBeVisible();
-        const choices = page.getByRole("menu", { name: "Run on" });
-        await expect
-          .poll(async () => {
-            const trigger = (await picker.boundingBox())!;
-            const list = (await choices.boundingBox())!;
-            return Math.min(
-              Math.abs(list.y - trigger.y - trigger.height),
-              Math.abs(trigger.y - list.y - list.height),
-            );
-          })
-          .toBeLessThan(18);
-        await page.screenshot({
-          path: `temp/verification/session-machine-selection/${kind}-${light ? "light" : "dark"}-${width}.png`,
-        });
-        await page.getByRole("menuitemradio", { name: /Office Mac/ }).click();
-        await expect
-          .poll(() => page.evaluate(() => window.sessionUsability.events.machine))
-          .toBe("office");
-        const editor = page.locator("[data-composer-box] textarea");
-        await expect(editor).toHaveValue("Keep this integrated draft");
-        await expect(editor).toBeFocused();
-        await picker.evaluate((trigger: HTMLButtonElement) => trigger.click());
-        await expect(choices).toBeVisible();
-        await page.keyboard.press("Escape");
-        await expect(choices).toHaveCount(0);
-        await expect(editor).toBeFocused();
-      });
-
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`earlier history scroll ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
+  for (const { light, width } of LIGHT_BY_WIDTH)
+    test(`session machine picker ${kind} ${light ? "light" : "dark"} ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 850 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(
-        `/tests/browser/sessions/session-usability.html?historyFixture${light ? "&light" : ""}`,
+        `/tests/browser/sessions/session-usability.html?machineFixture=${kind}${light ? "&light" : ""}`,
       );
-      const transcript = page.locator(".agent-transcript");
-      const firstRecent = transcript.locator('[data-transcript-turn="history-12"]');
-      const firstOld = transcript.locator('[data-transcript-turn="history-0"]');
-      const loading = transcript.getByRole("status", { name: "Loading earlier messages…" });
-      const rail = page.getByRole("toolbar", { name: "Prompts", exact: true });
-      const marker = rail.locator('[data-prompt-bar="history-12"]');
-      const folder = "temp/verification/prompt-outline-prepend";
-      const name = `${light ? "light" : "dark"}-${width}`;
-      await expect(transcript.getByText("Response 16", { exact: true })).toBeVisible();
-      // The tail paints first. Until the first local turn is mounted, scrolling
-      // reveals more local turns before it can request the stored history page.
-      await expect(firstRecent).toBeAttached();
-      await expect(firstOld).toHaveCount(0);
-      expect(await page.evaluate(() => window.sessionUsability.events.historyPages)).toBe(0);
+      const picker = page.getByRole("button", { name: /^Run on:/ });
+      await expect(picker).toContainText("This computer");
+      // The first click can land before the fixture finishes hydrating; reopen only while closed.
+      await expect(async () => {
+        if ((await page.getByRole("menu", { name: "Run on" }).count()) === 0) {
+          await picker.click();
+        }
+        await expect(page.getByRole("menuitemradio", { name: /Office Mac/ })).toBeVisible({
+          timeout: 1500,
+        });
+      }).toPass({ timeout: 10_000 });
+      await expect(page.getByRole("menuitemradio", { name: /Build PC.*Offline/ })).toBeDisabled();
+      if (width === 1280) await expect(page.locator(".crew-scene")).toBeVisible();
+      const choices = page.getByRole("menu", { name: "Run on" });
+      await expect
+        .poll(async () => {
+          const trigger = (await picker.boundingBox())!;
+          const list = (await choices.boundingBox())!;
+          return Math.min(
+            Math.abs(list.y - trigger.y - trigger.height),
+            Math.abs(trigger.y - list.y - list.height),
+          );
+        })
+        .toBeLessThan(18);
+      await page.screenshot({
+        path: `temp/verification/session-machine-selection/${kind}-${light ? "light" : "dark"}-${width}.png`,
+      });
+      await page.getByRole("menuitemradio", { name: /Office Mac/ }).click();
+      await expect
+        .poll(() => page.evaluate(() => window.sessionUsability.events.machine))
+        .toBe("office");
+      const editor = page.locator("[data-composer-box] textarea");
+      await expect(editor).toHaveValue("Keep this integrated draft");
+      await expect(editor).toBeFocused();
+      await picker.evaluate((trigger: HTMLButtonElement) => trigger.click());
+      await expect(choices).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(choices).toHaveCount(0);
+      await expect(editor).toBeFocused();
+    });
+
+for (const { light, width } of LIGHT_BY_WIDTH)
+  test(`earlier history scroll ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-usability.html?historyFixture${light ? "&light" : ""}`,
+    );
+    const transcript = page.locator(".agent-transcript");
+    const firstRecent = transcript.locator('[data-transcript-turn="history-12"]');
+    const firstOld = transcript.locator('[data-transcript-turn="history-0"]');
+    const loading = transcript.getByRole("status", { name: "Loading earlier messages…" });
+    const rail = page.getByRole("toolbar", { name: "Prompts", exact: true });
+    const marker = rail.locator('[data-prompt-bar="history-12"]');
+    const folder = "temp/verification/prompt-outline-prepend";
+    const name = `${light ? "light" : "dark"}-${width}`;
+    await expect(transcript.getByText("Response 16", { exact: true })).toBeVisible();
+    // The tail paints first. Until the first local turn is mounted, scrolling
+    // reveals more local turns before it can request the stored history page.
+    await expect(firstRecent).toBeAttached();
+    await expect(firstOld).toHaveCount(0);
+    expect(await page.evaluate(() => window.sessionUsability.events.historyPages)).toBe(0);
+    await transcript.hover();
+    await page.mouse.wheel(0, -2400);
+    await expect(loading).toBeVisible();
+    await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBe(0);
+    const before = (await firstRecent.boundingBox())!.y;
+    const markerBefore = width === 1280 ? (await marker.boundingBox())!.y : null;
+    await page.screenshot({ path: `${folder}/loading-${name}.png` });
+    await page.evaluate(() => window.sessionUsability.finishHistoryPage());
+    await expect(firstOld).toHaveCount(1);
+    await expect(loading).toHaveCount(0);
+    expect(await page.evaluate(() => window.sessionUsability.events.historyPages)).toBe(1);
+    await expect
+      .poll(async () => Math.abs((await firstRecent.boundingBox())!.y - before))
+      .toBeLessThan(2);
+    await page.screenshot({ path: `${folder}/loaded-${name}.png` });
+    if (markerBefore !== null) {
+      await expect(marker).toHaveAttribute("aria-current", "true");
+      await expect
+        .poll(async () => Math.abs((await marker.boundingBox())!.y - markerBefore))
+        .toBeLessThan(2);
       await transcript.hover();
       await page.mouse.wheel(0, -2400);
-      await expect(loading).toBeVisible();
-      await expect.poll(() => transcript.evaluate((element) => element.scrollTop)).toBe(0);
-      const before = (await firstRecent.boundingBox())!.y;
-      const markerBefore = width === 1280 ? (await marker.boundingBox())!.y : null;
-      await page.screenshot({ path: `${folder}/loading-${name}.png` });
-      await page.evaluate(() => window.sessionUsability.finishHistoryPage());
-      await expect(firstOld).toHaveCount(1);
-      await expect(loading).toHaveCount(0);
-      expect(await page.evaluate(() => window.sessionUsability.events.historyPages)).toBe(1);
-      await expect
-        .poll(async () => Math.abs((await firstRecent.boundingBox())!.y - before))
-        .toBeLessThan(2);
-      await page.screenshot({ path: `${folder}/loaded-${name}.png` });
-      if (markerBefore !== null) {
-        await expect(marker).toHaveAttribute("aria-current", "true");
-        await expect
-          .poll(async () => Math.abs((await marker.boundingBox())!.y - markerBefore))
-          .toBeLessThan(2);
-        await transcript.hover();
-        await page.mouse.wheel(0, -2400);
-        await expect(rail.locator('[data-prompt-bar="history-0"]')).toHaveAttribute(
-          "aria-current",
-          "true",
-        );
-        await page.screenshot({ path: `${folder}/earlier-${name}.png` });
-      } else await expect(rail).toBeHidden();
-    });
+      await expect(rail.locator('[data-prompt-bar="history-0"]')).toHaveAttribute(
+        "aria-current",
+        "true",
+      );
+      await page.screenshot({ path: `${folder}/earlier-${name}.png` });
+    } else await expect(rail).toBeHidden();
+  });
 
 for (const light of [true, false])
   test(`earlier history loads after a slow animated wheel scroll ${light ? "light" : "dark"} 1280`, async ({
@@ -503,38 +506,37 @@ for (const light of [false, true]) {
 }
 
 for (const mode of ["folders", "imports"] as const)
-  for (const light of [true, false])
-    for (const width of [800, 1280])
-      test(`control dialogs geometry ${mode} ${light ? "light" : "dark"} ${width}`, async ({
-        page,
-      }) => {
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(
-          `/tests/browser/sessions/session-usability.html?controlDialogs=${mode}${light ? "&light" : ""}`,
-        );
-        const control =
-          mode === "folders"
-            ? page.locator("[data-checkbox-row]").filter({ hasText: "extra" })
-            : page.getByRole("switch", { name: /Show automation runs/ });
-        if (mode === "imports") {
-          await page.getByRole("searchbox", { name: "Filter sessions" }).focus();
-          await page.getByRole("button", { name: "Conversation filters" }).click();
-        }
-        await expect(control).toBeVisible();
-        const geometry = await control.evaluate((node) => {
-          const style = getComputedStyle(node);
-          return {
-            left: style.paddingLeft,
-            right: style.paddingRight,
-            top: style.paddingTop,
-            bottom: style.paddingBottom,
-          };
-        });
-        expect(geometry).toEqual({ left: "8px", right: "8px", top: "6px", bottom: "6px" });
-        await page.screenshot({
-          path: `temp/verification/feature-controls/${mode}-${light ? "light" : "dark"}-${width}.png`,
-        });
+  for (const { light, width } of LIGHT_BY_WIDTH)
+    test(`control dialogs geometry ${mode} ${light ? "light" : "dark"} ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(
+        `/tests/browser/sessions/session-usability.html?controlDialogs=${mode}${light ? "&light" : ""}`,
+      );
+      const control =
+        mode === "folders"
+          ? page.locator("[data-checkbox-row]").filter({ hasText: "extra" })
+          : page.getByRole("switch", { name: /Show automation runs/ });
+      if (mode === "imports") {
+        await page.getByRole("searchbox", { name: "Filter sessions" }).focus();
+        await page.getByRole("button", { name: "Conversation filters" }).click();
+      }
+      await expect(control).toBeVisible();
+      const geometry = await control.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          left: style.paddingLeft,
+          right: style.paddingRight,
+          top: style.paddingTop,
+          bottom: style.paddingBottom,
+        };
       });
+      expect(geometry).toEqual({ left: "8px", right: "8px", top: "6px", bottom: "6px" });
+      await page.screenshot({
+        path: `temp/verification/feature-controls/${mode}-${light ? "light" : "dark"}-${width}.png`,
+      });
+    });
 
 test("focused dialog tooltip does not block adjacent filters", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 });
@@ -545,27 +547,26 @@ test("focused dialog tooltip does not block adjacent filters", async ({ page }) 
   await expect(page.getByRole("switch", { name: /Show automation runs/ })).toBeVisible();
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`import failure surface ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?controlDialogs=imports${theme === "light" ? "&light" : ""}`,
-      );
-      await page.getByRole("button", { name: "Import 1" }).click();
-      await expect(page.getByText("The conversation could not be imported.")).toBeVisible();
-      await expect(page.getByText("Conversations that could not be imported: 1")).toBeVisible();
-      // The raw reason waits behind the shared Details control.
-      await page.getByRole("button", { name: /^Details/ }).click();
-      await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText(
-        "Fixture transcript unavailable",
-      );
-      await page.keyboard.press("Escape");
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/import-failure-${theme}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`import failure surface ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/sessions/session-usability.html?controlDialogs=imports${theme === "light" ? "&light" : ""}`,
+    );
+    await page.getByRole("button", { name: "Import 1" }).click();
+    await expect(page.getByText("The conversation could not be imported.")).toBeVisible();
+    await expect(page.getByText("Conversations that could not be imported: 1")).toBeVisible();
+    // The raw reason waits behind the shared Details control.
+    await page.getByRole("button", { name: /^Details/ }).click();
+    await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText(
+      "Fixture transcript unavailable",
+    );
+    await page.keyboard.press("Escape");
+    await page.screenshot({
+      animations: "disabled",
+      path: `temp/verification/feature-controls/import-failure-${theme}-${width}.png`,
     });
+  });
 
 test("import folder separators follow present and missing composition", async ({ page }) => {
   for (const mode of ["present", "mixed"]) {
@@ -587,22 +588,21 @@ test("import folder separators follow present and missing composition", async ({
   }
 });
 
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`rewound history divider ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?rewindFixture${light ? "&light" : ""}`,
-      );
-      const history = page.locator("[data-rewind-history]");
-      await expect(history).toBeVisible();
-      await history.getByText("Rewound history (1)").click();
-      await expect(history.getByText("Earlier fixture message")).toBeVisible();
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/rewind-${light ? "light" : "dark"}-${width}.png`,
-      });
+for (const { light, width } of LIGHT_BY_WIDTH)
+  test(`rewound history divider ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/sessions/session-usability.html?rewindFixture${light ? "&light" : ""}`,
+    );
+    const history = page.locator("[data-rewind-history]");
+    await expect(history).toBeVisible();
+    await history.getByText("Rewound history (1)").click();
+    await expect(history.getByText("Earlier fixture message")).toBeVisible();
+    await page.screenshot({
+      animations: "disabled",
+      path: `temp/verification/feature-controls/rewind-${light ? "light" : "dark"}-${width}.png`,
     });
+  });
 
 test("provider sign in logo actual surface geometry", async ({ page }) => {
   await page.goto("/tests/browser/sessions/session-usability.html?providerSignIn&light");
@@ -620,162 +620,152 @@ test("provider sign in logo actual surface geometry", async ({ page }) => {
   console.log("PROVIDER_SURFACE", JSON.stringify(geometry));
 });
 
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`provider well geometry ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?providerSignIn${light ? "&light" : ""}`,
-      );
-      const well = page.getByRole("status").locator('[data-surface-ring="pane"]');
-      await expect(well).toHaveCSS("border-radius", "16px");
-      expect(await well.evaluate((node) => getComputedStyle(node).boxShadow)).toContain("inset");
-      await page.screenshot({
-        path: `temp/verification/feature-controls/provider-well-${light ? "light" : "dark"}-${width}.png`,
-      });
+for (const { light, width } of LIGHT_BY_WIDTH)
+  test(`provider well geometry ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/sessions/session-usability.html?providerSignIn${light ? "&light" : ""}`,
+    );
+    const well = page.getByRole("status").locator('[data-surface-ring="pane"]');
+    await expect(well).toHaveCSS("border-radius", "16px");
+    expect(await well.evaluate((node) => getComputedStyle(node).boxShadow)).toContain("inset");
+    await page.screenshot({
+      path: `temp/verification/feature-controls/provider-well-${light ? "light" : "dark"}-${width}.png`,
     });
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`import more and expanded resume ${light ? "light" : "dark"} ${width}`, async ({
-      page,
-    }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?controlDialogs=imports&manyImports${light ? "&light" : ""}`,
-      );
-      const more = page.getByRole("button", { name: "Show 1 more" });
-      await expect(more).toBeVisible();
-      await expect(more.locator("..")).toHaveCSS("padding-left", "36px");
-      await more.screenshot({ path: info.outputPath(`import-more-${light}-${width}.png`) });
-      await more.click();
-      await expect(more).toHaveCount(0);
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?resumeFixture${light ? "&light" : ""}`,
-      );
-      const row = page.locator("[data-resume-turn]");
-      await row.locator("summary").click();
-      const text = row.getByText("Continue the retained draft.");
-      await expect(text).toBeVisible();
-      await expect(text).toHaveCSS("padding-inline-start", "16px");
-      await row.screenshot({ path: info.outputPath(`resume-${light}-${width}.png`) });
+  });
+for (const { light, width } of LIGHT_BY_WIDTH)
+  test(`import more and expanded resume ${light ? "light" : "dark"} ${width}`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/sessions/session-usability.html?controlDialogs=imports&manyImports${light ? "&light" : ""}`,
+    );
+    const more = page.getByRole("button", { name: "Show 1 more" });
+    await expect(more).toBeVisible();
+    await expect(more.locator("..")).toHaveCSS("padding-left", "36px");
+    await more.screenshot({ path: info.outputPath(`import-more-${light}-${width}.png`) });
+    await more.click();
+    await expect(more).toHaveCount(0);
+    await page.goto(
+      `/tests/browser/sessions/session-usability.html?resumeFixture${light ? "&light" : ""}`,
+    );
+    const row = page.locator("[data-resume-turn]");
+    await row.locator("summary").click();
+    const text = row.getByText("Continue the retained draft.");
+    await expect(text).toBeVisible();
+    await expect(text).toHaveCSS("padding-inline-start", "16px");
+    await row.screenshot({ path: info.outputPath(`resume-${light}-${width}.png`) });
+  });
+for (const { light, width } of LIGHT_BY_WIDTH)
+  test(`project background and Codex usage ${light ? "light" : "dark"} ${width}`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    const suffix = light ? "&light" : "";
+    await page.goto(
+      `/tests/browser/sessions/session-usability.html?projectVisual=background${suffix}`,
+    );
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    const preview = dialog.locator("img.object-cover");
+    await expect(preview).toHaveCSS("opacity", "0.2");
+    await expect
+      .poll(() => preview.evaluate((node: HTMLImageElement) => node.naturalWidth))
+      .toBeGreaterThan(0);
+    await dialog.screenshot({
+      path: info.outputPath(`project-background-${light}-${width}.png`),
     });
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`project background and Codex usage ${light ? "light" : "dark"} ${width}`, async ({
-      page,
-    }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      const suffix = light ? "&light" : "";
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?projectVisual=background${suffix}`,
-      );
-      const dialog = page.getByRole("dialog");
-      await expect(dialog).toBeVisible();
-      const preview = dialog.locator("img.object-cover");
-      await expect(preview).toHaveCSS("opacity", "0.2");
-      await expect
-        .poll(() => preview.evaluate((node: HTMLImageElement) => node.naturalWidth))
-        .toBeGreaterThan(0);
-      await dialog.screenshot({
-        path: info.outputPath(`project-background-${light}-${width}.png`),
-      });
-      await page.goto(`/tests/browser/sessions/session-usability.html?projectVisual=rail${suffix}`);
-      const swatch = page
-        .getByRole("button", { name: "Expanded contents" })
-        .locator("[data-surface-variant=user-color]");
-      await expect(swatch).toHaveCSS("background-color", "rgb(18, 52, 86)");
-      await swatch.screenshot({ path: info.outputPath(`project-swatch-${light}-${width}.png`) });
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?projectVisual=usage${suffix}`,
-      );
-      await page.getByRole("button", { name: "Codex usage details" }).click();
-      const usage = page.getByRole("dialog", { name: "Codex usage details" });
-      const resetIcon = usage.locator("[data-quota-reset-icon]");
-      await expect(resetIcon).toBeVisible();
-      await expect(resetIcon).toHaveCSS("mask-image", /quota-reset\.png/);
-      const heading = usage.getByRole("heading", { name: "Codex usage", exact: true });
-      const refresh = usage.getByRole("button", { name: "Refresh usage" });
-      await expect(refresh).toBeVisible();
-      await usage.screenshot({ path: info.outputPath(`codex-usage-${light}-${width}.png`) });
-      const headingBox = (await heading.boundingBox())!;
-      const refreshBox = (await refresh.boundingBox())!;
-      const usageBox = (await usage.boundingBox())!;
-      expect(refreshBox.y).toBeLessThan(headingBox.y + headingBox.height);
-      expect(refreshBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
-      expect(refreshBox.x + refreshBox.width).toBeLessThanOrEqual(usageBox.x + usageBox.width);
-      expect(refreshBox.x).toBeGreaterThan(usageBox.x + usageBox.width / 2);
-    });
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`Codex quota unavailable ${light ? "light" : "dark"} ${width}`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?projectVisual=usageUnavailable${light ? "&light" : ""}`,
-      );
-      const trigger = page.getByRole("button", { name: "Codex usage details" });
-      await expect(trigger).not.toContainText("not connected");
-      await trigger.click();
-      const usage = page.getByRole("dialog", { name: "Codex usage details" });
-      const message = usage.getByText("Usage unavailable", { exact: true });
-      const refresh = usage.getByRole("button", { name: "Refresh usage" });
-      await expect(message).toBeVisible();
-      await expect(refresh).toBeEnabled();
-      const heading = usage.getByRole("heading", { name: "Codex usage", exact: true });
-      const headingBox = (await heading.boundingBox())!;
-      const refreshBox = (await refresh.boundingBox())!;
-      expect(refreshBox.y).toBeLessThan(headingBox.y + headingBox.height);
-      expect(refreshBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
-      await usage.screenshot({ path: info.outputPath(`codex-usage-unavailable-${width}.png`) });
-    });
+    await page.goto(`/tests/browser/sessions/session-usability.html?projectVisual=rail${suffix}`);
+    const swatch = page
+      .getByRole("button", { name: "Expanded contents" })
+      .locator("[data-surface-variant=user-color]");
+    await expect(swatch).toHaveCSS("background-color", "rgb(18, 52, 86)");
+    await swatch.screenshot({ path: info.outputPath(`project-swatch-${light}-${width}.png`) });
+    await page.goto(`/tests/browser/sessions/session-usability.html?projectVisual=usage${suffix}`);
+    await page.getByRole("button", { name: "Codex usage details" }).click();
+    const usage = page.getByRole("dialog", { name: "Codex usage details" });
+    const resetIcon = usage.locator("[data-quota-reset-icon]");
+    await expect(resetIcon).toBeVisible();
+    await expect(resetIcon).toHaveCSS("mask-image", /quota-reset\.png/);
+    const heading = usage.getByRole("heading", { name: "Codex usage", exact: true });
+    const refresh = usage.getByRole("button", { name: "Refresh usage" });
+    await expect(refresh).toBeVisible();
+    await usage.screenshot({ path: info.outputPath(`codex-usage-${light}-${width}.png`) });
+    const headingBox = (await heading.boundingBox())!;
+    const refreshBox = (await refresh.boundingBox())!;
+    const usageBox = (await usage.boundingBox())!;
+    expect(refreshBox.y).toBeLessThan(headingBox.y + headingBox.height);
+    expect(refreshBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
+    expect(refreshBox.x + refreshBox.width).toBeLessThanOrEqual(usageBox.x + usageBox.width);
+    expect(refreshBox.x).toBeGreaterThan(usageBox.x + usageBox.width / 2);
+  });
+for (const { light, width } of LIGHT_BY_WIDTH)
+  test(`Codex quota unavailable ${light ? "light" : "dark"} ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/sessions/session-usability.html?projectVisual=usageUnavailable${light ? "&light" : ""}`,
+    );
+    const trigger = page.getByRole("button", { name: "Codex usage details" });
+    await expect(trigger).not.toContainText("not connected");
+    await trigger.click();
+    const usage = page.getByRole("dialog", { name: "Codex usage details" });
+    const message = usage.getByText("Usage unavailable", { exact: true });
+    const refresh = usage.getByRole("button", { name: "Refresh usage" });
+    await expect(message).toBeVisible();
+    await expect(refresh).toBeEnabled();
+    const heading = usage.getByRole("heading", { name: "Codex usage", exact: true });
+    const headingBox = (await heading.boundingBox())!;
+    const refreshBox = (await refresh.boundingBox())!;
+    expect(refreshBox.y).toBeLessThan(headingBox.y + headingBox.height);
+    expect(refreshBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
+    await usage.screenshot({ path: info.outputPath(`codex-usage-unavailable-${width}.png`) });
+  });
 for (const [provider, name, remaining, resets] of [
   ["claude", "Claude Code", 98, 3],
   ["grok", "Grok Build", 92, 0],
 ] as const)
-  for (const theme of ["light", "dark"])
-    for (const width of [800, 1280])
-      test(`provider usage heading refresh ${provider} ${theme} ${width}`, async ({
-        page,
-      }, info) => {
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(
-          `/tests/browser/sessions/session-usability.html?providerUsage=${provider}${theme === "light" ? "&light" : ""}`,
-        );
-        const title = `${name} usage`;
-        await page.getByRole("button", { name: `${title} details` }).click();
-        const usage = page.getByRole("dialog", { name: `${title} details` });
-        const heading = usage.getByRole("heading", { name: title, exact: true });
-        const refresh = usage.getByRole("button", { name: "Refresh usage" });
-        await expect(refresh).toBeEnabled();
-        await expect(usage.getByText(`${remaining}% remaining`)).toBeVisible();
-        await expect(usage.getByRole("button", { name: "Use reset" })).toHaveCount(resets);
-        if (provider === "claude")
-          await expect(usage.getByText("Refresh failed. Updated 5h ago")).toBeVisible();
-        await refresh.click({ trial: true });
-        const headingBox = (await heading.boundingBox())!;
-        const refreshBox = (await refresh.boundingBox())!;
-        expect(refreshBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
-        expect(
-          Math.abs(refreshBox.y + refreshBox.height / 2 - headingBox.y - headingBox.height / 2),
-        ).toBeLessThanOrEqual(1);
-        await usage.screenshot({
-          path: info.outputPath(`${provider}-usage-${theme}-${width}.png`),
-        });
-        await refresh.click();
-        await expect(usage.getByText("Updated just now", { exact: true })).toBeVisible();
-      });
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`provider account usage caller ${light ? "light" : "dark"} ${width}`, async ({
-      page,
-    }, info) => {
+  for (const { theme, width } of themeByWidth([800, 1280]))
+    test(`provider usage heading refresh ${provider} ${theme} ${width}`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
-        `/tests/browser/sessions/session-usability.html?accountUsageFixture${light ? "&light" : ""}`,
+        `/tests/browser/sessions/session-usability.html?providerUsage=${provider}${theme === "light" ? "&light" : ""}`,
       );
-      await expect(page.getByLabel("Loading…").first()).toBeVisible();
-      await expect(page.getByText("5h", { exact: false }).first()).toBeVisible();
-      await page.screenshot({ path: info.outputPath(`provider-usage-${light}-${width}.png`) });
+      const title = `${name} usage`;
+      await page.getByRole("button", { name: `${title} details` }).click();
+      const usage = page.getByRole("dialog", { name: `${title} details` });
+      const heading = usage.getByRole("heading", { name: title, exact: true });
+      const refresh = usage.getByRole("button", { name: "Refresh usage" });
+      await expect(refresh).toBeEnabled();
+      await expect(usage.getByText(`${remaining}% remaining`)).toBeVisible();
+      await expect(usage.getByRole("button", { name: "Use reset" })).toHaveCount(resets);
+      if (provider === "claude")
+        await expect(usage.getByText("Refresh failed. Updated 5h ago")).toBeVisible();
+      await refresh.click({ trial: true });
+      const headingBox = (await heading.boundingBox())!;
+      const refreshBox = (await refresh.boundingBox())!;
+      expect(refreshBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
+      expect(
+        Math.abs(refreshBox.y + refreshBox.height / 2 - headingBox.y - headingBox.height / 2),
+      ).toBeLessThanOrEqual(1);
+      await usage.screenshot({
+        path: info.outputPath(`${provider}-usage-${theme}-${width}.png`),
+      });
+      await refresh.click();
+      await expect(usage.getByText("Updated just now", { exact: true })).toBeVisible();
     });
+for (const { light, width } of LIGHT_BY_WIDTH)
+  test(`provider account usage caller ${light ? "light" : "dark"} ${width}`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/sessions/session-usability.html?accountUsageFixture${light ? "&light" : ""}`,
+    );
+    await expect(page.getByLabel("Loading…").first()).toBeVisible();
+    await expect(page.getByText("5h", { exact: false }).first()).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`provider-usage-${light}-${width}.png`) });
+  });
 for (const width of [800, 1280]) {
   test(`social discussion keeps its real composer mounted at ${width}px`, async ({ page }) => {
     const errors: string[] = [];

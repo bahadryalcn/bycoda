@@ -97,6 +97,8 @@ export type DelegationDependencies = {
   assertAccount?: (provider: RemoteProvider, accountId: string) => Promise<unknown>;
   /** Provider quota samples. Without them no account counts as at its limit. */
   quota?: DelegationQuota;
+  /** Length of one agents.wait second in milliseconds (deadline and re-read intervals). Tests shorten it. */
+  waitSecondMs?: number;
   enqueueParent?: (
     sessionId: string,
     id: string,
@@ -1087,6 +1089,9 @@ export class ConversationDelegation {
       }
     }
     records = await Promise.all(ids.map((id) => this.owned(id, caller)));
+    const secondMs = this.deps.waitSecondMs ?? 1000;
+    const changeRecheckMs = (WAIT_CHANGE_RECHECK_MS / 1000) * secondMs;
+    const safetyRecheckMs = (WAIT_SAFETY_RECHECK_MS / 1000) * secondMs;
     const started = monotonicNow();
     // Children report progress through committed session writes, so the store's change
     // signal wakes this wait. Reads run only after a change (throttled) or on a slow safety tick.
@@ -1097,26 +1102,22 @@ export class ConversationDelegation {
     for (;;) {
       const changed = changes.version !== readVersion;
       const age = readAt === undefined ? Infinity : elapsedSince(readAt);
-      if (
-        readAt === undefined ||
-        (changed && age >= WAIT_CHANGE_RECHECK_MS) ||
-        age >= WAIT_SAFETY_RECHECK_MS
-      ) {
+      if (readAt === undefined || (changed && age >= changeRecheckMs) || age >= safetyRecheckMs) {
         readVersion = changes.version;
         readAt = monotonicNow();
         records = await Promise.all(records.map((record) => this.follow(record)));
         statuses = await Promise.all(records.map((record) => this.statusOf(record)));
       }
-      const remaining = seconds * 1000 - elapsedSince(started);
+      const remaining = seconds * secondMs - elapsedSince(started);
       if (statuses.every((status) => status.status !== "running") || remaining <= 0) break;
       const sinceRead = elapsedSince(readAt);
       if (changes.version !== readVersion) {
         // A change is already known, so only the throttle stands before the next read: sleep
         // exactly that long. More changes meanwhile would not move the read, so they do not wake it.
-        await delay(Math.max(0, Math.min(remaining, WAIT_CHANGE_RECHECK_MS - sinceRead)));
+        await delay(Math.max(0, Math.min(remaining, changeRecheckMs - sinceRead)));
       } else {
         // Nothing new: the next change, or the safety recheck, ends the sleep.
-        const sleepMs = Math.min(remaining, WAIT_SAFETY_RECHECK_MS - sinceRead);
+        const sleepMs = Math.min(remaining, safetyRecheckMs - sinceRead);
         await changes.wait(Date.now() + sleepMs, () => false, readVersion);
       }
     }

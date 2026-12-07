@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -148,8 +148,10 @@ it.each(["darwin", "linux"] as const)(
     );
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, "recovery configuration");
+    // Only the launchd path polls on a timer, and there every collaborator is a mock.
+    if (platform === "darwin") vi.useFakeTimers();
     try {
-      await expect(
+      const pending = expect(
         uninstallService({
           platform,
           home,
@@ -159,8 +161,11 @@ it.each(["darwin", "linux"] as const)(
           }),
         }),
       ).rejects.toThrow("definition was preserved");
+      if (platform === "darwin") await vi.advanceTimersByTimeAsync(2_000);
+      await pending;
       expect(readFileSync(file, "utf8")).toBe("recovery configuration");
     } finally {
+      vi.useRealTimers();
       rmSync(home, { recursive: true, force: true });
     }
   },
@@ -305,13 +310,26 @@ it("does not disable a different registered macOS host when stopping a manual pr
 });
 
 it("reports failure when launchd retains the stopped legacy job", async () => {
-  await expect(
-    stopHostWithServicePolicy(123, async () => {}, {
-      platform: "darwin",
-      uid: 501,
-      run: async () => ({ stdout: "pid = 123\n" }),
-    }),
-  ).rejects.toThrow("still has the stopped host registered");
+  vi.useFakeTimers();
+  try {
+    let probes = 0;
+    const pending = expect(
+      stopHostWithServicePolicy(123, async () => {}, {
+        platform: "darwin",
+        uid: 501,
+        run: async (_command, args) => {
+          if (args[0] === "print") probes++;
+          return { stdout: "pid = 123\n" };
+        },
+      }),
+    ).rejects.toThrow("still has the stopped host registered");
+    await vi.advanceTimersByTimeAsync(2_000);
+    await pending;
+    // One ownership probe, then the full 21-probe removal wait.
+    expect(probes).toBe(22);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it.each(["stop", "uninstall"] as const)(

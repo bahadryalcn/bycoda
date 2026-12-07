@@ -1,57 +1,55 @@
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const out = "temp/verification/mcp-ux-polish";
 
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`MCP project override ${theme} ${width}`, async ({ page }) => {
-      mkdirSync(out, { recursive: true });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/settings/mcp-servers.html?adopted&theme=${theme}`);
-      await page.getByRole("radio", { name: "Project", exact: true }).click();
-      const list = page.getByRole("region", { name: "MCP servers" });
-      await expect(list.getByText(/Overrides global connection/)).toHaveCount(1);
-      await list.getByRole("button", { name: "Open hostinger" }).click();
-      const detail = page.getByRole("dialog", { name: "hostinger" });
-      await expect(detail.getByText("Project · Overrides global connection")).toBeVisible();
-      await expect(
-        detail.getByRole("switch", { name: "Enable hostinger in Project" }),
-      ).toBeChecked();
-    });
+// Neither theme nor width changes what this asserts: one run at the default width.
+for (const { theme, width } of themeByWidth([1280]))
+  test(`MCP project override ${theme} ${width}`, async ({ page }) => {
+    mkdirSync(out, { recursive: true });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/settings/mcp-servers.html?adopted&theme=${theme}`);
+    await page.getByRole("radio", { name: "Project", exact: true }).click();
+    const list = page.getByRole("region", { name: "MCP servers" });
+    await expect(list.getByText(/Overrides global connection/)).toHaveCount(1);
+    await list.getByRole("button", { name: "Open hostinger" }).click();
+    const detail = page.getByRole("dialog", { name: "hostinger" });
+    await expect(detail.getByText("Project · Overrides global connection")).toBeVisible();
+    await expect(detail.getByRole("switch", { name: "Enable hostinger in Project" })).toBeChecked();
+  });
 
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`MCP process sharing and source update ${theme} ${width}`, async ({ page }) => {
-      mkdirSync(out, { recursive: true });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/settings/mcp-servers.html?adopted&theme=${theme}`);
-      const list = page.getByRole("region", { name: "MCP servers" });
-      const warningSummary = page.getByRole("img", { name: "2 warnings" });
-      const rowWarning = list.getByRole("img", {
-        name: "Source settings changed. Open to update.",
-      });
-      await expect(warningSummary).toBeVisible();
-      await expect(rowWarning).toBeVisible();
-      await page.screenshot({ path: `${out}/warnings-${theme}-${width}.png`, fullPage: true });
-      await list.getByRole("button", { name: "Open cloudflare" }).click();
-      const detail = page.getByRole("dialog", { name: "cloudflare" });
-      await expect(detail.getByText("Each session starts its own process.")).toBeVisible();
-      await expect(detail.getByText("Source changed", { exact: true })).toBeVisible();
-      await detail.getByRole("button", { name: "Server process: Automatic" }).click();
-      await page.getByRole("option", { name: "One for all projects" }).click();
-      await expect(detail.getByText("All sessions share one process.")).toBeVisible();
-      await expect(
-        detail.getByRole("button", { name: "Server process: One for all projects" }),
-      ).toBeVisible();
-      await detail.getByRole("button", { name: "Update from source" }).click();
-      await expect(detail.getByText("Source changed", { exact: true })).toHaveCount(0);
-      await page.keyboard.press("Escape");
-      await expect(rowWarning).toHaveCount(0);
-      await expect(page.getByRole("img", { name: "1 warnings" })).toBeVisible();
+for (const { theme, width } of themeByWidth([1280, 800]))
+  test(`MCP process sharing and source update ${theme} ${width}`, async ({ page }) => {
+    mkdirSync(out, { recursive: true });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/settings/mcp-servers.html?adopted&theme=${theme}`);
+    const list = page.getByRole("region", { name: "MCP servers" });
+    const warningSummary = page.getByRole("img", { name: "2 warnings" });
+    const rowWarning = list.getByRole("img", {
+      name: "Source settings changed. Open to update.",
     });
+    await expect(warningSummary).toBeVisible();
+    await expect(rowWarning).toBeVisible();
+    await page.screenshot({ path: `${out}/warnings-${theme}-${width}.png`, fullPage: true });
+    await list.getByRole("button", { name: "Open cloudflare" }).click();
+    const detail = page.getByRole("dialog", { name: "cloudflare" });
+    await expect(detail.getByText("Each session starts its own process.")).toBeVisible();
+    await expect(detail.getByText("Source changed", { exact: true })).toBeVisible();
+    await detail.getByRole("button", { name: "Server process: Automatic" }).click();
+    await page.getByRole("option", { name: "One for all projects" }).click();
+    await expect(detail.getByText("All sessions share one process.")).toBeVisible();
+    await expect(
+      detail.getByRole("button", { name: "Server process: One for all projects" }),
+    ).toBeVisible();
+    await detail.getByRole("button", { name: "Update from source" }).click();
+    await expect(detail.getByText("Source changed", { exact: true })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(rowWarning).toHaveCount(0);
+    await expect(page.getByRole("img", { name: "1 warnings" })).toBeVisible();
+  });
 
 test("MCP Hub setup supports manual OAuth client and opens the new connection details", async ({
   page,
@@ -94,33 +92,33 @@ test("Found in your agents imports a server with one click and starts sign-in", 
   await expect(importedRow.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled();
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`MCP Hub picker ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/settings/mcp-servers.html?picker&theme=${theme}`);
-      await expect(page.getByText("bycoda Hub · Global").first()).toBeVisible();
-      await page.getByRole("option", { name: /stripe/ }).click();
-      await expect(page.locator("body")).toHaveAttribute("data-picked-mcp", "stripe");
-    });
+// Neither theme nor width changes what this asserts: one run at the default width.
+for (const { theme, width } of themeByWidth([1280]))
+  test(`MCP Hub picker ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/settings/mcp-servers.html?picker&theme=${theme}`);
+    await expect(page.getByText("bycoda Hub · Global").first()).toBeVisible();
+    await page.getByRole("option", { name: /stripe/ }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-picked-mcp", "stripe");
+  });
 
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`MCP account identity ${theme} ${width}`, async ({ page }) => {
-      mkdirSync(out, { recursive: true });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/settings/mcp-servers.html?theme=${theme}`);
-      await page.getByRole("button", { name: "Open linear" }).click();
-      const detail = page.getByRole("dialog", { name: "linear" });
-      const profile = detail.getByText("workspace-owner@example.test", { exact: true });
-      await expect(profile).toBeVisible();
-      await expect(detail.getByText("Edit provider JSON")).toHaveCount(0);
-      await detail.getByRole("button", { name: "Sign out", exact: true }).click();
-      await expect(profile).toHaveCount(0);
-      await expect(detail.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
-      await expect(detail.getByText("Not signed in", { exact: true })).toHaveCount(0);
-    });
+// Neither theme nor width changes what this asserts: one run at the default width.
+for (const { theme, width } of themeByWidth([1280]))
+  test(`MCP account identity ${theme} ${width}`, async ({ page }) => {
+    mkdirSync(out, { recursive: true });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/settings/mcp-servers.html?theme=${theme}`);
+    await page.getByRole("button", { name: "Open linear" }).click();
+    const detail = page.getByRole("dialog", { name: "linear" });
+    const profile = detail.getByText("workspace-owner@example.test", { exact: true });
+    await expect(profile).toBeVisible();
+    await expect(detail.getByText("Edit provider JSON")).toHaveCount(0);
+    await detail.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(profile).toHaveCount(0);
+    await expect(detail.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    await expect(detail.getByText("Not signed in", { exact: true })).toHaveCount(0);
+  });
 
 for (const width of [1280, 800, 480])
   test(`MCP Session startup row stays one row at ${width}`, async ({ page }) => {
@@ -180,54 +178,54 @@ test("MCP sign-in failure keeps a danger badge beside the retry action", async (
   await expect(detail.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`MCP servers ${theme} ${width}`, async ({ page }) => {
-      mkdirSync(out, { recursive: true });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/settings/mcp-servers.html?theme=${theme}`);
-      const list = page.getByRole("region", { name: "MCP servers" });
-      const found = page.getByRole("region", { name: "Found in your agents" });
-      // Built-in tool history is collapsed by default and opens on demand.
-      const historySummary = page.locator("summary").filter({ hasText: "Built-in tool history" });
-      await expect(historySummary).toBeVisible();
-      await expect(page.getByText("Integration cleanup")).toBeHidden();
-      // Active Bycoda servers show in the primary list; untouched agent configs appear under Found in your agents.
-      await expect(list.getByRole("button", { name: "Open firebase" })).toHaveCount(1);
-      await expect(list.getByRole("button", { name: "Open stripe" })).toBeVisible();
-      await expect(found.getByRole("button", { name: "Open blender" })).toHaveCount(1);
-      await expect(found.getByRole("button", { name: "Open notion" })).toBeVisible();
-      await page.screenshot({ path: `${out}/list-${theme}-${width}.png`, fullPage: true });
+// Neither theme nor width changes what this asserts: one run at the default width.
+for (const { theme, width } of themeByWidth([1280]))
+  test(`MCP servers ${theme} ${width}`, async ({ page }) => {
+    mkdirSync(out, { recursive: true });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/settings/mcp-servers.html?theme=${theme}`);
+    const list = page.getByRole("region", { name: "MCP servers" });
+    const found = page.getByRole("region", { name: "Found in your agents" });
+    // Built-in tool history is collapsed by default and opens on demand.
+    const historySummary = page.locator("summary").filter({ hasText: "Built-in tool history" });
+    await expect(historySummary).toBeVisible();
+    await expect(page.getByText("Integration cleanup")).toBeHidden();
+    // Active Bycoda servers show in the primary list; untouched agent configs appear under Found in your agents.
+    await expect(list.getByRole("button", { name: "Open firebase" })).toHaveCount(1);
+    await expect(list.getByRole("button", { name: "Open stripe" })).toBeVisible();
+    await expect(found.getByRole("button", { name: "Open blender" })).toHaveCount(1);
+    await expect(found.getByRole("button", { name: "Open notion" })).toBeVisible();
+    await page.screenshot({ path: `${out}/list-${theme}-${width}.png`, fullPage: true });
 
-      await historySummary.click();
-      await expect(page.getByText("Integration cleanup")).toBeVisible();
-      await expect(page.getByText(/^Attached · Last verified/)).toBeVisible();
-      await expect(page.getByText(/^Detached · Last verified/)).toBeVisible();
-      await expect(page.getByText("Unverified")).toBeVisible();
+    await historySummary.click();
+    await expect(page.getByText("Integration cleanup")).toBeVisible();
+    await expect(page.getByText(/^Attached · Last verified/)).toBeVisible();
+    await expect(page.getByText(/^Detached · Last verified/)).toBeVisible();
+    await expect(page.getByText("Unverified")).toBeVisible();
 
-      await list.getByRole("button", { name: "Open firebase" }).click();
-      const sheet = page.getByRole("dialog", { name: "firebase" });
-      await sheet.getByRole("button", { name: "Test connection" }).click();
-      await expect(sheet.getByText(/STDIO · Ready/)).toBeVisible();
-      await sheet.getByText("Tools", { exact: true }).click();
-      await expect(sheet.getByText("list_projects", { exact: true })).toBeVisible();
-      await sheet.getByRole("searchbox", { name: "Search" }).fill("read_");
-      await expect(sheet.getByText("list_projects", { exact: true })).toHaveCount(0);
-      await expect(sheet.getByText("read_project", { exact: true })).toBeVisible();
-      await expect(
-        sheet.getByRole("switch", { name: /Start firebase with every session/ }),
-      ).toBeChecked();
-      await expect(sheet.getByText("Edit provider JSON")).toHaveCount(0);
-      await page.screenshot({ path: `${out}/detail-${theme}-${width}.png` });
+    await list.getByRole("button", { name: "Open firebase" }).click();
+    const sheet = page.getByRole("dialog", { name: "firebase" });
+    await sheet.getByRole("button", { name: "Test connection" }).click();
+    await expect(sheet.getByText(/STDIO · Ready/)).toBeVisible();
+    await sheet.getByText("Tools", { exact: true }).click();
+    await expect(sheet.getByText("list_projects", { exact: true })).toBeVisible();
+    await sheet.getByRole("searchbox", { name: "Search" }).fill("read_");
+    await expect(sheet.getByText("list_projects", { exact: true })).toHaveCount(0);
+    await expect(sheet.getByText("read_project", { exact: true })).toBeVisible();
+    await expect(
+      sheet.getByRole("switch", { name: /Start firebase with every session/ }),
+    ).toBeChecked();
+    await expect(sheet.getByText("Edit provider JSON")).toHaveCount(0);
+    await page.screenshot({ path: `${out}/detail-${theme}-${width}.png` });
 
-      // Closing and reopening preserves the Ready connection check state.
-      await page.keyboard.press("Escape");
-      await expect(sheet).toBeHidden();
-      await list.getByRole("button", { name: "Open firebase" }).click();
-      await expect(
-        page.getByRole("dialog", { name: "firebase" }).getByText(/STDIO · Ready/),
-      ).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(sheet).toBeHidden();
-    });
+    // Closing and reopening preserves the Ready connection check state.
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await list.getByRole("button", { name: "Open firebase" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "firebase" }).getByText(/STDIO · Ready/),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+  });

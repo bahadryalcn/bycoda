@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const draft = "Keep the owner's draft while preparing an isolated workspace.";
 const observations = (page: Page) =>
@@ -68,73 +69,71 @@ const sendCurrentCheckout = async (page: Page) => {
   await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(draft);
 };
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`new workspace default and older Host: ${theme} ${width}`, async ({ page }) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/workspace/workspace-creation.html?theme=${theme}`);
-      await expectReadyCurrentCheckout(page);
-      await expect(
-        page.getByRole("button", {
-          name: "Workspace Current checkout",
-          exact: true,
-        }),
-      ).toBeVisible();
-      await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      mkdirSync("temp/verification/d1", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/d1/creation-${theme}-${width}.png`,
-        fullPage: true,
-      });
-      const mode = page.getByRole("button", {
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`new workspace default and older Host: ${theme} ${width}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/workspace/workspace-creation.html?theme=${theme}`);
+    await expectReadyCurrentCheckout(page);
+    await expect(
+      page.getByRole("button", {
         name: "Workspace Current checkout",
         exact: true,
-      });
-      await mode.focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("dialog", { name: "Workspace", exact: true })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/d1/creation-picker-${theme}-${width}.png`,
-        fullPage: true,
-      });
-      await page.keyboard.press("Escape");
-      await sendCurrentCheckout(page);
-      await page.goto(
-        `/tests/browser/workspace/workspace-creation.html?theme=${theme}&old-host&worktree`,
-      );
-      await page
-        .locator("[data-workspace-creation-status]")
-        .getByText("Details", { exact: true })
-        .click();
-      await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText(
-        "Update bycoda Host",
-      );
-      expect((await expectNoAdmission(page)).submissions).toEqual([]);
-      // The disabled Send control keeps its name and carries the reason as its description.
-      const send = page.getByRole("button", { name: "Send", exact: true });
-      await expect(send).toBeDisabled();
-      await expect(send).toHaveAccessibleDescription(/Update bycoda Host/);
-      await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
-        /Keep the owner's draft/,
-      );
-      await page.getByRole("button", { name: "Retry", exact: true }).click();
-      await page
-        .locator("[data-workspace-creation-status]")
-        .getByText("Details", { exact: true })
-        .click();
-      await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText(
-        "Update bycoda Host",
-      );
-      await page.screenshot({
-        path: `temp/verification/d1/creation-update-${theme}-${width}.png`,
-        fullPage: true,
-      });
+      }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    mkdirSync("temp/verification/d1", { recursive: true });
+    await page.screenshot({
+      path: `temp/verification/d1/creation-${theme}-${width}.png`,
+      fullPage: true,
     });
-  }
+    const mode = page.getByRole("button", {
+      name: "Workspace Current checkout",
+      exact: true,
+    });
+    await mode.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Workspace", exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/d1/creation-picker-${theme}-${width}.png`,
+      fullPage: true,
+    });
+    await page.keyboard.press("Escape");
+    await sendCurrentCheckout(page);
+    await page.goto(
+      `/tests/browser/workspace/workspace-creation.html?theme=${theme}&old-host&worktree`,
+    );
+    await page
+      .locator("[data-workspace-creation-status]")
+      .getByText("Details", { exact: true })
+      .click();
+    await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText(
+      "Update bycoda Host",
+    );
+    expect((await expectNoAdmission(page)).submissions).toEqual([]);
+    // The disabled Send control keeps its name and carries the reason as its description.
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    await expect(send).toBeDisabled();
+    await expect(send).toHaveAccessibleDescription(/Update bycoda Host/);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
+      /Keep the owner's draft/,
+    );
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await page
+      .locator("[data-workspace-creation-status]")
+      .getByText("Details", { exact: true })
+      .click();
+    await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText(
+      "Update bycoda Host",
+    );
+    await page.screenshot({
+      path: `temp/verification/d1/creation-update-${theme}-${width}.png`,
+      fullPage: true,
+    });
+  });
 }
 
 test("project policy worktree remains an explicit visible selection", async ({ page }) => {

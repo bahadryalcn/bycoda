@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useId, useState } from "react";
+import { memo, useCallback, useEffect, useEffectEvent, useId, useMemo, useState } from "react";
+import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { ClampText } from "../../../shared/ui/ClampText";
@@ -67,6 +68,9 @@ import { WorkComposerShape } from "./WorkComposerShape";
 import { WorkComposerRepeatLimits, WorkComposerWhen } from "./WorkComposerWhen";
 import "./task-form.css";
 
+const TaskDescriptionField = memo(SkillPromptField);
+const taskDescriptionFrame = { "data-task-prompt": "" } as const;
+
 /**
  * The one "New work" form: what to do, where, how (directly or planned first) and when (now,
  * later or on a repeat). One primary action names what the choice creates. Edit keeps the record
@@ -131,9 +135,21 @@ export function WorkComposer({
   const routing = useModelRouting(targetId || undefined, routingSupported);
   const draft =
     choice === inputDraft.modelChoice ? inputDraft : { ...inputDraft, modelChoice: choice };
-  const update = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) =>
-    onChange({ ...draft, [key]: value });
-  const changeTask = (next: TaskDraft) => onChange({ ...draft, ...next });
+  // A text edit must not invalidate the callbacks of unrelated form controls.
+  const changeTask = useStableCallback((patch: Partial<TaskDraft>) =>
+    onChange({ ...draft, ...patch }),
+  );
+  const update = useCallback(
+    <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) => changeTask({ [key]: value }),
+    [changeTask],
+  );
+  const changeDescription = useCallback((prompt: string) => update("prompt", prompt), [update]);
+  const { cwd, harness, model, modelChoice, modelSettings, providerAccountId } = draft;
+  const agentDraft = useMemo(
+    () => ({ cwd, harness, model, modelChoice, modelSettings, providerAccountId }),
+    [cwd, harness, model, modelChoice, modelSettings, providerAccountId],
+  );
+  const defaultAgentAccount = useStableCallback(defaultAccountFor);
   // A repeat's trigger control reads the project from its own draft.
   const retarget = (patch: Partial<WorkComposerDraft>) =>
     onChange({
@@ -310,15 +326,15 @@ export function WorkComposer({
                         : undefined
                   }
                 />
-                <SkillPromptField
+                <TaskDescriptionField
                   value={draft.prompt}
                   harness={draft.harness}
                   cwd={draft.cwd}
-                  onChange={(prompt) => update("prompt", prompt)}
+                  onChange={changeDescription}
                   label={t("Description")}
                   placeholder={t("Details, acceptance criteria, links…")}
                   surface="raised"
-                  frameProps={{ "data-task-prompt": "" }}
+                  frameProps={taskDescriptionFrame}
                 />
               </>
             )}
@@ -375,11 +391,11 @@ export function WorkComposer({
                   </Text>
                 ) : !hasCrew ? (
                   <TaskFormAgent
-                    draft={draft}
+                    draft={agentDraft}
                     target={target}
                     routingSupported={routingSupported}
                     localAccounts={Boolean(target && isLocalSyncMachine(target))}
-                    defaultAccountFor={defaultAccountFor}
+                    defaultAccountFor={defaultAgentAccount}
                     update={update}
                     onChange={changeTask}
                   />

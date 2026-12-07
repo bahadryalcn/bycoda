@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 // Fixture evidence for the shared media family (ImageLightbox, ImageCompare,
 // ImageAnnotationCanvas). Memory-only page generated from canvas images: no
@@ -46,8 +47,16 @@ const SIZES = [
   [1280, 800, "1280"],
   [800, 600, "800"],
   [390, 844, "390"],
-  [1280, 420, "short"],
 ] as const;
+const SHORT = [1280, 420, "short"] as const;
+/** Each width once with the theme alternating; the short height keeps both themes. */
+const CAPTURES = [
+  ...themeByWidth(SIZES.map(([width]) => width)).map(({ theme }, index) => ({
+    theme,
+    viewport: SIZES[index]!,
+  })),
+  ...THEMES.map((theme) => ({ theme, viewport: SHORT })),
+];
 
 /** A small canvas-drawn PNG used as the comparison file chosen in the lightbox. */
 async function comparePng(page: Page) {
@@ -67,43 +76,44 @@ async function comparePng(page: Page) {
 }
 
 test.describe("captures", () => {
-  for (const theme of THEMES) {
-    for (const [width, height, size] of SIZES) {
-      test(`surfaces ${theme} ${size}`, async ({ page }) => {
-        await setup(page, theme, width, height);
-        await shot(page, "page", theme, size);
-        if (size === "1280" || size === "390" || size === "800") {
-          for (const id of [
-            "compare-mixed-bright",
-            "compare-vertical",
-            "compare-dark-dark",
-            "compare-broken",
-            "annotator-mixed",
-            "annotator-broken",
-          ]) {
-            const card = page.getByTestId(id);
-            await card.scrollIntoViewIfNeeded();
-            await page.waitForTimeout(150);
-            await card.screenshot({ path: `${SHOTS}/${PREFIX}${id}-${theme}-${size}.png` });
-          }
-          await page.evaluate(() => document.querySelector("div.overflow-auto")?.scrollTo(0, 0));
+  for (const {
+    theme,
+    viewport: [width, height, size],
+  } of CAPTURES) {
+    test(`surfaces ${theme} ${size}`, async ({ page }) => {
+      await setup(page, theme, width, height);
+      await shot(page, "page", theme, size);
+      if (size === "1280" || size === "390" || size === "800") {
+        for (const id of [
+          "compare-mixed-bright",
+          "compare-vertical",
+          "compare-dark-dark",
+          "compare-broken",
+          "annotator-mixed",
+          "annotator-broken",
+        ]) {
+          const card = page.getByTestId(id);
+          await card.scrollIntoViewIfNeeded();
+          await page.waitForTimeout(150);
+          await card.screenshot({ path: `${SHOTS}/${PREFIX}${id}-${theme}-${size}.png` });
         }
-        for (const scene of ["bright", "dark", "broken"]) {
-          await page.getByTestId(`open-lightbox-${scene}`).click();
-          await shot(page, `lightbox-${scene}`, theme, size);
-          await page.keyboard.press("Escape");
-          await expect(page.getByRole("dialog")).toHaveCount(0);
-        }
-        await page.getByTestId("open-lightbox-bright").click();
-        await page.locator('input[type="file"]').setInputFiles({
-          name: "after.png",
-          mimeType: "image/png",
-          buffer: await comparePng(page),
-        });
-        await shot(page, "lightbox-compare", theme, size);
+        await page.evaluate(() => document.querySelector("div.overflow-auto")?.scrollTo(0, 0));
+      }
+      for (const scene of ["bright", "dark", "broken"]) {
+        await page.getByTestId(`open-lightbox-${scene}`).click();
+        await shot(page, `lightbox-${scene}`, theme, size);
         await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      }
+      await page.getByTestId("open-lightbox-bright").click();
+      await page.locator('input[type="file"]').setInputFiles({
+        name: "after.png",
+        mimeType: "image/png",
+        buffer: await comparePng(page),
       });
-    }
+      await shot(page, "lightbox-compare", theme, size);
+      await page.keyboard.press("Escape");
+    });
   }
 });
 

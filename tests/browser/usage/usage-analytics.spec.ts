@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 test("usage surfaces stay compact in both themes and show hour context on hover", async ({
   page,
@@ -79,56 +80,54 @@ async function select(page: Page, label: string, value: string) {
   await page.getByRole("option", { name: value, exact: true }).click();
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`chart tooltips require a fresh hover dwell ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 960 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.clock.install();
-      await page.goto(`/tests/browser/usage/usage-budgets.html?page=1&analytics=1&theme=${theme}`);
-      await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "false");
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`chart tooltips require a fresh hover dwell ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 960 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.clock.install();
+    await page.goto(`/tests/browser/usage/usage-budgets.html?page=1&analytics=1&theme=${theme}`);
+    await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "false");
 
-      const trend = page.locator('[data-usage-chart="trend"]');
-      const slider = trend.getByRole("slider");
-      await slider.scrollIntoViewIfNeeded();
-      const plot = (await slider.boundingBox())!;
-      const chartCursor = trend.locator("[data-scrubbing]");
-      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-      await page.mouse.move(plot.x + plot.width * 0.5, plot.y + 10);
-      await page.clock.runFor(300);
-      await page.mouse.move(plot.x + plot.width * 0.01, plot.y + 10);
-      await page.clock.runFor(449);
-      await expect(chartCursor).toHaveCount(0);
-      await page.clock.runFor(1);
-      await expect(chartCursor).toHaveCount(1);
-      await expect(slider).toHaveAttribute("aria-valuenow", "1");
-      await page.clock.resume();
-      await page.screenshot({
-        path: `temp/verification/tooltip-dwell/trend-${theme}-${width}.png`,
-      });
-
-      await page.getByRole("tab", { name: "Time analysis", exact: true }).click();
-      await select(page, "Date range", "90 days");
-      const calendar = page.locator('[data-usage-chart="calendar"]');
-      const cells = calendar.getByRole("gridcell");
-      await cells.first().scrollIntoViewIfNeeded();
-      const first = (await cells.nth(0).boundingBox())!;
-      const second = (await cells.nth(1).boundingBox())!;
-      const bubble = calendar.locator('[class*="_bubble_"]');
-      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
-      await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2);
-      await page.clock.runFor(300);
-      await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2);
-      await page.clock.runFor(449);
-      await expect(bubble).toHaveCSS("opacity", "0");
-      await page.clock.runFor(650);
-      await expect(bubble).toHaveCSS("opacity", "1");
-      await page.clock.resume();
-      await page.screenshot({
-        path: `temp/verification/tooltip-dwell/calendar-${theme}-${width}.png`,
-      });
+    const trend = page.locator('[data-usage-chart="trend"]');
+    const slider = trend.getByRole("slider");
+    await slider.scrollIntoViewIfNeeded();
+    const plot = (await slider.boundingBox())!;
+    const chartCursor = trend.locator("[data-scrubbing]");
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+    await page.mouse.move(plot.x + plot.width * 0.5, plot.y + 10);
+    await page.clock.runFor(300);
+    await page.mouse.move(plot.x + plot.width * 0.01, plot.y + 10);
+    await page.clock.runFor(449);
+    await expect(chartCursor).toHaveCount(0);
+    await page.clock.runFor(1);
+    await expect(chartCursor).toHaveCount(1);
+    await expect(slider).toHaveAttribute("aria-valuenow", "1");
+    await page.clock.resume();
+    await page.screenshot({
+      path: `temp/verification/tooltip-dwell/trend-${theme}-${width}.png`,
     });
-  }
+
+    await page.getByRole("tab", { name: "Time analysis", exact: true }).click();
+    await select(page, "Date range", "90 days");
+    const calendar = page.locator('[data-usage-chart="calendar"]');
+    const cells = calendar.getByRole("gridcell");
+    await cells.first().scrollIntoViewIfNeeded();
+    const first = (await cells.nth(0).boundingBox())!;
+    const second = (await cells.nth(1).boundingBox())!;
+    const bubble = calendar.locator('[class*="_bubble_"]');
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+    await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2);
+    await page.clock.runFor(300);
+    await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2);
+    await page.clock.runFor(449);
+    await expect(bubble).toHaveCSS("opacity", "0");
+    await page.clock.runFor(650);
+    await expect(bubble).toHaveCSS("opacity", "1");
+    await page.clock.resume();
+    await page.screenshot({
+      path: `temp/verification/tooltip-dwell/calendar-${theme}-${width}.png`,
+    });
+  });
 }
 
 async function openFilters(page: Page) {
@@ -301,10 +300,10 @@ test("uses the full settings width, distinguishes views and follows configured a
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/usage/usage-budgets.html?page=1&analytics=1");
   await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "false");
-  // Usage fills the shared 80rem Settings column (1280px including its inline padding).
+  // Usage is a wide Settings page: it fills the 76rem column (1216px including its inline padding).
   const analyticsWidth = (await page.locator(".usage-analytics").boundingBox())!.width;
   expect(analyticsWidth).toBeGreaterThan(1000);
-  expect(analyticsWidth).toBeLessThanOrEqual(1280);
+  expect(analyticsWidth).toBeLessThanOrEqual(1216);
   const colors = () =>
     page
       .locator('[data-usage-chart="trend"]')
@@ -380,132 +379,129 @@ test("uses the full settings width, distinguishes views and follows configured a
   });
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`shared usage quota hover and account dividers ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 1000 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/usage/usage-budgets.html?page=1&analytics=1&theme=${theme}`);
-      await page.getByRole("tab", { name: "Limits", exact: true }).click();
-      const row = page.locator('[data-setting-id="show-remaining-usage"]');
-      const toggle = row.getByRole("switch", { name: "Show remaining usage", exact: true });
-      const initial = await toggle.getAttribute("aria-checked");
-      // The switch is a plain toolbar label at the end of the section title row, not a settings row.
-      await expect(row).toHaveCSS("background-image", "none");
-      await expect(row).toHaveCSS("border-top-left-radius", "0px");
-      const accounts = page.locator(".usage-accounts > .usage-account");
-      await expect(accounts).toHaveCount(4);
-      await expect(accounts.first()).toHaveCSS("border-bottom-width", "1px");
-      await expect(accounts.last()).toHaveCSS("border-bottom-width", "0px");
-      const colors = await accounts.first().evaluate((node) => {
-        const probe = document.createElement("span");
-        probe.style.borderTop = "1px solid var(--ui-settings-group-border)";
-        node.append(probe);
-        const expected = getComputedStyle(probe).borderTopColor;
-        probe.remove();
-        return { expected, actual: getComputedStyle(node).borderBottomColor };
-      });
-      expect(colors.actual).toBe(colors.expected);
-      await page.mouse.move(width - 2, 2);
-      await page.screenshot({
-        path: `temp/verification/usage-surfaces/limits-${theme}-${width}.png`,
-        fullPage: true,
-      });
-      // Hover and press add no row highlight; the label text is part of the switch's own hit area.
-      await row.locator("span").first().hover();
-      await expect(row).toHaveCSS("background-image", "none");
-      await page.mouse.down();
-      await expect(row).toHaveCSS("background-image", "none");
-      await page.screenshot({
-        path: `temp/verification/usage-surfaces/inert-press-${theme}-${width}.png`,
-      });
-      await page.mouse.up();
-      await expect(toggle).toHaveAttribute("aria-checked", initial === "true" ? "false" : "true");
-      await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-checked", initial!);
-      await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-checked", initial === "true" ? "false" : "true");
-      await toggle.focus();
-      await expect(toggle).toBeFocused();
-      await page.screenshot({
-        path: `temp/verification/usage-surfaces/toggled-focus-${theme}-${width}.png`,
-      });
-      await page.reload();
-      await page.getByRole("tab", { name: "Limits", exact: true }).click();
-      await expect(
-        page.getByRole("switch", { name: "Show remaining usage", exact: true }),
-      ).toHaveAttribute("aria-checked", initial === "true" ? "false" : "true");
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`shared usage quota hover and account dividers ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/usage/usage-budgets.html?page=1&analytics=1&theme=${theme}`);
+    await page.getByRole("tab", { name: "Limits", exact: true }).click();
+    const row = page.locator('[data-setting-id="show-remaining-usage"]');
+    const toggle = row.getByRole("switch", { name: "Show remaining usage", exact: true });
+    const initial = await toggle.getAttribute("aria-checked");
+    // The switch is a plain toolbar label at the end of the section title row, not a settings row.
+    await expect(row).toHaveCSS("background-image", "none");
+    await expect(row).toHaveCSS("border-top-left-radius", "0px");
+    const accounts = page.locator(".usage-accounts > .usage-account");
+    await expect(accounts).toHaveCount(4);
+    await expect(accounts.first()).toHaveCSS("border-bottom-width", "1px");
+    await expect(accounts.last()).toHaveCSS("border-bottom-width", "0px");
+    const colors = await accounts.first().evaluate((node) => {
+      const probe = document.createElement("span");
+      probe.style.borderTop = "1px solid var(--ui-settings-group-border)";
+      node.append(probe);
+      const expected = getComputedStyle(probe).borderTopColor;
+      probe.remove();
+      return { expected, actual: getComputedStyle(node).borderBottomColor };
     });
-  }
+    expect(colors.actual).toBe(colors.expected);
+    await page.mouse.move(width - 2, 2);
+    await page.screenshot({
+      path: `temp/verification/usage-surfaces/limits-${theme}-${width}.png`,
+      fullPage: true,
+    });
+    // Hover and press add no row highlight; the label text is part of the switch's own hit area.
+    await row.locator("span").first().hover();
+    await expect(row).toHaveCSS("background-image", "none");
+    await page.mouse.down();
+    await expect(row).toHaveCSS("background-image", "none");
+    await page.screenshot({
+      path: `temp/verification/usage-surfaces/inert-press-${theme}-${width}.png`,
+    });
+    await page.mouse.up();
+    await expect(toggle).toHaveAttribute("aria-checked", initial === "true" ? "false" : "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", initial!);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", initial === "true" ? "false" : "true");
+    await toggle.focus();
+    await expect(toggle).toBeFocused();
+    await page.screenshot({
+      path: `temp/verification/usage-surfaces/toggled-focus-${theme}-${width}.png`,
+    });
+    await page.reload();
+    await page.getByRole("tab", { name: "Limits", exact: true }).click();
+    await expect(
+      page.getByRole("switch", { name: "Show remaining usage", exact: true }),
+    ).toHaveAttribute("aria-checked", initial === "true" ? "false" : "true");
+  });
+}
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [800, 1280]) {
-    test(`usage paint geometry ${theme} ${width}`, async ({ page }, testInfo) => {
-      await page.setViewportSize({ width, height: 960 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/usage/usage-budgets.html?page=1&analytics=1&stress=1&theme=${theme}`,
-      );
-      await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "false");
-      await page.getByRole("tab", { name: "Projects", exact: true }).click();
-      const bars = page.locator(".usage-rank-track > span");
-      await expect(bars.first()).toBeVisible();
-      expect(
-        await bars.evaluateAll((nodes) =>
-          nodes.every((node) => {
-            const width = node.getBoundingClientRect().width;
-            return width > 0 && width <= node.parentElement!.getBoundingClientRect().width;
-          }),
-        ),
-      ).toBe(true);
-      await page.screenshot({ path: testInfo.outputPath("rank.png"), animations: "disabled" });
-      await page.getByRole("tab", { name: "Time analysis", exact: true }).click();
-      await expect(page.locator(".usage-hour-cell")).toHaveCount(168);
-      const grid = page.getByRole("grid", { name: "Day and hour activity", exact: true });
-      await grid.getByRole("gridcell").first().focus();
-      await page.keyboard.press("ArrowDown");
-      await expect(grid.getByRole("gridcell").nth(7)).toBeFocused();
-      await page.mouse.move(0, 0);
-      await page.screenshot({ path: testInfo.outputPath("time.png"), animations: "disabled" });
-      // An hour without usage would narrow the window to an empty period, so drill into one with data.
-      await grid.locator('.usage-hour-cell:not([data-level="0"])').first().click();
-      await expect(page.locator(".usage-hour-cell")).toHaveCount(24);
-      expect(
-        await grid.evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").length),
-      ).toBe(2);
-      // Hour drilldown narrows the shared window; reset it before testing the seeded quota history.
-      await page.goto(
-        `/tests/browser/usage/usage-budgets.html?page=1&analytics=1&stress=1&theme=${theme}`,
-      );
-      await page.getByRole("tab", { name: "Limits", exact: true }).click();
-      const plot = page.locator(".usage-quota-plot");
-      await expect(plot).toBeVisible();
-      await plot.scrollIntoViewIfNeeded();
-      await expect(plot).toHaveCSS("margin-left", "36px");
-      await expect(page.locator(".usage-quota-point").first()).toBeVisible();
-      const points = await page.locator(".usage-quota-point").evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const style = getComputedStyle(node);
-          return [style.backgroundColor, style.left, style.bottom];
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`usage paint geometry ${theme} ${width}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 960 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/usage/usage-budgets.html?page=1&analytics=1&stress=1&theme=${theme}`,
+    );
+    await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "false");
+    await page.getByRole("tab", { name: "Projects", exact: true }).click();
+    const bars = page.locator(".usage-rank-track > span");
+    await expect(bars.first()).toBeVisible();
+    expect(
+      await bars.evaluateAll((nodes) =>
+        nodes.every((node) => {
+          const width = node.getBoundingClientRect().width;
+          return width > 0 && width <= node.parentElement!.getBoundingClientRect().width;
         }),
-      );
-      expect(
-        points.every(
-          ([color, left, bottom]) =>
-            color !== "rgba(0, 0, 0, 0)" && parseFloat(left) >= 0 && parseFloat(bottom) >= 0,
-        ),
-      ).toBe(true);
-      await page.screenshot({ path: testInfo.outputPath("quota.png"), animations: "disabled" });
-      await page.getByRole("button", { name: "Account color", exact: true }).first().click();
-      await expect(page.getByRole("menu", { name: "Account color", exact: true })).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath("account-colors.png"),
-        animations: "disabled",
-      });
-      await page.keyboard.press("Escape");
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+      ),
+    ).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("rank.png"), animations: "disabled" });
+    await page.getByRole("tab", { name: "Time analysis", exact: true }).click();
+    await expect(page.locator(".usage-hour-cell")).toHaveCount(168);
+    const grid = page.getByRole("grid", { name: "Day and hour activity", exact: true });
+    await grid.getByRole("gridcell").first().focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(grid.getByRole("gridcell").nth(7)).toBeFocused();
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: testInfo.outputPath("time.png"), animations: "disabled" });
+    // An hour without usage would narrow the window to an empty period, so drill into one with data.
+    await grid.locator('.usage-hour-cell:not([data-level="0"])').first().click();
+    await expect(page.locator(".usage-hour-cell")).toHaveCount(24);
+    expect(
+      await grid.evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").length),
+    ).toBe(2);
+    // Hour drilldown narrows the shared window; reset it before testing the seeded quota history.
+    await page.goto(
+      `/tests/browser/usage/usage-budgets.html?page=1&analytics=1&stress=1&theme=${theme}`,
+    );
+    await page.getByRole("tab", { name: "Limits", exact: true }).click();
+    const plot = page.locator(".usage-quota-plot");
+    await expect(plot).toBeVisible();
+    await plot.scrollIntoViewIfNeeded();
+    await expect(plot).toHaveCSS("margin-left", "36px");
+    await expect(page.locator(".usage-quota-point").first()).toBeVisible();
+    const points = await page.locator(".usage-quota-point").evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        return [style.backgroundColor, style.left, style.bottom];
+      }),
+    );
+    expect(
+      points.every(
+        ([color, left, bottom]) =>
+          color !== "rgba(0, 0, 0, 0)" && parseFloat(left) >= 0 && parseFloat(bottom) >= 0,
+      ),
+    ).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("quota.png"), animations: "disabled" });
+    await page.getByRole("button", { name: "Account color", exact: true }).first().click();
+    await expect(page.getByRole("menu", { name: "Account color", exact: true })).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath("account-colors.png"),
+      animations: "disabled",
     });
-  }
+    await page.keyboard.press("Escape");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
 }

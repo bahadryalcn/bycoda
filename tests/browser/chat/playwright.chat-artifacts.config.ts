@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 export default defineConfig({
   testDir: "..",
-  testMatch: ["chat-artifacts.spec.ts", "artifact-formats.spec.ts", "transcript-rewind.spec.ts"],
+  testMatch: ["chat-artifacts.spec.ts", "artifact-formats.spec.ts"],
   outputDir: "../../../temp/test-results/chat-artifacts",
   workers: 1,
   timeout: 45_000,

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import { Tooltip, useTooltip, type TooltipContent } from "./Tooltip";
 import { Button } from "./Button";
+import { passTimeouts } from "./testing/tooltipText.test-support";
 
 const roots: Root[] = [];
 
@@ -187,11 +188,10 @@ async function hover(content: TooltipContent, text: string) {
   const root = createRoot(host);
   roots.push(root);
   await act(async () => root.render(createElement(Anchor, { content, text })));
-  await act(async () => {
+  await passTimeouts(1000, () => {
     host
       .querySelector("#anchor")!
       .dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
-    await new Promise((resolve) => setTimeout(resolve, 1000));
   });
   return document.querySelector<HTMLElement>('[role="tooltip"]');
 }
@@ -237,9 +237,8 @@ it("explains a disabled action even when its visible label does not overflow", a
     ),
   );
   const button = host.querySelector("button")!;
-  await act(async () => {
+  await passTimeouts(1000, () => {
     button.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
-    await new Promise((resolve) => setTimeout(resolve, 1000));
   });
   expect(button.getAttribute("aria-disabled")).toBe("true");
   expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Choose a project first");

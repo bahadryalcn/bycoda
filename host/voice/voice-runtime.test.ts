@@ -72,7 +72,13 @@ it("finds a ready interpreter without waiting for a stalled earlier candidate", 
   spawn.mockImplementation((program: string) =>
     program === "stalled-python" ? stalled : child(ready),
   );
-  expect(await inspectVoiceRuntime({ natural: false })).toEqual(ready);
+  // Every interpreter is a mock, so the priority grace runs on fake time.
+  vi.useFakeTimers();
+  const inspecting = inspectVoiceRuntime({ natural: false });
+  await vi.advanceTimersByTimeAsync(1_499);
+  expect(stalled.kill).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await inspecting).toEqual(ready);
   expect(stalled.kill).toHaveBeenCalled();
   expect(spawn.mock.calls.every(([, , options]) => options.windowsHide)).toBe(true);
 });

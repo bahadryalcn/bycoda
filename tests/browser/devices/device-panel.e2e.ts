@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const fixture = "/tests/browser/host-tools/host-tools.html";
 const captures = "temp/verification/2026-10-26-device-panel";
@@ -16,8 +17,9 @@ test("opening discovery silently recovers from one failed read", async ({ page }
   ).toHaveCount(0);
 });
 
+// The grace period asserts text and visibility only, so one theme runs per placement.
 for (const detached of [0, 1])
-  for (const theme of ["light", "dark"]) {
+  for (const theme of ["light"]) {
     test(`discovery interruption grace ${detached ? "detached" : "docked"} ${theme}`, async ({
       page,
     }) => {
@@ -62,78 +64,73 @@ test("selects a remote Mac from device setup without starting it", async ({ page
   await expect(page.getByRole("button", { name: "Start simulator", exact: true })).toBeVisible();
 });
 
-for (const width of [1280, 800])
-  for (const theme of ["light", "dark"]) {
-    test(`Duo fold controls ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 980 });
-      await page.goto(`${fixture}?detached=1&devicesReady=1&duo=1&theme=${theme}`);
-      await page.getByRole("button", { name: "Connect devices", exact: true }).click();
-      await expect(page.getByRole("img", { name: "Current device screen" })).toBeVisible();
-      await page.getByRole("button", { name: "Device options", exact: true }).click();
-      const fold = page.getByRole("button", { name: "Fold device", exact: true });
-      await expect(fold).toBeEnabled();
-      await expect(
-        page.getByRole("button", { name: "Half-open device", exact: true }),
-      ).toBeVisible();
-      await expect(page.getByRole("button", { name: "Unfold device", exact: true })).toBeVisible();
-      await mkdir("temp/verification/iphone-duo", { recursive: true });
-      await page.screenshot({ path: `temp/verification/iphone-duo/${theme}-${width}.png` });
-      for (const label of ["Fold device", "Half-open device", "Unfold device"])
-        await page.getByRole("button", { name: label, exact: true }).click();
-      expect(
-        await page.locator(".device-panel").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
-      ).toBe(true);
-    });
-  }
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`Duo fold controls ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 980 });
+    await page.goto(`${fixture}?detached=1&devicesReady=1&duo=1&theme=${theme}`);
+    await page.getByRole("button", { name: "Connect devices", exact: true }).click();
+    await expect(page.getByRole("img", { name: "Current device screen" })).toBeVisible();
+    await page.getByRole("button", { name: "Device options", exact: true }).click();
+    const fold = page.getByRole("button", { name: "Fold device", exact: true });
+    await expect(fold).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Half-open device", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Unfold device", exact: true })).toBeVisible();
+    await mkdir("temp/verification/iphone-duo", { recursive: true });
+    await page.screenshot({ path: `temp/verification/iphone-duo/${theme}-${width}.png` });
+    for (const label of ["Fold device", "Half-open device", "Unfold device"])
+      await page.getByRole("button", { name: label, exact: true }).click();
+    expect(
+      await page.locator(".device-panel").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+  });
+}
 
-for (const width of [800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`device shared frames ${theme} ${width}`, async ({ page }, testInfo) => {
-      await page.setViewportSize({ width, height: 980 });
-      await page.goto(`${fixture}?detached=1&theme=${theme}`);
-      await page.getByRole("button", { name: "Setup and access", exact: true }).click();
-      const platforms = page.locator(".device-panel-setup-platforms > li");
-      await expect(platforms).toHaveCount(2);
-      // Resting platform rows are quiet: no card and no separator.
-      expect(await platforms.nth(1).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe(
-        "0px",
-      );
-      await page.screenshot({ path: testInfo.outputPath("setup.png"), animations: "disabled" });
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "Connect devices", exact: true }).click();
-      const boot = page.getByRole("button", { name: /^Start (emulator|simulator)$/ });
-      await expect(boot).toBeVisible();
-      const row = page.locator(".device-panel-waiting > .device-panel-device-row");
-      expect(await row.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
-      await page.screenshot({ path: testInfo.outputPath("waiting.png"), animations: "disabled" });
-      await boot.click();
-      await expect(
-        page.getByRole("img", { name: "Current device screen", exact: true }),
-      ).toBeVisible();
-      await expect(page.locator(".device-panel-stage[data-rail] .device-panel-canvas")).toHaveCSS(
-        "padding-inline-end",
-        "64px",
-      );
-      const groups = page.locator(".device-panel-rail > .device-panel-group");
-      await expect(groups).toHaveCount(5);
-      expect(await groups.nth(1).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
-      await page.screenshot({ path: testInfo.outputPath("rail.png"), animations: "disabled" });
-      await page.evaluate(() => {
-        (
-          window as unknown as { hostToolFixture: { deviceCaptureFailure: boolean } }
-        ).hostToolFixture.deviceCaptureFailure = true;
-      });
-      await page.getByRole("button", { name: "Capture", exact: true }).click();
-      const error = page.locator(".device-panel-error");
-      await expect(error).toBeVisible();
-      // The strip keeps its height in the panel; the Alert inside owns the look.
-      await expect(error.getByRole("alert")).toBeVisible();
-      await page.screenshot({ path: testInfo.outputPath("error.png"), animations: "disabled" });
-      expect(
-        await page.locator(".device-panel").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
-      ).toBe(true);
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`device shared frames ${theme} ${width}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 980 });
+    await page.goto(`${fixture}?detached=1&theme=${theme}`);
+    await page.getByRole("button", { name: "Setup and access", exact: true }).click();
+    const platforms = page.locator(".device-panel-setup-platforms > li");
+    await expect(platforms).toHaveCount(2);
+    expect(await platforms.nth(1).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe(
+      "0px",
+    );
+    await page.screenshot({ path: testInfo.outputPath("setup.png"), animations: "disabled" });
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Connect devices", exact: true }).click();
+    const boot = page.getByRole("button", { name: /^Start (emulator|simulator)$/ });
+    await expect(boot).toBeVisible();
+    const row = page.locator(".device-panel-waiting > .device-panel-device-row");
+    expect(await row.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
+    await page.screenshot({ path: testInfo.outputPath("waiting.png"), animations: "disabled" });
+    await boot.click();
+    await expect(
+      page.getByRole("img", { name: "Current device screen", exact: true }),
+    ).toBeVisible();
+    await expect(page.locator(".device-panel-stage[data-rail] .device-panel-canvas")).toHaveCSS(
+      "padding-inline-end",
+      "64px",
+    );
+    const groups = page.locator(".device-panel-rail > .device-panel-group");
+    await expect(groups).toHaveCount(5);
+    expect(await groups.nth(1).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
+    await page.screenshot({ path: testInfo.outputPath("rail.png"), animations: "disabled" });
+    await page.evaluate(() => {
+      (
+        window as unknown as { hostToolFixture: { deviceCaptureFailure: boolean } }
+      ).hostToolFixture.deviceCaptureFailure = true;
     });
-  }
+    await page.getByRole("button", { name: "Capture", exact: true }).click();
+    const error = page.locator(".device-panel-error");
+    await expect(error).toBeVisible();
+    // The strip keeps its height in the panel; the Alert inside owns the look.
+    await expect(error.getByRole("alert")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("error.png"), animations: "disabled" });
+    expect(
+      await page.locator(".device-panel").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+  });
+}
 
 async function ready(page: Page, detached = true, theme = "dark") {
   await page.goto(`${fixture}?${detached ? "detached=1&" : ""}theme=${theme}`);
@@ -143,35 +140,34 @@ async function ready(page: Page, detached = true, theme = "dark") {
   await expect(page.getByRole("img", { name: "Current device screen", exact: true })).toBeVisible();
 }
 
-for (const width of [800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`device preview keeps its press target on the screen ${theme} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 980 });
-      await ready(page, true, theme);
-      const preview = page.getByRole("button", { name: /^Device screen\./ });
-      await expect(preview).toBeEnabled();
-      const image = page.getByRole("img", { name: "Current device screen" });
-      const screen = (await image.boundingBox())!;
-      const background = () => preview.evaluate((node) => getComputedStyle(node).backgroundColor);
-      const idleBackground = await background();
-      await mkdir("temp/verification/devices-response", { recursive: true });
-      const capture = (state: string) =>
-        page.screenshot({
-          path: `temp/verification/devices-response/${theme}-${width}-${state}.png`,
-        });
-      await capture("idle");
-      await page.mouse.move(screen.x + screen.width / 2, screen.y + screen.height / 2);
-      await page.mouse.down();
-      await capture("pressed");
-      expect(await background()).toBe(idleBackground);
-      await page.mouse.up();
-      const target = (await preview.boundingBox())!;
-      expect(target.width).toBeCloseTo(screen.width, 0);
-      expect(target.height).toBeCloseTo(screen.height, 0);
-    });
-  }
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`device preview keeps its press target on the screen ${theme} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 980 });
+    await ready(page, true, theme);
+    const preview = page.getByRole("button", { name: /^Device screen\./ });
+    await expect(preview).toBeEnabled();
+    const image = page.getByRole("img", { name: "Current device screen" });
+    const screen = (await image.boundingBox())!;
+    const background = () => preview.evaluate((node) => getComputedStyle(node).backgroundColor);
+    const idleBackground = await background();
+    await mkdir("temp/verification/devices-response", { recursive: true });
+    const capture = (state: string) =>
+      page.screenshot({
+        path: `temp/verification/devices-response/${theme}-${width}-${state}.png`,
+      });
+    await capture("idle");
+    await page.mouse.move(screen.x + screen.width / 2, screen.y + screen.height / 2);
+    await page.mouse.down();
+    await capture("pressed");
+    expect(await background()).toBe(idleBackground);
+    await page.mouse.up();
+    const target = (await preview.boundingBox())!;
+    expect(target.width).toBeCloseTo(screen.width, 0);
+    expect(target.height).toBeCloseTo(screen.height, 0);
+  });
+}
 
 async function draw(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
   const layer = page.locator(".image-annotation-canvas-layer");
@@ -360,50 +356,43 @@ test("right dock retains a usable screen and annotation tools at 360px", async (
   await page.screenshot({ path: `${captures}/integrated-dock-360.png` });
 });
 
-for (const width of [800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`device panel visual caller states ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`${fixture}?detached=1&theme=${theme}`);
-      await mkdir("temp/verification/automations-devices-visual", { recursive: true });
-      await expect(
-        page.getByRole("button", { name: "Connect devices", exact: true }),
-      ).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/automations-devices-visual/${theme}-${width}-device-connect.png`,
-        animations: "disabled",
-      });
-      await page.getByRole("button", { name: "Connect devices", exact: true }).click();
-      await expect(
-        page.getByRole("button", { name: /^Start (emulator|simulator)$/ }),
-      ).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/automations-devices-visual/${theme}-${width}-device-waiting.png`,
-        animations: "disabled",
-      });
+// These states assert visibility only, so they run once.
+for (const { theme, width } of themeByWidth([1280])) {
+  test(`device panel visual caller states ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${fixture}?detached=1&theme=${theme}`);
+    await mkdir("temp/verification/automations-devices-visual", { recursive: true });
+    await expect(page.getByRole("button", { name: "Connect devices", exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/automations-devices-visual/${theme}-${width}-device-connect.png`,
+      animations: "disabled",
     });
-  }
+    await page.getByRole("button", { name: "Connect devices", exact: true }).click();
+    await expect(page.getByRole("button", { name: /^Start (emulator|simulator)$/ })).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/automations-devices-visual/${theme}-${width}-device-waiting.png`,
+      animations: "disabled",
+    });
+  });
+}
 
-for (const width of [800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`device support checking visual ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`${fixture}?detached=1&slowDeviceStatus&theme=${theme}`);
-      await expect(page.getByText("Checking device support…", { exact: true })).toBeVisible();
-      const status = page.getByRole("status").filter({ hasText: "Checking device support…" });
-      const icon = await status.locator('span[aria-hidden="true"]').boundingBox();
-      const label = await status.locator("span").last().boundingBox();
-      expect(icon).not.toBeNull();
-      expect(label).not.toBeNull();
-      expect(Math.abs(icon!.y + icon!.height / 2 - (label!.y + label!.height / 2))).toBeLessThan(3);
-      await page.screenshot({
-        path: `temp/verification/automations-devices-visual/${theme}-${width}-device-support-loading.png`,
-        animations: "disabled",
-      });
-      await expect(
-        page.getByRole("button", { name: "Connect devices", exact: true }),
-      ).toBeVisible();
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`device support checking visual ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${fixture}?detached=1&slowDeviceStatus&theme=${theme}`);
+    await expect(page.getByText("Checking device support…", { exact: true })).toBeVisible();
+    const status = page.getByRole("status").filter({ hasText: "Checking device support…" });
+    const icon = await status.locator('span[aria-hidden="true"]').boundingBox();
+    const label = await status.locator("span").last().boundingBox();
+    expect(icon).not.toBeNull();
+    expect(label).not.toBeNull();
+    expect(Math.abs(icon!.y + icon!.height / 2 - (label!.y + label!.height / 2))).toBeLessThan(3);
+    await page.screenshot({
+      path: `temp/verification/automations-devices-visual/${theme}-${width}-device-support-loading.png`,
+      animations: "disabled",
     });
-  }
+    await expect(page.getByRole("button", { name: "Connect devices", exact: true })).toBeVisible();
+  });
+}

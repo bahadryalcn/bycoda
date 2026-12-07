@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { build } from "esbuild";
 import type { ManagedWorkspace } from "../workspaces/workspace-contracts";
+import { createGitRepository } from "./git-repository.test-support";
 import {
   GitTurnHistory,
   gitText,
@@ -22,15 +23,11 @@ describe("managed turn Git history", () => {
     await mkdir(resolve("temp/local/s2/git-tests"), { recursive: true });
     root = await mkdtemp(resolve("temp/local/s2/git-tests/case-"));
     repo = join(root, "repo");
-    await mkdir(repo);
-    await turnGit(repo, ["init", "-b", "main"]);
-    await turnGit(repo, ["config", "user.name", "Test"]);
-    await turnGit(repo, ["config", "user.email", "test@local"]);
-    await turnGit(repo, ["config", "core.autocrlf", "false"]);
-    await write("source.txt", "base\n");
-    await write(".gitignore", "cache/\n");
-    await turnGit(repo, ["add", "."]);
-    await turnGit(repo, ["commit", "-m", "base"]);
+    // The fixture commit also refreshes the copied template's index entries.
+    createGitRepository(repo, {
+      files: { "source.txt": "base\n", ".gitignore": "cache/\n" },
+      message: "base",
+    });
     const base = await gitText(repo, ["rev-parse", "HEAD"]);
     await turnGit(repo, ["checkout", "-b", "by/test-workspace"]);
     workspace = {

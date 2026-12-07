@@ -1,16 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const translations = JSON.parse(
   await readFile(new URL("../../../src/shared/i18n/locales/tr.json", import.meta.url), "utf8"),
 );
 const tr = (key: string) => translations[key] ?? key;
 
-for (const [theme, width] of [
-  ["light", 1280],
-  ["dark", 1280],
-  ["dark", 800],
-] as const) {
+for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`settings and quick setup open the same AI interview ${theme} ${width}`, async ({
     page,
   }) => {

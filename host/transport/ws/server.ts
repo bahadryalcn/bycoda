@@ -123,6 +123,8 @@ export type HostWebSocketOptions = {
       | "heartbeatIntervalMs"
       | "heartbeatResponseTimeoutMs"
       | "defaultResponseTimeoutMs"
+      /** Time before a request is logged as slow; tests shorten it. Defaults to 5 s. */
+      | "slowRequestMs"
       | "maxSocketQueuedBytes",
       number
     >
@@ -846,7 +848,7 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
       // take), are long polls: only time past the wait the Host really grants is slow.
       // Logging every held take buried the real stalls in the Host log.
       const heldWaitMs = heldPollWaitMs(request.method, request.params ?? {});
-      const thresholdMs = SLOW_REQUEST_MS + heldWaitMs;
+      const thresholdMs = (limits.slowRequestMs ?? SLOW_REQUEST_MS) + heldWaitMs;
       trace.outcome ??= controller.signal.aborted
         ? requestOutcome(undefined, controller.signal, peer.closed)
         : "completed";

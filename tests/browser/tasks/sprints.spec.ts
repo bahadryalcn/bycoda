@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const fixture = "/tests/browser/tasks/tasks.html?sprints";
 const captures = "temp/verification/work-design/sprints";
@@ -282,16 +283,7 @@ test("cross-machine sprint supports planning, inheritance, completion and frozen
   expect(mutations.every((call) => call.args.machineId === "machine-local")).toBe(true);
 });
 
-for (const { width, theme } of [
-  { width: 800, theme: "light" },
-  { width: 800, theme: "dark" },
-  { width: 1280, theme: "light" },
-  { width: 1280, theme: "dark" },
-  { width: 390, theme: "light" },
-  { width: 768, theme: "dark" },
-  { width: 1024, theme: "dark" },
-  { width: 1440, theme: "light" },
-] as const) {
+for (const { width, theme } of themeByWidth([800, 1280, 390, 768, 1024, 1440])) {
   test(`sprint planning remains usable at ${width}px ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 950 });
     await open(page);
@@ -313,60 +305,51 @@ for (const { width, theme } of [
   });
 }
 
-for (const width of [800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`seeded sprint report visual ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto("/tests/browser/tasks/tasks.html?sprintSeed");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await page.getByRole("tab", { name: "Sprints", exact: true }).click();
-      const active = page.getByRole("region", { name: "Active", exact: true });
-      const planned = page.getByRole("region", { name: "Planned", exact: true });
-      const completed = page.getByRole("region", { name: "Completed", exact: true });
-      await expect(active.getByRole("button", { name: /^Sprint 43/ })).toBeVisible();
-      await expect(planned.getByRole("button", { name: /^Sprint 44/ })).toBeVisible();
-      const collection = completed.locator("ul.sprint-collection");
-      await expect(collection).toBeVisible();
-      await expect(collection.getByRole("button").first()).toHaveAccessibleName(/^Sprint 42/);
-      expect(await collection.locator(":scope > li").count()).toBeGreaterThan(1);
-      await expect(collection.locator(":scope > li").first()).toHaveCSS(
-        "border-bottom-width",
-        "1px",
-      );
-      await expect(collection.locator(":scope > li").last()).toHaveCSS(
-        "border-bottom-width",
-        "0px",
-      );
-      await mkdir(captures, { recursive: true });
-      await page.screenshot({
-        path: `${captures}/collection-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-      await page.getByRole("button", { name: /^Sprint status:/ }).click();
-      await page.getByRole("option", { name: "Active", exact: true }).click();
-      await expect(completed).toHaveCount(0);
-      await active.getByRole("button", { name: /^Sprint 43/ }).click();
-      await expect(page.getByRole("button", { name: "Edit sprint", exact: true })).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Complete sprint", exact: true }),
-      ).toBeVisible();
-      await page.screenshot({
-        path: `${captures}/active-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-      await page.getByRole("button", { name: "All sprints", exact: true }).click();
-      // The report belongs to the chosen sprint's page.
-      await collection.getByRole("button", { name: /^Sprint 42/ }).click();
-      const report = await openReport(page);
-      await expect(report.getByText("Burndown", { exact: true })).toBeVisible();
-      await page.screenshot({
-        path: `${captures}/report-${theme}-${width}.png`,
-        animations: "disabled",
-        fullPage: true,
-      });
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`seeded sprint report visual ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/tests/browser/tasks/tasks.html?sprintSeed");
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await page.getByRole("tab", { name: "Sprints", exact: true }).click();
+    const active = page.getByRole("region", { name: "Active", exact: true });
+    const planned = page.getByRole("region", { name: "Planned", exact: true });
+    const completed = page.getByRole("region", { name: "Completed", exact: true });
+    await expect(active.getByRole("button", { name: /^Sprint 43/ })).toBeVisible();
+    await expect(planned.getByRole("button", { name: /^Sprint 44/ })).toBeVisible();
+    const collection = completed.locator("ul.sprint-collection");
+    await expect(collection).toBeVisible();
+    await expect(collection.getByRole("button").first()).toHaveAccessibleName(/^Sprint 42/);
+    expect(await collection.locator(":scope > li").count()).toBeGreaterThan(1);
+    await expect(collection.locator(":scope > li").first()).toHaveCSS("border-bottom-width", "1px");
+    await expect(collection.locator(":scope > li").last()).toHaveCSS("border-bottom-width", "0px");
+    await mkdir(captures, { recursive: true });
+    await page.screenshot({
+      path: `${captures}/collection-${theme}-${width}.png`,
+      animations: "disabled",
     });
-  }
+    await page.getByRole("button", { name: /^Sprint status:/ }).click();
+    await page.getByRole("option", { name: "Active", exact: true }).click();
+    await expect(completed).toHaveCount(0);
+    await active.getByRole("button", { name: /^Sprint 43/ }).click();
+    await expect(page.getByRole("button", { name: "Edit sprint", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Complete sprint", exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `${captures}/active-${theme}-${width}.png`,
+      animations: "disabled",
+    });
+    await page.getByRole("button", { name: "All sprints", exact: true }).click();
+    // The report belongs to the chosen sprint's page.
+    await collection.getByRole("button", { name: /^Sprint 42/ }).click();
+    const report = await openReport(page);
+    await expect(report.getByText("Burndown", { exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `${captures}/report-${theme}-${width}.png`,
+      animations: "disabled",
+      fullPage: true,
+    });
+  });
+}

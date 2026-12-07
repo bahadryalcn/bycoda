@@ -80,6 +80,7 @@ afterEach(() => {
   container.remove();
   localStorage.clear();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 async function renderRemoteProject(environmentId = "env-mac", extra: object = {}) {
@@ -125,12 +126,11 @@ it("shows one short line for an orphaned project, leaving the explanation to the
 });
 
 it("says it is loading a remote project's sessions until they arrive", async () => {
+  vi.useFakeTimers();
   await renderRemoteProject();
   // Passive loaders stay hidden for LOADING_DELAY_MS so a quick load never flashes one.
   expect(document.body.textContent).not.toContain("Loading sessions");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, LOADING_DELAY_MS + 100));
-  });
+  await act(async () => vi.advanceTimersByTimeAsync(LOADING_DELAY_MS + 100));
   expect(document.body.textContent).toContain("Loading sessions from MacBook…");
   expect(document.body.textContent).not.toContain("isn’t connected");
   // The cold SSH route is discovered once, and only then is the first list read sent.
@@ -160,15 +160,14 @@ it("says it is loading a remote project's sessions until they arrive", async () 
 });
 
 it("says the machine did not answer instead of loading forever", async () => {
+  vi.useFakeTimers();
   await renderRemoteProject();
   await act(async () => refuse(new Error("ssh: connect timed out")));
   await act(async () => {});
   expect(document.body.textContent).not.toContain("Loading sessions");
   // A problem that clears within the quiet window never flashes a warning.
   expect(document.body.textContent).not.toContain("Couldn’t refresh sessions from MacBook");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, FAILURE_GRACE_MS + 200));
-  });
+  await act(async () => vi.advanceTimersByTimeAsync(FAILURE_GRACE_MS + 200));
   expect(document.body.textContent).toContain("Couldn’t refresh sessions from MacBook");
   expect(document.body.textContent).toContain("ssh: connect timed out");
   expect(document.body.querySelector('[data-remote-data-state="error"]')).not.toBeNull();
@@ -229,6 +228,7 @@ it("retains cached sessions without repeating the shared connection warning", as
 });
 
 it("labels cached rows as unverified while the initial owner read is pending", async () => {
+  vi.useFakeTimers();
   const project = rememberRemoteProject("env-mac", {
     id: "p1",
     cwd: "/Users/me/shop",
@@ -240,9 +240,7 @@ it("labels cached rows as unverified while the initial owner read is pending", a
   expect(document.body.querySelector('[data-remote-data-state="refreshing"]')).not.toBeNull();
   // The unverified-preview notice waits for the quiet window so a quick verification never flashes it.
   expect(document.body.textContent).not.toContain("Showing last loaded data");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, FAILURE_GRACE_MS + 200));
-  });
+  await act(async () => vi.advanceTimersByTimeAsync(FAILURE_GRACE_MS + 200));
   expect(document.body.textContent).toContain("Showing last loaded data");
   await act(async () => answer([freshSession]));
   expect(document.body.querySelector('[data-remote-data-state="ready"]')).not.toBeNull();
@@ -262,6 +260,7 @@ it("keeps the loaded session list when the machine goes offline", async () => {
 // The list kept its last "ready" state while the machine was offline: rows stayed undimmed,
 // no notice said they were stale, and its poller kept asking the machine.
 it("dims a retained session list, says the machine is unreachable and stops reading it", async () => {
+  vi.useFakeTimers();
   await renderRemoteProject();
   await act(async () => answer([freshSession]));
 
@@ -273,7 +272,7 @@ it("dims a retained session list, says the machine is unreachable and stops read
   vi.mocked(invoke).mockClear();
   await act(async () => recordRemoteConnection("env-mac", new Error("Machine is unreachable")));
   // The fallback poller asks every three seconds in the foreground.
-  await act(async () => new Promise((resolve) => setTimeout(resolve, 3_500)));
+  await act(async () => vi.advanceTimersByTimeAsync(3_500));
 
   expect(document.body.textContent).toContain("Current conversation");
   expect(document.body.textContent).toContain("Can’t reach MacBook");

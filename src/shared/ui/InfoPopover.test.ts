@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { InfoPopover, InfoTooltip } from "./InfoPopover";
+import { passTimeouts } from "./testing/tooltipText.test-support";
 
 let root: Root;
 let host: HTMLDivElement;
@@ -40,11 +41,10 @@ it("names the dialog opener and keeps hover free of a duplicate label tooltip", 
   expect(trigger().getAttribute("aria-label")).toBe("About limits");
   expect(trigger().hasAttribute("title")).toBe(false);
   expect(trigger().hasAttribute("data-tooltip-owner")).toBe(false);
-  await act(async () => {
+  await passTimeouts(520, () => {
     trigger().dispatchEvent(
       new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }),
     );
-    await new Promise((resolve) => setTimeout(resolve, 520));
   });
   expect(document.querySelector('[role="tooltip"]')).toBeNull();
   await act(async () => {
@@ -67,9 +67,8 @@ it("shows the explanation once on hover and leaves clicks passive", async () => 
   const glyph = host.querySelector<HTMLElement>('[role="img"]')!;
   expect(glyph.getAttribute("aria-label")).toBe("About limits");
   expect(glyph.tabIndex).toBe(0);
-  await act(async () => {
+  await passTimeouts(520, () => {
     glyph.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
-    await new Promise((resolve) => setTimeout(resolve, 520));
   });
   const tip = document.querySelector<HTMLElement>('[role="tooltip"]')!;
   expect(tip.textContent).toBe("Limits apply to new runs.");

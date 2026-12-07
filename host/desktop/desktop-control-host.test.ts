@@ -972,6 +972,13 @@ it("aborts its own pending CLI on Stop and persists disabled state", async () =>
   let aborted = false;
   const f = await setup({
     run: async (_binary, args, { signal }) => {
+      // Status probes permissions under its own 5 s abort deadline. Answer it, so that only
+      // Stop can abort the one command left pending.
+      if (args[0] === "permissions")
+        return envelope("permissions", {
+          accessibility: { state: "granted" },
+          screen_recording: { state: "granted" },
+        });
       const command = args[2];
       if (command === "list-apps")
         return envelope(command, { apps: [{ name: "Notepad", pid: 123 }] });

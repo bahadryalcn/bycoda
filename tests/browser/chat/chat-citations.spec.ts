@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { extractChatCitations } from "../../../src/features/sessions/model/chatCitation";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const captures = "temp/verification/chat-citations";
 
@@ -302,199 +303,189 @@ async function addCitation(page: Page, comment = "Bunu daha kompakt hale getirel
   await expect(page.getByRole("group", { name: "Quoted reply", exact: true })).toBeVisible();
 }
 
-for (const width of [1280, 800]) {
-  for (const theme of ["dark", "light"]) {
-    test(`selection, citation and applied translation: ${theme} ${width}`, async ({ page }) => {
-      await mkdir(captures, { recursive: true });
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}`, {
-        waitUntil: "domcontentloaded",
-      });
-      await page.addStyleTag({
-        content:
-          "main { background-image: radial-gradient(ellipse at 70% 16%, var(--ui-tone-info-subtle), transparent 65%); }",
-      });
-      const prompt = page.getByRole("textbox", { name: "Message", exact: true });
-      await expect(prompt).toHaveValue("Keep my existing draft.");
-      // Once references render inline, the role-textbox is the inline editor; the plain-text draft lives in the field.
-      const draft = page.locator("[data-composer] textarea");
-
-      await selectReply(page, "citation-user");
-      await expect(page.getByRole("button", { name: "Reprompt", exact: true })).toBeVisible();
-      await page.keyboard.press("Escape");
-      const source = await selectReply(page);
-      const menu = page.getByRole("toolbar", { name: "Selected text actions" });
-      const glass = page.locator(".popover-backdrop:has(+ [data-selection-menu])");
-      await expect(glass).toHaveCSS("backdrop-filter", /blur\(/);
-      await expect(menu).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await page.evaluate(() =>
-        document.documentElement.setAttribute("data-performance-no-blur", ""),
-      );
-      await expect(glass).toHaveCSS("backdrop-filter", "none");
-      await page.evaluate(() =>
-        document.documentElement.removeAttribute("data-performance-no-blur"),
-      );
-      await expect(menu.getByRole("button", { name: "Reprompt", exact: true })).toHaveCount(0);
-      await expect(menu.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
-      const sourceBox = await source.boundingBox();
-      const menuBox = await menu.boundingBox();
-      expect(sourceBox).not.toBeNull();
-      expect(menuBox).not.toBeNull();
-      // Copy and Add citation keep labels; the other actions are icon buttons, so the tray stays small.
-      expect(menuBox!.width).toBeLessThan(380);
-      expect(menuBox!.x).toBeGreaterThanOrEqual(0);
-      expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(width);
-      expect(
-        Math.min(
-          Math.abs(menuBox!.y + menuBox!.height - sourceBox!.y),
-          Math.abs(menuBox!.y - sourceBox!.y - sourceBox!.height),
-        ),
-      ).toBeLessThan(100);
-      await page.screenshot({ path: `${captures}/${theme}-${width}-selection.png` });
-
-      await menu.getByRole("button", { name: "Add citation", exact: true }).click();
-      const comment = page.getByRole("dialog", { name: "Add citation", exact: true });
-      await expect(comment).toBeVisible();
-      await expect(page.locator(".popover-backdrop:has(+ [data-citation-comment])")).toHaveCSS(
-        "backdrop-filter",
-        /blur\(/,
-      );
-      await comment
-        .getByLabel("Comment", { exact: true })
-        .fill("Bunu daha kompakt hale getirelim.");
-      await page.screenshot({ path: `${captures}/${theme}-${width}-comment.png` });
-      await comment.getByRole("button", { name: "Add to chat", exact: true }).click();
-      // The quote lands as an inline token the sentence can refer to, like `[image1]`.
-      await expect(draft).toHaveValue("Keep my existing draft. [quote1] ");
-      const composer = page.getByTestId("composer-pane");
-      // The `[quote1]` source stays in the plain-text field; the inline editor shows it as a `quote1` reference.
-      await expect(
-        composer.locator('[data-composer-inline-input] [data-inline-reference="quote"]'),
-      ).toHaveText("quote1");
-      const chip = composer.getByRole("button", {
-        name: "Bunu daha kompakt hale getirelim.",
-        exact: true,
-      });
-      await expect(chip).toBeVisible();
-      await chip.hover();
-      await expect
-        .poll(() => page.evaluate(() => CSS.highlights?.has("bycoda-chat-citation")))
-        .toBe(true);
-      await chip.click();
-      await expect(
-        composer.getByText("Source changed or unavailable. The saved quote is preserved.", {
-          exact: true,
-        }),
-      ).toHaveCount(0);
-      await composer.getByRole("button", { name: "Copy quote", exact: true }).click();
-      await expect.poll(() => page.evaluate(() => window.fixtureCopiedText)).toBe(quote);
-      await page.screenshot({ path: `${captures}/${theme}-${width}-composer.png` });
-      await expect
-        .poll(() => page.evaluate(() => window.__chatCitationFixture.draft()))
-        .toContain("bycoda-citation:");
-      await page.evaluate(() => window.__chatCitationFixture.remount());
-      await expect(chip).toBeVisible();
-      await expect(draft).toHaveValue("Keep my existing draft. [quote1] ");
-      await composer.getByRole("button", { name: "Edit citation comment", exact: true }).click();
-      const edit = page.getByRole("dialog", { name: "Edit citation comment", exact: true });
-      await edit
-        .getByLabel("Comment (optional)", { exact: true })
-        .fill("Keep this unfinished comment.");
-      await prompt.click();
-      await expect(edit).toBeHidden();
-      await composer.getByRole("button", { name: "Edit citation comment", exact: true }).click();
-      await expect(edit.getByLabel("Comment (optional)", { exact: true })).toHaveValue(
-        "Keep this unfinished comment.",
-      );
-      await edit
-        .getByLabel("Comment (optional)", { exact: true })
-        .fill("Keep the source reference.");
-      await edit.getByRole("button", { name: "Save comment", exact: true }).click();
-      await expect(
-        composer.getByRole("button", { name: "Keep the source reference.", exact: true }),
-      ).toBeVisible();
-      await composer.getByRole("button", { name: "Remove citation", exact: true }).click();
-      await expect(composer.getByRole("group", { name: "Quoted reply" })).toHaveCount(0);
-      // Removing the last token also takes the space its insertion added.
-      await expect(draft).toHaveValue("Keep my existing draft.");
-
-      await selectReply(page);
-      await page.getByRole("button", { name: "Translate to English", exact: true }).click();
-      const translation = page.getByRole("dialog", { name: "Translate to English", exact: true });
-      await expect(
-        translation.getByRole("button", { name: "Apply translation", exact: true }),
-      ).toBeEnabled();
-      await page.screenshot({ path: `${captures}/${theme}-${width}-translation-dialog.png` });
-      await translation.getByRole("button", { name: "Apply translation", exact: true }).click();
-      await expect(translation).toBeHidden();
-      await expect(
-        page.getByRole("button", { name: "Close translation", exact: true }),
-      ).toBeVisible();
-      await page.screenshot({ path: `${captures}/${theme}-${width}-translation.png` });
-      await page.getByRole("button", { name: /^Translation view:/ }).click();
-      await page.getByRole("option", { name: "Original text", exact: true }).click();
-      await expect(source).toContainText(quote);
-      await page.getByRole("button", { name: "Close translation", exact: true }).click();
-      await expect(
-        page.getByRole("button", { name: "Close translation", exact: true }),
-      ).toHaveCount(0);
-      await expect(source).toContainText(quote);
+for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
+  test(`selection, citation and applied translation: ${theme} ${width}`, async ({ page }) => {
+    await mkdir(captures, { recursive: true });
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}`, {
+      waitUntil: "domcontentloaded",
     });
-  }
+    await page.addStyleTag({
+      content:
+        "main { background-image: radial-gradient(ellipse at 70% 16%, var(--ui-tone-info-subtle), transparent 65%); }",
+    });
+    const prompt = page.getByRole("textbox", { name: "Message", exact: true });
+    await expect(prompt).toHaveValue("Keep my existing draft.");
+    // Once references render inline, the role-textbox is the inline editor; the plain-text draft lives in the field.
+    const draft = page.locator("[data-composer] textarea");
+
+    await selectReply(page, "citation-user");
+    await expect(page.getByRole("button", { name: "Reprompt", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    const source = await selectReply(page);
+    const menu = page.getByRole("toolbar", { name: "Selected text actions" });
+    const glass = page.locator(".popover-backdrop:has(+ [data-selection-menu])");
+    await expect(glass).toHaveCSS("backdrop-filter", /blur\(/);
+    await expect(menu).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await page.evaluate(() =>
+      document.documentElement.setAttribute("data-performance-no-blur", ""),
+    );
+    await expect(glass).toHaveCSS("backdrop-filter", "none");
+    await page.evaluate(() => document.documentElement.removeAttribute("data-performance-no-blur"));
+    await expect(menu.getByRole("button", { name: "Reprompt", exact: true })).toHaveCount(0);
+    await expect(menu.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
+    const sourceBox = await source.boundingBox();
+    const menuBox = await menu.boundingBox();
+    expect(sourceBox).not.toBeNull();
+    expect(menuBox).not.toBeNull();
+    // Copy and Add citation keep labels; the other actions are icon buttons, so the tray stays small.
+    expect(menuBox!.width).toBeLessThan(380);
+    expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+    expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(width);
+    expect(
+      Math.min(
+        Math.abs(menuBox!.y + menuBox!.height - sourceBox!.y),
+        Math.abs(menuBox!.y - sourceBox!.y - sourceBox!.height),
+      ),
+    ).toBeLessThan(100);
+    await page.screenshot({ path: `${captures}/${theme}-${width}-selection.png` });
+
+    await menu.getByRole("button", { name: "Add citation", exact: true }).click();
+    const comment = page.getByRole("dialog", { name: "Add citation", exact: true });
+    await expect(comment).toBeVisible();
+    await expect(page.locator(".popover-backdrop:has(+ [data-citation-comment])")).toHaveCSS(
+      "backdrop-filter",
+      /blur\(/,
+    );
+    await comment.getByLabel("Comment", { exact: true }).fill("Bunu daha kompakt hale getirelim.");
+    await page.screenshot({ path: `${captures}/${theme}-${width}-comment.png` });
+    await comment.getByRole("button", { name: "Add to chat", exact: true }).click();
+    // The quote lands as an inline token the sentence can refer to, like `[image1]`.
+    await expect(draft).toHaveValue("Keep my existing draft. [quote1] ");
+    const composer = page.getByTestId("composer-pane");
+    // The `[quote1]` source stays in the plain-text field; the inline editor shows it as a `quote1` reference.
+    await expect(
+      composer.locator('[data-composer-inline-input] [data-inline-reference="quote"]'),
+    ).toHaveText("quote1");
+    const chip = composer.getByRole("button", {
+      name: "Bunu daha kompakt hale getirelim.",
+      exact: true,
+    });
+    await expect(chip).toBeVisible();
+    await chip.hover();
+    await expect
+      .poll(() => page.evaluate(() => CSS.highlights?.has("bycoda-chat-citation")))
+      .toBe(true);
+    await chip.click();
+    await expect(
+      composer.getByText("Source changed or unavailable. The saved quote is preserved.", {
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    await composer.getByRole("button", { name: "Copy quote", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.fixtureCopiedText)).toBe(quote);
+    await page.screenshot({ path: `${captures}/${theme}-${width}-composer.png` });
+    await expect
+      .poll(() => page.evaluate(() => window.__chatCitationFixture.draft()))
+      .toContain("bycoda-citation:");
+    await page.evaluate(() => window.__chatCitationFixture.remount());
+    await expect(chip).toBeVisible();
+    await expect(draft).toHaveValue("Keep my existing draft. [quote1] ");
+    await composer.getByRole("button", { name: "Edit citation comment", exact: true }).click();
+    const edit = page.getByRole("dialog", { name: "Edit citation comment", exact: true });
+    await edit
+      .getByLabel("Comment (optional)", { exact: true })
+      .fill("Keep this unfinished comment.");
+    await prompt.click();
+    await expect(edit).toBeHidden();
+    await composer.getByRole("button", { name: "Edit citation comment", exact: true }).click();
+    await expect(edit.getByLabel("Comment (optional)", { exact: true })).toHaveValue(
+      "Keep this unfinished comment.",
+    );
+    await edit.getByLabel("Comment (optional)", { exact: true }).fill("Keep the source reference.");
+    await edit.getByRole("button", { name: "Save comment", exact: true }).click();
+    await expect(
+      composer.getByRole("button", { name: "Keep the source reference.", exact: true }),
+    ).toBeVisible();
+    await composer.getByRole("button", { name: "Remove citation", exact: true }).click();
+    await expect(composer.getByRole("group", { name: "Quoted reply" })).toHaveCount(0);
+    // Removing the last token also takes the space its insertion added.
+    await expect(draft).toHaveValue("Keep my existing draft.");
+
+    await selectReply(page);
+    await page.getByRole("button", { name: "Translate to English", exact: true }).click();
+    const translation = page.getByRole("dialog", { name: "Translate to English", exact: true });
+    await expect(
+      translation.getByRole("button", { name: "Apply translation", exact: true }),
+    ).toBeEnabled();
+    await page.screenshot({ path: `${captures}/${theme}-${width}-translation-dialog.png` });
+    await translation.getByRole("button", { name: "Apply translation", exact: true }).click();
+    await expect(translation).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: "Close translation", exact: true }),
+    ).toBeVisible();
+    await page.screenshot({ path: `${captures}/${theme}-${width}-translation.png` });
+    await page.getByRole("button", { name: /^Translation view:/ }).click();
+    await page.getByRole("option", { name: "Original text", exact: true }).click();
+    await expect(source).toContainText(quote);
+    await page.getByRole("button", { name: "Close translation", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Close translation", exact: true })).toHaveCount(
+      0,
+    );
+    await expect(source).toContainText(quote);
+  });
 }
 
-for (const width of [1280, 800]) {
-  for (const theme of ["dark", "light"]) {
-    test(`compact citation preview preserves full text: ${theme} ${width}`, async ({ page }) => {
-      const directory = "temp/verification/citation-preview-2026-11-04";
-      await mkdir(directory, { recursive: true });
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}`);
-      await addCitation(page, "");
-      const composer = page.getByTestId("composer-pane");
-      const reference = composer.getByRole("button", { name: quote, exact: true });
-      await expect(reference).toHaveText("quote1Seçilen metni kaynak mesajıyla birlikte alıntı…");
-      await composer.getByRole("button", { name: "Copy quote", exact: true }).click();
-      await expect.poll(() => page.evaluate(() => window.fixtureCopiedText)).toBe(quote);
-      await composer.screenshot({ path: `${directory}/${theme}-${width}-quote.png` });
+for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
+  test(`compact citation preview preserves full text: ${theme} ${width}`, async ({ page }) => {
+    const directory = "temp/verification/citation-preview-2026-11-04";
+    await mkdir(directory, { recursive: true });
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}`);
+    await addCitation(page, "");
+    const composer = page.getByTestId("composer-pane");
+    const reference = composer.getByRole("button", { name: quote, exact: true });
+    await expect(reference).toHaveText("quote1Seçilen metni kaynak mesajıyla birlikte alıntı…");
+    await composer.getByRole("button", { name: "Copy quote", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => window.fixtureCopiedText)).toBe(quote);
+    await composer.screenshot({ path: `${directory}/${theme}-${width}-quote.png` });
 
-      await composer.getByRole("button", { name: "Edit citation comment", exact: true }).click();
-      const edit = page.getByRole("dialog", { name: "Edit citation comment", exact: true });
-      await expect(edit.locator("blockquote")).toHaveText(quote);
-      const longComment = "W".repeat(240);
-      await edit.getByLabel("Comment (optional)", { exact: true }).fill(longComment);
-      await edit.getByRole("button", { name: "Save comment", exact: true }).click();
-      const longReference = composer.getByRole("button", { name: longComment, exact: true });
-      await expect(longReference).toHaveText("quote1" + "W".repeat(79) + "…");
-      const row = longReference.locator("..");
-      expect(
-        await row.evaluate((element) => element.scrollWidth - element.clientWidth),
-      ).toBeLessThanOrEqual(1);
-      const rowBox = (await row.boundingBox())!;
-      const copyBox = (await composer
-        .getByRole("button", { name: "Copy quote", exact: true })
-        .boundingBox())!;
-      expect(copyBox.x).toBeGreaterThanOrEqual(rowBox.x);
-      expect(copyBox.x + copyBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
-      await composer.screenshot({ path: `${directory}/${theme}-${width}-long-comment.png` });
-      await composer.getByRole("button", { name: "Send", exact: true }).click();
-      const sent = page.locator(".user-message-bubble").filter({
-        has: page.locator('[data-selectable-agent-response="citation-sent"]'),
-      });
-      const sentReference = sent.getByRole("button", { name: longComment, exact: true });
-      await expect(sentReference).toHaveText("quote1" + "W".repeat(79) + "…");
-      await expect(
-        sent.getByRole("button", { name: `quote1: ${longComment}`, exact: true }),
-      ).toHaveText("[quote1]");
-      await sent.getByRole("button", { name: "Quoted reply", exact: true }).click();
-      await expect(page.locator("blockquote")).toHaveText(quote);
-      await expect(page.getByText(longComment, { exact: true })).toBeVisible();
-      await page.keyboard.press("Escape");
-      await sent.screenshot({ path: `${directory}/${theme}-${width}-sent.png` });
+    await composer.getByRole("button", { name: "Edit citation comment", exact: true }).click();
+    const edit = page.getByRole("dialog", { name: "Edit citation comment", exact: true });
+    await expect(edit.locator("blockquote")).toHaveText(quote);
+    const longComment = "W".repeat(240);
+    await edit.getByLabel("Comment (optional)", { exact: true }).fill(longComment);
+    await edit.getByRole("button", { name: "Save comment", exact: true }).click();
+    const longReference = composer.getByRole("button", { name: longComment, exact: true });
+    await expect(longReference).toHaveText("quote1" + "W".repeat(79) + "…");
+    const row = longReference.locator("..");
+    expect(
+      await row.evaluate((element) => element.scrollWidth - element.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    const rowBox = (await row.boundingBox())!;
+    const copyBox = (await composer
+      .getByRole("button", { name: "Copy quote", exact: true })
+      .boundingBox())!;
+    expect(copyBox.x).toBeGreaterThanOrEqual(rowBox.x);
+    expect(copyBox.x + copyBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
+    await composer.screenshot({ path: `${directory}/${theme}-${width}-long-comment.png` });
+    await composer.getByRole("button", { name: "Send", exact: true }).click();
+    const sent = page.locator(".user-message-bubble").filter({
+      has: page.locator('[data-selectable-agent-response="citation-sent"]'),
     });
-  }
+    const sentReference = sent.getByRole("button", { name: longComment, exact: true });
+    await expect(sentReference).toHaveText("quote1" + "W".repeat(79) + "…");
+    await expect(
+      sent.getByRole("button", { name: `quote1: ${longComment}`, exact: true }),
+    ).toHaveText("[quote1]");
+    await sent.getByRole("button", { name: "Quoted reply", exact: true }).click();
+    await expect(page.locator("blockquote")).toHaveText(quote);
+    await expect(page.getByText(longComment, { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await sent.screenshot({ path: `${directory}/${theme}-${width}-sent.png` });
+  });
 }
 
 test("citation submit retains exact quote and comment, changed source remains readable", async ({
@@ -538,91 +529,89 @@ test("citation submit retains exact quote and comment, changed source remains re
     "bycoda-citation:",
   );
 });
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800]) {
-    test(`handoff shared card ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}&handoff`);
-      const card = page.locator("[data-handoff-card]");
-      await expect(card.locator('[data-variant="card"]')).toBeVisible();
-      await expect(card).toContainText("Continue reviewing the shared controls");
-      await mkdir("temp/verification/component-inventory-skills", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/component-inventory-skills/handoff-${theme}-${width}.png`,
-      });
-      await card.getByRole("button", { name: "Remove handoff", exact: true }).click();
-      await expect(card).toHaveCount(0);
-      await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
-        "Keep my existing draft.",
-      );
+// Neither theme nor width changes this flow: one run at the default width.
+for (const { theme, width } of themeByWidth([1280])) {
+  test(`handoff shared card ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}&handoff`);
+    const card = page.locator("[data-handoff-card]");
+    await expect(card.locator('[data-variant="card"]')).toBeVisible();
+    await expect(card).toContainText("Continue reviewing the shared controls");
+    await mkdir("temp/verification/component-inventory-skills", { recursive: true });
+    await page.screenshot({
+      path: `temp/verification/component-inventory-skills/handoff-${theme}-${width}.png`,
     });
-  }
+    await card.getByRole("button", { name: "Remove handoff", exact: true }).click();
+    await expect(card).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
+      "Keep my existing draft.",
+    );
+  });
+}
 
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800]) {
-    test(`inbox item in the composer, queue and sent message ${theme} ${width}`, async ({
-      page,
-    }) => {
-      const directory = "temp/verification/inbox-card";
-      await mkdir(directory, { recursive: true });
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}&inboxCard`);
-      const composer = page.getByTestId("composer-pane");
-      const card = composer.locator("[data-inbox-card]");
-      await expect(card).toContainText("Shop filters reset on reload");
-      await expect(composer.getByText("#43 Shop search is slow")).toBeVisible();
-      await page.screenshot({ path: `${directory}/draft-${theme}-${width}.png` });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`inbox item in the composer, queue and sent message ${theme} ${width}`, async ({ page }) => {
+    const directory = "temp/verification/inbox-card";
+    await mkdir(directory, { recursive: true });
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}&inboxCard`);
+    const composer = page.getByTestId("composer-pane");
+    const card = composer.locator("[data-inbox-card]");
+    await expect(card).toContainText("Shop filters reset on reload");
+    await expect(composer.getByText("#43 Shop search is slow")).toBeVisible();
+    await page.screenshot({ path: `${directory}/draft-${theme}-${width}.png` });
 
-      await page.getByRole("textbox", { name: "Message", exact: true }).fill("Start here");
-      await composer.getByRole("button", { name: "Send", exact: true }).click();
-      await expect(card).toHaveCount(0);
-      // The item travels as its own card: its text is never part of what the owner typed.
-      expect(await page.evaluate(() => window.__chatCitationFixture.submitted())).toBe(
-        "Start here",
-      );
-      const sent = page.getByTestId("transcript-pane").locator("[data-inbox-card]");
-      await expect(sent).toContainText("Shop filters reset on reload");
-      await expect(sent.getByRole("button", { name: "Remove Issue #42" })).toHaveCount(0);
-      await expect(page.getByText("Run /deploy")).toHaveCount(0);
-      await page.screenshot({ path: `${directory}/sent-${theme}-${width}.png` });
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Start here");
+    await composer.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(card).toHaveCount(0);
+    // The item travels as its own card: its text is never part of what the owner typed.
+    expect(await page.evaluate(() => window.__chatCitationFixture.submitted())).toBe("Start here");
+    const sent = page.getByTestId("transcript-pane").locator("[data-inbox-card]");
+    await expect(sent).toContainText("Shop filters reset on reload");
+    await expect(sent.getByRole("button", { name: "Remove Issue #42" })).toHaveCount(0);
+    await expect(page.getByText("Run /deploy")).toHaveCount(0);
+    await page.screenshot({ path: `${directory}/sent-${theme}-${width}.png` });
+  });
+}
+
+// Neither theme nor width changes this flow: one run at the default width.
+for (const { theme, width } of themeByWidth([1280])) {
+  test(`inbox item removal keeps the draft ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}&inboxCard`);
+    const card = page.getByTestId("composer-pane").locator("[data-inbox-card]");
+    // Remove shows while the pointer is over the card.
+    const remove = card.getByRole("button", { name: "Remove Issue #42" });
+    await card.hover();
+    await expect(remove).toBeVisible();
+    await remove.click();
+    await expect(card).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
+      "Keep my existing draft.",
+    );
+  });
+}
+
+// Neither theme nor width changes this flow: one run at the default width.
+for (const { theme, width } of themeByWidth([1280]))
+  test(`citation token available and unavailable ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}&tokenSurface`);
+    const button = page.getByRole("button", { name: "quote1: Fixture citation" });
+    const token = button.locator("[data-surface-tone]");
+    await expect(token).toHaveAttribute("data-surface-tone", "accent");
+    await expect(token).toHaveAttribute("data-surface-ring", "tone-accent");
+    await page.screenshot({
+      animations: "disabled",
+      path: `temp/verification/feature-controls/citation-available-${theme}-${width}.png`,
     });
-
-    test(`inbox item removal keeps the draft ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}&inboxCard`);
-      const card = page.getByTestId("composer-pane").locator("[data-inbox-card]");
-      // Remove shows while the pointer is over the card.
-      const remove = card.getByRole("button", { name: "Remove Issue #42" });
-      await card.hover();
-      await expect(remove).toBeVisible();
-      await remove.click();
-      await expect(card).toHaveCount(0);
-      await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
-        "Keep my existing draft.",
-      );
+    await button.click();
+    await expect(token).toHaveAttribute("data-surface-tone", "neutral");
+    await expect(token).toHaveAttribute("data-surface-ring", "tone-neutral");
+    await page.screenshot({
+      animations: "disabled",
+      path: `temp/verification/feature-controls/citation-unavailable-${theme}-${width}.png`,
     });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`citation token available and unavailable ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}&tokenSurface`);
-      const button = page.getByRole("button", { name: "quote1: Fixture citation" });
-      const token = button.locator("[data-surface-tone]");
-      await expect(token).toHaveAttribute("data-surface-tone", "accent");
-      await expect(token).toHaveAttribute("data-surface-ring", "tone-accent");
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/citation-available-${theme}-${width}.png`,
-      });
-      await button.click();
-      await expect(token).toHaveAttribute("data-surface-tone", "neutral");
-      await expect(token).toHaveAttribute("data-surface-ring", "tone-neutral");
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/citation-unavailable-${theme}-${width}.png`,
-      });
-    });
+  });

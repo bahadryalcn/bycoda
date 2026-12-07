@@ -19,6 +19,7 @@ import { join } from "node:path";
 import type { SendTurnInput } from "../../src/integrations/harness/core/types";
 import type { HostProvider } from "../providers/providers";
 import { HostEngine } from "../engine";
+import { createGitRepository } from "../git/git-repository.test-support";
 import { HostStore } from "../store";
 import { HostTasks, MAX_RUNNING_TASKS, MAX_REPAIR_ATTEMPTS } from "./service";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
@@ -590,16 +591,7 @@ async function setup(verifyTimeoutMs?: number) {
   /** A project that is a git repository on `main`, with one commit. */
   const addRepo = async (name: string) => {
     const added = await addProject(name);
-    git(added.cwd, "init", "-q");
-    git(added.cwd, "checkout", "-q", "-b", "main");
-    git(added.cwd, "config", "user.name", "Test");
-    git(added.cwd, "config", "user.email", "test@example.test");
-    git(added.cwd, "config", "commit.gpgsign", "false");
-    // A Windows runner defaults to autocrlf=true, which rewrites the files these tests read back.
-    git(added.cwd, "config", "core.autocrlf", "false");
-    writeFileSync(join(added.cwd, "file.txt"), "initial\n");
-    git(added.cwd, "add", "file.txt");
-    git(added.cwd, "commit", "-q", "-m", "initial");
+    createGitRepository(added.cwd);
     gitProjects.add(added.id);
     return added;
   };

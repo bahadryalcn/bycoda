@@ -214,7 +214,7 @@ it("runs commands off the main thread in order, reports failures and shares one 
       { file: node, args: ["-e", "setTimeout(() => {}, 10_000)"] },
       { file: node, args: ["-e", "process.stdout.write('late')"] },
     ],
-    3_000,
+    2_000,
   );
   expect(results[0]).toEqual({ stdout: "one" });
   expect(results[1]).toMatchObject({

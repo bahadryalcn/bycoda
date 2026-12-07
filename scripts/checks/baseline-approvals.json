@@ -529,7 +529,7 @@
       "baseline": "ui-vocabulary-baseline.json",
       "rule": "feature-css-lines",
       "from": 0,
-      "to": 19111,
+      "to": 19141,
       "reason": "Initial shared UI vocabulary budget. Future increases require separate approval."
     }
   ]

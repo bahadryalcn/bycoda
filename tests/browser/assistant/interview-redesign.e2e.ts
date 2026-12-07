@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 import { expectErrorDetail } from "./error-details";
 
 const output = "temp/verification/assistant-interview-language-20261113";
@@ -21,89 +22,89 @@ async function requestCount(page: Page, count: number) {
     .poll(() => page.evaluate(() => (window as any).interviewFixture.requests.length))
     .toBe(count);
 }
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`interview real controls and worst case ${theme} ${width}`, async ({ page }) => {
-      await mkdir(output, { recursive: true });
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/assistant/interview-redesign.html?theme=${theme}&data=worst`);
-      const capture = async (state: string) => {
-        await expect(page.getByRole("dialog")).toBeVisible();
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-          true,
-        );
-        await page.screenshot({ path: `${output}/${theme}-${width}-${state}.png` });
-      };
-      await expect(
-        page.getByText("Asistanınızın ne yapmasını veya neyi değiştirmesini istersiniz?"),
-      ).toBeVisible();
-      await expect(page.getByRole("button", { name: "Preview assistant" })).toBeDisabled();
-      await requestCount(page, 0);
-      await capture("initial");
-      const answer = page.getByRole("textbox", { name: "Your answer" });
-      await answer.fill("Preserve this draft");
-      await page.getByRole("button", { name: "Language: Türkçe" }).click();
-      await page.getByRole("option", { name: "English", exact: true }).click();
-      await expect(
-        page.getByText("What would you like your assistant to do or change?"),
-      ).toBeVisible();
-      await expect(answer).toHaveValue("Preserve this draft");
-      await requestCount(page, 0);
-      await capture("language-override");
-      await answer.fill("Keep spoken replies brief.\nUse Turkish, preserving technical names.");
-      await answer.press("Shift+Enter");
-      await requestCount(page, 0);
-      await page.getByRole("button", { name: "Send answer", exact: true }).click();
-      await requestCount(page, 1);
-      expect(await page.evaluate(() => (window as any).interviewFixture.requests[0].locale)).toBe(
-        "en-US",
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`interview real controls and worst case ${theme} ${width}`, async ({ page }) => {
+    await mkdir(output, { recursive: true });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/assistant/interview-redesign.html?theme=${theme}&data=worst`);
+    const capture = async (state: string) => {
+      await expect(page.getByRole("dialog")).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
       );
-      await expect(page.getByText("Thinking…", { exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-      await capture("pending");
-      await resolve(page, { kind: "question", question: longQuestion, options });
-      await expect(page.getByRole("button", { name: options[0], exact: true })).toBeVisible();
-      await capture("quick-answers-worst");
-      await page.getByRole("button", { name: options[0], exact: true }).click();
-      await requestCount(page, 2);
-      await page.evaluate(() =>
-        (window as any).interviewFixture.reject("Provider authentication expired."),
-      );
-      // The provider failure shows a plain sign-in message; the raw text sits behind Details.
-      await expect(page.getByText(/Choose a signed-in account in the model picker/)).toBeVisible();
-      await expectErrorDetail(page, /Provider authentication expired/);
-      await capture("error");
-      await page.getByRole("button", { name: "Try again", exact: true }).click();
-      await requestCount(page, 3);
-      await resolve(page, {
-        kind: "proposal",
-        summary: "Your current voice preferences already match this request.",
-        profile: { name: "Emir", language: "Turkish", tone: "friendly" },
-      });
-      await expect(
-        page.getByText("Your assistant already matches this. Nothing to change."),
-      ).toBeVisible();
-      await expect(page.getByRole("button", { name: "Apply to settings" })).toBeDisabled();
-      await capture("unchanged");
-      await page.getByRole("button", { name: "Back" }).click();
-      await answer.fill("Call yourself Aleksandra Wiśniewska-Kowalczyk.");
-      await page.getByRole("button", { name: "Send answer", exact: true }).click();
-      await requestCount(page, 4);
-      await resolve(page, {
-        kind: "proposal",
-        summary: "Short Turkish voice replies with the new assistant name.",
-        profile: { name: "Aleksandra Wiśniewska-Kowalczyk" },
-      });
-      await expect(page.getByRole("button", { name: "Apply to settings" })).toBeEnabled();
-      await capture("changed");
-      await page.getByRole("button", { name: "Apply to settings" }).click();
-      expect(await page.evaluate(() => (window as any).interviewApplied)).toEqual({
-        name: "Aleksandra Wiśniewska-Kowalczyk",
-      });
-      expect(errors).toEqual([]);
+      await page.screenshot({ path: `${output}/${theme}-${width}-${state}.png` });
+    };
+    await expect(
+      page.getByText("Asistanınızın ne yapmasını veya neyi değiştirmesini istersiniz?"),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Preview assistant" })).toBeDisabled();
+    await requestCount(page, 0);
+    await capture("initial");
+    const answer = page.getByRole("textbox", { name: "Your answer" });
+    await answer.fill("Preserve this draft");
+    await page.getByRole("button", { name: "Language: Türkçe" }).click();
+    await page.getByRole("option", { name: "English", exact: true }).click();
+    await expect(
+      page.getByText("What would you like your assistant to do or change?"),
+    ).toBeVisible();
+    await expect(answer).toHaveValue("Preserve this draft");
+    await requestCount(page, 0);
+    await capture("language-override");
+    await answer.fill("Keep spoken replies brief.\nUse Turkish, preserving technical names.");
+    await answer.press("Shift+Enter");
+    await requestCount(page, 0);
+    await page.getByRole("button", { name: "Send answer", exact: true }).click();
+    await requestCount(page, 1);
+    expect(await page.evaluate(() => (window as any).interviewFixture.requests[0].locale)).toBe(
+      "en-US",
+    );
+    await expect(page.getByText("Thinking…", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    await capture("pending");
+    await resolve(page, { kind: "question", question: longQuestion, options });
+    await expect(page.getByRole("button", { name: options[0], exact: true })).toBeVisible();
+    await capture("quick-answers-worst");
+    await page.getByRole("button", { name: options[0], exact: true }).click();
+    await requestCount(page, 2);
+    await page.evaluate(() =>
+      (window as any).interviewFixture.reject("Provider authentication expired."),
+    );
+    // The provider failure shows a plain sign-in message; the raw text sits behind Details.
+    await expect(page.getByText(/Choose a signed-in account in the model picker/)).toBeVisible();
+    await expectErrorDetail(page, /Provider authentication expired/);
+    await capture("error");
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+    await requestCount(page, 3);
+    await resolve(page, {
+      kind: "proposal",
+      summary: "Your current voice preferences already match this request.",
+      profile: { name: "Emir", language: "Turkish", tone: "friendly" },
     });
+    await expect(
+      page.getByText("Your assistant already matches this. Nothing to change."),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Apply to settings" })).toBeDisabled();
+    await capture("unchanged");
+    await page.getByRole("button", { name: "Back" }).click();
+    await answer.fill("Call yourself Aleksandra Wiśniewska-Kowalczyk.");
+    await page.getByRole("button", { name: "Send answer", exact: true }).click();
+    await requestCount(page, 4);
+    await resolve(page, {
+      kind: "proposal",
+      summary: "Short Turkish voice replies with the new assistant name.",
+      profile: { name: "Aleksandra Wiśniewska-Kowalczyk" },
+    });
+    await expect(page.getByRole("button", { name: "Apply to settings" })).toBeEnabled();
+    await capture("changed");
+    await page.getByRole("button", { name: "Apply to settings" }).click();
+    expect(await page.evaluate(() => (window as any).interviewApplied)).toEqual({
+      name: "Aleksandra Wiśniewska-Kowalczyk",
+    });
+    expect(errors).toEqual([]);
+  });
+}
 
 test("language switch regenerates current question and preserves unsent draft and answers", async ({
   page,

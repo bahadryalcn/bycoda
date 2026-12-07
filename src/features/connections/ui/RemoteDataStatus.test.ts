@@ -6,19 +6,7 @@ import { LOADING_DELAY_MS } from "../../../shared/hooks/useDelayedVisible";
 import { RemoteDataStatus } from "./RemoteDataStatus";
 import { ToastRegion, type ToastAnnouncement } from "../../../shared/ui/ToastRegion";
 import type { RemoteDataState } from "../model/remoteDataState";
-
-/** Hovers a control until the shared tooltip opens and returns its text (key caps included). */
-async function tooltipText(element: HTMLElement): Promise<string> {
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerover", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 520));
-  });
-  const text = document.querySelector('[role="tooltip"]')?.textContent ?? "";
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerout", { bubbles: true }));
-  });
-  return text;
-}
+import { tooltipText } from "../../../shared/ui/testing/tooltipText.test-support";
 
 let root: Root;
 let container: HTMLDivElement;

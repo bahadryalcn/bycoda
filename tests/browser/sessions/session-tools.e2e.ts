@@ -24,7 +24,8 @@ async function previewNavigations(page: Page) {
   });
 }
 
-for (const theme of ["light", "dark"]) {
+// Neither theme nor width changes what this asserts, so it runs once.
+for (const theme of ["light"]) {
   test(`remote chat links reach the project Host in docked and detached Browser (${theme})`, async ({
     context,
   }) => {

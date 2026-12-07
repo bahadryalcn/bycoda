@@ -9,19 +9,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { clearCachedRateLimits } from "../../features/providers/model/rateLimitsCache";
 import { UsageFooter as QueryComponent } from "./UsageFooter";
 import { saveShowRemainingUsage } from "../../features/settings/model/displayPrefs";
-
-/** Hovers a control until the shared tooltip opens and returns its text (key caps included). */
-async function tooltipText(element: HTMLElement): Promise<string> {
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerover", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 520));
-  });
-  const text = document.querySelector('[role="tooltip"]')?.textContent ?? "";
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerout", { bubbles: true }));
-  });
-  return text;
-}
+import { tooltipText } from "../../shared/ui/testing/tooltipText.test-support";
 
 // Outside Tauri the quota read skips the Host and uses the native `fetch_pi_usage` adapter.
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));

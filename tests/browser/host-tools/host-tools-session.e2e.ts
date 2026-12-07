@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 async function selectTool(page: Page, name: string) {
   const tab = page.getByRole("tab", { name, exact: true });
@@ -9,69 +10,66 @@ async function selectTool(page: Page, name: string) {
   }
 }
 
-for (const theme of ["dark", "light"])
-  for (const width of [1280, 800]) {
-    test(`session tools retained domains ${theme} ${width}`, async ({ page }) => {
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/host-tools/host-tools.html?detached=1&theme=${theme}`);
-      for (const [index, name] of [
-        "Devices",
-        "Host browser",
-        "Development servers",
-        "Logs",
-        "Resource usage",
-      ].entries()) {
-        await selectTool(page, name);
-        const panel = page.getByRole("tabpanel");
-        await expect(panel).toBeVisible();
-        if (index === 0) {
-          // Opening the panel only observes the device host; connecting is explicit.
-          await page.getByRole("button", { name: "Connect devices", exact: true }).click();
-          await expect(page.locator(".device-panel-choice").getByRole("button")).toBeVisible();
-        }
-        if (index === 1) {
-          await page.getByRole("button", { name: "Open website", exact: true }).click();
-          await expect(page.locator("img.host-browser-frame")).toBeVisible();
-        }
-        if (index === 2)
-          await expect(
-            page.getByRole("listitem", { name: "Demo dev server", exact: true }),
-          ).toBeVisible();
-        if (index === 3)
-          await expect(page.getByText("Workspace loaded", { exact: true })).toBeVisible();
-        if (index === 4) {
-          await page.getByRole("button", { name: "Sample now", exact: true }).click();
-          await expect(page.getByText("2.4%", { exact: true })).toBeVisible();
-        }
-        expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-        await page.screenshot({
-          path: `temp/verification/2026-11-04-session-tools/domain-${index}-${theme}-${width}.png`,
-          animations: "disabled",
-        });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`session tools retained domains ${theme} ${width}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/host-tools/host-tools.html?detached=1&theme=${theme}`);
+    for (const [index, name] of [
+      "Devices",
+      "Host browser",
+      "Development servers",
+      "Logs",
+      "Resource usage",
+    ].entries()) {
+      await selectTool(page, name);
+      const panel = page.getByRole("tabpanel");
+      await expect(panel).toBeVisible();
+      if (index === 0) {
+        // Opening the panel only observes the device host; connecting is explicit.
+        await page.getByRole("button", { name: "Connect devices", exact: true }).click();
+        await expect(page.locator(".device-panel-choice").getByRole("button")).toBeVisible();
       }
-      const browserCalls = () =>
-        page.evaluate(
-          () =>
-            (window as unknown as { hostToolCalls: { method: string }[] }).hostToolCalls.filter(
-              (call) => call.method === "browser.frame",
-            ).length,
-        );
-      const before = await browserCalls();
-      await page.waitForTimeout(1200);
-      expect(await browserCalls()).toBe(before);
-      await selectTool(page, "Host browser");
-      await expect(page.locator("img.host-browser-frame")).toBeVisible();
-      await expect(page.locator("img.host-browser-frame")).toHaveAttribute("tabindex", "0");
+      if (index === 1) {
+        await page.getByRole("button", { name: "Open website", exact: true }).click();
+        await expect(page.locator("img.host-browser-frame")).toBeVisible();
+      }
+      if (index === 2)
+        await expect(
+          page.getByRole("listitem", { name: "Demo dev server", exact: true }),
+        ).toBeVisible();
+      if (index === 3)
+        await expect(page.getByText("Workspace loaded", { exact: true })).toBeVisible();
+      if (index === 4) {
+        await page.getByRole("button", { name: "Sample now", exact: true }).click();
+        await expect(page.getByText("2.4%", { exact: true })).toBeVisible();
+      }
+      expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
       await page.screenshot({
-        path: `temp/verification/2026-11-04-session-tools/control-${theme}-${width}.png`,
+        path: `temp/verification/2026-11-04-session-tools/domain-${index}-${theme}-${width}.png`,
         animations: "disabled",
       });
-      await expect(page.getByRole("button", { name: "Control active", exact: true })).toHaveCount(
-        0,
+    }
+    const browserCalls = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { hostToolCalls: { method: string }[] }).hostToolCalls.filter(
+            (call) => call.method === "browser.frame",
+          ).length,
       );
-      expect(errors).toEqual([]);
+    const before = await browserCalls();
+    await page.waitForTimeout(1200);
+    expect(await browserCalls()).toBe(before);
+    await selectTool(page, "Host browser");
+    await expect(page.locator("img.host-browser-frame")).toBeVisible();
+    await expect(page.locator("img.host-browser-frame")).toHaveAttribute("tabindex", "0");
+    await page.screenshot({
+      path: `temp/verification/2026-11-04-session-tools/control-${theme}-${width}.png`,
+      animations: "disabled",
     });
-  }
+    await expect(page.getByRole("button", { name: "Control active", exact: true })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}

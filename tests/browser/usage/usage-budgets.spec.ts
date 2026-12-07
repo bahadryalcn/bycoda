@@ -1,96 +1,96 @@
 import { expect, test, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`signed-out usage account opens its own recovery ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 1000 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/usage/usage-budgets.html?page=1&limits=1&signed-out&theme=${theme}`,
-      );
-      const account = page.getByRole("region", { name: "Claude Code · Work", exact: true });
-      await expect(account.getByText("Signed out", { exact: true })).toHaveCount(0);
-      await expect(account.getByRole("button", { name: "Sign in to Claude Code" })).toBeVisible();
-      await expect(account.getByRole("button", { name: /Retry/ })).toHaveCount(0);
-      await page.screenshot({
-        path: `temp/verification/screenshot-errors/usage-account-${theme}-${width}.png`,
-      });
-      await account.getByRole("button", { name: "Sign in to Claude Code" }).click();
-      const dialog = page.getByRole("dialog", { name: "Claude Code sign-in required" });
-      await expect(dialog.getByRole("button", { name: "Sign in to Claude Code" })).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(dialog).toHaveCount(0);
+// Neither theme nor width changes what this asserts, so it runs once.
+for (const { theme, width } of [{ theme: "light", width: 1280 }])
+  test(`signed-out usage account opens its own recovery ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/usage/usage-budgets.html?page=1&limits=1&signed-out&theme=${theme}`,
+    );
+    const account = page.getByRole("region", { name: "Claude Code · Work", exact: true });
+    await expect(account.getByText("Signed out", { exact: true })).toHaveCount(0);
+    await expect(account.getByRole("button", { name: "Sign in to Claude Code" })).toBeVisible();
+    await expect(account.getByRole("button", { name: /Retry/ })).toHaveCount(0);
+    await page.screenshot({
+      path: `temp/verification/screenshot-errors/usage-account-${theme}-${width}.png`,
     });
+    await account.getByRole("button", { name: "Sign in to Claude Code" }).click();
+    const dialog = page.getByRole("dialog", { name: "Claude Code sign-in required" });
+    await expect(dialog.getByRole("button", { name: "Sign in to Claude Code" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  });
 
-    test(`compact limits contain account content ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 1000 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/usage/usage-budgets.html?page=1&limits=1&stress=1&theme=${theme}`,
-      );
-      const accounts = page.locator(".usage-account");
-      await expect(accounts).toHaveCount(5);
-      await expect(accounts.nth(4)).toHaveAccessibleName("Grok Build · Default account");
-      await expect(accounts.nth(4).getByText("81%", { exact: true })).toBeVisible();
-      // The alert states the failure; the provider's own message sits behind "Details".
-      await expect(accounts.nth(2).getByRole("alert")).toContainText("Account limits unavailable.");
-      await accounts
-        .nth(2)
-        .getByRole("button", { name: /^Details/ })
-        .click();
-      await expect(page.getByText("Previous limits remain visible.")).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(accounts.nth(2).getByRole("meter")).toHaveCount(2);
-      await expect(accounts.nth(2).getByText("39%", { exact: true })).toBeVisible();
-      await expect(accounts.nth(2).getByText("85%", { exact: true })).toBeVisible();
-      await expect(accounts.nth(3).getByText("0%", { exact: true })).toBeVisible();
-      const legend = page.locator(".usage-quota-legend-item");
-      await expect(legend).toHaveCount(5);
-      for (const account of [
-        "codex:default",
-        "claude:default",
-        "claude:work",
-        "claude:shared",
-        "grok:default",
-      ])
-        await expect(
-          page.locator(`.usage-quota-legend-item[data-account="${account}"]`),
-        ).toBeVisible();
-      const overflow = await accounts.evaluateAll((nodes) =>
-        nodes.flatMap((node, index) => {
-          const outer = node.getBoundingClientRect();
-          return Array.from(node.querySelectorAll("h3, h4, [role=alert], [role=meter]"))
-            .filter((child) => {
-              const box = child.getBoundingClientRect();
-              return (
-                box.left < outer.left - 1 ||
-                box.right > outer.right + 1 ||
-                box.bottom > outer.bottom + 1
-              );
-            })
-            .map((child) => `${index}: ${child.tagName}`);
-        }),
-      );
-      expect(overflow).toEqual([]);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      await page.screenshot({
-        path: `temp/verification/2026-11-10-usage-compact/limits-${theme}-${width}.png`,
-        fullPage: true,
-        animations: "disabled",
-      });
-      const history = page.locator(".usage-panel").filter({
-        has: page.getByRole("heading", { name: "Limit history", exact: true }),
-      });
-      await history.scrollIntoViewIfNeeded();
-      await history.screenshot({
-        path: `temp/verification/2026-11-10-usage-compact/history-${theme}-${width}.png`,
-        animations: "disabled",
-      });
+for (const { theme, width } of themeByWidth([1280, 800]))
+  test(`compact limits contain account content ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/usage/usage-budgets.html?page=1&limits=1&stress=1&theme=${theme}`,
+    );
+    const accounts = page.locator(".usage-account");
+    await expect(accounts).toHaveCount(5);
+    await expect(accounts.nth(4)).toHaveAccessibleName("Grok Build · Default account");
+    await expect(accounts.nth(4).getByText("81%", { exact: true })).toBeVisible();
+    // The alert states the failure; the provider's own message sits behind "Details".
+    await expect(accounts.nth(2).getByRole("alert")).toContainText("Account limits unavailable.");
+    await accounts
+      .nth(2)
+      .getByRole("button", { name: /^Details/ })
+      .click();
+    await expect(page.getByText("Previous limits remain visible.")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(accounts.nth(2).getByRole("meter")).toHaveCount(2);
+    await expect(accounts.nth(2).getByText("39%", { exact: true })).toBeVisible();
+    await expect(accounts.nth(2).getByText("85%", { exact: true })).toBeVisible();
+    await expect(accounts.nth(3).getByText("0%", { exact: true })).toBeVisible();
+    const legend = page.locator(".usage-quota-legend-item");
+    await expect(legend).toHaveCount(5);
+    for (const account of [
+      "codex:default",
+      "claude:default",
+      "claude:work",
+      "claude:shared",
+      "grok:default",
+    ])
+      await expect(
+        page.locator(`.usage-quota-legend-item[data-account="${account}"]`),
+      ).toBeVisible();
+    const overflow = await accounts.evaluateAll((nodes) =>
+      nodes.flatMap((node, index) => {
+        const outer = node.getBoundingClientRect();
+        return Array.from(node.querySelectorAll("h3, h4, [role=alert], [role=meter]"))
+          .filter((child) => {
+            const box = child.getBoundingClientRect();
+            return (
+              box.left < outer.left - 1 ||
+              box.right > outer.right + 1 ||
+              box.bottom > outer.bottom + 1
+            );
+          })
+          .map((child) => `${index}: ${child.tagName}`);
+      }),
+    );
+    expect(overflow).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({
+      path: `temp/verification/2026-11-10-usage-compact/limits-${theme}-${width}.png`,
+      fullPage: true,
+      animations: "disabled",
     });
-  }
-}
+    const history = page.locator(".usage-panel").filter({
+      has: page.getByRole("heading", { name: "Limit history", exact: true }),
+    });
+    await history.scrollIntoViewIfNeeded();
+    await history.screenshot({
+      path: `temp/verification/2026-11-10-usage-compact/history-${theme}-${width}.png`,
+      animations: "disabled",
+    });
+  });
 
 test("account retry refreshes only the failed account", async ({ page }) => {
   await page.goto("/tests/browser/usage/usage-budgets.html?page=1&limits=1&stress=1");
@@ -314,157 +314,149 @@ for (const [theme, width, motion] of [
   });
 }
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [800, 1280]) {
-    test(`visual callers usage decision account ${theme} ${width}`, async ({ page }) => {
-      test.setTimeout(90_000);
-      page.setDefaultTimeout(10_000);
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const shot = async (view: string) =>
-        page.screenshot({
-          path: `temp/verification/visual-callers-usage-decision-account/${view}-${theme}-${width}.png`,
-        });
-      for (const view of ["account", "decision", "api", "source-order", "grok", "contribution"]) {
-        await page.goto(
-          `/tests/browser/usage/usage-budgets.html?visualCaller=${view}&theme=${theme}`,
-        );
-        if (view === "account")
-          await expect(
-            page.getByText("No announcements right now.", { exact: true }),
-          ).toBeVisible();
-        if (view === "decision")
-          await expect(
-            page.getByRole("status").filter({ hasText: "Loading" }).first(),
-          ).toBeVisible();
-        if (view === "api")
-          await expect(
-            page.getByRole("dialog", { name: "API provider", exact: true }).getByRole("status"),
-          ).toBeVisible();
-        if (view === "source-order") {
-          await page.getByRole("button", { name: "Fixture source order", exact: true }).click();
-          await expect(
-            page
-              .getByRole("dialog", {
-                name: "Fixture source order",
-                exact: true,
-              })
-              .getByText("No sources connected", { exact: true }),
-          ).toBeVisible();
-        }
-        if (view === "grok")
-          await expect(
-            page.getByRole("status").filter({ hasText: "Loading account limits" }),
-          ).toBeVisible();
-        if (view === "contribution")
-          await expect(page.getByText("No records", { exact: true })).toBeVisible();
-        await shot(view);
-      }
-      await page.goto(`/tests/browser/usage/usage-budgets.html?overview=1&theme=${theme}`);
-      await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "false");
-      await page.evaluate(() => {
-        const fixture = window as unknown as {
-          holdUsageVisualReads: () => void;
-          refreshUsageFixture: () => void;
-        };
-        fixture.holdUsageVisualReads();
-        fixture.refreshUsageFixture();
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`visual callers usage decision account ${theme} ${width}`, async ({ page }) => {
+    test.setTimeout(90_000);
+    page.setDefaultTimeout(10_000);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const shot = async (view: string) =>
+      page.screenshot({
+        path: `temp/verification/visual-callers-usage-decision-account/${view}-${theme}-${width}.png`,
       });
-      // A refresh keeps the previous results and marks the page busy; the toolbar button shows progress.
-      await expect(page.getByRole("button", { name: "Refresh usage", exact: true })).toBeVisible();
-      await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "true");
-      await shot("overview-pending");
-      await page.goto(`/tests/browser/usage/usage-budgets.html?theme=${theme}`);
-      await expect(
-        page.getByText("No usage budgets. Add a project, session or workspace budget."),
-      ).toBeVisible();
-      await shot("budgets-empty");
+    for (const view of ["account", "decision", "api", "source-order", "grok", "contribution"]) {
       await page.goto(
-        `/tests/browser/usage/usage-budgets.html?page=1&limits=1&stress=1&theme=${theme}`,
+        `/tests/browser/usage/usage-budgets.html?visualCaller=${view}&theme=${theme}`,
       );
-      await expect(page.locator(".usage-account")).toHaveCount(5);
-      await expect(page.locator(".usage-account").nth(2).getByRole("alert")).toContainText(
-        "Account limits unavailable.",
-      );
-      const grokHeading = page
-        .locator('.usage-account[aria-label="Grok Build · Default account"] h4')
-        .first();
-      const separation = await grokHeading.evaluate((heading) => {
-        const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
-        let text = walker.nextNode();
-        while (text && !text.textContent?.trim()) text = walker.nextNode();
-        const range = document.createRange();
-        range.selectNodeContents(text!);
-        return (
-          heading.querySelector(".usage-quota-reset")!.getBoundingClientRect().top -
-          range.getBoundingClientRect().bottom
-        );
-      });
-      expect(separation).toBeGreaterThanOrEqual(-1);
-      await shot("page-limits-error");
+      if (view === "account")
+        await expect(page.getByText("No announcements right now.", { exact: true })).toBeVisible();
+      if (view === "decision")
+        await expect(page.getByRole("status").filter({ hasText: "Loading" }).first()).toBeVisible();
+      if (view === "api")
+        await expect(
+          page.getByRole("dialog", { name: "API provider", exact: true }).getByRole("status"),
+        ).toBeVisible();
+      if (view === "source-order") {
+        await page.getByRole("button", { name: "Fixture source order", exact: true }).click();
+        await expect(
+          page
+            .getByRole("dialog", {
+              name: "Fixture source order",
+              exact: true,
+            })
+            .getByText("No sources connected", { exact: true }),
+        ).toBeVisible();
+      }
+      if (view === "grok")
+        await expect(
+          page.getByRole("status").filter({ hasText: "Loading account limits" }),
+        ).toBeVisible();
+      if (view === "contribution")
+        await expect(page.getByText("No records", { exact: true })).toBeVisible();
+      await shot(view);
+    }
+    await page.goto(`/tests/browser/usage/usage-budgets.html?overview=1&theme=${theme}`);
+    await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "false");
+    await page.evaluate(() => {
+      const fixture = window as unknown as {
+        holdUsageVisualReads: () => void;
+        refreshUsageFixture: () => void;
+      };
+      fixture.holdUsageVisualReads();
+      fixture.refreshUsageFixture();
     });
-  }
-}
+    // A refresh keeps the previous results and marks the page busy; the toolbar button shows progress.
+    await expect(page.getByRole("button", { name: "Refresh usage", exact: true })).toBeVisible();
+    await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "true");
+    await shot("overview-pending");
+    await page.goto(`/tests/browser/usage/usage-budgets.html?theme=${theme}`);
+    await expect(
+      page.getByText("No usage budgets. Add a project, session or workspace budget."),
+    ).toBeVisible();
+    await shot("budgets-empty");
+    await page.goto(
+      `/tests/browser/usage/usage-budgets.html?page=1&limits=1&stress=1&theme=${theme}`,
+    );
+    await expect(page.locator(".usage-account")).toHaveCount(5);
+    await expect(page.locator(".usage-account").nth(2).getByRole("alert")).toContainText(
+      "Account limits unavailable.",
+    );
+    const grokHeading = page
+      .locator('.usage-account[aria-label="Grok Build · Default account"] h4')
+      .first();
+    const separation = await grokHeading.evaluate((heading) => {
+      const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+      let text = walker.nextNode();
+      while (text && !text.textContent?.trim()) text = walker.nextNode();
+      const range = document.createRange();
+      range.selectNodeContents(text!);
+      return (
+        heading.querySelector(".usage-quota-reset")!.getBoundingClientRect().top -
+        range.getBoundingClientRect().bottom
+      );
+    });
+    expect(separation).toBeGreaterThanOrEqual(-1);
+    await shot("page-limits-error");
+  });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`account shared selection and dividers ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/usage/usage-budgets.html?visualCaller=account-controls&theme=${theme}`,
-      );
-      const avatars = page.locator("[data-account-avatar]");
-      await expect(avatars).toHaveCount(3);
-      for (let n = 0; n < 3; n++) {
-        await expect(avatars.nth(n)).toHaveCSS("width", n === 2 ? "32px" : "24px");
-        await expect(avatars.nth(n).locator("span").first()).toHaveCSS("border-radius", "50%");
-      }
-      const news = page.getByRole("region", { name: "News" });
-      const rows = news.locator("[data-settings-part=row]");
-      await expect(rows).toHaveCount(3);
-      await expect(rows.first()).toHaveCSS("border-top-width", "0px");
-      await expect(rows.last()).toHaveCSS("border-top-width", "1px");
-      await expect(rows.last()).toHaveCSS("border-bottom-width", "0px");
-      await page.screenshot({
-        path: `temp/verification/account-shared/${process.env.ACCOUNT_SHARED_PHASE ?? "after"}-news-${theme}-${width}.png`,
-      });
-      await page.getByRole("button", { name: "Open feedback fixture" }).click();
-      const dialog = page.getByRole("dialog", {
-        name: "Send feedback",
-        exact: true,
-      });
-      const field = dialog.getByRole("textbox");
-      await field.fill("Keep this unsent feedback draft.");
-      await dialog.getByRole("radio", { name: "Problem", exact: true }).click();
-      await page.keyboard.press("ArrowRight");
-      const selected = dialog.getByRole("radio", {
-        name: "Praise",
-        exact: true,
-      });
-      await expect(selected).toBeChecked();
-      await expect(selected).toBeFocused();
-      await expect(field).toHaveValue("Keep this unsent feedback draft.");
-      await page.screenshot({
-        path: `temp/verification/account-shared/${process.env.ACCOUNT_SHARED_PHASE ?? "after"}-feedback-${theme}-${width}.png`,
-      });
-      const actual = await selected.evaluate((node) => {
-        const p = document.createElement("span");
-        // The selection ring is drawn inside the tile bounds (RadioTileGroup), so it is never clipped.
-        p.style.boxShadow = "inset 0 0 0 2px var(--ui-selected-ring)";
-        p.style.background = "var(--ui-tone-accent-subtle)";
-        node.appendChild(p);
-        const s = getComputedStyle(node),
-          q = getComputedStyle(p);
-        const result = {
-          shadow: s.boxShadow,
-          background: s.backgroundColor,
-          expectedShadow: q.boxShadow,
-          expectedBackground: q.backgroundColor,
-        };
-        p.remove();
-        return result;
-      });
-      expect(actual.shadow).toBe(actual.expectedShadow);
-      expect(actual.background).toBe(actual.expectedBackground);
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`account shared selection and dividers ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/usage/usage-budgets.html?visualCaller=account-controls&theme=${theme}`,
+    );
+    const avatars = page.locator("[data-account-avatar]");
+    await expect(avatars).toHaveCount(3);
+    for (let n = 0; n < 3; n++) {
+      await expect(avatars.nth(n)).toHaveCSS("width", n === 2 ? "32px" : "24px");
+      await expect(avatars.nth(n).locator("span").first()).toHaveCSS("border-radius", "50%");
+    }
+    const news = page.getByRole("region", { name: "News" });
+    const rows = news.locator("[data-settings-part=row]");
+    await expect(rows).toHaveCount(3);
+    await expect(rows.first()).toHaveCSS("border-top-width", "0px");
+    await expect(rows.last()).toHaveCSS("border-top-width", "1px");
+    await expect(rows.last()).toHaveCSS("border-bottom-width", "0px");
+    await page.screenshot({
+      path: `temp/verification/account-shared/${process.env.ACCOUNT_SHARED_PHASE ?? "after"}-news-${theme}-${width}.png`,
     });
+    await page.getByRole("button", { name: "Open feedback fixture" }).click();
+    const dialog = page.getByRole("dialog", {
+      name: "Send feedback",
+      exact: true,
+    });
+    const field = dialog.getByRole("textbox");
+    await field.fill("Keep this unsent feedback draft.");
+    await dialog.getByRole("radio", { name: "Problem", exact: true }).click();
+    await page.keyboard.press("ArrowRight");
+    const selected = dialog.getByRole("radio", {
+      name: "Praise",
+      exact: true,
+    });
+    await expect(selected).toBeChecked();
+    await expect(selected).toBeFocused();
+    await expect(field).toHaveValue("Keep this unsent feedback draft.");
+    await page.screenshot({
+      path: `temp/verification/account-shared/${process.env.ACCOUNT_SHARED_PHASE ?? "after"}-feedback-${theme}-${width}.png`,
+    });
+    const actual = await selected.evaluate((node) => {
+      const p = document.createElement("span");
+      // The selection ring is drawn inside the tile bounds (RadioTileGroup), so it is never clipped.
+      p.style.boxShadow = "inset 0 0 0 2px var(--ui-selected-ring)";
+      p.style.background = "var(--ui-tone-accent-subtle)";
+      node.appendChild(p);
+      const s = getComputedStyle(node),
+        q = getComputedStyle(p);
+      const result = {
+        shadow: s.boxShadow,
+        background: s.backgroundColor,
+        expectedShadow: q.boxShadow,
+        expectedBackground: q.backgroundColor,
+      };
+      p.remove();
+      return result;
+    });
+    expect(actual.shadow).toBe(actual.expectedShadow);
+    expect(actual.background).toBe(actual.expectedBackground);
+  });

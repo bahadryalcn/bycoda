@@ -94,6 +94,7 @@ import {
   type RemoteWorktreeRemovalReview,
 } from "../model/remoteWorktrees";
 import { useRemoteSupports } from "../../connections/public/remoteCapabilities";
+import { tooltipText } from "../../../shared/ui/testing/tooltipText.test-support";
 
 // Deletion is an inline row action; a reasoned disabled state stays focusable (aria-disabled).
 function worktreeDelete(scope: ParentNode, selector: string): HTMLButtonElement | null {
@@ -147,19 +148,6 @@ const button = (text: string) =>
   [...document.querySelectorAll<HTMLButtonElement>("button")].find(
     (node) => node.textContent === text,
   )!;
-
-/** Hovers a control until the shared tooltip opens and returns its text (key caps included). */
-async function tooltipText(element: HTMLElement): Promise<string> {
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerover", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 520));
-  });
-  const text = document.querySelector('[role="tooltip"]')?.textContent ?? "";
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerout", { bubbles: true }));
-  });
-  return text;
-}
 
 /** Visible text of the highlighted working copy option: branch and detail (the path is its hint). */
 function highlightedPath(): string | null {
