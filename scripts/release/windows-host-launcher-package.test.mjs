@@ -30,7 +30,9 @@ test(
             cwd: root,
             encoding: "utf8",
             windowsHide: true,
-            timeout: 10_000,
+            // A hang guard, not a speed claim: the gate starts this Node child beside other
+            // suites, and on a loaded machine its start alone has passed ten seconds.
+            timeout: 60_000,
             stdio: ["ignore", "pipe", "pipe"],
             // Missing Cargo stops the real builder before compiler work or downloads.
             env: {
@@ -77,7 +79,8 @@ test("missing or overlapping prebuilt Windows launcher cannot download or replac
             cwd: root,
             encoding: "utf8",
             windowsHide: true,
-            timeout: 10_000,
+            // The same hang guard as above.
+            timeout: 60_000,
             stdio: ["ignore", "pipe", "pipe"],
             env: { ...process.env, BYCODA_BUILD_MANIFEST: "", BYCODA_HOST_RUNTIME_CACHE: cache },
           },
