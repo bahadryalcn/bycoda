@@ -1,8 +1,43 @@
 import type { HostStore } from "../store";
-import type { CrewRun } from "../../src/features/crews/model/crew";
+import type { CrewDefinition, CrewRun } from "../../src/features/crews/model/crew";
 import type { CrewDefaultsState } from "./crew-defaults";
 
 type CrewState = CrewDefaultsState & { runs: CrewRun[] };
+
+/**
+ * Strips retired fields (such as legacy `preset.allowUnknownCost`) from persisted
+ * `CrewPolicy` objects so strict wire schemas accept historical SQLite rows.
+ */
+function sanitizeCrewPolicy(policy: CrewDefinition["policy"]): CrewDefinition["policy"] {
+  return {
+    maxParallel: policy.maxParallel,
+    maxAssignments: policy.maxAssignments,
+    maxRunMinutes: policy.maxRunMinutes,
+    allowSubagents: policy.allowSubagents === true,
+    ...(policy.delegateApprovals === undefined
+      ? {}
+      : { delegateApprovals: policy.delegateApprovals === true }),
+    ...(policy.runtimeMode === undefined ? {} : { runtimeMode: policy.runtimeMode }),
+  };
+}
+
+function sanitizeCrewDefinition(definition: CrewDefinition): CrewDefinition {
+  if (!definition?.policy) return definition;
+  return { ...definition, policy: sanitizeCrewPolicy(definition.policy) };
+}
+
+function parseStoredDefaults(raw: unknown): CrewDefaultsState {
+  const state = JSON.parse(String(raw)) as CrewDefaultsState;
+  return {
+    ...state,
+    definitions: (state.definitions ?? []).map(sanitizeCrewDefinition),
+  };
+}
+
+function parseStoredRun(raw: unknown): CrewRun {
+  const run = JSON.parse(String(raw)) as CrewRun;
+  return run.definition ? { ...run, definition: sanitizeCrewDefinition(run.definition) } : run;
+}
 
 const legacyKey = "crews.v1";
 const stateKey = "crews.v2.state";
@@ -109,12 +144,12 @@ export async function readCrewProjectState(
   return store.db.readScope(async () => {
     const row = await store.db.prepare("SELECT value FROM metadata WHERE key=?").get(stateKey);
     if (!row) throw new Error("Crew storage is unavailable");
-    const state = JSON.parse(String(row.value));
+    const state = parseStoredDefaults(row.value);
     if (!history) {
       const runs = await store.db
         .prepare("SELECT payload FROM crew_runs_v2 WHERE project_id=? ORDER BY ordinal")
         .all(projectId);
-      return { ...state, runs: runs.map((entry) => JSON.parse(String(entry.payload)) as CrewRun) };
+      return { ...state, runs: runs.map((entry) => parseStoredRun(entry.payload)) };
     }
     const ongoing = await store.db
       .prepare(
@@ -149,8 +184,8 @@ export async function readCrewProjectState(
     const last = finished[history.limit - 1];
     return {
       ...state,
-      runs: [...ongoing, ...finished.slice(0, history.limit)].map(
-        (entry) => JSON.parse(String(entry.payload)) as CrewRun,
+      runs: [...ongoing, ...finished.slice(0, history.limit)].map((entry) =>
+        parseStoredRun(entry.payload),
       ),
       ...(finished.length > history.limit && last
         ? { historyNextCursor: JSON.stringify([Number(last.finished_at), String(last.run_id)]) }
@@ -163,7 +198,7 @@ export async function readCrewDefinitions(store: HostStore): Promise<CrewDefault
   return store.db.readScope(async () => {
     const row = await store.db.prepare("SELECT value FROM metadata WHERE key=?").get(stateKey);
     if (!row) throw new Error("Crew storage is unavailable");
-    return JSON.parse(String(row.value)) as CrewDefaultsState;
+    return parseStoredDefaults(row.value);
   });
 }
 
@@ -174,7 +209,7 @@ export async function readManagedCrewRuns(store: HostStore, projectId: string): 
         "SELECT payload FROM crew_runs_v2 WHERE project_id=? AND status<>'finished' ORDER BY ordinal",
       )
       .all(projectId);
-    return rows.map((row) => JSON.parse(String(row.payload)) as CrewRun);
+    return rows.map((row) => parseStoredRun(row.payload));
   });
 }
 
@@ -186,11 +221,11 @@ export async function readCrewState(store: HostStore): Promise<CrewState> {
   return store.db.scope(async () => {
     const row = await store.db.prepare("SELECT value FROM metadata WHERE key=?").get(stateKey);
     if (!row) throw new Error("Crew storage is unavailable");
-    const state = JSON.parse(String(row.value));
+    const state = parseStoredDefaults(row.value);
     const rows = await store.db
       .prepare("SELECT ordinal,run_id,payload FROM crew_runs_v2 ORDER BY ordinal")
       .all();
-    const runs = rows.map((entry) => JSON.parse(String(entry.payload)) as CrewRun);
+    const runs = rows.map((entry) => parseStoredRun(entry.payload));
     const result: CrewState = { ...state, runs };
     // Only a contiguous layout can be written back row by row; otherwise the full path repairs it.
     if (rows.every((entry, index) => Number(entry.ordinal) === index)) {
@@ -274,7 +309,7 @@ export async function readCrewSchedulerRuns(store: HostStore): Promise<CrewRun[]
       OR json_type(payload,'$.routingWait')='object')
     ORDER BY ordinal`)
     .all();
-  return rows.map((row) => JSON.parse(String(row.payload)) as CrewRun);
+  return rows.map((row) => parseStoredRun(row.payload));
 }
 
 export async function readCrewSchedulerRun(store: HostStore, id: string) {
@@ -282,16 +317,14 @@ export async function readCrewSchedulerRun(store: HostStore, id: string) {
   const row = await store.db
     .prepare("SELECT ordinal,payload FROM crew_runs_v2 WHERE run_id=? ORDER BY ordinal LIMIT 1")
     .get(id);
-  return row
-    ? { ordinal: Number(row.ordinal), run: JSON.parse(String(row.payload)) as CrewRun }
-    : undefined;
+  return row ? { ordinal: Number(row.ordinal), run: parseStoredRun(row.payload) } : undefined;
 }
 
 export async function readCrewRun(store: HostStore, id: string): Promise<CrewRun | undefined> {
   const row = await store.db
     .prepare("SELECT payload FROM crew_runs_v2 WHERE run_id=? ORDER BY ordinal LIMIT 1")
     .get(id);
-  return row ? (JSON.parse(String(row.payload)) as CrewRun) : undefined;
+  return row ? parseStoredRun(row.payload) : undefined;
 }
 
 export async function patchCrewSchedulerRun(
@@ -321,6 +354,6 @@ export async function readActiveCrewRuns(store: HostStore, limit: number): Promi
         "SELECT payload FROM crew_runs_v2 WHERE status IN ('active','paused') ORDER BY ordinal LIMIT ?",
       )
       .all(limit);
-    return rows.map((row) => JSON.parse(String(row.payload)) as CrewRun);
+    return rows.map((row) => parseStoredRun(row.payload));
   });
 }

@@ -36,7 +36,7 @@ const account = z.strictObject({
   label: z.string(),
   duplicateOf: z.string().max(80).optional(),
   color: z.string().optional(),
-  kind: z.enum(["personal", "work"]).optional(),
+  kind: z.enum(["personal", "work", "shared"]).optional(),
   derivedKind: z.enum(["personal", "work"]).optional(),
   status: z.enum(["ready", "signed-out", "unknown"]).optional(),
 });
@@ -44,6 +44,8 @@ export const HostModelAccountsSchema = z.strictObject({
   codex: z.array(account).optional(),
   claude: z.array(account).optional(),
   grok: z.array(account).optional(),
+  opencode: z.array(account).optional(),
+  antigravity: z.array(account).optional(),
 });
 export const ModelsListResultSchema = z.strictObject({
   models: z.record(z.string(), z.array(CatalogModelSchema)),

@@ -51,7 +51,7 @@ export type HostProviderAccountCatalog = Partial<
       id: string;
       label: string;
       color: string;
-      kind?: "personal" | "work";
+      kind?: "personal" | "work" | "shared";
       derivedKind?: "personal" | "work";
       /** The CLI's own profile is signed in to this listed account. */
       duplicateOf?: string;

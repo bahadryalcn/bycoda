@@ -24,6 +24,16 @@ import {
 vi.mock("../../providers/public/providerAccounts", () => ({
   DEFAULT_PROVIDER_ACCOUNT_ID: "default",
   supportsProviderAccounts: (harness: string) => harness === "codex" || harness === "claude",
+  isSharedCliAccountProvider: (harness: string) =>
+    harness === "opencode" || harness === "antigravity",
+  isProviderAccountKind: (value: unknown) =>
+    value === "personal" || value === "work" || value === "shared",
+  sharedCliAccount: (provider: "opencode" | "antigravity") => ({
+    id: "default",
+    provider,
+    label: "",
+    kind: "personal",
+  }),
   providerAccounts: () => [
     { id: "local-secret", label: "Local" },
     { id: "w", label: "Work", kind: "personal" },
@@ -658,4 +668,66 @@ it("applies AI-proposed delegation overrides while falling back per-field and cl
   );
   expect(decodeAdvisor(partial.routing.delegation.global.crossAdvisor)?.model).toBe("frontier");
   expect(partial.routing.delegation.global.crossSubagentMaxEffort).toBe("low");
+});
+
+it("deduplicates effort-suffixed Antigravity models, respects Personal/Work/Shared kind, and prunes stale unavailable rows", () => {
+  const antigravitySource: ModelSource = {
+    modelsFor: (harness) =>
+      harness === "antigravity"
+        ? [
+            { id: "antigravity:gemini-4-neon", harness: "antigravity", name: "Gemini 4 Neon" },
+            {
+              id: "antigravity:gemini-4-neon-high",
+              harness: "antigravity",
+              name: "Gemini 4 Neon (High)",
+            },
+            {
+              id: "antigravity:gemini-4-hydrogen",
+              harness: "antigravity",
+              name: "Gemini 4 Hydrogen",
+            },
+            { id: "disabled", harness: "antigravity", name: "Disabled Model" },
+          ]
+        : [],
+    available: (harness) => harness === "antigravity",
+    probed: () => true,
+    refresh: vi.fn(),
+    resolve: vi.fn(),
+    find: vi.fn(),
+  };
+  const found = setupCandidates(antigravitySource);
+  expect(found.map((c) => c.target.model)).toEqual([
+    "antigravity:gemini-4-neon",
+    "antigravity:gemini-4-hydrogen",
+  ]);
+  expect(found[0]?.account?.kind).toBe("personal");
+  expect(found[0]?.target.providerAccountId).toBeUndefined();
+
+  const plan = rulePlan(found, names);
+  // Personal Antigravity stays in Personal pool and is excluded from Work pool.
+  expect(plan.pools.some((pool) => pool.name === "Personal")).toBe(true);
+  expect(plan.pools.some((pool) => pool.name === "Work")).toBe(false);
+
+  const base = draft();
+  base.routing.entries.push(
+    {
+      id: "stale-retired",
+      harness: "antigravity",
+      model: "antigravity:gemini-3.8-flash",
+      modelSettings: {},
+      unknownLimit: "use",
+    },
+    {
+      id: "stale-disabled",
+      harness: "antigravity",
+      model: "disabled",
+      modelSettings: {},
+      unknownLimit: "use",
+    },
+  );
+  const next = applySmartSetup(base, found, plan, antigravitySource);
+  expect(next.routing.entries.map((entry) => entry.model)).toEqual([
+    "antigravity:gemini-4-neon",
+    "antigravity:gemini-4-hydrogen",
+  ]);
 });

@@ -6,6 +6,7 @@ import { HostStore } from "../store";
 import { HostCrews } from "./crews";
 import {
   initializeCrewSchedulerProjection,
+  readCrewProjectState,
   readCrewState,
   writeCrewState,
 } from "./crew-scheduler-projection";
@@ -442,4 +443,25 @@ it("rolls back interrupted startup backfill without publishing partial schema or
     .prepare("SELECT payload FROM crew_runs_v2 WHERE status='active'")
     .all();
   expect(projected.map((row) => JSON.parse(String(row.payload)))).toEqual([run("live")]);
+});
+
+it("strips retired legacy policy fields like preset.allowUnknownCost when reading stored crews", async () => {
+  const store = new HostStore(":memory:");
+  await store.ready;
+  cleanups.push(() => store.close());
+  const legacyDef = {
+    ...run("live").definition,
+    policy: {
+      ...run("live").definition.policy,
+      preset: { allowUnknownCost: true },
+    },
+  };
+  const legacyRun = { ...run("live"), definition: legacyDef };
+  await store.db
+    .prepare("INSERT INTO metadata(key,value) VALUES('crews.v1',?)")
+    .run(JSON.stringify({ agents: [], definitions: [legacyDef], runs: [legacyRun] }));
+  await initializeCrewSchedulerProjection(store);
+  const projectState = await readCrewProjectState(store, "project");
+  expect(projectState.definitions[0]!.policy).not.toHaveProperty("preset");
+  expect(projectState.runs[0]!.definition.policy).not.toHaveProperty("preset");
 });

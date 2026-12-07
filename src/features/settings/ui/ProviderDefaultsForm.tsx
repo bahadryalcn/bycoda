@@ -20,7 +20,11 @@ import {
   defaultProviderAccountId,
   supportsProviderAccounts,
 } from "../../providers/public/providerAccounts";
-import { getAllRateLimits, subscribeRateLimits } from "../../providers/public/rateLimitsCache";
+import {
+  getAllRateLimits,
+  loadRateLimits,
+  subscribeRateLimits,
+} from "../../providers/public/rateLimitsCache";
 import { HARNESSES } from "../../sessions";
 import { offeredDelegationSetting } from "../../sessions/public/claudeAdvisor";
 import {
@@ -155,6 +159,23 @@ export function ProviderDefaultsForm({
     getAllRateLimits,
     getAllRateLimits,
   );
+  // Re-verify any cached signed-out accounts when Defaults opens so an account signed in
+  // elsewhere does not keep showing a stale "Not signed in" label in the helper pickers.
+  const signedOutSignature = [...signedOutAccountKeys(delegationUsage)].sort().join(",");
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- re-checks stale signed-out accounts against live auth when Defaults renders
+  useEffect(() => {
+    if (!signedOutSignature) return;
+    for (const key of signedOutSignature.split(",")) {
+      const [provider, account] = key.split(":");
+      if (
+        (provider === "claude" || provider === "codex" || provider === "grok") &&
+        account &&
+        isHarnessAvailable(provider)
+      ) {
+        void loadRateLimits(provider, account, true).catch(() => undefined);
+      }
+    }
+  }, [signedOutSignature]);
   const models = modelsFor(harness);
   const available = isHarnessAvailable(harness);
   const current =

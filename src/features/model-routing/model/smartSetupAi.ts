@@ -254,8 +254,8 @@ export function buildSetupPrompt(
     "benefit-per-cost ranking. Start from it and improve it, don't just copy it. Intelligence is 1-5, cost 1-4 (4 most expensive). " +
     "The same model on several accounts is listed once per account; spread work across accounts so one account's quota is not the only option. " +
     "Keep each pool selective. The main order keeps models used by pools plus the best fallback in each tier per account. " +
-    `Accounts have kind work, personal or unknown. Work projects never run on personal accounts and personal projects never on work accounts; ` +
-    `shared accounts serve both. Decide each unknown account's kind from its label (shared when it says neither). When any account is work or personal, ` +
+    `Accounts have kind work, personal, shared or unknown. Work projects never run on personal accounts and personal projects never on work accounts; ` +
+    `shared accounts serve both. Keep explicit work, personal and shared kinds; decide only unknown accounts' kind from their label (shared when it says neither). When any account is work or personal, ` +
     `create pools named ${JSON.stringify(names.work)} (work + shared accounts) and ${JSON.stringify(names.personal)} (personal + shared accounts). ` +
     `Create groups for capability and reasoning effort, such as ${JSON.stringify(names.smartest)}, ${JSON.stringify(names.balanced)} and ${JSON.stringify(names.light)}. Never create a Fast or Ultrafast group. ` +
     `A pool may include other pools by name (no loops). At most ${MAX_POOLS} pools. Bind every role to a pool or "order". ` +

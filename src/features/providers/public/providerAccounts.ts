@@ -15,6 +15,7 @@ export {
   saveSharedCliAccount,
   editProviderAccount,
   saveTerminalProviderAccount,
+  isProviderAccountKind,
   isSharedCliAccountProvider,
   isTerminalProviderAccount,
   newProviderAccount,
@@ -25,6 +26,7 @@ export {
 } from "../model/providerAccounts";
 export type {
   ProviderAccount,
+  ProviderAccountKind,
   ProviderAccountProvider,
   SharedCliAccount,
   SharedCliAccountProvider,

@@ -116,6 +116,8 @@ export const HOST_COMMANDS = new Set([
   "list_skill_start_costs",
   "skill_policy_get",
   "skill_policy_set",
+  "skill_groups_get",
+  "skill_groups_set",
   "list_claude_commands",
   "skill_export",
   "skill_delete",
@@ -166,6 +168,8 @@ const MACHINE_COMMANDS = new Set([
   "skill_delete",
   "skill_policy_get",
   "skill_policy_set",
+  "skill_groups_get",
+  "skill_groups_set",
 ]);
 
 /** Runs a skill command on a given machine without a project path, with the

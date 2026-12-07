@@ -5,17 +5,19 @@ import { Modal, ModalFooter, ModalActions } from "../../../shared/ui/Modal";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
 import { Text } from "../../../shared/ui/Text";
-import { UserRound, Briefcase } from "../../../shared/ui/icons";
+import { UserRound, Briefcase, UsersRound } from "../../../shared/ui/icons";
 import { t, useLocale } from "../../../shared/i18n";
 import { HARNESS_TITLE } from "../../sessions";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { ProviderAccountSubtitle } from "./ProviderAccountSubtitle";
 import type { ProviderAccountIdentity } from "../model/providerAccountIdentity";
 import { AccountColorPicker } from "./AccountColorPicker";
-import type {
-  ProviderAccountProvider,
-  ProviderAccountColor,
-  SharedCliAccountProvider,
+import {
+  isProviderAccountKind,
+  type ProviderAccountColor,
+  type ProviderAccountKind,
+  type ProviderAccountProvider,
+  type SharedCliAccountProvider,
 } from "../model/providerAccounts";
 
 export type AccountEditor = {
@@ -26,7 +28,7 @@ export type AccountEditor = {
   existing?: { identity: ProviderAccountIdentity | null };
   label: string;
   color?: ProviderAccountColor;
-  kind?: "personal" | "work";
+  kind?: ProviderAccountKind;
 };
 
 export function ProviderAccountDialog(props: ComponentProps<typeof ProviderAccountEditor>) {
@@ -172,9 +174,19 @@ export function ProviderAccountEditor({
                   ),
                   disabled: working,
                 },
+                {
+                  value: "shared",
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <UsersRound className="icon-sm" aria-hidden />
+                      {t("Shared")}
+                    </span>
+                  ),
+                  disabled: working,
+                },
               ]}
               onValueChange={(kind) => {
-                if (kind === "personal" || kind === "work") onMetadata({ kind });
+                if (isProviderAccountKind(kind)) onMetadata({ kind });
               }}
             />
           </div>

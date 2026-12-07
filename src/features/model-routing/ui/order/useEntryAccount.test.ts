@@ -3,10 +3,12 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import {
+  editProviderAccount,
   renameProviderAccount,
   saveProviderAccount,
+  saveSharedCliAccount,
 } from "../../../providers/model/providerAccounts";
-import { useEntryAccount, type EntryAccount } from "./useEntryAccount";
+import { entryAccountKind, useEntryAccount, type EntryAccount } from "./useEntryAccount";
 import { LOCAL_MODEL_SOURCE, ModelSourceContext } from "../../../sessions/public/modelSource";
 
 /**
@@ -59,11 +61,23 @@ it("follows store writes to the selected account", () => {
   );
 });
 
-it("returns no account for shared harnesses", () => {
-  render({ harness: "opencode" as Entry["harness"] });
+it("tracks Personal, Work and Shared kinds for Antigravity, OpenCode and profile accounts", () => {
+  render({ harness: "antigravity" as Entry["harness"] });
   expect(renders.at(-1)!.supported).toBe(false);
-  expect(renders.at(-1)!.accounts).toEqual([]);
-  expect(renders.at(-1)!.account).toBeUndefined();
+  expect(renders.at(-1)!.kind).toBe("personal");
+  expect(entryAccountKind({ harness: "antigravity" })).toBe("personal");
+
+  act(() => saveSharedCliAccount({ provider: "antigravity", kind: "work" }));
+  expect(renders.at(-1)!.kind).toBe("work");
+  expect(entryAccountKind({ harness: "antigravity" })).toBe("work");
+
+  act(() => saveSharedCliAccount({ provider: "antigravity", kind: "shared" }));
+  expect(renders.at(-1)!.kind).toBeUndefined();
+  expect(entryAccountKind({ harness: "antigravity" })).toBeUndefined();
+
+  act(() => void saveProviderAccount({ id: "account-s", provider: "claude", label: "Shared" }));
+  act(() => void editProviderAccount("claude", "account-s", { label: "Shared", kind: "shared" }));
+  expect(entryAccountKind({ harness: "claude", providerAccountId: "account-s" })).toBeUndefined();
 });
 
 it("uses the selected Host's account identity and leaves unreported accounts unknown", () => {

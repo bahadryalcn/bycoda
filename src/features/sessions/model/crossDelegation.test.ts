@@ -783,7 +783,7 @@ describe("the account an advisor is saved with", () => {
     ]);
   });
 
-  it("shows no account's status on Chat's account in defaults that many chats share", () => {
+  it("lists only real accounts without synthetic Chat's account rows in shared defaults", () => {
     const overrides = {
       currentAccountId: "default",
       signedOutAccounts: new Set(["claude:default"]),
@@ -795,11 +795,10 @@ describe("the account an advisor is saved with", () => {
         .map((option) => option.label);
     expect(labels()[0]).toBe("Claude Code · Opus 5.5 · Main · Not signed in");
     expect(labels(false)).toEqual([
-      "Claude Code · Opus 5.5 · Chat's account",
-      "Claude Code · Sonnet 5 · Chat's account",
-      // The page's account can be chosen too, and comes first.
       "Claude Code · Opus 5.5 · Main · Not signed in",
       "Claude Code · Sonnet 5 · Main · Not signed in",
+      "Claude Code · Opus 5.5 · Work",
+      "Claude Code · Sonnet 5 · Work",
     ]);
   });
 

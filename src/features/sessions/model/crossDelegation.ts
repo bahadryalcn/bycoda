@@ -275,11 +275,32 @@ function advisorRows(
   const canonical = (id: string | undefined) =>
     profiles?.find((account) => account.id === id)?.duplicateOf ?? id;
   const accounts = [...new Set(named.map((choice) => canonical(choice.ref.providerAccountId)))];
-  const own = input.chatAccountKnown === false ? undefined : input.currentAccountId;
-  const matchingAccount = canonical(own) ?? (accounts.length === 1 ? accounts[0] : undefined);
-  const onlyChatAccount = accounts.length === 1 && accounts[0] === matchingAccount;
   const labelWith = (model: string, account?: string, detail?: string) =>
     [HARNESS_TITLE.claude, model, account, detail].filter(Boolean).join(" · ");
+  // When no single chat account is active (e.g. Defaults for all accounts/providers),
+  // list only the owner's real accounts rather than synthetic "Chat's account" rows.
+  if (input.chatAccountKnown === false) {
+    const order = ({ ref }: DelegationChoice) =>
+      ref.providerAccountId === input.currentAccountId
+        ? -1
+        : accounts.indexOf(canonical(ref.providerAccountId));
+    const singleAccount = accounts.length === 1;
+    const rows = named
+      .sort((a, b) => order(a) - order(b))
+      .map((choice) =>
+        singleAccount
+          ? {
+              ...choice,
+              accountLabel: undefined,
+              label: labelWith(choice.modelLabel, undefined, choice.detail),
+            }
+          : choice,
+      );
+    return [...rows, ...others];
+  }
+  const own = input.currentAccountId;
+  const matchingAccount = canonical(own) ?? (accounts.length === 1 ? accounts[0] : undefined);
+  const onlyChatAccount = accounts.length === 1 && accounts[0] === matchingAccount;
   const pin =
     saved?.harness === "claude" &&
     saved.accountChosen &&
@@ -536,7 +557,20 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
   };
   const chosenAdvisor = savedAdvisor ?? legacyAdvisor;
   const advisorChoices = advisorRows(choices, input, chosenAdvisor);
-  const advisorKeyOf = (ref: DelegateModelRef) => advisorKey(ref, input);
+  const advisorKeyOf = (ref: DelegateModelRef) => {
+    if (
+      input.chatAccountKnown === false &&
+      advisorFollowsChat(input.current.harness, ref) &&
+      !advisorChoices.some((choice) => choice.followsChat)
+    ) {
+      const profiles = knownAccounts("claude", input);
+      const fallbackAccount =
+        input.currentAccountId ?? (profiles ? clearDefaultAccountId(profiles) : undefined);
+      if (fallbackAccount)
+        return savedKey({ ...ref, providerAccountId: fallbackAccount, accountChosen: true }, input);
+    }
+    return advisorKey(ref, input);
+  };
   const pickOf = (ref: DelegateModelRef): Pick<DelegationOption, "chatValue" | "namedValue"> =>
     advisorFollowsChat(input.current.harness, ref)
       ? { chatValue: refValue({ harness: ref.harness, model: ref.model }) }

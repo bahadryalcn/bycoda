@@ -57,12 +57,18 @@ export function isSharedCliAccountProvider(
   return SHARED_CLI_ACCOUNT_PROVIDERS.some((candidate) => candidate === provider);
 }
 
+export type ProviderAccountKind = "personal" | "work" | "shared";
+
+export function isProviderAccountKind(value: unknown): value is ProviderAccountKind {
+  return value === "personal" || value === "work" || value === "shared";
+}
+
 export type SharedCliAccount = {
   id: typeof DEFAULT_PROVIDER_ACCOUNT_ID;
   provider: SharedCliAccountProvider;
   /** Owner label; empty until named, so callers show the provider's name. */
   label: string;
-  kind?: "personal" | "work";
+  kind?: ProviderAccountKind;
   color?: ProviderAccountColor;
 };
 
@@ -95,7 +101,7 @@ export type ProviderAccount = {
   /** Another profile verified to have the same sign-in. The profile itself still exists. */
   duplicateOf?: string;
   /** Explicit type. Legacy data without a type resolves to Personal. */
-  kind?: "personal" | "work";
+  kind?: ProviderAccountKind;
   /** Palette token; unset accounts get a stable colour derived from the id. */
   color?: ProviderAccountColor;
 };
@@ -108,7 +114,7 @@ export function sharedCliAccount(provider: SharedCliAccountProvider): SharedCliA
     id: DEFAULT_PROVIDER_ACCOUNT_ID,
     provider,
     label: cleanLabel(entry.label),
-    kind: entry.kind === "work" ? "work" : "personal",
+    kind: isProviderAccountKind(entry.kind) ? entry.kind : "personal",
     ...(validAccountColor(entry.color) ? { color: entry.color } : {}),
   };
 }
@@ -209,7 +215,7 @@ export function providerAccounts(provider: ProviderAccountProvider): ProviderAcc
     if (!authoritative && id === DEFAULT_PROVIDER_ACCOUNT_ID) {
       if (label && !foundDefault) {
         defaultLabel = label;
-        if (account.kind === "personal" || account.kind === "work") defaultKind = account.kind;
+        if (isProviderAccountKind(account.kind)) defaultKind = account.kind;
         foundDefault = true;
       }
       return [];
@@ -223,7 +229,7 @@ export function providerAccounts(provider: ProviderAccountProvider): ProviderAcc
         id,
         provider,
         label,
-        ...(account.kind === "personal" || account.kind === "work" ? { kind: account.kind } : {}),
+        ...(isProviderAccountKind(account.kind) ? { kind: account.kind } : {}),
         ...(authoritative && account.isDefault ? { isDefault: true } : {}),
         ...(authoritative && validAccountColor(account.color) ? { color: account.color } : {}),
       },
@@ -338,12 +344,11 @@ export function renameProviderAccount(
 export function editProviderAccount(
   provider: ProviderAccountProvider,
   accountId: string,
-  metadata: { label: string; color?: ProviderAccountColor; kind?: "personal" | "work" },
+  metadata: { label: string; color?: ProviderAccountColor; kind?: ProviderAccountKind },
 ): boolean {
   const label = cleanLabel(metadata.label);
   if (!label || (metadata.color !== undefined && !validAccountColor(metadata.color))) return false;
-  if (metadata.kind !== undefined && metadata.kind !== "personal" && metadata.kind !== "work")
-    return false;
+  if (metadata.kind !== undefined && !isProviderAccountKind(metadata.kind)) return false;
   const accounts = providerAccounts(provider);
   if (!accounts.some((account) => account.id === accountId)) return false;
   const stored = readRecord<StoredAccounts>(ACCOUNTS_KEY);
@@ -387,7 +392,7 @@ function serializeProviderAccounts(accounts: ProviderAccount[]): ProviderAccount
         id: account.id,
         provider: account.provider,
         label,
-        ...(account.kind === "personal" || account.kind === "work" ? { kind: account.kind } : {}),
+        ...(isProviderAccountKind(account.kind) ? { kind: account.kind } : {}),
         ...(account.isDefault ? { isDefault: true } : {}),
         ...(validAccountColor(account.color) ? { color: account.color } : {}),
       },

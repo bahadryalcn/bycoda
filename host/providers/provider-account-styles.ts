@@ -1,11 +1,16 @@
 import {
+  isProviderAccountKind,
   PROVIDER_ACCOUNT_COLORS,
   providerAccountColorValue,
+  type ProviderAccountKind,
 } from "../../src/features/providers/model/providerAccounts";
 import { hostImplicitAccount } from "../../src/shared/model/helperSettings";
 import type { HostStore } from "../store";
 
-type Provider = "codex" | "claude" | "grok";
+const PROFILE_STYLE_PROVIDERS = ["codex", "claude", "grok"] as const;
+const SHARED_CLI_STYLE_PROVIDERS = ["opencode", "antigravity"] as const;
+const STYLE_PROVIDERS = [...PROFILE_STYLE_PROVIDERS, ...SHARED_CLI_STYLE_PROVIDERS] as const;
+type Provider = (typeof STYLE_PROVIDERS)[number];
 /** What the owner named and coloured in the desktop; colour is a palette id. */
 export type ProviderAccountStyles = Partial<
   Record<
@@ -17,7 +22,7 @@ export type ProviderAccountStyles = Partial<
         duplicateOf?: string;
         label?: string;
         color?: string;
-        kind?: "personal" | "work";
+        kind?: ProviderAccountKind;
         derivedKind?: "personal" | "work";
       }
     >
@@ -32,7 +37,7 @@ const MAX_ACCOUNTS = 128;
 export function parseProviderAccountStyles(raw: unknown): ProviderAccountStyles {
   const result: ProviderAccountStyles = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return result;
-  for (const provider of ["codex", "claude", "grok"] as const) {
+  for (const provider of STYLE_PROVIDERS) {
     const entries = (raw as Record<string, unknown>)[provider];
     if (!entries || typeof entries !== "object" || Array.isArray(entries)) continue;
     const styles: Record<
@@ -42,7 +47,7 @@ export function parseProviderAccountStyles(raw: unknown): ProviderAccountStyles 
         duplicateOf?: string;
         label?: string;
         color?: string;
-        kind?: "personal" | "work";
+        kind?: ProviderAccountKind;
         derivedKind?: "personal" | "work";
       }
     > = {};
@@ -64,8 +69,7 @@ export function parseProviderAccountStyles(raw: unknown): ProviderAccountStyles 
         alias ||
         cleaned ||
         palette ||
-        kind === "personal" ||
-        kind === "work" ||
+        isProviderAccountKind(kind) ||
         derivedKind === "personal" ||
         derivedKind === "work"
       )
@@ -73,7 +77,7 @@ export function parseProviderAccountStyles(raw: unknown): ProviderAccountStyles 
           ...(typeof isDefault === "boolean" ? { isDefault } : {}),
           ...(alias ? { duplicateOf: alias } : {}),
           ...(cleaned ? { label: cleaned } : {}),
-          ...(kind === "personal" || kind === "work" ? { kind } : {}),
+          ...(isProviderAccountKind(kind) ? { kind } : {}),
           ...(derivedKind === "personal" || derivedKind === "work" ? { derivedKind } : {}),
           ...(palette ? { color: color as string } : {}),
         };
@@ -123,14 +127,14 @@ export function applyProviderAccountStyles<
         id: string;
         label: string;
         color?: string;
-        kind?: "personal" | "work";
+        kind?: ProviderAccountKind;
         derivedKind?: "personal" | "work";
       }[]
     >
   >,
 >(catalog: T, styles: ProviderAccountStyles): T {
   const result: T = { ...catalog };
-  for (const provider of ["codex", "claude", "grok"] as const) {
+  for (const provider of PROFILE_STYLE_PROVIDERS) {
     const accounts = catalog[provider];
     if (!accounts) continue;
     result[provider] = accounts.map((account) => {
@@ -154,6 +158,26 @@ export function applyProviderAccountStyles<
           : {}),
       };
     }) as never;
+  }
+  for (const provider of SHARED_CLI_STYLE_PROVIDERS) {
+    const style = styles[provider]?.default;
+    if (!style) continue;
+    result[provider] = [
+      {
+        id: "default",
+        label: style.label ?? "",
+        ...(style.kind ? { kind: style.kind } : {}),
+        ...(style.color
+          ? {
+              color: providerAccountColorValue({
+                provider,
+                id: "default",
+                color: style.color as never,
+              }),
+            }
+          : {}),
+      },
+    ] as never;
   }
   return result;
 }

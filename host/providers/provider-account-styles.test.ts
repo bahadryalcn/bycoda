@@ -104,3 +104,26 @@ it("names the account a helper without one means, and none when that is unclear"
   expect(styles({ work: { isDefault: true } })).toBe("work");
   expect(styles({ work: { isDefault: true }, home: { isDefault: false } })).toBeUndefined();
 });
+
+it("persists Shared kind and shared CLI provider styles through catalog metadata", () => {
+  const styles = parseProviderAccountStyles({
+    claude: { shared: { label: "Team", kind: "shared" } },
+    antigravity: { default: { label: "Antigravity", kind: "personal", color: "green" } },
+    opencode: { default: { label: "OpenCode", kind: "shared" } },
+  });
+  expect(styles.claude?.shared).toEqual({ label: "Team", kind: "shared" });
+  expect(styles.antigravity?.default).toEqual({
+    label: "Antigravity",
+    kind: "personal",
+    color: "green",
+  });
+  expect(styles.opencode?.default).toEqual({ label: "OpenCode", kind: "shared" });
+  const accounts = applyProviderAccountStyles(
+    { claude: [{ id: "shared", label: "Claude" }] },
+    styles,
+  );
+  const parsed = ModelsListResultSchema.parse({ models: {}, errors: {}, accounts });
+  expect(parsed.accounts?.claude?.[0]?.kind).toBe("shared");
+  expect(parsed.accounts?.antigravity?.[0]?.kind).toBe("personal");
+  expect(parsed.accounts?.opencode?.[0]?.kind).toBe("shared");
+});

@@ -99,6 +99,17 @@ vi.mock("../../../providers/public/providerAccounts", async (importOriginal) => 
     await importOriginal<typeof import("../../../providers/public/providerAccounts")>()
   ).accountDisplayLabel,
   subscribeProviderAccounts: () => () => {},
+  providerAccountsStorageRevision: () => "1",
+  isSharedCliAccountProvider: (harness: string) =>
+    harness === "opencode" || harness === "antigravity",
+  isProviderAccountKind: (value: unknown) =>
+    value === "personal" || value === "work" || value === "shared",
+  sharedCliAccount: (provider: "opencode" | "antigravity") => ({
+    id: "default",
+    provider,
+    label: "",
+    kind: "personal",
+  }),
   providerAccounts: () => [
     { id: "default", label: "Default account" },
     { id: "work", label: "Work login", kind: "work" },

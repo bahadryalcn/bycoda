@@ -1,4 +1,5 @@
 import {
+  isProviderAccountKind,
   providerAccounts,
   PROVIDER_ACCOUNT_PROVIDERS,
   PROVIDER_ACCOUNT_COLORS,
@@ -148,21 +149,18 @@ export function createProviderAccountControl(
       save = () => deps.color(provider, accountId, color ?? undefined);
     } else if (change.kind === "accountKind") {
       exact(change, ["kind", "accountKind"]);
-      if (
-        change.accountKind !== null &&
-        change.accountKind !== "personal" &&
-        change.accountKind !== "work"
-      )
+      if (change.accountKind !== null && !isProviderAccountKind(change.accountKind))
         throw Error("Invalid account kind");
       const account = deps
         .accounts()
         .find((row) => row.provider === provider && row.id === accountId);
       if (!account || !deps.edit) throw Error("Account metadata unavailable");
+      const nextKind = isProviderAccountKind(change.accountKind) ? change.accountKind : "personal";
       save = () =>
         deps.edit!(provider, accountId, {
           label: account.label,
           color: account.color,
-          kind: change.accountKind === "work" ? "work" : "personal",
+          kind: nextKind,
         });
     } else if (change.kind === "default") {
       exact(change, ["kind", "confirm"]);

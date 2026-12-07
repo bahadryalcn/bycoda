@@ -8,7 +8,7 @@ import { SettingsFeedback, SettingsSaveBar } from "../../../../shared/ui/setting
 import { Tab, TabList, TabPanel, Tabs } from "../../../../shared/ui/Tabs";
 import { TabDirtyDot } from "../../../../shared/ui/TabLabel";
 import {
-  providerAccounts,
+  providerAccountsStorageRevision,
   subscribeProviderAccounts,
 } from "../../../providers/public/providerAccounts";
 import { loadUsageLimitFailover } from "../../../settings/public/settings";
@@ -102,8 +102,7 @@ function OrderSettingsLoader({
   );
 }
 
-const accountsSnapshot = () =>
-  JSON.stringify([providerAccounts("claude"), providerAccounts("codex"), providerAccounts("grok")]);
+const accountsSnapshot = providerAccountsStorageRevision;
 
 function OrderSettingsForm({
   machineId,

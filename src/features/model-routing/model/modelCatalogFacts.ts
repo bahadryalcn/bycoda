@@ -61,12 +61,13 @@ function normalize(modelId: string): string {
     .replace(/^claude-/, "");
 }
 
-/** Live catalog family of a model id: dots become dashes and a dated or `-latest` suffix goes. */
+/** Live catalog family of a model id: dots become dashes and a dated, `-latest` or effort suffix goes. */
 function liveFamilies(modelId: string): string[] {
   const id = normalize(modelId)
     .replace(/\./g, "-")
     .replace(/-(?:\d{8}|latest)$/, "");
-  return [id, `claude-${id}`];
+  const withoutEffort = id.replace(/-(?:minimal|low|medium|high|xhigh|max)$/, "");
+  return [...new Set([id, `claude-${id}`, withoutEffort, `claude-${withoutEffort}`])];
 }
 
 /** Score on the researched scale for a model only the live catalog rates. */

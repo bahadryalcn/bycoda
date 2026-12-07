@@ -476,7 +476,6 @@ export function ProviderAccountsSettings({
                   const removing = working === `remove:${provider}:${account.id}`;
                   const signingIn = working === `signin:${provider}:${account.id}`;
                   const identity = identities[identityKey(account)];
-                  const work = account.kind === "work";
                   const limits = usage.usage[accountUsageKey(account)];
                   const signedOut = Boolean(limits && canSignIn(limits));
                   const duplicateOf = duplicates[identityKey(account)];
@@ -532,7 +531,16 @@ export function ProviderAccountsSettings({
                             tone="secondary"
                             wrap
                           />
-                          <AccountKindTag tag={work ? t("Work") : t("Personal")} work={work} />
+                          <AccountKindTag
+                            tag={
+                              account.kind === "work"
+                                ? t("Work")
+                                : account.kind === "shared"
+                                  ? t("Shared")
+                                  : t("Personal")
+                            }
+                            kind={account.kind ?? "personal"}
+                          />
                         </Text>
                         {exhausted ? (
                           <Text

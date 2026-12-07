@@ -29,7 +29,7 @@ type Account = {
   id: string;
   label: string;
   color: string;
-  kind?: "personal" | "work";
+  kind?: "personal" | "work" | "shared";
   derivedKind?: "personal" | "work";
 };
 
@@ -37,7 +37,7 @@ export type AccountLimit = {
   id: string;
   label: string;
   color: string;
-  kind?: "personal" | "work";
+  kind?: "personal" | "work" | "shared";
   derivedKind?: "personal" | "work";
   reading: WindowReading;
 };
@@ -53,7 +53,7 @@ export type AccountStatus = {
   id: string;
   label: string;
   color: string;
-  kind?: "personal" | "work";
+  kind?: "personal" | "work" | "shared";
   derivedKind?: "personal" | "work";
   status: "ok" | "unavailable" | "error";
   error: string | null;

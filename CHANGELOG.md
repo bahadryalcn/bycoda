@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.52]
+
+### Added
+
+- Accounts in Settings > Models now support a `Shared` kind alongside `Personal` and `Work`, and saved skill groups sync to the local Host (`skill_groups_get` / `skill_groups_set`) for remote and mobile sessions.
+
+### Changed
+
+- Settings > Models > Automatic models groups Antigravity and OpenCode under `Personal accounts` or `Work accounts` according to their account kind; only accounts explicitly marked `Shared` appear under `Shared models`.
+- The Advisor picker in shared Defaults now lists real accounts directly without synthetic `"Chat's account"` rows.
+
+### Fixed
+
+- Fixed `"Not signed in"` appearing twice in Advisor rows and refreshed stale signed-out account status when opening Defaults.
+- `Set up with rules` and `Set up with AI` now deduplicate effort-suffixed Antigravity variants, filter disabled models, respect Antigravity and OpenCode account kinds, and remove stale disabled or unavailable model rows.
+- Settings model pickers now keep a retired or missing model's readable name instead of displaying the provider's fallback default model.
+- Legacy Crew records containing retired policy fields (such as `allowUnknownCost`) are sanitized on Host read so the Sessions sidebar loads reliably.
+- Normalized Windows drive paths with a leading slash (`/C:/...`) when opening referenced file attachments on the Host.
+
 ## [0.7.51]
 
 ### Added

@@ -1,5 +1,6 @@
 import { Text } from "../../../shared/ui/Text";
 import { LiveText } from "../../../shared/ui/LiveText";
+import { humanizeModelId } from "../../../shared/model/modelNameFromId";
 import { runSetting, runSettingValue } from "../model/runSettingChoices";
 import { TogglePill } from "./ModelExtras";
 import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
@@ -547,9 +548,15 @@ export function ModelPicker({
     ? inherit.label
     : [HARNESS_TITLE[current.harness], current.provider?.name].filter(Boolean).join(" · ");
   const triggerAccountName = fieldAccount?.label ?? triggerAccountLabel;
+  // In Settings fields, a retired/unknown model id keeps its own readable name instead of
+  // silently displaying the provider's fallback default (which makes stale rows look duplicated).
+  const resolvedModelName =
+    field && model && !source.find(model) && current.id !== model && current.nativeId !== model
+      ? humanizeModelId(model)
+      : current.name;
   const triggerModelName = compactIdentity
-    ? current.name.replace(/^(?:Claude(?: Code)?|Codex|Grok)(?:\s*[·:]\s*|\s+)(?=\S)/i, "")
-    : current.name;
+    ? resolvedModelName.replace(/^(?:Claude(?: Code)?|Codex|Grok)(?:\s*[·:]\s*|\s+)(?=\S)/i, "")
+    : resolvedModelName;
   const providerKey = pickerHarnesses.join(",");
   const visibleTab = coerceModelPickerTab(tab, (id) => pickerHarnesses.includes(id));
   const accountCatalog = JSON.parse(accountsSnapshot) as ModelAccountCatalog;

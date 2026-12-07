@@ -90,6 +90,7 @@ import {
 } from "./workspace-text-upload";
 import { inspectConversationPath } from "../conversation/conversation-file-mutations";
 import { migrateSkillPolicy, setSkillEnabled } from "../skills/skill-policy";
+import { readSkillGroupsAsync, saveSkillGroupsAsync } from "../skills/skill-groups";
 import { listSkillStartCosts } from "../skills/skill-start-cost";
 import {
   installCatalogSkill,
@@ -124,6 +125,8 @@ export const WORKSPACE_COMMANDS = [
   "list_dir",
   "skill_policy_get",
   "skill_policy_set",
+  "skill_groups_get",
+  "skill_groups_set",
   "browse_dir",
   "list_project_files",
   "read_text_file",
@@ -734,6 +737,10 @@ export class WorkspaceCommands {
         return migrateSkillPolicy(input.legacyDisabledPaths);
       case "skill_policy_set":
         return setSkillEnabled(input.name, input.enabled);
+      case "skill_groups_get":
+        return readSkillGroupsAsync();
+      case "skill_groups_set":
+        return saveSkillGroupsAsync(input.groups);
       case "list_claude_commands":
         return this.existing(input.cwd, true).then(
           async ({ path }) => await listHostClaudeCommands(path),

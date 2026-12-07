@@ -1,5 +1,5 @@
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
-import type { HarnessId } from "../../../shared/model/harnessIdentity";
+import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import {
   MODEL_ROUTING_MAX_ENTRIES,
   MODEL_ROUTING_MAX_POOLS,
@@ -7,7 +7,6 @@ import {
   type ModelRoutingEntry,
   type ModelRoutingPool,
   type ModelRoutingRole,
-  type ModelRoutingScope,
   type ModelRoutingTarget,
 } from "../../../shared/model/host-contracts/model-routing";
 import type { SetupCatalog } from "./smartSetupCatalog";
@@ -23,8 +22,12 @@ import { modelRoutingPoolCycle } from "../../../shared/model/modelRoutingPools";
 import { REMOTE_PROVIDERS } from "../../connections/public/protocol";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
+  isProviderAccountKind,
+  isSharedCliAccountProvider,
   providerAccounts,
+  sharedCliAccount,
   supportsProviderAccounts,
+  type ProviderAccountKind,
   type ProviderAccountProvider,
 } from "../../providers/public/providerAccounts";
 import {
@@ -41,7 +44,7 @@ import { modelProfile, type ModelProfile } from "./modelProfile";
 export type SetupAccount = {
   id?: string;
   label: string;
-  kind?: ModelRoutingScope;
+  kind?: ProviderAccountKind;
   /** The provider's marked default account. */
   isDefault?: boolean;
 };
@@ -130,6 +133,8 @@ function poolName(value: string): string {
   return name;
 }
 
+const ANTIGRAVITY_EFFORT_SUFFIX = /^(.+)-(?:minimal|low|medium|high|xhigh|max)$/;
+
 /** Every active account x enabled model of the source, with its profile and account kind. */
 export function setupCandidates(source: ModelSource, catalog?: SetupCatalog): SetupCandidate[] {
   // Explicit Host sources never read this device's account profiles or visibility preferences.
@@ -141,7 +146,12 @@ export function setupCandidates(source: ModelSource, catalog?: SetupCatalog): Se
       hostModels?.length
         ? hostModels.map((model) => ({ ...model, harness }))
         : source.modelsFor(harness)
-    ).filter((model) => model.harness === harness && (source.id || isModelEnabled(model.id)));
+    ).filter(
+      (model) =>
+        model.harness === harness &&
+        (!("enabled" in model) || model.enabled !== false) &&
+        (source.id || isModelEnabled(model.id)),
+    );
     const modelIdentity = (id: string) => {
       const native = id.replace(new RegExp(`^${harness}:`), "");
       return harness === "claude" ? native.replace(/^claude-/, "").replace(/\./g, "-") : native;
@@ -153,9 +163,49 @@ export function setupCandidates(source: ModelSource, catalog?: SetupCatalog): Se
     );
     const preferred = new Map(
       models
-        .filter((model) => !model.aliasTarget || !concrete.has(modelIdentity(model.aliasTarget)))
+        .filter((model) => {
+          if (model.aliasTarget && concrete.has(modelIdentity(model.aliasTarget))) return false;
+          if (harness === "antigravity") {
+            const identity = modelIdentity(model.nativeId ?? model.id);
+            const base = ANTIGRAVITY_EFFORT_SUFFIX.exec(identity)?.[1];
+            if (base && concrete.has(base)) return false;
+          }
+          return true;
+        })
         .map((model) => [model.id, model]),
     );
+    if (isSharedCliAccountProvider(harness)) {
+      const stored =
+        source.accounts === undefined
+          ? source.id
+            ? undefined
+            : sharedCliAccount(harness)
+          : source.accounts[harness]?.[0];
+      const kind: ProviderAccountKind = isProviderAccountKind(stored?.kind)
+        ? stored.kind
+        : "personal";
+      const label = stored?.label?.trim() || HARNESS_TITLE[harness];
+      return [...preferred.values()].map((model): SetupCandidate => {
+        const effort = modelEffortSetting(model);
+        return {
+          target: {
+            harness,
+            model: model.id,
+            modelSettings: defaultModelSettings(model),
+          },
+          modelName: model.name,
+          account: {
+            id: DEFAULT_PROVIDER_ACCOUNT_ID,
+            label,
+            kind,
+          },
+          profile: modelProfile(harness, model.id),
+          ...(effort
+            ? { effort: { id: effort.id, options: effort.options.map((option) => option.value) } }
+            : {}),
+        };
+      });
+    }
     const accounts = supportsProviderAccounts(harness)
       ? setupAccounts(source, harness)
       : [undefined];
@@ -163,8 +213,8 @@ export function setupCandidates(source: ModelSource, catalog?: SetupCatalog): Se
       [...preferred.values()].map((model): SetupCandidate => {
         const effort = modelEffortSetting(model);
         const explicit =
-          account && "kind" in account
-            ? (account.kind as ModelRoutingScope | undefined)
+          account && "kind" in account && isProviderAccountKind(account.kind)
+            ? account.kind
             : undefined;
         const kind = account ? (explicit ?? "personal") : undefined;
         return {
@@ -343,7 +393,9 @@ export function rulePlan(candidates: SetupCandidate[], names: SetupPoolNames): S
     (a, b) => candidates[a]!.profile.cost - candidates[b]!.profile.cost,
   );
   if (!light.length) light = pick((c) => c.profile.cost === 1 && c.profile.intelligence <= 3);
-  const withKinds = candidates.some((candidate) => candidate.account?.kind);
+  const withKinds = candidates.some(
+    (candidate) => candidate.account?.kind === "personal" || candidate.account?.kind === "work",
+  );
   const pools: SetupPlan["pools"] = [
     { name: names.smartest, members: smartest, includes: [] },
     { name: names.balanced, members: balanced, includes: [] },
@@ -568,7 +620,26 @@ export function applySmartSetup(
   const accountRemoved = removedSetupAccount(source);
   if (candidates.some(({ target }) => accountRemoved(target)))
     throw new Error("Provider accounts changed during setup. Try again.");
-  const removed = new Set(draft.routing.entries.filter(accountRemoved).map(({ id }) => id));
+  const candidateTargetKeys = new Set(candidates.map((candidate) => targetKey(candidate.target)));
+  const candidateModelsByHarness = new Map<string, Set<string>>();
+  for (const candidate of candidates) {
+    let models = candidateModelsByHarness.get(candidate.target.harness);
+    if (!models) {
+      models = new Set();
+      candidateModelsByHarness.set(candidate.target.harness, models);
+    }
+    models.add(candidate.target.model);
+  }
+  const entryStale = (entry: ModelRoutingEntry) => {
+    if (accountRemoved(entry)) return true;
+    if (candidateTargetKeys.has(targetKey(entry))) return false;
+    if (source.accountsKnown?.(entry.harness) === false) return false;
+    if (!source.id && !isModelEnabled(entry.model)) return true;
+    const knownModels = candidateModelsByHarness.get(entry.harness);
+    if (knownModels && !knownModels.has(entry.model)) return true;
+    return false;
+  };
+  const removed = new Set(draft.routing.entries.filter(entryStale).map(({ id }) => id));
   const { entries, percentages, entryFor } = candidateEntries(
     {
       ...draft,
@@ -588,6 +659,8 @@ export function applySmartSetup(
     ),
   ];
   const planned = memberIds(plannedOrder(candidates, plan));
+  const plannedSet = new Set(planned);
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const updatedPools = draft.routing.pools.map((pool) => {
     const entryIds = pool.entryIds.filter((id) => !removed.has(id));
     const { memberSettings, ...rest } = pool;
@@ -614,10 +687,9 @@ export function applySmartSetup(
   if (pools.length > MODEL_ROUTING_MAX_POOLS)
     throw new Error("Not enough room for catalog pools. Remove unused pools and try again.");
   const poolIds = new Set(pools.map(({ id }) => id));
-  const byId = new Map(entries.map((entry) => [entry.id, entry]));
   const sorted = [
     ...planned.map((id) => byId.get(id)!),
-    ...entries.filter((entry) => !planned.includes(entry.id)),
+    ...entries.filter((entry) => !plannedSet.has(entry.id)),
   ];
   const roles = { ...draft.routing.roles };
   for (const role of Object.keys(roles) as ModelRoutingRole[]) {

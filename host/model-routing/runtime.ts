@@ -9,6 +9,10 @@ import { readDisabledModels } from "../providers/disabled-models";
 import { readDisabledProviders } from "../providers/disabled-providers";
 import { createProviderAccountStatusCache } from "../providers/provider-account-status";
 import {
+  applyProviderAccountStyles,
+  readProviderAccountStyles,
+} from "../providers/provider-account-styles";
+import {
   hostProviderAccounts,
   type HostProviderAccountCatalog,
 } from "../providers/provider-accounts";
@@ -148,11 +152,13 @@ export function createHostModelRoutingService(ports: {
     async signals(state, options) {
       const fresh = options?.awaitQuota === true;
       const accountsRead = hostProviderAccounts();
+      const stylesRead = readProviderAccountStyles(ports.store).catch(() => ({}));
       const authRead = accountsRead.then((accounts) => readAuth(state.entries, accounts, fresh));
-      const [models, disabled, accounts, providersOff, auth] = await Promise.all([
+      const [models, disabled, rawAccounts, styles, providersOff, auth] = await Promise.all([
         readCatalog(fresh),
         readDisabledModels(ports.store),
         accountsRead,
+        stylesRead,
         // An unreadable list must not stop routing; every provider then stays usable.
         readDisabledProviders(ports.store).catch(() => undefined),
         authRead,
@@ -181,6 +187,7 @@ export function createHostModelRoutingService(ports: {
         id.startsWith("claude:")
           ? id.replace(/^claude:claude-/, "claude:").replace(/\./g, "-")
           : id;
+      const accounts = applyProviderAccountStyles(rawAccounts, styles);
       const off = new Set((disabled ?? []).map(preferenceKey));
       const offProviders = new Set(providersOff ?? []);
       return {
@@ -193,7 +200,7 @@ export function createHostModelRoutingService(ports: {
           auth.get(`${entry.harness}\n${entry.providerAccountId ?? "default"}`) ?? true,
         quota: (entry) => quota.reading(entry.harness, entry.providerAccountId, entry.model),
         accountKind: (entry) =>
-          providerAccountKind(accounts, entry.harness, entry.providerAccountId),
+          providerAccountKind(accounts, entry.harness, entry.providerAccountId, styles),
         providerOff: (harness) => offProviders.has(harness),
       };
     },

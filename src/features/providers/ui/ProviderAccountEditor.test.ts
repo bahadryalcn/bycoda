@@ -125,7 +125,11 @@ it("shows name color and kind fields for metadata edits without a sign-in action
       container.querySelector<HTMLInputElement>('input[type="radio"][value="personal"]')!.click(),
     );
     expect(onMetadata).toHaveBeenCalledWith({ kind: "personal" });
-    expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(2);
+    act(() =>
+      container.querySelector<HTMLInputElement>('input[type="radio"][value="shared"]')!.click(),
+    );
+    expect(onMetadata).toHaveBeenCalledWith({ kind: "shared" });
+    expect(container.querySelectorAll('input[type="radio"]')).toHaveLength(3);
     act(() =>
       container
         .querySelector<HTMLButtonElement>('button[aria-label="Color for Office: Teal"]')!

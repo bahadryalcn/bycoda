@@ -1,15 +1,23 @@
+import { useSyncExternalStore } from "react";
 import type { ModelRoutingEntry } from "../../../../shared/model/host-contracts/model-routing";
 import {
   accountDisplayLabel,
   defaultProviderAccountId,
+  isSharedCliAccountProvider,
   PROVIDER_ACCOUNT_PROVIDERS,
   providerAccounts,
+  providerAccountsStorageRevision,
+  sharedCliAccount,
+  subscribeProviderAccounts,
   supportsProviderAccounts,
   type ProviderAccount,
 } from "../../../providers/public/providerAccounts";
 import { useProviderAccounts } from "../../../providers/public/useProviderAccounts";
 import { distinctProviderAccounts } from "../../../providers/public/providerAccountId";
 import { useModelSource, type ModelSource } from "../../../sessions/public/modelSource";
+
+const noopSubscribe = () => () => {};
+const emptySnapshot = () => "";
 
 type EntryAccountProfile = Pick<ProviderAccount, "id" | "label" | "isDefault" | "kind"> & {
   color?: string;
@@ -71,13 +79,23 @@ export function entryAccountName(
   );
 }
 
-/** The Personal/Work kind of the account an entry runs on; undefined for shared accounts. */
+/** The Personal/Work kind of the account an entry runs on; undefined for Shared accounts. */
 export function entryAccountKind(
   entry: Pick<ModelRoutingEntry, "harness" | "providerAccountId">,
   source?: ModelSource,
 ): "personal" | "work" | undefined {
+  if (isSharedCliAccountProvider(entry.harness)) {
+    const stored =
+      source?.accounts === undefined
+        ? sharedCliAccount(entry.harness)
+        : source.accounts[entry.harness]?.[0];
+    const kind = stored?.kind ?? "personal";
+    return kind === "shared" ? undefined : kind;
+  }
   const account = entryProviderAccount(entry, source);
-  return account ? (account.kind ?? "personal") : undefined;
+  if (!account) return undefined;
+  const kind = account.kind ?? "personal";
+  return kind === "shared" ? undefined : kind;
 }
 
 /** The account an order entry runs on, with its Personal/Work kind. */
@@ -86,20 +104,34 @@ export function useEntryAccount(
 ): EntryAccount {
   const source = useModelSource();
   const provider = supportsProviderAccounts(entry.harness) ? entry.harness : undefined;
+  const sharedCli = isSharedCliAccountProvider(entry.harness) ? entry.harness : undefined;
   // Shared store snapshot: rows get the same array identity, so no per-row parse.
   const localAccounts = useProviderAccounts(
     source.accounts === undefined ? (provider ?? null) : null,
+  );
+  // Subscribe so shared CLI kind edits (Personal / Work / Shared) update order grouping live.
+  useSyncExternalStore(
+    sharedCli && source.accounts === undefined ? subscribeProviderAccounts : noopSubscribe,
+    sharedCli && source.accounts === undefined ? providerAccountsStorageRevision : emptySnapshot,
   );
   const accounts =
     provider && source.accounts !== undefined ? (source.accounts[provider] ?? []) : localAccounts;
   const id = entryAccountId(entry, source);
   const account = accounts.find((candidate) => candidate.id === id);
+  const rawKind = sharedCli
+    ? ((source.accounts === undefined
+        ? sharedCliAccount(sharedCli)
+        : source.accounts[sharedCli]?.[0]
+      )?.kind ?? "personal")
+    : account
+      ? (account.kind ?? "personal")
+      : undefined;
   return {
     supported: provider !== undefined,
     id,
     accounts: distinctProviderAccounts(accounts, id),
     known: source.accountsKnown?.(entry.harness) !== false,
     account,
-    kind: account ? (account.kind ?? "personal") : undefined,
+    kind: rawKind === "shared" ? undefined : rawKind,
   };
 }

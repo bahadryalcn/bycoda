@@ -24,6 +24,10 @@ vi.mock("../../../features/providers/public/providerAccountHostSync", () => ({
 vi.mock("../../../features/sessions/model/modelEnabledHostSync", () => ({
   startModelEnabledHostSync: none,
 }));
+vi.mock("../../../features/skills/public/skillGroups", async (original) => ({
+  ...(await original<typeof import("../../../features/skills/public/skillGroups")>()),
+  startSkillGroupsHostSync: none,
+}));
 vi.mock("../../../features/sessions/model/machineProviderDefaultsSync", () => ({
   startMachineProviderDefaultsSync: none,
 }));

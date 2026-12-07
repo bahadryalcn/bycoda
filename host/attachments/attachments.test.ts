@@ -362,6 +362,28 @@ it("matches a named Windows path whatever its separators", () => {
     { id: "l", role: "assistant", text: "[shot](file:///C:/Users/me/My%20Shots/a.png#L1)" },
   ] as never;
   expect(transcriptNamesPath(linked, "C:/Users/me/My Shots/a.png")).toBe(true);
+  const leadingSlash = [
+    { id: "s", role: "assistant", text: "[report](/C:/Users/me/Temp/benchmark.md)" },
+  ] as never;
+  expect(transcriptNamesPath(leadingSlash, "C:/Users/me/Temp/benchmark.md")).toBe(true);
+});
+it("reads a Windows referenced file even when the client sends a leading-slash drive path", async () => {
+  if (process.platform !== "win32") return;
+  const { store, directory } = fixture();
+  const filePath = join(directory, "benchmark.md");
+  writeFileSync(filePath, "# Benchmark\n");
+  const leadingSlashPath = `/${filePath.replace(/\\/g, "/")}`;
+  vi.spyOn(store, "session").mockReturnValue({
+    session: {
+      blocks: [{ id: "a", role: "assistant", text: `[benchmark.md](${leadingSlashPath})` }],
+    },
+  } as unknown as ReturnType<HostStore["session"]>);
+  const chunk = await readAttachmentChunk(store, {
+    sessionId: "owner",
+    path: leadingSlashPath,
+    offset: 0,
+  });
+  expect(Buffer.from(chunk.data, "base64").toString("utf8")).toBe("# Benchmark\n");
 });
 it("never treats part of a named path as naming another file", () => {
   const blocks = [

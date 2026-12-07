@@ -9,11 +9,16 @@ import { remoteRequest } from "../../connections/public/connections";
 import { retryOnLocalHostAvailable } from "../../connections/public/localHostRetry";
 import type { RemoteMachine } from "../../connections";
 import {
+  isProviderAccountKind,
   PROVIDER_ACCOUNT_PROVIDERS,
+  SHARED_CLI_ACCOUNT_PROVIDERS,
   providerAccounts,
   editProviderAccount,
   publishProviderAccountAliases,
+  saveSharedCliAccount,
+  sharedCliAccount,
   type ProviderAccountColor,
+  type ProviderAccountKind,
   subscribeProviderAccounts,
 } from "./providerAccounts";
 
@@ -26,7 +31,7 @@ type Styles = Record<
       isDefault?: boolean;
       duplicateOf?: string;
       color?: string;
-      kind?: "personal" | "work";
+      kind?: ProviderAccountKind;
     }
   >
 >;
@@ -42,8 +47,8 @@ function nextPullDelay(quietReads: number): number {
 type PullOutcome = "changed" | "unchanged" | "failed" | "skipped";
 
 function currentStyles(): Styles {
-  return Object.fromEntries(
-    PROVIDER_ACCOUNT_PROVIDERS.map((provider) => [
+  return Object.fromEntries([
+    ...PROVIDER_ACCOUNT_PROVIDERS.map((provider) => [
       provider,
       Object.fromEntries(
         providerAccounts(provider).map((account) => [
@@ -58,7 +63,20 @@ function currentStyles(): Styles {
         ]),
       ),
     ]),
-  );
+    ...SHARED_CLI_ACCOUNT_PROVIDERS.map((provider) => {
+      const account = sharedCliAccount(provider);
+      return [
+        provider,
+        {
+          [account.id]: {
+            label: account.label,
+            ...(account.kind ? { kind: account.kind } : {}),
+            ...(account.color ? { color: account.color } : {}),
+          },
+        },
+      ];
+    }),
+  ]);
 }
 
 /**
@@ -180,17 +198,24 @@ export function startProviderAccountHostSync(): () => void {
       for (const provider of PROVIDER_ACCOUNT_PROVIDERS) {
         for (const account of providerAccounts(provider)) {
           const style = remote[provider]?.[account.id];
-          if (
-            !style ||
-            (style.kind !== undefined && style.kind !== "personal" && style.kind !== "work")
-          )
-            continue;
+          if (!style || (style.kind !== undefined && !isProviderAccountKind(style.kind))) continue;
           const label = style.label || account.label;
           const color = style.color as ProviderAccountColor | undefined;
           const kind = style.kind ?? account.kind;
           if (label === account.label && color === account.color && kind === account.kind) continue;
           if (editProviderAccount(provider, account.id, { label, color, kind })) edited = true;
         }
+      }
+      for (const provider of SHARED_CLI_ACCOUNT_PROVIDERS) {
+        const account = sharedCliAccount(provider);
+        const style = remote[provider]?.[account.id];
+        if (!style || (style.kind !== undefined && !isProviderAccountKind(style.kind))) continue;
+        const label = style.label ?? account.label;
+        const color = style.color as ProviderAccountColor | undefined;
+        const kind = style.kind ?? account.kind;
+        if (label === account.label && color === account.color && kind === account.kind) continue;
+        saveSharedCliAccount({ provider, label, color, kind });
+        edited = true;
       }
       if (!edited) return "unchanged";
       // The Host already holds these values: record them as sent so they are not echoed back.

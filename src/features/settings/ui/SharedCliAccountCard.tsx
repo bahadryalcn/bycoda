@@ -5,13 +5,20 @@ import { ActionHost } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { Text } from "../../../shared/ui/Text";
-import { AlertCircle, Briefcase, MoreHorizontal, UserRound } from "../../../shared/ui/icons";
+import {
+  AlertCircle,
+  Briefcase,
+  MoreHorizontal,
+  UserRound,
+  UsersRound,
+} from "../../../shared/ui/icons";
 import { t, useLocale } from "../../../shared/i18n";
 import { HARNESS_TITLE } from "../../sessions";
 import {
   saveSharedCliAccount,
   sharedCliAccount,
   subscribeProviderAccounts,
+  type ProviderAccountKind,
   type SharedCliAccount,
   type SharedCliAccountProvider,
 } from "../../providers/public/providerAccounts";
@@ -29,8 +36,17 @@ import {
 import { Group, SettingsFeedback } from "../../../shared/ui/settings";
 import { ProviderAccountDialog, type AccountEditor } from "../../providers/public/accountIdentity";
 
-/** Personal/Work tag shared by every account row. */
-export function AccountKindTag({ tag, work }: { tag: string; work: boolean }) {
+/** Personal/Work/Shared tag shared by every account row. */
+export function AccountKindTag({
+  tag,
+  work,
+  kind,
+}: {
+  tag: string;
+  work?: boolean;
+  kind?: ProviderAccountKind;
+}) {
+  const effective: ProviderAccountKind = kind ?? (work ? "work" : "personal");
   return (
     <Text
       size="caption"
@@ -38,8 +54,10 @@ export function AccountKindTag({ tag, work }: { tag: string; work: boolean }) {
       wrap="anywhere"
       className="inline-flex min-w-0 items-center gap-1"
     >
-      {work ? (
+      {effective === "work" ? (
         <Briefcase className="icon-xs shrink-0" aria-hidden />
+      ) : effective === "shared" ? (
+        <UsersRound className="icon-xs shrink-0" aria-hidden />
       ) : (
         <UserRound className="icon-xs shrink-0" aria-hidden />
       )}
@@ -141,8 +159,14 @@ export function SharedCliAccountCard({
               />
               {account.kind ? (
                 <AccountKindTag
-                  tag={account.kind === "work" ? t("Work") : t("Personal")}
-                  work={account.kind === "work"}
+                  tag={
+                    account.kind === "work"
+                      ? t("Work")
+                      : account.kind === "shared"
+                        ? t("Shared")
+                        : t("Personal")
+                  }
+                  kind={account.kind}
                 />
               ) : null}
             </Text>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { startProviderAccountHostSync } from "../../../features/providers/public/providerAccountHostSync";
 import { startModelEnabledHostSync } from "../../../features/sessions/model/modelEnabledHostSync";
+import { startSkillGroupsHostSync } from "../../../features/skills/public/skillGroups";
 import { startMachineProviderDefaultsSync } from "../../../features/sessions/model/machineProviderDefaultsSync";
 import { startBykitHostSync } from "../../../features/host-tools/public/bykitHostSync";
 import { startRendererModelRoutingAfterPaint } from "../../../features/model-routing/public/rendererBootstrap";
@@ -70,6 +71,8 @@ export function pruneClosedSnapshots(
 export function useRemoteHostSync(): RemoteHostSync {
   useEffect(() => startProviderAccountHostSync(), []);
   useEffect(() => startModelEnabledHostSync(), []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps this machine's saved skill groups on its Host so phones can use them
+  useEffect(() => startSkillGroupsHostSync(), []);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps this machine's provider defaults on its own Host so other devices start drafts with them
   useEffect(() => startMachineProviderDefaultsSync(), []);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Start delegation and catalog synchronization with the Host after the workspace paints.

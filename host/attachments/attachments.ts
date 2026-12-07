@@ -434,7 +434,13 @@ async function readReferencedFile(
   projectFor?: HostStore["project"],
 ) {
   const sessionId = String(input.sessionId ?? "");
-  const raw = input.path;
+  const rawInput = input.path;
+  // Some agents emit Windows drive links with a leading slash (`/C:/Users/...`).
+  // On Windows, `path.resolve("/C:/...")` prepends the current drive and produces an ENOENT path.
+  const raw =
+    typeof rawInput === "string" && process.platform === "win32" && /^\/[a-z]:[\\/]/i.test(rawInput)
+      ? rawInput.slice(1)
+      : rawInput;
   const imagePreview = input.imagePreview === true;
   if (
     typeof raw !== "string" ||

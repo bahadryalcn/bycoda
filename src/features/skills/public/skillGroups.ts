@@ -12,3 +12,4 @@ export {
 } from "../model/skillGroupPicker";
 export type { SkillGroupPickerItem, SkillGroupRun } from "../model/skillGroupPicker";
 export { cachedSkillPolicy } from "../model/skillPreferences";
+export { startSkillGroupsHostSync } from "../model/skillGroupsHostSync";

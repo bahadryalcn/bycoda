@@ -41429,6 +41429,24 @@
           "accounts": {
             "additionalProperties": false,
             "properties": {
+              "antigravity": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "color": { "type": "string" },
+                    "derivedKind": { "enum": ["personal", "work"], "type": "string" },
+                    "duplicateOf": { "maxLength": 80, "type": "string" },
+                    "id": { "type": "string" },
+                    "isDefault": { "type": "boolean" },
+                    "kind": { "enum": ["personal", "work", "shared"], "type": "string" },
+                    "label": { "type": "string" },
+                    "status": { "enum": ["ready", "signed-out", "unknown"], "type": "string" }
+                  },
+                  "required": ["id", "label"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "claude": {
                 "items": {
                   "additionalProperties": false,
@@ -41438,7 +41456,7 @@
                     "duplicateOf": { "maxLength": 80, "type": "string" },
                     "id": { "type": "string" },
                     "isDefault": { "type": "boolean" },
-                    "kind": { "enum": ["personal", "work"], "type": "string" },
+                    "kind": { "enum": ["personal", "work", "shared"], "type": "string" },
                     "label": { "type": "string" },
                     "status": { "enum": ["ready", "signed-out", "unknown"], "type": "string" }
                   },
@@ -41456,7 +41474,7 @@
                     "duplicateOf": { "maxLength": 80, "type": "string" },
                     "id": { "type": "string" },
                     "isDefault": { "type": "boolean" },
-                    "kind": { "enum": ["personal", "work"], "type": "string" },
+                    "kind": { "enum": ["personal", "work", "shared"], "type": "string" },
                     "label": { "type": "string" },
                     "status": { "enum": ["ready", "signed-out", "unknown"], "type": "string" }
                   },
@@ -41474,7 +41492,25 @@
                     "duplicateOf": { "maxLength": 80, "type": "string" },
                     "id": { "type": "string" },
                     "isDefault": { "type": "boolean" },
-                    "kind": { "enum": ["personal", "work"], "type": "string" },
+                    "kind": { "enum": ["personal", "work", "shared"], "type": "string" },
+                    "label": { "type": "string" },
+                    "status": { "enum": ["ready", "signed-out", "unknown"], "type": "string" }
+                  },
+                  "required": ["id", "label"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "opencode": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "color": { "type": "string" },
+                    "derivedKind": { "enum": ["personal", "work"], "type": "string" },
+                    "duplicateOf": { "maxLength": 80, "type": "string" },
+                    "id": { "type": "string" },
+                    "isDefault": { "type": "boolean" },
+                    "kind": { "enum": ["personal", "work", "shared"], "type": "string" },
                     "label": { "type": "string" },
                     "status": { "enum": ["ready", "signed-out", "unknown"], "type": "string" }
                   },
@@ -107565,5 +107601,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "4558a059d30b83c4378c332c6ab2b908c0517fc10d1e70757f914249c90e3e7e"
+  "schemaHash": "e72bb61d7375186a98233363a9a1cc20582db1d91050453304d5ce92b2e6df07"
 }

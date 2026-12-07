@@ -31,7 +31,7 @@ type ModelAccountProfile = Pick<
 };
 
 export type ModelAccountCatalog = Partial<
-  Record<"codex" | "claude" | "grok", readonly ModelAccountProfile[]>
+  Record<"codex" | "claude" | "grok" | "opencode" | "antigravity", readonly ModelAccountProfile[]>
 >;
 
 export function modelAccountIdentities(
