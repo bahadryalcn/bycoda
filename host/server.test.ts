@@ -3535,10 +3535,10 @@ describe("shared queued messages", () => {
           takeOwnership: true,
         });
         expect(published.value.result.consumer).toBe(clientId);
+        const initialRun = (await s.store.session(sessionId)).runId;
         s.finish();
-        await vi.waitFor(async () => expect(await s.store.sessionStatus(sessionId)).toBe("idle"), {
-          timeout: 10_000,
-        });
+        await s.engine.waitForRun(sessionId, initialRun);
+        expect(await s.store.sessionStatus(sessionId)).toBe("idle");
         // It polls like it always did: still its queue, the host stays out.
         for (let i = 0; i < 4; i++) {
           await vi.advanceTimersByTimeAsync(QUEUE_LEASE_TTL_MS / 5);
@@ -3548,20 +3548,18 @@ describe("shared queued messages", () => {
         }
         expect(s.send).toHaveBeenCalledOnce();
         // It stops (its window closed): after the lease the host sends the row.
+        const secondStarted = s.nextStarted();
         await vi.advanceTimersByTimeAsync(QUEUE_LEASE_TTL_MS + 5_000);
-        await vi.waitFor(
-          async () => {
-            await vi.advanceTimersByTimeAsync(100);
-            expect(s.send).toHaveBeenCalledTimes(2);
-          },
-          { timeout: 10_000 },
-        );
+        await secondStarted;
+        expect(s.send).toHaveBeenCalledTimes(2);
         expect(s.turn().text).toBe("send a");
+        const finalRun = (await s.store.session(sessionId)).runId;
         s.finish();
+        await s.engine.waitForRun(sessionId, finalRun);
       } finally {
         vi.useRealTimers();
       }
-    });
+    }, 30_000);
   });
 
   describe("run lease and claims", () => {

@@ -342,6 +342,9 @@ Host startup rejection and Stop tests can exceed the default polling window
 while checkpoint work settles. Use `engine.waitForRun` with the accepted run
 ID before checking the settled status or transcript. Keep assertions about
 immediate command acceptance before releasing any held startup work.
+In queue lease tests, wait for the accepted run to settle before moving the
+fake clock and wait for the fixture's next provider start after advancing it.
+Polling with the same fake clock can time out before real checkpoint I/O finishes.
 
 ### Host tests that failed only on a loaded runner
 
