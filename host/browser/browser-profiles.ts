@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { HostDomainRefusalError } from "../domains/context";
 import { join } from "node:path";
 import { z } from "zod";
 import { isBrowserDevelopmentAddress } from "../../src/shared/lib/browserProfile";
@@ -190,9 +191,20 @@ export class BrowserProfiles {
     const { sourceId } = z.object({ sourceId: z.string().max(120) }).parse(value);
     const { sources } = await (this.browserImport.detect ?? detectBrowserSources)();
     const source = sources.find(({ id }) => id === sourceId);
-    if (!source) throw new Error("This browser profile is no longer available.");
+    if (!source)
+      throw new HostDomainRefusalError(
+        "BROWSER_PROFILE_UNAVAILABLE",
+        "conflict",
+        false,
+        "This browser profile is no longer available.",
+      );
     if ((await this.read()).profiles.length >= MAX_PROFILES)
-      throw new Error("Browser profile limit reached.");
+      throw new HostDomainRefusalError(
+        "BROWSER_PROFILE_LIMIT",
+        "conflict",
+        false,
+        "Browser profile limit reached.",
+      );
     const storage = stateSchema.parse(await importBrowserState(source, this.browserImport.load));
     return this.addProfile(importedName(source), storage, true);
   }
@@ -209,7 +221,12 @@ export class BrowserProfiles {
     this.signIn = attempt;
     try {
       if ((await this.read()).profiles.length >= MAX_PROFILES)
-        throw new Error("Browser profile limit reached.");
+        throw new HostDomainRefusalError(
+          "BROWSER_PROFILE_LIMIT",
+          "conflict",
+          false,
+          "Browser profile limit reached.",
+        );
       const runtime = await this.browserImport.loadSignIn?.();
       if (!runtime?.chromium.launch) throw new Error("The browser runtime is unavailable.");
       const browser = await runtime.chromium.launch({ headless: false, timeout: 15_000 });
@@ -275,7 +292,12 @@ export class BrowserProfiles {
   private addProfile(name: string, storage: BrowserProfileStorage, unique = false) {
     return this.change((settings) => {
       if (settings.profiles.length >= MAX_PROFILES)
-        throw new Error("Browser profile limit reached.");
+        throw new HostDomainRefusalError(
+          "BROWSER_PROFILE_LIMIT",
+          "conflict",
+          false,
+          "Browser profile limit reached.",
+        );
       const taken = (candidate: string) =>
         keyOf(candidate) === "isolated" ||
         settings.profiles.some((profile) => keyOf(profile.name) === keyOf(candidate));
@@ -327,7 +349,12 @@ export class BrowserProfiles {
     );
     if (profile && (owner || profile.agents)) return profile;
     if (automaticOpen) return undefined;
-    throw new Error("This browser profile is unavailable or has not been granted to agents.");
+    throw new HostDomainRefusalError(
+      "BROWSER_PROFILE_UNAVAILABLE",
+      "conflict",
+      false,
+      "This browser profile is unavailable or has not been granted to agents.",
+    );
   }
 
   update(action: unknown, value: unknown) {
@@ -363,7 +390,12 @@ export class BrowserProfiles {
       const grant = z.object({ id: z.string().uuid(), agents: z.boolean() }).parse(value);
       return this.change((settings) => {
         if (!settings.profiles.some(({ id }) => id === grant.id))
-          throw new Error("Browser profile is unavailable.");
+          throw new HostDomainRefusalError(
+            "BROWSER_PROFILE_UNAVAILABLE",
+            "conflict",
+            false,
+            "Browser profile is unavailable.",
+          );
         return {
           ...settings,
           profiles: settings.profiles.map((profile) =>
@@ -375,12 +407,22 @@ export class BrowserProfiles {
     return this.change((settings) => {
       if (action === "default" || action === "development") {
         if (value !== null && !settings.profiles.some(({ id }) => id === value))
-          throw new Error("Browser profile is unavailable.");
+          throw new HostDomainRefusalError(
+            "BROWSER_PROFILE_UNAVAILABLE",
+            "conflict",
+            false,
+            "Browser profile is unavailable.",
+          );
         const field = action === "default" ? "defaultProfileId" : "developmentProfileId";
         return { ...settings, [field]: value as string | null };
       }
       if (!settings.profiles.some(({ id }) => id === value))
-        throw new Error("Browser profile is unavailable.");
+        throw new HostDomainRefusalError(
+          "BROWSER_PROFILE_UNAVAILABLE",
+          "conflict",
+          false,
+          "Browser profile is unavailable.",
+        );
       if (action === "remove")
         return {
           ...settings,

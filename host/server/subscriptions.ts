@@ -189,7 +189,7 @@ export function createSubscriptionsRuntime(
               projects: await dependencies.projectsService.list(),
               providerDefaultsVersion: await readProviderDefaultsVersion(dependencies.engine.store),
               directory: dependencies.desktop.live.projectDirectory(
-                await dependencies.engine.store.projects(),
+                await dependencies.engine.store.directoryProjects(),
                 dependencies.engine.store.environmentId,
                 dependencies.desktop.live.groupLock.access(principalId),
               ),
@@ -383,7 +383,13 @@ export function createSubscriptionsRuntime(
       subscriptionHub.invalidate({ kind: "session", sessionId });
     }
   };
+  let projectRegistryVersion = dependencies.engine.store.projectRegistryVersion;
   const unsubscribeStoreChanges = dependencies.engine.store.subscribeChanges(() => {
+    const registryVersion = dependencies.engine.store.projectRegistryVersion;
+    if (registryVersion !== projectRegistryVersion) {
+      projectRegistryVersion = registryVersion;
+      subscriptionHub.invalidate({ kind: "environment" });
+    }
     for (const [projectId, version] of streamProjectVersions) {
       const current = dependencies.engine.store.projectVersion(projectId);
       if (current === version) continue;

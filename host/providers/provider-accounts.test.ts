@@ -281,6 +281,33 @@ describe("hostProviderAccounts sign-in evidence", () => {
     expect(claude).toEqual(["default", "account-creds", "account-oauth"]);
   });
 
+  it("marks the CLI's own Claude profile as a duplicate of the named profile with its sign-in", async () => {
+    const root = temp();
+    const shared = temp();
+    const config = (dir: string, accountUuid: string, organizationUuid = "org-1") => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, ".claude.json"),
+        JSON.stringify({
+          oauthAccount: { emailAddress: "owner@example.test", accountUuid, organizationUuid },
+        }),
+      );
+    };
+    config(shared, "user-1");
+    config(join(root, "provider-accounts", "claude", "account-a"), "user-2");
+    config(join(root, "provider-accounts", "claude", "account-b"), "user-1");
+    config(join(root, "provider-accounts", "claude", "account-c"), "user-1", "org-2");
+    const env = { CLAUDE_CONFIG_DIR: shared };
+    const claude = (await hostProviderAccounts([root], env)).claude;
+    expect(claude?.[0]).toMatchObject({ id: "default", duplicateOf: "account-b" });
+    expect(claude?.slice(1).every((account) => !account.duplicateOf)).toBe(true);
+    // The catalog carries only the profile ID, never the identity it was matched on.
+    expect(JSON.stringify(claude)).not.toMatch(/user-1|org-1|example\.test/);
+
+    config(shared, "user-3");
+    expect((await hostProviderAccounts([root], env)).claude?.[0]).not.toHaveProperty("duplicateOf");
+  });
+
   it("excludes Claude config without a non-empty oauth email, malformed or oversized", async () => {
     const root = temp();
     const cases = {

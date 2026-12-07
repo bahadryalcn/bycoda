@@ -15997,5 +15997,14 @@
   "Add to bycoda to edit its URL, command, or OAuth client here.": "添加到 bycoda 即可在此编辑其 URL、命令或 OAuth 客户端。",
   "Add to bycoda": "添加到 bycoda",
   "Found in your agents": "在您的代理中找到",
-  "Adding…": "正在添加…"
+  "Adding…": "正在添加…",
+  "Built-in tool history": "内置工具历史",
+  "{p0} recent conversations": "{p0} 个最近对话",
+  "Shows which built-in bycoda tools were attached in recent conversations.": "显示最近对话中已连接的内置 bycoda 工具。",
+  "Recent conversation": "最近对话",
+  "Sign out for this project": "退出此项目的登录",
+  "Source settings changed. Open to update.": "源配置已更改。打开以更新。",
+  "Source settings removed. Open to remove.": "源配置已移除。打开以移除。",
+  "Multiple connections found in the same scope; using the first.": "同一范围内发现多个连接；正在使用第一个。",
+  "Global account": "全局账户"
 }

@@ -102,7 +102,9 @@ for (const theme of ["light", "dark"] as const) {
       document.documentElement.classList.toggle("theme-light", value === "light");
     }, theme);
     const dock = page.getByRole("region", { name: "Turn activity", exact: true });
-    const toggle = dock.getByRole("button", { name: /Background work, 2 running/ });
+    const toggle = dock.getByRole("button", {
+      name: /Background work, 1 agent running · 1 command running/,
+    });
     await expect(toggle).toBeVisible();
     await toggle.click();
     const research = dock.getByRole("button", { name: /Product research/ });
@@ -111,7 +113,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(server).toBeVisible();
     for (let index = 0; index < 2; index++) {
       await page.getByRole("button", { name: "Send follow-up", exact: true }).click();
-      await expect(toggle).toHaveAccessibleName(/2 running/);
+      await expect(toggle).toHaveAccessibleName(/1 agent running · 1 command running/);
       await expect(research).toBeVisible();
       await expect(server).toBeVisible();
       await expect(dock.getByRole("button", { name: "Stop all", exact: true })).toBeVisible();

@@ -1071,3 +1071,110 @@ it("rejects an invalid draft locally without writing", async () => {
   );
   expect(configArea().value).toBe("{}");
 });
+
+it("shows compact toolbar warning count and per-server warnings instead of stacked banners", async () => {
+  invoke.mockImplementation(async (command: string) => (command === "mcp_discover" ? [] : ""));
+  hubMock.hub = makeHub({
+    loading: {
+      policy: { version: 1, mode: "onDemand", direct: ["node_repl"] },
+      corrupt: false,
+      servers: ["dokploy", "node_repl"],
+      managedServers: true,
+      nativeMcpMayLoad: ["cursor", "grok"],
+      discovery: {
+        warnings: [],
+        conflicts: ["dokploy"],
+        changed: ["node_repl"],
+        removed: [],
+      },
+      inventory: [
+        {
+          name: "dokploy",
+          kind: "stdio",
+          source: "claude",
+          sources: ["claude"],
+          aliases: [],
+          signedIn: false,
+          managed: { name: "dokploy", scope: "user", revision: "r1", enabled: true },
+        },
+        {
+          name: "node_repl",
+          kind: "stdio",
+          source: "claude",
+          sources: ["claude"],
+          aliases: [],
+          signedIn: false,
+          imported: {
+            name: "node_repl",
+            scope: "user",
+            revision: "r1",
+            enabled: true,
+            source: "changed",
+          },
+        },
+      ],
+    },
+  });
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
+  // Compact "! 3" warning indicator in toolbar, no bulky warning paragraphs above the list.
+  expect(container.querySelector('[aria-label="3 warnings"]')?.textContent).toBe("3");
+  expect(container.textContent).not.toContain("Multiple connections found in the same scope.");
+  expect(container.textContent).not.toContain("Native MCP loading may still be enabled");
+  // Per-server warning indicators sit directly on the affected rows.
+  expect(
+    container.querySelector('[aria-label="Source settings changed. Open to update."]'),
+  ).not.toBeNull();
+  expect(
+    container.querySelector(
+      '[aria-label="Multiple connections found in the same scope; using the first."]',
+    ),
+  ).not.toBeNull();
+});
+
+it("shows Sign out even when static headers exist and collapses built-in tool history by default", async () => {
+  const signOut = vi.fn(async () => {});
+  invoke.mockImplementation(async (command: string) => (command === "mcp_discover" ? [] : ""));
+  hubMock.hub = makeHub({
+    signOut,
+    loading: {
+      policy: { version: 1, mode: "onDemand", direct: [] },
+      corrupt: false,
+      servers: ["linear"],
+      managedServers: true,
+      builtInSessions: [
+        {
+          id: "s1",
+          title: "Recent session",
+          groups: [{ group: "conversation", attached: true, verifiedAt: 1_796_181_000_000 }],
+        },
+      ],
+      inventory: [
+        {
+          name: "linear",
+          kind: "http",
+          source: "bycoda",
+          sources: ["bycoda"],
+          aliases: [],
+          signedIn: true,
+          credentialsConfigured: true,
+          managed: { name: "linear", scope: "user", revision: "r1", enabled: true },
+        },
+      ],
+    },
+    oauth: [{ name: "linear", state: "signed-in", profile: "dev@acme.test", inherited: true }],
+  });
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
+  // Account identity and scope show on the row, and Built-in tool history starts collapsed.
+  expect(container.textContent).toContain("dev@acme.test");
+  expect(container.textContent).toContain("Global account");
+  const history = container.querySelector("details")!;
+  expect(history.open).toBe(false);
+  expect(history.textContent).toContain("Built-in tool history");
+
+  // Sign out is accessible both on the row and inside the detail sheet even with static headers.
+  await openDetail("linear");
+  const signOutBtn = sheetButtons("Sign out for this project")[0];
+  expect(signOutBtn).toBeTruthy();
+  await act(async () => signOutBtn.click());
+  expect(signOut).toHaveBeenCalledWith("linear");
+});

@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { withTimeout } from "../../src/shared/lib/withTimeout";
+import { HostDomainRefusalError } from "../domains/context";
 import type { BrowserSource } from "./browser-profile-sources";
 
 export const MAX_IMPORT_COOKIES = 500;
@@ -71,7 +72,16 @@ export type PlaywrightLauncher = () => Promise<{
 }>;
 
 /** Raised for failures the owner can fix; its message is safe to show. */
-export class BrowserImportError extends Error {}
+export class BrowserImportError extends HostDomainRefusalError {
+  constructor(
+    message: string,
+    code:
+      | "BROWSER_PROFILE_UNAVAILABLE"
+      | "BROWSER_PROFILE_IMPORT_UNSUPPORTED" = "BROWSER_PROFILE_UNAVAILABLE",
+  ) {
+    super(code, "validation", false, message);
+  }
+}
 
 /**
  * Where the browser-readable copy of a profile is staged. A snap-confined browser sees a private
@@ -183,8 +193,12 @@ async function copyIfPresent(from: string, to: string, browserName: string) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return false;
     if (code === "EBUSY" || code === "EPERM" || code === "EACCES")
-      throw new BrowserImportError(
+      throw new HostDomainRefusalError(
+        "BROWSER_PROFILE_LOCKED",
+        "conflict",
+        true,
         `${browserName} is using its profile. Close ${browserName} completely, then try again.`,
+        { cause: error },
       );
     throw error;
   }
@@ -259,6 +273,7 @@ async function importChromium(
     if (hasAppBoundCookies(profile, nowSeconds))
       throw new BrowserImportError(
         `${source.browserName} protects this profile's cookies with app-bound encryption, which cannot be imported automatically.`,
+        "BROWSER_PROFILE_IMPORT_UNSUPPORTED",
       );
     if (!load) throw new BrowserImportError("The browser runtime is unavailable.");
     const { chromium } = await load();

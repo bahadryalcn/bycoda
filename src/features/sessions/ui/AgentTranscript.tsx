@@ -1337,6 +1337,8 @@ const Turn = memo(function Turn({
         blocks={item.blocks}
         cwd={cwd}
         live={live}
+        // The reply surface owns the gutter, the same as for the blocks below.
+        embedded={itemIndex >= promptCount}
         onOpenFile={onOpenFile}
         onOpenDiff={onOpenDiff}
       />
@@ -2325,8 +2327,10 @@ const TranscriptBlock = memo(function TranscriptBlock({
   const t = useT();
   const replyRef = useRef<HTMLDivElement | null>(null);
   if (block.role === "user") {
-    if (block.author?.kind === "delegation") return <DelegationNoticeRow block={block} />;
-    if (block.author?.kind === "subagent") return <SubagentMessageRow block={block} />;
+    if (block.author?.kind === "delegation")
+      return <DelegationNoticeRow block={block} embedded={embedded} />;
+    if (block.author?.kind === "subagent")
+      return <SubagentMessageRow block={block} embedded={embedded} />;
     const resumeKind = resumePromptKind(block.text);
     if (resumeKind && !block.attachments?.length)
       return <ResumeTurnRow block={block} kind={resumeKind} embedded={embedded} />;
@@ -2472,14 +2476,14 @@ const TranscriptBlock = memo(function TranscriptBlock({
   }
 
   if (block.role === "handoff") {
-    return <HandoffDivider block={block} />;
+    return <HandoffDivider block={block} embedded={embedded} />;
   }
 
   if (block.role === "system") {
     if (isOwnerStopNotice(block)) return <StoppedTurnStatus embedded={embedded} />;
     const text = isTurnInterruptMessage(block.text) ? INTERRUPT_MESSAGE : block.text;
     if (block.interjection) {
-      return <InterjectionDivider block={block} />;
+      return <InterjectionDivider block={block} embedded={embedded} />;
     }
     if (block.shell) {
       return <ShellRunCard run={block.shell} embedded={embedded} />;
@@ -3078,21 +3082,26 @@ function WorkFoldLine({
   // is always there while the work can open, and nothing draws a selected box around it.
   return (
     <div className={`transcript-fold-line min-w-0${open ? " zen-fold-drop" : ""}`}>
-      {expandable ? (
-        <Disclosure
-          variant="step"
-          chevron="end"
-          open={open}
-          onOpenChange={(next) => {
-            if (next !== open) onToggle();
-          }}
-          summaryLabel={open ? t("Hide the work") : t("Show the work")}
-          live={live}
-          summary={label}
-        />
-      ) : (
-        <Disclosure variant="step" collapsible={false} live={live} summary={label} />
-      )}
+      {/* The step summary pads its hover wash; pulling the row out by that padding puts its
+          icon on the prose edge, like the activity groups under it. The connector is drawn
+          on the outer box, so it still drops from the icon's centre. */}
+      <div className="-mx-(--ui-space-2) min-w-0">
+        {expandable ? (
+          <Disclosure
+            variant="step"
+            chevron="end"
+            open={open}
+            onOpenChange={(next) => {
+              if (next !== open) onToggle();
+            }}
+            summaryLabel={open ? t("Hide the work") : t("Show the work")}
+            live={live}
+            summary={label}
+          />
+        ) : (
+          <Disclosure variant="step" collapsible={false} live={live} summary={label} />
+        )}
+      </div>
     </div>
   );
 }

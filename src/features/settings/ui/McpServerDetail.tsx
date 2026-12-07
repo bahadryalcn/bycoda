@@ -35,7 +35,7 @@ import { McpConnectionCheck } from "./McpConnectionCheck";
 
 export const STATUS_TONE: Record<McpEntryStatus, BadgeTone> = {
   ready: "success",
-  "signed-in": "neutral",
+  "signed-in": "success",
   failed: "danger",
   "sign-in": "warning",
   expired: "warning",
@@ -173,19 +173,14 @@ export function McpServerDetail({
   const manageServer = hub.manageServer;
   const credentialRequest = hub.projectCredentials;
   const credentialConfigured = hubEntry?.projectCredentialsConfigured === true;
+  const hasHubOAuth =
+    hubEntry?.oauth === "signed-in" || hubEntry?.oauth === "expired" || hubEntry?.oauth === "error";
   const showHubSignIn =
     hubEntry?.kind === "http" &&
     !hubEntry.gatewayClient &&
-    !credentialConfigured &&
-    !hubEntry.credentialsConfigured;
+    (hasHubOAuth || (!credentialConfigured && !hubEntry.credentialsConfigured));
   const repeatsSignIn = status === "sign-in" && showHubSignIn;
-  const profileName =
-    !stale &&
-    !credentialConfigured &&
-    !hubEntry?.credentialsConfigured &&
-    hubEntry?.oauth === "signed-in"
-      ? hubEntry.name
-      : undefined;
+  const profileName = !stale && hubEntry?.oauth === "signed-in" ? hubEntry.name : undefined;
   const profileScope = JSON.stringify([
     remote?.machineId,
     remote?.environmentId,
@@ -195,24 +190,30 @@ export function McpServerDetail({
     hubEntry?.oauthInherited,
   ]);
   const [profile, setProfile] = useState<{ scope: string; label?: string }>();
+  const resolvedProfile =
+    hubEntry?.profile ?? (profile?.scope === profileScope ? profile.label : undefined);
+  const profileSettled =
+    Boolean(hubEntry?.profile) || (profileName !== undefined && profile?.scope === profileScope);
   const oauthDescription = [
-    profileName && profile?.scope === profileScope
-      ? (profile.label ?? t("Account information unavailable"))
+    profileName && profileSettled
+      ? (resolvedProfile ?? t("Account information unavailable"))
       : undefined,
     hubEntry?.oauthClient?.clientId
       ? t("Manual OAuth client ({p0})", { p0: hubEntry.oauthClient.clientId })
       : undefined,
-    hubEntry?.oauth === "signed-in" && hubEntry.oauthInherited
-      ? t("Uses global sign-in")
+    hubEntry?.oauth === "signed-in" && !globalOnly
+      ? hubEntry.oauthInherited
+        ? t("Uses global sign-in")
+        : t("Project account")
       : undefined,
   ]
     .filter(Boolean)
     .join(" · ");
   const readProfile = useEffectEvent((name: string) => hub.accountProfile?.(name));
-  // Reason: fetch the selected OAuth account only while its details are open.
+  // Reason: fetch the selected OAuth account only while its details are open and not already known.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads the visible account and discards replies after scope changes
   useEffect(() => {
-    if (!profileName) {
+    if (!profileName || hubEntry?.profile) {
       setProfile(undefined);
       return;
     }
@@ -224,7 +225,7 @@ export function McpServerDetail({
     return () => {
       active = false;
     };
-  }, [profileName, profileScope]);
+  }, [profileName, profileScope, hubEntry?.profile]);
   const leave = useLeaveGuard();
 
   async function submitCallbackUrl() {
@@ -388,15 +389,17 @@ export function McpServerDetail({
                         {hubEntry.oauth === "expired" ? t("Expired") : t("Sign-in failed")}
                       </Badge>
                     ) : null}
-                    {hubEntry.oauth === "signed-in" || hubEntry.oauth === "expired" ? (
+                    {hubEntry.oauth === "signed-in" ||
+                    hubEntry.oauth === "expired" ||
+                    hubEntry.oauth === "error" ? (
                       <Button
                         size="sm"
-                        variant="ghost"
+                        variant={hubEntry.oauthInherited ? "ghost" : "secondary"}
                         disabled={hubLocked}
                         disabledReason={hubLockedReason}
                         onClick={() => void hub.signOut(hubEntry.name)}
                       >
-                        {hubEntry.oauthInherited ? t("Disconnect for this project") : t("Sign out")}
+                        {hubEntry.oauthInherited ? t("Sign out for this project") : t("Sign out")}
                       </Button>
                     ) : null}
                     {hubEntry.oauth !== "signed-in" || hubEntry.oauthInherited ? (

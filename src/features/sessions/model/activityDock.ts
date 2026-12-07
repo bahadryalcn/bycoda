@@ -164,6 +164,11 @@ export type ActivityDock = {
   backgroundAgents?: number;
   agents: DockAgent[];
   running: number;
+  /**
+   * What runs now, by kind: subagents that move on their own, commands, reported work of a kind
+   * the provider cannot tell, and subagents that wait on the user.
+   */
+  runningByKind: { agents: number; commands: number; tasks: number; waiting: number };
   finished: number;
   failed: number;
   stopped: number;
@@ -230,7 +235,8 @@ export function deriveActivityDock({
   ];
   // An advisor call is part of the main agent's own answer: listed, never counted.
   const counted = agents.filter((agent) => agent.kind !== "advisor");
-  const running = counted.filter((agent) => agent.status === "running").length;
+  const runningRows = counted.filter((agent) => agent.status === "running");
+  const running = runningRows.length;
   const failed = counted.filter((agent) => agent.status === "failed").length;
   const stopped = counted.filter((agent) => agent.status === "stopped").length;
   const interrupted = counted.filter((agent) => agent.status === "interrupted").length;
@@ -239,6 +245,28 @@ export function deriveActivityDock({
   const delegatedRunning = delegatedAgents.filter((agent) => agent.status === "running").length;
   const backgroundCount = busy ? (backgroundTasks?.length ?? 0) : delegatedRunning;
   const startedAt = turn.find((block) => block.role === "user")?.startedAt;
+
+  // The provider reports its own tasks while the turn is open, some before their row exists, and
+  // rows include work it does not report (a subagent the turn waits on in the foreground): per
+  // kind the larger number is the truer one. Delegated children run in their own sessions, so
+  // they are never part of that report and count on top of it.
+  const delegatedRows = runningRows.filter((agent) => agent.sessionId !== undefined).length;
+  const commandRows = runningRows.filter((agent) => agent.kind === "command").length;
+  const agentRows = running - delegatedRows - commandRows;
+  const reported = busy ? (backgroundTasks?.length ?? 0) : 0;
+  const reportedAgents = busy ? backgroundAgents : 0;
+  const waiting = runningRows.filter((agent) => agent.needsInput).length;
+  const runningByKind = {
+    agents:
+      (reportedAgents === undefined ? agentRows : Math.max(agentRows, reportedAgents)) +
+      delegatedRows -
+      waiting,
+    commands:
+      reportedAgents === undefined ? commandRows : Math.max(commandRows, reported - reportedAgents),
+    // A provider that cannot tell subagents from commands reports only a total.
+    tasks: reportedAgents === undefined ? Math.max(0, reported - agentRows - commandRows) : 0,
+    waiting,
+  };
 
   let state: DockState = "idle";
   const childNeedsInput = delegatedAgents.some(
@@ -270,6 +298,7 @@ export function deriveActivityDock({
       backgroundCount > 0 ? (busy ? backgroundAgents : delegatedRunning) : undefined,
     agents,
     running,
+    runningByKind,
     finished: counted.length - running - failed - stopped - interrupted,
     failed,
     stopped,
@@ -361,31 +390,58 @@ export function nextUnseenDone(unseen: boolean, wasBusy: boolean, busy: boolean)
   return unseen || wasBusy;
 }
 
-/** "2 running · 1 done · 1 failed", leaving out what is zero. */
-export function dockCountLabel(dock: ActivityDock): string {
-  return dockCountParts(dock)
-    .map((part) => part.text)
-    .join(" · ");
+/**
+ * One number of the dock header, drawn as a mark and a count. `label` is its wording, for the
+ * hint and the accessible name.
+ */
+export type DockFigure = {
+  key: "agents" | "commands" | "tasks" | "waiting" | "done" | "failed" | "stopped" | "interrupted";
+  count: number;
+  label: string;
+};
+
+/**
+ * What runs now, by kind, so a count of commands never reads as a count of subagents. A subagent
+ * that waits on the user is counted apart: it still runs, but nothing moves until the answer.
+ */
+export function dockRunningFigures(dock: ActivityDock): DockFigure[] {
+  const { agents, commands, tasks, waiting } = dock.runningByKind;
+  const running = (what: string) => t("{p0} running", { p0: what });
+  const figures: DockFigure[] = [
+    {
+      key: "agents",
+      count: agents,
+      label: running(
+        agents === 1 ? t("{p0} agent", { p0: agents }) : t("{p0} agents", { p0: agents }),
+      ),
+    },
+    { key: "commands", count: commands, label: running(plural(commands, "command")) },
+    { key: "tasks", count: tasks, label: running(plural(tasks, "background task")) },
+    { key: "waiting", count: waiting, label: t("{p0} waiting for you", { p0: waiting }) },
+  ];
+  return figures.filter((figure) => figure.count > 0);
 }
 
-export function dockCountParts(dock: ActivityDock): SubagentStatusPart[] {
-  return [
-    ...(dock.running
-      ? [{ text: t("{p0} running", { p0: dock.running }), tone: "accent" as const }]
-      : []),
-    ...(dock.finished
-      ? [{ text: t("{p0} done", { p0: dock.finished }), tone: "success" as const }]
-      : []),
-    ...(dock.failed
-      ? [{ text: t("{p0} failed", { p0: dock.failed }), tone: "danger" as const }]
-      : []),
-    ...(dock.stopped
-      ? [{ text: t("{p0} stopped", { p0: dock.stopped }), tone: "warning" as const }]
-      : []),
-    ...(dock.interrupted
-      ? [{ text: t("{p0} interrupted", { p0: dock.interrupted }), tone: "warning" as const }]
-      : []),
+/** How the rest ended: done, failed, stopped by the user and interrupted, each on its own. */
+export function dockOutcomeFigures(dock: ActivityDock): DockFigure[] {
+  const figures: DockFigure[] = [
+    { key: "done", count: dock.finished, label: t("{p0} done", { p0: dock.finished }) },
+    { key: "failed", count: dock.failed, label: t("{p0} failed", { p0: dock.failed }) },
+    { key: "stopped", count: dock.stopped, label: t("{p0} stopped", { p0: dock.stopped }) },
+    {
+      key: "interrupted",
+      count: dock.interrupted,
+      label: t("{p0} interrupted", { p0: dock.interrupted }),
+    },
   ];
+  return figures.filter((figure) => figure.count > 0);
+}
+
+/** "2 agents running · 1 command running · 1 done · 1 failed", leaving out what is zero. */
+export function dockCountLabel(dock: ActivityDock): string {
+  return [...dockRunningFigures(dock), ...dockOutcomeFigures(dock)]
+    .map((figure) => figure.label)
+    .join(" · ");
 }
 
 /** The state line's words, without the clock. */

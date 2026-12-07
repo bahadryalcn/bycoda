@@ -1,5 +1,6 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { Text } from "../../../shared/ui/Text";
+import { Text, type TextTone } from "../../../shared/ui/Text";
+import { Tooltip } from "../../../shared/ui/Tooltip";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { Divider } from "../../../shared/ui/Divider";
 import { StatusDot } from "../../../shared/ui/StatusDot";
@@ -17,17 +18,21 @@ import {
   type ProviderAccount,
 } from "../../providers/public/providerAccounts";
 import {
+  Bot,
   Check,
   ChevronRight,
   CircleAlert,
+  CircleDashed,
+  CircleHelp,
   RotateCcw,
   Square,
   Terminal,
+  X,
 } from "../../../shared/ui/icons";
 import {
   useActivityDock,
   useAdvisorModelName,
-  useDockCountParts,
+  useDockFigures,
   useStopAllControl,
 } from "../model/reactiveReads";
 import { useSession } from "../model/sessionsStore";
@@ -35,6 +40,7 @@ import {
   groupDockAgents,
   type ActivityDock as ActivityDockModel,
   type DockAgent,
+  type DockFigure,
 } from "../model/activityDock";
 import { canStopAgent } from "../model/backgroundStop";
 import { hasPendingApproval, type Block, type HarnessId } from "../model/session";
@@ -43,7 +49,6 @@ import { useTurnClockInTranscript, useTurnClockOrigin } from "../model/turnActiv
 import { AgentStatusDot } from "./AgentStatusDot";
 import { DockAgentCard } from "./DockAgentCard";
 import { lifecycleLabel } from "./SubagentAnatomy";
-import { HarnessIcon } from "./HarnessIcon";
 import { formatElapsed, useElapsedFrom } from "./useElapsedFrom";
 import { STOP_ALL, useStopRequests } from "./useStopRequests";
 import { PacingUncle } from "./PacingUncle";
@@ -285,9 +290,10 @@ function DockBody({
   const hasAgents = listed.length > 0;
   const open = expanded && hasAgents;
   const listId = `activity-dock-agents-${sessionId}`;
-  const counts = useDockCountParts(dock);
-  const providers = dockProviders(listed, harness);
-  const hasToggle = counts.length > 0 || providers.length > 0;
+  const { running, outcomes } = useDockFigures(dock);
+  const counts = [...running, ...outcomes].map((figure) => figure.label).join(" · ");
+  // The running figures already say what a waiting or background dock would spell out.
+  const wordless = (dock.state === "waiting" || dock.state === "background") && running.length > 0;
   const clock = (dock.state === "working" || dock.state === "waiting") && !clockInTranscript;
   const stopAllWhenWired = useStopAllControl(dock, stop.perItem);
   const stopAll = stop.onAll ? stopAllWhenWired : null;
@@ -295,16 +301,23 @@ function DockBody({
   const summary = (
     <span className="activity-dock-summary">
       <DockMark state={dock.state} />
-      <Text
-        as="span"
-        size="inherit"
-        tone={
-          dock.state === "needs-input" ? "warning" : dock.state === "done" ? "success" : "secondary"
-        }
-        truncate
-      >
-        {label}
-      </Text>
+      {wordless ? null : (
+        <Text
+          as="span"
+          size="inherit"
+          tone={
+            dock.state === "needs-input"
+              ? "feature"
+              : dock.state === "done"
+                ? "success"
+                : "secondary"
+          }
+          truncate
+        >
+          {label}
+        </Text>
+      )}
+      <DockFigures group="running" figures={running} />
       {clock ? <DockClock startedAt={clockOrigin} /> : null}
       {/* Inside the summary so it stays on the label's row. In a narrow dock it takes no
             width of its own and walks behind the controls. */}
@@ -318,50 +331,9 @@ function DockBody({
       ) : null}
     </span>
   );
-  // The whole header is the trigger: state, clock and counts open the list together.
+  // The arrow closes the header row, after Stop all, like the arrow ending each list row. It is
+  // the list's one trigger: the figures are read, not pressed, and each explains itself in a hint.
   const toggle = (
-    // oxlint-disable-next-line bycoda/transcript-row-trigger -- the dock header is composer chrome, not a transcript row
-    <Button
-      variant="ghost"
-      type="button"
-      aria-expanded={open}
-      controlHeight="auto"
-      padding={{ block: "xs" }}
-      aria-controls={listId}
-      data-dock-toggle=""
-      label={`${label}. ${
-        open
-          ? t("Background work, {p0}. Hide list", {
-              p0: counts.map(({ text }) => text).join(" · "),
-            })
-          : t("Background work, {p0}. Show list", {
-              p0: counts.map(({ text }) => text).join(" · "),
-            })
-      }`}
-      tooltip={open ? t("Hide background work") : t("Show background work")}
-      onClick={() => setExpanded(!open)}
-      className="max-w-full min-w-0 shrink-0"
-    >
-      <span className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
-        {/* The provider marks name who runs the work; the counts say how it stands.
-        "Background work" stays in the accessible label only. */}
-        <span className="flex min-w-0 items-center gap-2">
-          <ProviderStack providers={providers} />
-          <span className="flex min-w-0 flex-wrap items-center gap-x-1">
-            {counts.map(({ text, tone }, index) => (
-              <Text key={text} size="inherit" tone={tone ?? "inherit"}>
-                {index ? `· ${text}` : text}
-              </Text>
-            ))}
-          </span>
-        </span>
-      </span>
-    </Button>
-  );
-  // The arrow closes the header row, after Stop all, like the arrow ending each list row. When
-  // the counts button above is shown, it is the keyboard trigger and the arrow is the pointer
-  // duplicate; otherwise the arrow itself is the sole trigger and stays focusable.
-  const chevron = (
     // oxlint-disable-next-line bycoda/transcript-row-trigger -- the dock header is composer chrome, not a transcript row
     <Button
       variant="ghost"
@@ -369,10 +341,20 @@ function DockBody({
       type="button"
       expanded={open}
       opens="up"
-      tabIndex={hasToggle ? -1 : undefined}
       aria-controls={listId}
-      data-dock-chevron=""
-      label={open ? t("Hide background work") : t("Show background work")}
+      data-dock-toggle=""
+      // The figures carry no words on screen, so the trigger's name reads them out.
+      label={
+        counts
+          ? `${label}. ${
+              open
+                ? t("Background work, {p0}. Hide list", { p0: counts })
+                : t("Background work, {p0}. Show list", { p0: counts })
+            }`
+          : open
+            ? t("Hide background work")
+            : t("Show background work")
+      }
       onClick={() => setExpanded(!open)}
       className="shrink-0"
     />
@@ -401,19 +383,27 @@ function DockBody({
         <div className="relative flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1">
           {summary}
           {dock.state === "needs-input" ? <DockApprovalActions blocks={blocks} /> : null}
-          {/* Right side: counts, then Stop all, then the arrow flush right, the same order as a list row. */}
-          {hasToggle ? toggle : null}
-          {stopAll ? (
-            // Keyed so a confirmation armed in one session cannot carry into another.
-            <DockStopAll
-              key={sessionId}
-              control={stopAll}
-              stopping={stop.stopping.has(STOP_ALL)}
-              failed={stop.failed.has(STOP_ALL)}
-              onStop={() => stop.request(STOP_ALL, () => stop.onAll!())}
-            />
+          {/* Right side: how the rest ended, then Stop all, then the arrow flush right, the same
+              order as a list row. One cluster, so a narrow dock moves it to a second row whole. */}
+          {outcomes.length || stopAll || hasAgents ? (
+            <span className="ms-auto flex shrink-0 items-center gap-x-2" data-dock-controls>
+              <DockFigures group="outcomes" figures={outcomes} />
+              {outcomes.length && (stopAll || hasAgents) ? (
+                <Divider orientation="vertical" decorative className="h-3.5 shrink-0" />
+              ) : null}
+              {stopAll ? (
+                // Keyed so a confirmation armed in one session cannot carry into another.
+                <DockStopAll
+                  key={sessionId}
+                  control={stopAll}
+                  stopping={stop.stopping.has(STOP_ALL)}
+                  failed={stop.failed.has(STOP_ALL)}
+                  onStop={() => stop.request(STOP_ALL, () => stop.onAll!())}
+                />
+              ) : null}
+              {hasAgents ? toggle : null}
+            </span>
           ) : null}
-          {hasAgents ? chevron : null}
           {goalControl}
         </div>
       </Text>
@@ -486,7 +476,7 @@ function DockMark({ state }: { state: ActivityDockModel["state"] }) {
     );
   }
   if (state === "needs-input") {
-    return <CircleAlert className="icon-sm shrink-0" tone="warning" strokeWidth={1.75} />;
+    return <CircleHelp className="icon-sm shrink-0" tone="feature" strokeWidth={1.75} />;
   }
   return (
     <StatusDot
@@ -497,24 +487,51 @@ function DockMark({ state }: { state: ActivityDockModel["state"] }) {
   );
 }
 
-/** Each provider running the listed work, once. */
-function dockProviders(agents: readonly DockAgent[], fallback?: HarnessId): HarnessId[] {
-  return [
-    ...new Set(
-      agents.flatMap((agent) =>
-        agent.kind === "agent" && (agent.harness ?? fallback) ? [agent.harness ?? fallback!] : [],
-      ),
-    ),
-  ].slice(0, 4);
-}
+/**
+ * The mark and tone of each header figure. Outcomes use the glyphs of the list rows' status, so
+ * the header and the list read alike; whatever waits on the user has a tone of its own.
+ */
+const FIGURE_MARK: Record<DockFigure["key"], { Icon: typeof Bot; tone: TextTone }> = {
+  agents: { Icon: Bot, tone: "accent" },
+  commands: { Icon: Terminal, tone: "accent" },
+  tasks: { Icon: CircleDashed, tone: "accent" },
+  waiting: { Icon: CircleHelp, tone: "feature" },
+  done: { Icon: Check, tone: "success" },
+  failed: { Icon: X, tone: "danger" },
+  stopped: { Icon: Square, tone: "warning" },
+  interrupted: { Icon: CircleAlert, tone: "warning" },
+};
 
-function ProviderStack({ providers }: { providers: readonly HarnessId[] }) {
-  if (!providers.length) return null;
+/** Header numbers as a mark and a count; the list trigger's name reads their wording out. */
+function DockFigures({
+  group,
+  figures,
+}: {
+  group: "running" | "outcomes";
+  figures: readonly DockFigure[];
+}) {
+  if (!figures.length) return null;
   return (
-    <span className="flex shrink-0 items-center gap-0.5" aria-hidden="true" data-dock-providers>
-      {providers.map((provider) => (
-        <HarnessIcon key={provider} harness={provider} size="sm" />
-      ))}
+    <span className="flex shrink-0 items-center gap-3" aria-hidden="true" data-dock-figures={group}>
+      {figures.map(({ key, count, label }) => {
+        const { Icon, tone } = FIGURE_MARK[key];
+        return (
+          <Tooltip key={key} label={label} describe={false}>
+            <Text
+              as="span"
+              size="inherit"
+              // Work under way is counted in the reading ink; its mark alone carries the accent.
+              tone={tone === "accent" ? "neutral" : tone}
+              weight="medium"
+              className="inline-flex items-center gap-1 tabular-nums"
+              data-dock-figure={key}
+            >
+              <Icon className="icon-sm shrink-0" tone={tone} strokeWidth={1.75} />
+              {count}
+            </Text>
+          </Tooltip>
+        );
+      })}
     </span>
   );
 }
@@ -628,11 +645,11 @@ function DockAgentRow({
           data-dock-agent-status
         >
           {needsInput ? (
-            <CircleAlert className="icon-xs shrink-0" tone="warning" />
+            <CircleHelp className="icon-xs shrink-0" tone="feature" />
           ) : (
             <AgentStatusDot status={agent.status} />
           )}
-          <Text size="inherit" tone={needsInput ? "warning" : statusTone[agent.status]} truncate>
+          <Text size="inherit" tone={needsInput ? "feature" : statusTone[agent.status]} truncate>
             {statusWord}
           </Text>
         </span>

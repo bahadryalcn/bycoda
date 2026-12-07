@@ -4323,9 +4323,10 @@ html:not(.theme-light) .markdown-code-token {
 /*
  * The connector: a line dropping out of the chevron and curving into the first
  * thing the fold holds, so opened work reads as hanging off that line rather
- * than running on from the answer below it. Same geometry as the phase rail —
- * 23px is the chevron's own centre (16px of row padding plus half a 14px
- * icon), and the curve is a quarter circle tangent to both.
+ * than running on from the answer below it. Same geometry as the phase rail:
+ * the fold line's icon sits on the prose edge, so 6px is under the middle of
+ * that 14px icon, and the curve is a quarter circle tangent to both. The rows
+ * it holds start 20px in (`ps-5`), past the curve.
  */
 .zen-fold-drop,
 .zen-fold-rail {
@@ -4337,7 +4338,7 @@ html:not(.theme-light) .markdown-code-token {
 .zen-fold-drop::after {
   content: "";
   position: absolute;
-  left: 23px;
+  left: 6px;
   top: 22px;
   bottom: -4px;
   width: 1px;
@@ -4348,7 +4349,7 @@ html:not(.theme-light) .markdown-code-token {
 .zen-fold-rail::before {
   content: "";
   position: absolute;
-  left: 23px;
+  left: 6px;
   top: 0;
   bottom: 0;
   width: 1px;
@@ -4365,7 +4366,7 @@ html:not(.theme-light) .markdown-code-token {
 .zen-fold-rail::after {
   content: "";
   position: absolute;
-  left: 23px;
+  left: 6px;
   top: 6px;
   width: 8px;
   height: 8px;

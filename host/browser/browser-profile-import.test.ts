@@ -227,7 +227,11 @@ it("reports app-bound cookies before opening a copy that would omit them", async
   const root = await chromiumProfile("v20");
   const load = launcher(async () => ({ cookies: [cookie()] }));
   try {
-    await expect(importBrowserState(chromiumSource(root), load, NOW)).rejects.toThrow("app-bound");
+    await expect(importBrowserState(chromiumSource(root), load, NOW)).rejects.toMatchObject({
+      code: "BROWSER_PROFILE_IMPORT_UNSUPPORTED",
+      delivery: "not-sent",
+      message: expect.stringContaining("app-bound"),
+    });
     expect(load).not.toHaveBeenCalled();
   } finally {
     await rm(root, { recursive: true, force: true });

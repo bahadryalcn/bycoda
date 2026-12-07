@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { HostDomainRefusalError } from "../domains/context";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import {
   DEVICE_STREAM_MAX_CHUNK_BYTES,
@@ -312,7 +313,13 @@ export class DeviceStreams {
 
   private async verifyDevice(id: string): Promise<DeviceSummary["platform"]> {
     const device = await this.ports.device(id);
-    if (!device.booted) throw new Error("Boot the device before viewing");
+    if (!device.booted)
+      throw new HostDomainRefusalError(
+        "DEVICE_OFF",
+        "conflict",
+        false,
+        "Boot the device before viewing",
+      );
     if (
       this.ports.platform() === "darwin" &&
       device.platform === "ios" &&

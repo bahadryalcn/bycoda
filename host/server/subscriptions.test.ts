@@ -157,7 +157,8 @@ function environmentRuntime() {
         },
       }),
     },
-    projects: async () => state.projects.map(({ registered: _registered, ...project }) => project),
+    directoryProjects: async () =>
+      state.projects.map(({ registered: _registered, ...project }) => project),
     projectVersion: () => 1,
     versions: { scope: () => 1, session: () => 1 },
     subscribeChanges: () => () => undefined,
@@ -325,6 +326,7 @@ it("routes registry, crew, watch and session storage changes", async ({ onTestFi
         return () => undefined;
       },
     },
+    projectRegistryVersion: 1,
     projectVersion: () => 1,
     versions: { scope: () => 1, session: () => 1 },
     subscribeChanges: (listener: () => void) => {
@@ -370,6 +372,11 @@ it("routes registry, crew, watch and session storage changes", async ({ onTestFi
 
   notify(); // A checkpoint or a write to an unrelated table.
   expect(invalidate).not.toHaveBeenCalled();
+
+  store.projectRegistryVersion++;
+  notify();
+  expect(invalidate.mock.calls).toEqual([[{ kind: "environment" }]]);
+  invalidate.mockClear();
 
   notifyTopics(new Set(["providerDefaults"]));
   expect(invalidate.mock.calls).toEqual([[{ kind: "environment" }]]);

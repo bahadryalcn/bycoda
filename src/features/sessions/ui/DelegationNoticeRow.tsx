@@ -16,7 +16,14 @@ import { DelegatedRunOwner } from "./SubagentCards";
  * its section folds into that card; any other section is a compact notice with its text
  * behind a disclosure.
  */
-export function DelegationNoticeRow({ block }: { block: Block }) {
+export function DelegationNoticeRow({
+  block,
+  embedded = false,
+}: {
+  block: Block;
+  /** True inside the reply surface, which owns the gutter: the step icon sits on the prose edge. */
+  embedded?: boolean;
+}) {
   const t = useT();
   const parentId = useContext(DelegatedRunOwner);
   // The runs that have a card; a section of one of them is shown on its card.
@@ -31,7 +38,7 @@ export function DelegationNoticeRow({ block }: { block: Block }) {
     <div
       data-outline-anchor={block.id}
       data-delegation-notice
-      className="flex min-w-0 flex-col gap-0.5 px-4 font-sans pbs-1 pbe-2"
+      className={`flex min-w-0 flex-col gap-0.5 font-sans pbs-1 pbe-2 ${embedded ? "-mx-(--ui-space-2)" : "px-4"}`}
     >
       {sections.map((section, index) => (
         <Disclosure

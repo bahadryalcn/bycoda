@@ -15997,5 +15997,14 @@
   "Add to bycoda to edit its URL, command, or OAuth client here.": "Add to bycoda to edit its URL, command, or OAuth client here.",
   "Add to bycoda": "Add to bycoda",
   "Found in your agents": "Found in your agents",
-  "Adding…": "Adding…"
+  "Adding…": "Adding…",
+  "Built-in tool history": "Built-in tool history",
+  "{p0} recent conversations": "{p0} recent conversations",
+  "Shows which built-in bycoda tools were attached in recent conversations.": "Shows which built-in bycoda tools were attached in recent conversations.",
+  "Recent conversation": "Recent conversation",
+  "Sign out for this project": "Sign out for this project",
+  "Source settings changed. Open to update.": "Source settings changed. Open to update.",
+  "Source settings removed. Open to remove.": "Source settings removed. Open to remove.",
+  "Multiple connections found in the same scope; using the first.": "Multiple connections found in the same scope; using the first.",
+  "Global account": "Global account"
 }

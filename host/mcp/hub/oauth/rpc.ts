@@ -39,12 +39,17 @@ export async function oauthRpc(hub: McpHub, method: string, input: Record<string
       state?.state === "signed-in" &&
       !(await hub.projectCredentialsFor(cwd, selected))
     ) {
-      const reader = hubGatewayTools(hub);
-      const profile = await reader.accountProfile(selected, cwd);
-      if (profile)
+      const ref = hub.oauthServerRef(selected, cwd);
+      const profile =
+        state.profile ??
+        (await hub.oauth.resolveProfile?.(ref)) ??
+        (await hubGatewayTools(hub).accountProfile(selected, cwd));
+      if (profile) {
+        if (!state.profile) await hub.oauth.setProfile?.(ref, profile);
         return {
           servers: states.map((entry) => (entry === state ? { ...entry, profile } : entry)),
         };
+      }
     }
     return { servers: states };
   }

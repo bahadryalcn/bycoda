@@ -39,6 +39,7 @@ type Fake = {
     metaIssuer?: string;
     rotate: boolean;
     profile?: "available" | "unmarked" | "destructive";
+    idToken?: string;
   };
   verifierOk: () => boolean | undefined;
   setChallenge: (value: string) => void;
@@ -150,6 +151,7 @@ async function fakeServer(options: Partial<Fake["options"]> = {}, redirect = fal
         token_type: "Bearer",
         expires_in: opts.lifetime,
         refresh_token: n === 1 ? SECRET_REFRESH : opts.rotate ? `refresh-${n}` : undefined,
+        ...(opts.idToken ? { id_token: opts.idToken } : {}),
       });
     }
     return json(404, {});
@@ -841,5 +843,28 @@ describe("owner RPC and publication", () => {
     await expect(discover(fetch, fake.url, { hasClientSecret: true })).rejects.toThrow(
       "Sign-in issuer does not match this server.",
     );
+  });
+
+  it("extracts and persists non-secret account profile from JWT claims on sign-in", async () => {
+    const payload = Buffer.from(
+      JSON.stringify({ email: "owner@acme.test", workspace_name: "Acme Corp" }),
+      "utf8",
+    ).toString("base64url");
+    const jwt = `eyJhbGciOiJSUzI1NiJ9.${payload}.sig`;
+    const fake = await fakeServer({ idToken: jwt });
+    const { oauth, dir } = setup(fake);
+    const ref = { name: "acme", url: fake.url };
+    const started = await oauth.start(ref);
+    const parsed = new URL(started.authorizationUrl);
+    fake.setChallenge(parsed.searchParams.get("code_challenge")!);
+    const callback = new URL(parsed.searchParams.get("redirect_uri")!);
+    callback.searchParams.set("code", "code-profile-1");
+    callback.searchParams.set("state", parsed.searchParams.get("state")!);
+    expect(await oauth.completeCallbackUrl(ref, callback.href)).toBe("success");
+    expect(await oauth.status([ref])).toEqual([
+      { name: "acme", state: "signed-in", profile: "owner@acme.test (Acme Corp)" },
+    ]);
+    expect(indexText(dir)).toContain("owner@acme.test (Acme Corp)");
+    expect(indexText(dir)).not.toContain(SECRET_ACCESS);
   });
 });

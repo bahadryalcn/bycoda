@@ -8,8 +8,10 @@ import { credentialId, DEFAULT_ACCOUNT, OAuthStore, type OAuthIndexEntry } from 
 import {
   authorizationUrl,
   exchangeCode,
+  fetchUserinfoProfile,
   OAuthRejectedError,
   pkceChallenge,
+  profileFromJwt,
   randomToken,
   refreshTokens,
   registerClient,
@@ -46,6 +48,7 @@ export type OAuthStatusEntry = {
   state: OAuthState;
   error?: string;
   inherited?: true;
+  profile?: string;
 };
 
 export type McpOAuthOptions = {
@@ -149,6 +152,7 @@ export class McpOAuth {
         state,
         ...(entry.error ? { error: entry.error } : {}),
         ...(inherited ? { inherited: true as const } : {}),
+        ...(entry.profile && state === "signed-in" ? { profile: entry.profile } : {}),
       };
     });
   }
@@ -247,6 +251,47 @@ export class McpOAuth {
     entry.listener?.close();
     if (!graceful) entry.listener?.closeAllConnections();
     this.pending.delete(id);
+  }
+
+  /** Persist a non-secret display label on the active signed-in entry (own or inherited owner). */
+  async setProfile(server: OAuthServerRef, profile: string): Promise<void> {
+    const clean = profile.trim().slice(0, 160);
+    if (!clean) return;
+    const entries = await this.store.entries();
+    const own = entries.find((item) => item.id === idFor(server));
+    const target =
+      own ??
+      (server.inheritOwner
+        ? entries.find((item) => item.id === idFor({ ...server, account: undefined }))
+        : undefined);
+    if (!target || target.state !== "signed-in" || target.profile === clean) return;
+    await this.store.mark({ ...target, profile: clean }).catch(() => undefined);
+  }
+
+  /** Resolve and cache an account label from stored metadata, JWT claims, or OIDC userinfo. */
+  async resolveProfile(server: OAuthServerRef): Promise<string | undefined> {
+    const entries = await this.store.entries();
+    const own = entries.find((item) => item.id === idFor(server));
+    const target =
+      own ??
+      (server.inheritOwner
+        ? entries.find((item) => item.id === idFor({ ...server, account: undefined }))
+        : undefined);
+    if (!target || target.state !== "signed-in") return undefined;
+    if (target.profile) return target.profile;
+    const credential = await this.store.credential(target.id).catch(() => undefined);
+    if (!credential) return undefined;
+    const accessToken = credential.tokens.accessToken;
+    const found =
+      profileFromJwt(accessToken, [
+        accessToken,
+        ...(credential.tokens.refreshToken ? [credential.tokens.refreshToken] : []),
+      ]) ??
+      (credential.server.userinfoEndpoint
+        ? await fetchUserinfoProfile(this.doFetch, credential.server.userinfoEndpoint, accessToken)
+        : undefined);
+    if (found) await this.store.mark({ ...target, profile: found }).catch(() => undefined);
+    return found;
   }
 
   /** Cancel only the requested attempt, leaving any saved credentials untouched. */
@@ -363,7 +408,11 @@ export class McpOAuth {
       return denied === "access_denied" ? "cancelled" : "failure";
     }
     try {
-      const { tokens, basicAuth } = await exchangeCode(this.doFetch, {
+      const {
+        tokens,
+        basicAuth,
+        profile: tokenProfile,
+      } = await exchangeCode(this.doFetch, {
         server: flow.found.authServer,
         client: flow.client,
         code,
@@ -372,6 +421,15 @@ export class McpOAuth {
         resource: flow.found.resource,
         now: this.now(),
       });
+      const profile =
+        tokenProfile ??
+        (flow.found.authServer.userinfoEndpoint
+          ? await fetchUserinfoProfile(
+              this.doFetch,
+              flow.found.authServer.userinfoEndpoint,
+              tokens.accessToken,
+            )
+          : undefined);
       const client: OAuthClient = basicAuth ? { ...flow.client, basicAuth: true } : flow.client;
       await this.store.put(
         {
@@ -381,6 +439,7 @@ export class McpOAuth {
           state: "signed-in",
           expiresAt: tokens.expiresAt,
           refreshable: !!tokens.refreshToken,
+          ...(profile ? { profile } : {}),
         },
         {
           version: 1,
@@ -482,12 +541,14 @@ export class McpOAuth {
     server: OAuthServerRef,
     forceRefresh: boolean,
   ): Promise<string | undefined> {
+    const existing = await this.store.entry(id).catch(() => undefined);
     const credential = await this.store.credential(id).catch(() => undefined);
     const base: OAuthIndexEntry = {
       id,
       name: server.name,
       account: server.account ?? DEFAULT_ACCOUNT,
       state: "signed-in",
+      ...(existing?.profile ? { profile: existing.profile } : {}),
     };
     if (!credential) {
       await this.store
@@ -504,7 +565,11 @@ export class McpOAuth {
       return undefined;
     }
     try {
-      const { tokens: next, basicAuth } = await refreshTokens(this.doFetch, {
+      const {
+        tokens: next,
+        basicAuth,
+        profile: refreshedProfile,
+      } = await refreshTokens(this.doFetch, {
         server: credential.server,
         client: credential.client,
         refreshToken: tokens.refreshToken,
@@ -514,8 +579,14 @@ export class McpOAuth {
       const client: OAuthClient = basicAuth
         ? { ...credential.client, basicAuth: true }
         : credential.client;
+      const profile = refreshedProfile ?? base.profile;
       await this.store.put(
-        { ...base, expiresAt: next.expiresAt, refreshable: !!next.refreshToken },
+        {
+          ...base,
+          ...(profile ? { profile } : {}),
+          expiresAt: next.expiresAt,
+          refreshable: !!next.refreshToken,
+        },
         { ...credential, client, tokens: next },
       );
       return next.accessToken;

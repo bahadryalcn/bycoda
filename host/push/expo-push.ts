@@ -1,6 +1,10 @@
 /** Expo's push service relays to APNs and FCM; it needs no account key for sending. */
 export const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
+/** Delivery outcomes from APNs and FCM, readable for about a day after a ticket was issued. */
+export const EXPO_RECEIPTS_URL = "https://exp.host/--/api/v2/push/getReceipts";
 const BATCH = 100;
+/** Expo reads at most this many receipt ids per request. */
+const RECEIPT_BATCH = 1000;
 const DEADLINE_MS = 15_000;
 
 export type ExpoPushMessage = {
@@ -22,6 +26,12 @@ export type ExpoPushResult = {
   unregistered: string[];
   /** Messages Expo did not accept for another reason. */
   failed: number;
+  /**
+   * Ticket ids of the messages Expo accepted, with the token each was sent to. Acceptance is not
+   * delivery: the receipt for the id says whether APNs or FCM took the message. Absent from older or
+   * test senders, which then skip the receipt check.
+   */
+  tickets?: ExpoPushTicket[];
   /**
    * Messages Expo explicitly refused before processing (request or message throttled) and batches that
    * were never sent. Messages with an unknown outcome (network error, deadline, 5xx, unreadable reply)
@@ -47,7 +57,14 @@ export class ExpoPushError extends Error {
   }
 }
 
-type Ticket = { status?: unknown; details?: { error?: unknown } };
+/** An accepted message. `to` stays inside the Host: it is a push token and is never logged. */
+export type ExpoPushTicket = { id: string; to: string };
+
+type Ticket = { id?: unknown; status?: unknown; details?: { error?: unknown } };
+
+/** Expo ticket and receipt ids are UUIDs; anything else is not sent back to Expo. */
+const ticketId = (value: unknown): string | undefined =>
+  typeof value === "string" && /^[\w-]{1,100}$/.test(value) ? value : undefined;
 
 /**
  * Only an explicit throttle proves Expo refused the request before processing it. A 5xx does not:
@@ -107,7 +124,11 @@ export async function sendExpoPush(
     }
     batch.forEach((message, index) => {
       const ticket = tickets[index];
-      if (ticket?.status === "ok") return;
+      if (ticket?.status === "ok") {
+        const id = ticketId(ticket.id);
+        if (id) (result.tickets ??= []).push({ id, to: message.to });
+        return;
+      }
       const error = ticket?.details?.error;
       if (error === "DeviceNotRegistered") result.unregistered.push(message.to);
       else {
@@ -117,5 +138,127 @@ export async function sendExpoPush(
     });
   }
   if (retry.length > 0) result.retry = retry;
+  return result;
+}
+
+export type ExpoPushPlatform = "android" | "ios";
+
+/**
+ * What APNs or FCM did with an accepted message. `error` is Expo's error kind (DeviceNotRegistered,
+ * DeveloperError, InvalidCredentials, MessageTooBig, ...); `reason` is a short provider summary such as
+ * "FCM 403 PERMISSION_DENIED". Neither carries a push token, message text or a raw response.
+ */
+export type ExpoReceipt =
+  | { status: "ok" }
+  | { status: "error"; error: string; reason?: string; platform?: ExpoPushPlatform };
+
+export type ExpoReceiptsResult = {
+  /** Receipts Expo returned. An id missing here and from `unavailable` has no receipt yet. */
+  receipts: Map<string, ExpoReceipt>;
+  /** Ids whose request failed (network, deadline, refused, unreadable): their outcome is still unknown. */
+  unavailable: string[];
+  /** Why the first failed request failed, safe to log. */
+  failure?: string;
+};
+
+const errorKind = (value: unknown): string =>
+  typeof value === "string" && /^[A-Za-z]{1,60}$/.test(value) ? value : "UnknownError";
+
+/** A provider code: an APNs reason ("BadDeviceToken") or an FCM status ("PERMISSION_DENIED"). */
+const providerCode = (value: unknown): string | undefined =>
+  typeof value === "string" && /^[A-Za-z][A-Za-z_]{1,59}$/.test(value) ? value : undefined;
+
+/** "FCM 403 PERMISSION_DENIED" from `details.fcm`, or "APNs 403 InvalidProviderToken" from `details.apns`. */
+function providerReason(label: string, detail: unknown): string | undefined {
+  if (typeof detail !== "object" || detail === null) return undefined;
+  const fields = detail as Record<string, unknown>;
+  const status = [fields.httpStatus, fields.statusCode, fields.status].find(
+    (value): value is number =>
+      Number.isInteger(value) && (value as number) >= 100 && (value as number) < 600,
+  );
+  let code = providerCode(fields.reason) ?? providerCode(fields.errorCode);
+  if (!code && typeof fields.response === "string") {
+    // The raw provider reply can carry identifiers; only its status or reason code is kept.
+    const match = /"(?:status|reason)"\s*:\s*"([A-Za-z][A-Za-z_]{1,59})"/.exec(fields.response);
+    code = match?.[1];
+  }
+  if (status === undefined && !code) return undefined;
+  return [label, status, code].filter((part) => part !== undefined).join(" ");
+}
+
+function readReceipt(value: unknown): ExpoReceipt | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const receipt = value as { status?: unknown; details?: unknown };
+  if (receipt.status === "ok") return { status: "ok" };
+  if (receipt.status !== "error") return undefined;
+  const details = (
+    typeof receipt.details === "object" && receipt.details !== null ? receipt.details : {}
+  ) as { error?: unknown; fcm?: unknown; apns?: unknown };
+  const platform: ExpoPushPlatform | undefined = details.fcm
+    ? "android"
+    : details.apns
+      ? "ios"
+      : undefined;
+  const reason = details.fcm
+    ? providerReason("FCM", details.fcm)
+    : details.apns
+      ? providerReason("APNs", details.apns)
+      : undefined;
+  return {
+    status: "error",
+    error: errorKind(details.error),
+    ...(reason ? { reason } : {}),
+    ...(platform ? { platform } : {}),
+  };
+}
+
+/**
+ * Reads receipts for accepted tickets in batches of 1000 with a deadline per request. Never throws: a
+ * failed request lists its ids in `unavailable`, and the batches after it are still read.
+ */
+export async function fetchExpoReceipts(
+  ids: readonly string[],
+  fetchImpl: typeof fetch = fetch,
+  deadlineMs = DEADLINE_MS,
+): Promise<ExpoReceiptsResult> {
+  const result: ExpoReceiptsResult = { receipts: new Map(), unavailable: [] };
+  const valid = [...new Set(ids.filter((id) => ticketId(id) !== undefined))];
+  for (let start = 0; start < valid.length; start += RECEIPT_BATCH) {
+    const batch = valid.slice(start, start + RECEIPT_BATCH);
+    let failure: string | undefined;
+    try {
+      const response = await fetchImpl(EXPO_RECEIPTS_URL, {
+        method: "POST",
+        headers: { accept: "application/json", "content-type": "application/json" },
+        body: JSON.stringify({ ids: batch }),
+        signal: AbortSignal.timeout(deadlineMs),
+      });
+      if (!response.ok) failure = `Expo receipts rejected the request (${response.status})`;
+      else {
+        let data: unknown;
+        try {
+          data = ((await response.json()) as { data?: unknown }).data;
+        } catch {
+          data = undefined;
+        }
+        if (typeof data !== "object" || data === null || Array.isArray(data))
+          failure = "Expo receipts returned an unreadable response";
+        else
+          for (const id of batch) {
+            const receipt = readReceipt((data as Record<string, unknown>)[id]);
+            if (receipt) result.receipts.set(id, receipt);
+          }
+      }
+    } catch (error) {
+      failure =
+        error instanceof Error && error.name === "TimeoutError"
+          ? "Expo receipts did not answer in time"
+          : "Expo receipts are unreachable";
+    }
+    if (failure !== undefined) {
+      result.unavailable.push(...batch);
+      result.failure ??= failure;
+    }
+  }
   return result;
 }

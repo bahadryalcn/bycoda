@@ -8,6 +8,7 @@ import {
   isOwnerStoppedTurn,
   isTurnInterruptionNotice,
 } from "../../../src/features/sessions/model/turnInterruption";
+import { ingestRecordedAttachments } from "../../attachments/attachment-ingest";
 import type { HostStore } from "../../store";
 import type { SessionQueues } from "../../sessions/session-queue";
 import { projectlessSessionCwd } from "../../sessions/projectless-scope";
@@ -142,6 +143,18 @@ function withoutLegacyFollowUpMarks(blocks: Block[]): Block[] {
 }
 
 const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** The desktop kept pasted files in a temp folder the OS cleans; the Host keeps its own copy. */
+async function keepRecordedFiles(
+  store: HostStore,
+  blocks: Block[],
+  id: string,
+  log: ImportLog,
+): Promise<void> {
+  await ingestRecordedAttachments(store, blocks).catch((error: unknown) =>
+    log(`could not keep the attachments of session ${id}`, error),
+  );
+}
 
 /**
  * An import from before conversations without a project went to the reserved scope filed them
@@ -337,6 +350,7 @@ export async function importDesktopSessions(input: {
         );
         counts.created++;
         written.push(id);
+        await keepRecordedFiles(store, blocks, id, log);
       } else {
         const host = await store.session(id);
         if (
@@ -367,6 +381,7 @@ export async function importDesktopSessions(input: {
         );
         counts.updated++;
         written.push(id);
+        await keepRecordedFiles(store, blocks, id, log);
       }
     } catch (error) {
       counts.failed++;

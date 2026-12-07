@@ -15,7 +15,14 @@ import {
   type McpLoadingState,
   type McpOAuthServer,
 } from "../model/mcp";
-import { cacheMcpLoading, getCachedMcpLoading } from "../model/mcpSettingsCache";
+import {
+  cacheMcpChecks,
+  cacheMcpLoading,
+  cacheMcpOAuth,
+  getCachedMcpChecks,
+  getCachedMcpLoading,
+  getCachedMcpOAuth,
+} from "../model/mcpSettingsCache";
 import type { RemoteMcpConfigTarget } from "../model/mcpConfigTarget";
 
 /** The browser sign-in is abandoned by the Host after this long, so polling stops with it. */
@@ -83,11 +90,26 @@ export function useMcpHub(
   const [loading, setLoading] = useState<McpLoadingState | undefined>(() =>
     getCachedMcpLoading(cacheKey),
   );
-  const [oauth, setOauth] = useState<McpOAuthServer[]>();
-  const [checkState, setCheckState] = useState<{
-    key: string;
-    results: Map<string, McpConnectionCheck>;
-  }>();
+  const [oauth, setOauth] = useState<McpOAuthServer[] | undefined>(() =>
+    getCachedMcpOAuth(cacheKey),
+  );
+  const [checkState, setCheckState] = useState<
+    | {
+        key: string;
+        results: Map<string, McpConnectionCheck>;
+      }
+    | undefined
+  >(() => {
+    const cached = getCachedMcpChecks(cacheKey);
+    const fromLoading = getCachedMcpLoading(cacheKey)?.lastChecks;
+    if (!cached && !fromLoading) return undefined;
+    const merged = new Map(cached);
+    for (const [name, check] of Object.entries(fromLoading ?? {})) {
+      const existing = merged.get(name);
+      if (!existing || check.checkedAt >= existing.checkedAt) merged.set(name, check);
+    }
+    return merged.size ? { key: cacheKey, results: merged } : undefined;
+  });
   const [pending, setPending] = useState(!loading);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -123,9 +145,23 @@ export function useMcpHub(
       : remoteRequest<T>(target, method, data);
   }
 
+  function dropCheck(name?: string) {
+    setCheckState((current) => {
+      if (!name) {
+        cacheMcpChecks(cacheKey, new Map());
+        return undefined;
+      }
+      const source = current?.key === cacheKey ? current.results : getCachedMcpChecks(cacheKey);
+      if (!source?.has(name)) return current;
+      const results = new Map(source);
+      results.delete(name);
+      cacheMcpChecks(cacheKey, results);
+      return results.size ? { key: cacheKey, results } : undefined;
+    });
+  }
+
   async function load(interactive = false) {
     const version = ++epoch.current;
-    setCheckState(undefined);
     try {
       const target = await machineId();
       const [nextLoading, nextOauth] = await Promise.all([
@@ -138,11 +174,51 @@ export function useMcpHub(
         request<{ servers: McpOAuthServer[] }>(target, "mcp.oauth.status", params, interactive),
       ]);
       if (version !== epoch.current) return undefined;
+      const previousOauth = new Map(
+        (getCachedMcpOAuth(cacheKey) ?? []).map((server) => [server.name, server]),
+      );
+      const mergedOauth = nextOauth.servers.map((server) => {
+        const prior = previousOauth.get(server.name);
+        if (
+          !server.profile &&
+          server.state === "signed-in" &&
+          prior?.state === "signed-in" &&
+          prior.inherited === server.inherited &&
+          prior.profile
+        )
+          return { ...server, profile: prior.profile };
+        return server;
+      });
       cacheMcpLoading(cacheKey, nextLoading);
+      cacheMcpOAuth(cacheKey, mergedOauth);
       setLoading(nextLoading);
-      setOauth(nextOauth.servers);
+      setOauth(mergedOauth);
+      setCheckState((current) => {
+        const knownNames = new Set(nextLoading.inventory?.map((server) => server.name) ?? []);
+        const priorChecks =
+          current?.key === cacheKey ? current.results : getCachedMcpChecks(cacheKey);
+        const results = new Map<string, McpConnectionCheck>();
+        for (const [name, check] of priorChecks ?? []) {
+          if (knownNames.size && !knownNames.has(name)) continue;
+          const prevAuth = previousOauth.get(name);
+          const nextAuth = mergedOauth.find((server) => server.name === name);
+          if (
+            prevAuth &&
+            nextAuth &&
+            (prevAuth.state !== nextAuth.state || prevAuth.inherited !== nextAuth.inherited)
+          )
+            continue;
+          results.set(name, check);
+        }
+        for (const [name, check] of Object.entries(nextLoading.lastChecks ?? {})) {
+          const existing = results.get(name);
+          if (!existing || check.checkedAt >= existing.checkedAt) results.set(name, check);
+        }
+        cacheMcpChecks(cacheKey, results);
+        return results.size ? { key: cacheKey, results } : undefined;
+      });
       setError("");
-      return nextOauth.servers;
+      return mergedOauth;
     } catch {
       if (version === epoch.current)
         setError(
@@ -350,6 +426,7 @@ export function useMcpHub(
     );
     const attempt = activeSignIn.current;
     if (attempt) finishSignIn(attempt);
+    dropCheck(name);
     await load(true);
     if (status === "failure") setError(t("Sign-in failed"));
     return status;
@@ -362,6 +439,7 @@ export function useMcpHub(
     setError("");
     try {
       await request(await machineId(), "mcp.oauth.signOut", { name, ...params }, true);
+      dropCheck(name);
       await load();
     } catch {
       setError(t("Sign-out failed. Try again."));
@@ -387,7 +465,10 @@ export function useMcpHub(
             { ...(scope === "project" ? params : {}), ...input },
             true,
           );
-          if (input.action !== "get") await load(true);
+          if (input.action !== "get") {
+            dropCheck(input.name);
+            await load(true);
+          }
           return result;
         }
       : undefined,
@@ -447,8 +528,11 @@ export function useMcpHub(
           );
           if (version === epoch.current) {
             setCheckState((current) => {
-              const results = new Map(current?.key === cacheKey ? current.results : undefined);
+              const results = new Map(
+                current?.key === cacheKey ? current.results : getCachedMcpChecks(cacheKey),
+              );
               results.set(name, result);
+              cacheMcpChecks(cacheKey, results);
               return { key: cacheKey, results };
             });
           }
@@ -464,11 +548,13 @@ export function useMcpHub(
       );
       const profile = result.servers.find((server) => server.name === name)?.profile;
       if (profile && version === epoch.current) {
-        setOauth((current) =>
-          current?.map((server) =>
+        setOauth((current) => {
+          const next = current?.map((server) =>
             server.name === name && server.state === "signed-in" ? { ...server, profile } : server,
-          ),
-        );
+          );
+          if (next) cacheMcpOAuth(cacheKey, next);
+          return next;
+        });
       }
       return profile;
     },
@@ -490,6 +576,7 @@ export function useMcpHub(
               true,
             );
             if (operation !== "status") {
+              dropCheck(name);
               setLoading((current) => {
                 if (!current?.inventory) return current;
                 const next = {

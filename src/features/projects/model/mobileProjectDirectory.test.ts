@@ -104,9 +104,9 @@ describe("mobile desktop projection", () => {
     rememberProject("/archived");
     archiveProject("/archived");
     saveProjectRailOrder(["/two", "/one"]);
-    expect(
-      buildMobileProjectDirectory(["/archived"]).projects.map((project) => project.cwd),
-    ).toEqual(["/two", "/one"]);
+    const directory = buildMobileProjectDirectory(["/archived"]);
+    expect(directory.projects.map((project) => project.cwd)).toEqual(["/two", "/one"]);
+    expect(directory.excludedPaths).toContain("/archived");
   });
   describe("nested workspaces", () => {
     const open = { lockedGroupIds: new Set<string>(), lockedProjectKeys: new Set<string>() };

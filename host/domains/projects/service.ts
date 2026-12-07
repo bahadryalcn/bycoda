@@ -22,7 +22,11 @@ export interface ProjectDirectoryPorts {
     authorize: () => Promise<void>,
   ): Promise<dto.HostDirectory>;
   /** Composition holds this callback through the actual store mutation. */
-  open(cwd: string, authorize: () => Promise<boolean>): Promise<dto.HostProject>;
+  open(
+    cwd: string,
+    authorize: () => Promise<boolean>,
+    context: HostDomainContext,
+  ): Promise<dto.HostProject>;
 }
 
 /** The store remains authoritative; transports share this read operation. */
@@ -126,10 +130,14 @@ export function createProjectsService<Project>(dependencies: {
       ).parse(raw);
       let result;
       try {
-        result = await ports().open(params.cwd, async () => {
-          await assertDomainAuthority(context);
-          return true;
-        });
+        result = await ports().open(
+          params.cwd,
+          async () => {
+            await assertDomainAuthority(context);
+            return true;
+          },
+          context,
+        );
       } catch (error) {
         // The folder is checked before anything is recorded: a definitive refusal
         // clients can stop repeating, not an unknown outcome to reconcile.

@@ -97,6 +97,7 @@ export type McpLoadingState = {
   managedServers?: boolean;
   connectionChecks?: boolean;
   builtInSessions?: McpBuiltInSession[];
+  lastChecks?: Record<string, McpConnectionCheck>;
 };
 
 export type McpBuiltInSession = {

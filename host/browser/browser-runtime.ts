@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { HostDomainRefusalError } from "../domains/context";
 import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
@@ -155,8 +156,11 @@ export class BrowserRuntime {
     const status = await this.status();
     if (!status.installed) {
       void this.setup().catch(() => undefined);
-      throw new Error(
-        `The host browser is installing automatically (one time, usually 1-3 minutes). Retry shortly.${status.lastError ? ` Last attempt failed: ${status.lastError}` : ""}`,
+      throw new HostDomainRefusalError(
+        "BROWSER_INSTALLING",
+        "conflict",
+        true,
+        "The host browser is installing automatically (one time, usually 1-3 minutes). Retry shortly.",
       );
     }
     return this.module();

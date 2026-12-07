@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { truncateGraphemes } from "../../../../src/shared/lib/text/truncate";
 import type { AuthServer } from "./discovery";
 import { oauthFetch, parseJsonObject, type OAuthFetch } from "./net";
 
@@ -24,6 +25,111 @@ const form = (values: Record<string, string | undefined>) =>
 
 const str = (value: unknown, max = 2048) =>
   typeof value === "string" && value.length > 0 && value.length <= max ? value : undefined;
+
+const MAX_PROFILE_CHARS = 120;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function cleanDisplay(value: unknown, secrets: readonly string[]): string | undefined {
+  if (typeof value !== "string") return undefined;
+  let normalized = "";
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    normalized += code < 0x20 || code === 0x7f ? " " : ch;
+  }
+  const trimmed = normalized.replace(/\s+/g, " ").trim();
+  if (!trimmed || trimmed.length > 256) return undefined;
+  if (secrets.some((secret) => secret.length >= 8 && trimmed.includes(secret))) return undefined;
+  return truncateGraphemes(trimmed, MAX_PROFILE_CHARS);
+}
+
+/** Extract a human-readable, secret-free account label from an OIDC/OAuth JSON object. */
+export function profileFromClaims(
+  claims: Record<string, unknown>,
+  secrets: readonly string[] = [],
+): string | undefined {
+  const user = isRecord(claims.user) ? claims.user : undefined;
+  const owner = isRecord(claims.owner) ? claims.owner : undefined;
+  const ownerUser = owner && isRecord(owner.user) ? owner.user : undefined;
+  const team = isRecord(claims.team) ? claims.team : undefined;
+  const org = isRecord(claims.organization)
+    ? claims.organization
+    : isRecord(claims.org)
+      ? claims.org
+      : undefined;
+  const primary =
+    cleanDisplay(claims.email, secrets) ??
+    cleanDisplay(user?.email, secrets) ??
+    cleanDisplay(ownerUser?.email, secrets) ??
+    cleanDisplay(claims.preferred_username, secrets) ??
+    cleanDisplay(claims.upn, secrets) ??
+    cleanDisplay(claims.login, secrets) ??
+    cleanDisplay(user?.login, secrets) ??
+    cleanDisplay(claims.username, secrets) ??
+    cleanDisplay(claims.name, secrets) ??
+    cleanDisplay(user?.name, secrets) ??
+    cleanDisplay(ownerUser?.name, secrets) ??
+    cleanDisplay(claims.account_name, secrets);
+  const workspace =
+    cleanDisplay(claims.workspace_name, secrets) ??
+    cleanDisplay(claims.workspace, secrets) ??
+    cleanDisplay(claims.org_name, secrets) ??
+    cleanDisplay(org?.name, secrets) ??
+    cleanDisplay(team?.name, secrets);
+  if (primary && workspace && primary.toLowerCase() !== workspace.toLowerCase())
+    return truncateGraphemes(`${primary} (${workspace})`, MAX_PROFILE_CHARS);
+  return primary ?? workspace;
+}
+
+/** Decode unverified JWT payload claims strictly for display metadata (never authorization). */
+export function profileFromJwt(
+  token: string | undefined,
+  secrets: readonly string[] = [],
+): string | undefined {
+  if (!token || token.length > MAX_TOKEN_CHARS) return undefined;
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) return undefined;
+  try {
+    const decoded = Buffer.from(parts[1], "base64url").toString("utf8");
+    const parsed = parseJsonObject(decoded);
+    return profileFromClaims(parsed, secrets);
+  } catch {
+    return undefined;
+  }
+}
+
+function profileFromTokenResponse(
+  body: Record<string, unknown>,
+  tokens: OAuthTokens,
+): string | undefined {
+  const secrets = [tokens.accessToken, ...(tokens.refreshToken ? [tokens.refreshToken] : [])];
+  return (
+    profileFromClaims(body, secrets) ??
+    profileFromJwt(str(body.id_token, MAX_TOKEN_CHARS), secrets) ??
+    profileFromJwt(tokens.accessToken, secrets)
+  );
+}
+
+/** Best-effort OIDC userinfo lookup on the verified issuer origin; never throws or leaks secrets. */
+export async function fetchUserinfoProfile(
+  doFetch: OAuthFetch,
+  userinfoEndpoint: string,
+  accessToken: string,
+): Promise<string | undefined> {
+  try {
+    const response = await oauthFetch(doFetch, userinfoEndpoint, {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+    });
+    if (response.status !== 200) return undefined;
+    return profileFromClaims(parseJsonObject(response.text), [accessToken]);
+  } catch {
+    return undefined;
+  }
+}
 
 /** RFC 7591 dynamic client registration for one loopback redirect URI. */
 export async function registerClient(
@@ -136,7 +242,7 @@ export async function exchangeCode(
     resource: string;
     now: number;
   },
-): Promise<{ tokens: OAuthTokens; basicAuth: boolean }> {
+): Promise<{ tokens: OAuthTokens; basicAuth: boolean; profile?: string }> {
   const { body, basicAuth } = await tokenRequest(doFetch, input.server, input.client, {
     grant_type: "authorization_code",
     code: input.code,
@@ -144,7 +250,9 @@ export async function exchangeCode(
     code_verifier: input.verifier,
     resource: input.resource,
   });
-  return { tokens: readTokens(body, input.now), basicAuth };
+  const tokens = readTokens(body, input.now);
+  const profile = profileFromTokenResponse(body, tokens);
+  return { tokens, basicAuth, ...(profile ? { profile } : {}) };
 }
 
 export async function refreshTokens(
@@ -156,13 +264,15 @@ export async function refreshTokens(
     resource: string;
     now: number;
   },
-): Promise<{ tokens: OAuthTokens; basicAuth: boolean }> {
+): Promise<{ tokens: OAuthTokens; basicAuth: boolean; profile?: string }> {
   const { body, basicAuth } = await tokenRequest(doFetch, input.server, input.client, {
     grant_type: "refresh_token",
     refresh_token: input.refreshToken,
     resource: input.resource,
   });
-  return { tokens: readTokens(body, input.now, input.refreshToken), basicAuth };
+  const tokens = readTokens(body, input.now, input.refreshToken);
+  const profile = profileFromTokenResponse(body, tokens);
+  return { tokens, basicAuth, ...(profile ? { profile } : {}) };
 }
 
 /** RFC 7009, best effort: sign-out succeeds locally even when the server cannot be reached. */

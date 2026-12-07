@@ -1,5 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  rmdirSync,
+  rmSync,
+  readFileSync,
+  writeFileSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../store";
@@ -10,6 +18,7 @@ import {
   attachmentPath,
   ATTACHMENT_MISSING_MESSAGE,
   FILE_NOT_IN_CONVERSATION_MESSAGE,
+  FILE_GONE_MESSAGE,
   transcriptNamesPath,
   MAX_REMOTE_ATTACHMENT_BYTES,
   collectAttachmentGarbage,
@@ -262,6 +271,55 @@ it("reads a file outside every project only when the conversation names it", asy
     readAttachmentChunk(store, { sessionId: "owner", path: directory, offset: 0 }),
   ).rejects.toThrow("Not a file");
 });
+
+it.each(["managed", "session"] as const)(
+  "opens a named file from the project when its %s worktree is gone",
+  async (kind) => {
+    const { store, directory } = fixture();
+    const cwd = join(directory, "project");
+    const worktree = join(
+      directory,
+      kind === "session" ? "custom-worktrees" : "project-worktrees",
+      "task",
+    );
+    const original = join(worktree, "report.md");
+    const fallback = join(cwd, "report.md");
+    mkdirSync(cwd);
+    writeFileSync(fallback, "report");
+    vi.spyOn(store, "project").mockResolvedValue({ cwd } as Awaited<
+      ReturnType<HostStore["project"]>
+    >);
+    const session = {
+      projectId: "project",
+      session: {
+        worktreeCwd: kind === "session" ? worktree : undefined,
+        blocks: [{ id: "a", role: "assistant", text: original }],
+      },
+    };
+    vi.spyOn(store, "session").mockResolvedValue(
+      session as Awaited<ReturnType<HostStore["session"]>>,
+    );
+    const read = () =>
+      readAttachmentChunk(store, { sessionId: "owner", path: original, offset: 0 });
+    await expect(read()).resolves.toMatchObject({
+      data: Buffer.from("report").toString("base64"),
+      size: 6,
+      servedPath: fallback,
+    });
+    mkdirSync(worktree, { recursive: true });
+    await expect(read()).rejects.toMatchObject({ message: FILE_GONE_MESSAGE, retryable: false });
+    rmdirSync(worktree);
+    const elsewhere = join(directory, "elsewhere");
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, "secret.md"), "outside");
+    symlinkSync(elsewhere, join(cwd, "linked"), process.platform === "win32" ? "junction" : "dir");
+    const escaped = join(worktree, "linked", "secret.md");
+    session.session.blocks = [{ id: "b", role: "assistant", text: escaped }];
+    await expect(
+      readAttachmentChunk(store, { sessionId: "owner", path: escaped, offset: 0 }),
+    ).rejects.toThrow(FILE_GONE_MESSAGE);
+  },
+);
 
 it("pins a referenced image stream to the file inspected by the Host", async () => {
   const { store, directory } = fixture();

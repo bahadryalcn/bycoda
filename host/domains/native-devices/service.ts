@@ -7,6 +7,7 @@ import {
   assertDomainAuthority,
   HostDomainAuthorizationError,
   HostDomainOutcomeError,
+  HostDomainRefusalError,
   type HostDomainContext,
 } from "../context";
 
@@ -35,6 +36,7 @@ export function createNativeDevicesService() {
         await assertDomainAuthority(context);
         return result;
       } catch (cause) {
+        if (cause instanceof HostDomainRefusalError) throw cause;
         if (!deviceOwnerReadOnly(method))
           throw new HostDomainOutcomeError(
             cause instanceof Error ? cause.message : "Device operation could not be confirmed.",

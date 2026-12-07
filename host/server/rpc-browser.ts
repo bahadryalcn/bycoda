@@ -1,17 +1,36 @@
+import { HostDomainRefusalError } from "../domains/context";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 
 export async function resolveBrowserScope(
-  dependencies: Pick<ServerBindings, "engine" | "featureMeta">,
+  dependencies: Pick<ServerBindings, "engine">,
   params: Record<string, unknown>,
 ) {
   if (params.ownerPresentationScope !== undefined) return params;
-  if (params.projectId !== undefined)
-    await dependencies.engine.store.project(String(params.projectId));
+  const store = dependencies.engine.store;
+  if (params.projectId !== undefined) {
+    try {
+      await store.project(String(params.projectId));
+    } catch (cause) {
+      if (
+        !(cause instanceof Error) ||
+        cause.message !== "Project is not registered on this machine"
+      )
+        throw cause;
+      throw new HostDomainRefusalError("BROWSER_SCOPE_CHANGED", "conflict", false, cause.message, {
+        cause,
+      });
+    }
+  }
   if (params.sessionId === undefined) return params;
-  const session = await dependencies.featureMeta(String(params.sessionId));
-  if (params.projectId !== undefined && session.projectId !== params.projectId)
-    throw new Error("Browser belongs to another project");
+  const session = await store.sessionAuthority(String(params.sessionId));
+  if (!session || (params.projectId !== undefined && session.projectId !== params.projectId))
+    throw new HostDomainRefusalError(
+      "BROWSER_SCOPE_CHANGED",
+      "conflict",
+      false,
+      session ? "Browser belongs to another project" : "Session not found on this machine",
+    );
   return { ...params, projectId: session.projectId };
 }
 export async function handleBrowserRpc(
@@ -23,14 +42,25 @@ export async function handleBrowserRpc(
     case "browser.profiles.sources":
     case "browser.profiles.update": {
       const profiles = dependencies.sharedBrowser.profiles;
-      if (!profiles) throw new Error("Browser profiles are unavailable on this Host.");
+      if (!profiles)
+        throw new HostDomainRefusalError(
+          "BROWSER_PROFILE_UNAVAILABLE",
+          "validation",
+          false,
+          "Browser profiles are unavailable on this Host.",
+        );
       if (request.input.method === "browser.profiles.update") {
         const { action, value } = request.params;
         if (
           ["startSignIn", "finishSignIn", "cancelSignIn"].includes(String(action)) &&
           !request.thisComputer
         )
-          throw new Error("Browser sign-in requires this computer's desktop app.");
+          throw new HostDomainRefusalError(
+            "BROWSER_SIGN_IN_DESKTOP_REQUIRED",
+            "validation",
+            false,
+            "Browser sign-in requires this computer's desktop app.",
+          );
         if (action === "startSignIn") {
           request.result = await profiles.startSignIn(value);
           break;

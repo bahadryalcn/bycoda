@@ -293,3 +293,65 @@ it.each(["starting", "waiting"])("cancels local sign-in while %s", async (phase)
   expect(hub.error).toBe("");
   await unmount();
 });
+
+it("persists connection check and OAuth profile state across unmount/remount and clears on sign-out", async () => {
+  let signedIn = true;
+  mock.remote.mockImplementation(async (_id: string, method: string) => {
+    if (method === "mcp.hub.loading.get")
+      return {
+        policy: policy([]),
+        corrupt: false,
+        servers: ["linear"],
+        connectionChecks: true,
+        inventory: [
+          {
+            name: "linear",
+            kind: "http",
+            source: "bycoda",
+            sources: ["bycoda"],
+            aliases: [],
+            signedIn,
+          },
+        ],
+      };
+    if (method === "mcp.oauth.status")
+      return {
+        servers: [
+          signedIn
+            ? { name: "linear", state: "signed-in", profile: "dev@acme.test" }
+            : { name: "linear", state: "none" },
+        ],
+      };
+    if (method === "mcp.hub.probe")
+      return { checkedAt: 1_796_181_000_000, toolCount: 2, tools: ["list_issues", "get_issue"] };
+    if (method === "mcp.oauth.signOut") {
+      signedIn = false;
+      return { signedOut: true };
+    }
+    return {};
+  });
+  const first = await mount();
+  await act(async () => {
+    await hub.checkConnection?.("linear");
+  });
+  expect(hub.checks?.get("linear")).toEqual({
+    checkedAt: 1_796_181_000_000,
+    toolCount: 2,
+    tools: ["list_issues", "get_issue"],
+  });
+  await first.unmount();
+
+  const second = await mount();
+  expect(hub.checks?.get("linear")).toEqual({
+    checkedAt: 1_796_181_000_000,
+    toolCount: 2,
+    tools: ["list_issues", "get_issue"],
+  });
+  expect(hub.oauth?.[0]?.profile).toBe("dev@acme.test");
+
+  await act(async () => {
+    await hub.signOut("linear");
+  });
+  expect(hub.checks?.get("linear")).toBeUndefined();
+  await second.unmount();
+});

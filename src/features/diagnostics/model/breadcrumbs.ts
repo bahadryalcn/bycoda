@@ -38,6 +38,8 @@ export function rpcErrorCode(error: unknown): string {
       "Machine is unreachable. bycoda Host on this computer is not answering; it may still be starting or it is stopped."
     )
       return "LOCAL_HOST_REFUSED";
+    if (error === "Host rejected request: This file no longer exists on this computer.")
+      return "FILE_GONE";
     if (error === "Host rejected request: Attachment file is missing on this machine.")
       return "ATTACHMENT_MISSING";
     if (error === "Host rejected request: Invalid attachment ID") return "ATTACHMENT_INVALID_ID";

@@ -5,9 +5,12 @@ import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps
 import { hostWarnDeduped } from "../diagnostics/log-dedupe";
 import {
   ExpoPushError,
+  fetchExpoReceipts,
   sendExpoPush,
   type ExpoPushMessage,
+  type ExpoPushPlatform,
   type ExpoPushResult,
+  type ExpoReceipt,
 } from "./expo-push";
 import {
   AssistantPushLedger,
@@ -49,6 +52,48 @@ const EXPO_BACKOFF_CAP_MS = 10 * 60_000;
 const ASSISTANT_RECHECK_MS = 1_000;
 /** A Session push covers the Assistant's notification of the same followed-session state this long. */
 const SESSION_PUSH_COVER_MS = 15 * 60_000;
+/** Expo advises waiting before reading receipts; the first background read happens this long after a send. */
+const RECEIPT_CHECK_MS = 60_000;
+/** A ticket without a receipt yet is read again with doubling delays, at most this many times. */
+const RECEIPT_ATTEMPTS = 5;
+/** Tickets awaiting their receipt; past this, the oldest are dropped unchecked. */
+const MAX_PENDING_RECEIPTS = 2_000;
+/** Receipts stay readable for about a day; an older ticket is no longer asked about. */
+const RECEIPT_MAX_AGE_MS = 23 * 60 * 60_000;
+/**
+ * "Test from computer" reads its own receipt after these pauses, all within the budget, then answers.
+ * The phone gives the whole request 12s (mobile/src/remote/host-transport.ts), so the send and the
+ * reads must finish well before that.
+ */
+const TEST_RECEIPT_DELAYS_MS = [1_500, 2_000, 2_500];
+const TEST_RECEIPT_BUDGET_MS = 8_000;
+/** The shortest receipt read worth starting inside the test budget. */
+const MIN_RECEIPT_READ_MS = 1_000;
+const PLATFORM_LABEL: Record<ExpoPushPlatform, string> = { android: "Android", ios: "iOS" };
+
+/** A receipt said APNs or FCM did not take an accepted message. Carries no token or message text. */
+export class PushDeliveryError extends Error {
+  constructor(
+    readonly kind: string,
+    readonly reason: string | undefined,
+    readonly platform: ExpoPushPlatform | undefined,
+  ) {
+    super(
+      `${platform ? `${PLATFORM_LABEL[platform]} delivery failed` : "Delivery failed"} (${kind}${reason ? `: ${reason}` : ""})`,
+    );
+    this.name = "PushDeliveryError";
+  }
+}
+
+/** An accepted ticket whose receipt is still owed. `to` is the push token and is never logged. */
+type PendingReceipt = { to: string; sentAt: number; dueAt: number; attempts: number };
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+  });
+
 const sessionPushKey = (deviceHash: string, event: Pick<PushEvent, "sessionId" | "kind">) =>
   `${deviceHash}\n${event.sessionId}\n${event.kind}`;
 
@@ -97,6 +142,14 @@ type Dependencies = {
   /** Remote-answerable owner approvals; absent disables that channel. */
   approvals?: ApprovalRegistry;
   send?: typeof sendExpoPush;
+  /** Reads delivery receipts for accepted tickets. */
+  receipts?: typeof fetchExpoReceipts;
+  /** Delay before the first background receipt read. */
+  receiptCheckMs?: number;
+  /** Pauses between the test push's own receipt reads. */
+  testReceiptDelaysMs?: readonly number[];
+  /** Waits in the test push's receipt poll; replaced in tests. */
+  sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   /** Durable notification timestamps use wall time, never the desktop heartbeat clock. */
   wallNow?: () => number;
@@ -127,12 +180,18 @@ export class PushNotifications {
   /** Expo is shared by every phone, so its outage backoff is global; the per-phone state above is unchanged. */
   private expoFailures = 0;
   private expoRetryAt: number | undefined;
+  /** Accepted tickets whose receipt is still owed, oldest first. Memory only. */
+  private pendingReceipts = new Map<string, PendingReceipt>();
+  private receiptTimer: ReturnType<typeof setTimeout> | undefined;
+  private receiptCheck: Promise<void> | undefined;
   private readonly now: () => number;
   private readonly send: typeof sendExpoPush;
+  private readonly receipts: typeof fetchExpoReceipts;
 
   constructor(private readonly deps: Dependencies) {
     this.now = deps.now ?? monotonicNow;
     this.send = deps.send ?? sendExpoPush;
+    this.receipts = deps.receipts ?? fetchExpoReceipts;
   }
 
   /** Reported on each desktop heartbeat: focused window with recent input. */
@@ -154,12 +213,16 @@ export class PushNotifications {
     if (!this.stopped) return;
     this.stopped = false;
     this.schedule();
+    this.scheduleReceipts();
   }
 
   stop(): void {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+    if (this.receiptTimer) clearTimeout(this.receiptTimer);
+    this.receiptTimer = undefined;
+    this.pendingReceipts.clear();
     this.deps.onStop?.();
   }
 
@@ -543,13 +606,49 @@ export class PushNotifications {
     await this.attempt(messages);
   }
 
-  /** Sends a sample to the calling phone, bypassing presence and event choices. */
+  /**
+   * Sends a sample to the calling phone, bypassing presence and event choices, then reads its receipt
+   * for a few seconds. Throws a PushDeliveryError when APNs or FCM refused it; a receipt that is not
+   * ready in time leaves the answer as sent and the background check reports it later.
+   */
   async test(deviceHash: string, body: string): Promise<boolean> {
     const [recipient] = await this.deps.store.recipients(deviceHash);
     if (!recipient || !this.expoOpen()) return false;
     const message = this.message(recipient, { kind: "finished", sessionId: "", projectId: "" });
-    await this.deliver([{ ...message, body, data: { kind: "test" } }]);
+    const result = await this.deliverResult([{ ...message, body, data: { kind: "test" } }]);
+    const ticket = result.tickets?.find((entry) => entry.to === recipient.pushToken);
+    const receipt = ticket ? await this.awaitReceipt(ticket.id) : undefined;
+    if (receipt?.status === "error")
+      throw new PushDeliveryError(
+        receipt.error,
+        receipt.reason,
+        receipt.platform ?? recipient.platform,
+      );
     return true;
+  }
+
+  /**
+   * Polls one ticket's receipt with short pauses. The ticket leaves the background set while polled
+   * and returns to it when no receipt arrived, so it is handled exactly once either way.
+   */
+  private async awaitReceipt(id: string): Promise<ExpoReceipt | undefined> {
+    const pending = this.pendingReceipts.get(id);
+    if (!pending) return undefined;
+    this.pendingReceipts.delete(id);
+    const started = this.now();
+    for (const delay of this.deps.testReceiptDelaysMs ?? TEST_RECEIPT_DELAYS_MS) {
+      const left = TEST_RECEIPT_BUDGET_MS - elapsedSince(started, this.now()) - delay;
+      if (left < MIN_RECEIPT_READ_MS) break;
+      await (this.deps.sleep ?? sleep)(delay);
+      const read = await this.receipts([id], undefined, left);
+      const receipt = read.receipts.get(id);
+      if (receipt) {
+        await this.handleReceipt(receipt, pending.to);
+        return receipt;
+      }
+    }
+    this.trackReceipt(id, pending);
+    return undefined;
   }
 
   private message(recipient: PushRecipient, event: PushEvent): ExpoPushMessage {
@@ -581,8 +680,13 @@ export class PushNotifications {
    * While Expo is in outage backoff nothing is sent and every message is returned as still owed.
    */
   private async deliver(messages: ExpoPushMessage[]): Promise<ExpoPushMessage[]> {
-    if (messages.length === 0) return [];
-    if (!this.expoOpen()) return messages;
+    return (await this.deliverResult(messages)).retry ?? [];
+  }
+
+  /** `deliver` with Expo's full result; while in backoff every message is returned in `retry`. */
+  private async deliverResult(messages: ExpoPushMessage[]): Promise<ExpoPushResult> {
+    if (messages.length === 0) return { unregistered: [], failed: 0 };
+    if (!this.expoOpen()) return { unregistered: [], failed: 0, retry: messages };
     let result: ExpoPushResult;
     try {
       result = await this.send(messages);
@@ -596,7 +700,7 @@ export class PushNotifications {
     }
     this.recordExpo(true);
     await this.settle(result);
-    return result.retry ?? [];
+    return result;
   }
 
   /** False while an unreachable Expo is in backoff; sends are skipped and their messages stay owed. */
@@ -630,6 +734,121 @@ export class PushNotifications {
         );
     if (result.failed > 0)
       hostWarnDeduped(`Push notifications: Expo refused ${result.failed} message(s)`);
+    const now = this.now();
+    for (const ticket of result.tickets ?? [])
+      this.trackReceipt(ticket.id, {
+        to: ticket.to,
+        sentAt: now,
+        dueAt: now + (this.deps.receiptCheckMs ?? RECEIPT_CHECK_MS),
+        attempts: 0,
+      });
+  }
+
+  /** Adds a ticket to the bounded receipt set and makes sure a check is scheduled. */
+  private trackReceipt(id: string, pending: PendingReceipt): void {
+    this.pendingReceipts.delete(id);
+    this.pendingReceipts.set(id, pending);
+    if (this.pendingReceipts.size > MAX_PENDING_RECEIPTS) {
+      const drop = this.pendingReceipts.size - MAX_PENDING_RECEIPTS;
+      for (const key of [...this.pendingReceipts.keys()].slice(0, drop))
+        this.pendingReceipts.delete(key);
+      hostWarnDeduped(
+        "Push notifications: delivery receipts were skipped; too many pushes await their receipt.",
+      );
+    }
+    this.scheduleReceipts();
+  }
+
+  /** One unref'd timer for the earliest due receipt; nothing runs before `start` or after `stop`. */
+  private scheduleReceipts(): void {
+    if (this.stopped || this.receiptTimer || this.receiptCheck || this.pendingReceipts.size === 0)
+      return;
+    const now = this.now();
+    let due = Infinity;
+    for (const pending of this.pendingReceipts.values()) due = Math.min(due, pending.dueAt);
+    this.receiptTimer = setTimeout(
+      () => {
+        this.receiptTimer = undefined;
+        this.checkReceipts().catch((error: unknown) =>
+          hostWarnDeduped(
+            `Push notifications: delivery receipts could not be checked: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
+      },
+      Math.max(1_000, due - now),
+    );
+    this.receiptTimer.unref?.();
+  }
+
+  /**
+   * Reads the receipts that are due. A refused delivery is logged, a dead token is forgotten, and a
+   * ticket without a receipt is asked about again later, a bounded number of times. Never throws.
+   */
+  async checkReceipts(): Promise<void> {
+    if (this.receiptCheck) return this.receiptCheck;
+    this.receiptCheck = this.readDueReceipts()
+      .catch((error: unknown) =>
+        hostWarnDeduped(
+          `Push notifications: delivery receipts could not be checked: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      )
+      .finally(() => {
+        this.receiptCheck = undefined;
+        this.scheduleReceipts();
+      });
+    return this.receiptCheck;
+  }
+
+  private async readDueReceipts(): Promise<void> {
+    const now = this.now();
+    const due: [string, PendingReceipt][] = [];
+    for (const [id, pending] of this.pendingReceipts) {
+      if (elapsedSince(pending.sentAt, now) > RECEIPT_MAX_AGE_MS) this.pendingReceipts.delete(id);
+      else if (pending.dueAt <= now) due.push([id, pending]);
+    }
+    if (due.length === 0) return;
+    const read = await this.receipts(due.map(([id]) => id));
+    if (read.failure)
+      hostWarnDeduped(`Push notifications: delivery receipts unavailable: ${read.failure}`);
+    for (const [id, pending] of due) {
+      // A ticket polled by a test push meanwhile was already handled there.
+      if (this.pendingReceipts.get(id) !== pending) continue;
+      const receipt = read.receipts.get(id);
+      if (receipt) {
+        this.pendingReceipts.delete(id);
+        await this.handleReceipt(receipt, pending.to);
+        continue;
+      }
+      pending.attempts++;
+      if (pending.attempts >= RECEIPT_ATTEMPTS) {
+        this.pendingReceipts.delete(id);
+        continue;
+      }
+      pending.dueAt =
+        this.now() + (this.deps.receiptCheckMs ?? RECEIPT_CHECK_MS) * 2 ** pending.attempts;
+    }
+  }
+
+  /** A refused delivery is logged with its platform; a token APNs or FCM no longer knows is forgotten. */
+  private async handleReceipt(receipt: ExpoReceipt, to: string): Promise<void> {
+    if (receipt.status === "ok") return;
+    if (receipt.error === "DeviceNotRegistered") {
+      await this.deps.store
+        .forgetToken(to)
+        .catch(() =>
+          hostWarnDeduped("Push notifications: a dead push token could not be forgotten."),
+        );
+      return;
+    }
+    let platform = receipt.platform;
+    if (!platform)
+      platform = await this.deps.store.recipients().then(
+        (recipients) => recipients.find((recipient) => recipient.pushToken === to)?.platform,
+        () => undefined,
+      );
+    hostWarnDeduped(
+      `Push notifications: ${new PushDeliveryError(receipt.error, receipt.reason, platform).message}`,
+    );
   }
 
   /**

@@ -9,7 +9,8 @@ import {
 } from "../../../shared/lib/paths";
 import {
   deriveActivityDock,
-  dockCountParts,
+  dockOutcomeFigures,
+  dockRunningFigures,
   dockStateLabel,
   type ActivityDock,
   type ActivityDockInput,
@@ -100,8 +101,7 @@ export function useResolvedModelName(
   const catalog = useModelCatalogRevision();
   return useMemo(
     () => (harness ? resolveModel(harness, model).name : undefined),
-    // `catalog` invalidates the lookup when the catalog changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `catalog` invalidates the lookup when the catalog changes
     [harness, model, catalog],
   );
 }
@@ -124,7 +124,7 @@ export function useRecordedModelName(
 
 export function useSubagentModelName(block: Block): string | undefined {
   const catalog = useModelCatalogRevision();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `catalog` invalidates the name when the catalog changes
   return useMemo(() => subagentModelName(block), [block, catalog]);
 }
 
@@ -136,7 +136,7 @@ export function useToolCallDisplay(
   const paths = usePathEnvironmentRevision();
   return useMemo(
     () => resolveToolCallDisplay(label, preview, cwd),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `paths` re-resolves once home or path variables change
     [label, preview, cwd, paths],
   );
 }
@@ -184,7 +184,7 @@ export function useActivityDock(input: ActivityDockInput): {
       delegatedAgents,
     });
     return { dock, label: dockStateLabel(dock) };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `catalog` and `locale` rebuild model names and wording
   }, [
     blocks,
     busy,
@@ -332,17 +332,21 @@ export function useNestedDelegationOwner(childId: string | undefined): Session |
   return useSession(owner?.id);
 }
 
-export function useDockCountParts(dock: ActivityDock) {
+/** The dock header's numbers: what runs now, and how the rest ended. Worded per language. */
+export function useDockFigures(dock: ActivityDock) {
   const locale = useLocale();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => dockCountParts(dock), [dock, locale]);
+  return useMemo(
+    () => ({ running: dockRunningFigures(dock), outcomes: dockOutcomeFigures(dock) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `locale` rebuilds the per-language wording
+    [dock, locale],
+  );
 }
 
 /** The stop-all control; its wording is read through getters, so it is rebuilt
  * per language. */
 export function useStopAllControl(dock: ActivityDock, perItem: boolean) {
   const locale = useLocale();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `locale` rebuilds the per-language wording
   return useMemo(() => stopAllControl(dock, perItem), [dock, perItem, locale]);
 }
 
@@ -356,7 +360,7 @@ export function useQueuedSteerRoute(
   return useCallback(
     (message: Parameters<typeof queuedSteerRoute>[1]) =>
       session ? queuedSteerRoute(session, message, steerAppliesSettings) : "join",
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `catalog` re-resolves model targets when the catalog changes
     [session, steerAppliesSettings, catalog],
   );
 }
@@ -364,7 +368,7 @@ export function useQueuedSteerRoute(
 /** Model and effort names for queued messages' targets, from the live catalog. */
 export function useQueuedTargetSummary(): typeof queuedTargetSummary {
   const catalog = useModelCatalogRevision();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `catalog` gives a new summary function when the catalog changes
   return useCallback((target) => queuedTargetSummary(target), [catalog]);
 }
 
@@ -374,7 +378,7 @@ export function useWorkspaceFileResolver(): typeof resolveWorkspaceFileReference
   const paths = usePathEnvironmentRevision();
   return useCallback(
     (reference, cwd) => resolveWorkspaceFileReference(reference, cwd),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `paths` gives a new resolver once home or path variables change
     [paths],
   );
 }

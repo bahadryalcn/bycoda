@@ -1536,3 +1536,25 @@ it("evicts only verified retired metadata and preserves held lease ownership", a
   expect(maps.managed.has("retired-1")).toBe(false);
   expect(maps.workspaceLaunches.has("retired-1")).toBe(false);
 });
+
+it("answers a plain list from the last good scan while a fresh scan runs", async () => {
+  const f = fixture({ cacheMs: 0 });
+  const first = await f.list();
+  expect(first.servers.map((server) => server.process?.pid)).toContain(root.pid);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  f.discovery.listeners.mockImplementationOnce(async () => {
+    await gate;
+    return [];
+  });
+  const stale = await f.list();
+  expect(stale).toBe(first);
+  release();
+  await vi.waitFor(async () => expect((await f.list()).servers).not.toBe(first.servers));
+  const refreshed = (await f.service.handle(
+    "devServers.list",
+    { refresh: true },
+    projects,
+  )) as DevServerScan;
+  expect(refreshed.scannedAt).toBeGreaterThanOrEqual(first.scannedAt);
+});

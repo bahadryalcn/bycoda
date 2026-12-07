@@ -112,7 +112,9 @@ function TurnActivityRow({
       as="div"
       size="body"
       tone="inherit"
-      className="turn-activity-line flex min-w-0 items-center gap-1.5 px-4 py-1 font-sans text-(--transcript-ink-chrome)"
+      // No inline padding: the line only renders inside the reply, which owns the gutter, so it
+      // stands on the prose edge like the "Thinking" placeholder it takes over from.
+      className="turn-activity-line flex min-w-0 items-center gap-1.5 py-1 font-sans text-(--transcript-ink-chrome)"
     >
       {/* Keyed by phase so a new phase rises in instead of swapping in place. */}
       <Motion

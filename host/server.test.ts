@@ -3688,7 +3688,7 @@ describe("shared queued messages", () => {
 });
 
 describe("project directory endpoint", () => {
-  it("advertises the version and returns only the desktop's visible group projection", async () => {
+  it("combines visible desktop projects with explicitly opened phone folders", async () => {
     const s = await setup();
     const capabilities = (await s.call("environment.describe")).value.result.capabilities;
     expect(capabilities).toContain("projects.directory.v1");
@@ -3705,7 +3705,13 @@ describe("project directory endpoint", () => {
       .prepare("INSERT INTO projects VALUES (?, ?, ?)")
       .run("legacy-shared-alias", "g:\\work\\shared", "Two");
     const two = await s.store.project("legacy-shared-alias");
-    await s.store.addProject("G:/Private", "Private client");
+    await s.store.addProject("G:/Private", "Private client", true);
+    const historical = await s.store.addProject("G:/Historical", "Historical");
+    const mobilePath = join(s.project.cwd, "mobile-only");
+    mkdirSync(mobilePath);
+    const phone = await s.store.issueDevice("Phone", "phone");
+    const opened = (await s.call("projects.open", { cwd: mobilePath }, phone.token)).value.result;
+    expect(opened?.id).toBeDefined();
     expect(
       (
         await s.call("sessions.desktopLive", {
@@ -3721,7 +3727,7 @@ describe("project directory endpoint", () => {
         })
       ).status,
     ).toBe(200);
-    const result = (await s.call("projects.directory")).value.result;
+    const result = (await s.call("projects.directory", {}, phone.token)).value.result;
     expect(result.groups).toEqual([{ id: "work", name: "Work" }]);
     // One row per folder; the legacy spelling is folded in and named so phones accept its sessions.
     const folder = result.projects.filter((project: { id: string }) =>
@@ -3730,6 +3736,10 @@ describe("project directory endpoint", () => {
     expect(folder).toHaveLength(1);
     expect(folder[0].aliasIds).toEqual([folder[0].id === one.id ? two.id : one.id]);
     expect(JSON.stringify(result)).not.toContain("Private client");
+    expect(result.projects).toContainEqual({ ...opened, registered: true });
+    expect(result.projects.map((project: { id: string }) => project.id)).not.toContain(
+      historical.id,
+    );
   });
 });
 

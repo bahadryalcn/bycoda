@@ -803,6 +803,7 @@ export class HostStore {
       CREATE INDEX IF NOT EXISTS metadata_voice_work_owner ON metadata(json_extract(value,'$.ownership.id'))
         WHERE key LIKE 'voice-work:%';
       CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, cwd TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS opened_projects (project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), snapshot TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS deleted_sessions (id TEXT PRIMARY KEY, deleted_at INTEGER NOT NULL);
       CREATE TRIGGER IF NOT EXISTS prevent_deleted_session_insert BEFORE INSERT ON sessions
@@ -1830,6 +1831,19 @@ export class HostStore {
         .all(PROJECTLESS_SCOPE.id)) as unknown as HostProject[];
     });
   }
+  async directoryProjects(): Promise<(HostProject & { explicitlyOpened?: boolean })[]> {
+    return this.db.readScope(async () => {
+      const projects = await this.projects();
+      const opened = new Set(
+        (await this.db.prepare("SELECT project_id FROM opened_projects").all()).map((row) =>
+          String(row.project_id),
+        ),
+      );
+      return projects.map((project) =>
+        opened.has(project.id) ? { ...project, explicitlyOpened: true } : project,
+      );
+    });
+  }
   /** Only session creation in the reserved scope may call this. */
   async ensureProjectlessScope(): Promise<HostProject> {
     return this.db.storeScope(async () => {
@@ -1860,7 +1874,7 @@ export class HostStore {
   private get readPending(): ReadonlyMap<string, PendingWrite> {
     return this.readStates.getStore()?.pending ?? this.pending;
   }
-  async addProject(cwd: string, name: string): Promise<HostProject> {
+  async addProject(cwd: string, name: string, explicitlyOpened = false): Promise<HostProject> {
     if (cwd.trim().toLowerCase() === PROJECTLESS_SCOPE.cwd)
       throw new Error("This location is reserved for sessions without a project");
     // "~" and relative paths name no folder a turn can run in; POSIX, Windows and UNC forms count.
@@ -1873,19 +1887,26 @@ export class HostStore {
       const existing = (await this.projects()).find(
         (project) => normalizeProjectPath(project.cwd) === path,
       );
-      if (existing) return existing;
-      await this.db
-        .prepare("INSERT OR IGNORE INTO projects VALUES (?, ?, ?)")
-        .run(randomUUID(), cwd, name);
+      if (!existing)
+        await this.db
+          .prepare("INSERT OR IGNORE INTO projects VALUES (?, ?, ?)")
+          .run(randomUUID(), cwd, name);
+      const project =
+        existing ??
+        ((await this.db
+          .prepare("SELECT * FROM projects WHERE cwd=?")
+          .get(cwd)) as unknown as HostProject);
+      const opened =
+        explicitlyOpened &&
+        (await this.db.prepare("INSERT OR IGNORE INTO opened_projects VALUES (?)").run(project.id));
       // The store's own writes do not pass through the external mutation hook, so the registry
       // version moves here.
-      this.afterCommit(() => {
-        this.projectRegistryVersion++;
-        this.changes.notify();
-      });
-      return (await this.db
-        .prepare("SELECT * FROM projects WHERE cwd=?")
-        .get(cwd)) as unknown as HostProject;
+      if (!existing || (opened && opened.changes))
+        this.afterCommit(() => {
+          this.projectRegistryVersion++;
+          this.changes.notify();
+        });
+      return project;
     });
   }
   /** The subset of `ids` this Host knows as deleted; ids are never reused. */
@@ -2066,7 +2087,7 @@ export class HostStore {
   }
   /** Authorization must not parse/load a transcript, even on a cold cache. */
   async sessionAuthority(id: string): Promise<{ projectId: string; provider: string } | undefined> {
-    return this.db.storeScope(async () => {
+    return this.db.readScope(async () => {
       const pending = this.pending.get(id)?.value;
       if (pending) return { projectId: pending.projectId, provider: pending.session.harness };
       const row = await this.db

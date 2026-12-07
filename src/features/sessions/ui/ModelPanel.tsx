@@ -35,7 +35,7 @@ import { ModelBrowser, type ModelBrowserProps, type ModelDefaultMark } from "./M
 import { ModelSettingHelp, ModelSettingsColumn } from "./ModelSettingsColumn";
 import { ModelSettingPicker } from "./ModelSettingPicker";
 import { isSubagentSetting } from "../model/crossDelegation";
-import type { AccountModelChoice } from "../model/accountModelChoices";
+import type { AccountModelChoice, ModelAccountCatalog } from "../model/accountModelChoices";
 import { useModelSource } from "./modelSource";
 import { accountSwitcherKind } from "../model/modelPanelData";
 
@@ -127,10 +127,17 @@ export function ModelPanel({
     browser.tab,
     accountHarness && shownAccounts.length > 1 ? accountId : undefined,
   );
-  const defaultAccountId =
+  const markedAccountId =
     defaultMark && defaultMark.value.harness === accountHarness
       ? defaultMark.value.accountId
       : undefined;
+  // A hidden duplicate profile marks the listed account with the same sign-in instead.
+  const defaultAccountId =
+    markedAccountId && !shownAccounts.some((account) => account.id === markedAccountId)
+      ? (source.accounts?.[accountHarness as keyof ModelAccountCatalog]?.find(
+          (account) => account.id === markedAccountId,
+        )?.duplicateOf ?? markedAccountId)
+      : markedAccountId;
 
   const pickAccount = (id: string) => {
     onAccountListOpen(false);

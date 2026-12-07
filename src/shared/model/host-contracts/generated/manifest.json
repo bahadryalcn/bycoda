@@ -106575,7 +106575,27 @@
                         "NATIVE_ADMISSION_UNENROLLED",
                         "PROJECT_FOLDER_MISSING",
                         "WORKSPACE_NOT_REGISTERED",
-                        "GROUP_LOCK_DESKTOP_UNAVAILABLE"
+                        "GROUP_LOCK_DESKTOP_UNAVAILABLE",
+                        "BROWSER_SCOPE_CHANGED",
+                        "BROWSER_ADDRESS_INVALID",
+                        "BROWSER_NO_PAGE",
+                        "BROWSER_FRAME_PENDING",
+                        "BROWSER_FRAME_TOO_LARGE",
+                        "BROWSER_BUSY",
+                        "BROWSER_CONTROL_REQUIRED",
+                        "BROWSER_CONTROL_HELD",
+                        "BROWSER_PAGE_CHANGED",
+                        "BROWSER_SETUP_REQUIRED",
+                        "BROWSER_INSTALLING",
+                        "BROWSER_PROFILE_UNAVAILABLE",
+                        "BROWSER_PROFILE_LOCKED",
+                        "BROWSER_PROFILE_IMPORT_UNSUPPORTED",
+                        "BROWSER_PROFILE_LIMIT",
+                        "BROWSER_SIGN_IN_DESKTOP_REQUIRED",
+                        "DEVICE_SERVICE_STOPPED",
+                        "DEVICE_OFF",
+                        "DEVICE_UNAVAILABLE",
+                        "DEVICE_CAPTURE_BUSY"
                       ],
                       "type": "string"
                     },
@@ -107545,5 +107565,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "a94d6688b7e26236a0a6f024b9dfcad2e412bf045d7b7c8b5206c7030da30573"
+  "schemaHash": "4558a059d30b83c4378c332c6ab2b908c0517fc10d1e70757f914249c90e3e7e"
 }

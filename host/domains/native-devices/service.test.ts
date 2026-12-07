@@ -1,6 +1,35 @@
 import { expect, it, vi } from "vitest";
 import { createNativeDevicesService } from "./service";
-import { HostDomainAuthorizationError, HostDomainOutcomeError } from "../context";
+import {
+  HostDomainAuthorizationError,
+  HostDomainOutcomeError,
+  HostDomainRefusalError,
+} from "../context";
+
+it("preserves a typed capture refusal when the queue accepted the request", async () => {
+  const refusal = new HostDomainRefusalError(
+    "DEVICE_OFF",
+    "conflict",
+    false,
+    "Boot the device before viewing",
+  );
+  const service = createNativeDevicesService();
+  await expect(
+    service.call(
+      "devices.capture",
+      { deviceId: "phone" },
+      {
+        authorized: async () => true,
+        nativeDevices: {
+          call: async (_method, _params, _retain, mark) => {
+            mark?.();
+            throw refusal;
+          },
+        },
+      },
+    ),
+  ).rejects.toBe(refusal);
+});
 
 it("requires the captured owner capability and live request authority before effects", async () => {
   const service = createNativeDevicesService(),

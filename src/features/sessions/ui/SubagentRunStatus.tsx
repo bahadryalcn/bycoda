@@ -1,5 +1,5 @@
 import { useT } from "../../../shared/i18n";
-import { CircleAlert } from "../../../shared/ui/icons";
+import { CircleHelp } from "../../../shared/ui/icons";
 import { Progress } from "../../../shared/ui/Progress";
 import { StepStrip } from "../../../shared/ui/StepStrip";
 import { Text, type TextTone } from "../../../shared/ui/Text";
@@ -113,7 +113,7 @@ export function SubagentRunStatus({
   const state = (
     <span className={styles.state}>
       {waiting ? (
-        <CircleAlert className="icon-xs shrink-0" tone="warning" strokeWidth={2} />
+        <CircleHelp className="icon-xs shrink-0" tone="feature" strokeWidth={2} />
       ) : (
         <AgentStatusDot status={status} />
       )}
@@ -121,7 +121,7 @@ export function SubagentRunStatus({
         <Text
           size="caption"
           weight="medium"
-          tone={waiting ? "warning" : STATUS_TONE[status]}
+          tone={waiting ? "feature" : STATUS_TONE[status]}
           truncate
         >
           {label}

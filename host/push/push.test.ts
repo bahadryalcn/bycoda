@@ -165,7 +165,12 @@ describe("sendExpoPush", () => {
       fetchImpl as unknown as typeof fetch,
     );
     // A throttled message was certainly not delivered, so it may be retried.
-    expect(result).toEqual({ unregistered: ["gone"], failed: 1, retry: [message] });
+    expect(result).toEqual({
+      unregistered: ["gone"],
+      failed: 1,
+      retry: [message],
+      tickets: [{ id: "1", to: TOKEN }],
+    });
     expect(fetchImpl.mock.calls[0][0]).toBe(EXPO_PUSH_URL);
     expect(fetchImpl.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
   });

@@ -10,6 +10,8 @@ type CatalogAccount = {
 };
 
 /** Keep one choice per verified sign-in, retaining the exact profile used by a saved selection.
+ * A retained CLI profile (`default`) takes the name and colour of the account it duplicates, so
+ * the list never shows the same sign-in under a second, generic name.
  * Returns `accounts` itself when nothing is dropped, so store snapshots keep their identity. */
 export function distinctProviderAccounts<T extends Pick<CatalogAccount, "id" | "duplicateOf">>(
   accounts: readonly T[],
@@ -19,11 +21,26 @@ export function distinctProviderAccounts<T extends Pick<CatalogAccount, "id" | "
   const selected = accounts.find(({ id }) => id === selectedId);
   const replace =
     selected?.duplicateOf && ids.has(selected.duplicateOf) ? selected.duplicateOf : undefined;
-  const distinct = accounts.filter(
-    ({ id, duplicateOf }) =>
-      id === selectedId || (id !== replace && (!duplicateOf || !ids.has(duplicateOf))),
-  );
-  return distinct.length === accounts.length ? accounts : distinct;
+  const original =
+    replace && selected?.id === "default" ? accounts.find(({ id }) => id === replace) : undefined;
+  const distinct = accounts
+    .filter(
+      ({ id, duplicateOf }) =>
+        id === selectedId || (id !== replace && (!duplicateOf || !ids.has(duplicateOf))),
+    )
+    .map((account) =>
+      original && account === selected ? { ...account, ...sharedIdentity(original) } : account,
+    );
+  return distinct.length === accounts.length && !original ? accounts : distinct;
+}
+
+/** The display fields a duplicate profile borrows from the account it duplicates. */
+function sharedIdentity(account: object): { label?: string; color?: string } {
+  const { label, color } = account as { label?: unknown; color?: unknown };
+  return {
+    ...(typeof label === "string" ? { label } : {}),
+    ...(typeof color === "string" ? { color } : {}),
+  };
 }
 
 /** Account offers shared by clients of both current and older Hosts. An active thread can retain its ready CLI profile. */

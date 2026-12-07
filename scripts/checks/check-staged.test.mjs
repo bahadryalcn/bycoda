@@ -41,6 +41,14 @@ test("reads the index version and never rewrites a partially staged working file
   assert.equal(readFileSync(join(root, "file.ts"), "utf8"), "owner's unstaged draft\n");
   assert.equal(git("write-tree"), indexBefore);
 });
+test("skips the generated host-contracts manifest even when it is oversized", (t) => {
+  const { root, git } = fixture(t);
+  const dir = join(root, "src/shared/model/host-contracts/generated");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "manifest.json"), JSON.stringify({ pad: "x".repeat(3 * 1024 * 1024) }));
+  git("add", "src/shared/model/host-contracts/generated/manifest.json");
+  assert.deepEqual(stagedBlobs(root), []);
+});
 test("formatter changes and lint failures remain honest failures without staging", (t) => {
   const { root, git } = fixture(t);
   writeFileSync(join(root, "file.ts"), "const value=1\n");
@@ -62,6 +70,41 @@ test("formatter changes and lint failures remain honest failures without staging
     /Staged lint failed/,
   );
   assert.equal(stagedBlobs(root)[0].text, "const value=1\n");
+});
+test("lint errors the committed version already has do not block; added ones do", (t) => {
+  const { root, git } = fixture(t);
+  writeFileSync(join(root, "file.ts"), "export const value = 1;\n");
+  git("add", "file.ts");
+  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base");
+  writeFileSync(join(root, "file.ts"), "export const value = 2;\n");
+  git("add", "file.ts");
+  const diagnostics = (count) =>
+    JSON.stringify({
+      diagnostics: Array.from({ length: count }, (_, index) => ({
+        code: "bycoda(rule)",
+        severity: "error",
+        message: `finding ${index}`,
+        labels: [{ span: { line: index + 1 } }],
+      })),
+    });
+  const run = (stagedCount, committedCount) => {
+    const lints = [stagedCount, committedCount];
+    return checkStaged({
+      root,
+      runTool: (name, args, input) =>
+        name === "oxfmt"
+          ? { status: 0, stdout: input }
+          : (() => {
+              const count = lints.shift();
+              return { status: count ? 1 : 0, stdout: diagnostics(count), stderr: "" };
+            })(),
+    });
+  };
+  assert.equal(run(2, 2).success, true);
+  assert.throws(
+    () => run(2, 1),
+    /errors above the committed version:\n {2}bycoda\(rule\) 1: finding 0/,
+  );
 });
 test("checks staged Rust formatting with rustfmt and locales when locale inputs change", (t) => {
   const { root, git } = fixture(t);

@@ -21,9 +21,14 @@ export function stagedBlobs(root = defaultRoot) {
     .filter(Boolean);
   return (
     paths
-      // pnpm owns the generated lockfile and validates it with frozen install.
+      // pnpm owns the generated lockfile and validates it with frozen install;
+      // `pnpm check:host-contracts` owns the generated host-contracts manifest (over 2 MB).
       .filter(
-        (file) => supported.test(file) && !file.startsWith("vendor/") && file !== "pnpm-lock.yaml",
+        (file) =>
+          supported.test(file) &&
+          !file.startsWith("vendor/") &&
+          file !== "pnpm-lock.yaml" &&
+          !file.startsWith("src/shared/model/host-contracts/generated/"),
       )
       .map((file) => {
         if (isAbsolute(file) || file.split(/[\\/]/).includes(".."))
@@ -41,6 +46,36 @@ export function stagedBlobs(root = defaultRoot) {
         return { file, text: bytes.toString("utf8") };
       })
   );
+}
+/** Error diagnostics per rule from `oxlint --format json`; undefined when the output is not JSON. */
+export function lintErrors(output) {
+  let parsed;
+  try {
+    parsed = JSON.parse(output);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(parsed?.diagnostics)) return undefined;
+  const byRule = new Map();
+  for (const diagnostic of parsed.diagnostics) {
+    if (diagnostic.severity !== "error") continue;
+    const rule = String(diagnostic.code ?? "unknown");
+    byRule.set(rule, [...(byRule.get(rule) ?? []), diagnostic]);
+  }
+  return byRule;
+}
+function committedText(root, file) {
+  try {
+    return execFileSync("git", ["show", `HEAD:${file}`], {
+      cwd: root,
+      windowsHide: true,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      maxBuffer: 32 * 1024 * 1024,
+    });
+  } catch {
+    return undefined;
+  }
 }
 export function checkStaged({ root = defaultRoot, runTool, checkDrift = checkUiDrift } = {}) {
   const blobs = stagedBlobs(root);
@@ -135,17 +170,42 @@ export function checkStaged({ root = defaultRoot, runTool, checkDrift = checkUiD
         if (within.startsWith("..") || isAbsolute(within))
           throw new Error("Staged snapshot escaped its root");
         mkdirSync(dirname(copy), { recursive: true });
-        writeFileSync(copy, text);
-        const lint = execute("oxlint", [
-          "--no-ignore",
-          "--tsconfig",
-          join(root, "tsconfig.json"),
-          file,
-        ]);
-        if (lint.error || lint.status !== 0)
-          throw new Error(
+        const lintText = (source) => {
+          writeFileSync(copy, source);
+          return execute("oxlint", [
+            "--no-ignore",
+            "--format",
+            "json",
+            "--tsconfig",
+            join(root, "tsconfig.json"),
+            file,
+          ]);
+        };
+        const lint = lintText(text);
+        if (lint.error || lint.status !== 0) {
+          const failure = new Error(
             `Staged lint failed: ${file}: ${lint.error?.message || lint.stderr || lint.stdout || "lint error"}`,
           );
+          const staged = lint.error ? undefined : lintErrors(lint.stdout);
+          if (!staged) throw failure;
+          // Errors the committed version already has are debt the invariant and lint
+          // baselines ratchet; only errors this change adds block the commit.
+          const committed = committedText(root, file);
+          const before =
+            committed === undefined ? new Map() : lintErrors(lintText(committed).stdout);
+          if (!before) throw failure;
+          const added = [...staged].filter(
+            ([rule, list]) => list.length > (before.get(rule)?.length ?? 0),
+          );
+          if (added.length)
+            throw new Error(
+              `Staged lint failed: ${file}: errors above the committed version:\n${added
+                .flatMap(([rule, list]) =>
+                  list.map((d) => `  ${rule} ${d.labels?.[0]?.span?.line ?? "?"}: ${d.message}`),
+                )
+                .join("\n")}`,
+            );
+        }
       }
       checked.push(file);
     }

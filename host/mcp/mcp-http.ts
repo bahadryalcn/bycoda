@@ -279,6 +279,15 @@ export class McpHttp {
     string,
     { projectId: string; groups: Map<McpGroup, { token?: string; verifiedAt: number }> }
   >();
+  private readonly lastChecks = new Map<
+    string,
+    {
+      fingerprint: string;
+      check:
+        | { checkedAt: number; toolCount: number; tools: string[] }
+        | { checkedAt: number; failed: true; reason?: string };
+    }
+  >();
   constructor(
     private readonly options: Options,
     private readonly now = Date.now,
@@ -414,15 +423,15 @@ export class McpHttp {
             throw new Error("Choose an MCP server and an existing project directory.");
           const owner = () => this.options.store.authenticated(token);
           if (!(await owner())) throw new Error("Owner device credential required.");
+          const cwdStr = typeof cwd === "string" ? cwd : undefined;
           const reader = hubGatewayTools(this.hub);
-          const result = await reader
-            .probe(name, typeof cwd === "string" ? cwd : undefined)
-            .catch((error: unknown) => ({
-              checkedAt: this.now(),
-              failed: true as const,
-              reason: error instanceof McpConnectionError ? error.reason : "unavailable",
-            }));
+          const result = await reader.probe(name, cwdStr).catch((error: unknown) => ({
+            checkedAt: this.now(),
+            failed: true as const,
+            reason: error instanceof McpConnectionError ? error.reason : "unavailable",
+          }));
           if (!(await owner())) throw new Error("Owner device credential required.");
+          await this.recordCheck(cwdStr, name, result).catch(() => undefined);
           return result;
         }
         if (method === "mcp.hub.servers") {
@@ -450,6 +459,8 @@ export class McpHttp {
             authorize,
           );
           await authorize();
+          if (change.action !== "get")
+            this.clearRecordedChecks(typeof change.name === "string" ? change.name : undefined);
           return result;
         }
         if (method === "mcp.config.call") {
@@ -494,13 +505,18 @@ export class McpHttp {
           const result = await this.projectCredentials(method, input, peerAddress, token);
           if (!(await this.options.store.authenticated(token)))
             throw new Error("Owner device credential required.");
+          if (method !== "mcp.projectCredentials.status")
+            this.clearRecordedChecks(typeof input.name === "string" ? input.name : undefined);
           return result;
         }
         if (isOAuthMethod(method)) {
           const scoped = await this.projectScopedInput(input);
           if (!(await this.options.store.authenticated(token)))
             throw new Error("Owner device credential required.");
-          return await oauthRpc(this.hub, method, scoped);
+          const result = await oauthRpc(this.hub, method, scoped);
+          if (method === "mcp.oauth.signOut" || method === "mcp.oauth.complete")
+            this.clearRecordedChecks(typeof scoped.name === "string" ? scoped.name : undefined);
+          return result;
         }
         if (method === "mcp.tokens.create") return await this.tokens.create(input);
         if (method === "mcp.tokens.list")
@@ -572,6 +588,75 @@ export class McpHttp {
       return await this.hub.projectCredentialStatus(cwd, name);
     if (!values) throw new Error("Provide project MCP credential values.");
     return await this.hub.setProjectCredentials(cwd, name, values);
+  }
+
+  private checkKey(cwd: string | undefined, name: string) {
+    return JSON.stringify([cwd ?? "", name]);
+  }
+
+  private clearRecordedChecks(name?: string) {
+    if (!name) {
+      this.lastChecks.clear();
+      return;
+    }
+    for (const key of this.lastChecks.keys()) {
+      const parsed = JSON.parse(key) as [string, string];
+      if (parsed[1] === name) this.lastChecks.delete(key);
+    }
+  }
+
+  private checkFingerprint(
+    def: {
+      kind: string;
+      profile?: { revision?: string; enabled?: boolean };
+      managed?: { revision?: string };
+      oauthClient?: {
+        clientId: string;
+        issuer?: string;
+        tokenEndpoint?: string;
+        hasClientSecret?: boolean;
+      };
+    },
+    flags: { signedIn: boolean; projectCred: boolean; customCred: boolean },
+  ) {
+    return JSON.stringify([
+      def.kind,
+      def.profile?.revision ?? "",
+      def.profile?.enabled !== false,
+      def.managed?.revision ?? "",
+      def.oauthClient?.clientId ?? "",
+      def.oauthClient?.issuer ?? "",
+      def.oauthClient?.tokenEndpoint ?? "",
+      Boolean(def.oauthClient?.hasClientSecret),
+      flags.signedIn,
+      flags.projectCred,
+      flags.customCred,
+    ]);
+  }
+
+  private async recordCheck(
+    cwd: string | undefined,
+    name: string,
+    check:
+      | { checkedAt: number; toolCount: number; tools: string[] }
+      | { checkedAt: number; failed: true; reason?: string },
+  ) {
+    const def = (await this.hub.inventory(cwd, true)).find((item) => item.name === name);
+    if (!def) return;
+    const credential = await this.hub.projectCredentialsFor(cwd, def);
+    const projectCred = Boolean(credential && (!cwd || credential.scope === "project"));
+    const customCred = Boolean(
+      credential || (def.profile && Object.keys(def.headers ?? def.env ?? {}).length),
+    );
+    const signedIn =
+      def.kind === "http" && (await this.hub.oauthSignedIn(this.hub.oauthServerRef(def, cwd)));
+    const key = this.checkKey(cwd, name);
+    this.lastChecks.delete(key);
+    this.lastChecks.set(key, {
+      fingerprint: this.checkFingerprint(def, { signedIn, projectCred, customCred }),
+      check,
+    });
+    if (this.lastChecks.size > 256) this.lastChecks.delete(this.lastChecks.keys().next().value!);
   }
 
   /** Policy, corrupt flag and the hub-hosted names that may be listed under `direct`. */
@@ -656,6 +741,26 @@ export class McpHttp {
           : {}),
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
+    const lastChecks: Record<
+      string,
+      | { checkedAt: number; toolCount: number; tools: string[] }
+      | { checkedAt: number; failed: true; reason?: string }
+    > = {};
+    for (const def of inventory) {
+      const key = this.checkKey(cwd, def.name);
+      const recorded = this.lastChecks.get(key);
+      if (!recorded) continue;
+      const expected = this.checkFingerprint(def, {
+        signedIn: def.kind === "http" && signedIn.has(def.name),
+        projectCred: projectCredentials.has(def.name),
+        customCred: Boolean(
+          customCredentials.has(def.name) ||
+          (def.profile && Object.keys(def.headers ?? def.env ?? {}).length),
+        ),
+      });
+      if (recorded.fingerprint === expected) lastChecks[def.name] = recorded.check;
+      else this.lastChecks.delete(key);
+    }
     return {
       policy,
       corrupt: corrupt === true,
@@ -670,6 +775,7 @@ export class McpHttp {
       managedServers: true,
       connectionChecks: true,
       builtInSessions: await this.builtInSessions(cwd),
+      ...(Object.keys(lastChecks).length ? { lastChecks } : {}),
     };
   }
 

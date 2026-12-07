@@ -15997,5 +15997,14 @@
   "Add to bycoda to edit its URL, command, or OAuth client here.": "URL、コマンド、または OAuth クライアントをここで編集するには bycoda に追加してください。",
   "Add to bycoda": "bycoda に追加",
   "Found in your agents": "エージェント内で検出",
-  "Adding…": "追加中…"
+  "Adding…": "追加中…",
+  "Built-in tool history": "組み込みツールの履歴",
+  "{p0} recent conversations": "{p0} 件の最近の会話",
+  "Shows which built-in bycoda tools were attached in recent conversations.": "最近の会話で接続されていた組み込み bycoda ツールを表示します。",
+  "Recent conversation": "最近の会話",
+  "Sign out for this project": "このプロジェクトからサインアウト",
+  "Source settings changed. Open to update.": "ソース設定が変更されました。開いて更新してください。",
+  "Source settings removed. Open to remove.": "ソース設定が削除されました。開いて削除してください。",
+  "Multiple connections found in the same scope; using the first.": "同じスコープ内に複数の接続が見つかりました。最初の接続を使用しています。",
+  "Global account": "グローバルアカウント"
 }

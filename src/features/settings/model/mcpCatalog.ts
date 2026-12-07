@@ -188,11 +188,13 @@ export function isBycodaManagedEntry(
   return false;
 }
 
-/** Search text for one entry: name, providers, sources, transports and file paths. */
+/** Search text for one entry: name, account, providers, sources, transports and file paths. */
 export function mcpEntrySearchText(entry: McpCatalogEntry, labels: (row: McpServerRow) => string) {
   return [
     entry.name,
     entry.hub?.name ?? "",
+    entry.hub?.managed?.name ?? "",
+    entry.hub?.profile ?? "",
     ...(entry.hub?.sources ?? []),
     ...entry.configs.flatMap((config) => [labels(config), config.transport, config.configPath]),
   ]

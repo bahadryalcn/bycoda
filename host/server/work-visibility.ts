@@ -10,7 +10,7 @@ export function loadWorkVisibility(
     const { store } = dependencies.engine;
     const authority = await store.deviceAuthorityByHash(principalId);
     if (authority?.kind !== "phone" || authority.localDesktop) return;
-    const projects = await store.projects();
+    const projects = await store.directoryProjects();
     const live = dependencies.desktop.live;
     return workVisibility(
       live.projectDirectory(projects, store.environmentId, live.groupLock.access(principalId)),

@@ -241,7 +241,7 @@ export async function createAssistantRuntime(
   };
   assistantPorts.manualProjectVisible = async (id) => {
     const directory = dependencies.desktop.live.projectDirectory(
-      await dependencies.engine.store.projects(),
+      await dependencies.engine.store.directoryProjects(),
       dependencies.engine.store.environmentId,
     );
     return directory.privacyReady && directory.projects.some((project) => project.id === id);

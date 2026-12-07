@@ -1,3 +1,4 @@
+import { HostDomainRefusalError } from "../domains/context";
 import type { BrowserProfiles, BrowserProfileStorage } from "./browser-profiles";
 import { isBrowserDevelopmentAddress } from "../../src/shared/lib/browserProfile";
 import {
@@ -5,6 +6,7 @@ import {
   BROWSER_VIEWPORT_MAX_HEIGHT,
 } from "../../src/shared/lib/browserViewport";
 import { createHash, randomUUID } from "node:crypto";
+import { isoTimestamp } from "../../src/shared/lib/time/timestamps";
 import { inspectBrowserElement, type ElementInspection } from "./browser-annotation";
 import type { BrowserAnnotationCapture } from "../../src/shared/lib/browserAnnotation";
 import type { LeaseHolder } from "../../src/shared/model/host-contracts/native-devices";
@@ -180,13 +182,24 @@ export const SHARED_BROWSER_INVALID_URL = "Enter a web address such as example.c
 /**
  * People type addresses the way a browser bar accepts them ("www.google.com",
  * "localhost:3000"). A missing scheme becomes https, or http for a local or IP host.
- * A rejection is a plain Error: a TypeError from `new URL` would be reported as an
- * internal Host failure ("Host request failed") instead of a usable message.
+ * Invalid addresses are rejected before the browser is started or navigated.
  */
 export function sharedBrowserUrl(input: unknown) {
-  if (typeof input !== "string" || input.length > 4096) throw new Error("Invalid browser URL");
+  if (typeof input !== "string" || input.length > 4096)
+    throw new HostDomainRefusalError(
+      "BROWSER_ADDRESS_INVALID",
+      "validation",
+      false,
+      "Invalid browser URL",
+    );
   const trimmed = input.trim();
-  if (!trimmed || /\s/.test(trimmed)) throw new Error(SHARED_BROWSER_INVALID_URL);
+  if (!trimmed || /\s/.test(trimmed))
+    throw new HostDomainRefusalError(
+      "BROWSER_ADDRESS_INVALID",
+      "validation",
+      false,
+      SHARED_BROWSER_INVALID_URL,
+    );
   const local =
     /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|(\d{1,3}\.){3}\d{1,3})(:\d+)?([/?#]|$)/i.test(trimmed);
   const candidate = /^[a-z][a-z\d+.-]*:\/\//i.test(trimmed)
@@ -196,10 +209,20 @@ export function sharedBrowserUrl(input: unknown) {
   try {
     url = new URL(candidate);
   } catch {
-    throw new Error(SHARED_BROWSER_INVALID_URL);
+    throw new HostDomainRefusalError(
+      "BROWSER_ADDRESS_INVALID",
+      "validation",
+      false,
+      SHARED_BROWSER_INVALID_URL,
+    );
   }
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
-    throw new Error("Use an HTTP(S) URL without credentials");
+    throw new HostDomainRefusalError(
+      "BROWSER_ADDRESS_INVALID",
+      "validation",
+      false,
+      "Use an HTTP(S) URL without credentials",
+    );
   return url.href;
 }
 
@@ -283,7 +306,10 @@ export class SharedBrowser {
       try {
         return (await import(/* @vite-ignore */ moduleName)) as Awaited<ReturnType<BrowserLoader>>;
       } catch {
-        throw new Error(
+        throw new HostDomainRefusalError(
+          "BROWSER_SETUP_REQUIRED",
+          "validation",
+          false,
           "Shared browser requires Playwright on this host. Install playwright in the host runtime and run playwright install chromium, then retry. No automatic download was attempted.",
         );
       }
@@ -310,10 +336,21 @@ export class SharedBrowser {
       method === "browser.read" ||
       method.startsWith("browser.annotation.")
     ) {
-      if (!matches) throw new Error("Open a browser for this session before using it.");
+      if (!matches)
+        throw new HostDomainRefusalError(
+          "BROWSER_NO_PAGE",
+          "conflict",
+          false,
+          "Open a browser for this session before using it.",
+        );
       const observe = method === "browser.frame" || method === "browser.read";
       if (!observe && (!this.lease || this.lease.expiresAt <= this.now()))
-        throw new Error("Claim browser control before using it.");
+        throw new HostDomainRefusalError(
+          "BROWSER_CONTROL_REQUIRED",
+          "conflict",
+          false,
+          "Claim browser control before using it.",
+        );
       if (!observe) this.requireLease(fingerprint(credential), params);
     }
     if (this.options.profiles && !ownerProfileAccess && method !== "browser.open") {
@@ -375,7 +412,12 @@ export class SharedBrowser {
       const receipt = this.inputReceipts.get(receiptKey);
       if (receipt) {
         if (!this.lease || this.lease.expiresAt <= this.now())
-          throw new Error("Claim browser control before changing it");
+          throw new HostDomainRefusalError(
+            "BROWSER_CONTROL_REQUIRED",
+            "conflict",
+            false,
+            "Claim browser control before changing it",
+          );
         this.requireLease(receiptOwner, params);
         if (receipt.payload !== receiptPayload)
           throw new Error("Browser input request ID was reused with different input");
@@ -389,7 +431,13 @@ export class SharedBrowser {
       this.screencast.available(this.page)
     )
       return this.liveFrame(params, receiptOwner);
-    if (this.busy) throw new Error("Shared browser is busy; retry after the current request");
+    if (this.busy)
+      throw new HostDomainRefusalError(
+        "BROWSER_BUSY",
+        "conflict",
+        true,
+        "Shared browser is busy; retry after the current request",
+      );
     this.busy = true;
     try {
       const at = this.now();
@@ -406,7 +454,10 @@ export class SharedBrowser {
       if (method === "browser.claim") {
         if (this.lease && this.lease.owner !== owner) {
           if (!options.takeover)
-            throw new Error(
+            throw new HostDomainRefusalError(
+              "BROWSER_CONTROL_HELD",
+              "conflict",
+              false,
               "Another client controls this browser. Use Claim control to take over.",
             );
           this.lease = undefined;
@@ -449,7 +500,12 @@ export class SharedBrowser {
         const profileOverride =
           params.profile !== undefined || (keepOverride && profile?.id === this.profileId);
         if (params.profile !== undefined && !this.options.profiles)
-          throw new Error("Browser profiles are unavailable on this Host.");
+          throw new HostDomainRefusalError(
+            "BROWSER_PROFILE_UNAVAILABLE",
+            "validation",
+            false,
+            "Browser profiles are unavailable on this Host.",
+          );
         if (
           this.page &&
           (!sameScope || this.profileId !== profile?.id || (!profile && !samePurpose))
@@ -492,21 +548,49 @@ export class SharedBrowser {
         return this.status(owner);
       }
       if (method === "browser.frame") {
-        if (!this.page) throw new Error("Open a shared browser first");
+        if (!this.page)
+          throw new HostDomainRefusalError(
+            "BROWSER_NO_PAGE",
+            "conflict",
+            false,
+            "Open a shared browser first",
+          );
         const page = this.page,
           documentId = this.documentId,
           navigationId = this.navigationId;
         const viewport = { ...this.viewport };
         const quality = sharedBrowserFrameQuality(params.quality);
-        const frame = await page.screenshot({ type: "jpeg", quality, timeout: 5_000 });
+        let frame: Buffer;
+        try {
+          frame = await page.screenshot({ type: "jpeg", quality, timeout: 5_000 });
+        } catch (cause) {
+          if (!(cause instanceof Error) || cause.name !== "TimeoutError") throw cause;
+          throw new HostDomainRefusalError(
+            "BROWSER_FRAME_PENDING",
+            "conflict",
+            true,
+            "No page image yet",
+            { cause },
+          );
+        }
         if (
           page !== this.page ||
           documentId !== this.documentId ||
           navigationId !== this.navigationId
         )
-          throw new Error("Browser document changed during capture. Refresh the frame.");
+          throw new HostDomainRefusalError(
+            "BROWSER_FRAME_PENDING",
+            "conflict",
+            true,
+            "Browser document changed during capture. Refresh the frame.",
+          );
         if (frame.byteLength > 2 * 1024 * 1024)
-          throw new Error("Browser frame exceeds transfer budget");
+          throw new HostDomainRefusalError(
+            "BROWSER_FRAME_TOO_LARGE",
+            "conflict",
+            false,
+            "Browser frame exceeds transfer budget",
+          );
         return {
           ...this.status(owner),
           mimeType: "image/jpeg",
@@ -521,7 +605,13 @@ export class SharedBrowser {
       }
       if (method === "browser.resize") {
         this.requireLease(owner, params);
-        if (!this.page) throw new Error("Open a shared browser first");
+        if (!this.page)
+          throw new HostDomainRefusalError(
+            "BROWSER_NO_PAGE",
+            "conflict",
+            false,
+            "Open a shared browser first",
+          );
         const viewport = sharedBrowserViewport(params.width, params.height);
         const page = this.page;
         if (!page.setViewportSize)
@@ -543,11 +633,27 @@ export class SharedBrowser {
         this.requireLease(owner, params);
         if (this.annotation)
           throw new Error("Cancel element selection before interacting with the page");
-        if (!this.page) throw new Error("Open a shared browser first");
+        if (!this.page)
+          throw new HostDomainRefusalError(
+            "BROWSER_NO_PAGE",
+            "conflict",
+            false,
+            "Open a shared browser first",
+          );
         if (params.documentId !== undefined && params.documentId !== this.documentId)
-          throw new Error("Browser document changed. Refresh before interacting.");
+          throw new HostDomainRefusalError(
+            "BROWSER_PAGE_CHANGED",
+            "conflict",
+            false,
+            "Browser document changed. Refresh before interacting.",
+          );
         if (params.navigationId !== undefined && params.navigationId !== this.navigationId)
-          throw new Error("Browser view changed. Refresh before interacting.");
+          throw new HostDomainRefusalError(
+            "BROWSER_PAGE_CHANGED",
+            "conflict",
+            false,
+            "Browser view changed. Refresh before interacting.",
+          );
         let cursor: string | undefined;
         if (params.ref !== undefined) await this.refs.act(this.page, this.pageKey, params);
         else cursor = await applyBrowserInput(this.page, params, this.viewport);
@@ -569,7 +675,13 @@ export class SharedBrowser {
   }
   private async liveFrame(params: Record<string, unknown>, owner: string) {
     const { after, waitMs } = browserFrameCursor(params.after, params.waitMs);
-    if (!this.page) throw new Error("Open a shared browser first");
+    if (!this.page)
+      throw new HostDomainRefusalError(
+        "BROWSER_NO_PAGE",
+        "conflict",
+        false,
+        "Open a shared browser first",
+      );
     this.lastUse = this.now();
     // A recorder asks for every picture; viewers keep the paced acks.
     if (params.fast === true) this.screencast.boostAck(FAST_ACK_MS);
@@ -639,7 +751,12 @@ export class SharedBrowser {
   }
   private requireLease(owner: string, params: Record<string, unknown>) {
     if (!this.lease || this.lease.owner !== owner || this.lease.id !== params.leaseId)
-      throw new Error("Claim browser control before changing it");
+      throw new HostDomainRefusalError(
+        "BROWSER_CONTROL_REQUIRED",
+        "conflict",
+        false,
+        "Claim browser control before changing it",
+      );
     this.lease.expiresAt = this.now() + 30_000;
   }
   private invalidateSelection() {
@@ -1078,7 +1195,7 @@ export class SharedBrowser {
       projectId: annotation.projectId,
       sessionId: annotation.sessionId,
       navigationId: this.navigationId,
-      capturedAt: new Date(this.now()).toISOString(),
+      capturedAt: isoTimestamp(this.now()) ?? "",
       pageUrl: inspection.pageUrl,
       viewport: inspection.viewport,
       devicePixelRatio: inspection.devicePixelRatio,

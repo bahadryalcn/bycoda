@@ -143,7 +143,10 @@ function SubagentCardStack({ blocks, live = false, embedded = false }: SubagentS
     <div className={wrapper}>
       {startFailures}
       <div
-        {...surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.list)}
+        // A lone run is one step row; only a group of runs is framed as a list.
+        {...(runs.length > 1
+          ? surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.list)
+          : { className: styles.list })}
         data-subagent-list={runs.length}
       >
         {runs.length > 1 ? (
@@ -466,6 +469,10 @@ function SubagentPanel({
         <Button
           variant="item"
           type="button"
+          // A list row is one compact line with the step rows' inline inset, so a lone run's
+          // mark lines up with the activity around it.
+          controlMinHeight={variant === "list" ? "compact" : undefined}
+          padding={variant === "list" ? { inline: "md" } : undefined}
           label={openLabel}
           aria-description={description}
           data-subagent-open

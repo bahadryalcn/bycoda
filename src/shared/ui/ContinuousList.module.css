@@ -11,6 +11,10 @@
   min-width: 0;
 }
 
+.scroller[data-height="compact"] {
+  max-height: min(34vh, 280px);
+}
+
 .scroller[data-fill] {
   flex: 1;
   height: 100%;

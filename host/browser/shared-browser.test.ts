@@ -10,6 +10,41 @@ import { RuntimeLogsService } from "../execution/runtime-logs";
 
 type FrameResult = { data: string; leaseId?: string; documentId?: string; navigationId?: string };
 
+it("classifies a missing page and a screenshot timeout without masking unexpected errors", async () => {
+  const timeout = Object.assign(new Error("screenshot timed out"), { name: "TimeoutError" });
+  const fault = new Error("unexpected capture fault");
+  const page = {
+    goto: vi.fn(),
+    url: () => "http://localhost:3000/",
+    screenshot: vi.fn().mockRejectedValueOnce(timeout).mockRejectedValueOnce(fault),
+    mouse: { click: vi.fn(), wheel: vi.fn() },
+    keyboard: { type: vi.fn(), press: vi.fn() },
+  };
+  const browser = new SharedBrowser(async () => ({
+    chromium: {
+      launch: async () => ({
+        newContext: async () => ({ newPage: async () => page }),
+        close: vi.fn(),
+      }),
+    },
+  }));
+  try {
+    await expect(browser.dispatch("browser.frame", {}, "phone")).rejects.toMatchObject({
+      code: "BROWSER_NO_PAGE",
+      delivery: "not-sent",
+    });
+    const { leaseId } = await browser.dispatch("browser.claim", {}, "phone");
+    await browser.dispatch("browser.open", { url: "http://localhost:3000/", leaseId }, "phone");
+    await expect(browser.dispatch("browser.frame", {}, "phone")).rejects.toMatchObject({
+      code: "BROWSER_FRAME_PENDING",
+      retryable: true,
+    });
+    await expect(browser.dispatch("browser.frame", {}, "phone")).rejects.toBe(fault);
+  } finally {
+    await browser.close();
+  }
+});
+
 it("resizes the owned session to390px, reports real frame dimensions and bounds pointer input", async () => {
   const page = {
     goto: vi.fn(),
@@ -158,7 +193,9 @@ it("loads lazily, enforces device control leases and rejects unsupported URLs/in
 });
 it("restricts URL protocol and rejects embedded credentials", () => {
   expect(() => sharedBrowserUrl("file:///etc/passwd")).toThrow();
-  expect(() => sharedBrowserUrl("https://user:secret@host.example")).toThrow();
+  expect(() => sharedBrowserUrl("https://user:secret@host.example")).toThrow(
+    expect.objectContaining({ code: "BROWSER_ADDRESS_INVALID", delivery: "not-sent" }),
+  );
   expect(sharedBrowserUrl("http://localhost:3000")).toBe("http://localhost:3000/");
 });
 

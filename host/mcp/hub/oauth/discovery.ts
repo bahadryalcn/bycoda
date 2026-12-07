@@ -6,6 +6,7 @@ export type AuthServer = {
   tokenEndpoint: string;
   registrationEndpoint?: string;
   revocationEndpoint?: string;
+  userinfoEndpoint?: string;
   basicAuthOnly?: boolean;
 };
 export type Discovery = { resource: string; authServer: AuthServer };
@@ -131,6 +132,9 @@ export async function discover(
       !!authMethods &&
       authMethods.includes("client_secret_basic") &&
       !authMethods.includes("client_secret_post");
+    const rawUserinfo = endpoint(meta.userinfo_endpoint);
+    const userinfoEndpoint =
+      rawUserinfo && safeUrl(rawUserinfo).origin === issuer.origin ? rawUserinfo : undefined;
     return {
       resource,
       authServer: {
@@ -139,6 +143,7 @@ export async function discover(
         tokenEndpoint,
         registrationEndpoint: endpoint(meta.registration_endpoint),
         revocationEndpoint: endpoint(meta.revocation_endpoint),
+        ...(userinfoEndpoint ? { userinfoEndpoint } : {}),
         ...(basicAuthOnly ? { basicAuthOnly: true } : {}),
       },
     };

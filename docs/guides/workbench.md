@@ -500,14 +500,18 @@ names what runs ("Subagents running: 4"). Conversations waiting only on delegate
 tasks or a pull request watch show **Waiting**, keep their own group and do not count
 as running. Browse these conversations in **All sessions**.
 
-Above the composer, **Background work** shows a labeled count for each status.
-Open it to see subagents and commands. Scroll the notice area to reach every row
+Above the composer, the activity bar counts background work as icons with numbers.
+On the left it shows what runs now, by kind: a robot for subagents, a terminal for
+commands, and a purple question mark for subagents that wait for your answer. On the
+right it shows how the rest ended: done, failed, stopped and interrupted, each with
+its own icon. Point at a number to read what it counts.
+Use the arrow to see subagents and commands. Scroll the notice area to reach every row
 when the list is long. Subagent rows show the title first, the
 reported model and provider below it, and step counts and elapsed time beside the
 opening chevron. Animated bars mark running work, a green check marks completed
 work, a red cross marks failure, and warning icons distinguish stopped and
 interrupted runs. Select a row to inspect the run. When available, the action
-to stop all work appears above the expanded list. **Stop all** stays quiet until pressed; the first press asks for confirmation in the danger color. Its tooltip explains whether it stops
+to stop all work appears in the bar as a square beside the arrow. **Stop all** stays quiet until pressed; the first press asks for confirmation in the danger color. Its tooltip explains whether it stops
 background work only or interrupts the whole turn. Missing child-model metadata
 stays unspecified.
 

@@ -523,7 +523,7 @@ export class DesktopLive {
 
   /** Never substitute raw sync records when a desktop privacy snapshot is absent. */
   projectDirectory(
-    registered: readonly HostProject[],
+    registered: readonly (HostProject & { explicitlyOpened?: boolean })[],
     environmentId: string,
     /** What the calling phone earned; without it only open groups show, as for any caller. */
     access: GroupAccess = NO_GROUP_ACCESS,
@@ -561,13 +561,23 @@ export class DesktopLive {
       if (!paths.has(key)) paths.set(key, project);
     }
     const projects: HostProjectDirectory["projects"] = [];
-    const registeredByPath = new Map<string, HostProject[]>();
+    // An explicit open can add a folder before it exists in the desktop rail.
+    // Historical Host records alone never confer visibility.
+    const privatePaths = [...excludedPaths];
     for (const project of registered) {
+      const key = directoryPathKey(project.cwd);
+      if (
+        project.explicitlyOpened &&
+        !paths.has(key) &&
+        !privatePaths.some((path) => key === path || key.startsWith(path + "/"))
+      )
+        paths.set(key, { cwd: project.cwd, name: project.name });
+    }
+    const registeredByPath = new Map<string, HostProject[]>();
+    for (const { explicitlyOpened: _explicitlyOpened, ...project } of registered) {
       const key = directoryPathKey(project.cwd);
       registeredByPath.set(key, [...(registeredByPath.get(key) ?? []), project]);
     }
-    // The desktop projection owns visibility and order; historical host records
-    // must not resurrect projects removed or archived from the desktop rail.
     for (const [key, projection] of paths) {
       const matches = registeredByPath.get(key) ?? [];
       if (matches.length) {

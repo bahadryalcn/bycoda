@@ -20,7 +20,9 @@ const MISSING_ON_HOST = "Attachment file is missing on its machine.";
  * is refused on every try). A transport or transient Host failure never matches. */
 export function attachmentMissingOnHost(error: unknown): boolean {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  return /attachment file is missing on this machine|invalid attachment id/i.test(message);
+  return /attachment file is missing on this machine|this file no longer exists on this computer|invalid attachment id/i.test(
+    message,
+  );
 }
 let activeDownloads = 0;
 const waiting: Array<() => void> = [];

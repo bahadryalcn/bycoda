@@ -340,6 +340,29 @@ function Fixture() {
               blocks={statusBlocks}
               busy
               pendingQuestion={false}
+              // `figures`: the provider reports sixteen subagents and four commands, most of them
+              // before their rows exist. `asks` adds a delegated child that waits on the user.
+              backgroundTasks={
+                params.has("figures")
+                  ? Array.from({ length: 20 }, (_, index) => `task-${index}`)
+                  : undefined
+              }
+              backgroundAgents={params.has("figures") ? 16 : undefined}
+              delegatedAgents={
+                params.has("asks")
+                  ? [
+                      {
+                        blockId: "delegated:asks",
+                        sessionId: "asks",
+                        name: "Schema review",
+                        kind: "agent",
+                        status: "running",
+                        needsInput: true,
+                        detail: "",
+                      },
+                    ]
+                  : undefined
+              }
               visible
               atEnd
               onOpenAgent={(entry) => sheet.open(entry.blockId)}

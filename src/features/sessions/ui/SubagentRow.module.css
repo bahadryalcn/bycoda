@@ -24,13 +24,16 @@
   grid-template-areas: "mark identity";
 }
 
-.content[data-layout="dock"] .identity {
+/* One line: the name, then its detail on the same baseline. */
+.content[data-layout="dock"] .identity,
+.content[data-layout="list"] .identity {
   flex-direction: row;
   align-items: baseline;
   gap: var(--space-2);
 }
 
-.content[data-layout="dock"] .meta {
+.content[data-layout="dock"] .meta,
+.content[data-layout="list"] .meta {
   max-inline-size: 42%;
 }
 
@@ -311,8 +314,9 @@
   align-self: end;
 }
 
-/* One, five or more runs: one full-width row each in a framed list. The tracks are the same in
-   every row, so the states, bars and counts form columns without the rows sharing a grid. */
+/* One, five or more runs: one full-width row each, one line tall like the steps around it. Five
+   or more share a framed list. The tracks are the same in every row, so the states, bars and
+   counts form columns without the rows sharing a grid. */
 .list {
   display: flex;
   min-inline-size: 0;
@@ -322,6 +326,13 @@
   container: subagent-list / inline-size;
 }
 
+/* A lone run is one step, not a group: no frame, and the row is pulled out by its own inline
+   padding so its mark stands on the prose edge like the activity steps. */
+.list[data-subagent-list="1"] {
+  margin-inline: calc(-1 * var(--ui-space-2));
+  padding: 0;
+}
+
 .listHeader {
   padding-block: var(--space-1);
   padding-inline: var(--space-2);
@@ -329,9 +340,15 @@
 
 .content[data-layout="list"] {
   grid-template-columns:
-    1.5rem minmax(0, 1fr) 6.5rem minmax(3.5rem, 7rem)
+    1rem minmax(0, 1fr) 6.5rem minmax(3.5rem, 7rem)
     11rem;
   grid-template-areas: "mark identity state progress meta";
+}
+
+/* The same mark size as a card's, beside one line of text. */
+.content[data-layout="list"] .mark > :first-child {
+  inline-size: 1rem;
+  block-size: 1rem;
 }
 
 .statusParts {
@@ -358,8 +375,19 @@
 /* Below about 640px of pane the bar goes; the other columns keep their tracks, so they stay aligned. */
 @container subagent-list (inline-size < 40rem) {
   .content[data-layout="list"] {
-    grid-template-columns: 1.5rem minmax(0, 1fr) 5.5rem minmax(6rem, 8.5rem);
+    grid-template-columns: 1rem minmax(0, 1fr) 5.5rem minmax(6rem, 8.5rem);
     grid-template-areas: "mark identity state meta";
+  }
+
+  /* Too narrow for the name and its detail side by side: the detail goes under the name. */
+  .content[data-layout="list"] .identity {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .content[data-layout="list"] .meta {
+    max-inline-size: none;
   }
 
   .listProgress {

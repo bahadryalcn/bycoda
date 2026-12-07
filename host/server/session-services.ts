@@ -74,15 +74,21 @@ export function createSessionServicesRuntime(
     directoryPorts: {
       directory: async (context) =>
         dependencies.desktop.live.projectDirectory(
-          await dependencies.engine.store.projects(),
+          await dependencies.engine.store.directoryProjects(),
           dependencies.engine.store.environmentId,
           dependencies.desktop.live.groupLock.access(context.principalId),
         ),
       browse: browseHostDirectories,
       createDirectory: createHostDirectory,
-      open: async (cwd, authorized) => {
+      open: async (cwd, authorized, context) => {
+        const authority = context.principalId
+          ? await dependencies.engine.store.deviceAuthorityByHash(context.principalId)
+          : undefined;
         const project = await dependencies.engine.store.db.withAuthorization(authorized, () =>
-          dependencies.engine.openProject(cwd),
+          dependencies.engine.openProject(
+            cwd,
+            authority?.kind === "phone" && !authority.localDesktop,
+          ),
         );
         // Assistant, crew and remote clients all create a project as a new folder.
         await initializeEmptyProjectRepository(project.cwd);

@@ -1,9 +1,9 @@
 import { constants, lstatSync, unlinkSync, type BigIntStats } from "node:fs";
-import { join, basename, dirname, isAbsolute, resolve } from "node:path";
+import { join, basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { Attachment } from "../../src/features/sessions/model/session";
 import type { RemoteAttachment } from "../../src/features/connections/model/protocol";
 import type { HostStore } from "../store";
-import { mkdir, open, readdir, stat, type FileHandle } from "node:fs/promises";
+import { mkdir, open, readdir, realpath, stat, type FileHandle } from "node:fs/promises";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { parseBrowserAnnotation } from "../../src/shared/lib/browserAnnotation";
 import { HOST_ATTACHMENT_ID as UUID } from "../../src/shared/model/hostAttachmentId";
@@ -283,6 +283,8 @@ export async function resolveQuestionAttachments(
 }
 /** Clients match this wording to stop asking for a file this machine does not hold. */
 export const ATTACHMENT_MISSING_MESSAGE = "Attachment file is missing on this machine.";
+export const FILE_GONE_MESSAGE = "This file no longer exists on this computer.";
+const FILE_TOO_LARGE_MESSAGE = "This file is too large to preview.";
 type SessionAttachment = {
   attachment: { id: string; size: number; path?: string };
   generated?: { path: string };
@@ -429,6 +431,7 @@ async function readReferencedFile(
   input: Record<string, unknown>,
   sessionFor: HostStore["session"],
   issueImageStream?: IssueTranscriptImageStream,
+  projectFor?: HostStore["project"],
 ) {
   const sessionId = String(input.sessionId ?? "");
   const raw = input.path;
@@ -457,35 +460,108 @@ async function readReferencedFile(
   const path = resolve(raw);
   return serializeAttachment(path, async () => {
     let handle: FileHandle;
+    let servedPath = path;
+    const flags = imagePreview ? constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) : "r";
     try {
-      handle = await open(
-        path,
-        imagePreview ? constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) : "r",
-      );
+      handle = await open(path, flags);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      throw new HostDomainRefusalError(
-        "COMMAND_INVALID",
-        "validation",
-        false,
-        ATTACHMENT_MISSING_MESSAGE,
-        { cause: error },
-      );
+      const fallback = await (async () => {
+        if (!projectFor || !session.projectId) return;
+        const project = await projectFor(session.projectId).catch((cause: unknown) => {
+          if (
+            cause instanceof Error &&
+            cause.message === "Project is not registered on this machine"
+          )
+            return;
+          throw cause;
+        });
+        if (!project?.cwd || !isAbsolute(project.cwd)) return;
+        const projectRoot = resolve(project.cwd);
+        const managedRoot = join(dirname(projectRoot), basename(projectRoot) + "-worktrees");
+        const inside = (child: string, root: string) => {
+          const tail = relative(root, child);
+          return tail && !isAbsolute(tail) && tail !== ".." && !tail.startsWith(".." + sep)
+            ? tail
+            : undefined;
+        };
+        const managedTail = inside(path, managedRoot)?.split(sep);
+        const worktree = session.session.worktreeCwd;
+        const worktreeRoot =
+          worktree && isAbsolute(worktree) && inside(path, resolve(worktree))
+            ? resolve(worktree)
+            : managedTail && managedTail.length > 1
+              ? join(managedRoot, managedTail[0]!)
+              : undefined;
+        if (!worktreeRoot || !relative(projectRoot, worktreeRoot)) return;
+        const tail = inside(path, worktreeRoot);
+        if (!tail) return;
+        try {
+          await stat(worktreeRoot);
+          return;
+        } catch (cause) {
+          if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause;
+        }
+        try {
+          const root = await realpath(projectRoot);
+          const candidate = await realpath(join(root, tail));
+          if (!inside(candidate, root)) return;
+          const expected = await stat(candidate, { bigint: true });
+          if (!expected.isFile()) return;
+          const file = await open(candidate, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+          try {
+            const actual = await file.stat({ bigint: true });
+            if (
+              !actual.isFile() ||
+              actual.dev !== expected.dev ||
+              actual.ino !== expected.ino ||
+              (await realpath(candidate)) !== candidate
+            )
+              return;
+            servedPath = candidate;
+            return file;
+          } finally {
+            if (servedPath !== candidate) await file.close();
+          }
+        } catch (cause) {
+          if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause;
+        }
+      })();
+      if (!fallback) {
+        attachmentLog.debug("FILE_GONE transcript file is missing");
+        throw new HostDomainRefusalError(
+          "COMMAND_INVALID",
+          "validation",
+          false,
+          FILE_GONE_MESSAGE,
+          { cause: error },
+        );
+      }
+      handle = fallback;
     }
+    const fallbackInfo = servedPath === path ? {} : { servedPath };
     try {
-      if (imagePreview)
-        return await readReferencedImage(
+      if (imagePreview) {
+        const preview = await readReferencedImage(
           handle,
           sessionId,
           raw,
-          path,
+          servedPath,
           Number(offset),
           input,
           issueImageStream,
         );
+        return { ...preview, ...fallbackInfo };
+      }
       const info = await handle.stat();
       if (!info.isFile()) throw new Error("Not a file");
-      if (info.size > MAX_REMOTE_ATTACHMENT_BYTES) throw new Error("File is too large to preview");
+      if (info.size > MAX_REMOTE_ATTACHMENT_BYTES)
+        throw new HostDomainRefusalError(
+          "COMMAND_INVALID",
+          "validation",
+          false,
+          FILE_TOO_LARGE_MESSAGE,
+        );
       if (Number(offset) > info.size) throw new Error("Invalid attachment offset");
       const bytes = Buffer.alloc(
         Math.min(3 * Math.floor(MAX_CHUNK_BYTES / 3), info.size - Number(offset)),
@@ -495,6 +571,7 @@ async function readReferencedFile(
         data: bytes.toString("base64"),
         offset: Number(offset) + bytes.length,
         size: info.size,
+        ...fallbackInfo,
       };
     } finally {
       await handle.close();
@@ -516,8 +593,14 @@ async function readReferencedImage(
   issueImageStream?: IssueTranscriptImageStream,
 ) {
   const info = await handle.stat({ bigint: true });
-  if (!info.isFile() || info.size <= 0n || info.size > BigInt(MAX_REMOTE_ATTACHMENT_BYTES))
-    throw new Error("Invalid image preview size");
+  if (info.size > BigInt(MAX_REMOTE_ATTACHMENT_BYTES))
+    throw new HostDomainRefusalError(
+      "COMMAND_INVALID",
+      "validation",
+      false,
+      FILE_TOO_LARGE_MESSAGE,
+    );
+  if (!info.isFile() || info.size <= 0n) throw new Error("Invalid image preview size");
   const size = Number(info.size);
   const version = imageFileVersion(info);
   const inspecting = input.version === undefined;
@@ -567,7 +650,7 @@ export async function readAttachmentChunk(
   issueImageStream?: IssueTranscriptImageStream,
 ) {
   if (input.path !== undefined && input.id === undefined)
-    return readReferencedFile(input, sessionFor, issueImageStream);
+    return readReferencedFile(input, sessionFor, issueImageStream, (id) => store.project(id));
   const { attachment, generated } = await resolveSessionAttachment(store, input, sessionFor);
   if (
     !Number.isSafeInteger(attachment.size) ||
@@ -579,8 +662,8 @@ export async function readAttachmentChunk(
   if (!Number.isSafeInteger(offset) || Number(offset) < 0 || Number(offset) > attachment.size)
     throw new Error("Invalid attachment offset");
   const stored = UUID.test(attachment.id) ? attachmentPath(store, attachment.id) : undefined;
-  // The file the session itself recorded: a desktop attachment or generated image stays where the
-  // desktop app saved it and never enters this store. Never a client-supplied path.
+  // The file the session itself recorded: a desktop attachment or generated image the desktop app
+  // saved, read here until the Host has its own copy (attachment-ingest.ts). Never a client-supplied path.
   const recorded = sessionRecordedPath(generated?.path ?? attachment.path);
   const path = stored ?? recorded;
   if (!path) throw new Error("Invalid attachment ID");
@@ -617,7 +700,16 @@ export async function readAttachmentChunk(
         Math.min(3 * Math.floor(MAX_CHUNK_BYTES / 3), attachment.size - Number(offset)),
       );
       await readExactly(handle, bytes, Number(offset));
-      if (Number(offset) === 0) observeAttachment(store, attachment.id, "read");
+      if (Number(offset) === 0) {
+        observeAttachment(store, attachment.id, "read");
+        // A file served from its recorded path gets a store copy, so it outlives that path.
+        if (!generated && recorded)
+          void import("./attachment-ingest")
+            .then(({ ingestRecordedAttachments }) =>
+              ingestRecordedAttachments(store, [{ attachments: [attachment] }]),
+            )
+            .catch(() => undefined);
+      }
       return {
         data: bytes.toString("base64"),
         offset: Number(offset) + bytes.length,

@@ -1574,8 +1574,16 @@ function ConnectedApprovalControls({
   );
 }
 
-export function HandoffDivider({ block }: { block: Block }) {
+export function HandoffDivider({
+  block,
+  embedded = false,
+}: {
+  block: Block;
+  /** True when the parent surface already provides the horizontal gutter. */
+  embedded?: boolean;
+}) {
   const t = useT();
+  const gutter = embedded ? "" : "px-4 ";
   const meta = block.handoff;
   const phase = useSyncExternalStore(
     subscribeHandoffPhase,
@@ -1588,7 +1596,7 @@ export function HandoffDivider({ block }: { block: Block }) {
   // failed prompt's own notice follows, so it only shows for a history that has no such notice.
   if (meta.status === "failed") {
     return (
-      <div className="px-4 py-2">
+      <div className={`${gutter}py-2`}>
         <SessionErrorNotice text={meta.error ?? t("The last turn failed")} />
       </div>
     );
@@ -1608,7 +1616,7 @@ export function HandoffDivider({ block }: { block: Block }) {
       : HARNESS_TITLE[meta.to];
 
   return (
-    <div className="px-4 py-5">
+    <div className={`${gutter}py-5`}>
       <div className="flex items-center gap-3">
         <div className="min-w-4 flex-1 border-t border-(--transcript-inset-border)" />
         <div
@@ -1640,7 +1648,7 @@ export function HandoffDivider({ block }: { block: Block }) {
             </>
           )}
         </div>
-        <div className="min-w-4 flex-1 border-t border-(--color-stroke)" />
+        <div className="min-w-4 flex-1 border-t border-(--transcript-inset-border)" />
       </div>
     </div>
   );
@@ -1691,7 +1699,14 @@ const INTERJECTION_BODY =
 
 /** A mid-turn interjection, e.g. OMP advisor notes: a labeled boundary with
  * a collapsible advisory body below it. */
-export function InterjectionDivider({ block }: { block: Block }) {
+export function InterjectionDivider({
+  block,
+  embedded = false,
+}: {
+  block: Block;
+  /** True when the parent surface already provides the horizontal gutter. */
+  embedded?: boolean;
+}) {
   const t = useT();
   const [expanded, setExpanded] = useRetainedDisclosure<boolean>(`interjection:${block.id}`, false);
 
@@ -1699,7 +1714,7 @@ export function InterjectionDivider({ block }: { block: Block }) {
   if (!meta) return null;
   const { label, severityText, severityClass } = interjectionChrome(meta, t);
   return (
-    <div className="px-4 py-2">
+    <div className={embedded ? "py-2" : "px-4 py-2"}>
       <div
         role="separator"
         aria-label={t("Interjection: {p0}", { p0: label })}

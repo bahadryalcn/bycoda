@@ -25,6 +25,8 @@ export type OAuthIndexEntry = {
   refreshable?: boolean;
   /** Fixed code, never upstream text. */
   error?: string;
+  /** Non-secret display label for the connected account (email, username, workspace). */
+  profile?: string;
 };
 
 export const DEFAULT_ACCOUNT = "owner";
@@ -42,13 +44,21 @@ function parseIndex(text: string): OAuthIndexEntry[] {
   const parsed: unknown = JSON.parse(text);
   const entries = (parsed as { entries?: unknown })?.entries;
   if (!Array.isArray(entries)) throw new Error("Invalid MCP sign-in index.");
-  return entries.filter(
-    (entry): entry is OAuthIndexEntry =>
-      !!entry &&
-      typeof entry.id === "string" &&
-      typeof entry.name === "string" &&
-      ["signed-in", "expired", "error", "none"].includes(entry.state),
-  );
+  return entries
+    .filter(
+      (entry): entry is OAuthIndexEntry =>
+        !!entry &&
+        typeof entry.id === "string" &&
+        typeof entry.name === "string" &&
+        ["signed-in", "expired", "error", "none"].includes(entry.state),
+    )
+    .map((entry) => ({
+      ...entry,
+      profile:
+        typeof entry.profile === "string" && entry.profile.length > 0 && entry.profile.length <= 160
+          ? entry.profile
+          : undefined,
+    }));
 }
 
 function parseCredential(text: string): StoredCredential {

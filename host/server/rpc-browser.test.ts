@@ -1,5 +1,28 @@
 import { expect, it, vi } from "vitest";
-import { handleBrowserRpc } from "./rpc-browser";
+import { handleBrowserRpc, resolveBrowserScope } from "./rpc-browser";
+
+it("checks browser session scope through the authority row and classifies a stale project", async () => {
+  const store = {
+    project: vi.fn(),
+    sessionAuthority: vi.fn().mockResolvedValue({ projectId: "new-project" }),
+    session: vi.fn(),
+  };
+  const dependencies = { engine: { store } } as unknown as Parameters<
+    typeof resolveBrowserScope
+  >[0];
+  await expect(
+    resolveBrowserScope(dependencies, { projectId: "old-project", sessionId: "session" }),
+  ).rejects.toMatchObject({
+    code: "BROWSER_SCOPE_CHANGED",
+    delivery: "not-sent",
+    message: "Browser belongs to another project",
+  });
+  await expect(resolveBrowserScope(dependencies, { sessionId: "session" })).resolves.toEqual({
+    sessionId: "session",
+    projectId: "new-project",
+  });
+  expect(store.session).not.toHaveBeenCalled();
+});
 
 it.each(["startSignIn", "finishSignIn", "cancelSignIn"] as const)(
   "rejects remote browser profile %s before calling the sign-in service",

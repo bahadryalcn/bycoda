@@ -142,8 +142,8 @@ export function modelAccountLabel(
   catalog?: ModelAccountCatalog,
 ): string {
   if (catalog !== undefined && supportsProviderAccounts(model.harness)) {
-    const accounts = catalog[model.harness] ?? [];
     const id = accountId ?? DEFAULT_PROVIDER_ACCOUNT_ID;
+    const accounts = distinctProviderAccounts(catalog[model.harness] ?? [], id);
     const found = accounts.find((account) => account.id === id);
     if (!found && id === DEFAULT_PROVIDER_ACCOUNT_ID) return model.name;
     return `${model.name} ${found ? accountDisplayLabel(accounts, found) : t("Unavailable Host account")}`;

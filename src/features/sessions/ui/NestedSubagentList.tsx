@@ -68,7 +68,7 @@ export function NestedSubagentList({
                 ) : null}
               </span>
               {agent.needsInput ? (
-                <Text size="caption" tone="warning">
+                <Text size="caption" tone="feature">
                   {t("Needs input")}
                 </Text>
               ) : (

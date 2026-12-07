@@ -127,7 +127,7 @@ describe("ActivityDock", () => {
       blocks: [user],
       delegatedAgents: [row("a", { inline: true }), row("b", { inline: true })],
     });
-    expect(visibleSessionTestText(container)).toContain("2 running");
+    expect(container.querySelector('[data-dock-figure="agents"]')?.textContent).toBe("2");
     expect(dock()?.hasAttribute("data-dock-subagents")).toBe(true);
     act(() => container.querySelector<HTMLButtonElement>("[data-dock-toggle]")?.click());
     expect(container.querySelectorAll("[data-dock-agent]")).toHaveLength(2);
@@ -142,13 +142,15 @@ describe("ActivityDock", () => {
       "Round 2",
     );
   });
-  it("shows counts on the disclosure and points toward its opening direction", () => {
+  it("shows figures beside one disclosure that points toward its opening direction", () => {
     render({ sessionId: "info-card", busy: true, blocks: [user, agent] });
     const toggle = container.querySelector<HTMLButtonElement>("[data-dock-toggle]")!;
-    expect(toggle.textContent).toContain("1 running");
-    const chevron = container.querySelector<HTMLButtonElement>("[data-dock-chevron]")!;
-    expect(chevron.getAttribute("tabindex")).toBe("-1");
-    const arrow = () => container.querySelector("[data-dock-chevron] svg");
+    expect(container.querySelector('[data-dock-figure="agents"]')?.textContent).toBe("1");
+    // The figures show no words; the list's one trigger reads them out and stays focusable.
+    expect(toggle.getAttribute("aria-label")).toContain("Background work, 1 agent running");
+    expect(toggle.getAttribute("tabindex")).not.toBe("-1");
+    expect(container.querySelectorAll("[aria-expanded]")).toHaveLength(1);
+    const arrow = () => container.querySelector("[data-dock-toggle] svg");
     expect(arrow()?.classList.contains("rotate-180")).toBe(false);
     expect(container.querySelector('[aria-label="Background work"]')).toBeNull();
     act(() => toggle.click());
@@ -156,7 +158,7 @@ describe("ActivityDock", () => {
     expect(arrow()?.classList.contains("rotate-180")).toBe(true);
   });
 
-  it("omits the empty counts button when only advisor rows are listed and keeps the chevron focusable", () => {
+  it("keeps the disclosure for advisor rows, which are listed but never counted", () => {
     const advisor: Block = {
       id: "adv1",
       role: "tool",
@@ -164,14 +166,61 @@ describe("ActivityDock", () => {
       tool: { callId: "adv1", kind: "advisor", title: "advisor", status: "pending" },
     };
     render({ sessionId: "advisor-only", busy: true, blocks: [user, advisor] });
-    expect(container.querySelector("[data-dock-toggle]")).toBeNull();
-    const chevron = container.querySelector<HTMLButtonElement>("[data-dock-chevron]")!;
-    expect(chevron).not.toBeNull();
-    expect(chevron.getAttribute("tabindex")).toBeNull();
-    expect(chevron.getAttribute("aria-expanded")).toBe("false");
-    act(() => chevron.click());
-    expect(chevron.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector("[data-dock-figure]")).toBeNull();
+    const toggle = container.querySelector<HTMLButtonElement>("[data-dock-toggle]")!;
+    expect(toggle.getAttribute("aria-label")).toBe("Show background work");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    act(() => toggle.click());
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelector('[data-dock-agent="adv1"]')).not.toBeNull();
+  });
+
+  it("counts running work by kind without words, and waiting work in its own tone", () => {
+    const command: Block = {
+      id: "c1",
+      role: "tool",
+      text: "pnpm dev",
+      tool: { callId: "c1", kind: "execute", status: "in_progress", background: true },
+    };
+    render({
+      sessionId: "figures",
+      busy: true,
+      blocks: [user, agent, command],
+      backgroundTasks: ["a1", "c1"],
+      backgroundAgents: 1,
+      delegatedAgents: [
+        {
+          blockId: "delegated:asks",
+          sessionId: "asks",
+          name: "Asks",
+          kind: "agent",
+          status: "running",
+          needsInput: true,
+          detail: "",
+        },
+      ],
+    });
+    const figure = (key: string) => container.querySelector(`[data-dock-figure="${key}"]`);
+    expect(figure("agents")?.textContent).toBe("1");
+    expect(figure("commands")?.textContent).toBe("1");
+    expect(figure("waiting")?.textContent).toBe("1");
+    expect(figure("waiting")?.getAttribute("data-tone")).toBe("feature");
+    expect(figure("agents")?.closest(".activity-dock-summary")).not.toBeNull();
+    expect(visibleSessionTestText(dock())).not.toContain("background");
+
+    // A waiting dock lets the figures speak; its sentence stays for the live region.
+    render({
+      sessionId: "figures",
+      busy: true,
+      blocks: [user, agent, command],
+      backgroundTasks: ["a1", "c1"],
+      backgroundAgents: 1,
+    });
+    expect(dock()?.getAttribute("data-activity-dock")).toBe("waiting");
+    expect(visibleSessionTestText(dock())).not.toContain("Waiting on");
+    expect(container.querySelector(".sr-only[role='status']")?.textContent).toBe(
+      "Waiting on 1 background agent · 1 command running",
+    );
   });
   it("keeps child identity and failed step metrics separate from lifecycle and opens the exact run", () => {
     const onOpenAgent = vi.fn();
@@ -338,8 +387,7 @@ describe("ActivityDock", () => {
     expect(container.querySelector("[data-dock-agent]")).toBeNull();
 
     const chip = container.querySelector<HTMLButtonElement>("button[data-dock-toggle]");
-    expect(chip?.getAttribute("aria-label")).toContain("1 running");
-    expect(chip?.textContent).toContain("1 running");
+    expect(chip?.getAttribute("aria-label")).toContain("1 agent running");
     act(() => chip?.click());
 
     const row = container.querySelector<HTMLButtonElement>("[data-dock-agent='a1']");
@@ -434,9 +482,10 @@ describe("ActivityDock", () => {
       });
       expand();
       expect(stopButtons()).toHaveLength(0);
-      const all = [...container.querySelectorAll("button")].find(
-        (button) => visibleSessionTestText(button) === "Stop all",
-      );
+      const all = container.querySelector<HTMLButtonElement>("[data-dock-stop-all]");
+      // At rest it is the square alone; its name and what it stops are in the hint.
+      expect(visibleSessionTestText(all)).toBe("");
+      expect(all?.getAttribute("aria-label")).toBe("Stop all");
       expect(await tooltipText(all!)).toContain("Interrupt the whole turn");
       // It sizes to its current text instead of reserving the widest state.
       expect(all?.querySelector("[data-reserve]")).toBeNull();
@@ -465,7 +514,7 @@ describe("ActivityDock", () => {
         const stopAll = renderStopAll(onStopAll, "s-stop-all");
         expect(stopAll.closest("[data-activity-status-row]")).not.toBeNull();
         expect(container.querySelector("[data-dock-agent]")).toBeNull();
-        expect(visibleSessionTestText(stopAll)).toBe("Stop all");
+        expect(visibleSessionTestText(stopAll)).toBe("");
         expect(stopAll.getAttribute("aria-label")).toBe("Stop all background work");
         act(() => stopAll.click());
         expect(onStopAll).not.toHaveBeenCalled();
@@ -482,7 +531,8 @@ describe("ActivityDock", () => {
           const stopAll = renderStopAll(onStopAll, "s-stop-all-timeout");
           act(() => stopAll.click());
           act(() => vi.advanceTimersByTime(STOP_ALL_CONFIRM_MS));
-          expect(visibleSessionTestText(stopAll)).toBe("Stop all");
+          expect(visibleSessionTestText(stopAll)).toBe("");
+          expect(stopAll.getAttribute("aria-label")).toBe("Stop all background work");
           act(() => stopAll.click());
           expect(onStopAll).not.toHaveBeenCalled();
         } finally {
@@ -509,7 +559,8 @@ describe("ActivityDock", () => {
         act(() => stopAll.focus());
         act(() => stopAll.click());
         act(() => stopAll.blur());
-        expect(visibleSessionTestText(stopAll)).toBe("Stop all");
+        expect(visibleSessionTestText(stopAll)).toBe("");
+        expect(stopAll.getAttribute("aria-label")).toBe("Stop all background work");
       });
 
       it("retries a failed stop on one press", async () => {
@@ -538,7 +589,7 @@ describe("ActivityDock", () => {
       });
       expand();
       expect(stopButtons()).toHaveLength(0);
-      expect(visibleSessionTestText(container)).not.toContain("Stop all");
+      expect(container.querySelector("[data-dock-stop-all]")).toBeNull();
       const row = container.querySelector("[data-dock-agent='a1']");
       expect(row?.textContent).toContain("Stopped");
       expect(row?.getAttribute("aria-label")).toContain("Stopped by you");

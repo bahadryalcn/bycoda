@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
-const out = "temp/verification/mcp-hub-simplification";
+const out = "temp/verification/mcp-ux-polish";
 
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
@@ -29,8 +29,13 @@ for (const theme of ["light", "dark"])
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/settings/mcp-servers.html?adopted&theme=${theme}`);
       const list = page.getByRole("region", { name: "MCP servers" });
-      const drift = page.getByText(/Open a server to update or remove it\./);
-      await expect(drift).toBeVisible();
+      const warningSummary = page.getByRole("img", { name: "2 warnings" });
+      const rowWarning = list.getByRole("img", {
+        name: "Source settings changed. Open to update.",
+      });
+      await expect(warningSummary).toBeVisible();
+      await expect(rowWarning).toBeVisible();
+      await page.screenshot({ path: `${out}/warnings-${theme}-${width}.png`, fullPage: true });
       await list.getByRole("button", { name: "Open cloudflare" }).click();
       const detail = page.getByRole("dialog", { name: "cloudflare" });
       await expect(detail.getByText("Each session starts its own process.")).toBeVisible();
@@ -44,7 +49,8 @@ for (const theme of ["light", "dark"])
       await detail.getByRole("button", { name: "Update from source" }).click();
       await expect(detail.getByText("Source changed", { exact: true })).toHaveCount(0);
       await page.keyboard.press("Escape");
-      await expect(drift).toHaveCount(0);
+      await expect(rowWarning).toHaveCount(0);
+      await expect(page.getByRole("img", { name: "1 warnings" })).toBeVisible();
     });
 
 test("MCP Hub setup supports manual OAuth client and opens the new connection details", async ({
@@ -183,17 +189,22 @@ for (const theme of ["light", "dark"])
       await page.goto(`/tests/browser/settings/mcp-servers.html?theme=${theme}`);
       const list = page.getByRole("region", { name: "MCP servers" });
       const found = page.getByRole("region", { name: "Found in your agents" });
-      const builtIn = page.getByRole("region", { name: "Built-in bycoda tools" });
-      await expect(builtIn.getByText("Integration cleanup")).toBeVisible();
-      await expect(builtIn.getByText(/^Attached · Last verified/)).toBeVisible();
-      await expect(builtIn.getByText(/^Detached · Last verified/)).toBeVisible();
-      await expect(builtIn.getByText("Unverified")).toBeVisible();
+      // Built-in tool history is collapsed by default and opens on demand.
+      const historySummary = page.locator("summary").filter({ hasText: "Built-in tool history" });
+      await expect(historySummary).toBeVisible();
+      await expect(page.getByText("Integration cleanup")).toBeHidden();
       // Active Bycoda servers show in the primary list; untouched agent configs appear under Found in your agents.
       await expect(list.getByRole("button", { name: "Open firebase" })).toHaveCount(1);
       await expect(list.getByRole("button", { name: "Open stripe" })).toBeVisible();
       await expect(found.getByRole("button", { name: "Open blender" })).toHaveCount(1);
       await expect(found.getByRole("button", { name: "Open notion" })).toBeVisible();
       await page.screenshot({ path: `${out}/list-${theme}-${width}.png`, fullPage: true });
+
+      await historySummary.click();
+      await expect(page.getByText("Integration cleanup")).toBeVisible();
+      await expect(page.getByText(/^Attached · Last verified/)).toBeVisible();
+      await expect(page.getByText(/^Detached · Last verified/)).toBeVisible();
+      await expect(page.getByText("Unverified")).toBeVisible();
 
       await list.getByRole("button", { name: "Open firebase" }).click();
       const sheet = page.getByRole("dialog", { name: "firebase" });
@@ -210,6 +221,13 @@ for (const theme of ["light", "dark"])
       await expect(sheet.getByText("Edit provider JSON")).toHaveCount(0);
       await page.screenshot({ path: `${out}/detail-${theme}-${width}.png` });
 
+      // Closing and reopening preserves the Ready connection check state.
+      await page.keyboard.press("Escape");
+      await expect(sheet).toBeHidden();
+      await list.getByRole("button", { name: "Open firebase" }).click();
+      await expect(
+        page.getByRole("dialog", { name: "firebase" }).getByText(/STDIO · Ready/),
+      ).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(sheet).toBeHidden();
     });

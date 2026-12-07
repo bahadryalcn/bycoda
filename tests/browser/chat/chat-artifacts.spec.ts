@@ -411,7 +411,6 @@ test("background commands stay on one line with a single status mark", async ({ 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/chat/transcript.html?chat-layout&background-work");
   const dock = page.getByRole("region", { name: "Turn activity", exact: true });
-  // The counts info button also reports aria-expanded; open the list toggle itself.
   await dock.locator("button[data-dock-toggle]").click();
   const rows = dock.locator("[data-dock-agent]");
   await expect(rows).toHaveCount(10);

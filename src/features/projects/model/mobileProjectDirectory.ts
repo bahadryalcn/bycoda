@@ -278,6 +278,7 @@ export function buildMobileProjectDirectory(
   const result = {
     ...directory,
     projects: directory.projects.filter((project) => !archived.has(pathKey(project.cwd))),
+    excludedPaths: [...new Set([...directory.excludedPaths, ...archived])],
   };
   lastBuild = { inputs, directory: result };
   return result;

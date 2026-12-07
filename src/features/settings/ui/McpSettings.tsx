@@ -5,6 +5,7 @@ import { pathKey } from "../../../shared/lib/paths";
 import { confirmInApp } from "../../../shared/model/appConfirm";
 import { InlineTextAction } from "../../../shared/ui/ActionHost";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { StatusBadge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { CollectionFooter, ContinuousList } from "../../../shared/ui/ContinuousList";
 import { CollectionRow } from "../../../shared/ui/CollectionRow";
@@ -18,6 +19,7 @@ import { Select as SharedSelect } from "../../../shared/ui/Select";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
+import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { Globe, MonitorSmartphone, Plus, RefreshCw, Server } from "../../../shared/ui/icons";
 import { useRemoteMachines } from "../../connections/public/connections";
@@ -90,6 +92,25 @@ function actionErrorText(cause: unknown, provider?: Provider): string {
         });
   }
   return text;
+}
+
+function WarningBadgeTooltip({
+  label,
+  details,
+  children,
+}: {
+  label: string;
+  details?: readonly string[];
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip asChild wide label={label} details={details}>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard focus reveals the warning tooltip. */}
+      <span tabIndex={0} role="img" aria-label={label} className="inline-flex shrink-0">
+        {children}
+      </span>
+    </Tooltip>
+  );
 }
 
 /** Single provider icon for an agent-discovered row when it comes from one known provider. */
@@ -499,6 +520,63 @@ function McpConnections({
   const policy = hub.loading?.policy;
   const checkingServers = loading || (!!remote && hub.pending);
   const anyVisible = visibleManaged.length > 0 || visibleDiscovered.length > 0;
+  const discovery = hub.loading?.discovery;
+  const conflictSet = new Set(discovery?.conflicts ?? []);
+  const changedSet = new Set(discovery?.changed ?? []);
+  const removedSet = new Set(discovery?.removed ?? []);
+  const configWarningLines = [
+    ...configWarnings.map((warning) => `${warning.configPath}: ${warning.message}`),
+    ...new Set(
+      (discovery?.warnings ?? []).map(
+        ({ path, reason }) =>
+          `${path} — ${reason === "unsupported" ? t("Unsupported MCP configuration") : reason === "invalid" ? t("Invalid configuration") : t("Could not read file")}`,
+      ),
+    ),
+  ];
+  const warningItems = [
+    ...configWarningLines,
+    ...(discovery?.conflicts.length
+      ? [
+          t("Multiple connections found in the same scope. Using the first for {p0}.", {
+            p0: [...new Set(discovery.conflicts)].join(", "),
+          }),
+        ]
+      : []),
+    ...(discovery && (discovery.changed.length || discovery.removed.length)
+      ? [
+          t("Source settings changed or were removed. Keeping the saved connection for {p0}.", {
+            p0: [...new Set([...discovery.changed, ...discovery.removed])].join(", "),
+          }),
+        ]
+      : []),
+    ...(hub.loading?.nativeMcpMayLoad?.length
+      ? [
+          t("Native MCP loading may still be enabled for {p0}.", {
+            p0: hub.loading.nativeMcpMayLoad.map(sourceLabel).join(", "),
+          }),
+        ]
+      : []),
+  ];
+
+  function rowWarningFor(entry: McpCatalogEntry): string | undefined {
+    const hubName = entry.hub?.name;
+    const parts: string[] = [];
+    if (entry.hub?.imported?.source === "changed" || (hubName && changedSet.has(hubName)))
+      parts.push(t("Source settings changed. Open to update."));
+    else if (entry.hub?.imported?.source === "removed" || (hubName && removedSet.has(hubName)))
+      parts.push(t("Source settings removed. Open to remove."));
+    if (hubName && conflictSet.has(hubName))
+      parts.push(t("Multiple connections found in the same scope; using the first."));
+    return parts.length ? parts.join(" ") : undefined;
+  }
+
+  function renderRowWarning(message: string) {
+    return (
+      <WarningBadgeTooltip label={message}>
+        <StatusBadge status="warning" iconOnly size="xs" />
+      </WarningBadgeTooltip>
+    );
+  }
 
   return (
     <div
@@ -561,6 +639,16 @@ function McpConnections({
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
+        {warningItems.length > 0 ? (
+          <WarningBadgeTooltip
+            label={t("{p0} warnings", { p0: warningItems.length })}
+            details={warningItems}
+          >
+            <StatusBadge status="warning" size="sm">
+              {warningItems.length}
+            </StatusBadge>
+          </WarningBadgeTooltip>
+        ) : null}
         {signInCount > 0 ? (
           <Button
             size="sm"
@@ -583,37 +671,6 @@ function McpConnections({
           {servers.length ? t("Showing the last successful result.") : undefined}
         </InlineError>
       ) : null}
-      {configWarnings.length || hub.loading?.discovery?.warnings.length ? (
-        <InlineError
-          details={[
-            describeMcpConfigWarnings(configWarnings),
-            ...new Set(
-              hub.loading?.discovery?.warnings.map(
-                ({ path, reason }) =>
-                  `${path} — ${reason === "unsupported" ? t("Unsupported MCP configuration") : reason === "invalid" ? t("Invalid configuration") : t("Could not read file")}`,
-              ),
-            ),
-          ]
-            .filter(Boolean)
-            .join("\n")}
-          retry={{ onRetry: () => void refresh(), pending: loading || hub.pending }}
-        >
-          {hub.loading?.discovery?.warnings.length
-            ? t("Some MCP settings could not be imported.")
-            : t("Some MCP configuration files could not be read, so their servers are not listed.")}
-        </InlineError>
-      ) : null}
-      {hub.loading?.discovery &&
-      (hub.loading.discovery.changed.length || hub.loading.discovery.removed.length) ? (
-        <SettingsFeedback state="warning">
-          {t("Source settings changed or were removed. Keeping the saved connection for {p0}.", {
-            p0: [
-              ...new Set([...hub.loading.discovery.changed, ...hub.loading.discovery.removed]),
-            ].join(", "),
-          })}{" "}
-          {t("Open a server to update or remove it.")}
-        </SettingsFeedback>
-      ) : null}
       {checkingServers && catalog.length === 0 ? (
         <SettingsFeedback state="loading">{t("Checking servers…")}</SettingsFeedback>
       ) : !anyVisible ? (
@@ -625,10 +682,21 @@ function McpConnections({
             onReset={resetSearch}
             title={t("No MCP servers match your search.")}
           />
-        ) : error ||
-          configWarnings.length ||
-          hub.loading?.discovery?.warnings.length ||
-          (!!remote && hub.error) ? null : (
+        ) : configWarningLines.length > 0 ? (
+          <InlineError
+            details={[describeMcpConfigWarnings(configWarnings), ...configWarningLines]
+              .filter(Boolean)
+              .filter((line, idx, all) => all.indexOf(line) === idx)
+              .join("\n")}
+            retry={{ onRetry: () => void refresh(), pending: loading || hub.pending }}
+          >
+            {discovery?.warnings.length
+              ? t("Some MCP settings could not be imported.")
+              : t(
+                  "Some MCP configuration files could not be read, so their servers are not listed.",
+                )}
+          </InlineError>
+        ) : error || (!!remote && hub.error) ? null : (
           <EmptyState
             size="inline"
             context="list"
@@ -637,109 +705,13 @@ function McpConnections({
         )
       ) : (
         <>
-          {visibleManaged.length > 0 ? (
-            <div role="region" aria-label={t("MCP servers")}>
-              <Surface variant="card" frame="card" radius="card" padding="none">
-                <ContinuousList
-                  rowAppearance="settings"
-                  items={visibleManaged}
-                  itemKey={(entry) => entry.name}
-                  stateKey={`${stateKey}:managed:${signInOnly ? "sign-in" : "all"}`}
-                  estimateSize={40}
-                  renderItem={(entry) => {
-                    const status = statusOf(entry);
-                    const signingIn = !!hub.signingIn && hub.signingIn === entry.hub?.name;
-                    const signIn =
-                      status === "sign-in" || status === "expired" ? quickSignIn(entry) : undefined;
-                    const transport = (
-                      entry.hub?.kind ??
-                      entry.configs[0]?.transport ??
-                      ""
-                    ).toUpperCase();
-                    const account =
-                      entry.hub?.profile ??
-                      (entry.hub?.projectCredentialsConfigured && !globalOnly
-                        ? t("Project credentials")
-                        : entry.hub?.credentialsConfigured
-                          ? t("Saved credentials")
-                          : entry.hub?.oauth === "signed-in"
-                            ? globalOnly || entry.hub.oauthInherited
-                              ? t("Computer account")
-                              : t("Project account")
-                            : undefined);
-                    const loadingText =
-                      status === "off"
-                        ? undefined
-                        : entry.hub?.gatewayClient
-                          ? t("Connects to bycoda")
-                          : !entry.hub
-                            ? undefined
-                            : !entry.hub.directEligible
-                              ? t("Provider connection")
-                              : entry.hub.direct || policy?.mode === "always"
-                                ? t("Starts with session")
-                                : t("When needed");
-                    return (
-                      <CollectionRow
-                        key={entry.name}
-                        interactionOpen={signingIn || (!!signIn && status === "sign-in")}
-                        leading={
-                          <StatusDot
-                            tone={status === "off" ? "muted" : STATUS_TONE[status]}
-                            label={statusLabel(status)}
-                          />
-                        }
-                        title={mcpEntryLabel(entry)}
-                        secondary={[
-                          transport,
-                          entry.hub?.connectionScope
-                            ? scopeLabel(entry.hub.connectionScope)
-                            : undefined,
-                          entry.hub?.overridesGlobal ? t("Overrides global connection") : undefined,
-                          account,
-                          loadingText,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                        trailing={
-                          status === "configured" || (status === "sign-in" && (signIn || signingIn))
-                            ? undefined
-                            : statusLabel(status)
-                        }
-                        action={
-                          signingIn && hub.cancelSignIn ? (
-                            <InlineTextAction reveal="always" onClick={hub.cancelSignIn}>
-                              {t("Cancel")}
-                            </InlineTextAction>
-                          ) : signIn ? (
-                            <InlineTextAction
-                              reveal="always"
-                              disabled={actions.locked || !!hub.busy || !!hub.signingIn}
-                              onClick={signIn}
-                            >
-                              {t("Sign in")}
-                            </InlineTextAction>
-                          ) : undefined
-                        }
-                        onOpen={() => {
-                          setAdded(null);
-                          setSelected(entry);
-                        }}
-                        primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
-                      />
-                    );
-                  }}
-                />
-              </Surface>
-            </div>
-          ) : null}
-
           {visibleDiscovered.length > 0 ? (
             <div className="grid gap-2">
               <SectionLabel as="h3">{t("Found in your agents")}</SectionLabel>
               <div role="region" aria-label={t("Found in your agents")}>
                 <Surface variant="card" frame="card" radius="card" padding="none">
                   <ContinuousList
+                    height="compact"
                     rowAppearance="settings"
                     items={visibleDiscovered}
                     itemKey={(entry) => entry.name}
@@ -758,6 +730,7 @@ function McpConnections({
                         ]),
                       ].join(", ");
                       const addingThis = importingName === entry.name;
+                      const rowWarning = rowWarningFor(entry);
                       return (
                         <CollectionRow
                           key={entry.name}
@@ -766,13 +739,155 @@ function McpConnections({
                           title={mcpEntryLabel(entry)}
                           secondary={[transport, foundIn].filter(Boolean).join(" · ")}
                           action={
-                            <InlineTextAction
-                              reveal="always"
-                              disabled={actions.locked || !!hub.busy || !!hub.signingIn}
-                              onClick={() => void importDiscovered(entry)}
-                            >
-                              {addingThis ? t("Adding…") : t("Add")}
-                            </InlineTextAction>
+                            <span className="inline-flex items-center gap-1.5">
+                              {rowWarning ? renderRowWarning(rowWarning) : null}
+                              <InlineTextAction
+                                reveal="always"
+                                disabled={actions.locked || !!hub.busy || !!hub.signingIn}
+                                onClick={() => void importDiscovered(entry)}
+                              >
+                                {addingThis ? t("Adding…") : t("Add")}
+                              </InlineTextAction>
+                            </span>
+                          }
+                          onOpen={() => {
+                            setAdded(null);
+                            setSelected(entry);
+                          }}
+                          primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
+                        />
+                      );
+                    }}
+                  />
+                </Surface>
+              </div>
+            </div>
+          ) : null}
+
+          {visibleManaged.length > 0 ? (
+            <div className="grid gap-2">
+              {visibleDiscovered.length > 0 ? (
+                <SectionLabel as="h3">{t("MCP servers")}</SectionLabel>
+              ) : null}
+              <div role="region" aria-label={t("MCP servers")}>
+                <Surface variant="card" frame="card" radius="card" padding="none">
+                  <ContinuousList
+                    height="compact"
+                    rowAppearance="settings"
+                    items={visibleManaged}
+                    itemKey={(entry) => entry.name}
+                    stateKey={`${stateKey}:managed:${signInOnly ? "sign-in" : "all"}`}
+                    estimateSize={40}
+                    renderItem={(entry) => {
+                      const status = statusOf(entry);
+                      const signingIn = !!hub.signingIn && hub.signingIn === entry.hub?.name;
+                      const signIn =
+                        status === "sign-in" || status === "expired"
+                          ? quickSignIn(entry)
+                          : undefined;
+                      const transport = (
+                        entry.hub?.kind ??
+                        entry.configs[0]?.transport ??
+                        ""
+                      ).toUpperCase();
+                      const account = entry.hub?.profile
+                        ? !globalOnly
+                          ? `${entry.hub.profile} · ${entry.hub.oauthInherited ? t("Global account") : t("Project account")}`
+                          : entry.hub.profile
+                        : entry.hub?.projectCredentialsConfigured && !globalOnly
+                          ? t("Project credentials")
+                          : entry.hub?.credentialsConfigured
+                            ? t("Saved credentials")
+                            : entry.hub?.oauth === "signed-in"
+                              ? globalOnly || entry.hub.oauthInherited
+                                ? t("Global account")
+                                : t("Project account")
+                              : undefined;
+                      const loadingText =
+                        status === "off"
+                          ? undefined
+                          : entry.hub?.gatewayClient
+                            ? t("Connects to bycoda")
+                            : !entry.hub
+                              ? undefined
+                              : !entry.hub.directEligible
+                                ? t("Provider connection")
+                                : entry.hub.direct || policy?.mode === "always"
+                                  ? t("Starts with session")
+                                  : t("When needed");
+                      const rowWarning = rowWarningFor(entry);
+                      const canQuickSignOut =
+                        !signingIn &&
+                        !signIn &&
+                        entry.hub?.kind === "http" &&
+                        entry.hub.oauth === "signed-in" &&
+                        !entry.hub.gatewayClient;
+                      const rowAction =
+                        signingIn && hub.cancelSignIn ? (
+                          <InlineTextAction reveal="always" onClick={hub.cancelSignIn}>
+                            {t("Cancel")}
+                          </InlineTextAction>
+                        ) : signIn ? (
+                          <InlineTextAction
+                            reveal="always"
+                            disabled={actions.locked || !!hub.busy || !!hub.signingIn}
+                            onClick={signIn}
+                          >
+                            {t("Sign in")}
+                          </InlineTextAction>
+                        ) : canQuickSignOut && entry.hub ? (
+                          <InlineTextAction
+                            disabled={actions.locked || !!hub.busy || !!hub.signingIn}
+                            onClick={() => void hub.signOut(entry.hub!.name)}
+                          >
+                            {t("Sign out")}
+                          </InlineTextAction>
+                        ) : undefined;
+                      const trailingText =
+                        status === "configured" || (status === "sign-in" && (signIn || signingIn))
+                          ? undefined
+                          : statusLabel(status);
+                      const alwaysShowAction =
+                        signingIn || (!!signIn && status === "sign-in") || !!rowWarning;
+                      return (
+                        <CollectionRow
+                          key={entry.name}
+                          interactionOpen={alwaysShowAction}
+                          leading={
+                            <StatusDot
+                              tone={status === "off" ? "muted" : STATUS_TONE[status]}
+                              label={statusLabel(status)}
+                            />
+                          }
+                          title={mcpEntryLabel(entry)}
+                          secondary={[
+                            transport,
+                            entry.hub?.connectionScope
+                              ? scopeLabel(entry.hub.connectionScope)
+                              : undefined,
+                            entry.hub?.overridesGlobal
+                              ? t("Overrides global connection")
+                              : undefined,
+                            account,
+                            loadingText,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                          trailing={rowWarning ? undefined : trailingText}
+                          action={
+                            rowWarning ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                {trailingText && !rowAction ? (
+                                  <Text as="span" size="micro" tone="secondary">
+                                    {trailingText}
+                                  </Text>
+                                ) : null}
+                                {renderRowWarning(rowWarning)}
+                                {rowAction}
+                              </span>
+                            ) : (
+                              rowAction
+                            )
                           }
                           onOpen={() => {
                             setAdded(null);

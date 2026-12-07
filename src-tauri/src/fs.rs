@@ -9237,19 +9237,21 @@ pub async fn write_attachment(
 ) -> Result<String, String> {
     let admission = crate::native_window_lifecycle::admit_window_buffers(&window)?;
     run_admitted_blocking(admission, move || {
-        let path = write_attachment_sync(&name, &data)?;
-        crate::file_access::grant_produced_file(
-            &app,
-            Path::new(&path),
-            &std::env::temp_dir(),
-            "bycoda-attachments",
-        )?;
+        // App data, not the OS temp directory: sessions keep referring to this path, and
+        // Windows Storage Sense / tmp cleaners delete temp files while sessions still show them.
+        let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+        let path = write_attachment_sync(&base, &name, &data)?;
+        crate::file_access::grant_produced_file(&app, Path::new(&path), &base, ATTACHMENT_DIR)?;
         Ok(path)
     })
     .await
 }
 
-fn write_attachment_sync(name: &str, data: &str) -> Result<String, String> {
+/// The directory name is part of the stored-screenshot check in `deviceImageComposer.ts`.
+const ATTACHMENT_DIR: &str = "bycoda-attachments";
+
+fn write_attachment_sync(base: &Path, name: &str, data: &str) -> Result<String, String> {
     let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data)
         .map_err(|_| "Attachment data is not valid base64.".to_string())?;
     if bytes.len() as u64 > MAX_ATTACHMENT_EMBED_BYTES {
@@ -9258,8 +9260,8 @@ fn write_attachment_sync(name: &str, data: &str) -> Result<String, String> {
             MAX_ATTACHMENT_EMBED_BYTES / 1024 / 1024
         ));
     }
-    let dir = std::env::temp_dir().join("bycoda-attachments");
-    crate::file_access::produced_target(&dir, &std::env::temp_dir(), "bycoda-attachments")?;
+    let dir = base.join(ATTACHMENT_DIR);
+    crate::file_access::produced_target(&dir, base, ATTACHMENT_DIR)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -9271,9 +9273,9 @@ fn write_attachment_sync(name: &str, data: &str) -> Result<String, String> {
         stamp,
         safe_attachment_name(name)
     ));
-    crate::file_access::produced_target(&path, &std::env::temp_dir(), "bycoda-attachments")?;
+    crate::file_access::produced_target(&path, base, ATTACHMENT_DIR)?;
     // A pasted screenshot can be a picture of whatever was on screen, so keep
-    // it owner-only rather than at the umask default of 0644 in a shared /tmp.
+    // it owner-only rather than at the umask default of 0644.
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -9285,8 +9287,7 @@ fn write_attachment_sync(name: &str, data: &str) -> Result<String, String> {
         .open(&path)
         .and_then(|mut file| {
             file.write_all(&bytes)?;
-            // This path remains an ephemeral attachment, not a profile-retention
-            // or directory-durability receipt. Flush file bytes before its ACK.
+            // Sessions keep referring to this file; flush its bytes before the ACK.
             file.sync_all()
         })
         .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -10552,9 +10553,13 @@ mod tests {
     }
 
     #[test]
-    fn attachment_bytes_round_trip_through_temp_dir() {
-        let encoded =
-            read_file_base64_sync(&write_attachment_sync("shot.png", "aGVsbG8=").unwrap()).unwrap();
+    fn attachment_bytes_round_trip_through_storage_dir() {
+        let base = std::env::temp_dir();
+        let path = write_attachment_sync(&base, "shot.png", "aGVsbG8=").unwrap();
+        assert!(Path::new(&path)
+            .parent()
+            .is_some_and(|dir| dir.ends_with(ATTACHMENT_DIR)));
+        let encoded = read_file_base64_sync(&path).unwrap();
         assert_eq!(encoded, "aGVsbG8=");
         assert_eq!(safe_attachment_name("../../secret.png"), "secret.png");
         assert_eq!(safe_attachment_name(""), "attachment");

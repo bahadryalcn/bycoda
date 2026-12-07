@@ -50,13 +50,12 @@ export function DockStopAll({
     onStop();
   };
 
-  const text = stopping
-    ? t("Stopping…")
-    : failed
-      ? t("Retry stop")
-      : armed
-        ? control.confirmLabel
-        : t("Stop all");
+  // At rest it is the square alone, like each row's Stop; words appear once it asks or reports.
+  const resting = !stopping && !failed && !armed;
+  const text = stopping ? t("Stopping…") : failed ? t("Retry stop") : control.confirmLabel;
+  const name: { iconOnly: true; label: string } | { iconOnly?: false } = resting
+    ? { iconOnly: true, label: control.label }
+    : {};
 
   return (
     <>
@@ -69,9 +68,12 @@ export function DockStopAll({
         variant={armed || failed ? "secondary" : "ghost"}
         tone={armed || failed ? "danger" : "neutral"}
         type="button"
-        // At rest the short text stands for the control's full name.
-        label={text === t("Stop all") && text !== control.label ? control.label : undefined}
-        tooltip={failed ? t("Could not stop it. Try again.") : control.title}
+        {...name}
+        // The hint names the resting square, then says what it will stop.
+        tooltip={
+          failed ? t("Could not stop it. Try again.") : resting ? control.label : control.title
+        }
+        tooltipDetails={resting ? [control.title] : undefined}
         // The same square as each row's Stop, so every stop control reads alike.
         startIcon={<Square className="icon-xs" strokeWidth={1.75} />}
         // The label changes by state; the button sizes to the current text, right-aligned in the header.
@@ -80,7 +82,7 @@ export function DockStopAll({
         onBlur={() => setArmed(false)}
         onClick={press}
       >
-        {text}
+        {resting ? null : text}
       </Button>
     </>
   );

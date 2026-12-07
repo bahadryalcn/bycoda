@@ -894,9 +894,10 @@ export function MessageQueue({
                       }
                     />
                   ) : remote || steering(message) ? null : (
-                    // A worded action: the row's one way to send now reads as such, not as an arrow.
+                    // The row's one way to send now: the Steer mark, an icon like Edit and Remove.
                     <Button
-                      size="sm"
+                      iconOnly
+                      tooltip={t("Steer")}
                       label={
                         pendingAction === message.id ||
                         (pendingDelivery && delivery?.messageId === message.id)
@@ -934,7 +935,7 @@ export function MessageQueue({
                       }
                       className="shrink-0"
                     >
-                      {t("Steer")}
+                      <span className="composer-steer-icon icon-sm" aria-hidden="true" />
                     </Button>
                   )}
                   {/* The Host refuses an edit of a row that the owner did not write. */}

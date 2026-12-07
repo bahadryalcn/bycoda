@@ -1,10 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { HostDomainRefusalError } from "../domains/context";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, writeFile, stat, unlink } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, unlink } from "node:fs/promises";
 import { delimiter, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { createServer, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
+import { writeFileAtomic } from "../storage/atomic-write";
 import { deviceBinaryCommand, deviceCommand, stopDeviceChild } from "./device-process";
 import {
   assertDeviceAuthority,
@@ -266,7 +268,13 @@ export class DeviceHost {
     device: (id) => this.device(id),
     platform: () => this.platform,
     iosVideo: (id, signal, publish) => {
-      if (!this.origin) throw new Error("Device hub is stopped");
+      if (!this.origin)
+        throw new HostDomainRefusalError(
+          "DEVICE_SERVICE_STOPPED",
+          "conflict",
+          false,
+          "Device hub is stopped",
+        );
       return readSimulatorVideo(this.origin, id, signal, publish);
     },
     adb: () => this.androidBinary("adb"),
@@ -545,7 +553,7 @@ export class DeviceHost {
       try {
         await mkdir(stage, { recursive: true, mode: 0o700 });
         await assertDeviceAuthority(effect);
-        await writeFile(
+        await writeFileAtomic(
           join(stage, "package.json"),
           JSON.stringify({ private: true, dependencies: { [spec.name]: spec.version } }),
           { mode: 0o600 },
@@ -559,7 +567,7 @@ export class DeviceHost {
         await assertDeviceAuthority(effect);
         if (!existsSync(join(stage, "node_modules", spec.name, spec.entry)))
           throw new Error("Device tool install did not produce the expected executable");
-        await writeFile(join(stage, ".install-complete"), spec.version, { mode: 0o600 });
+        await writeFileAtomic(join(stage, ".install-complete"), spec.version, { mode: 0o600 });
         await this.promoteTool(stage, dir, effect);
       } finally {
         // Every writer above has settled. A promoted stage is already renamed away, so this only discards a failed one.
@@ -691,7 +699,12 @@ export class DeviceHost {
     effect?: DeviceEffectContext,
   ): Promise<Response> {
     if (!this.origin || !(await this.status(effect)).running)
-      throw new Error("Device hub is stopped");
+      throw new HostDomainRefusalError(
+        "DEVICE_SERVICE_STOPPED",
+        "conflict",
+        false,
+        "Device hub is stopped",
+      );
     await assertDeviceAuthority(effect);
     const response = await fetch(`${this.origin}${path}`, {
       ...init,
@@ -1064,7 +1077,13 @@ export class DeviceHost {
   private async device(id: string) {
     if (typeof id !== "string" || !id || id.length > 200) throw new Error("Invalid device ID");
     const device = (await this.inventoryForDevice(id)).devices.find((item) => item.id === id);
-    if (!device) throw new Error("Device is no longer available; refresh the list");
+    if (!device)
+      throw new HostDomainRefusalError(
+        "DEVICE_UNAVAILABLE",
+        "conflict",
+        false,
+        "Device is no longer available; refresh the list",
+      );
     return device;
   }
   async preflight(deviceId?: string, effect?: DeviceEffectContext) {
@@ -1303,7 +1322,12 @@ export class DeviceHost {
   ): Promise<DeviceFrame> {
     const maxEdge = deviceFrameMaxEdge(options.maxEdge);
     if (this.capturePending.has(id))
-      throw new Error("Another device capture is in progress; wait for it to finish");
+      throw new HostDomainRefusalError(
+        "DEVICE_CAPTURE_BUSY",
+        "conflict",
+        true,
+        "Another device capture is in progress; wait for it to finish",
+      );
     let fresh: DeviceFrame | undefined;
     const pending = this.runForDevice(
       id,
@@ -1349,7 +1373,13 @@ export class DeviceHost {
   ): Promise<DeviceFrame> {
     const device = await this.device(id);
     await assertDeviceAuthority(effect);
-    if (!device.booted) throw new Error("Boot the device before viewing");
+    if (!device.booted)
+      throw new HostDomainRefusalError(
+        "DEVICE_OFF",
+        "conflict",
+        false,
+        "Boot the device before viewing",
+      );
     if (this.platform === "darwin" && device.platform === "ios") {
       // Current simctl treats '-' as a filename, not standard output.
       const directory = join(this.baseDir, "devices", "captures");
@@ -1569,7 +1599,13 @@ export class DeviceHost {
   ): Promise<string> {
     const device = await this.device(id);
     let args = deviceActionArgs(action, device.platform);
-    if (!device.booted) throw new Error("Boot the device before interacting");
+    if (!device.booted)
+      throw new HostDomainRefusalError(
+        "DEVICE_OFF",
+        "conflict",
+        false,
+        "Boot the device before interacting",
+      );
     const deviceSetting = action.type === "appearance" || action.type === "textSize";
     if (
       deviceSetting &&

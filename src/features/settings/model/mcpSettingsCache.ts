@@ -1,5 +1,11 @@
 import { createStore } from "../../../shared/lib/store";
-import { parseClaudeMcpList, type McpConnection, type McpLoadingState } from "./mcp";
+import {
+  parseClaudeMcpList,
+  type McpConnection,
+  type McpConnectionCheck,
+  type McpLoadingState,
+  type McpOAuthServer,
+} from "./mcp";
 import { invokeMcpConfig, type RemoteMcpConfigTarget } from "./mcpConfigTarget";
 
 export type McpServerRow = McpConnection & {
@@ -299,11 +305,29 @@ export function clearMcpSettingsCache() {
   requests.clear();
   healthRequests.clear();
   codexRequests.clear();
+  loadingStates.clear();
+  oauthStates.clear();
+  checkStates.clear();
 }
 
 const loadingStates = new Map<string, McpLoadingState>();
+const oauthStates = new Map<string, McpOAuthServer[]>();
+const checkStates = new Map<string, Map<string, McpConnectionCheck>>();
 
 /** Last-good loading policy per project, so reopening the section renders before the refetch. */
 export const getCachedMcpLoading = (cwd: string) => loadingStates.get(cwd);
 export const cacheMcpLoading = (cwd: string, state: McpLoadingState) =>
   void loadingStates.set(cwd, state);
+
+export const getCachedMcpOAuth = (key: string) => oauthStates.get(key);
+export const cacheMcpOAuth = (key: string, servers: McpOAuthServer[]) =>
+  void oauthStates.set(key, servers);
+
+export const getCachedMcpChecks = (key: string) => {
+  const existing = checkStates.get(key);
+  return existing ? new Map(existing) : undefined;
+};
+export const cacheMcpChecks = (key: string, checks: ReadonlyMap<string, McpConnectionCheck>) => {
+  if (checks.size === 0) checkStates.delete(key);
+  else checkStates.set(key, new Map(checks));
+};

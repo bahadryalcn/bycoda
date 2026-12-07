@@ -128,6 +128,8 @@ export type ContinuousListProps<T> = CollectionFooterProps & {
   rowAppearance?: "settings";
   /** Fill an already bounded flex pane instead of imposing a settings-list height. */
   fill?: boolean;
+  /** Bounded viewport height: `default` (60vh / 640px) or `compact` (34vh / 280px) for stacked lists. */
+  height?: "default" | "compact";
   label?: string;
   requiredKey?: string | null;
 };
@@ -155,6 +157,7 @@ function ContinuousListWindow<T>({
   rowAppearance,
   requiredKey,
   fill,
+  height = "default",
   label,
   loadOnScroll,
   ...footer
@@ -218,6 +221,7 @@ function ContinuousListWindow<T>({
           })}
       data-continuous-list={stateKey}
       data-fill={fill || undefined}
+      data-height={height === "compact" ? "compact" : undefined}
       onScroll={loadOnScroll ? requestAtEnd : undefined}
       onWheel={loadOnScroll ? requestAtEnd : undefined}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Native scroll viewport must remain keyboard-focusable.

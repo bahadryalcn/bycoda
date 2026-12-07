@@ -11,14 +11,21 @@ import type { Block, QueuedMessage } from "../model/session";
 import { subagentRelayMessage } from "../model/subagentRelay";
 
 /** The owner's message for a subagent, not for the main agent that was asked to pass it on. */
-export function SubagentMessageRow({ block }: { block: Block }) {
+export function SubagentMessageRow({
+  block,
+  embedded = false,
+}: {
+  block: Block;
+  /** True inside the reply surface, which owns the gutter: the step icon sits on the prose edge. */
+  embedded?: boolean;
+}) {
   const t = useT();
   if (block.author?.kind !== "subagent") return null;
   return (
     <div
       data-outline-anchor={block.id}
       data-subagent-message
-      className="min-w-0 px-4 font-sans pbs-1 pbe-2"
+      className={`min-w-0 font-sans pbs-1 pbe-2 ${embedded ? "-mx-(--ui-space-2)" : "px-4"}`}
     >
       <Disclosure
         variant="step"

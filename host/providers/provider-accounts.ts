@@ -53,6 +53,8 @@ export type HostProviderAccountCatalog = Partial<
       color: string;
       kind?: "personal" | "work";
       derivedKind?: "personal" | "work";
+      /** The CLI's own profile is signed in to this listed account. */
+      duplicateOf?: string;
     }[]
   >
 >;
@@ -69,6 +71,7 @@ function accountColor(provider: ProfileProvider, id: string): string {
  * external profile path or renderer-side account metadata is returned or logged. */
 export async function hostProviderAccounts(
   givenRoots?: string[],
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<HostProviderAccountCatalog> {
   const roots = givenRoots ?? (await desktopDataDirs());
   const catalog: HostProviderAccountCatalog = {};
@@ -116,11 +119,14 @@ export async function hostProviderAccounts(
         }
       }
     }
+    const duplicateOf =
+      provider === "claude" ? await claudeDefaultDuplicate(ids, roots, env) : undefined;
     catalog[provider] = [
       {
         id: DEFAULT_ACCOUNT_ID,
         label: "Host default",
         color: accountColor(provider, DEFAULT_ACCOUNT_ID),
+        ...(duplicateOf ? { duplicateOf } : {}),
       },
       ...[...ids].sort().map((id, index) => ({
         id,
@@ -160,28 +166,61 @@ async function isFile(path: string): Promise<boolean> {
 /** Claude keeps its macOS credential in Keychain, so its `.claude.json` identity is the evidence there. */
 const MAX_CLAUDE_CONFIG_BYTES = 1024 * 1024;
 
+/** The `oauthAccount` record of a Claude config file; never leaves this module. */
+async function claudeOauthAccount(config: string): Promise<Record<string, unknown> | undefined> {
+  const size = (await stat(config).catch(() => null))?.size;
+  if (size === undefined || size > MAX_CLAUDE_CONFIG_BYTES) return undefined;
+  const raw = await readFile(config, "utf8").catch(() => null);
+  if (!raw) return undefined;
+  try {
+    const value: unknown = JSON.parse(raw);
+    const account =
+      value && typeof value === "object"
+        ? (value as Record<string, unknown>).oauthAccount
+        : undefined;
+    return account && typeof account === "object"
+      ? (account as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Account and organization a Claude config is signed in to, compared for equality only. */
+async function claudeSignIn(config: string): Promise<string | undefined> {
+  const account = await claudeOauthAccount(config);
+  const user = account?.accountUuid;
+  if (typeof user !== "string" || !user) return undefined;
+  const organization = account?.organizationUuid;
+  return `${user}:${typeof organization === "string" ? organization : ""}`;
+}
+
+/**
+ * The named profile signed in to the same Claude account as the CLI's own profile, so clients
+ * list that sign-in once. Only the profile ID is returned; the identities are never exposed.
+ */
+async function claudeDefaultDuplicate(
+  ids: Iterable<string>,
+  roots: string[],
+  env: NodeJS.ProcessEnv,
+): Promise<string | undefined> {
+  const shared = env.CLAUDE_CONFIG_DIR;
+  const own = await claudeSignIn(join(shared || homedir(), ".claude.json"));
+  if (!own) return undefined;
+  for (const id of ids) {
+    const dir = await providerAccountDir("claude", id, roots);
+    if (dir && (await claudeSignIn(join(dir, ".claude.json"))) === own) return id;
+  }
+  return undefined;
+}
+
 /** Whether a profile directory holds a sign-in. Returns a boolean only; contents are never returned. */
 async function hasSignedInEvidence(provider: ProfileProvider, dir: string): Promise<boolean> {
   if (!(await isDirectory(dir))) return false;
   if (provider === "claude") {
     if (await isFile(join(dir, ".credentials.json"))) return true;
-    const config = join(dir, ".claude.json");
-    const size = (await stat(config).catch(() => null))?.size;
-    if (size === undefined || size > MAX_CLAUDE_CONFIG_BYTES) return false;
-    const raw = await readFile(config, "utf8").catch(() => null);
-    if (!raw) return false;
-    try {
-      const value: unknown = JSON.parse(raw);
-      const account =
-        value && typeof value === "object"
-          ? (value as Record<string, unknown>).oauthAccount
-          : undefined;
-      if (!account || typeof account !== "object") return false;
-      const email = (account as Record<string, unknown>).emailAddress;
-      return typeof email === "string" && email.trim() !== "";
-    } catch {
-      return false;
-    }
+    const email = (await claudeOauthAccount(join(dir, ".claude.json")))?.emailAddress;
+    return typeof email === "string" && email.trim() !== "";
   }
   return isFile(join(dir, "auth.json"));
 }

@@ -1841,13 +1841,13 @@ export class HostEngine {
     }
   }
 
-  async openProject(path: string) {
+  async openProject(path: string, explicitlyOpened = false) {
     await this.ready;
     if (!isAbsolute(path) || path.includes("\0"))
       throw new Error("Choose an absolute directory path on the host");
     const cwd = await realpath(path);
     if (!(await stat(cwd)).isDirectory()) throw new Error("Project path is not a directory");
-    return await this.store.addProject(cwd, basename(cwd));
+    return await this.store.addProject(cwd, basename(cwd), explicitlyOpened);
   }
 
   async withIdleProject<T>(projectId: string, action: () => Promise<T>): Promise<T> {

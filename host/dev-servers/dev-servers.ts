@@ -110,6 +110,7 @@ const externalId = (process: DevProcessIdentity) =>
 const failure = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const MAX_LOG = 256 * 1024;
+const STALE_LIST_MS = 60_000;
 const MAX_MANAGED = 100;
 const MAX_LINE = 8192;
 
@@ -342,7 +343,7 @@ export class DevServersService {
   private readonly activityReleases = new Map<string, () => Promise<void>>();
   private active = 0;
   private readonly waiting: (() => void)[] = [];
-  private cache?: { key: string; until: number; result: DevServerScan };
+  private cache?: { key: string; at: number; until: number; result: DevServerScan };
   private scanning?: { key: string; generation: number; promise: Promise<DevServerScan> };
   private generation = 0;
   private logSourcesRefresh?: { key: string; nextAt: number; promise: Promise<void> };
@@ -684,15 +685,34 @@ export class DevServersService {
     const key = JSON.stringify(projects);
     if (!refresh && this.cache?.key === key && this.cache.until > Date.now())
       return this.cache.result;
+    // A read that is not a refresh may show the last good scan while a fresh one runs: a
+    // Windows CIM walk takes seconds, so the screen must not wait on it every time.
+    const stale =
+      !refresh && this.cache?.key === key && Date.now() - this.cache.at < STALE_LIST_MS
+        ? this.cache.result
+        : undefined;
     if (this.scanning?.key === key && this.scanning.generation === this.generation)
-      return this.scanning.promise;
+      return stale ?? this.scanning.promise;
     const generation = this.generation;
     const promise = this.scan(projects, generation);
     this.scanning = { key, generation, promise };
+    if (stale) {
+      void this.finishScan(key, generation, promise).catch(() => {});
+      return stale;
+    }
+    return this.finishScan(key, generation, promise);
+  }
+
+  private async finishScan(key: string, generation: number, promise: Promise<DevServerScan>) {
     try {
       const result = await promise;
       if (generation === this.generation && result.status === "ok")
-        this.cache = { key, until: Date.now() + (this.options.cacheMs ?? 1500), result };
+        this.cache = {
+          key,
+          at: Date.now(),
+          until: Date.now() + (this.options.cacheMs ?? 1500),
+          result,
+        };
       return result;
     } finally {
       if (this.scanning?.promise === promise) this.scanning = undefined;
