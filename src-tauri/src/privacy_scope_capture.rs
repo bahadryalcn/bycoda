@@ -11,6 +11,14 @@ use tauri::{AppHandle, Manager};
 static SEQUENCE: AtomicU64 = AtomicU64::new(1);
 /// A capture slower than this is logged with its stage durations.
 const SLOW_CAPTURE: std::time::Duration = std::time::Duration::from_millis(1_000);
+/// Maximum time a privacy transition waits for in-flight Room effects to settle.
+const WRITE_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+const WRITE_DRAIN_TIMEOUT_ERROR: &str = "Timed out waiting for an active Room action to finish";
+#[cfg(test)]
+pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|error| error.into_inner())
+}
 // A privacy writer closes this gate before invalidating the Host epoch. An
 // admitted effect owns its guard until the actual canonical operation settles.
 struct EffectGate {
@@ -73,19 +81,6 @@ pub(crate) fn settle_effect(id: &str) {
         pending.remove(id);
     }
 }
-/// Retains a permit outside the shared gate, so a test of who releases it cannot block or be
-/// blocked by another test's privacy writer.
-#[cfg(test)]
-pub(crate) fn retain_inert_effect_for_test(id: &str) {
-    retained_effects()
-        .lock()
-        .unwrap()
-        .insert(id.to_owned(), EffectPermit { active: false });
-}
-#[cfg(test)]
-pub(crate) fn effect_retained(id: &str) -> bool {
-    retained_effects().lock().unwrap().contains_key(id)
-}
 fn retained_effects() -> &'static std::sync::Mutex<std::collections::HashMap<String, EffectPermit>>
 {
     static PENDING: std::sync::OnceLock<
@@ -94,16 +89,31 @@ fn retained_effects() -> &'static std::sync::Mutex<std::collections::HashMap<Str
     PENDING.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 pub(crate) fn begin_write() -> Result<(), String> {
+    begin_write_with_timeout(WRITE_DRAIN_TIMEOUT)
+}
+fn begin_write_with_timeout(timeout: std::time::Duration) -> Result<(), String> {
     let (lock, changed) = effect_gate();
     let mut gate = lock.lock().map_err(|_| "Privacy effect gate unavailable")?;
     if gate.closed {
         return Err("Privacy transition pending".into());
     }
     gate.closed = true;
+    let deadline = std::time::Instant::now() + timeout;
     while gate.active != 0 {
-        gate = changed
-            .wait(gate)
+        let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) else {
+            gate.closed = false;
+            changed.notify_all();
+            return Err(WRITE_DRAIN_TIMEOUT_ERROR.into());
+        };
+        let (next, wait) = changed
+            .wait_timeout(gate, remaining)
             .map_err(|_| "Privacy effect gate unavailable")?;
+        gate = next;
+        if wait.timed_out() && gate.active != 0 {
+            gate.closed = false;
+            changed.notify_all();
+            return Err(WRITE_DRAIN_TIMEOUT_ERROR.into());
+        }
     }
     Ok(())
 }
@@ -111,6 +121,12 @@ pub(crate) fn begin_write() -> Result<(), String> {
 // WindowIssuer. Exclude its own permit while draining every other effect; the
 // permit remains retained and is restored before admission reopens.
 pub(crate) fn begin_write_for_effect(id: &str) -> Result<(), String> {
+    begin_write_for_effect_with_timeout(id, WRITE_DRAIN_TIMEOUT)
+}
+fn begin_write_for_effect_with_timeout(
+    id: &str,
+    timeout: std::time::Duration,
+) -> Result<(), String> {
     let mut pending = retained_effects()
         .lock()
         .map_err(|_| "Privacy effect registry unavailable")?;
@@ -125,10 +141,22 @@ pub(crate) fn begin_write_for_effect(id: &str) -> Result<(), String> {
     permit.active = false;
     gate.active -= 1;
     drop(pending);
+    let deadline = std::time::Instant::now() + timeout;
     while gate.active != 0 {
-        gate = changed
-            .wait(gate)
+        let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) else {
+            drop(gate);
+            end_write();
+            return Err(WRITE_DRAIN_TIMEOUT_ERROR.into());
+        };
+        let (next, wait) = changed
+            .wait_timeout(gate, remaining)
             .map_err(|_| "Privacy effect gate unavailable")?;
+        gate = next;
+        if wait.timed_out() && gate.active != 0 {
+            drop(gate);
+            end_write();
+            return Err(WRITE_DRAIN_TIMEOUT_ERROR.into());
+        }
     }
     Ok(())
 }
@@ -159,10 +187,13 @@ fn string<'a>(object: &'a Value, key: &str, max: usize) -> Result<&'a str, Strin
 /// slash, Windows case). The Host checks its own spelling against the signed scope, so the
 /// matching visible entry is recorded with the target's spelling.
 fn admit_visible_target(visible: &mut [String], cwd: &str) -> Result<(), String> {
+    if cwd.is_empty() {
+        return Err("Target project is unavailable or private".into());
+    }
     let key = project_path_key(cwd);
     let entry = visible
         .iter_mut()
-        .find(|path| project_path_key(path) == key)
+        .find(|path| !path.is_empty() && project_path_key(path) == key)
         .ok_or("Target project is unavailable or private")?;
     cwd.clone_into(entry);
     Ok(())
@@ -170,11 +201,15 @@ fn admit_visible_target(visible: &mut [String], cwd: &str) -> Result<(), String>
 
 /// Whether a privacy snapshot lists `cwd` as visible under the same path identity.
 pub(crate) fn visible_projects_include(snapshot: &Value, cwd: &str) -> bool {
+    if cwd.is_empty() {
+        return false;
+    }
     let key = project_path_key(cwd);
     snapshot["visibleProjects"].as_array().is_some_and(|items| {
         items.iter().any(|item| {
             item["cwd"]
                 .as_str()
+                .filter(|path| !path.is_empty())
                 .is_some_and(|path| project_path_key(path) == key)
         })
     })
@@ -373,6 +408,7 @@ mod tests {
     use super::*;
     #[test]
     fn privacy_writer_waits_for_physical_effect_and_closes_new_admissions() {
+        let _serial = test_lock();
         let permit = begin_effect().expect("effect admitted");
         let (started_tx, started_rx) = std::sync::mpsc::channel();
         let (drained_tx, drained_rx) = std::sync::mpsc::channel();
@@ -429,6 +465,41 @@ mod tests {
         end_write();
     }
     #[test]
+    fn begin_write_times_out_and_reopens_gate_when_permit_stays_held() {
+        let _serial = test_lock();
+        let permit = begin_effect().expect("effect admitted");
+        let error = begin_write_with_timeout(std::time::Duration::from_millis(30)).unwrap_err();
+        assert_eq!(error, WRITE_DRAIN_TIMEOUT_ERROR);
+        // Gate was restored to open instead of staying wedged closed.
+        let second = begin_effect().expect("gate reopened after timeout");
+        drop(second);
+        drop(permit);
+        begin_write_with_timeout(std::time::Duration::from_millis(30)).unwrap();
+        end_write();
+    }
+    #[test]
+    fn begin_write_for_effect_times_out_and_restores_upgrading_permit() {
+        let _serial = test_lock();
+        retain_effect("upgrade-timeout-test", begin_effect().unwrap()).unwrap();
+        let other = begin_effect().unwrap();
+        let error = begin_write_for_effect_with_timeout(
+            "upgrade-timeout-test",
+            std::time::Duration::from_millis(30),
+        )
+        .unwrap_err();
+        assert_eq!(error, WRITE_DRAIN_TIMEOUT_ERROR);
+        // Gate reopened after timeout and the upgrading permit was restored as active.
+        assert!(begin_effect().is_ok());
+        drop(other);
+        assert_eq!(
+            begin_write_with_timeout(std::time::Duration::from_millis(30)).unwrap_err(),
+            WRITE_DRAIN_TIMEOUT_ERROR
+        );
+        settle_effect("upgrade-timeout-test");
+        begin_write_with_timeout(std::time::Duration::from_millis(30)).unwrap();
+        end_write();
+    }
+    #[test]
     fn privacy_proof_contains_only_exact_target_and_redacted_scope() {
         let snapshot = json!({"privacyRevision":4,"stableStorageKeys":{"password":"never-disclose","groupName":"private-name"},"visibleProjects":[{"cwd":"C:/fixture"}]});
         let operation = proof_operation(
@@ -461,18 +532,33 @@ mod tests {
         admit_visible_target(&mut visible, target).unwrap();
         assert_eq!(visible, vec![target.to_owned(), "D:/other".to_owned()]);
         assert!(admit_visible_target(&mut visible, "C:/fixture-private").is_err());
+        assert!(admit_visible_target(&mut visible, "").is_err());
+        let mut root = vec!["/".to_owned(), String::new()];
+        assert!(admit_visible_target(&mut root, "").is_err());
         let mut unix = vec!["/home/Owner/repo".to_owned()];
         assert!(admit_visible_target(&mut unix, "/home/owner/repo").is_err());
     }
-    /// #1527: Room browser, notification and workspace gates match the Host's backslash cwd.
+
     #[test]
-    fn visible_projects_include_matches_host_backslash_spelling() {
-        let scope = json!({ "visibleProjects": [{ "cwd": "C:/Users/me/repo" }] });
-        assert!(visible_projects_include(&scope, r"C:\Users\me\repo"));
+    fn visible_projects_include_matches_windows_path_identity_and_refuses_empty_or_private() {
+        let snapshot = json!({
+            "visibleProjects": [
+                {"cwd": "C:/Users/me/repo"},
+                {"cwd": "/home/Owner/repo"},
+                {"cwd": ""}
+            ]
+        });
+        assert!(visible_projects_include(&snapshot, r"C:\Users\me\repo"));
+        assert!(visible_projects_include(&snapshot, r"c:\users\me\repo\"));
+        assert!(visible_projects_include(&snapshot, "C:/Users/me/repo/"));
+        assert!(!visible_projects_include(&snapshot, r"C:\Users\me\secret"));
+        assert!(!visible_projects_include(&snapshot, ""));
+        assert!(!visible_projects_include(&snapshot, "/"));
+        assert!(visible_projects_include(&snapshot, "/home/Owner/repo/"));
+        assert!(!visible_projects_include(&snapshot, "/home/owner/repo"));
         assert!(!visible_projects_include(
-            &scope,
-            r"C:\Users\me\repo-private"
+            &json!({"visibleProjects": [{"cwd": "/"}]}),
+            ""
         ));
-        assert!(!visible_projects_include(&json!({}), r"C:\Users\me\repo"));
     }
 }

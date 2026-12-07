@@ -4,9 +4,11 @@ import { type SessionRunEngine } from "../sessions/sessionRuns";
 import type { HostStore } from "../store";
 import type { TaskContext } from "./context";
 import { bindSessionWork } from "../work/session-adapter";
+import { reconcileShellOwnership } from "../execution/shell-ownership";
 export function initialize(context: TaskContext, store: HostStore): Promise<void> {
   return (async () => {
     await store.ready;
+    await reconcileShellOwnership(store);
     await context.limits.ready;
     await context.budgets.ready;
     await store.db.scope(async () => {

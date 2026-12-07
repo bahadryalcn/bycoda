@@ -2610,3 +2610,228 @@ fn an_unbound_credential_sends_no_proof_and_a_proof_refusal_asks_for_a_private_r
     );
     assert!(error.contains("private connection"), "{error}");
 }
+
+#[test]
+fn missing_credential_key_recovers_metadata_and_allows_disconnect_and_re_pairing() {
+    let dir = std::env::temp_dir().join(format!("bycoda-missing-key-{}", uuid::Uuid::new_v4()));
+    let path = dir.join("remote-machines.json");
+    let state = RemoteConnections::default();
+    let old_key = vec![0x41; 32];
+    credential_store::set_test_key_state(
+        &path,
+        Some(credential_store::TestKeyState::Present(old_key)),
+    );
+
+    let seed = device_proof::encode_seed(&[9u8; 32]);
+    let local = StoredMachine {
+        id: "local".into(),
+        name: "This computer (local sync)".into(),
+        endpoint: "http://127.0.0.1:3776".into(),
+        environment_id: "env-local".into(),
+        token: "local-secret-token".into(),
+        ssh: None,
+        local_host: true,
+        proof_seed: Some(seed.clone()),
+    };
+    let mut remote_keep = saved("remote-keep", "owner@keep");
+    remote_keep.proof_seed = Some(seed.clone());
+    let mut remote_drop = saved("remote-drop", "owner@drop");
+    remote_drop.proof_seed = Some(seed);
+    let ssh_only = json!({
+        "kind": "ssh",
+        "id": "ssh-only",
+        "name": "Standalone",
+        "sshEndpoint": {"host": "example.invalid", "port": 22},
+        "metadata": {"group": "Infra", "favorite": true}
+    });
+
+    let mut local_val = serde_json::to_value(&local).unwrap();
+    local_val["metadata"] = json!({"group": "Local"});
+    let mut keep_val = serde_json::to_value(&remote_keep).unwrap();
+    keep_val["metadata"] = json!({"group": "Work"});
+    let drop_val = serde_json::to_value(&remote_drop).unwrap();
+    write_store_values(&path, &[local_val, keep_val, drop_val, ssh_only.clone()]).unwrap();
+    assert!(credential_store::has_sealed_tokens(
+        &read_store_values(&path).unwrap()
+    ));
+
+    // Simulate OS credential store reset (keyring::Error::NoEntry).
+    credential_store::set_test_key_state(&path, Some(credential_store::TestKeyState::Missing));
+
+    let recovered = read(&path).unwrap();
+    assert_eq!(recovered.len(), 3);
+    for machine in &recovered {
+        assert!(machine.token.is_empty());
+        assert!(machine.proof_seed.is_none());
+    }
+    let recovered_local = recovered.iter().find(|m| m.id == "local").unwrap();
+    assert!(recovered_local.local_host);
+    assert_eq!(recovered_local.endpoint, "http://127.0.0.1:3776");
+    let recovered_keep = recovered.iter().find(|m| m.id == "remote-keep").unwrap();
+    assert_eq!(recovered_keep.ssh.as_ref().unwrap().target, "owner@keep");
+
+    // Cleared-token machines fail closed with [RPC_AUTHORIZATION] without dialing the network,
+    // which also lets local_host startup checks trigger automatic local re-pairing.
+    let rpc_err = machine_rpc(
+        &state,
+        recovered_local,
+        "environment.describe",
+        json!({}),
+        true,
+    )
+    .unwrap_err();
+    assert!(rpc_err.contains("[RPC_AUTHORIZATION]"), "{rpc_err}");
+    let direct_err = super::rpc(
+        &recovered_local.endpoint,
+        &recovered_local.token,
+        None,
+        "environment.describe",
+        json!({}),
+    )
+    .unwrap_err();
+    assert!(direct_err.contains("[RPC_AUTHORIZATION]"), "{direct_err}");
+
+    // Removing a paired machine works while the key is missing and keeps SSH records & metadata.
+    disconnect_saved_machine(&state, &path, "remote-drop").unwrap();
+    let after_disconnect = read(&path).unwrap();
+    assert_eq!(after_disconnect.len(), 2);
+    assert!(after_disconnect.iter().all(|m| m.id != "remote-drop"));
+    assert!(read_store_values(&path).unwrap().contains(&ssh_only));
+
+    // Re-pairing the local Host creates a fresh key in the OS credential store and seals the new
+    // credential while keeping the remaining un-repaired remote machine and SSH record intact.
+    let new_seed = device_proof::encode_seed(&[3u8; 32]);
+    let mut machines = read(&path).unwrap();
+    apply_local_repair(
+        &mut machines,
+        "local",
+        "env-local",
+        "fresh-local-token",
+        Some(new_seed.clone()),
+        "This computer (local sync)",
+    )
+    .unwrap();
+    write(&path, &machines).unwrap();
+
+    let raw = read_store_values(&path).unwrap();
+    assert!(raw.contains(&ssh_only));
+    let raw_local = raw.iter().find(|r| r["id"] == "local").unwrap();
+    assert!(credential_store::has_sealed_tokens(std::slice::from_ref(
+        raw_local
+    )));
+    assert_eq!(raw_local["metadata"]["group"], "Local");
+    let raw_keep = raw.iter().find(|r| r["id"] == "remote-keep").unwrap();
+    assert_eq!(raw_keep["metadata"]["group"], "Work");
+
+    let reloaded = read(&path).unwrap();
+    let reloaded_local = reloaded.iter().find(|m| m.id == "local").unwrap();
+    assert_eq!(reloaded_local.token, "fresh-local-token");
+    assert_eq!(
+        reloaded_local.proof_seed.as_deref(),
+        Some(new_seed.as_str())
+    );
+    let reloaded_keep = reloaded.iter().find(|m| m.id == "remote-keep").unwrap();
+    assert!(reloaded_keep.token.is_empty());
+    assert!(reloaded_keep.proof_seed.is_none());
+
+    credential_store::set_test_key_state(&path, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn unavailable_credential_store_fails_closed_and_preserves_sealed_tokens() {
+    let dir = std::env::temp_dir().join(format!("bycoda-locked-key-{}", uuid::Uuid::new_v4()));
+    let path = dir.join("remote-machines.json");
+    let state = RemoteConnections::default();
+    let old_key = vec![0x52; 32];
+    credential_store::set_test_key_state(
+        &path,
+        Some(credential_store::TestKeyState::Present(old_key.clone())),
+    );
+
+    let machine = saved("host-a", "owner@host-a");
+    write(&path, &[machine]).unwrap();
+    let before_bytes = std::fs::read(&path).unwrap();
+
+    // Simulate temporarily locked/unavailable credential store (non-NoEntry).
+    credential_store::set_test_key_state(&path, Some(credential_store::TestKeyState::Unavailable));
+    assert!(read(&path).is_err());
+    assert!(read_uncached(&path).is_err());
+    assert!(disconnect_saved_machine(&state, &path, "host-a").is_err());
+    assert!(write(&path, &[saved("host-b", "owner@host-b")]).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before_bytes);
+
+    // Once the credential store unlocks, the original secrets open cleanly.
+    credential_store::set_test_key_state(
+        &path,
+        Some(credential_store::TestKeyState::Present(old_key)),
+    );
+    let loaded = read(&path).unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].token, "secret-token");
+
+    credential_store::set_test_key_state(&path, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn tampered_ciphertext_with_existing_key_still_fails_decryption() {
+    let dir = std::env::temp_dir().join(format!("bycoda-tampered-key-{}", uuid::Uuid::new_v4()));
+    let path = dir.join("remote-machines.json");
+    let key_a = vec![0x63; 32];
+    let key_b = vec![0x74; 32];
+    credential_store::set_test_key_state(
+        &path,
+        Some(credential_store::TestKeyState::Present(key_a.clone())),
+    );
+    write(&path, &[saved("host-a", "owner@host-a")]).unwrap();
+
+    // A different existing key must fail decryption, never silently clear tokens.
+    credential_store::set_test_key_state(
+        &path,
+        Some(credential_store::TestKeyState::Present(key_b)),
+    );
+    assert!(read(&path).is_err());
+    assert!(read_uncached(&path).is_err());
+
+    // Tampered ciphertext under the real key must fail decryption.
+    credential_store::set_test_key_state(
+        &path,
+        Some(credential_store::TestKeyState::Present(key_a)),
+    );
+    let mut records = read_store_values(&path).unwrap();
+    records[0]["token"] = json!("sealed:v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    write_store_values_inner(&path, &records).unwrap();
+    assert!(read(&path).is_err());
+    assert!(read_uncached(&path).is_err());
+
+    credential_store::set_test_key_state(&path, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn missing_key_recovery_does_not_cache_cleared_secrets_if_key_returns() {
+    let dir = std::env::temp_dir().join(format!("bycoda-nocache-key-{}", uuid::Uuid::new_v4()));
+    let path = dir.join("remote-machines.json");
+    let old_key = vec![0x85; 32];
+    credential_store::set_test_key_state(
+        &path,
+        Some(credential_store::TestKeyState::Present(old_key.clone())),
+    );
+    write(&path, &[saved("host-a", "owner@host-a")]).unwrap();
+
+    credential_store::set_test_key_state(&path, Some(credential_store::TestKeyState::Missing));
+    let cleared = read_shared(&path).unwrap();
+    assert!(cleared[0].token.is_empty());
+
+    // Without touching the file on disk, restoring the key must immediately decrypt again.
+    credential_store::set_test_key_state(
+        &path,
+        Some(credential_store::TestKeyState::Present(old_key)),
+    );
+    let restored = read_shared(&path).unwrap();
+    assert_eq!(restored[0].token, "secret-token");
+
+    credential_store::set_test_key_state(&path, None);
+    let _ = std::fs::remove_dir_all(&dir);
+}

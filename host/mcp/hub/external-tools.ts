@@ -172,6 +172,7 @@ export type ExternalMcpToolsOptions = {
         | "oauthStatus"
         | "oauthProjectScoped"
         | "oauthServerRef"
+        | "oauthServerRefWithSecrets"
         | "projectCredentialsFor"
         | "configurationGeneration"
         | "releaseProbe"
@@ -328,7 +329,8 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     try {
       if (def.kind !== "http" || !def.url) return undefined;
       const url = safeUrl(def.url);
-      const ref = this.oauthRef(def, cwd);
+      const ref =
+        (await this.options.hub.oauthServerRefWithSecrets?.(def, cwd)) ?? this.oauthRef(def, cwd);
       const auth = await this.options.httpAuth?.(ref);
       if (!auth?.Authorization) return undefined;
       const rpc = await this.httpRpc(
@@ -567,7 +569,8 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     if (def.kind !== "http") throw new Error(`${def.name} runs locally and has no sign-in.`);
     if (await this.options.hub.projectCredentialsFor?.(cwd, def))
       throw new Error(`${def.name} uses saved credentials instead of a sign-in.`);
-    const ref = this.oauthRef(def, cwd);
+    const ref =
+      (await this.options.hub.oauthServerRefWithSecrets?.(def, cwd)) ?? this.oauthRef(def, cwd);
     const result = { server: def.name, connection: externalConnectionId(def.name) };
     if ((await this.authOf(def, cwd)) === "oauth-signed-in")
       return { ...result, signIn: "signed-in" };
@@ -1070,6 +1073,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     let protocol: string | undefined;
     let id = 0;
     let initialization: Promise<Record<string, any>> | undefined;
+    let currentAuth = auth?.Authorization;
     const secrets = Object.keys({ ...def.headers, ...auth }).flatMap((name) => {
       const value = base.get(name);
       if (!value) return [];
@@ -1079,7 +1083,11 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     const endpoint = URL.parse(def.url!);
     if (endpoint)
       for (const value of endpoint.searchParams.values()) secrets.push({ name: "mcp", value });
-    const post = async (body: Record<string, unknown>, signal: AbortSignal) => {
+    const post = async (
+      body: Record<string, unknown>,
+      signal: AbortSignal,
+      allowRefreshRetry = true,
+    ): Promise<Response> => {
       const headers = new Headers(base);
       if (session) headers.set("Mcp-Session-Id", session);
       if (protocol) headers.set("MCP-Protocol-Version", protocol);
@@ -1102,10 +1110,22 @@ export class HubExternalMcpTools implements ExternalMcpTools {
             "forbidden",
             `${def.name} refused access. Check the connected account's permissions.`,
           );
-        if (auth?.Authorization)
-          await this.options.hub
-            .rejectHttpAuth?.(this.oauthRef(def, cwd), auth.Authorization)
-            .catch(() => undefined);
+        if (currentAuth) {
+          const ref = this.oauthRef(def, cwd);
+          await this.options.hub.rejectHttpAuth?.(ref, currentAuth).catch(() => undefined);
+          // Refresh once transparently on 401 before asking the owner to sign in again.
+          if (allowRefreshRetry && this.options.httpAuth) {
+            const refreshed = await this.options.httpAuth(ref).catch(() => undefined);
+            if (refreshed?.Authorization && refreshed.Authorization !== currentAuth) {
+              currentAuth = refreshed.Authorization;
+              base.set("Authorization", currentAuth);
+              const bearer = /^Bearer\s+(.+)$/i.exec(currentAuth)?.[1];
+              secrets.push({ name: "mcp", value: currentAuth });
+              if (bearer) secrets.push({ name: "mcp", value: bearer });
+              return await post(body, signal, false);
+            }
+          }
+        }
         if (!credential) {
           this.authRequired.add(this.httpCacheKey(def, cwd));
           if (this.authRequired.size > MAX_HTTP_CACHE_ENTRIES)

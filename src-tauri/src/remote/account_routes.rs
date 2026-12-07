@@ -397,7 +397,7 @@ pub async fn remote_learn_account_routes(
         let state = app.state::<RemoteConnections>();
         let path = store_path(&app)?;
         let original = machine_for_request(&state, &path, &machine_id, Some(&environment_id))?;
-        if original.local_host {
+        if original.local_host || original.token.is_empty() {
             return Ok(false);
         }
         let known = crate::remote_routes::account_endpoints(&environment_id);

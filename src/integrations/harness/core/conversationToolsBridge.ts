@@ -58,6 +58,15 @@ export function conversationToolsBridge(
   return lookup(sessionId.replace(/#\d+$/, ""));
 }
 
+/** Drop cached bridge answers immediately after Host MCP hub publications reset. */
+export function clearConversationToolsBridgeCache(): void {
+  lookup.clear();
+}
+
+export async function externalMcpGeneration(sessionId: string): Promise<number | undefined> {
+  return (await conversationToolsBridge(sessionId))?.externalMcp?.generation;
+}
+
 /** The dispatcher name conveys no effect. Provider permission handlers ask the Host about its ID. */
 export function hubPermissionScope(sessionId: string, name: string, value: unknown) {
   const identity = hubToolIdentity(name);
@@ -83,19 +92,45 @@ export function hubToolIdentity(name: string) {
   return match?.[0] === name ? { group: match[1] ?? match[2], tool: match[3] } : undefined;
 }
 
+const RESERVED_ACP_SERVERS = new Set([
+  "bycoda-conversation",
+  "bycoda-social",
+  "bycoda-runtime-logs",
+]);
+const BYCODA_ONLY_SOURCES = new Set(["bycoda", "bycoda-project"]);
+const EXT_MCP_SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
 /** ACP mcpServers entries carry no tool deadline, so bycoda cannot raise it for these providers;
  * logs.wait caps them at 50 s (runtime-log-wait.ts). */
 export function conversationToolsAcpServers(bridge: ConversationToolsBridge | null) {
-  return bridge
-    ? [
-        {
-          name: "bycoda-conversation",
-          command: bridge.command,
-          args: [...bridge.args, "conversation-mcp"],
-          env: [],
-        },
-      ]
-    : [];
+  if (!bridge) return [];
+  const servers = [
+    {
+      name: "bycoda-conversation",
+      command: bridge.command,
+      args: [...bridge.args, "conversation-mcp"],
+      env: [],
+    },
+  ];
+  const seen = new Set<string>(RESERVED_ACP_SERVERS);
+  for (const server of bridge.externalMcp?.servers ?? []) {
+    if (
+      server.passthrough ||
+      seen.has(server.name) ||
+      !EXT_MCP_SERVER_NAME.test(server.name) ||
+      server.sources.length === 0 ||
+      !server.sources.every((source) => BYCODA_ONLY_SOURCES.has(source))
+    )
+      continue;
+    seen.add(server.name);
+    servers.push({
+      name: server.name,
+      command: bridge.command,
+      args: [...bridge.args, "ext-mcp", server.name],
+      env: [],
+    });
+  }
+  return servers;
 }
 
 export function conversationToolsSpawnArgs(

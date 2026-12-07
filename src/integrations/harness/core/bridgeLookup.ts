@@ -12,6 +12,10 @@ const MAX_NEGATIVE = 256;
 /** Usable answers are re-fetched after expiry; the cap bounds the process lifetime. */
 const MAX_FOUND = 256;
 
+export type BridgeLookup<T> = ((key: string) => Promise<T | null>) & {
+  clear: () => void;
+};
+
 /**
  * Caches a bridge answer per session key. A usable answer is reused for BRIDGE_FOUND_TTL_MS
  * after its question was sent; a definite empty or failed answer for BRIDGE_NEGATIVE_TTL_MS.
@@ -28,11 +32,12 @@ export function createBridgeLookup<T>(
    * is reused only for the negative TTL, so a later launch asks the Host again. */
   isFinal: (value: T) => boolean = () => true,
   foundTtlMs = BRIDGE_FOUND_TTL_MS,
-) {
+): BridgeLookup<T> {
   const found = new Map<string, { value: T; expires: number }>();
   const provisional = new Map<string, { value: T; expires: number }>();
   const missing = new Map<string, number>();
   const inflight = new Map<string, Promise<T | null>>();
+  let epoch = 0;
 
   const remember = (key: string, value: T | null, askedAt: number) => {
     // Any newer answer replaces what this key held; a failure leaves nothing to fall back on.
@@ -61,7 +66,7 @@ export function createBridgeLookup<T>(
     missing.set(key, now + negativeTtlMs);
   };
 
-  return async function lookup(key: string): Promise<T | null> {
+  async function lookup(key: string): Promise<T | null> {
     const now = Date.now();
     const cached = found.get(key);
     if (cached && cached.expires > now) return cached.value;
@@ -73,11 +78,12 @@ export function createBridgeLookup<T>(
     let pending = inflight.get(key);
     if (!pending) {
       const askedAt = now;
+      const askedEpoch = epoch;
       pending = Promise.resolve()
         .then(() => fetch(key))
         .catch(() => null)
         .then((value) => {
-          remember(key, value, askedAt);
+          if (askedEpoch === epoch) remember(key, value, askedAt);
           return value;
         })
         .finally(() => {
@@ -98,5 +104,15 @@ export function createBridgeLookup<T>(
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }
-  };
+  }
+
+  return Object.assign(lookup, {
+    clear() {
+      epoch++;
+      found.clear();
+      provisional.clear();
+      missing.clear();
+      inflight.clear();
+    },
+  });
 }

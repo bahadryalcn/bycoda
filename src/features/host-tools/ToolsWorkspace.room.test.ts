@@ -65,3 +65,34 @@ it("mounts the exact Room panel and removes it when privacy becomes pending", as
   container.remove();
   vi.unstubAllGlobals();
 });
+
+it("clears the unrendered Room panel and rejects if source changes while waiting to mount", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  privacy.pending = false;
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(createElement(ToolsWorkspace, null, "workspace")));
+  let valid = true;
+  const context = {
+    kind: "room" as const,
+    cwd: "/project",
+    threadId: "room-invalidated",
+    projectId: "project",
+    environmentId: "host",
+    title: "Room",
+    valid: () => valid,
+  };
+  let error: unknown;
+  await act(async () => {
+    const opened = requestToolsUi(context, "ui.tools.open", { tab: "browser", projectHost: true });
+    valid = false;
+    error = await opened.catch((reason: unknown) => reason);
+  });
+  expect(error).toBeInstanceOf(Error);
+  expect((error as Error).message).toBe("Room browser source changed.");
+  expect(container.querySelector('[data-room="room-invalidated"]')).toBeNull();
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});

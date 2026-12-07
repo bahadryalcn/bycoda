@@ -164,6 +164,27 @@ describe("parseExternalMcp", () => {
     expect(
       parseExternalMcp({ servers: [], disable: { claude: "rea", codex: [] } }),
     ).toBeUndefined();
+    expect(
+      parseExternalMcp({ servers: [hub], disable: { claude: [], codex: [] }, generation: 0 })
+        ?.generation,
+    ).toBe(0);
+    expect(
+      parseExternalMcp({ servers: [hub], disable: { claude: [], codex: [] }, generation: 4 })
+        ?.generation,
+    ).toBe(4);
+    for (const generation of [-1, 1.5, Number.NaN, "2", null])
+      expect(
+        parseExternalMcp({ servers: [], disable: { claude: [], codex: [] }, generation }),
+      ).toBeUndefined();
+    const versioned = parseExternalMcp({
+      servers: [hub, passthrough],
+      disable: { claude: [], codex: [] },
+      generation: 7,
+    }) as ExternalMcp;
+    expect(rebaseExternalMcp(versioned, "http://127.0.0.1:5511/mcp/conversation").generation).toBe(
+      7,
+    );
+    expect(narrowExternalMcp(versioned, ["arc"]).generation).toBe(7);
   });
 });
 

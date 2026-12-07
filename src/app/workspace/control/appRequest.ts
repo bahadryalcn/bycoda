@@ -59,6 +59,19 @@ export class AppRequestUnknownError extends Error {
   }
 }
 
+/**
+ * The request was definitively refused with no side effect (before dispatch, or after the Host
+ * explicitly rejected it and confirmed no record was saved).
+ */
+export class AppRequestRefusedError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "AppRequestRefusedError";
+  }
+}
+
+export type AppRequestAdmitPhase = "preflight" | "dispatch";
+
 /** The Host's record of a request. `block` is missing once the message left the conversation. */
 export type AppRequestRecord = { receipt: CommandReceipt; block?: Block };
 
@@ -141,7 +154,7 @@ export type AppRequestInput = {
   /** Says whether the Host's own copy of the chat may still take this request. */
   allows: (session: Session) => boolean;
   /** Checked after every wait, and last of all directly before the message leaves. Throws to refuse. */
-  admit: () => Promise<void>;
+  admit: (phase?: AppRequestAdmitPhase) => Promise<void>;
   /**
    * Opens or wakes the tab of an unstarted chat of this computer, because only its pane can start
    * it. Without this, an unstarted chat is refused.
@@ -188,7 +201,7 @@ async function firstRequestResult(
       return recordedResult(record, input, alreadyRecorded);
     }
     if (refusal !== undefined)
-      throw new Error(`Session could not accept the submission: ${refusal}`);
+      throw new AppRequestRefusedError(`Session could not accept the submission: ${refusal}`);
   }
   throw new AppRequestUnknownError();
 }
@@ -230,7 +243,7 @@ async function sendFirstRequest(
     const marks =
       !input.agentText ||
       takesAgentText(await loadRemoteCapabilities(binding.environmentId).catch(() => undefined));
-    await admit();
+    await admit("preflight");
     // Nothing below waits before the handover, except opening the chat, which starts over.
     const earlier = handedOverRequest(commandId);
     if (earlier) {
@@ -263,7 +276,7 @@ async function sendFirstRequest(
         draft,
         ...agentTextMark(input),
         admit: async () => {
-          await admit();
+          await admit("dispatch");
           requireAllowed();
         },
       },
@@ -287,7 +300,7 @@ export async function sendAppRequest(input: AppRequestInput): Promise<AppRequest
   if (isClearSessionCommand(text) || /^\s*\/compact\s*$/i.test(text))
     throw new Error("Chat commands cannot be sent this way.");
   const binding = await findStartedChat(session, input.connected);
-  await admit();
+  await admit("preflight");
   if (!binding) {
     const unstarted =
       !ciContext && sessionRunsHere(session) && !remoteSessionProject(session)
@@ -303,12 +316,12 @@ export async function sendAppRequest(input: AppRequestInput): Promise<AppRequest
     // An earlier attempt may have reached the Host, so this is not a refusal.
     throw cause instanceof AppRequestUnknownError ? cause : new AppRequestUnknownError({ cause });
   });
-  await admit();
+  await admit("preflight");
   if (recorded) return recordedResult(recorded, input, true);
 
   const readFree = async () => {
     const host = await readStartedChat(binding);
-    await admit();
+    await admit("preflight");
     if (
       host.session.id !== binding.sessionId ||
       (input.connected && host.projectId !== binding.projectId) ||
@@ -366,7 +379,7 @@ export async function sendAppRequest(input: AppRequestInput): Promise<AppRequest
     // The owner's own messages use this path too. Only a Room's or an agent's have the text mark.
     ...(input.agentText ? { appRequest: true as const } : {}),
   };
-  await admit();
+  await admit("dispatch");
   try {
     const receipt = await startedChatClient(binding).dispatchCommand(
       draft
@@ -401,7 +414,12 @@ export async function sendAppRequest(input: AppRequestInput): Promise<AppRequest
       classifyCommandFailure(cause) === "uncertain"
     )
       throw new AppRequestUnknownError({ cause });
-    throw new Error(`Session could not accept the submission: ${errorText(cause)}`, { cause });
+    throw new AppRequestRefusedError(
+      `Session could not accept the submission: ${errorText(cause)}`,
+      {
+        cause,
+      },
+    );
   }
   if (contextReplay)
     setSessions((sessions) =>

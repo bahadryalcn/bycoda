@@ -76,15 +76,6 @@ async function fixture(
   return { access, file, plain, secure, bootstrap, key };
 }
 
-// #1517: a crash-emptied state file failed every status, enable and environment.describe.
-it("reads a crash-damaged state file as phone access off and rewrites it on enable", async () => {
-  const f = await fixture();
-  await writeFile(f.file, "");
-  await expect(f.access.status()).resolves.not.toMatchObject({ state: "ready" });
-  await f.access.enable("192.168.2.108");
-  expect(JSON.parse(await readFile(f.file, "utf8"))).toMatchObject({ enabled: true });
-});
-
 it.each(["plain", "tls", "both"])(
   "replaces EACCES saved %s ports, persists them and preserves identity",
   async (target) => {

@@ -23,7 +23,10 @@ export async function withRoomCommandLifetime<T>(
   const abort = () => {
     for (const handle of lifetime.handles) handle.cancel();
   };
-  signal.throwIfAborted();
+  if (signal.aborted)
+    throw new RoomCommandRetiredError(
+      signal.reason instanceof Error ? signal.reason.message : "Room command was aborted.",
+    );
   signal.addEventListener("abort", abort, { once: true });
   try {
     let result: T | undefined;

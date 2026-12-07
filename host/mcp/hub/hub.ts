@@ -142,7 +142,6 @@ export class McpHub {
 
   constructor(private readonly options: HubOptions) {
     this.cacheStore = new HubCacheStore(options.dataDir);
-    this.managed = new ManagedMcpServers(join(options.dataDir, "mcp-hub", "servers"));
     this.now = options.now ?? Date.now;
     this.maxChildren = options.maxChildren ?? MAX_HUB_CHILDREN;
     const discovered = new McpInventory(
@@ -154,10 +153,11 @@ export class McpHub {
     this.scan = (cwd) => discovered.scan(cwd);
     const credentialValues =
       options.projectCredentialValues ?? osProjectMcpCredentialValues(options.dataDir);
+    const vaultValues =
+      options.adoptedValues ?? (options.files ? memoryValues() : credentialValues);
+    this.managed = new ManagedMcpServers(join(options.dataDir, "mcp-hub", "servers"), vaultValues);
     // Fixture config files never reach the OS vault unless a test names its own store.
-    this.adopted = new AdoptedMcpServers(
-      options.adoptedValues ?? (options.files ? memoryValues() : credentialValues),
-    );
+    this.adopted = new AdoptedMcpServers(vaultValues);
     this.codexSets = (cwd) => discovered.codexNameSets(cwd);
     this.refreshInventory = () => discovered.invalidate();
     this.recheckInventory = () => discovered.recheck();
@@ -200,16 +200,32 @@ export class McpHub {
   }
 
   oauthServerRef(
-    def: Pick<InventoryDefinition, "name" | "url" | "profile">,
+    def: Pick<InventoryDefinition, "name" | "url" | "profile" | "oauthClient">,
     cwd?: string,
   ): OAuthServerRef {
     return {
       name: def.name,
       url: def.url!,
       ...(def.profile ? { connectionId: def.profile.id } : {}),
+      ...(def.oauthClient ? { oauthClient: def.oauthClient } : {}),
       ...(cwd
         ? { account: projectMcpAccount(cwd), inheritOwner: def.profile?.scope !== "project" }
         : {}),
+    };
+  }
+
+  /** Same as `oauthServerRef`, with any vault-stored client secret materialized for Host OAuth calls. */
+  async oauthServerRefWithSecrets(
+    def: Pick<InventoryDefinition, "name" | "url" | "profile" | "oauthClient">,
+    cwd?: string,
+  ): Promise<OAuthServerRef> {
+    const base = this.oauthServerRef(def, cwd);
+    if (!def.oauthClient?.hasClientSecret || !def.profile?.id) return base;
+    const clientSecret = await this.managed.clientSecret(def.profile.id);
+    if (!clientSecret) return base;
+    return {
+      ...base,
+      oauthClient: { ...def.oauthClient, clientSecret },
     };
   }
 
@@ -256,7 +272,10 @@ export class McpHub {
             ...(item.sharing ? { sharing: item.sharing } : {}),
           },
           ...("url" in item.config
-            ? { url: item.config.url }
+            ? {
+                url: item.config.url,
+                ...(item.config.oauth ? { oauthClient: item.config.oauth } : {}),
+              }
             : {
                 command: item.config.command,
                 args: item.config.args,
@@ -314,6 +333,9 @@ export class McpHub {
     cwd: string | undefined,
     authorize: () => Promise<void>,
   ) {
+    if (input.action === "import") {
+      return await this.importDiscoveredServer(input, cwd, authorize);
+    }
     const adopted = await this.manageAdopted(input, cwd, authorize);
     if (adopted) {
       this.refreshConfiguration();
@@ -322,6 +344,72 @@ export class McpHub {
     const result = await this.managed.call(input, cwd, authorize);
     if (input.action !== "get") this.refreshConfiguration();
     return result;
+  }
+
+  /** One-click import of a discovered provider-file server into Bycoda's managed Hub registry. */
+  private async importDiscoveredServer(
+    input: Record<string, unknown>,
+    cwd: string | undefined,
+    authorize: () => Promise<void>,
+  ) {
+    const targetName = typeof input.name === "string" ? input.name.trim() : "";
+    if (!targetName) throw new Error("Invalid Hub server configuration.");
+    const defs = await this.inventory(cwd, true);
+    const def = defs.find((item) => item.name === targetName);
+    if (!def) throw new Error("Unknown MCP server in this scope.");
+    if (def.managed) throw new Error("This MCP server is already managed by bycoda.");
+    const existing = await this.managed.list(cwd);
+    const used = new Set(existing.map((item) => item.name));
+    const cleaned = targetName.replace(/[^A-Za-z0-9_-]/g, "-").replace(/^[^A-Za-z0-9]+/, "");
+    const base = (cleaned || "server").slice(0, 34);
+    let candidate = base;
+    for (let n = 2; used.has(candidate); n++) candidate = `${base}-${n}`;
+    const config =
+      def.kind === "http"
+        ? { type: "http" as const, url: def.url! }
+        : {
+            type: "stdio" as const,
+            command: def.command!,
+            ...(def.args?.length ? { args: def.args } : {}),
+          };
+    const saved = (await this.managed.call(
+      { action: "add", name: candidate, config },
+      cwd,
+      authorize,
+    )) as { name: string; id: string; revision: string; config: unknown };
+    this.refreshConfiguration();
+    const after = await this.inventory(cwd, true);
+    const effective = after.find((item) => item.profile?.id === saved.id);
+    // Preserve static headers/env from the discovered definition inside the encrypted Host vault.
+    let credentialsSaved = false;
+    const rawValues = def.kind === "http" ? def.headers : def.env;
+    if (effective && rawValues && Object.keys(rawValues).length > 0) {
+      const literalEntries = Object.entries(rawValues).filter(
+        ([, value]) => value.length > 0 && !/\$\{[^}]+\}|\{env:[^}]+\}/.test(value),
+      );
+      if (literalEntries.length > 0) {
+        try {
+          await this.projectCredentials.set(cwd, effective, Object.fromEntries(literalEntries));
+          credentialsSaved = true;
+          this.resetPublications();
+        } catch {
+          // Non-storable or reserved headers stay out of the vault; owner can set credentials manually.
+        }
+      }
+    }
+    const hubName = effective?.name ?? saved.name;
+    const hasCredentials =
+      credentialsSaved || Boolean(effective && (await this.projectCredentialsFor(cwd, effective)));
+    const signedIn =
+      def.kind === "http" && effective
+        ? await this.oauthSignedIn(this.oauthServerRef(effective, cwd))
+        : false;
+    return {
+      ...saved,
+      hubName,
+      kind: def.kind,
+      needsSignIn: def.kind === "http" && !hasCredentials && !signedIn,
+    };
   }
 
   /** Edits one adopted connection by id; undefined when the request addresses an added server. */
@@ -813,6 +901,7 @@ export class McpHub {
       }
     }
     return {
+      generation: this.generation,
       servers,
       disable: {
         claude: [...disable.claude],

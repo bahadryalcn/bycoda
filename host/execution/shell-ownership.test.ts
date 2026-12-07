@@ -1,14 +1,16 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { HostStore } from "../store";
 import { HostEngine, type ManagedTurnHistoryAdapter } from "../engine";
+import { HostTasks } from "../tasks/tasks";
 import type { HostSession } from "../../src/features/connections/model/protocol";
 import {
   assertShellOwnershipAvailable,
   hasShellPhysicalOwner,
+  reconcileShellOwnership,
   reserveShellOwnership,
 } from "./shell-ownership";
 const cleanup: Array<() => Promise<void>> = [];
@@ -58,70 +60,11 @@ it("retains exact original operation and PID evidence after failed termination a
 it("restart treats an unacknowledged original owner as unknown instead of retiring it", async () => {
   const { store, cwd } = await fixture();
   const original = await reserveShellOwnership(store, cwd, "session", "session-one", "command");
-  // A live process observed during this boot: the restarted Host cannot prove it gone.
-  await original.observe({ pid: process.pid, hostPid: 84, spawnObservedAt: Date.now() });
+  await original.observe({ pid: 42, hostPid: 84, spawnObservedAt: 123 });
   vi.resetModules();
   const restarted = await import("./shell-ownership");
   await expect(restarted.assertShellOwnershipAvailable(store, cwd)).rejects.toThrow(original.id);
   expect(await restarted.hasShellPhysicalOwner(store, "session", "session-one")).toBe(true);
-});
-it("startup retires an earlier Host's owner only once its command tree is proven gone", async () => {
-  const { store, cwd } = await fixture();
-  const bootedAt = 1_000;
-  const gone = await reserveShellOwnership(store, cwd, "session", "gone", "command");
-  await gone.observe({ pid: 42, hostPid: 84, spawnObservedAt: 2_000 });
-  const running = await reserveShellOwnership(store, join(cwd, "a"), "task", "running", "check");
-  // Later checks use real liveness, so the "running" command is this live test process.
-  await running.observe({ pid: process.pid, hostPid: 84, spawnObservedAt: Date.now() });
-  const beforeBoot = await reserveShellOwnership(store, join(cwd, "b"), "task", "old", "check");
-  await beforeBoot.observe({ pid: process.pid, hostPid: 84, spawnObservedAt: 500 });
-  await beforeBoot.unknown("taskkill failed");
-  await reserveShellOwnership(store, join(cwd, "c"), "session", "unobserved", "command");
-  vi.resetModules();
-  const restarted = await import("./shell-ownership");
-  const alive = (pid: number) => Math.abs(pid) === process.pid;
-  expect(await restarted.reconcileShellOwnership(store, alive, bootedAt)).toBe(2);
-  await expect(restarted.assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
-  expect(await restarted.hasShellPhysicalOwner(store, "task", "old")).toBe(false);
-  // A process that may still run, or one never observed, keeps its folder fenced.
-  expect(await restarted.hasShellPhysicalOwner(store, "task", "running")).toBe(true);
-  expect(await restarted.hasShellPhysicalOwner(store, "session", "unobserved")).toBe(true);
-});
-it("rechecks an earlier Host's owner when it would block, after its command outlived startup", async () => {
-  const { store, cwd } = await fixture();
-  // A real process id that has exited by the time the later check runs.
-  const exited = spawnSync(process.execPath, ["-e", ""]).pid;
-  const original = await reserveShellOwnership(store, cwd, "task", "survivor", "command");
-  await original.observe({ pid: exited, hostPid: exited, spawnObservedAt: Date.now() });
-  vi.resetModules();
-  const restarted = await import("./shell-ownership");
-  // At startup the detached command still ran, so the row was kept.
-  expect(await restarted.reconcileShellOwnership(store, () => true, 0)).toBe(0);
-  expect(await restarted.hasShellPhysicalOwner(store, "task", "survivor")).toBe(false);
-  await expect(restarted.assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
-});
-it("retires an earlier Host's owner without a process identity only once it predates this boot", async () => {
-  const { store, cwd } = await fixture();
-  const original = await reserveShellOwnership(store, cwd, "session", "unobserved", "command");
-  await store.db.prepare("INSERT INTO metadata(key,value) VALUES (?,?)").run(
-    "shell-physical-owner.v1:legacy",
-    JSON.stringify({
-      id: "legacy",
-      instance: "older-host",
-      cwd: join(cwd, "legacy"),
-      kind: "task",
-      ownerId: "legacy",
-      command: "check",
-    }),
-  );
-  vi.resetModules();
-  const restarted = await import("./shell-ownership");
-  expect(await restarted.reconcileShellOwnership(store, () => false, 0)).toBe(0);
-  await expect(restarted.assertShellOwnershipAvailable(store, cwd)).rejects.toThrow(original.id);
-  expect(await restarted.reconcileShellOwnership(store, () => false, Date.now() + 1_000)).toBe(1);
-  await expect(restarted.assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
-  // A row with no reservation time cannot prove its age and keeps blocking.
-  expect(await restarted.hasShellPhysicalOwner(store, "task", "legacy")).toBe(true);
 });
 it("verified completion releases only its original receipt", async () => {
   const { store, cwd } = await fixture();
@@ -246,4 +189,497 @@ it("rechecks physical ownership after the final rewind-preference wait", async (
   await rejected;
   expect(startActivity).not.toHaveBeenCalled();
   expect(await hasShellPhysicalOwner(store, "task", "original")).toBe(true);
+});
+
+const canonicalCwd = (cwd: string) =>
+  process.platform === "win32" ? resolve(cwd).toLowerCase() : resolve(cwd);
+
+async function seedEarlierOwner(
+  store: HostStore,
+  owner: {
+    id: string;
+    cwd: string;
+    kind: "task" | "session";
+    ownerId: string;
+    command: string;
+    instance?: string;
+    reservedAt?: number;
+    bootId?: string;
+    processStartTicks?: string;
+    failure?: string;
+    physicalIdentity?: {
+      pid: number;
+      hostPid: number;
+      spawnObservedAt: number;
+      helperPid?: number;
+    };
+  },
+) {
+  const row = {
+    instance: "previous-host-instance",
+    ...owner,
+    cwd: canonicalCwd(owner.cwd),
+  };
+  await store.db
+    .prepare("INSERT INTO metadata(key,value) VALUES (?,?)")
+    .run(`shell-physical-owner.v1:${row.id}`, JSON.stringify(row));
+}
+
+const esrch = () => Object.assign(new Error("no such process"), { code: "ESRCH" });
+const eperm = () => Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+
+it("preserves physicalIdentity passed to unknown() even when observe() never committed", async () => {
+  const { store, cwd } = await fixture();
+  const original = await reserveShellOwnership(store, cwd, "session", "session-timeout", "cmd");
+  await original.unknown("Process identity publication timed out", {
+    pid: 99999,
+    hostPid: process.pid,
+    spawnObservedAt: Date.now(),
+    helperPid: 99998,
+  });
+  const row = await store.db
+    .prepare("SELECT value FROM metadata WHERE key=?")
+    .get(`shell-physical-owner.v1:${original.id}`);
+  expect(JSON.parse(String(row!.value))).toMatchObject({
+    id: original.id,
+    failure: "Process identity publication timed out",
+    physicalIdentity: { pid: 99999, helperPid: 99998 },
+  });
+});
+
+it("retires an earlier-instance row whose PID is dead (ESRCH), unblocking turns, !commands and task retry/delete", async () => {
+  const { store, cwd } = await fixture();
+  const project = await store.addProject(cwd, "Reconcile");
+  const now = Date.now();
+  await seedEarlierOwner(store, {
+    id: "stale-session-op",
+    cwd,
+    kind: "session",
+    ownerId: "session-old",
+    command: "npm test",
+    physicalIdentity: { pid: 555_555, hostPid: 555_554, spawnObservedAt: now },
+  });
+  await seedEarlierOwner(store, {
+    id: "stale-task-op",
+    cwd,
+    kind: "task",
+    ownerId: "task-old",
+    command: "pnpm test",
+    physicalIdentity: { pid: 555_556, hostPid: 555_554, spawnObservedAt: now },
+  });
+
+  await expect(assertShellOwnershipAvailable(store, cwd)).rejects.toThrow("stale-session-op");
+  expect(await hasShellPhysicalOwner(store, "task", "task-old")).toBe(true);
+
+  const summary = await reconcileShellOwnership(store, {
+    platform: "linux",
+    bootId: () => "boot-a",
+    now: () => now,
+    uptimeSeconds: () => 3600,
+    readLinuxProcessStat: () => undefined,
+    signal: () => {
+      throw esrch();
+    },
+  });
+  expect(summary).toEqual({ retired: 2, blocked: 0, kept: 0 });
+  await expect(assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
+  expect(await hasShellPhysicalOwner(store, "session", "session-old")).toBe(false);
+  expect(await hasShellPhysicalOwner(store, "task", "task-old")).toBe(false);
+
+  // Confirm a restarted HostEngine and HostTasks can run turns, !commands, retry and delete.
+  const send = vi.fn(async () => {});
+  const shell = vi.fn(async () => ({ output: "ok", exitCode: 0, timedOut: false }));
+  const engine = new HostEngine(
+    store,
+    {
+      codex: {
+        send,
+        cancel: vi.fn(async () => {}),
+        stop: vi.fn(async () => {}),
+        bind: vi.fn(),
+        approve: vi.fn(),
+        answer: vi.fn(),
+      },
+    },
+    shell,
+  );
+  cleanup.push(() => engine.close());
+  await engine.ready;
+  const created = await engine.command({
+    type: "create",
+    commandId: "create-after-restart",
+    projectId: project.id,
+    workspaceMode: "current",
+    harness: "codex",
+    model: "codex:test",
+    runtimeMode: "supervised",
+  });
+  await engine.command({
+    type: "shell",
+    commandId: "shell-after-restart",
+    sessionId: created.sessionId,
+    line: "echo ok",
+  });
+  await vi.waitFor(
+    async () =>
+      expect(
+        (await store.session(created.sessionId)).session.blocks.find((b) => b.shell)?.shell
+          ?.running,
+      ).not.toBe(true),
+    { timeout: 10_000 },
+  );
+  expect(shell).toHaveBeenCalledOnce();
+  await engine.command({
+    type: "send",
+    commandId: "send-after-restart",
+    sessionId: created.sessionId,
+    text: "continue",
+  });
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce(), { timeout: 10_000 });
+
+  const tasks = new HostTasks(store, engine);
+  cleanup.push(() => tasks.close());
+  await tasks.ready;
+  await tasks.save({
+    id: "task-old",
+    title: "Recovered task",
+    prompt: "Retry after restart",
+    projectId: project.id,
+    harness: "codex",
+    model: "codex:test",
+    modelSettings: {},
+    runtimeMode: "supervised",
+    maxRunMinutes: 0,
+    isolate: false,
+    review: false,
+  });
+  await store.db
+    .prepare("UPDATE tasks SET value=json_set(value,'$.status','blocked') WHERE id=?")
+    .run("task-old");
+  await tasks.move("task-old", "todo");
+  await tasks.delete("task-old", true);
+  expect(await tasks.get("task-old")).toBeUndefined();
+});
+
+it("retires an earlier-instance row without an observed PID (crash before spawn) on startup", async () => {
+  const { store, cwd } = await fixture();
+  await seedEarlierOwner(store, {
+    id: "pre-spawn-op",
+    cwd,
+    kind: "session",
+    ownerId: "session-pre-spawn",
+    command: "git status",
+    reservedAt: Date.now(),
+  });
+  const engine = new HostEngine(store, {});
+  cleanup.push(() => engine.close());
+  await engine.ready;
+  await expect(assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
+  expect(await hasShellPhysicalOwner(store, "session", "session-pre-spawn")).toBe(false);
+});
+
+it("retires rows from before a machine reboot or with reused Linux PIDs without signalling them", async () => {
+  const { store, cwd } = await fixture();
+  const now = 10_000_000;
+  await seedEarlierOwner(store, {
+    id: "reboot-bootid-op",
+    cwd,
+    kind: "session",
+    ownerId: "s1",
+    command: "sleep 60",
+    bootId: "old-boot-uuid",
+    physicalIdentity: { pid: 1234, hostPid: 1000, spawnObservedAt: now - 5_000 },
+  });
+  await seedEarlierOwner(store, {
+    id: "reboot-clock-op",
+    cwd,
+    kind: "task",
+    ownerId: "t1",
+    command: "npm test",
+    physicalIdentity: { pid: 2345, hostPid: 1000, spawnObservedAt: now - 500_000 },
+  });
+  await seedEarlierOwner(store, {
+    id: "pid-reused-op",
+    cwd,
+    kind: "session",
+    ownerId: "s2",
+    command: "sleep 60",
+    bootId: "current-boot-uuid",
+    processStartTicks: "100",
+    physicalIdentity: { pid: 3456, hostPid: 1000, spawnObservedAt: now - 5_000 },
+  });
+
+  const signal = vi.fn();
+  const taskkill = vi.fn();
+  const summary = await reconcileShellOwnership(store, {
+    platform: "linux",
+    currentPid: 9999,
+    bootId: () => "current-boot-uuid",
+    now: () => now,
+    uptimeSeconds: () => 120, // booted at now - 120_000; clock-op spawned at now - 500_000
+    readLinuxProcessStat: (pid) =>
+      pid === 3456 ? { state: "S", pgrp: 3456, startTicks: "9999" } : undefined,
+    signal,
+    taskkill,
+  });
+  expect(summary).toEqual({ retired: 3, blocked: 0, kept: 0 });
+  expect(signal).not.toHaveBeenCalled();
+  expect(taskkill).not.toHaveBeenCalled();
+  await expect(assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
+});
+
+it.runIf(process.platform !== "win32")(
+  "terminates a genuinely still-alive detached process tree from an earlier instance and retires the row once dead",
+  async () => {
+    const { store, cwd } = await fixture();
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+      cwd,
+      detached: true,
+      stdio: "ignore",
+    });
+    expect(child.pid).toBeGreaterThan(0);
+    const pid = child.pid!;
+    cleanup.push(async () => {
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        /* already stopped */
+      }
+    });
+    await seedEarlierOwner(store, {
+      id: "live-detached-op",
+      cwd,
+      kind: "session",
+      ownerId: "session-live",
+      command: "node -e ...",
+      physicalIdentity: { pid, hostPid: process.pid + 1, spawnObservedAt: Date.now() },
+    });
+
+    const summary = await reconcileShellOwnership(store);
+    expect(summary).toEqual({ retired: 1, blocked: 0, kept: 0 });
+    await expect(assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
+    expect(() => process.kill(pid, 0)).toThrow();
+    expect(() => process.kill(-pid, 0)).toThrow();
+  },
+);
+
+it("keeps blocking when a live process from an earlier instance cannot be verified or stopped (EPERM / timeout)", async () => {
+  const { store, cwd } = await fixture();
+  const now = Date.now();
+  await seedEarlierOwner(store, {
+    id: "eperm-op",
+    cwd,
+    kind: "task",
+    ownerId: "task-eperm",
+    command: "privileged",
+    physicalIdentity: { pid: 7777, hostPid: 7000, spawnObservedAt: now },
+  });
+  await seedEarlierOwner(store, {
+    id: "unkillable-op",
+    cwd: join(cwd, "other"),
+    kind: "session",
+    ownerId: "session-stuck",
+    command: "stuck",
+    physicalIdentity: { pid: 8888, hostPid: 7000, spawnObservedAt: now },
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const summary = await reconcileShellOwnership(store, {
+      platform: "linux",
+      bootId: () => undefined,
+      now: () => now,
+      uptimeSeconds: () => 3600,
+      readLinuxProcessStat: () => undefined,
+      signal: (target, sig) => {
+        if (Math.abs(target) === 7777) throw eperm();
+        if (Math.abs(target) === 8888) {
+          if (sig === 0) return; // stays alive even after SIGKILL
+          return;
+        }
+        throw esrch();
+      },
+      wait: async () => {},
+      terminationDeadlineMs: 10,
+    });
+    expect(summary).toEqual({ retired: 0, blocked: 2, kept: 0 });
+  } finally {
+    warn.mockRestore();
+  }
+  await expect(assertShellOwnershipAvailable(store, cwd)).rejects.toThrow("eperm-op");
+  await expect(assertShellOwnershipAvailable(store, join(cwd, "other"))).rejects.toThrow(
+    "unkillable-op",
+  );
+  expect(await hasShellPhysicalOwner(store, "task", "task-eperm")).toBe(true);
+  expect(await hasShellPhysicalOwner(store, "session", "session-stuck")).toBe(true);
+});
+
+it("reconciles Windows rows: retires dead, taskkill-0 and taskkill-128-gone processes, and keeps failed taskkill fenced", async () => {
+  const { store, cwd } = await fixture();
+  const now = Date.now();
+  const alive = new Set([102, 103, 104]);
+  await seedEarlierOwner(store, {
+    id: "win-dead",
+    cwd: join(cwd, "w1"),
+    kind: "session",
+    ownerId: "s-dead",
+    command: "dir",
+    physicalIdentity: { pid: 101, hostPid: 99, spawnObservedAt: now },
+  });
+  await seedEarlierOwner(store, {
+    id: "win-killed",
+    cwd: join(cwd, "w2"),
+    kind: "task",
+    ownerId: "t-killed",
+    command: "npm test",
+    physicalIdentity: { pid: 102, hostPid: 99, spawnObservedAt: now },
+  });
+  await seedEarlierOwner(store, {
+    id: "win-128-gone",
+    cwd: join(cwd, "w3"),
+    kind: "task",
+    ownerId: "t-128",
+    command: "npm test",
+    physicalIdentity: { pid: 103, hostPid: 99, spawnObservedAt: now },
+  });
+  await seedEarlierOwner(store, {
+    id: "win-failed",
+    cwd: join(cwd, "w4"),
+    kind: "task",
+    ownerId: "t-failed",
+    command: "npm test",
+    physicalIdentity: { pid: 104, hostPid: 99, spawnObservedAt: now },
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const summary = await reconcileShellOwnership(store, {
+      platform: "win32",
+      currentPid: 9999,
+      bootId: () => undefined,
+      now: () => now,
+      uptimeSeconds: () => 3600,
+      signal: (target) => {
+        if (!alive.has(target)) throw esrch();
+      },
+      taskkill: async (pid) => {
+        if (pid === 102) {
+          alive.delete(102);
+          return { code: 0 };
+        }
+        if (pid === 103) {
+          alive.delete(103);
+          return { code: 128 };
+        }
+        return { code: 5 };
+      },
+      wait: async () => {},
+      terminationDeadlineMs: 10,
+    });
+    expect(summary).toEqual({ retired: 3, blocked: 1, kept: 0 });
+  } finally {
+    warn.mockRestore();
+  }
+  expect(await hasShellPhysicalOwner(store, "session", "s-dead")).toBe(false);
+  expect(await hasShellPhysicalOwner(store, "task", "t-killed")).toBe(false);
+  expect(await hasShellPhysicalOwner(store, "task", "t-128")).toBe(false);
+  expect(await hasShellPhysicalOwner(store, "task", "t-failed")).toBe(true);
+  await expect(assertShellOwnershipAvailable(store, join(cwd, "w1"))).resolves.toBeUndefined();
+  await expect(assertShellOwnershipAvailable(store, join(cwd, "w4"))).rejects.toThrow("win-failed");
+});
+
+it("matches earlier ownership rows even when persisted cwd is uncanonicalized", async () => {
+  const { store, cwd } = await fixture();
+  const uncanonicalCwd = process.platform === "win32" ? `${cwd.toUpperCase()}\\.\\` : `${cwd}/./`;
+  await store.db.prepare("INSERT INTO metadata(key,value) VALUES (?,?)").run(
+    "shell-physical-owner.v1:uncanonical-op",
+    JSON.stringify({
+      id: "uncanonical-op",
+      instance: "previous-host-instance",
+      cwd: uncanonicalCwd,
+      kind: "task",
+      ownerId: "task-uncanonical",
+      command: "pnpm test",
+    }),
+  );
+  await expect(assertShellOwnershipAvailable(store, cwd)).rejects.toThrow("uncanonical-op");
+});
+
+it("leaves current-instance ownership rows untouched during reconciliation", async () => {
+  const { store, cwd } = await fixture();
+  const current = await reserveShellOwnership(store, cwd, "task", "task-active", "pnpm test");
+  const summary = await reconcileShellOwnership(store);
+  expect(summary).toEqual({ retired: 0, blocked: 0, kept: 1 });
+  expect(await hasShellPhysicalOwner(store, "task", "task-active")).toBe(true);
+  await current.complete();
+});
+
+it("HostEngine startup clears a reconciled terminationFailed shell block so shell_running resets", async () => {
+  const { store, cwd } = await fixture();
+  const project = await store.addProject(cwd, "Reset");
+  const provider = {
+    send: vi.fn(async () => {}),
+    cancel: vi.fn(async () => {}),
+    stop: vi.fn(async () => {}),
+    bind: vi.fn(),
+    approve: vi.fn(),
+    answer: vi.fn(),
+  };
+  const engine = new HostEngine(store, { codex: provider });
+  await engine.ready;
+  const created = await engine.command({
+    type: "create",
+    commandId: "c1",
+    projectId: project.id,
+    workspaceMode: "current",
+    harness: "codex",
+    model: "codex:test",
+    runtimeMode: "supervised",
+  });
+  const session = await store.session(created.sessionId);
+  await store.save(
+    {
+      ...session,
+      revision: session.revision + 1,
+      session: {
+        ...session.session,
+        blocks: [
+          {
+            id: "shell-1",
+            role: "system",
+            text: "",
+            shell: {
+              command: "long command",
+              output: "Command tree termination failed.",
+              exitCode: null,
+              terminationFailed: "Command tree termination failed.",
+            },
+          },
+        ],
+      },
+    },
+    { type: "shell.finished" },
+  );
+  await seedEarlierOwner(store, {
+    id: "reconciled-failed-op",
+    cwd,
+    kind: "session",
+    ownerId: created.sessionId,
+    command: "long command",
+    failure: "Command tree termination failed.",
+    physicalIdentity: { pid: 555_557, hostPid: 555_550, spawnObservedAt: Date.now() },
+  });
+  await engine.close();
+
+  const restarted = new HostEngine(store, {});
+  cleanup.push(() => restarted.close());
+  await restarted.ready;
+  expect(await hasShellPhysicalOwner(store, "session", created.sessionId)).toBe(false);
+  await expect(assertShellOwnershipAvailable(store, cwd)).resolves.toBeUndefined();
+  const after = await store.session(created.sessionId);
+  expect(after.session.blocks[0].shell).toEqual({
+    command: "long command",
+    output: "Command tree termination failed.",
+    exitCode: null,
+  });
+  const startup = (await store.startupStates()).find((s) => s.id === created.sessionId);
+  expect(startup?.shellRunning).toBe(false);
 });

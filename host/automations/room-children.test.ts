@@ -439,3 +439,76 @@ it("runNow binds one exact automation run while preserving unrelated owner sched
   ).recover();
   expect(f.stopRun).toHaveBeenCalledTimes(2);
 });
+
+it("marks pre-intent refusals as preEffect and cleans up untouched pending intent on preEffect dispatch failure", async () => {
+  const f = await fixture();
+  const catchError = (promise: Promise<unknown>) =>
+    promise.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+  const effect = vi.fn();
+
+  // Missing projectId
+  expect(
+    await catchError(
+      f.children.withChild(
+        { ...call("tasks.create"), projectId: undefined },
+        parent,
+        async () => true,
+        effect,
+      ),
+    ),
+  ).toMatchObject({ preEffect: true });
+
+  // Nonexistent target
+  expect(
+    await catchError(
+      f.children.withChild(
+        { ...call("tasks.start"), input: { taskId: "missing-task" } },
+        parent,
+        async () => true,
+        effect,
+      ),
+    ),
+  ).toMatchObject({ preEffect: true });
+
+  // Pre-intent stop
+  expect(
+    await catchError(f.children.withChild(call("tasks.create"), parent, async () => false, effect)),
+  ).toMatchObject({
+    message: expect.stringContaining("stopped before child intent"),
+    preEffect: true,
+  });
+  expect(effect).not.toHaveBeenCalled();
+
+  // Existing task where dispatch refuses pre-effect (e.g. PROJECT_NOT_VISIBLE / permission refused):
+  // must rethrow the preEffect error directly (not an AggregateError) and remove the pending row.
+  const existingTask = {
+    id: "existing-task",
+    projectId: "project",
+    createdAt: 1,
+    status: "todo",
+  } as HostTask;
+  await f.putTask(existingTask);
+  const refusal = Object.assign(new Error("Assistant permission does not allow this operation."), {
+    preEffect: true as const,
+  });
+  const thrown = await catchError(
+    f.children.withChild(
+      { ...call("tasks.start"), requestId: "refused-start", input: { taskId: existingTask.id } },
+      parent,
+      async () => true,
+      async () => {
+        throw refusal;
+      },
+    ),
+  );
+  expect(thrown).toBe(refusal);
+  expect(
+    await f.store.db
+      .prepare("SELECT value FROM metadata WHERE key='room-child:refused-start'")
+      .get(),
+  ).toBeUndefined();
+  expect(await f.children.taskAllowed(existingTask)).toBe(true);
+});

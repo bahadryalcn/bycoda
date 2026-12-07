@@ -8,6 +8,7 @@ import type {
   RoomManagementResult,
 } from "../assistant/management/assistant-management-turn";
 import { RoomToolRetiredError } from "./room-command-lifetime";
+import { isPreEffectError, preEffectError } from "../assistant/management/assistant-permissions";
 type Intent = {
   requestId: string;
   hash: string;
@@ -99,7 +100,7 @@ export class RoomAutomationSshChildren {
     effect: () => Promise<T>,
   ): Promise<T> {
     if (!parent.workId || !parent.occurrence || !parent.deviceHash)
-      throw new Error("Room SSH requires its original Work and Native source.");
+      throw preEffectError("Room SSH requires its original Work and Native source.");
     const intent: Intent = {
       requestId: call.requestId,
       hash: createHash("sha256").update(JSON.stringify(call)).digest("hex"),
@@ -111,7 +112,7 @@ export class RoomAutomationSshChildren {
     };
     await this.store.transaction(async () => {
       if (signal.aborted || !(await authorized()) || !(await this.active(intent)))
-        throw new Error("Room SSH parent was stopped before intent.");
+        throw preEffectError("Room SSH parent was stopped before intent.");
       const saved = await this.store.db
         .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
         .run(`room-ssh-child:${intent.requestId}`, JSON.stringify(intent));
@@ -143,6 +144,12 @@ export class RoomAutomationSshChildren {
         try {
           await effect();
         } catch (error) {
+          if (isPreEffectError(error)) {
+            await this.store.db
+              .prepare("DELETE FROM metadata WHERE key=?")
+              .run(`room-ssh-child:${intent.requestId}`);
+            throw error;
+          }
           failed = true;
           failure = error;
         }

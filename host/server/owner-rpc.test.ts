@@ -352,3 +352,18 @@ it("logs the message only for error classes with fixed or client-safe text", () 
     fingerprint: undefined,
   });
 });
+
+it("dispatches work.compose through workService.compose over HTTP owner RPC", async () => {
+  const compose = vi.fn(async () => ({ kind: "task", id: "work-composed-1" }));
+  const domainContext = { principalId: "device-hash", authorized: async () => true };
+  const params = { draft: { requestId: "req-work-1" } };
+  const request = {
+    input: { method: "work.compose" },
+    params,
+    result: undefined as unknown,
+    domainContext,
+  };
+  await dispatchOwnerRpc({ workService: { compose } } as never, request as never);
+  expect(compose).toHaveBeenCalledExactlyOnceWith(params, domainContext);
+  expect(request.result).toEqual({ kind: "task", id: "work-composed-1" });
+});

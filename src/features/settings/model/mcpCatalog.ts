@@ -17,6 +17,7 @@ export type McpHubEntry = {
   sources: string[];
   /** Http servers only: Host-held sign-in state; absent until `mcp.oauth.status` answers. */
   oauth?: McpOAuthState;
+  oauthClient?: McpHubServer["oauthClient"];
   oauthInherited?: boolean;
   profile?: string;
   /** The name is listed in the loading policy's `direct` list. */
@@ -69,6 +70,7 @@ export function buildMcpCatalog(
       ...(hub.kind === "http"
         ? {
             oauth: oauthState.get(hub.name)?.state ?? (hub.signedIn ? "signed-in" : undefined),
+            ...(hub.oauthClient ? { oauthClient: hub.oauthClient } : {}),
             oauthInherited: oauthState.get(hub.name)?.inherited,
             profile: oauthState.get(hub.name)?.profile,
           }
@@ -158,6 +160,32 @@ export function mcpEntryStatus(
   if (oauth === "expired") return "expired";
   if (oauth === "none" || oauth === "error" || live.some(needsSignIn)) return "sign-in";
   return "configured";
+}
+
+/**
+ * Whether an entry belongs in Bycoda's primary MCP servers list rather than the secondary
+ * "Found in your agents" import list. Untouched provider-file discoveries stay in the import
+ * list until the owner clicks Add, while already-managed, signed-in, credentialed, pinned, or
+ * disabled connections stay directly in the primary list.
+ */
+export function isBycodaManagedEntry(
+  entry: McpCatalogEntry,
+  managedServersAvailable: boolean,
+): boolean {
+  if (!managedServersAvailable) return true;
+  const hub = entry.hub;
+  if (!hub) return false;
+  if (hub.managed || hub.gatewayClient) return true;
+  if (hub.oauth === "signed-in" || hub.oauth === "expired" || hub.oauth === "error") return true;
+  if (
+    hub.projectCredentialsConfigured ||
+    hub.credentialsConfigured ||
+    hub.direct ||
+    hub.overridesGlobal
+  )
+    return true;
+  if (hub.imported?.enabled === false || hub.imported?.source) return true;
+  return false;
 }
 
 /** Search text for one entry: name, providers, sources, transports and file paths. */

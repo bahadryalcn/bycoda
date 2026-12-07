@@ -54,15 +54,16 @@ export function createMobileRuntime(
               `http://[::1]:${address.port}`,
             ]
           : [];
-      // The Host tunnel is the route another computer pairs and reconnects over, so it proves
-      // possession there even while phones over public tunnels is off; redemption still
-      // refuses phone tickets on it.
       const hostTunnel = tunnels.publicHostUrl();
       return [
-        ...local,
-        ...(await proofRoutes()).map((route) => route.endpoint),
-        ...tunnels.publicPhoneUrls(),
-        ...(hostTunnel?.startsWith("https://") ? [hostTunnel] : []),
+        ...new Set([
+          ...local,
+          ...(await proofRoutes()).map((route) => route.endpoint),
+          // Desktops pair and verify account routes over this Host's live Quick Tunnel even when
+          // phones over public tunnels is off; phone redemption and tunnel ingress still refuse phones.
+          ...(hostTunnel?.startsWith("https://") ? [hostTunnel] : []),
+          ...tunnels.publicPhoneUrls(),
+        ]),
       ];
     },
     phonesOverPublic: () => tunnels.allowsPhonesOverPublic(),

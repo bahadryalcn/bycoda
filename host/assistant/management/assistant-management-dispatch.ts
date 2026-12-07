@@ -38,6 +38,7 @@ import { isRoomBrowserAction } from "../room/assistant-room-browser";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isLiveStreamConversationTool, isSocialLiveStreamTool } from "../../live-stream/tools";
 import { unwrapRoomNativeResult } from "../native/assistant-native-library-proof";
+import { markPreEffect } from "./assistant-permissions";
 
 const projectCaptures = new AsyncLocalStorage<{ open: boolean; projects: Map<string, string> }>();
 /** Called only by the trusted native-scope owner while its physical effect lease is held. */
@@ -259,14 +260,6 @@ export function roomManagementInput(
   return result;
 }
 
-/** Marks a refusal raised before any effect (`preEffect`, as `VoiceToolError` declares it), so
- * the action journal and Room automations settle it as failed instead of an unknown outcome. */
-export function preEffectError(error: unknown): Error {
-  const marked = error instanceof Error ? error : new Error(String(error));
-  Object.assign(marked, { preEffect: true });
-  return marked;
-}
-
 /** Shared admission boundary. The caller supplies the live owner authority, never a token. */
 export function createRoomManagementDispatcher(ports: {
   environmentId: string;
@@ -301,8 +294,7 @@ export function createRoomManagementDispatcher(ports: {
       )
         throw new Error("Room thread identity or target changed.");
     };
-    // Every refusal up to the effect proves nothing ran: callers settle it as failed, not unknown.
-    const admit = async () => {
+    try {
       if (
         !call.threadId ||
         !call.requestId ||
@@ -334,10 +326,9 @@ export function createRoomManagementDispatcher(ports: {
       if (call.projectId && !(await ports.visibleProject(call.projectId, call.threadId, admission)))
         throw new Error(PROJECT_NOT_VISIBLE);
       await check();
-    };
-    await admit().catch((error: unknown) => {
-      throw preEffectError(error);
-    });
+    } catch (error) {
+      throw markPreEffect(error);
+    }
     const captured = { open: true, projects: new Map<string, string>() };
     let raw: unknown;
     try {

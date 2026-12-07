@@ -37,7 +37,3 @@
   flex: 1 1 16rem;
   min-inline-size: 0;
 }
-.filterPanel {
-  display: grid;
-  gap: 12px;
-}

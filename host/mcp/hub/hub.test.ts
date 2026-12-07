@@ -702,4 +702,71 @@ describe("MCP hub describe budget and warm-up", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(calls).toBe(1);
   });
+
+  it("imports a discovered server into managed servers with one action and stores manual OAuth secrets in vault", async () => {
+    const dir = tempDir();
+    const claudeConfig = join(dir, ".claude.json");
+    writeFileSync(
+      claudeConfig,
+      JSON.stringify({
+        mcpServers: {
+          linear: { type: "http", url: "https://mcp.linear.app/mcp" },
+        },
+      }),
+    );
+    const vault = new Map<string, string>();
+    const secretStore = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => void vault.set(ref, value),
+      delete: async (ref: string) => void vault.delete(ref),
+    };
+    const hub = new McpHub({
+      dataDir: dir,
+      files: {
+        claudeConfig,
+        pluginsDir: join(dir, "no-plugins"),
+        codexConfig: join(dir, "no-codex.toml"),
+      },
+      accountDirs: async () => ({ claude: [], codex: [] }),
+      adoptedValues: secretStore,
+      projectCredentialValues: secretStore,
+    });
+    const imported = (await hub.manageServer(
+      { action: "import", name: "linear" },
+      undefined,
+      async () => {},
+    )) as { name: string; hubName: string; revision: string; needsSignIn: boolean };
+    expect(imported.name).toBe("linear");
+    expect(imported.needsSignIn).toBe(true);
+
+    // Update the managed server with a manual OAuth client + secret and verify secret stays in vault only.
+    const updated = (await hub.manageServer(
+      {
+        action: "update",
+        name: imported.name,
+        revision: imported.revision,
+        config: {
+          type: "http",
+          url: "https://mcp.linear.app/mcp",
+          oauth: { clientId: "client-abc", issuer: "https://auth.linear.app" },
+        },
+        oauthClientSecret: "super-secret-value",
+      },
+      undefined,
+      async () => {},
+    )) as { id: string; config: { oauth?: { clientId: string; hasClientSecret?: boolean } } };
+    expect(updated.config.oauth).toEqual({
+      clientId: "client-abc",
+      issuer: "https://auth.linear.app",
+      hasClientSecret: true,
+    });
+    const savedJson = readFileSync(join(dir, "mcp-hub", "servers", "global.json"), "utf8");
+    expect(savedJson).not.toContain("super-secret-value");
+    const def = (await hub.inventory(undefined, true)).find(
+      (item) => item.managed?.name === "linear",
+    );
+    expect(def?.oauthClient?.hasClientSecret).toBe(true);
+    const withSecret = await hub.oauthServerRefWithSecrets(def!);
+    expect(withSecret.oauthClient?.clientSecret).toBe("super-secret-value");
+  });
 });

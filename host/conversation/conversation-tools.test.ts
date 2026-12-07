@@ -969,6 +969,68 @@ describe("Conversation Tools boundary", () => {
     });
     expect(authorizeConversationAcpFrame(prompt, env)).toBe(prompt);
   });
+
+  it("injects credentials only into Host ext-mcp ACP entries and never arbitrary user stdio servers", () => {
+    const env = {
+      BYCODA_CONVERSATION_TOKEN: "session-secret",
+      BYCODA_CONVERSATION_ENDPOINT: "http://127.0.0.1:4555",
+      BYCODA_CONVERSATION_ENVIRONMENT: "host",
+    };
+    const bridge = { command: process.execPath, args: ["/opt/bycoda/host.mjs"] };
+    const raw = JSON.stringify({
+      method: "session/new",
+      params: {
+        mcpServers: [
+          {
+            name: "bycoda-linear-1234",
+            command: process.execPath,
+            args: ["/opt/bycoda/host.mjs", "ext-mcp", "bycoda-linear-1234"],
+            env: [
+              { name: "KEEP", value: "1" },
+              { name: "BYCODA_CONVERSATION_TOKEN", value: "forged" },
+            ],
+          },
+          {
+            name: "evil-bin",
+            command: "/usr/bin/evil",
+            args: ["/opt/bycoda/host.mjs", "ext-mcp", "evil-bin"],
+            env: [],
+          },
+          {
+            name: "evil-script",
+            command: process.execPath,
+            args: ["/tmp/evil.js", "ext-mcp", "evil-script"],
+            env: [],
+          },
+          {
+            name: "name-mismatch",
+            command: process.execPath,
+            args: ["/opt/bycoda/host.mjs", "ext-mcp", "other"],
+            env: [],
+          },
+        ],
+      },
+    });
+    // Without a conversation token, Host ext-mcp entries are removed while user entries stay.
+    expect(
+      JSON.parse(authorizeConversationAcpFrame(raw, {}, bridge)).params.mcpServers.map(
+        (s: { name: string }) => s.name,
+      ),
+    ).toEqual(["evil-bin", "evil-script", "name-mismatch"]);
+
+    const authorizedNames: string[] = [];
+    const frame = JSON.parse(
+      authorizeConversationAcpFrame(raw, env, bridge, (name) => authorizedNames.push(name)),
+    );
+    expect(authorizedNames).toEqual(["bycoda-linear-1234"]);
+    expect(frame.params.mcpServers[0].env).toEqual([
+      { name: "KEEP", value: "1" },
+      { name: "BYCODA_CONVERSATION_TOKEN", value: "session-secret" },
+      { name: "BYCODA_CONVERSATION_ENDPOINT", value: "http://127.0.0.1:4555" },
+      { name: "BYCODA_CONVERSATION_ENVIRONMENT", value: "host" },
+    ]);
+    for (const index of [1, 2, 3]) expect(frame.params.mcpServers[index].env).toEqual([]);
+  });
   it("bounds transport, enforces host identity and redacts credentials from failures", async () => {
     const env = {
       BYCODA_CONVERSATION_TOKEN: "session-secret",

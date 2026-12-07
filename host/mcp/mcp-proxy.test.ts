@@ -8,7 +8,8 @@ import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { createHostServer } from "../server";
 import { McpTokens } from "./mcp-tokens";
-import { runMcpProxy } from "./mcp-proxy";
+import { runExternalMcpProxy, runMcpProxy } from "./mcp-proxy";
+import { BYCODA_HUB_SEARCH } from "../../src/shared/model/bycoda-tool-guidance";
 import { HUB_DESCRIBE } from "../conversation/tool-management";
 
 describe("stdio HTTP MCP proxy", () => {
@@ -258,5 +259,92 @@ describe("stdio HTTP MCP proxy", () => {
     const failed = await run([limited(), limited()]);
     expect(failed.text).toContain("rate limit exceeded");
     expect(failed.text).not.toContain("secret");
+  });
+
+  it("proxies ext-mcp requests to /mcp/ext/<name>, validates names/endpoints and serializes tools/call", async () => {
+    const sink = () => {
+      let text = "";
+      return {
+        stream: new Writable({
+          write(chunk, _encoding, done) {
+            text += chunk;
+            done();
+          },
+        }),
+        read: () => text,
+      };
+    };
+    const env = {
+      BYCODA_CONVERSATION_TOKEN: "session-secret",
+      BYCODA_CONVERSATION_ENDPOINT: "http://127.0.0.1:4555",
+    };
+    for (const badName of ["", "../etc", ".hidden", "has space", "a".repeat(65)])
+      await expect(
+        runExternalMcpProxy(badName, Readable.from([]), sink().stream, env),
+      ).rejects.toThrow("Invalid external MCP server name");
+    await expect(
+      runExternalMcpProxy("github", Readable.from([]), sink().stream, {
+        ...env,
+        BYCODA_CONVERSATION_ENDPOINT: "http://remote.test",
+      }),
+    ).rejects.toThrow("loopback");
+
+    const seenUrls: string[] = [];
+    const seenAuth: string[] = [];
+    const out = sink();
+    let callActive = 0;
+    let callPeak = 0;
+    let pingActive = 0;
+    let pingPeak = 0;
+    const messages = [
+      { jsonrpc: "2.0", id: "p1", method: "ping" },
+      { jsonrpc: "2.0", id: "p2", method: "tools/list" },
+      // Even a tool named like a built-in Hub read remains an ordering barrier for ext-mcp.
+      {
+        jsonrpc: "2.0",
+        id: "c1",
+        method: "tools/call",
+        params: { name: BYCODA_HUB_SEARCH, arguments: {} },
+      },
+      {
+        jsonrpc: "2.0",
+        id: "c2",
+        method: "tools/call",
+        params: { name: BYCODA_HUB_SEARCH, arguments: {} },
+      },
+    ].map((m) => JSON.stringify(m) + "\n");
+    await runExternalMcpProxy(
+      "bycoda-linear.v1",
+      Readable.from(messages),
+      out.stream,
+      env,
+      async (url, init) => {
+        seenUrls.push(String(url));
+        const headers = init?.headers as Record<string, string>;
+        seenAuth.push(headers.Authorization);
+        const body = JSON.parse(String(init?.body)) as { id: string; method: string };
+        if (body.method === "tools/call") {
+          callPeak = Math.max(callPeak, ++callActive);
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          callActive--;
+        } else {
+          pingPeak = Math.max(pingPeak, ++pingActive);
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          pingActive--;
+        }
+        return Response.json({ jsonrpc: "2.0", id: body.id, result: { ok: true } });
+      },
+    );
+    expect(seenUrls).toEqual(Array(4).fill("http://127.0.0.1:4555/mcp/ext/bycoda-linear.v1"));
+    expect(seenAuth).toEqual(Array(4).fill("Bearer session-secret"));
+    expect(pingPeak).toBe(2);
+    expect(callPeak).toBe(1);
+    const replies = out
+      .read()
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(replies).toHaveLength(4);
+    expect(out.read()).not.toContain("session-secret");
   });
 });

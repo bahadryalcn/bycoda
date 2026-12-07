@@ -2,13 +2,34 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import type { SecretValueStore } from "../../secrets/secret-store";
 import { readStateFile, writeFileAtomic } from "../../storage/atomic-write";
 import { projectMcpAccount } from "./project-credentials";
 import { mcpServerIdentity } from "./inventory";
+import { safeUrl } from "./oauth/net";
 import { MCP_SHARING } from "./policy";
 
 const name = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/);
 const revision = z.string().uuid();
+const safeEndpointUrl = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((value) => {
+    try {
+      safeUrl(value);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+const oauthConfig = z.strictObject({
+  clientId: z.string().trim().min(1).max(512),
+  hasClientSecret: z.boolean().optional(),
+  issuer: safeEndpointUrl.optional(),
+  tokenEndpoint: safeEndpointUrl.optional(),
+});
+export type ManagedMcpOAuth = z.infer<typeof oauthConfig>;
 const config = z.union([
   z.strictObject({
     url: z
@@ -21,6 +42,7 @@ const config = z.union([
         );
       }),
     type: z.literal("http").optional(),
+    oauth: oauthConfig.optional(),
   }),
   z.strictObject({
     command: z.string().trim().min(1).max(4096),
@@ -29,6 +51,7 @@ const config = z.union([
   }),
 ]);
 const sharing = z.enum(MCP_SHARING);
+const oauthClientSecret = z.string().min(1).max(4096).nullable().optional();
 const entry = z.strictObject({
   name,
   id: revision,
@@ -44,8 +67,8 @@ const entries = z
   .refine((items) => new Set(items.map((item) => item.name)).size === items.length);
 const operation = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("get"), name }),
-  z.strictObject({ action: z.literal("add"), name, config }),
-  z.strictObject({ action: z.literal("update"), name, revision, config }),
+  z.strictObject({ action: z.literal("add"), name, config, oauthClientSecret }),
+  z.strictObject({ action: z.literal("update"), name, revision, config, oauthClientSecret }),
   z.strictObject({ action: z.literal("setEnabled"), name, revision, enabled: z.boolean() }),
   z.strictObject({
     action: z.literal("setSharing"),
@@ -56,6 +79,7 @@ const operation = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("remove"), name, revision }),
 ]);
 export type ManagedMcpServer = z.infer<typeof entry>;
+const secretRef = (id: string) => `managed-oauth-secret:${id}`;
 const identity = (value: ManagedMcpServer["config"]) =>
   mcpServerIdentity(
     "url" in value
@@ -69,9 +93,58 @@ function sharingAfter(change: z.infer<typeof operation>, item: ManagedMcpServer 
   return next ? { sharing: next } : {};
 }
 
+function normalizeOAuth(
+  nextConfig: ManagedMcpServer["config"],
+  prevConfig: ManagedMcpServer["config"] | undefined,
+  secretInput: string | null | undefined,
+): { config: ManagedMcpServer["config"]; secretAction: "keep" | "clear" | { set: string } } {
+  if (!("url" in nextConfig) || !nextConfig.oauth) {
+    return {
+      config: nextConfig,
+      secretAction:
+        prevConfig && "url" in prevConfig && prevConfig.oauth?.hasClientSecret ? "clear" : "keep",
+    };
+  }
+  const prevOAuth = prevConfig && "url" in prevConfig ? prevConfig.oauth : undefined;
+  const sameClient = prevOAuth?.clientId === nextConfig.oauth.clientId;
+  let hasClientSecret = false;
+  let secretAction: "keep" | "clear" | { set: string } = "keep";
+  if (typeof secretInput === "string") {
+    hasClientSecret = true;
+    secretAction = { set: secretInput };
+  } else if (secretInput === null) {
+    hasClientSecret = false;
+    secretAction = "clear";
+  } else if (sameClient && prevOAuth?.hasClientSecret) {
+    hasClientSecret = true;
+    secretAction = "keep";
+  } else if (prevOAuth?.hasClientSecret) {
+    hasClientSecret = false;
+    secretAction = "clear";
+  }
+  const { hasClientSecret: _ignored, ...restOAuth } = nextConfig.oauth;
+  return {
+    config: {
+      ...nextConfig,
+      oauth: {
+        ...restOAuth,
+        ...(hasClientSecret ? { hasClientSecret: true } : {}),
+      },
+    },
+    secretAction,
+  };
+}
+
 export class ManagedMcpServers {
   private writes = Promise.resolve();
-  constructor(private readonly directory: string) {}
+  constructor(
+    private readonly directory: string,
+    private readonly secrets?: SecretValueStore,
+  ) {}
+
+  async clientSecret(id: string): Promise<string | undefined> {
+    return await this.secrets?.get(secretRef(id));
+  }
 
   private path(cwd?: string) {
     return join(
@@ -103,17 +176,28 @@ export class ManagedMcpServers {
       if (change.action === "add" ? !!item : item?.revision !== change.revision)
         throw new Error("The Hub server changed. Refresh and try again.");
       const next = current.filter((server) => server.name !== change.name);
-      const saved =
-        change.action === "remove"
-          ? undefined
-          : {
-              name: change.name,
-              id: item?.id ?? randomUUID(),
-              revision: randomUUID(),
-              config: "config" in change ? change.config : item!.config,
-              enabled: change.action === "setEnabled" ? change.enabled : (item?.enabled ?? true),
-              ...sharingAfter(change, item),
-            };
+      const id = item?.id ?? randomUUID();
+      let secretAction: "keep" | "clear" | { set: string } = "keep";
+      let saved: ManagedMcpServer | undefined;
+      if (change.action === "remove") {
+        if (item && "url" in item.config && item.config.oauth?.hasClientSecret)
+          secretAction = "clear";
+      } else {
+        let nextConfig = "config" in change ? change.config : item!.config;
+        if (change.action === "add" || change.action === "update") {
+          const normalized = normalizeOAuth(nextConfig, item?.config, change.oauthClientSecret);
+          nextConfig = normalized.config;
+          secretAction = normalized.secretAction;
+        }
+        saved = {
+          name: change.name,
+          id,
+          revision: randomUUID(),
+          config: nextConfig,
+          enabled: change.action === "setEnabled" ? change.enabled : (item?.enabled ?? true),
+          ...sharingAfter(change, item),
+        };
+      }
       if (saved) {
         if (next.some((server) => identity(server.config) === identity(saved.config)))
           throw new Error("This MCP server already has a connection in this scope.");
@@ -124,6 +208,12 @@ export class ManagedMcpServers {
       const path = this.path(cwd);
       await mkdir(dirname(path), { recursive: true });
       await authorize();
+      if (typeof secretAction === "object") {
+        if (!this.secrets) throw new Error("OAuth client secret storage is unavailable.");
+        await this.secrets.set(secretRef(id), secretAction.set);
+      } else if (secretAction === "clear") {
+        await this.secrets?.delete(secretRef(id));
+      }
       await writeFileAtomic(path, JSON.stringify(data.data, null, 2), { mode: 0o600 });
       return saved ?? { removed: true };
     };

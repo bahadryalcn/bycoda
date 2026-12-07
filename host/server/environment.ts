@@ -64,7 +64,6 @@ export function createEnvironmentRuntime(
     return [...dependencies.domainDispatcher.methods];
   }
   async function mobileAccessMetadata() {
-    // A phone listener fault leaves its routes out; it never fails environment.describe.
     const [lan, tailnet] = await Promise.all([
       dependencies.mobileLan.status({ includeNetworkHint: false }).catch(() => undefined),
       dependencies.mobileTailnet.status({ includeNetworkHint: false }).catch(() => undefined),

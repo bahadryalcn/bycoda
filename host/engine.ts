@@ -193,6 +193,7 @@ import { parseRemoteAttachments, resolveAttachments } from "./attachments/attach
 import { runHostShell } from "./execution/shell";
 import {
   assertShellOwnershipAvailable,
+  hasShellPhysicalOwner,
   reconcileShellOwnership,
   reserveShellOwnership,
 } from "./execution/shell-ownership";
@@ -1699,11 +1700,7 @@ export class HostEngine {
   private async initialize(managedOnly = false): Promise<void> {
     await this.store.ready;
     const store = this.store;
-    // A `!command` or task check that a stopped Host left behind must not fence its folder forever.
-    if (!managedOnly)
-      await reconcileShellOwnership(store).catch((error) =>
-        console.warn("Could not reconcile shell ownership:", error),
-      );
+    if (!managedOnly) await reconcileShellOwnership(store);
     const exactGitRewind = await this.exactGitRewindEnabled();
     // Provider dispatch is not transactional with SQLite. Never replay a send
     // automatically after a crash; its external effects may already exist.
@@ -1767,18 +1764,28 @@ export class HostEngine {
         continue;
       }
       let value = managedValue ?? (await store.session(state.id));
-      // A `!command` cannot outlive the host process that started it.
-      if (value.session.blocks.some((block) => block.shell?.running))
+      // Stale shell ownership records from earlier Host instances were reconciled above.
+      // Mark running shell blocks interrupted, and clear any prior terminationFailed lock
+      // once its physical owner has been proven retired.
+      const hasRunningShell = value.session.blocks.some((block) => block.shell?.running);
+      const canClearTerminationFailure =
+        value.session.blocks.some((block) => block.shell?.terminationFailed) &&
+        !(await hasShellPhysicalOwner(store, "session", value.session.id));
+      if (hasRunningShell || canClearTerminationFailure)
         value = await this.save(
           {
             ...value,
             session: {
               ...value.session,
-              blocks: value.session.blocks.map((block) =>
-                block.shell?.running
-                  ? interruptShellBlock(block, "Host restarted before this command finished.")
-                  : block,
-              ),
+              blocks: value.session.blocks.map((block) => {
+                if (block.shell?.running)
+                  return interruptShellBlock(block, "Host restarted before this command finished.");
+                if (canClearTerminationFailure && block.shell?.terminationFailed) {
+                  const { terminationFailed: _retired, ...rest } = block.shell;
+                  return { ...block, shell: rest };
+                }
+                return block;
+              }),
             },
           },
           { type: "shell.interrupted" },
@@ -5325,7 +5332,7 @@ export class HostEngine {
             : await this.shell(originalCwd, command);
         if (result.terminationFailed) {
           physicalUnknown = true;
-          await ownership.unknown(result.terminationFailed);
+          await ownership.unknown(result.terminationFailed, result.physicalIdentity);
         } else {
           await ownership.complete();
           physicalUnknown = false;

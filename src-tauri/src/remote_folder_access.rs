@@ -1,7 +1,7 @@
 //! Ephemeral read-only native folder access over the existing paired-host RPC.
 use super::{
-    read, rpc, store_path, stream_authenticated_get, HostStreamError, RemoteConnections,
-    StoredMachine,
+    authorization_failure, read, rpc, store_path, stream_authenticated_get, HostStreamError,
+    RemoteConnections, StoredMachine,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -89,6 +89,9 @@ impl Access {
                 })
                 .ok_or("The owning computer is not connected")?
         };
+        if machine.token.is_empty() {
+            return Err(authorization_failure("workspace.run", 401, None));
+        }
         let (endpoint, tunnel) = match &machine.ssh {
             Some(target) => {
                 let lease =

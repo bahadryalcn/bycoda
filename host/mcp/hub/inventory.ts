@@ -53,6 +53,13 @@ export type InventoryDefinition = {
   };
   overridesGlobal?: boolean;
   managed?: { name: string; scope: "user" | "project"; revision: string; enabled: boolean };
+  /** Secret-free pre-registered OAuth client metadata for managed HTTP servers. */
+  oauthClient?: {
+    clientId: string;
+    hasClientSecret?: boolean;
+    issuer?: string;
+    tokenEndpoint?: string;
+  };
 };
 
 const REFRESH_MS = 30_000;
