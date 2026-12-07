@@ -76,12 +76,14 @@ export function SheetGridView({
     return () => observer.disconnect();
   }, [name]);
 
+  const editingRow = editing?.row;
+  const editingColumn = editing?.column;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- moves DOM focus and selects text in the newly opened cell editor
   useEffect(() => {
-    if (!editing) return;
+    if (editingRow === undefined || editingColumn === undefined) return;
     inputRef.current?.focus();
     inputRef.current?.select();
-  }, [editing?.row, editing?.column]);
+  }, [editingRow, editingColumn]);
 
   const startCellEdit = (row: number, column: number, initial?: string) => {
     if (!editable || !onCellChange) return;

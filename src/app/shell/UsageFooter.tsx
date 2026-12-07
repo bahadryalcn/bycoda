@@ -410,9 +410,10 @@ export function UsageFooter({
         }
       : null,
   ];
-  const providerEntries = candidateEntries.filter(
-    (entry): entry is UsageProviderEntry => entry !== null,
-  );
+  const providerEntries: UsageProviderEntry[] = [];
+  for (const entry of candidateEntries) {
+    if (entry !== null) providerEntries.push(entry);
+  }
 
   const unifiedPopover = embedded || single;
   const rotating = embedded && !single && providerEntries.length > 1;

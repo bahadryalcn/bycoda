@@ -48,7 +48,6 @@ import {
   CircleHelp as LucideCircleHelp,
   Info as LucideInfo,
   CircleX as LucideCircleX,
-  CloudOff as LucideCloudOff,
   CloudUpload as LucideCloudUpload,
   Calendar as LucideCalendar,
   CalendarDays as LucideCalendarDays,
@@ -96,7 +95,6 @@ import {
   ListEnd as LucideListEnd,
   ListFilter as LucideListFilter,
   Loader as LucideLoader,
-  LoaderCircle as LucideLoaderCircle,
   KeyRound as LucideKeyRound,
   Lock as LucideLock,
   LockOpen as LucideLockOpen,
@@ -117,7 +115,6 @@ import {
   Strikethrough as LucideStrikethrough,
   Table as LucideTable,
   MoreHorizontal as LucideMoreHorizontal,
-  OctagonX as LucideOctagonX,
   Palette as LucidePalette,
   Pause as LucidePause,
   PanelBottom as LucidePanelBottom,
@@ -438,7 +435,6 @@ export const CircleDot = wrap(LucideCircleDot, "CircleDot");
 export const CircleHelp = wrap(LucideCircleHelp, "CircleHelp");
 export const Info = wrap(LucideInfo, "Info");
 export const CircleX = wrap(LucideCircleX, "CircleX");
-export const CloudOff = wrap(LucideCloudOff, "CloudOff");
 export const CloudUpload = wrap(LucideCloudUpload, "CloudUpload");
 export const Calendar = wrap(LucideCalendar, "Calendar");
 export const CalendarDays = wrap(LucideCalendarDays, "CalendarDays");
@@ -492,7 +488,6 @@ export const Loader = wrap(LucideLoader, "Loader");
 /**
  * @deprecated Pending state uses `Spinner` (`./Spinner`), or `LoadingText` for a status line.
  */
-export const LoaderCircle = wrap(LucideLoaderCircle, "LoaderCircle");
 export const KeyRound = wrap(LucideKeyRound, "KeyRound");
 export const Lock = wrap(LucideLock, "Lock");
 export const LockOpen = wrap(LucideLockOpen, "LockOpen");
@@ -517,7 +512,6 @@ export const Minus = wrap(LucideMinus, "Minus");
 export const Strikethrough = wrap(LucideStrikethrough, "Strikethrough");
 export const Table = wrap(LucideTable, "Table");
 export const MoreHorizontal = wrap(LucideMoreHorizontal, "MoreHorizontal");
-export const OctagonX = wrap(LucideOctagonX, "OctagonX");
 export const Palette = wrap(LucidePalette, "Palette");
 export const Pause = wrap(LucidePause, "Pause");
 export const PanelBottom = wrap(LucidePanelBottom, "PanelBottom");

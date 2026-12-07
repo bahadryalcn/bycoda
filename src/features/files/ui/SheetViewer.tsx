@@ -21,6 +21,8 @@ type State =
   | { status: "error"; problem: DocumentProblem };
 type SourceState = { source: object; state: State };
 
+const EMPTY_EDITS: SheetCellEdits = {};
+
 export default function SheetViewer({
   bytes,
   path,
@@ -53,7 +55,7 @@ export default function SheetViewer({
   );
   const state: State = loaded && loaded.source === source ? loaded.state : { status: "loading" };
   const active = chosen && chosen.source === source ? chosen.index : 0;
-  const edits = editsState && editsState.source === source ? editsState.edits : {};
+  const edits = editsState && editsState.source === source ? editsState.edits : EMPTY_EDITS;
   const extraDims = extraDimsState && extraDimsState.source === source ? extraDimsState.dims : {};
   const saveError =
     saveErrorState && saveErrorState.source === source ? saveErrorState.message : null;
@@ -162,7 +164,7 @@ export default function SheetViewer({
         edits: {
           ...base,
           [sheetIndex]: {
-            ...(base[sheetIndex] ?? {}),
+            ...base[sheetIndex],
             [`${row}:${column}`]: value,
           },
         },

@@ -8086,8 +8086,17 @@ fn git_blame_at_for(
     git_work_tree_checked(root)?;
     let relative = resolve_repo_path(root, relative)?;
     if sha.is_none()
-        && (git_run(root, &["--literal-pathspecs", "ls-files", "--error-unmatch", "--", &relative])
-            .is_none()
+        && (git_run(
+            root,
+            &[
+                "--literal-pathspecs",
+                "ls-files",
+                "--error-unmatch",
+                "--",
+                &relative,
+            ],
+        )
+        .is_none()
             || git_run(root, &["rev-parse", "--verify", "HEAD"]).is_none())
     {
         return Ok(Vec::new());
