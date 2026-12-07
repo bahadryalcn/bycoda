@@ -129,12 +129,16 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
       kind="error"
       title={summary}
       detail={noticeDetail}
-      extra={details}
       actions={
-        recovery?.retry ? (
-          <NoticeActionButton
-            action={{ label: t("Retry"), onClick: recovery.retry, pending: recovery.pending }}
-          />
+        details || recovery?.retry ? (
+          <>
+            {details}
+            {recovery?.retry ? (
+              <NoticeActionButton
+                action={{ label: t("Retry"), onClick: recovery.retry, pending: recovery.pending }}
+              />
+            ) : null}
+          </>
         ) : undefined
       }
       data-retry-failed-turn={recovery?.retry ? "" : undefined}

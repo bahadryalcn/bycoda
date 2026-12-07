@@ -14,10 +14,11 @@ import { CopyButton } from "./CopyButton";
 import { ChevronDown } from "./icons";
 import { OutputBlock } from "./OutputBlock";
 import { Popover } from "./Popover";
+import { Portal } from "./Portal";
 import { Text } from "./Text";
 
-/** NoticeCard provides `true` so ErrorDetails expands directly underneath inside the card. */
-export const errorDetailsInlineContext = createContext(false);
+/** NoticeCard provides a full-width footer host so ErrorDetails expands cleanly across the card. */
+export const errorDetailsInlineContext = createContext<HTMLElement | null>(null);
 
 /**
  * "Details" link that reveals the complete technical error text (selectable, scrollable, copyable)
@@ -55,7 +56,8 @@ export function ErrorDetails({
   className?: string;
 }) {
   const t = useT();
-  const inline = useContext(errorDetailsInlineContext);
+  const inlineHost = useContext(errorDetailsInlineContext);
+  const inline = inlineHost !== null;
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const inlineRegion = useRef<HTMLDivElement>(null);
@@ -82,7 +84,7 @@ export function ErrorDetails({
     node.addEventListener("keydown", onKeyDown);
     return () => node.removeEventListener("keydown", onKeyDown);
   }, [inline, open]);
-  const body = (
+  const popoverBody = (
     <>
       <div className="flex items-center justify-between gap-[var(--space-2)]">
         <Text size="secondary" tone="primary" weight="medium" truncate className="min-w-0">
@@ -99,12 +101,7 @@ export function ErrorDetails({
         />
       </div>
       {children}
-      <OutputBlock
-        aria-label={t("Error details")}
-        frame="filled"
-        scroll={inline}
-        className={inline ? "max-h-60 shrink-0" : "shrink-0"}
-      >
+      <OutputBlock aria-label={t("Error details")} frame="filled" className="shrink-0">
         {detail}
       </OutputBlock>
       {actions ? (
@@ -117,8 +114,9 @@ export function ErrorDetails({
       <Button
         ref={anchor}
         type="button"
-        variant="link"
-        layout="text"
+        variant={inline ? "ghost" : "link"}
+        size={inline ? "sm" : undefined}
+        layout={inline ? undefined : "text"}
         className={className}
         aria-label={name}
         aria-expanded={open}
@@ -147,16 +145,42 @@ export function ErrorDetails({
         />
       </Button>
       {open ? (
-        inline ? (
-          <div
-            ref={inlineRegion}
-            id={contentId}
-            role="region"
-            aria-label={name}
-            className="flex w-full min-w-0 basis-full flex-col gap-[var(--space-2)] pt-[var(--space-1)]"
-          >
-            {body}
-          </div>
+        inlineHost ? (
+          <Portal target={inlineHost}>
+            <div
+              ref={inlineRegion}
+              id={contentId}
+              role="region"
+              aria-label={name}
+              className="mt-1.5 flex min-w-0 flex-col gap-[var(--space-2)] border-t border-[var(--ui-card-border)] pt-2"
+            >
+              {children}
+              <div className="flex min-w-0 items-start gap-[var(--space-2)]">
+                <OutputBlock
+                  aria-label={t("Error details")}
+                  frame="none"
+                  scroll
+                  className="max-h-56 min-w-0 flex-1"
+                >
+                  {detail}
+                </OutputBlock>
+                <CopyButton
+                  type="button"
+                  iconOnly
+                  size="sm"
+                  className="shrink-0"
+                  label={t("Copy details")}
+                  resetKeys={[detail]}
+                  text={detail}
+                />
+              </div>
+              {actions ? (
+                <div className="flex flex-wrap items-center gap-[var(--space-2)]">
+                  {actions(close)}
+                </div>
+              ) : null}
+            </div>
+          </Portal>
         ) : (
           <Popover
             id={contentId}
@@ -173,7 +197,7 @@ export function ErrorDetails({
             variant="panel"
             className="flex flex-col gap-[var(--space-2)]"
           >
-            {body}
+            {popoverBody}
           </Popover>
         )
       ) : null}
