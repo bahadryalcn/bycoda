@@ -79,7 +79,7 @@ for (const theme of ["light"]) {
     expect(await notice.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.getByRole("button", { name: "Fail", exact: true }).click();
     await notice.getByRole("button", { name: /^Details/ }).click();
-    await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText(
+    await expect(page.getByRole("region", { name: /^Details/ })).toContainText(
       "Storage unavailable",
     );
     await page.keyboard.press("Escape");
@@ -90,7 +90,7 @@ for (const theme of ["light"]) {
     await page.getByRole("button", { name: "Keep worktree warning", exact: true }).click();
     await expect(notice).toContainText("Conversation deleted. Its worktree was kept.");
     await notice.getByRole("button", { name: /^Details/ }).click();
-    await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText(
+    await expect(page.getByRole("region", { name: /^Details/ })).toContainText(
       "Worktree cleanup unavailable",
     );
     await page.keyboard.press("Escape");

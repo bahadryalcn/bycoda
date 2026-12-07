@@ -1202,11 +1202,12 @@ html.theme-light[data-canvas-background="pure"] {
 /* Per-file local light/dark theme override for inspecting documents (Markdown, PDF, Office, code)
    without switching the rest of the application. */
 [data-surface-theme="light"] {
-  --theme-light-saturation: calc(var(--theme-saturation) * 0.2);
   --background-lightness: 98.6%;
   --ui-ground-lightness: 98.6%;
   --content-lightness: 13%;
-  --ui-tint-base: hsl(var(--theme-hue) var(--theme-light-saturation) var(--background-lightness));
+  --ui-tint-base: hsl(
+    var(--theme-hue) calc(var(--theme-saturation) * 0.2) var(--background-lightness)
+  );
   --ui-layer-base: var(--ui-tint-base);
   --color-background-base: var(--palette-canvasPureLight);
   --color-content: hsl(

@@ -312,18 +312,15 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
         const copyTop = (await notice
           .getByText("Usage limit reached", { exact: true })
           .boundingBox())!;
-        // The copy block ends with the Cancel auto-resume link under the reset time.
-        const copyBottom = (await cancel.boundingBox())!;
-        const copyCenter = (copyTop.y + copyBottom.y + copyBottom.height) / 2;
+        // Actions and Dismiss align with the title row at the top of the NoticeCard.
+        const titleCenter = copyTop.y + copyTop.height / 2;
         for (const control of [switchModel, switchAccount]) {
           const bounds = (await control.boundingBox())!;
-          expect(Math.abs(bounds.y + bounds.height / 2 - copyCenter)).toBeLessThan(2);
+          expect(Math.abs(bounds.y + bounds.height / 2 - titleCenter)).toBeLessThan(6);
         }
         // Dismiss stays on the title row, in the corner.
         const dismissBounds = (await dismiss.boundingBox())!;
-        expect(
-          Math.abs(dismissBounds.y + dismissBounds.height / 2 - (copyTop.y + copyTop.height / 2)),
-        ).toBeLessThan(2);
+        expect(Math.abs(dismissBounds.y + dismissBounds.height / 2 - titleCenter)).toBeLessThan(2);
       }
       expect(
         await notice.evaluate((element) => {

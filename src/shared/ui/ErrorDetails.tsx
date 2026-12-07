@@ -187,7 +187,7 @@ export function ErrorDetails({
             anchor={anchor}
             width={width}
             maxHeight={320}
-            align="start"
+            align="end"
             kind="dialog"
             aria-label={name}
             tabIndex={-1}

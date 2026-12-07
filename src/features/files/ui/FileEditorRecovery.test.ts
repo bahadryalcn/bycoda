@@ -289,7 +289,7 @@ function editor(mount: Mount) {
 }
 function action(mount: Mount, text: string) {
   const found = [...mount.container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent?.trim() === text,
+    (button) => button.textContent?.trim() === text || button.getAttribute("aria-label") === text,
   );
   expect(found).toBeDefined();
   return found!;

@@ -14,6 +14,7 @@ import {
   Underline,
 } from "../../../shared/ui/icons";
 import { t, useLocale } from "../../../shared/i18n/technical";
+import { errorText } from "../../../shared/lib/errors";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { loadDocx } from "../model/docxClient";
 import { buildUpdatedDocxBytes } from "../model/docxEdit";
@@ -160,7 +161,7 @@ function DocxPages({
       await onSaveBytes(updated);
       setDirty(false);
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : String(error));
+      setSaveError(errorText(error));
     } finally {
       setSaving(false);
     }

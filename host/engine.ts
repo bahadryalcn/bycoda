@@ -342,13 +342,17 @@ function isDelegationOnlyConfigure(
   const prev = session.modelSettings ?? {};
   const next = command.modelSettings ?? {};
   const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+  let changedDelegation = false;
   for (const key of keys) {
-    if (LIVE_DELEGATION_SETTINGS_KEYS.has(key)) continue;
+    if (LIVE_DELEGATION_SETTINGS_KEYS.has(key)) {
+      if (prev[key] !== next[key]) changedDelegation = true;
+      continue;
+    }
     if (prev[key] === next[key]) continue;
     if (key === "advisor" && next.advisor === "off" && next[CROSS_ADVISOR_KEY] === "null") continue;
     return false;
   }
-  return true;
+  return changedDelegation;
 }
 
 export function parseCommand(input: unknown): HostCommand {

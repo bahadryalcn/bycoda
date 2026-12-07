@@ -5,6 +5,7 @@ import { Text } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Plus, Save } from "../../../shared/ui/icons";
 import { t, useLocale } from "../../../shared/i18n/technical";
+import { errorText } from "../../../shared/lib/errors";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { documentProblemParts } from "../model/documentProblemText";
 import { columnLabel, documentProblem, type DocumentProblem } from "../model/documentViewer";
@@ -75,7 +76,7 @@ export default function SheetViewer({
     } catch (error) {
       setSaveErrorState({
         source,
-        message: error instanceof Error ? error.message : String(error),
+        message: errorText(error),
       });
     } finally {
       setSaving(false);
