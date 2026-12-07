@@ -559,7 +559,7 @@ test("selected code has a clickable chat action, shortcut and dismiss behavior",
   await page.screenshot({ path: info.outputPath("selected-code-chat-action.png") });
   await toolbar.getByRole("button").click();
   await expect(page.getByRole("textbox", { name: "Chat draft" })).toHaveValue(
-    "Explain this code\n\n@src/value.ts (lines 1-2)\n\n",
+    /\[value\.ts L1-2\]\(bycoda-citation:/,
   );
   await expect(toolbar).toHaveCount(0);
   await editor.click();
@@ -568,7 +568,7 @@ test("selected code has a clickable chat action, shortcut and dismiss behavior",
   await expect(toolbar).toBeVisible();
   await page.keyboard.press("Control+l");
   await expect(page.getByRole("textbox", { name: "Chat draft" })).toHaveValue(
-    "Explain this code\n\n@src/value.ts (lines 1-2)\n\n@src/value.ts (line 1)\n\n",
+    /\[value\.ts L1-2\]\(bycoda-citation:[\s\S]*\[value\.ts L1\]\(bycoda-citation:/,
   );
   await expect(toolbar).toHaveCount(0);
   await page.keyboard.press("Shift+ArrowDown");
@@ -611,6 +611,29 @@ test("a diff line comment opens inside the code, takes focus and adds to chat", 
   await expect(row).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Chat draft" })).toHaveValue(
     /bycoda-citation:.*Keep%20this/,
+  );
+  expect(errors).toEqual([]);
+});
+
+test("a regular file line comment opens inside the code and adds to chat", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/tests/browser/files/editor-selection.html?search=file", {
+    waitUntil: "domcontentloaded",
+  });
+  await page.locator(".cm-line").nth(1).hover();
+  const trigger = page.locator(".cm-gitHunkBtn[aria-label='Comment on line']");
+  await expect(trigger).toBeVisible();
+  await trigger.click();
+  const row = page.locator(".cm-content .cm-diffCommentBox");
+  await expect(row).toBeVisible();
+  const field = row.getByRole("textbox", { name: "Comment", exact: true });
+  await expect(field).toBeFocused();
+  await field.fill("Regular file note");
+  await field.press("Control+Enter");
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Chat draft" })).toHaveValue(
+    /\[value\.ts L2\]\(bycoda-citation:.*Regular%20file%20note/,
   );
   expect(errors).toEqual([]);
 });

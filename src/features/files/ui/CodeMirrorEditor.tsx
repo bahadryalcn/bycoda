@@ -75,7 +75,7 @@ import {
 import { editorTyping, tryExpandEmmet } from "../editor/editorEditing";
 import { EditorSelectionMenu, type EditorSelectionTarget } from "./EditorSelectionMenu";
 import { EditorContextMenu, type EditorContextTarget } from "./EditorContextMenu";
-import { editorCodeSelection, formatEditorSelectionReference } from "../model/editorSelection";
+import { editorCodeSelection, formatEditorSelectionCitation } from "../model/editorSelection";
 import { requestAddToChat } from "../../sessions/public/quoteDraft";
 import {
   diffActiveChunkIndex,
@@ -85,6 +85,7 @@ import {
   diffScrollToChunk,
   diffCommentBoxPlacement,
   editorGit,
+  editorLineComments,
   setDiffCommentBox,
   setGitOriginal,
 } from "../editor/editorGit";
@@ -737,7 +738,13 @@ function StandardCodeMirrorEditor({
         : [],
       // Text and undo/redo shared with other editors on this file, e.g. its review tab.
       editorSharedHistory(path, sharedDocument),
-      editorGitConfig.of(showDiffRef.current && !splitDiff ? editorGit(gitOptions) : []),
+      editorGitConfig.of(
+        splitDiff
+          ? []
+          : showDiffRef.current
+            ? editorGit(gitOptions)
+            : editorLineComments(setCommentTarget),
+      ),
       // Ahead of the line numbers, so the blame gutter is the leftmost one.
       editorBlameConfig.of(blameOnRef.current ? inlineBlameExtension : []),
       editorConflicts,
@@ -765,7 +772,7 @@ function StandardCodeMirrorEditor({
             run: (view) => {
               const selection = editorCodeSelection(view.state, commentPath);
               if (!selection) return false;
-              requestAddToChat(formatEditorSelectionReference(selection), "plain");
+              requestAddToChat(formatEditorSelectionCitation(selection), "plain");
               selectionMeasureVersion++;
               setSelectionTarget(null);
               return true;
@@ -1159,7 +1166,9 @@ function StandardCodeMirrorEditor({
     if (!view || splitDiff) return;
     applyExternalEditorUpdate(captureObserverRef.current, () => {
       view.dispatch({
-        effects: editorGitConfig.reconfigure(showDiff ? editorGit(gitOptions) : []),
+        effects: editorGitConfig.reconfigure(
+          showDiff ? editorGit(gitOptions) : editorLineComments(setCommentTarget),
+        ),
       });
       if (showDiff) {
         setGitOriginal(view, gitOriginalRef.current);
@@ -1323,8 +1332,8 @@ function StandardCodeMirrorEditor({
   // The selection menu never outlives the editor being active.
   if (!active && selectionTarget !== null) setSelectionTarget(null);
   if (!active && contextTarget !== null) setContextTarget(null);
-  // Comments attach to diff lines; leaving the unified diff drops the open form.
-  if ((!showDiff || splitDiff) && commentTarget !== null) setCommentTarget(null);
+  // Inline comments belong to the single-pane editor; switching to split diff drops the open form.
+  if (splitDiff && commentTarget !== null) setCommentTarget(null);
   const inlineComment =
     commentTarget !== null &&
     viewRef.current !== null &&

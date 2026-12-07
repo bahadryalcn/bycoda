@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { EditorSelection, EditorState } from "@codemirror/state";
-import { editorCodeSelection, formatEditorSelectionReference } from "./editorSelection";
+import {
+  editorCodeSelection,
+  formatEditorSelectionCitation,
+  formatEditorSelectionReference,
+} from "./editorSelection";
 
 describe("editorCodeSelection", () => {
   it.each([false, true])(
@@ -14,6 +18,7 @@ describe("editorCodeSelection", () => {
         path: "src/value.ts",
         startLine: 1,
         endLine: 2,
+        text: "first\nsecond\n",
       });
     },
   );
@@ -74,5 +79,48 @@ describe("formatEditorSelectionReference", () => {
         endLine: 5,
       }),
     ).toBe("`docs/read me.md` (lines 3-5)");
+  });
+});
+
+describe("formatEditorSelectionCitation", () => {
+  it("serializes a selected range as a file citation chip with start and end lines", () => {
+    const serialized = formatEditorSelectionCitation({
+      path: "G:/Projects/monocode/BycodaComposerEditorModule.kt",
+      startLine: 22,
+      endLine: 24,
+      text: 'Prop("theme") { view -> view.setTheme(value) }',
+    });
+    expect(serialized.startsWith("[BycodaComposerEditorModule.kt L22-24](bycoda-citation:")).toBe(
+      true,
+    );
+    const match = serialized.match(/\(bycoda-citation:([^)]+)\)$/);
+    expect(match).not.toBeNull();
+    expect(JSON.parse(decodeURIComponent(match![1]))).toMatchObject({
+      file: {
+        path: "G:/Projects/monocode/BycodaComposerEditorModule.kt",
+        line: 22,
+        endLine: 24,
+        kind: "context",
+      },
+      text: 'Prop("theme") { view -> view.setTheme(value) }',
+      comment: "",
+    });
+  });
+
+  it("omits endLine for a single-line selection and falls back when text is missing", () => {
+    const single = formatEditorSelectionCitation({
+      path: "src/value.ts",
+      startLine: 6,
+      endLine: 6,
+      text: "const x = 1;",
+    });
+    expect(single.startsWith("[value.ts L6](bycoda-citation:")).toBe(true);
+    expect(
+      formatEditorSelectionCitation({
+        path: "src/value.ts",
+        startLine: 6,
+        endLine: 6,
+      }),
+    ).toBe("@src/value.ts (line 6)");
   });
 });

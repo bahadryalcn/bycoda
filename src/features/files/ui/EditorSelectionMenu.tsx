@@ -5,7 +5,7 @@ import { t, useLocale } from "../../../shared/i18n/technical";
 import { useEffect, useRef } from "react";
 import { MessageSquarePlus } from "../../../shared/ui/icons";
 import { Popover, popupListClassName } from "../../../shared/ui/Popover";
-import { formatEditorSelectionReference, type EditorCodeSelection } from "../model/editorSelection";
+import { formatEditorSelectionCitation, type EditorCodeSelection } from "../model/editorSelection";
 import { requestAddToChat } from "../../sessions/public/quoteDraft";
 
 export type EditorSelectionTarget = EditorCodeSelection & {
@@ -57,7 +57,7 @@ export function EditorSelectionMenu({
         aria-keyshortcuts="Control+l Meta+l"
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => {
-          requestAddToChat(formatEditorSelectionReference(selection), "plain");
+          requestAddToChat(formatEditorSelectionCitation(selection), "plain");
           onDismiss();
         }}
       >

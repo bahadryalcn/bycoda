@@ -9,7 +9,7 @@ import { createEditorContextMenuItem } from "./editorContextMenuItem";
 import { ContextMenu, type ContextMenuItem } from "../../../shared/ui/ContextMenu";
 import { usePlatform } from "../../../shared/ui/shortcut";
 import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
-import { editorCodeSelection, formatEditorSelectionReference } from "../model/editorSelection";
+import { editorCodeSelection, formatEditorSelectionCitation } from "../model/editorSelection";
 import { requestAddToChat } from "../../sessions/public/quoteDraft";
 import {
   sharedRedo,
@@ -74,7 +74,7 @@ export function EditorContextMenu({
     if (id === "format" && writable()) target.format?.();
     if (id === "save" && writable()) target.save?.();
     if (id === "chat" && selection)
-      requestAddToChat(formatEditorSelectionReference(selection), "plain");
+      requestAddToChat(formatEditorSelectionCitation(selection), "plain");
     if (id === "copy" || id === "cut" || id === "paste") {
       const { doc, selection: ranges } = view.state;
       const stillCurrent = () =>

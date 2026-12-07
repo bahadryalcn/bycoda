@@ -247,12 +247,18 @@ const commentBoxField = StateField.define<{ box: DiffCommentBox | null; deco: De
   update(value, tr) {
     let box = value.box;
     for (const effect of tr.effects) if (effect.is(setDiffCommentBox)) box = effect.value;
-    const chunksChanged = tr.state.field(chunksField) !== tr.startState.field(chunksField, false);
+    const chunksChanged =
+      tr.state.field(chunksField, false) !== tr.startState.field(chunksField, false);
     if (box === value.box && !tr.docChanged && !chunksChanged) return value;
     return { box, deco: commentBoxDecorations(tr.state, box) };
   },
   provide: (field) => EditorView.decorations.from(field, (value) => value.deco),
 });
+
+/** Line-gutter comment button and inline comment box for ordinary files without a git diff. */
+export function editorLineComments(onComment: GitCommentHandler): Extension {
+  return [gitCommentFacet.of(onComment), commentBoxField, gitHunkActions, gitTheme];
+}
 
 export function editorGit(options?: {
   onStage?: GitStageHandler;
@@ -802,6 +808,7 @@ const gitHunkActions = ViewPlugin.fromClass(
     readonly revertButton: HTMLButtonElement;
     readonly stageButton: HTMLButtonElement;
     hover = -1;
+    hoverLineNumber: number | null = null;
     commentLine: UnifiedLine | null = null;
     busy = false;
 
@@ -831,16 +838,14 @@ const gitHunkActions = ViewPlugin.fromClass(
     }
 
     update(update: ViewUpdate) {
-      if (update.state.field(chunksField) !== update.startState.field(chunksField, false)) {
+      const chunksChanged =
+        update.state.field(chunksField, false) !== update.startState.field(chunksField, false);
+      if (chunksChanged) {
         this.hover = -1;
+        this.hoverLineNumber = null;
         this.commentLine = null;
       }
-      if (
-        update.docChanged ||
-        update.geometryChanged ||
-        update.viewportChanged ||
-        update.state.field(chunksField) !== update.startState.field(chunksField, false)
-      ) {
+      if (update.docChanged || update.geometryChanged || update.viewportChanged || chunksChanged) {
         this.sync();
       }
       this.stageButton.hidden = update.state.facet(gitStageFacet) == null;
@@ -860,10 +865,21 @@ const gitHunkActions = ViewPlugin.fromClass(
         this.sync();
         return;
       }
-      const index = hunkIndexAt(this.view, event.clientY);
+      const chunks = this.view.state.field(chunksField, false) ?? [];
+      const index = chunks.length ? hunkIndexAt(this.view, event.clientY) : -1;
       if (index !== this.hover) this.hover = index;
-      const chunk = this.view.state.field(chunksField)[index];
-      this.commentLine = chunk ? commentLineAt(this.view, chunk, event) : null;
+      const chunk = chunks[index];
+      if (chunk) {
+        this.hoverLineNumber = null;
+        this.commentLine = commentLineAt(this.view, chunk, event);
+      } else if (this.view.state.facet(gitCommentFacet) != null) {
+        const line = contextLineAt(this.view, event.clientY);
+        this.hoverLineNumber = line?.newNumber ?? null;
+        this.commentLine = line;
+      } else {
+        this.hoverLineNumber = null;
+        this.commentLine = null;
+      }
       this.sync();
     };
 
@@ -872,6 +888,7 @@ const gitHunkActions = ViewPlugin.fromClass(
         return;
       }
       this.hover = -1;
+      this.hoverLineNumber = null;
       this.commentLine = null;
       this.sync();
     };
@@ -883,8 +900,7 @@ const gitHunkActions = ViewPlugin.fromClass(
     onAction(event: Event, action: "comment" | "revert" | "stage") {
       event.preventDefault();
       event.stopPropagation();
-      const chunk = this.view.state.field(chunksField)[this.hover];
-      if (!chunk || this.busy) return;
+      if (this.busy) return;
       if (action === "comment") {
         const onComment = this.view.state.facet(gitCommentFacet);
         if (!onComment || !this.commentLine) return;
@@ -894,6 +910,9 @@ const gitHunkActions = ViewPlugin.fromClass(
         });
         return;
       }
+      const chunks = this.view.state.field(chunksField, false) ?? [];
+      const chunk = chunks[this.hover];
+      if (!chunk) return;
       const pos = widgetPos(this.view.state.doc, chunk);
       if (action === "revert") {
         revertChunkAt(this.view, pos);
@@ -909,33 +928,55 @@ const gitHunkActions = ViewPlugin.fromClass(
     }
 
     sync() {
-      const chunk = this.view.state.field(chunksField)[this.hover];
-      if (!chunk) {
-        this.bar.hidden = true;
-        return;
-      }
-      const bounds = hunkScreenBounds(this.view, chunk);
-      const gutter = this.view.dom.querySelector(".cm-gitGutter");
-      if (!bounds || !gutter) {
-        this.bar.hidden = true;
-        return;
-      }
-      const scroller = this.view.scrollDOM.getBoundingClientRect();
-      if (bounds.bottom < scroller.top || bounds.top > scroller.bottom) {
-        this.bar.hidden = true;
-        return;
-      }
+      const chunks = this.view.state.field(chunksField, false) ?? [];
+      const chunk = chunks[this.hover];
       const editor = this.view.dom.getBoundingClientRect();
-      const gutterRect = gutter.getBoundingClientRect();
-      this.bar.hidden = false;
-      this.stageButton.hidden = this.view.state.facet(gitStageFacet) == null;
-      this.commentButton.hidden =
-        this.view.state.facet(gitCommentFacet) == null || !this.commentLine;
-      const height = this.bar.offsetHeight;
-      const width = this.bar.offsetWidth;
-      const mid = (bounds.top + bounds.bottom) / 2;
-      this.bar.style.top = `${mid - editor.top - height / 2}px`;
-      this.bar.style.left = `${gutterRect.left - editor.left + (gutterRect.width - width) / 2}px`;
+      const scroller = this.view.scrollDOM.getBoundingClientRect();
+      if (chunk) {
+        const bounds = hunkScreenBounds(this.view, chunk);
+        const gutter = this.view.dom.querySelector(".cm-gitGutter");
+        if (!bounds || !gutter || bounds.bottom < scroller.top || bounds.top > scroller.bottom) {
+          this.bar.hidden = true;
+          return;
+        }
+        const gutterRect = gutter.getBoundingClientRect();
+        this.bar.hidden = false;
+        this.revertButton.hidden = false;
+        this.stageButton.hidden = this.view.state.facet(gitStageFacet) == null;
+        this.commentButton.hidden =
+          this.view.state.facet(gitCommentFacet) == null || !this.commentLine;
+        const height = this.bar.offsetHeight;
+        const width = this.bar.offsetWidth;
+        const mid = (bounds.top + bounds.bottom) / 2;
+        this.bar.style.top = `${mid - editor.top - height / 2}px`;
+        this.bar.style.left = `${gutterRect.left - editor.left + (gutterRect.width - width) / 2}px`;
+        return;
+      }
+      if (this.hoverLineNumber != null && this.view.state.facet(gitCommentFacet) != null) {
+        const bounds = lineScreenBounds(this.view, this.hoverLineNumber);
+        const gutter =
+          this.view.dom.querySelector(".cm-gitGutter") ??
+          this.view.dom.querySelector(".cm-lineNumbers");
+        if (!bounds || !gutter || bounds.bottom < scroller.top || bounds.top > scroller.bottom) {
+          this.bar.hidden = true;
+          return;
+        }
+        const gutterRect = gutter.getBoundingClientRect();
+        this.bar.hidden = false;
+        this.revertButton.hidden = true;
+        this.stageButton.hidden = true;
+        this.commentButton.hidden = !this.commentLine;
+        const height = this.bar.offsetHeight;
+        const width = this.bar.offsetWidth;
+        const mid = (bounds.top + bounds.bottom) / 2;
+        this.bar.style.top = `${mid - editor.top - height / 2}px`;
+        const left = gutter.classList.contains("cm-gitGutter")
+          ? gutterRect.left - editor.left + (gutterRect.width - width) / 2
+          : gutterRect.right - editor.left - width / 2;
+        this.bar.style.left = `${Math.max(0, left)}px`;
+        return;
+      }
+      this.bar.hidden = true;
     }
   },
 );
@@ -948,6 +989,34 @@ function hunkButton(label: string, svg: string) {
   button.setAttribute("aria-label", label);
   button.innerHTML = svg;
   return button;
+}
+
+function contextLineAt(view: EditorView, clientY: number): UnifiedLine | null {
+  const scroller = view.scrollDOM.getBoundingClientRect();
+  if (clientY < scroller.top || clientY > scroller.bottom) return null;
+  const y = clientY - scroller.top + view.scrollDOM.scrollTop;
+  const block = view.lineBlockAtHeight(y);
+  if (y < block.top || y > block.bottom) return null;
+  const line = view.state.doc.lineAt(block.from);
+  return {
+    kind: "context",
+    oldNumber: line.number,
+    newNumber: line.number,
+    text: line.text,
+  };
+}
+
+function lineScreenBounds(
+  view: EditorView,
+  lineNumber: number,
+): { top: number; bottom: number } | null {
+  if (lineNumber < 1 || lineNumber > view.state.doc.lines) return null;
+  const block = view.lineBlockAt(view.state.doc.line(lineNumber).from);
+  const scroller = view.scrollDOM.getBoundingClientRect();
+  return {
+    top: scroller.top + block.top - view.scrollDOM.scrollTop,
+    bottom: scroller.top + block.bottom - view.scrollDOM.scrollTop,
+  };
 }
 
 function hunkIndexAt(view: EditorView, clientY: number): number {

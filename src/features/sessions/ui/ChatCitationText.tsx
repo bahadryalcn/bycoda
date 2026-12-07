@@ -118,9 +118,11 @@ function FileCommentPill({ citation }: { citation: FileCommentCitation }) {
             <blockquote className={styles.quote}>
               <Text size="secondary">{citation.text}</Text>
             </blockquote>
-            <Text as="p" size="secondary" className={styles.comment}>
-              {citation.comment}
-            </Text>
+            {citation.comment ? (
+              <Text as="p" size="secondary" className={styles.comment}>
+                {citation.comment}
+              </Text>
+            ) : null}
           </div>
         </Popover>
       ) : null}
