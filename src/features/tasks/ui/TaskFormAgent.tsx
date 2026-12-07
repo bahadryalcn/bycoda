@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useT } from "../../../shared/i18n";
 import { carryCrossDelegation } from "../../../shared/model/host-contracts/delegation";
 import { TextareaField } from "../../../shared/ui/TextareaField";
@@ -16,9 +17,13 @@ import { TaskFormRow } from "./TaskFormFields";
 import { TaskModelChoiceField } from "./TaskModelChoiceField";
 
 type UpdateTask = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) => void;
+type AgentDraft = Pick<
+  TaskDraft,
+  "cwd" | "harness" | "model" | "modelChoice" | "modelSettings" | "providerAccountId"
+>;
 
 /** The worker model and its account settings, embedded in the target chip row. */
-export function TaskFormAgent({
+export const TaskFormAgent = memo(function TaskFormAgent({
   draft,
   update,
   onChange,
@@ -27,9 +32,9 @@ export function TaskFormAgent({
   localAccounts,
   defaultAccountFor,
 }: {
-  draft: TaskDraft;
+  draft: AgentDraft;
   update: UpdateTask;
-  onChange: (draft: TaskDraft) => void;
+  onChange: (patch: Partial<TaskDraft>) => void;
   target?: RemoteMachine;
   routingSupported: boolean;
   localAccounts: boolean;
@@ -55,7 +60,6 @@ export function TaskFormAgent({
             accountId={draft.providerAccountId}
             onChange={(harness, model, accountId) =>
               onChange({
-                ...draft,
                 harness,
                 model,
                 modelChoice: routingSupported ? { kind: "fixed" } : undefined,
@@ -84,7 +88,7 @@ export function TaskFormAgent({
       }
     />
   );
-}
+});
 
 export function TaskReviewerFields({ draft, update }: { draft: TaskDraft; update: UpdateTask }) {
   const t = useT();

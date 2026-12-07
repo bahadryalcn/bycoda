@@ -346,6 +346,14 @@ In queue lease tests, wait for the accepted run to settle before moving the
 fake clock and wait for the fixture's next provider start after advancing it.
 Polling with the same fake clock can time out before real checkpoint I/O finishes.
 
+### Task title typing exceeded the render budget
+
+- **What happened:** The worker model and account picker received the whole
+  draft and rendered again on every title edit.
+- **Rule:** Pass the picker and description field stable props for their own
+  fields and merge changes into the current draft. Verify title typing against
+  the existing render budget.
+
 ### Host tests that failed only on a loaded runner
 
 - **What happened:** Six Host tests failed on hosted runners and passed on a
