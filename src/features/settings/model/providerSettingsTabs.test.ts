@@ -4,8 +4,6 @@ it("routes every installation reveal and provider option to the Providers tab", 
   expect(PROVIDERS_TABS).toEqual(["providers", "defaults", "work"]);
   for (const id of [
     "harness-updates",
-    "bykit-instructions",
-    "bykit-status",
     "cli-path-codex",
     "cli-path-claude",
     "claude-hooks",
@@ -31,6 +29,8 @@ it("opens chat and subagent defaults inside Defaults for existing model links", 
     "models-delegation",
     "advisor",
     "image-models",
+    "bykit-instructions",
+    "bykit-status",
   ])
     expect(providersTabForSetting(id)).toBe("defaults");
 });

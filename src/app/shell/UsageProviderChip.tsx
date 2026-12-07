@@ -15,7 +15,15 @@ import { motionAttributes } from "../../shared/ui/Motion";
 import { UsageMeter as QuotaMeter } from "../../shared/ui/UsageMeter";
 import { useDismissPopover } from "../../shared/hooks/useDismissPopover";
 import { useFormat, useT } from "../../shared/i18n";
-import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   clampUsedPercent,
   formatResetCountdownWith,
@@ -84,11 +92,23 @@ import {
   useCachedRateLimits,
 } from "../../features/providers/model/rateLimitsCache";
 import { usageRenewalPending } from "../../features/providers/model/accountUsage";
-type UsageProviderChipProps = {
+export type UsageProviderChipProps = {
   limits: ProviderRateLimits;
   usageOnly?: boolean;
   /** One control wide (a rail or the title bar): the provider icon, marked only at a warning. */
   iconOnly?: boolean;
+  /** Compact sidebar-footer form: icon + peak percentage, always visible even in narrow sidebars. */
+  compactStat?: boolean;
+  /** Where the details Popover opens; collapsed rail uses `"right"`. */
+  popoverSide?: "top" | "right";
+  /** Controlled Popover state, so a rotating strip pauses while details are open. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** When the parent hosts a shared tabbed Popover, handle trigger clicks externally. */
+  expanded?: boolean;
+  onTriggerClick?: () => void;
+  /** Optional provider tab bar shown at the top of the Popover. */
+  providerSwitcher?: ReactNode;
   now: number;
   presentation?: { harness: HarnessId; label: string; sourceLabel?: string };
   accounts?: ProviderAccount[];
@@ -103,12 +123,30 @@ type UsageProviderChipProps = {
   refreshing?: boolean;
 };
 export function UsageProviderChip(props: UsageProviderChipProps) {
-  const { limits, now, accounts = [], accountId, presentation, iconOnly = false } = props;
+  const {
+    limits,
+    now,
+    accounts = [],
+    accountId,
+    presentation,
+    iconOnly = false,
+    compactStat = false,
+    open: controlledOpen,
+    onOpenChange,
+    expanded,
+    onTriggerClick,
+  } = props;
   const t = useT();
   const format = useFormat();
   const showRemaining = useShowRemainingUsage();
   const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = (next: boolean | ((current: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(open) : next;
+    if (controlledOpen === undefined) setUncontrolledOpen(resolved);
+    onOpenChange?.(resolved);
+  };
   // Browsing usage never changes the account pinned to a conversation.
   const [usageAccountId, setUsageAccountId] = useState<string | null>(null);
   const loading =
@@ -128,6 +166,12 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
   const dismiss = useDismissPopover(setOpen, trigger);
   // Without room for the percentages the icon alone carries a warning or limit.
   const attention = disconnected ? "warning" : usageAttentionTone(peakUsedPercent(limits));
+  const peakWindow = windows.reduce<UsageWindowEntry | undefined>(
+    (best, entry) => (!best || entry.window.usedPercent > best.window.usedPercent ? entry : best),
+    undefined,
+  );
+  const compactTone =
+    attention === "danger" ? "danger" : attention === "warning" ? "warning" : "secondary";
   return (
     <>
       <Button
@@ -139,17 +183,17 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
         padding={{ inline: "xs" }}
         className="min-w-0 shrink-0 gap-1 whitespace-nowrap"
         aria-label={t("{p0} usage details", { p0: providerLabel })}
-        aria-expanded={open}
+        aria-expanded={onTriggerClick ? Boolean(expanded) : open}
         aria-haspopup="dialog"
         tooltip={
           tooltip ||
           errorNote ||
           (disconnected ? t("Not connected") : loading ? t("Loading usage…") : t("Usage details"))
         }
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => (onTriggerClick ? onTriggerClick() : setOpen((value) => !value))}
       >
         <HarnessIcon harness={iconHarness} className="icon-sm shrink-0" />
-        {attention ? (
+        {attention && !compactStat ? (
           <span
             data-usage-attention={attention}
             className={iconOnly ? "inline-flex" : "hidden @max-[13rem]/usage:inline-flex"}
@@ -157,7 +201,37 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
             <StatusDot tone={attention} appearance="solid" />
           </span>
         ) : null}
-        {iconOnly ? null : (
+        {iconOnly ? null : compactStat ? (
+          loading ? (
+            <Text size="inherit" tone="muted" className="tabular-nums">
+              …
+            </Text>
+          ) : disconnected ? (
+            <StatusDot tone="warning" appearance="solid" />
+          ) : peakWindow ? (
+            <Text
+              as="span"
+              size="inherit"
+              tone={compactTone}
+              weight={attention ? "medium" : undefined}
+              className="tabular-nums"
+              data-compact=""
+              data-tone={attention || undefined}
+              data-usage-attention={attention || undefined}
+            >
+              {formatUsagePercentWith(
+                showRemaining
+                  ? 100 - clampUsedPercent(peakWindow.window.usedPercent)
+                  : peakWindow.window.usedPercent,
+                format,
+              )}
+            </Text>
+          ) : (
+            <Text size="inherit" tone="muted" className="tabular-nums">
+              –
+            </Text>
+          )
+        ) : (
           <>
             {accounts.length > 1 && activeAccount ? (
               <span className="inline-flex min-w-0 items-center gap-1 @max-[40rem]/usage:hidden">
@@ -185,7 +259,7 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
           </>
         )}
       </Button>
-      {open ? (
+      {!onTriggerClick && open ? (
         <UsageProviderDetails
           {...props}
           trigger={trigger}
@@ -201,7 +275,7 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
 /**
  * Popover body: view, reset and sign-in state start fresh on each open, without a reset effect.
  */
-function UsageProviderDetails({
+export function UsageProviderDetails({
   limits,
   now,
   accounts = [],
@@ -216,13 +290,15 @@ function UsageProviderDetails({
   refreshing = false,
   presentation,
   usageOnly = false,
+  popoverSide = "top",
+  providerSwitcher,
   trigger,
   dismiss,
   close,
   usageAccountId,
   setUsageAccountId,
 }: UsageProviderChipProps & {
-  trigger: RefObject<HTMLButtonElement | null>;
+  trigger: RefObject<HTMLElement | null>;
   dismiss: (reason: string) => void;
   close: () => void;
   usageAccountId: string | null;
@@ -337,8 +413,8 @@ function UsageProviderDetails({
   return (
     <Popover
       anchor={trigger}
-      side="top"
-      align="start"
+      side={popoverSide}
+      align={popoverSide === "right" ? "end" : "start"}
       gap={7}
       width={340}
       maxHeight={460}
@@ -349,6 +425,7 @@ function UsageProviderDetails({
       variant="panel"
     >
       <Text as="div" size="inherit" tone="primary">
+        {providerSwitcher ? <div className="mbe-2">{providerSwitcher}</div> : null}
         {canBrowseUsage || (!showUsageHeader && refreshButton) ? (
           <div className="mbe-1.5 flex items-start gap-1">
             {canBrowseUsage ? (

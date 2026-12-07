@@ -5,7 +5,6 @@ import { useGracedFailure } from "../../connections/public/transientFailure";
 import { useReloadOnReconnect } from "../../connections/public/useReloadOnReconnect";
 import { Text as UiText } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { Tooltip } from "../../../shared/ui/Tooltip";
 import { t, useLocale } from "../../../shared/i18n/technical";
 import { ExternalLink, Folder, Save } from "../../../shared/ui/icons";
 import { Button } from "../../../shared/ui/Button";
@@ -70,7 +69,9 @@ type ReviewBase = {
 };
 import { displayPath } from "../../../shared/lib/paths";
 import type { EditorNavigation, OpenFileFn } from "../../search/model/search";
-import { MarkdownDocumentPreview } from "../../sessions/public/MarkdownDocumentPreview";
+import { FilePathLabel } from "./FilePathLabel";
+import { MarkdownEditablePreview } from "./MarkdownEditablePreview";
+import { SurfaceThemeToggle, useSurfaceTheme } from "./SurfaceThemeToggle";
 
 import {
   detectLineEnding,
@@ -222,6 +223,11 @@ export function FileEditor({
   const html = /\.html?$/i.test(basename(path));
   const viewKind = fileViewKind(path);
   const saveRequestRef = useRef<((parent?: EditorWorkTicket) => Promise<boolean>) | null>(null);
+  const replaceRangeRef = useRef<((from: number, to: number, insert: string) => void) | null>(null);
+  const { surfaceTheme, effectiveTheme, toggle: toggleSurfaceTheme } = useSurfaceTheme(documentId);
+  const applyPreviewRange = useCallback((from: number, to: number, insert: string) => {
+    replaceRangeRef.current?.(from, to, insert);
+  }, []);
   const editorAdmissionRef = useRef<MountedEditorObserver | null>(null);
   const requestSave = useCallback(async () => {
     if (manualSaveRef.current || !saveRequestRef.current) return;
@@ -1432,29 +1438,22 @@ export function FileEditor({
 
   renderedDocumentRef.current = documentId;
   const hasMarkdownShell = Boolean(markdown || svg || html || viewKind);
-  const saveProps = {
-    size: "sm",
-    variant: dirty || saveState.status === "error" ? "secondary" : "ghost",
-    shortcut: "Mod+S",
-    disabled: editorClosure.closed() || (!dirty && saveState.status !== "error"),
-    disabledReason: editorClosure.closed() ? t("Preparing checkpoint…") : t("No unsaved changes"),
-    loading: saveState.status === "saving",
-    onClick: () => void requestSave(),
-    className: "shrink-0",
-  } as const;
-  // Document views share one toolbar row, so Save is an icon there.
-  const saveAction = hasMarkdownShell ? (
-    <Button {...saveProps} iconOnly label={t("Save")}>
-      <Save className="icon-sm" />
-    </Button>
-  ) : (
+  const saveAction = (
     <Button
-      {...saveProps}
-      aria-label={t("Save")}
-      loadingLabel={t("Saving…")}
-      startIcon={<Save className="icon-sm" />}
+      size="sm"
+      variant="ghost"
+      tone={saveState.status === "error" ? "danger" : dirty ? "accent" : "neutral"}
+      iconOnly
+      label={t("Save")}
+      tooltip={t("Save")}
+      shortcut="Mod+S"
+      disabled={editorClosure.closed() || (!dirty && saveState.status !== "error")}
+      disabledReason={editorClosure.closed() ? t("Preparing checkpoint…") : t("No unsaved changes")}
+      loading={saveState.status === "saving"}
+      onClick={() => void requestSave()}
+      className="shrink-0"
     >
-      {t("Save")}
+      <Save className="icon-sm" />
     </Button>
   );
   const revealAction = (
@@ -1495,13 +1494,7 @@ export function FileEditor({
       <ExternalLink className="icon-sm" />
     </Button>
   );
-  const pathLabel = (
-    <Tooltip label={path} when={path === relativePath ? "overflow" : "always"}>
-      <UiText size="inherit" tone="inherit" truncate className="min-w-0 flex-1 font-mono">
-        {relativePath}
-      </UiText>
-    </Tooltip>
-  );
+  const pathLabel = <FilePathLabel displayPath={relativePath} fullPath={path} />;
   const saveStatusText = editorClosure.closed()
     ? t("Preparing checkpoint…")
     : saveState.status === "saving"
@@ -1557,6 +1550,7 @@ export function FileEditor({
     onSave: save,
     onPeerSaved: peerSaved,
     saveRequestRef,
+    replaceRangeRef,
     onStageGit: showDiff && gitDiff?.kind === "unstaged" ? stageGit : undefined,
     onDocumentChange: captureDraft,
     captureObserver: editorClosure,
@@ -1714,9 +1708,13 @@ export function FileEditor({
                   {chromeAction}
                 </>
               ) : null}
-              <InlineBlameToggle reason={footerBlameReason} />
+              {mode === "source" ? <InlineBlameToggle reason={footerBlameReason} /> : null}
             </>
           }
+          viewControls={
+            <SurfaceThemeToggle effectiveTheme={effectiveTheme} onToggle={toggleSurfaceTheme} />
+          }
+          surfaceTheme={surfaceTheme}
           preview={
             markdown ? (
               <PreviewSelection
@@ -1725,12 +1723,13 @@ export function FileEditor({
                 contentVersion={draft}
               >
                 <FilePreviewSearch active={active && mode === "preview"} contentVersion={draft}>
-                  <MarkdownDocumentPreview
+                  <MarkdownEditablePreview
                     text={draft}
                     documentPath={path}
                     metadataLabel={t("Properties")}
                     cwd={cwd}
                     onOpenFile={onOpenFile}
+                    onReplaceRange={applyPreviewRange}
                   />
                 </FilePreviewSearch>
               </PreviewSelection>
@@ -1787,20 +1786,22 @@ export function FileEditor({
             {pathLabel}
             {saveStatus}
             <InlineBlameToggle reason={footerBlameReason} />
+            <SurfaceThemeToggle effectiveTheme={effectiveTheme} onToggle={toggleSurfaceTheme} />
             {showDiff ? (
               <>
                 <Divider orientation="vertical" inset="sm" decorative />
                 <span ref={setDiffToolbar} className="contents" />
               </>
             ) : null}
-            <Divider orientation="vertical" inset="sm" decorative />
             {saveAction}
           </UiText>
-          <CodeMirrorEditor
-            key={sourceEditorKey}
-            {...fileSourceEditorProps(sourceEditorContract, { active, shown })}
-            toolbarTarget={showDiff ? { stat: diffStat, nav: diffToolbar } : undefined}
-          />
+          <div data-surface-theme={surfaceTheme} className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <CodeMirrorEditor
+              key={sourceEditorKey}
+              {...fileSourceEditorProps(sourceEditorContract, { active, shown })}
+              toolbarTarget={showDiff ? { stat: diffStat, nav: diffToolbar } : undefined}
+            />
+          </div>
         </>
       )}
       {chromeError ? (

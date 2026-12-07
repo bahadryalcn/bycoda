@@ -236,12 +236,14 @@ function BooleanPreference({
   id,
   label,
   description,
+  info,
   dependsOn,
   preference,
 }: {
   id: string;
   label: string;
   description?: string;
+  info?: ReactNode;
   dependsOn?: boolean;
   preference: Preference<boolean>;
 }) {
@@ -252,6 +254,7 @@ function BooleanPreference({
       label={label}
       description={description}
       descriptionVisible={!!description}
+      info={info}
       dependsOn={dependsOn}
       modified={value !== preference.defaultValue}
       onReset={() => save(preference.defaultValue)}
@@ -673,11 +676,11 @@ export function BykitSettingsPage() {
   }, []);
   const { badge, description: statusDescription } = bykitReadinessView(readiness);
   return (
-    <Group title={t("Agent behavior")}>
+    <Group title={t("Agent behavior")} layout="full">
       <BooleanPreference
         id="bykit-instructions"
         label={t("Tell agents to use bykit")}
-        description={t(
+        info={t(
           "Agents and subagents receive OS-tailored bykit guidance for code exploration, diffs, long command output, structured data and safe edits. The Host bundles bykit ahead of any copy you installed. Applies to the next agent turn.",
         )}
         preference={toolPreferences.bykitInstructions}

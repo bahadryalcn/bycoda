@@ -1199,6 +1199,96 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-activity-dock-filter: blur(var(--ui-activity-dock-blur)) saturate(1.4) brightness(1.04);
 }
 
+/* Per-file local light/dark theme override for inspecting documents (Markdown, PDF, Office, code)
+   without switching the rest of the application. */
+[data-surface-theme="light"] {
+  --theme-light-saturation: calc(var(--theme-saturation) * 0.2);
+  --background-lightness: 98.6%;
+  --ui-ground-lightness: 98.6%;
+  --content-lightness: 13%;
+  --ui-tint-base: hsl(var(--theme-hue) var(--theme-light-saturation) var(--background-lightness));
+  --ui-layer-base: var(--ui-tint-base);
+  --color-background-base: var(--palette-canvasPureLight);
+  --color-content: hsl(
+    var(--theme-hue) calc(var(--theme-saturation) * 0.35) var(--content-lightness)
+  );
+  --ui-text-secondary: color-mix(in srgb, var(--color-content) 82%, var(--ui-tint-base));
+  --ui-text-disabled: color-mix(in srgb, var(--color-content) 55%, var(--ui-tint-base));
+  --ui-text-muted: color-mix(in oklab, var(--ui-text-secondary) 78%, var(--ui-tint-base));
+  --ui-surface-muted: color-mix(in oklab, var(--color-content) 4%, var(--color-background-base));
+  --ui-surface: color-mix(in oklab, var(--color-content) 3%, var(--ui-tint-base));
+  --ui-surface-raised: var(--palette-canvasPureLight);
+  --ui-surface-panel: var(--color-background-base);
+  --ui-chat-canvas: var(--color-background-base);
+  --ui-workspace-canvas: var(--color-background-base);
+  --ui-workspace-panel: var(--ui-surface-panel);
+  --ui-workspace-reading: var(--ui-surface);
+  --ui-workspace-reading-base: var(--color-background-base);
+  --ui-workspace-reading-chat: var(--ui-chat-canvas);
+  --ui-workspace-reading-panel: var(--ui-surface-panel);
+  --ui-workspace-reading-muted: var(--ui-surface-muted);
+  --ui-workspace-canvas-muted: var(--ui-surface-muted);
+  --ui-workspace-canvas-chat: var(--ui-chat-canvas);
+  --ui-workspace-canvas-surface: var(--ui-surface);
+  --ui-pane-border: color-mix(in oklab, var(--color-content) 11%, var(--color-background-base));
+  --ui-control-border: color-mix(in oklab, var(--color-content) 40%, var(--ui-surface-muted));
+  --color-stroke: color-mix(in srgb, var(--color-content) 12%, transparent);
+  --ui-editor-gutter-text: var(--ui-text-muted);
+  --ui-editor-gutter-active-text: var(--color-content);
+  --ui-editor-active-line: color-mix(in srgb, var(--color-content) 4%, transparent);
+  --link-color: var(--palette-hsl_211_92pct_40pct);
+  --color-markdown-heading: var(--palette-hexbe185d);
+  color-scheme: light;
+  background-color: var(--color-background-base);
+  color: var(--color-content);
+}
+
+[data-surface-theme="dark"] {
+  --background-lightness: 7%;
+  --ui-ground-lightness: 7%;
+  --content-lightness: 92%;
+  --ui-tint-base: hsl(var(--theme-hue) var(--theme-saturation) var(--background-lightness));
+  --ui-layer-base: var(--ui-tint-base);
+  --color-background-base: var(--palette-canvasPureDark);
+  --color-content: hsl(var(--theme-hue) var(--theme-saturation) var(--content-lightness));
+  --ui-text-secondary: color-mix(in srgb, var(--color-content) 82%, var(--ui-tint-base));
+  --ui-text-disabled: color-mix(in srgb, var(--color-content) 55%, var(--ui-tint-base));
+  --ui-text-muted: color-mix(in oklab, var(--ui-text-secondary) 78%, var(--ui-tint-base));
+  --ui-surface-muted: color-mix(in oklab, var(--color-content) 5%, var(--ui-layer-base));
+  --ui-surface: color-mix(in oklab, var(--color-content) 9%, var(--ui-layer-base));
+  --ui-surface-raised: color-mix(in oklab, var(--color-content) 13%, var(--ui-layer-base));
+  --ui-surface-panel: var(--color-background-base);
+  --ui-chat-canvas: var(--color-background-base);
+  --ui-workspace-canvas: var(--color-background-base);
+  --ui-workspace-panel: var(--ui-surface-panel);
+  --ui-workspace-reading: var(--ui-surface);
+  --ui-workspace-reading-base: var(--color-background-base);
+  --ui-workspace-reading-chat: var(--ui-chat-canvas);
+  --ui-workspace-reading-panel: var(--ui-surface-panel);
+  --ui-workspace-reading-muted: var(--ui-surface-muted);
+  --ui-workspace-canvas-muted: var(--ui-surface-muted);
+  --ui-workspace-canvas-chat: var(--ui-chat-canvas);
+  --ui-workspace-canvas-surface: var(--ui-surface);
+  --ui-pane-border: color-mix(in oklab, var(--color-content) 10%, var(--ui-layer-base));
+  --ui-control-border: color-mix(in oklab, var(--color-content) 40%, var(--ui-surface-muted));
+  --color-stroke: color-mix(in srgb, var(--color-content) 12%, transparent);
+  --ui-editor-gutter-text: var(--ui-text-muted);
+  --ui-editor-gutter-active-text: var(--color-content);
+  --ui-editor-active-line: color-mix(in srgb, var(--color-content) 4%, transparent);
+  color-scheme: dark;
+  background-color: var(--color-background-base);
+  color: var(--color-content);
+}
+
+/* Explicit dark reading mode on PDF pages inverts white paper for low-glare reading;
+   light mode (and default) keeps crisp white PDF pages. */
+[data-surface-theme="dark"] [data-pdf-canvas] {
+  filter: invert(0.92) hue-rotate(180deg);
+}
+[data-surface-theme="light"] [data-pdf-canvas] {
+  filter: none;
+}
+
 /* Native ranges keep their text readable; transparent overlay editors below
    retain their own glyph handling and PDF keeps its more specific rule. */
 ::selection {

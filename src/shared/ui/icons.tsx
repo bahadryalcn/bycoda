@@ -27,6 +27,9 @@ import {
   Link2 as LucideLink2,
   ListOrdered as LucideListNumbered,
   Lightbulb as LucideAiIdea,
+  Moon as LucideMoon,
+  Sun as LucideSun,
+  Underline as LucideUnderline,
   CaseSensitive as LucideCaseSensitive,
   MessageSquareText as LucideChatting,
   Check as LucideCheck,
@@ -610,3 +613,6 @@ export const FlaskConical = wrap(LucideFlaskConical, "FlaskConical");
 export const X = wrap(LucideX, "X");
 export const Zap = wrap(LucideZap, "Zap");
 export const Turtle = wrap(LucideTurtle, "Turtle");
+export const Sun = wrap(LucideSun, "Sun");
+export const Moon = wrap(LucideMoon, "Moon");
+export const Underline = wrap(LucideUnderline, "Underline");

@@ -6,6 +6,7 @@ import { Button } from "../../../../shared/ui/Button";
 import { ButtonGroup } from "../../../../shared/ui/ButtonGroup";
 import { InlineMessage } from "../../../../shared/ui/InlineError";
 import { Text } from "../../../../shared/ui/Text";
+import { TextField } from "../../../../shared/ui/TextField";
 import { SlidersHorizontal, Sparkles } from "../../../../shared/ui/icons";
 import { HarnessIcon } from "../../../../shared/ui/identity/HarnessIcon";
 import { useModelSource } from "../../../sessions/public/modelSource";
@@ -21,6 +22,7 @@ import {
   rulePlan,
   setupCandidates,
   type SetupCandidate,
+  type SetupDefaultsPlan,
 } from "../../model/smartSetup";
 import {
   planSmartSetup,
@@ -36,12 +38,14 @@ type SetupMethod = "rules" | "ai";
 export function SmartSetupAction({
   variant = "secondary",
   onEdit,
+  onApplyDefaults,
   catalogChoices,
   choice,
   onChoice,
 }: {
   variant?: "primary" | "secondary";
   onEdit: (operation: (draft: OrderDraft) => OrderDraft) => boolean;
+  onApplyDefaults?: (defaults: SetupDefaultsPlan) => void;
   catalogChoices: SetupCandidate[];
   choice?: ModelRoutingTarget;
   onChoice: (choice: ModelRoutingTarget | undefined) => void;
@@ -52,9 +56,11 @@ export function SmartSetupAction({
   const [running, setRunning] = useState<SetupMethod>();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [planner, setPlanner] = useState<string>();
+  const [userPrompt, setUserPrompt] = useState("");
   const [result, setResult] = useState<
     Pick<SmartSetupResult, "plannedBy" | "failure"> & {
       method: SetupMethod;
+      defaultsUpdated?: boolean;
     }
   >();
   const abort = useRef<AbortController | null>(null);
@@ -64,7 +70,7 @@ export function SmartSetupAction({
   const allowedHarnesses = REMOTE_PROVIDERS.filter(canRunHarnessTextPrompt);
   const automatic = useQuery({
     queryKey: ["routing-setup-planner", source.id, allowedHarnesses, catalogChoices],
-    queryFn: async () => (await resolveSetupPlanner(catalogChoices)) ?? null,
+    queryFn: async () => (await resolveSetupPlanner(catalogChoices, source)) ?? null,
     enabled: !choice,
     retry: false,
   });
@@ -94,7 +100,8 @@ export function SmartSetupAction({
 
   async function run(method: SetupMethod) {
     if (abort.current) return;
-    const plannerTarget = selected ?? null;
+    const plannerTarget = choice ?? automatic.data ?? undefined;
+    const trimmedPrompt = userPrompt.trim();
     const controller = new AbortController();
     abort.current = controller;
     setRunning(method);
@@ -119,6 +126,9 @@ export function SmartSetupAction({
             ? await planSmartSetup(candidates, names, {
                 signal: controller.signal,
                 planner: plannerTarget,
+                ...(choice ? {} : { plannerPinned: false }),
+                ...(trimmedPrompt ? { userPrompt: trimmedPrompt } : {}),
+                source,
                 onPlanner: (label) => {
                   if (!controller.signal.aborted) setPlanner(label);
                 },
@@ -131,8 +141,12 @@ export function SmartSetupAction({
     abort.current = null;
     setRunning(undefined);
     if (edit(proposal, failure) && proposal) {
+      const defaultsUpdated = Boolean(method === "ai" && proposal.plan.defaults && onApplyDefaults);
+      if (method === "ai" && proposal.plan.defaults) {
+        onApplyDefaults?.(proposal.plan.defaults);
+      }
       const { plannedBy, failure: plannerFailure } = proposal;
-      setResult({ method, plannedBy, failure: plannerFailure });
+      setResult({ method, plannedBy, failure: plannerFailure, defaultsUpdated });
     }
   }
 
@@ -250,19 +264,43 @@ export function SmartSetupAction({
           </Button>
         ) : null}
       </div>
+      <TextField
+        label={t("AI setup instructions")}
+        hideLabel
+        fieldVariant="compact"
+        placeholder={t(
+          "Optional instructions for AI (e.g. prefer Opus for coding, keep Haiku for fast jobs)…",
+        )}
+        value={userPrompt}
+        disabled={Boolean(running)}
+        onChange={(event) => setUserPrompt(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && !running && (choice || !automatic.isPending)) {
+            event.preventDefault();
+            void run("ai");
+          }
+        }}
+      />
       <Text size="caption" tone="secondary">
         {t("Fills models, groups and jobs in one draft.")}
       </Text>
       {result ? (
         <InlineMessage tone={fallback ? "warning" : "success"}>
           {result.plannedBy
-            ? t("Draft planned by {p0}", { p0: result.plannedBy })
+            ? result.defaultsUpdated
+              ? t("Draft planned by {p0}. Defaults updated.", { p0: result.plannedBy })
+              : t("Draft planned by {p0}", { p0: result.plannedBy })
             : result.failure
               ? result.failure.reason === "timeout"
                 ? t("{p0} timed out. Rules prepared the draft.", { p0: result.failure.planner })
-                : t("{p0} could not complete the plan. Rules prepared the draft.", {
-                    p0: result.failure.planner,
-                  })
+                : result.failure.detail
+                  ? t("{p0} could not complete the plan ({p1}). Rules prepared the draft.", {
+                      p0: result.failure.planner,
+                      p1: result.failure.detail,
+                    })
+                  : t("{p0} could not complete the plan. Rules prepared the draft.", {
+                      p0: result.failure.planner,
+                    })
               : fallback
                 ? t("Rules prepared the draft. No planning model was available.")
                 : t("Rules prepared the draft.")}

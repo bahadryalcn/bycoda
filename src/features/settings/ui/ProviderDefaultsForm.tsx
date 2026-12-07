@@ -52,14 +52,14 @@ import { ProviderDefaultExtras, inheritedChoiceLabel } from "./ProviderDefaultEx
 import { Group, Row, Select, Toggle } from "../../../shared/ui/settings";
 
 /**
- * Rows that choose the advisor, image models, subagents and their limit, shown together in this
- * order: the single helpers first, then the subagent rows.
+ * Rows that choose subagents, their effort ceiling, advisor and image models, shown together in
+ * this order: subagents first as the primary delegation control, then the single helpers.
  */
 const DELEGATION_ORDER: readonly string[] = [
-  CROSS_ADVISOR_KEY,
-  IMAGE_MODELS_KEY,
   CROSS_SUBAGENTS_KEY,
   CROSS_SUBAGENT_MAX_EFFORT_KEY,
+  CROSS_ADVISOR_KEY,
+  IMAGE_MODELS_KEY,
 ];
 const isDelegationSetting = (setting: { id: string }) => DELEGATION_ORDER.includes(setting.id);
 const delegationRows = (settings: readonly ModelSetting[]) =>

@@ -1,8 +1,23 @@
 // @vitest-environment happy-dom
-import { expect, it, vi } from "vitest";
-import { saveDefaultsTargets, saveDefaultsTargetsWithDelegation } from "./providerDefaultsSave";
+import { beforeEach, expect, it, vi } from "vitest";
+import {
+  saveDefaultsDraft,
+  saveDefaultsTargets,
+  saveDefaultsTargetsWithDelegation,
+} from "./providerDefaultsSave";
+import { prepareDefaultsDraft } from "./providerDefaultsSupport";
 import { EMPTY_MODEL_ROUTING } from "../../../shared/model/host-contracts/model-routing";
 import { EMPTY_DRAFT, type DefaultsTarget } from "./providerDefaultsDraft";
+import {
+  accountSessionDefaults,
+  loadGlobalSessionDefaults,
+  saveAccountSessionDefaults,
+} from "../../sessions/public/providerSessionDefaults";
+import { saveDefaultModel, setHarnessModels } from "../../sessions/public/models";
+
+beforeEach(() => {
+  localStorage.clear();
+});
 
 it("attempts every target, reports partial refusal, and retries only failed targets", () => {
   const targets: DefaultsTarget[] = [
@@ -85,4 +100,133 @@ it("project targets and older Hosts keep renderer-only saves", async () => {
   expect(
     (await saveDefaultsTargetsWithDelegation(draft, [{ kind: "global" }], undefined, save)).failed,
   ).toEqual([]);
+});
+
+it("clears conflicting account overrides on Global All providers saves while preserving model and untouched extras", () => {
+  saveAccountSessionDefaults("claude", "work", {
+    model: "claude-opus-4-6",
+    effort: "low",
+    runtimeMode: "auto",
+    extras: { fast: "false", context: "1m" },
+  });
+  saveAccountSessionDefaults("codex", "personal", {
+    model: "gpt-5.4",
+    effort: "medium",
+    extras: { serviceTier: "default" },
+  });
+
+  const outcome = saveDefaultsDraft(
+    {
+      providerScope: "all",
+      accounts: {},
+      providers: {
+        claude: { effort: "high", runtimeMode: "full-access", extras: { fast: "true" } },
+        codex: { effort: "high", runtimeMode: "full-access", extras: { serviceTier: "fast" } },
+      },
+    },
+    { kind: "global" },
+  );
+  expect(outcome).toEqual({ state: "saved" });
+  expect(loadGlobalSessionDefaults().claude).toEqual({
+    effort: "high",
+    runtimeMode: "full-access",
+    extras: { fast: "true" },
+  });
+  expect(loadGlobalSessionDefaults().codex).toEqual({
+    effort: "high",
+    runtimeMode: "full-access",
+    extras: { serviceTier: "fast" },
+  });
+  expect(accountSessionDefaults("claude", "work")).toEqual({
+    model: "claude-opus-4-6",
+    extras: { context: "1m" },
+  });
+  expect(accountSessionDefaults("codex", "personal")).toEqual({
+    model: "gpt-5.4",
+  });
+});
+
+it("keeps account overrides intact on single-provider Global saves", () => {
+  saveAccountSessionDefaults("claude", "work", {
+    model: "claude-opus-4-6",
+    effort: "low",
+  });
+
+  const outcome = saveDefaultsDraft(
+    {
+      accounts: {},
+      providers: { claude: { effort: "high" } },
+    },
+    { kind: "global" },
+  );
+  expect(outcome).toEqual({ state: "saved" });
+  expect(accountSessionDefaults("claude", "work")).toEqual({
+    model: "claude-opus-4-6",
+    effort: "low",
+  });
+});
+
+it("uses configured default models and provider-wide settings in prepareDefaultsDraft", () => {
+  setHarnessModels("codex", [
+    { id: "codex:basic", name: "Basic", harness: "codex", settings: [] },
+    {
+      id: "codex:configured",
+      name: "Configured",
+      harness: "codex",
+      settings: [
+        {
+          id: "reasoningEffort",
+          label: "Reasoning",
+          kind: "select",
+          value: "medium",
+          options: [
+            { value: "low", label: "Low" },
+            { value: "high", label: "High" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "codex:fast-capable",
+      name: "Fast Capable",
+      harness: "codex",
+      settings: [
+        {
+          id: "serviceTier",
+          label: "Service Tier",
+          kind: "select",
+          value: "default",
+          options: [
+            { value: "default", label: "Standard" },
+            { value: "fast", label: "Fast" },
+          ],
+        },
+      ],
+    },
+  ]);
+  try {
+    saveDefaultModel("codex", "codex:configured");
+    const prepared = prepareDefaultsDraft(
+      {
+        providerScope: "all",
+        accounts: {},
+        providers: {
+          claude: {
+            effort: "high",
+            extras: { fast: "true" },
+          },
+        },
+      },
+      "claude",
+      ["claude", "codex"],
+      { kind: "global" },
+    );
+    expect(prepared.skipped).toEqual([]);
+    expect(prepared.draft.providers.codex).toEqual({
+      effort: "high",
+      extras: { serviceTier: "fast" },
+    });
+  } finally {
+    setHarnessModels("codex", []);
+  }
 });

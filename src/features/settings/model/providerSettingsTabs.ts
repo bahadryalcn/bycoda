@@ -16,13 +16,13 @@ export function providersTabForSetting(id: string | null): ProvidersTab | undefi
       "advisor",
       "subagent-max-effort",
       "image-models",
+      "bykit-instructions",
+      "bykit-status",
     ].includes(id)
   )
     return "defaults";
   if (
     id === "harness-updates" ||
-    id === "bykit-instructions" ||
-    id === "bykit-status" ||
     id.startsWith("cli-path-") ||
     id === "enabled-models" ||
     id === "ollama-models" ||

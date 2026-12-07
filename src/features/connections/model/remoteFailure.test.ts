@@ -108,6 +108,18 @@ describe("classifyRemoteError", () => {
       ),
     ).toBe(false);
   });
+  it("presents a clean summary for RPC_WS_REMOTE Host read failed while keeping raw details", () => {
+    const raw =
+      "RPC_WS_REMOTE: Host read failed. The operation outcome is unknown; reconcile its command receipt before retrying.";
+    expect(presentRemoteError(raw, { explicit: true })).toBe("Couldn’t load from the machine");
+    expect(describeRemoteError(raw)).toEqual({
+      message: "Couldn’t load from the machine",
+      details: raw,
+    });
+    expect(presentRemoteError("RPC_WS_REMOTE: Custom refusal", { explicit: true })).toBe(
+      "Custom refusal",
+    );
+  });
   it.each([
     "Machine is unreachable. Check the host and SSH tunnel, then reconnect.",
     "SSH connection failed: Permission denied. Open Settings → Machines and reconnect to check access.",

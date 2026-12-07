@@ -69,7 +69,7 @@ with unsaved changes asks: **Save and leave**,
 While a save is committing, wait for it to finish before leaving or discarding.
 
 Above the Jobs, Models & order, Groups and Limits tabs, **Set up with rules** uses the built-in rules. The planning model beside **Set up with AI** (**Automatic** until you pick one) opens
-to change the model, account, effort or speed.
+to change the model, account, effort or speed, and an optional instructions field lets you guide the AI plan. On this computer's Host, **Set up with AI** can also update the **Defaults** draft.
 You can cancel a running setup. Both actions prepare a draft for review before **Save changes**.
 With an empty model list, Automatic models opens on **Models & order**; **Jobs** can
 still bind fixed models without building a model order.
@@ -112,8 +112,9 @@ still bind fixed models without building a model order.
     to edit its caps. When the Host can attribute usage, **Plan share by job** estimates how much of each account's 5-hour or
     weekly window the biggest jobs used, from the quota readings that Host recorded.
 - **Defaults** manages what new conversations start with (provider, account, model,
-  effort, permissions and provider extras) and, in **Helpers and delegation**, the
-  subagents, advisor, subagent effort ceiling and image models. This is the only place
+  effort, permissions and provider extras), **Helpers and delegation** (subagents, subagent
+  effort ceiling, advisor and image models) and **Agent behavior** (bykit instructions and
+  Host readiness) at the bottom. This is the only place
   to edit them. With **All projects** selected, **Applies to** picks **All providers**
   (one shared value for every provider) or the selected provider (its own values). Going
   back to **All providers** drops that provider's own values. An account's values come
@@ -172,7 +173,7 @@ descriptions with the keyboard or touch; hovering is optional. A locked setting,
 its window while auto-compact is off or extras while the conversation is updating, names
 its reason on hover.
 
-The Defaults tab shows Chat defaults first, then Advisor, Image models, Subagents and Subagent max effort.
+The Defaults tab shows Chat defaults first, then Subagents, Subagent max effort, Advisor and Image models, followed by Agent behavior.
 These controls scroll together. Selected image and subagent models remain readable
 alongside their removal actions. Auto-compact window uses a slider in 50K-token steps;
 its first position restores Default. Codex starts at 50K, Claude Code at its native

@@ -207,10 +207,13 @@ import {
 } from "./skills/provider-command";
 import { savedPromptWords } from "./sessions/saved-prompt";
 import {
+  CROSS_ADVISOR_KEY,
+  CROSS_DELEGATION_KEYS,
   DELEGATION_CHAT_ONLY_KEY,
   DELEGATION_PARENT_KEY,
   decodeDelegationParent,
 } from "../src/shared/model/host-contracts/delegation";
+import { IMAGE_MODELS_KEY } from "../src/shared/model/host-contracts/image-models";
 import {
   delegatedChatOnlyHistory,
   privateDelegateDirectory,
@@ -319,6 +322,33 @@ function isStoppableRunningItem(block: Session["blocks"][number] | undefined): b
   if (block.approval && !block.approval.decided) return false;
   if (block.agentRun) return block.agentRun.endedAt === undefined;
   return block.tool.background === true;
+}
+
+const LIVE_DELEGATION_SETTINGS_KEYS = new Set<string>([...CROSS_DELEGATION_KEYS, IMAGE_MODELS_KEY]);
+
+function isDelegationOnlyConfigure(
+  session: HostSession["session"],
+  command: Extract<HostCommand, { type: "configure" }>,
+): boolean {
+  const harness = command.harness ?? session.harness;
+  if (harness !== session.harness) return false;
+  if (command.model !== session.model) return false;
+  if (command.runtimeMode !== session.runtimeMode) return false;
+  if (
+    command.providerAccountId !== undefined &&
+    (command.providerAccountId ?? "default") !== (session.providerAccountId ?? "default")
+  )
+    return false;
+  const prev = session.modelSettings ?? {};
+  const next = command.modelSettings ?? {};
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+  for (const key of keys) {
+    if (LIVE_DELEGATION_SETTINGS_KEYS.has(key)) continue;
+    if (prev[key] === next[key]) continue;
+    if (key === "advisor" && next.advisor === "off" && next[CROSS_ADVISOR_KEY] === "null") continue;
+    return false;
+  }
+  return true;
 }
 
 export function parseCommand(input: unknown): HostCommand {
@@ -3027,6 +3057,7 @@ export class HostEngine {
           await this.managedWorkspace(await this.store.session(command.sessionId));
         let effect: ((saved: HostSession) => void) | undefined;
         let steerWait: { runId: string; rowId: string } | undefined;
+        let delegationOnlyConfigure = false;
         const { receipt, saved } = await this.store.transaction(async () => {
           let value: HostSession;
           if (command.type === "create") {
@@ -3129,99 +3160,110 @@ export class HostEngine {
               assertSessionFolder(value.session);
             const provider = this.provider(value.session.harness);
             if (command.type === "configure") {
-              if (value.status === "running")
-                throw new Error("Wait for the current turn before changing settings");
-              const harness = command.harness ?? value.session.harness;
-              assertModelProvider(harness, command.model);
-              this.provider(harness);
-              const plan = planComposerSwitch(value.session, harness);
-              const changedHarness = value.session.harness !== harness;
-              const inheritedAccount =
-                plan.kind === "revert"
-                  ? plan.restoreProviderAccountId
-                  : changedHarness
-                    ? undefined
-                    : value.session.providerAccountId;
-              const selectedAccount =
-                command.providerAccountId === undefined
-                  ? inheritedAccount
-                  : command.providerAccountId === null
-                    ? undefined
-                    : await assertHostProviderAccount(harness, command.providerAccountId);
-              const changedAccount =
-                command.providerAccountId !== undefined &&
-                (selectedAccount ?? "default") !== (inheritedAccount ?? "default");
-              const configured = value.session;
-              value = {
-                ...value,
-                session: {
-                  ...value.session,
-                  harness,
-                  model: command.model,
-                  modelSettings: command.modelSettings,
-                  runtimeMode: command.runtimeMode,
-                  ...(changedHarness
-                    ? {
-                        providerSessionId: undefined,
-                        providerAccountId: undefined,
-                        context: undefined,
-                        usageLimit: undefined,
-                      }
-                    : {}),
-                  ...(plan.kind === "arm" ? { pendingSwitch: plan.pending } : {}),
-                  ...(plan.kind === "empty" ? { pendingSwitch: undefined } : {}),
-                  ...(plan.kind === "revert"
-                    ? {
-                        pendingSwitch: undefined,
-                        providerSessionId: plan.restoreProviderSessionId,
-                        providerAccountId: plan.restoreProviderAccountId,
-                      }
-                    : {}),
-                  ...(command.providerAccountId === undefined
-                    ? {}
-                    : { providerAccountId: selectedAccount }),
-                  ...(changedAccount
-                    ? { providerSessionId: undefined, context: undefined, usageLimit: undefined }
-                    : {}),
-                },
-              };
-              // A limit kept across a model change on the same account belongs to the model
-              // it stopped: record that origin so the notice offers to continue now instead
-              // of resuming at the reset. Switching back to the limited model drops it again.
-              if (value.session.usageLimit)
+              if (value.status === "running") {
+                if (!isDelegationOnlyConfigure(value.session, command))
+                  throw new Error("Wait for the current turn before changing settings");
+                delegationOnlyConfigure = true;
                 value = {
                   ...value,
                   session: {
                     ...value.session,
-                    usageLimit: usageLimitAfterTargetChange(configured, value.session),
+                    modelSettings: command.modelSettings,
                   },
                 };
-              if (
-                changedAccount &&
-                !changedHarness &&
-                !value.session.pendingSwitch &&
-                value.session.blocks.some((block) => block.role === "user") &&
-                // A handoff that already waits for a new provider session serves this account too.
-                (configured.providerSessionId || !pendingHandoff(value.session))
-              ) {
+              } else {
+                const harness = command.harness ?? value.session.harness;
+                assertModelProvider(harness, command.model);
+                this.provider(harness);
+                const plan = planComposerSwitch(value.session, harness);
+                const changedHarness = value.session.harness !== harness;
+                const inheritedAccount =
+                  plan.kind === "revert"
+                    ? plan.restoreProviderAccountId
+                    : changedHarness
+                      ? undefined
+                      : value.session.providerAccountId;
+                const selectedAccount =
+                  command.providerAccountId === undefined
+                    ? inheritedAccount
+                    : command.providerAccountId === null
+                      ? undefined
+                      : await assertHostProviderAccount(harness, command.providerAccountId);
+                const changedAccount =
+                  command.providerAccountId !== undefined &&
+                  (selectedAccount ?? "default") !== (inheritedAccount ?? "default");
+                const configured = value.session;
                 value = {
                   ...value,
-                  session: appendNextHandoff(
-                    value.session,
+                  session: {
+                    ...value.session,
                     harness,
-                    harness,
-                    buildDeterministicHandoff(value.session),
-                  ),
+                    model: command.model,
+                    modelSettings: command.modelSettings,
+                    runtimeMode: command.runtimeMode,
+                    ...(changedHarness
+                      ? {
+                          providerSessionId: undefined,
+                          providerAccountId: undefined,
+                          context: undefined,
+                          usageLimit: undefined,
+                        }
+                      : {}),
+                    ...(plan.kind === "arm" ? { pendingSwitch: plan.pending } : {}),
+                    ...(plan.kind === "empty" ? { pendingSwitch: undefined } : {}),
+                    ...(plan.kind === "revert"
+                      ? {
+                          pendingSwitch: undefined,
+                          providerSessionId: plan.restoreProviderSessionId,
+                          providerAccountId: plan.restoreProviderAccountId,
+                        }
+                      : {}),
+                    ...(command.providerAccountId === undefined
+                      ? {}
+                      : { providerAccountId: selectedAccount }),
+                    ...(changedAccount
+                      ? { providerSessionId: undefined, context: undefined, usageLimit: undefined }
+                      : {}),
+                  },
                 };
-              }
-              if (plan.kind === "revert" && plan.restoreProviderSessionId && !changedAccount) {
-                effect = (saved) =>
-                  this.provider(saved.session.harness).bind(
-                    saved.session.id,
-                    plan.restoreProviderSessionId!,
-                    saved.session.cwd,
-                    saved.session.providerAccountId,
-                  );
+                // A limit kept across a model change on the same account belongs to the model
+                // it stopped: record that origin so the notice offers to continue now instead
+                // of resuming at the reset. Switching back to the limited model drops it again.
+                if (value.session.usageLimit)
+                  value = {
+                    ...value,
+                    session: {
+                      ...value.session,
+                      usageLimit: usageLimitAfterTargetChange(configured, value.session),
+                    },
+                  };
+                if (
+                  changedAccount &&
+                  !changedHarness &&
+                  !value.session.pendingSwitch &&
+                  value.session.blocks.some((block) => block.role === "user") &&
+                  // A handoff that already waits for a new provider session serves this account too.
+                  (configured.providerSessionId || !pendingHandoff(value.session))
+                ) {
+                  value = {
+                    ...value,
+                    session: appendNextHandoff(
+                      value.session,
+                      harness,
+                      harness,
+                      buildDeterministicHandoff(value.session),
+                    ),
+                  };
+                }
+                if (plan.kind === "revert" && plan.restoreProviderSessionId && !changedAccount) {
+                  effect = (saved) =>
+                    this.provider(saved.session.harness).bind(
+                      saved.session.id,
+                      plan.restoreProviderSessionId!,
+                      saved.session.cwd,
+                      saved.session.providerAccountId,
+                    );
+                }
               }
             } else if (command.type === "draft") {
               if (value.status === "running" || value.session.blocks.some((block) => block.draft))
@@ -4440,7 +4482,8 @@ export class HostEngine {
         }
         const live = this.live.get(saved.session.id);
         if (live) live.value = saved;
-        if (command.type === "configure") this.sessionApprovalGrants.end(saved.session.id);
+        if (command.type === "configure" && !delegationOnlyConfigure)
+          this.sessionApprovalGrants.end(saved.session.id);
         // A receipt means durable host acceptance, not provider completion.
         if (effect) {
           const dispatch = async () => {

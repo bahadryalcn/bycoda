@@ -326,6 +326,7 @@ function PdfPages({ doc }: { doc: PDFDocumentProxy }) {
           variant="ghost"
           iconOnly
           label={t("Zoom out")}
+          tooltip={t("Zoom out")}
           onClick={() => zoomBy(1 / ZOOM_STEP)}
         >
           <Minus className="icon-xs" strokeWidth={1.75} />
@@ -338,6 +339,7 @@ function PdfPages({ doc }: { doc: PDFDocumentProxy }) {
           variant="ghost"
           iconOnly
           label={t("Zoom in")}
+          tooltip={t("Zoom in")}
           onClick={() => zoomBy(ZOOM_STEP)}
         >
           <Plus className="icon-xs" strokeWidth={1.75} />
@@ -580,7 +582,7 @@ function PdfPage({
         } as React.CSSProperties
       }
     >
-      <canvas ref={canvasRef} className="block h-full w-full" />
+      <canvas ref={canvasRef} data-pdf-canvas="" className="block h-full w-full" />
       <div ref={textRef} className="pdf-text-layer" />
       {error && !errorShownCentrally && (
         // A page frame shrinks with zoom: a one-line row with its retry fits where a message page clips.

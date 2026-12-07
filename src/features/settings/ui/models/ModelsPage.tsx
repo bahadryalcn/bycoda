@@ -28,7 +28,14 @@ import {
 } from "../../../providers/public/providerAccounts";
 import { getAllRateLimits, subscribeRateLimits } from "../../../providers/public/rateLimitsCache";
 import { signedOutAccountKeys } from "../../../sessions/public/modelPickerData";
-import { effectiveDefaultProvider } from "../../model/defaultChoice";
+import {
+  effectiveDefaultChoice,
+  effectiveDefaultProvider,
+  withDefaultAccount,
+  withDefaultEffort,
+  withDefaultModel,
+  withDefaultProvider,
+} from "../../model/defaultChoice";
 import {
   inheritedProjectProviderKey,
   loadOwnProjectProviderSettings,
@@ -54,6 +61,7 @@ import {
   selectionValue,
   targetStoreKey,
   targetValue,
+  type DefaultsDraft,
   type DefaultsTarget,
 } from "../../model/providerDefaultsDraft";
 import { defaultsDraftChanges } from "./defaultsChanges";
@@ -68,6 +76,7 @@ import { prepareDefaultsDraft } from "../../model/providerDefaultsSupport";
 import { defaultsSource } from "../../model/providerDefaultsMapping";
 import { DefaultChoiceGroup } from "../DefaultChoiceGroup";
 import { ProviderDefaultsPanel } from "../ProviderDefaultsPanel";
+import { BykitSettingsPage } from "../ToolSettings";
 import { ProviderDefaultsScope, defaultsScopeInfo } from "../providerDefaultsTargetsPicker";
 import { ProviderDefaultsSaveBar, type DefaultsSaveState } from "../ProviderDefaultsSaveBar";
 import { hasProjectOverrides } from "../providerDefaultsScope";
@@ -77,10 +86,11 @@ import {
   settingDomId,
   useLeaveGuard,
 } from "../../../../shared/ui/settings";
-import { ModelOrderSettings } from "../../../model-routing/public/settings";
 import {
+  ModelOrderSettings,
   useRetainedTransaction,
   retainedTransactionValue,
+  type SetupDefaultsPlan,
 } from "../../../model-routing/public/settings";
 import { useModelRoutingHost } from "./modelRoutingHost";
 import { HostModelSource } from "../../../connections/public/HostModelSource";
@@ -225,6 +235,7 @@ export function ModelsPage({
   const orderedHarnesses = [...HARNESSES].sort(
     (left, right) => Number(isHarnessAvailable(right)) - Number(isHarnessAvailable(left)),
   );
+  const visibleHarnesses = orderedHarnesses.filter((harness) => !hiddenGlobally.includes(harness));
   const changes = defaultsDraftChanges(draft, setDraft);
   const signedOut = signedOutAccountKeys(rateLimits);
   const usable = orderedHarnesses.filter((id) => usableProvider(id, hiddenGlobally, signedOut));
@@ -238,6 +249,28 @@ export function ModelsPage({
       Object.keys(draft.accounts).map((key) => parseAccountDraftKey(key).harness),
     ),
   );
+  const applySetupDefaults = (defaults: SetupDefaultsPlan) => {
+    let next = retainedTransactionValue<DefaultsDraft>(`${transactionKey}:draft`) ?? draft;
+    if (defaults.defaultProvider) {
+      next = withDefaultProvider(next, targets, defaults.defaultProvider);
+    }
+    for (const [harness, accountId] of Object.entries(defaults.defaultAccounts ?? {}) as [
+      HarnessId,
+      string | undefined,
+    ][]) {
+      if (accountId) next = withDefaultAccount(next, targets, harness, accountId);
+    }
+    for (const [harness, settings] of Object.entries(defaults.providers ?? {}) as [
+      HarnessId,
+      { model?: string; effort?: string } | undefined,
+    ][]) {
+      if (!settings) continue;
+      const choice = effectiveDefaultChoice(target, next, harness);
+      if (settings.model) next = withDefaultModel(next, targets, choice, settings.model);
+      if (settings.effort) next = withDefaultEffort(next, targets, choice, settings.effort);
+    }
+    setDraft(next);
+  };
   const saveDraft = async () => {
     if (retainedTransactionValue<boolean>(`${transactionKey}:saving`)) return false;
     // Defaults are desktop-local: only a still-running probe holds the save back, so a failing
@@ -254,10 +287,9 @@ export function ModelsPage({
       ? prepareDefaultsDraft(
           draft,
           defaultsSource(draft, activeProvider, defaultProvider),
-          orderedHarnesses.filter(
-            (harness) => isHarnessAvailable(harness) && !hiddenGlobally.includes(harness),
-          ),
+          visibleHarnesses,
           target,
+          { hostDelegation: delegation.supported },
         )
       : { draft };
     setSaving(true);
@@ -357,6 +389,7 @@ export function ModelsPage({
                 <ModelOrderSettings
                   machineId={pickedRouting.data.machineId}
                   supported={pickedRouting.data.supported}
+                  onApplyDefaults={scope.entry?.isLocal ? applySetupDefaults : undefined}
                 />
               </HostModelSource>
             ) : null}
@@ -421,15 +454,14 @@ export function ModelsPage({
             },
           }}
         />
+        {tab === "defaults" ? <BykitSettingsPage /> : null}
         {tab === "defaults" ? (
           <ProviderDefaultsSaveBar
             draft={draft}
             onDraftChange={setDraft}
             activeProvider={defaultsSource(draft, activeProvider, defaultProvider)}
             target={target}
-            providers={orderedHarnesses.filter(
-              (harness) => isHarnessAvailable(harness) && !hiddenGlobally.includes(harness),
-            )}
+            providers={visibleHarnesses}
             changes={changes}
             saveState={saveState}
             saving={saving}

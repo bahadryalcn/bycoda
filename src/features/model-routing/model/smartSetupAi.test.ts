@@ -1,6 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
 
-const provider = vi.hoisted(() => ({ run: vi.fn(), resolve: vi.fn() }));
+const provider = vi.hoisted(() => ({
+  run: vi.fn(),
+  resolve: vi.fn(),
+  available: vi.fn<(harness: string) => boolean>(() => true),
+  titleChoice: vi.fn<() => unknown>(() => undefined),
+}));
 vi.mock("../../../integrations/harness/core/registry", () => ({
   runHarnessTextPrompt: provider.run,
   canRunHarnessTextPrompt: () => true,
@@ -12,6 +17,11 @@ vi.mock("../../sessions/public/models", () => ({
 vi.mock("../../sessions/public/modelDisplayName", () => ({
   modelDisplayName: (model: string) => model,
 }));
+vi.mock("../../sessions/public/modelSource", () => ({
+  LOCAL_MODEL_SOURCE: {
+    available: (harness: string) => provider.available(harness),
+  },
+}));
 vi.mock("../../providers/public/providerAccounts", () => ({
   DEFAULT_PROVIDER_ACCOUNT_ID: "default",
   supportsProviderAccounts: () => true,
@@ -22,14 +32,20 @@ vi.mock("../../providers/public/providerAccounts", () => ({
   ],
 }));
 vi.mock("../../sessions/public/titlePreferences", () => ({
-  titleGenerationChoice: () => undefined,
+  titleGenerationChoice: () => provider.titleChoice(),
 }));
 vi.mock("./helperModelRouting", () => ({
   resolveHelperModel: provider.resolve,
 }));
 
 import { rulePlan, type SetupCandidate, type SetupPoolNames } from "./smartSetup";
-import { buildSetupPrompt, parsePlanAnswer, planFromAnswer, planSmartSetup } from "./smartSetupAi";
+import {
+  buildSetupPrompt,
+  parsePlanAnswer,
+  planFromAnswer,
+  planSmartSetup,
+  resolveSetupPlanner,
+} from "./smartSetupAi";
 
 const names: SetupPoolNames = {
   smartest: "Smartest",
@@ -71,6 +87,8 @@ afterEach(() => {
   vi.useRealTimers();
   provider.run.mockReset();
   provider.resolve.mockReset();
+  provider.available.mockReset().mockReturnValue(true);
+  provider.titleChoice.mockReset().mockReturnValue(undefined);
 });
 
 it("sends every candidate with researched facts, the baseline, accounts and roles", () => {
@@ -86,6 +104,16 @@ it("sends every candidate with researched facts, the baseline, accounts and role
   expect(prompt).toContain('"kind":"unknown"');
   expect(prompt).toContain('"role":"task.worker"');
   expect(prompt).not.toContain('"id":"x"');
+  expect(prompt).not.toContain("artificialanalysis.ai");
+  expect(prompt).toContain("Do not call any tools");
+  expect(prompt).toContain('"delegation"');
+  expect(prompt).toContain('"defaults"');
+  const withPreference = buildSetupPrompt(
+    [make("codex:gpt-6.1-sol", false)],
+    names,
+    "Prefer Opus for coding",
+  );
+  expect(withPreference).toContain("<owner_preferences>Prefer Opus for coding</owner_preferences>");
 });
 
 it("tolerates a code fence and drops invalid items instead of the whole answer", () => {
@@ -235,4 +263,90 @@ it("never rejects: no model, garbage, failure and hang use the researched rules"
     failure: { planner: "helper · Codex · Personal", reason: "timeout" },
   });
   expect(provider.run.mock.calls.at(-1)?.[0].signal.aborted).toBe(true);
+});
+
+it("handles prose braces, null fields, long pool names, and string model IDs", () => {
+  const proseWithBraces =
+    "Thinking {rough note} and {unclosed brace\n```json\n" +
+    JSON.stringify({
+      accounts: null,
+      models: null,
+      order: ["codex:gpt-6.1-sol", "mystery"],
+      pools: [{ name: "X".repeat(120), members: ["codex:gpt-6.1-sol"], includes: null }],
+      roles: { "task.worker": { pool: "X".repeat(80) }, "text.title": "order" },
+      delegation: {
+        advisor: "codex:gpt-6.1-sol",
+        subagents: ["mystery"],
+        subagentMaxEffort: "high",
+      },
+      defaults: {
+        defaultProvider: "codex",
+        providers: {
+          codex: { model: "codex:gpt-6.1-sol", effort: "high" },
+          claude: { model: "missing", effort: "high" },
+        },
+      },
+    }) +
+    "\n```\nDone {summary}.";
+  const parsed = parsePlanAnswer(proseWithBraces);
+  expect(parsed).toBeDefined();
+  expect(parsed!.accounts).toEqual([]);
+  expect(parsed!.models).toEqual([]);
+  expect(parsed!.pools[0]!.name).toHaveLength(80);
+  const candidates: SetupCandidate[] = [
+    {
+      ...make("codex:gpt-6.1-sol", false, { id: "work", label: "Work" }, 4),
+      effort: { id: "reasoningEffort", options: ["low", "medium", "high"] },
+    },
+    make("mystery", true, undefined, 2),
+  ];
+  const { plan } = planFromAnswer(candidates, parsed!);
+  expect(plan.order).toEqual([0, 1]);
+  expect(plan.pools[0]!.members).toEqual([0]);
+  expect(plan.delegation).toEqual({ advisor: 0, subagents: [1], subagentMaxEffort: "high" });
+  expect(plan.defaults).toEqual({
+    defaultProvider: "codex",
+    providers: { codex: { model: "codex:gpt-6.1-sol", effort: "high" } },
+  });
+});
+
+it("skips unavailable bound or title planners and falls back across ranked planners", async () => {
+  provider.available.mockImplementation((harness) => harness !== "claude");
+  provider.resolve.mockResolvedValue({
+    harness: "claude",
+    model: "claude:opus-5-5",
+    modelSettings: {},
+  });
+  provider.titleChoice.mockReturnValue({
+    harness: "claude",
+    model: "claude:haiku-5-5",
+  });
+  expect(await resolveSetupPlanner([make("weak", false, undefined, 2)])).toBeUndefined();
+
+  provider.available.mockReturnValue(true);
+  provider.resolve.mockResolvedValue({
+    harness: "codex",
+    model: "bound-model",
+    modelSettings: {},
+  });
+  const candidates = [
+    make("fallback-1", false, undefined, 4),
+    make("fallback-2", false, undefined, 5),
+  ];
+  provider.run
+    .mockRejectedValueOnce(new Error("bound failed"))
+    .mockResolvedValueOnce("not json")
+    .mockResolvedValueOnce(JSON.stringify(answer));
+  const seen: string[] = [];
+  const result = await planSmartSetup(candidates, names, {
+    onPlanner: (label) => seen.push(label),
+  });
+  expect(provider.run).toHaveBeenCalledTimes(3);
+  expect(seen).toEqual([
+    "bound-model · Codex · Personal",
+    "fallback-2 · Codex · Personal",
+    "fallback-1 · Codex · Personal",
+  ]);
+  expect(result.plannedBy).toBe("fallback-1 · Codex · Personal");
+  expect(result.failure).toBeUndefined();
 });

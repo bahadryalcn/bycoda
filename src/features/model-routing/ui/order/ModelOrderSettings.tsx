@@ -12,7 +12,7 @@ import {
   subscribeProviderAccounts,
 } from "../../../providers/public/providerAccounts";
 import { loadUsageLimitFailover } from "../../../settings/public/settings";
-import { setupCandidates } from "../../model/smartSetup";
+import { setupCandidates, type SetupDefaultsPlan } from "../../model/smartSetup";
 import { useModelRoutingStatus } from "../../model/modelRoutingClient";
 import { hostProvidersFrom } from "../../model/hostProviders";
 import {
@@ -41,13 +41,19 @@ export type ModelOrderSettingsProps = {
   machineId: string | undefined;
   /** Whether that Host advertises `models.routing.v1`. */
   supported: boolean;
+  /** Applies AI-suggested conversation defaults to this computer's Defaults draft. */
+  onApplyDefaults?: (defaults: SetupDefaultsPlan) => void;
 };
 
 /**
  * Settings > Models > Background work: jobs, the model order, groups and limits in
  * tabs over one draft with one Save, bound to one capable Host.
  */
-export function ModelOrderSettings({ machineId, supported }: ModelOrderSettingsProps) {
+export function ModelOrderSettings({
+  machineId,
+  supported,
+  onApplyDefaults,
+}: ModelOrderSettingsProps) {
   const t = useT();
   if (!supported || !machineId)
     return (
@@ -55,10 +61,18 @@ export function ModelOrderSettings({ machineId, supported }: ModelOrderSettingsP
         {t("Automatic models are not available on this Host.")}
       </SettingsFeedback>
     );
-  return <OrderSettingsLoader key={machineId} machineId={machineId} />;
+  return (
+    <OrderSettingsLoader key={machineId} machineId={machineId} onApplyDefaults={onApplyDefaults} />
+  );
 }
 
-function OrderSettingsLoader({ machineId }: { machineId: string }) {
+function OrderSettingsLoader({
+  machineId,
+  onApplyDefaults,
+}: {
+  machineId: string;
+  onApplyDefaults?: (defaults: SetupDefaultsPlan) => void;
+}) {
   const t = useT();
   const client = useQueryClient();
   const settings = useOrderSettings(machineId);
@@ -83,6 +97,7 @@ function OrderSettingsLoader({ machineId }: { machineId: string }) {
       machineId={machineId}
       settings={settings}
       initial={{ routing: settings.routing.state, limits: settings.limits.data?.state }}
+      onApplyDefaults={onApplyDefaults}
     />
   );
 }
@@ -94,10 +109,12 @@ function OrderSettingsForm({
   machineId,
   settings,
   initial,
+  onApplyDefaults,
 }: {
   machineId: string;
   settings: ReturnType<typeof useOrderSettings>;
   initial: Parameters<typeof useOrderDraft>[1];
+  onApplyDefaults?: (defaults: SetupDefaultsPlan) => void;
 }) {
   const t = useT();
   // Account kinds decide which list an entry sits in.
@@ -156,6 +173,7 @@ function OrderSettingsForm({
           key={setupRevision}
           variant={draft.routing.entries.length ? "secondary" : "primary"}
           onEdit={edit}
+          onApplyDefaults={onApplyDefaults}
           catalogChoices={addChoices}
           choice={setupPlanner}
           onChoice={setSetupPlanner}

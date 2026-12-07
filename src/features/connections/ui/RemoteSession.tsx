@@ -180,7 +180,13 @@ import {
   saveSessionExtraWorktrees,
 } from "../../projects/public/additionalDirs";
 import { newCreationProgressId } from "../../workspaces/model/creationProgress";
-import { withAdvisorOnSwitch } from "../../../shared/model/host-contracts/delegation";
+import {
+  CROSS_ADVISOR_KEY,
+  CROSS_SUBAGENTS_KEY,
+  CROSS_SUBAGENT_MAX_EFFORT_KEY,
+  withAdvisorOnSwitch,
+} from "../../../shared/model/host-contracts/delegation";
+import { IMAGE_MODELS_KEY } from "../../../shared/model/host-contracts/image-models";
 import {
   WORKTREE_REATTACH_CAPABILITY,
   WORKTREE_REATTACH_METHOD,
@@ -689,6 +695,7 @@ function ConnectedRemoteSession({
         setUnseenSend(undefined);
         setChanges(undefined);
         applied.current = undefined;
+        appliedDelegation.current = undefined;
         setError("");
         contentRefreshInFlight.current = false;
         const cached = next ? cachedSessionSnapshots.get(snapshotKey(machine.id, next)) : undefined;
@@ -2668,9 +2675,11 @@ function ConnectedRemoteSession({
 
   // Model, effort and permission changes apply directly, as locally. A
   // running turn keeps its settings; the change is sent once it finishes.
+  // Helper/delegation changes apply immediately even while a turn runs.
   const applying = useRef(false);
   // The last change the host accepted, until a sync reflects it.
   const applied = useRef<Configuration>(undefined);
+  const appliedDelegation = useRef<Configuration>(undefined);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sends pending harness/model configuration updates to the Host when the draft or switch defaults settle.
   useEffect(() => {
     if (!changes || !saved || !hostSession) return;
@@ -2693,6 +2702,7 @@ function ConnectedRemoteSession({
       sameModelSettings(a.settings, b.settings);
     if (same(changes, saved)) {
       applied.current = undefined;
+      appliedDelegation.current = undefined;
       setChanges(undefined);
       return;
     }
@@ -2704,7 +2714,74 @@ function ConnectedRemoteSession({
       remoteIntentAuthorityMatches(changes, applied.current)
     )
       return;
-    if (busy || !online || pending || applying.current) return;
+    if (!online || pending || applying.current) return;
+    if (busy) {
+      const delegationKeys = [
+        CROSS_SUBAGENTS_KEY,
+        CROSS_ADVISOR_KEY,
+        CROSS_SUBAGENT_MAX_EFFORT_KEY,
+        IMAGE_MODELS_KEY,
+      ] as const;
+      let hasDelegationChange = false;
+      const delegationSettings: Record<string, string> = { ...saved.settings };
+      for (const key of delegationKeys) {
+        const nextValue = changes.settings[key];
+        if (nextValue === saved.settings[key]) continue;
+        hasDelegationChange = true;
+        if (nextValue === undefined) delete delegationSettings[key];
+        else delegationSettings[key] = nextValue;
+      }
+      if (!hasDelegationChange) return;
+      if (
+        saved.harness === "claude" &&
+        changes.settings[CROSS_ADVISOR_KEY] === "null" &&
+        changes.settings.advisor === "off"
+      ) {
+        delegationSettings.advisor = "off";
+      }
+      const sentDelegation: Configuration = {
+        ...changes,
+        harness: saved.harness,
+        model: saved.model,
+        mode: saved.mode,
+        providerAccountId: saved.providerAccountId,
+        settings: delegationSettings,
+      };
+      if (
+        appliedDelegation.current &&
+        same(sentDelegation, appliedDelegation.current) &&
+        remoteIntentAuthorityMatches(sentDelegation, appliedDelegation.current)
+      )
+        return;
+      if (!remoteIntentAuthorityMatches(changes, snapshot)) {
+        setError(
+          t(
+            "This pending request belongs to an earlier session authority. It was kept for recovery; review it before creating a new request.",
+          ),
+        );
+        return;
+      }
+      applying.current = true;
+      void run({
+        type: "configure",
+        ...remoteIntentAuthority(changes),
+        commandId: newRequestId(),
+        sessionId: hostSession.id,
+        ...(descriptor?.capabilities.includes("sessions.harnessSwitch")
+          ? { harness: saved.harness }
+          : {}),
+        model: saved.model,
+        modelSettings: delegationSettings,
+        runtimeMode: saved.mode,
+      })
+        .then((receipt) => {
+          if (receipt) appliedDelegation.current = sentDelegation;
+        })
+        .finally(() => {
+          applying.current = false;
+        });
+      return;
+    }
     if (!remoteIntentAuthorityMatches(changes, snapshot)) {
       setError(
         t(

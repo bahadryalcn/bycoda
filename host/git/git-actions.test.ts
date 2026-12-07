@@ -638,7 +638,8 @@ describe("history and blame", () => {
     ]);
     expect(blame[0]).toMatchObject({ author: "Test", shortSha: first.slice(0, 7) });
     r.write("untracked.txt", "x\n");
-    await expect(r.run("git_blame", { relative: "untracked.txt" })).rejects.toThrow(
+    expect(await r.run("git_blame", { relative: "untracked.txt" })).toEqual([]);
+    await expect(r.run("git_blame", { relative: "untracked.txt", sha: first })).rejects.toThrow(
       "Could not blame this file",
     );
   });

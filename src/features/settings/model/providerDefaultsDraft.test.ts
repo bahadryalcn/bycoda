@@ -243,8 +243,9 @@ it("maps searched settings to their Providers tab", () => {
   expect(providersTabForSetting("terminal-account-profiles-codex")).toBe("providers");
   expect(providersTabForSetting("acp-registry")).toBe("providers");
   expect(providersTabForSetting("models-roles")).toBe("work");
-  // bykit applies to every provider, so search opens it on the Providers tab.
-  expect(providersTabForSetting("bykit-instructions")).toBe("providers");
+  // Agent behavior (bykit) lives at the bottom of the Defaults tab.
+  expect(providersTabForSetting("bykit-instructions")).toBe("defaults");
+  expect(providersTabForSetting("bykit-status")).toBe("defaults");
   expect(providersTabForSetting("subagents")).toBe("defaults");
   expect(providersTabForSetting("decision-models")).toBeUndefined();
   expect(providersTabForSetting("show-remaining-usage")).toBeUndefined();

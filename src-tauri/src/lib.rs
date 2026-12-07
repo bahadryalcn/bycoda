@@ -943,6 +943,7 @@ pub fn run() {
             fs::omp_active_assistant_texts,
             fs::claude_shell_commands,
             fs::write_text_file,
+            fs::write_binary_file,
             skills::list_skills,
             skills::skill_policy_get,
             skills::skill_policy_set,

@@ -191,7 +191,7 @@ export function ProviderDefaultsPanel({
             control: (
               <Row
                 label={t("Applies to")}
-                description={
+                info={
                   all
                     ? t("Every provider uses these helpers unless it has its own.")
                     : t("Only {p0} uses these values.", { p0: HARNESS_TITLE[harness] })

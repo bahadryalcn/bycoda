@@ -5980,6 +5980,56 @@ it.each(pendingChoices)(
   },
 );
 
+it("sends delegation-only configure while busy and defers runtimeMode/effort until idle", async () => {
+  openRunningChat();
+  await renderRemoteProbe();
+
+  // Pending non-delegation changes wait while busy.
+  await act(async () => {
+    remoteOverrides.onRuntimeModeChange!("shell", "auto");
+  });
+  await act(async () => {
+    remoteOverrides.onModelSettingsChange!("shell", { effort: "low" });
+  });
+  await settle();
+  expect(commands.filter((command) => command.type === "configure")).toHaveLength(0);
+
+  // Changing crossSubagents while busy dispatches a delegation-only configure immediately,
+  // keeping the saved runtimeMode and omitting the deferred effort change.
+  const subagents = JSON.stringify([{ harness: "codex", model: "codex:gpt-5" }]);
+  await act(async () => {
+    remoteOverrides.onModelSettingsChange!("shell", {
+      effort: "low",
+      crossSubagents: subagents,
+    });
+  });
+  await settle();
+  const busyConfigures = commands.filter((command) => command.type === "configure");
+  expect(busyConfigures).toHaveLength(1);
+  expect(busyConfigures[0]).toMatchObject({
+    type: "configure",
+    runtimeMode: host!.session.runtimeMode,
+    model: host!.session.model,
+    modelSettings: { crossSubagents: subagents },
+  });
+  expect(
+    (busyConfigures[0] as { modelSettings?: Record<string, string> }).modelSettings?.effort,
+  ).toBeUndefined();
+
+  // Once the turn finishes, the remaining deferred runtimeMode + effort changes are sent.
+  host!.session.modelSettings = { crossSubagents: subagents };
+  setHost({ status: "idle", busy: false });
+  await act(async () => notifyRemoteRecovered());
+  await settle();
+  const allConfigures = commands.filter((command) => command.type === "configure");
+  expect(allConfigures).toHaveLength(2);
+  expect(allConfigures[1]).toMatchObject({
+    type: "configure",
+    runtimeMode: "auto",
+    modelSettings: { effort: "low", crossSubagents: subagents },
+  });
+});
+
 it("shows a follow-up being prepared as its message, refuses repeated Send and keeps Queue", async () => {
   steerSupported = true;
   openRunningChat();

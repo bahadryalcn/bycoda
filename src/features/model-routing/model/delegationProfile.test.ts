@@ -81,15 +81,21 @@ describe("delegation profile edits", () => {
       accounts: {},
     });
   });
-  it("lets a new All providers value reach providers that only copied the old one", () => {
+  it("clears provider and account overrides for keys edited in All providers while preserving untouched keys", () => {
     const state: ModelRoutingState = {
       ...structuredClone(EMPTY_MODEL_ROUTING),
       version: 1,
       updatedAt: 0,
       delegation: {
         global: { crossSubagents: "auto" },
-        providers: { codex: { crossSubagents: "auto" }, pi: { crossSubagents: "[]" } },
-        accounts: {},
+        providers: {
+          codex: { crossSubagents: "auto", imageModels: "gpt-image" },
+          pi: { crossSubagents: "[]" },
+        },
+        accounts: {
+          "claude\nwork": { crossSubagents: "auto", crossSubagentMaxEffort: "high" },
+          "codex\npersonal": { crossAdvisor: "a" },
+        },
       },
     };
     const input = delegationSaveInput(state, {
@@ -99,8 +105,35 @@ describe("delegation profile edits", () => {
     });
     expect(input.draft.delegation).toEqual({
       global: { crossSubagents: "[]" },
-      providers: { pi: { crossSubagents: "[]" } },
+      providers: { codex: { imageModels: "gpt-image" } },
+      accounts: { "claude\nwork": { crossSubagentMaxEffort: "high" } },
+    });
+  });
+  it("clears only matching provider account overrides when editing a specific provider", () => {
+    const state: ModelRoutingState = {
+      ...structuredClone(EMPTY_MODEL_ROUTING),
+      version: 2,
+      updatedAt: 0,
+      delegation: {
+        global: { crossSubagents: "auto" },
+        providers: { claude: { crossAdvisor: "old" } },
+        accounts: {
+          "claude\nwork": { crossAdvisor: "work-old", crossSubagentMaxEffort: "high" },
+          "codex\nwork": { crossAdvisor: "codex-keep" },
+        },
+      },
+    };
+    const input = delegationSaveInput(state, {
+      providers: { claude: { extras: { crossAdvisor: "new" } } },
       accounts: {},
+    });
+    expect(input.draft.delegation).toEqual({
+      global: { crossSubagents: "auto" },
+      providers: { claude: { crossAdvisor: "new" } },
+      accounts: {
+        "claude\nwork": { crossSubagentMaxEffort: "high" },
+        "codex\nwork": { crossAdvisor: "codex-keep" },
+      },
     });
   });
 });

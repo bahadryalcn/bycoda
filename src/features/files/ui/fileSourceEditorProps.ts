@@ -22,6 +22,7 @@ export type FileSourceEditorContract = Pick<
   | "onSave"
   | "onPeerSaved"
   | "saveRequestRef"
+  | "replaceRangeRef"
   | "onStageGit"
   | "onDocumentChange"
   | "captureObserver"

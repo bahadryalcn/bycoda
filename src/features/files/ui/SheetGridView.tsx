@@ -1,6 +1,7 @@
 import "./SheetGridView.css";
 import type { CSSProperties } from "react";
 import { Text } from "../../../shared/ui/Text";
+import { TextField } from "../../../shared/ui/TextField";
 import { Badge } from "../../../shared/ui/Badge";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
@@ -25,15 +26,23 @@ const MAX_ZOOM = 3;
 export function SheetGridView({
   grid,
   fitContent = false,
+  editable = false,
+  onCellChange,
 }: {
   grid: SparseSheet;
   fitContent?: boolean;
+  editable?: boolean;
+  onCellChange?: (row: number, column: number, value: string) => void;
 }) {
   useLocale();
   const format = useFormat();
   const name = grid.name;
   const id = useId();
   const [focused, setFocused] = useState({ row: 0, column: 0 });
+  const [editing, setEditing] = useState<{ row: number; column: number; value: string } | null>(
+    null,
+  );
+  const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewport, setViewport] = useState(0);
@@ -66,6 +75,33 @@ export function SheetGridView({
     setViewport(element.clientHeight);
     return () => observer.disconnect();
   }, [name]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- moves DOM focus and selects text in the newly opened cell editor
+  useEffect(() => {
+    if (!editing) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [editing?.row, editing?.column]);
+
+  const startCellEdit = (row: number, column: number, initial?: string) => {
+    if (!editable || !onCellChange) return;
+    setFocused({ row, column });
+    setEditing({ row, column, value: initial ?? grid.cells[`${row}:${column}`] ?? "" });
+  };
+
+  const commitCellEdit = (move?: "down" | "right") => {
+    if (!editing) return;
+    const { row, column, value } = editing;
+    const current = grid.cells[`${row}:${column}`] ?? "";
+    if (value !== current) onCellChange?.(row, column, value);
+    setEditing(null);
+    if (move === "down") {
+      setFocused({ row: Math.min(grid.rowCount - 1, row + 1), column });
+    } else if (move === "right") {
+      setFocused({ row, column: Math.min(grid.columns.length - 1, column + 1) });
+    }
+    scrollRef.current?.focus();
+  };
 
   if (empty) {
     return <DocumentMessage title={t("This sheet is empty")} />;
@@ -115,13 +151,19 @@ export function SheetGridView({
       <div
         ref={scrollRef}
         role="grid"
-        aria-label={t("{p0}, read-only spreadsheet", { p0: name })}
-        aria-readonly="true"
+        aria-label={editable ? name : t("{p0}, read-only spreadsheet", { p0: name })}
+        aria-readonly={editable ? undefined : "true"}
         aria-rowcount={grid.rowCount + 1}
         aria-colcount={grid.columns.length + 1}
         aria-activedescendant={`${id}-cell-${focused.row}-${focused.column}`}
         tabIndex={0}
         onKeyDown={(event) => {
+          if (editing) return;
+          if (editable && (event.key === "Enter" || event.key === "F2")) {
+            event.preventDefault();
+            startCellEdit(focused.row, focused.column);
+            return;
+          }
           let { row, column } = focused;
           if (event.key === "ArrowDown") row++;
           else if (event.key === "ArrowUp") row--;
@@ -240,9 +282,11 @@ export function SheetGridView({
                   </Text>
                   {grid.columns.map((_, column) => {
                     const cell = grid.cells[`${index}:${column}`] ?? "";
+                    const isEditing =
+                      editing !== null && editing.row === index && editing.column === column;
                     return (
                       <Text
-                        truncate
+                        truncate={!isEditing}
                         key={column}
                         role="gridcell"
                         aria-colindex={column + 2}
@@ -250,9 +294,11 @@ export function SheetGridView({
                         aria-label={`${grid.columns[column]}${index + 1}: ${cell || t("Empty cell")}`}
                         aria-selected={focused.row === index && focused.column === column}
                         onClick={() => {
+                          if (isEditing) return;
                           setFocused({ row: index, column });
                           scrollRef.current?.focus();
                         }}
+                        onDoubleClick={() => startCellEdit(index, column)}
                         as="div"
                         size="inherit"
                         tone="primary"
@@ -261,11 +307,36 @@ export function SheetGridView({
                           "sheet-document-cell shrink-0",
                         )}
                       >
-                        <OverflowTooltip label={cell}>
-                          <Text size="inherit" tone="inherit" truncate className="block">
-                            {cell}
-                          </Text>
-                        </OverflowTooltip>
+                        {isEditing ? (
+                          <TextField
+                            ref={inputRef}
+                            hideLabel
+                            label={`${grid.columns[column]}${index + 1}`}
+                            value={editing.value}
+                            onChange={(e) => setEditing({ ...editing, value: e.target.value })}
+                            onBlur={() => commitCellEdit()}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                commitCellEdit("down");
+                              } else if (e.key === "Tab") {
+                                e.preventDefault();
+                                commitCellEdit("right");
+                              } else if (e.key === "Escape") {
+                                e.preventDefault();
+                                setEditing(null);
+                                scrollRef.current?.focus();
+                              }
+                            }}
+                          />
+                        ) : (
+                          <OverflowTooltip label={cell}>
+                            <Text size="inherit" tone="inherit" truncate className="block">
+                              {cell}
+                            </Text>
+                          </OverflowTooltip>
+                        )}
                       </Text>
                     );
                   })}

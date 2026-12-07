@@ -33,6 +33,7 @@ import {
 } from "../../sessions/public/projectProviders";
 import {
   defaultProviderAccountId,
+  providerAccounts,
   setDefaultProviderAccount,
   supportsProviderAccounts,
 } from "../../providers/public/providerAccounts";
@@ -40,8 +41,10 @@ import {
   accountSessionDefaults,
   loadGlobalSessionDefaults,
   normalizeAccountDefaults,
+  providerSessionDefaultsSnapshot,
   saveAccountSessionDefaults,
   saveGlobalSessionDefaults,
+  type AccountSessionDefaults,
 } from "../../sessions/public/providerSessionDefaults";
 import {
   overlaySessionDefaults,
@@ -75,6 +78,42 @@ const sessionChanged = (change: ProviderDefaultsChange) =>
 
 const json = (value: unknown) => JSON.stringify(value ?? {});
 
+function storedAccountIds(harness: HarnessId): string[] {
+  const ids = new Set<string>();
+  if (supportsProviderAccounts(harness)) {
+    for (const account of providerAccounts(harness)) ids.add(account.id);
+    ids.add(defaultProviderAccountId(harness));
+  }
+  try {
+    const [, accountsJson] = JSON.parse(providerSessionDefaultsSnapshot()) as [unknown, string];
+    const all = JSON.parse(accountsJson) as Record<string, Record<string, unknown> | undefined>;
+    for (const id of Object.keys(all[harness] ?? {})) ids.add(id);
+  } catch {
+    // Malformed snapshot: registered providerAccounts are still covered above.
+  }
+  return [...ids];
+}
+
+/** Drops portable account fields that a Global "All providers" save explicitly overwrote. */
+function withoutOverriddenAccountFields(
+  defaults: AccountSessionDefaults,
+  providerChange: ProviderDefaultsChange | undefined,
+): AccountSessionDefaults {
+  if (!providerChange) return defaults;
+  const next: AccountSessionDefaults = { ...defaults };
+  if (providerChange.effort !== undefined) delete next.effort;
+  if (providerChange.runtimeMode !== undefined) delete next.runtimeMode;
+  if (providerChange.extras && next.extras) {
+    const extras = { ...next.extras };
+    for (const [id, value] of Object.entries(providerChange.extras)) {
+      if (value !== undefined) delete extras[id];
+    }
+    if (Object.keys(extras).length) next.extras = extras;
+    else delete next.extras;
+  }
+  return normalizeAccountDefaults(next);
+}
+
 function writeGlobal(draft: DefaultsDraft, checks: (() => boolean)[]) {
   for (const [harness, accountId] of Object.entries(draft.defaultAccounts ?? {})) {
     if (!supportsProviderAccounts(harness as HarnessId)) continue;
@@ -99,6 +138,15 @@ function writeGlobal(draft: DefaultsDraft, checks: (() => boolean)[]) {
       );
       saveGlobalSessionDefaults(harness, next);
       checks.push(() => json(loadGlobalSessionDefaults()[harness]) === json(next));
+      if (draft.providerScope === "all") {
+        for (const accountId of storedAccountIds(harness)) {
+          const current = accountSessionDefaults(harness, accountId);
+          const cleared = withoutOverriddenAccountFields(current, change);
+          if (json(current) === json(cleared)) continue;
+          saveAccountSessionDefaults(harness, accountId, cleared);
+          checks.push(() => json(accountSessionDefaults(harness, accountId)) === json(cleared));
+        }
+      }
     }
     if (change.hidden !== undefined) {
       const hidden = change.hidden;
@@ -137,14 +185,17 @@ function writeProject(project: string, draft: DefaultsDraft) {
   }
 }
 
-function writeAccounts(draft: DefaultsDraft, checks: (() => boolean)[]) {
+function writeAccounts(draft: DefaultsDraft, checks: (() => boolean)[], clearOverridden = false) {
   for (const [key, change] of Object.entries(draft.accounts)) {
     const { harness, accountId } = parseAccountDraftKey(key);
     const { model, ...own } = accountSessionDefaults(harness, accountId);
-    const next = normalizeAccountDefaults({
+    const merged = normalizeAccountDefaults({
       ...overlaySessionDefaults(own, change),
       model: change.model === undefined ? model : (change.model ?? undefined),
     });
+    const next = clearOverridden
+      ? withoutOverriddenAccountFields(merged, draft.providers[harness])
+      : merged;
     saveAccountSessionDefaults(harness, accountId, next);
     checks.push(() => json(accountSessionDefaults(harness, accountId)) === json(next));
   }
@@ -161,12 +212,13 @@ export function saveDefaultsDraft(
   const checks: (() => boolean)[] = [];
   return persistProviderPreference(
     () => {
-      writeAccounts(draft, checks);
       const key = targetStoreKey(target);
       if (!key) {
+        writeAccounts(draft, checks, draft.providerScope === "all");
         writeGlobal(draft, checks);
         return;
       }
+      writeAccounts(draft, checks, false);
       // A group writes its own layer once; its projects resolve through it.
       writeProject(key, draft);
       checks.push(projectProviderSettingsPersisted);

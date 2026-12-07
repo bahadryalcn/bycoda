@@ -52,9 +52,13 @@ vi.mock("../../../../integrations/harness/core/availability", () => ({
   harnessUnavailableHint: () => "",
 }));
 
+let lastModelOrderProps: Record<string, unknown> | undefined;
 vi.mock("../../../model-routing/public/settings", async (original) => ({
   ...(await original<typeof import("../../../model-routing/public/settings")>()),
-  ModelOrderSettings: () => createElement("div", { "data-testid": "model-order" }),
+  ModelOrderSettings: (props: Record<string, unknown>) => {
+    lastModelOrderProps = props;
+    return createElement("div", { "data-testid": "model-order" });
+  },
 }));
 
 let container: HTMLDivElement;
@@ -72,6 +76,7 @@ beforeEach(() => {
   vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
   vi.mocked(remoteRequest).mockReset();
   vi.mocked(machineCapabilities).mockReset();
+  lastModelOrderProps = undefined;
   resetRemoteHealth();
 });
 
@@ -849,5 +854,61 @@ describe("model defaults scope inheritance", () => {
     expect(container.querySelector("[data-settings-save-bar]")?.textContent).toContain("Saved");
     await pick("Provider defaults", "Claude Code");
     expect(container.querySelector("[data-settings-save-bar]")?.textContent).toContain("Saved");
+  });
+
+  it("renders Agent behavior at the bottom of Defaults and orders Subagents before Advisor", async () => {
+    await render("defaults");
+    const text = container.textContent ?? "";
+    expect(text).toContain("Agent behavior");
+    expect(container.querySelector('[data-setting-id="bykit-instructions"]')).not.toBeNull();
+    const helpers = container.querySelector('[data-setting-id="models-delegation"]')!;
+    const helpersText = helpers.textContent ?? "";
+    expect(helpersText.indexOf("Subagents")).toBeGreaterThanOrEqual(0);
+    expect(helpersText.indexOf("Advisor")).toBeGreaterThan(helpersText.indexOf("Subagents"));
+    await render("work");
+    expect(container.querySelector('[data-setting-id="bykit-instructions"]')).toBeNull();
+  });
+
+  it("wires onApplyDefaults to the Defaults draft for the local Host only", async () => {
+    saveProviderAccount({ id: "account-work", provider: "claude", label: "Work" });
+    mockLocalHost({ id: "local", localHost: true, endpoint: "http://127.0.0.1:7777" }, [office]);
+    vi.mocked(machineCapabilities).mockResolvedValue(["models.routing.v1"]);
+    await render("work");
+    await vi.waitFor(() =>
+      expect(container.querySelector('[data-testid="model-order"]')).not.toBeNull(),
+    );
+    const apply = lastModelOrderProps?.onApplyDefaults as
+      | ((defaults: {
+          defaultProvider?: string;
+          defaultAccounts?: Record<string, string>;
+          providers?: Record<string, { model?: string; effort?: string }>;
+        }) => void)
+      | undefined;
+    expect(apply).toBeTypeOf("function");
+    await act(async () => {
+      apply?.({
+        defaultProvider: "claude",
+        defaultAccounts: { claude: "account-work" },
+        providers: { claude: { model: "claude:opus-5-5", effort: "high" } },
+      });
+    });
+    await render("defaults");
+    expect(container.querySelector("[data-settings-save-bar]")?.textContent).toContain(
+      "unsaved change",
+    );
+    await clickButton("Save");
+    expect(loadLastModelChoice()?.harness).toBe("claude");
+    expect(defaultProviderAccountId("claude")).toBe("account-work");
+    expect(providerSessionDefaults("claude").effort).toBe("high");
+
+    await render("work");
+    await optionLabels();
+    await act(async () =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((node) => node.textContent?.includes("Office"))!
+        .click(),
+    );
+    await vi.waitFor(() => expect(lastModelOrderProps?.machineId).toBe("office"));
+    expect(lastModelOrderProps?.onApplyDefaults).toBeUndefined();
   });
 });

@@ -1654,6 +1654,18 @@ export function writeTextFile(path: string, content: string): Promise<void> {
 }
 
 /**
+ * Atomically writes raw binary bytes (e.g. edited .xlsx or .docx files).
+ * Local files use `write_binary_file`; remote files reuse the staged chunked upload.
+ */
+export async function writeBinaryFile(path: string, bytes: Uint8Array): Promise<void> {
+  if (isRemotePath(path)) {
+    await writeLargeRemoteText(path, bytes);
+    return;
+  }
+  await invoke<void>("write_binary_file", { path, data: bytesToBase64(bytes) });
+}
+
+/**
  * A file's text with the Host's version stamp (only a connected machine reports a version) and
  * the modification time of exactly these bytes as `statFiles` reports it, when known: an open
  * editor compares it with the file watcher's samples instead of reading the file again.

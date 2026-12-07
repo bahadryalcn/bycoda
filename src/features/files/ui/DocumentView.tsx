@@ -1,4 +1,6 @@
 import { Progress } from "../../../shared/ui/Progress";
+import { Text as UiText } from "../../../shared/ui/Text";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { t, useLocale } from "../../../shared/i18n/technical";
 import {
   Suspense,
@@ -13,7 +15,12 @@ import {
 } from "react";
 import { MediaVisibilityContext } from "../model/mediaVisibility";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
-import { basename, prepareLocalFile, readBinaryFile } from "../../../platform/tauri/fs";
+import {
+  basename,
+  prepareLocalFile,
+  readBinaryFile,
+  writeBinaryFile,
+} from "../../../platform/tauri/fs";
 import { displayPath } from "../../../shared/lib/paths";
 import { localExplorerPath } from "../../../shared/lib/remoteExplorerPaths";
 import {
@@ -28,8 +35,10 @@ import {
 import { documentProblemParts } from "../model/documentProblemText";
 import { DocumentMessage } from "./DocumentMessage";
 import { FileActionError } from "./FileActionError";
+import { FilePathLabel } from "./FilePathLabel";
 import { FilePreviewSearch } from "./FilePreviewSearch";
 import { FileTransferProgress } from "./FileTransferProgress";
+import { SurfaceThemeToggle, useSurfaceTheme } from "./SurfaceThemeToggle";
 import { OpenInDefaultAppButton, ViewerFooter } from "./ViewerFooter";
 import { useDefaultAppOpen } from "./useDefaultAppOpen";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
@@ -87,6 +96,15 @@ export function DocumentView({
   const kind = documentKind(path);
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
+  const { surfaceTheme, effectiveTheme, toggle: toggleSurfaceTheme } = useSurfaceTheme(path);
+  const canSave = !readBytes && !fitContent;
+  const saveBytes = useCallback(
+    async (nextBytes: Uint8Array) => {
+      await writeBinaryFile(path, nextBytes);
+      setState({ status: "ready", path, bytes: nextBytes });
+    },
+    [path],
+  );
   // The open action belongs to the file it came from; a different file starts clean.
   const actionOwner = useMemo(() => ({ path, externalPath }), [path, externalPath]);
   const openAction = useDefaultAppOpen(actionOwner, externalPath ?? path);
@@ -252,6 +270,7 @@ export function DocumentView({
           path={path}
           fitContent={fitContent}
           shown={shown}
+          onSaveBytes={canSave ? saveBytes : undefined}
         />
       </Suspense>
     );
@@ -259,15 +278,31 @@ export function DocumentView({
 
   return (
     <div className={`flex min-h-0 flex-col ${fitContent ? "" : "h-full"}`}>
-      <SurfaceSelection
-        active={shown}
-        className="min-h-0 flex-1"
-        context={`@${displayPath(path, cwd)}`}
-        cwd={cwd}
-        contentVersion={state}
-      >
-        {body}
-      </SurfaceSelection>
+      {!fitContent ? (
+        <UiText
+          as="header"
+          size="caption"
+          tone="muted"
+          {...surfaceAttributes(
+            { frame: "pane", edge: "bottom" },
+            "flex min-h-(--ui-control-height-compact) shrink-0 items-center gap-2 px-2.5",
+          )}
+        >
+          <FilePathLabel displayPath={displayPath(path, cwd)} fullPath={path} />
+          <SurfaceThemeToggle effectiveTheme={effectiveTheme} onToggle={toggleSurfaceTheme} />
+        </UiText>
+      ) : null}
+      <div data-surface-theme={surfaceTheme} className="flex min-h-0 flex-1 flex-col">
+        <SurfaceSelection
+          active={shown}
+          className="min-h-0 flex-1"
+          context={`@${displayPath(path, cwd)}`}
+          cwd={cwd}
+          contentVersion={state}
+        >
+          {body}
+        </SurfaceSelection>
+      </div>
       <ViewerFooter name={name}>
         {state.status === "ready" ? (
           <span className="shrink-0 tabular-nums">{formatFileSize(state.bytes.byteLength)}</span>
@@ -287,26 +322,30 @@ function FormatViewer({
   path,
   fitContent,
   shown,
+  onSaveBytes,
 }: {
   kind: DocumentKind;
   bytes: Uint8Array;
   path: string;
   fitContent?: boolean;
   shown: boolean;
+  onSaveBytes?: (nextBytes: Uint8Array) => Promise<void>;
 }) {
   useLocale();
   if (kind === "pdf") return <PdfViewer bytes={bytes} />;
   if (kind === "docx")
     return (
       <FilePreviewSearch active={shown} contentVersion={path}>
-        <DocxViewer bytes={bytes} />
+        <DocxViewer bytes={bytes} onSaveBytes={onSaveBytes} />
       </FilePreviewSearch>
     );
   return (
     <SheetViewer
       bytes={bytes}
+      path={path}
       format={kind === "csv" || kind === "tsv" ? kind : undefined}
       fitContent={fitContent}
+      onSaveBytes={onSaveBytes}
     />
   );
 }

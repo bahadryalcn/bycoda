@@ -59,6 +59,7 @@ export function InlineBlameToggle({ reason }: { reason: string | null }) {
       variant="ghost"
       iconOnly
       label={t("Git blame")}
+      tooltip={reason ? undefined : t("Git blame")}
       pressed={on}
       disabled={reason !== null}
       disabledReason={reason ?? undefined}

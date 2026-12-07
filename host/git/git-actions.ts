@@ -1119,6 +1119,13 @@ async function runGitActionUncached(
     }
     case "git_blame": {
       const path = await repoPath(root, input.relative);
+      if (input.sha === undefined) {
+        const [tracked, head] = await Promise.all([
+          gitOrNull(root, ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", path]),
+          gitOrNull(root, ["rev-parse", "--verify", "HEAD"]),
+        ]);
+        if (tracked === null || head === null) return [];
+      }
       const revision = input.sha === undefined ? [] : [await commitArg(root, input.sha)];
       const output = await git(root, ["blame", "--line-porcelain", ...revision, "--", path], {
         timeout: NETWORK_MS,

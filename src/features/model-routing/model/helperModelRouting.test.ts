@@ -71,7 +71,7 @@ it("falls back without capability or on unreachable Host", async () => {
   expect(await resolveHelperModel("text.translation")).toBeUndefined();
 });
 
-it("bounds the whole Host operation to 500ms and handles a late rejection", async () => {
+it("bounds the whole Host operation to 3000ms and handles a late rejection", async () => {
   vi.useFakeTimers();
   let reject!: (error: Error) => void;
   mocks.invoke.mockReturnValue(
@@ -80,7 +80,7 @@ it("bounds the whole Host operation to 500ms and handles a late rejection", asyn
     }),
   );
   const result = resolveHelperModel("text.skillGrouping");
-  await vi.advanceTimersByTimeAsync(500);
+  await vi.advanceTimersByTimeAsync(3_000);
   expect(await result).toBeUndefined();
   reject(new Error("late offline"));
   await Promise.resolve();
@@ -92,6 +92,6 @@ it.each(["get", "resolve"])("bounds stalled %s to the same deadline", async (sta
   if (stage === "get") mocks.request.mockReturnValue(new Promise(() => {}));
   if (stage === "resolve") mocks.resolve.mockReturnValue(new Promise(() => {}));
   const pending = resolveHelperModel("text.title");
-  await vi.advanceTimersByTimeAsync(500);
+  await vi.advanceTimersByTimeAsync(3_000);
   expect(await pending).toBeUndefined();
 });

@@ -57,9 +57,40 @@ export function delegationKeys(settings: Settings = {}): Settings {
 
 /** Apply explicit edits only; resets remove a layer's override, preserving inheritance. */
 export function delegationSaveInput(state: ModelRoutingState, changes: DelegationChanges) {
+  const nextDelegation = structuredClone(state.delegation);
+  // Global edits ("All providers") clear per-provider and per-account overrides for those keys
+  // so the new global value is not silently shadowed by older downstream overrides.
+  if (changes.delegation) {
+    const editedGlobalKeys = MODEL_ROUTING_DELEGATION_KEYS.filter(
+      (key) => changes.delegation?.[key] !== undefined,
+    );
+    if (editedGlobalKeys.length) {
+      for (const bucket of ["providers", "accounts"] as const) {
+        const values: Record<string, Settings | undefined> = nextDelegation[bucket];
+        for (const [id, layer] of Object.entries(values)) {
+          if (!layer) continue;
+          for (const key of editedGlobalKeys) delete layer[key];
+          if (!Object.keys(layer).length) delete values[id];
+        }
+      }
+    }
+  }
+  // Provider edits clear per-account overrides for that provider on the edited keys.
+  for (const [harness, change] of Object.entries(changes.providers)) {
+    const editedProviderKeys = MODEL_ROUTING_DELEGATION_KEYS.filter(
+      (key) => change?.extras?.[key] !== undefined,
+    );
+    if (!editedProviderKeys.length) continue;
+    const prefix = `${harness}\n`;
+    for (const [id, layer] of Object.entries(nextDelegation.accounts)) {
+      if (!id.startsWith(prefix)) continue;
+      for (const key of editedProviderKeys) delete layer[key];
+      if (!Object.keys(layer).length) delete nextDelegation.accounts[id];
+    }
+  }
   // Copies are dropped before the edit, so a new All providers value reaches every provider
   // that only repeated the old one.
-  const delegation = withoutRedundantDelegation(state.delegation);
+  const delegation = withoutRedundantDelegation(nextDelegation);
   if (changes.delegation) {
     const next = { ...delegation.global };
     for (const key of MODEL_ROUTING_DELEGATION_KEYS) {

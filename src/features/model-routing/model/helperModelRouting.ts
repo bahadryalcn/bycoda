@@ -39,7 +39,7 @@ export async function resolveHelperModel(
         const result = await resolveModelRouting(machine.id, { role });
         return result.ok ? result.target : undefined;
       })(),
-      500,
+      3_000,
       "Helper model routing",
     );
   } catch {

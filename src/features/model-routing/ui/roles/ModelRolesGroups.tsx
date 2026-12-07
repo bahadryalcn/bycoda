@@ -88,7 +88,7 @@ export function ModelRolesGroups({
         </InlineMessage>
       ) : null}
       {anyFailed ? (
-        <InlineMessage tone="warning">
+        <InlineMessage tone="neutral" icon={null}>
           {t("Current model could not be checked. You can still edit this choice.")}
         </InlineMessage>
       ) : null}

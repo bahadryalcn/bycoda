@@ -8080,8 +8080,18 @@ fn git_blame_at_for(
     relative: &str,
     sha: Option<&str>,
 ) -> Result<Vec<GitBlameLine>, String> {
+    if sha.is_none() && git_work_tree_checked(root).is_err() {
+        return Ok(Vec::new());
+    }
     git_work_tree_checked(root)?;
     let relative = resolve_repo_path(root, relative)?;
+    if sha.is_none()
+        && (git_run(root, &["--literal-pathspecs", "ls-files", "--error-unmatch", "--", &relative])
+            .is_none()
+            || git_run(root, &["rev-parse", "--verify", "HEAD"]).is_none())
+    {
+        return Ok(Vec::new());
+    }
     let mut args = vec!["--literal-pathspecs", "blame", "--line-porcelain"];
     if let Some(sha) = sha {
         args.push(git_commit_arg(sha)?);
@@ -9482,6 +9492,27 @@ pub async fn write_text_file(
     .await
 }
 
+/// Atomically replace a binary file (such as an edited .xlsx or .docx document)
+/// from a temporary file in the same directory.
+#[tauri::command]
+pub async fn write_binary_file(
+    app: AppHandle,
+    window: tauri::Window,
+    path: String,
+    data: String,
+) -> Result<(), String> {
+    use base64::Engine as _;
+    let admission = admit_window_buffers(&window)?;
+    run_admitted_blocking(admission, move || {
+        crate::file_access::require(&app, &expand_home(&path), true)?;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data.as_bytes())
+            .map_err(|e| format!("Invalid binary payload: {e}"))?;
+        write_bytes_atomic_checked(&path, &bytes, MAX_PREVIEW_BYTES, || Ok(()))
+    })
+    .await
+}
+
 pub(crate) fn write_text_file_sync(path: &str, content: &str) -> Result<(), String> {
     write_text_file_sync_checked(path, content, || Ok(()))
 }
@@ -9491,10 +9522,19 @@ pub(crate) fn write_text_file_sync_checked(
     content: &str,
     validate: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
-    if content.len() as u64 > MAX_TEXT_FILE_BYTES {
+    write_bytes_atomic_checked(path, content.as_bytes(), MAX_TEXT_FILE_BYTES, validate)
+}
+
+fn write_bytes_atomic_checked(
+    path: &str,
+    bytes: &[u8],
+    max_bytes: u64,
+    validate: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if bytes.len() as u64 > max_bytes {
         return Err(format!(
             "File is too large to save (maximum {} MB).",
-            MAX_TEXT_FILE_BYTES / 1024 / 1024
+            max_bytes / 1024 / 1024
         ));
     }
 
@@ -9505,7 +9545,7 @@ pub(crate) fn write_text_file_sync_checked(
         requested
     };
     if destination.is_dir() {
-        return Err("Cannot save text to a directory.".into());
+        return Err("Cannot save to a directory.".into());
     }
 
     let parent = destination
@@ -9543,8 +9583,7 @@ pub(crate) fn write_text_file_sync_checked(
     let (temporary_path, mut file) =
         temporary.ok_or_else(|| "Could not create a temporary save file.".to_string())?;
     let write_result = (|| -> Result<(), String> {
-        file.write_all(content.as_bytes())
-            .map_err(|e| e.to_string())?;
+        file.write_all(bytes).map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
         if let Ok(meta) = std::fs::metadata(&destination) {
             std::fs::set_permissions(&temporary_path, meta.permissions())

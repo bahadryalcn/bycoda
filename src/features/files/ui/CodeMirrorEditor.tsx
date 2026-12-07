@@ -232,6 +232,7 @@ function StandardCodeMirrorEditor({
   onEdit,
   shown = true,
   saveRequestRef,
+  replaceRangeRef,
   onOpenFile,
   formatOnSave = true,
   toolbarTarget,
@@ -268,6 +269,8 @@ function StandardCodeMirrorEditor({
   shown?: boolean;
   /** Runs the same save flow as Ctrl/Cmd+S before an external preview. */
   saveRequestRef?: { current: ((parent?: EditorWorkTicket) => Promise<boolean>) | null };
+  /** Applies a canonical range edit (e.g. from inline Markdown preview editing) through CodeMirror. */
+  replaceRangeRef?: { current: ((from: number, to: number, insert: string) => void) | null };
   /** Lets the conflict bar step to the next conflicted file. */
   onOpenFile?: OpenFileFn;
   formatOnSave?: boolean;
@@ -937,6 +940,13 @@ function StandardCodeMirrorEditor({
       markDirty();
     }
     viewRef.current = view;
+    if (replaceRangeRef) {
+      replaceRangeRef.current = (from, to, insert) => {
+        const clampedFrom = Math.max(0, Math.min(from, view.state.doc.length));
+        const clampedTo = Math.max(clampedFrom, Math.min(to, view.state.doc.length));
+        view.dispatch({ changes: { from: clampedFrom, to: clampedTo, insert } });
+      };
+    }
     setBlameView(view);
     captureObserverRef.current?.attach({
       setClosed(closed) {
@@ -1025,6 +1035,7 @@ function StandardCodeMirrorEditor({
       unsubscribeGit();
       saveNowRef.current = null;
       if (saveRequestRef) saveRequestRef.current = null;
+      if (replaceRangeRef) replaceRangeRef.current = null;
       scheduleBlameRef.current = null;
       setConflictCount(0);
       onErrorCountChangeRef.current(0);
@@ -1053,6 +1064,7 @@ function StandardCodeMirrorEditor({
     lockOverscroll,
     path,
     saveRequestRef,
+    replaceRangeRef,
     // Switching between one editor and MergeView changes the DOM ownership.
     // Inline diff visibility and format-on-save reconfigure the existing editor.
     splitDiff,

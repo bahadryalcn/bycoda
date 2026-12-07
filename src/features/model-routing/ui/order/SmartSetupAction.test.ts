@@ -10,8 +10,9 @@ import {
   rulePlan,
   setupCandidates,
   type SetupCandidate,
+  type SetupDefaultsPlan,
 } from "../../model/smartSetup";
-import { planSmartSetup } from "../../model/smartSetupAi";
+import { planSmartSetup, resolveSetupPlanner } from "../../model/smartSetupAi";
 import { localSetupCatalog } from "../../model/smartSetupCatalog";
 import { EMPTY_MODEL_ROUTING } from "../../../../shared/model/host-contracts/model-routing";
 import type { ModelRoutingTarget } from "../../../../shared/model/host-contracts/model-routing";
@@ -68,7 +69,11 @@ const start = () =>
   );
 
 /** `run` applies each edit to a draft at once, like the draft editor does; otherwise they are collected. */
-async function mount(run = false, choice?: ModelRoutingTarget) {
+async function mount(
+  run = false,
+  choice?: ModelRoutingTarget,
+  onApplyDefaults?: (defaults: SetupDefaultsPlan) => void,
+) {
   const edits: ((draft: OrderDraft) => OrderDraft)[] = [];
   const container = document.createElement("div");
   document.body.append(container);
@@ -84,6 +89,7 @@ async function mount(run = false, choice?: ModelRoutingTarget) {
           catalogChoices: [],
           choice,
           onChoice: () => {},
+          onApplyDefaults,
           onEdit: (operation) => {
             edits.push(operation);
             if (run) {
@@ -181,11 +187,16 @@ it("plans with localized names from the direct action, applies once and names th
   const { edits, container } = await mount(true);
   await planWithAi(container);
   expect(rulePlan).not.toHaveBeenCalled();
-  expect(planSmartSetup).toHaveBeenCalledWith([candidate], names, {
-    signal: expect.any(AbortSignal),
-    planner: { harness: "codex", model: "gpt", providerAccountId: "work", modelSettings: {} },
-    onPlanner: expect.any(Function),
-  });
+  expect(planSmartSetup).toHaveBeenCalledWith(
+    [candidate],
+    names,
+    expect.objectContaining({
+      signal: expect.any(AbortSignal),
+      planner: { harness: "codex", model: "gpt", providerAccountId: "work", modelSettings: {} },
+      plannerPinned: false,
+      onPlanner: expect.any(Function),
+    }),
+  );
   expect(edits).toHaveLength(1);
   expect(applySmartSetup).toHaveBeenCalledWith(
     expect.anything(),
@@ -279,4 +290,61 @@ it("cancels planning without applying a late answer", async () => {
   await act(async () => finish({ candidates: [candidate], plan }));
   expect(edits).toHaveLength(0);
   expect(unavailable(primary(container))).toBe(false);
+});
+
+it("passes planner: undefined (never null) when automatic resolution returned nothing", async () => {
+  vi.mocked(resolveSetupPlanner).mockResolvedValueOnce(undefined);
+  vi.mocked(setupCandidates).mockReturnValue([candidate]);
+  vi.mocked(planSmartSetup).mockResolvedValue({ candidates: [candidate], plan, plannedBy: "Sol" });
+  vi.mocked(applySmartSetup).mockReturnValue(start());
+  const { container } = await mount(true);
+  await planWithAi(container);
+  expect(planSmartSetup).toHaveBeenCalledWith(
+    [candidate],
+    names,
+    expect.objectContaining({ planner: undefined, plannerPinned: false }),
+  );
+});
+
+it("passes optional userPrompt, applies returned defaults, and surfaces failure detail", async () => {
+  const defaults: SetupDefaultsPlan = {
+    defaultProvider: "codex",
+    providers: { codex: { model: "gpt", effort: "high" } },
+  };
+  const onApplyDefaults = vi.fn();
+  vi.mocked(setupCandidates).mockReturnValue([candidate]);
+  vi.mocked(applySmartSetup).mockReturnValue(start());
+  vi.mocked(planSmartSetup).mockResolvedValueOnce({
+    candidates: [candidate],
+    plan: { ...plan, defaults },
+    plannedBy: "Sol",
+  });
+  const { container } = await mount(true, undefined, onApplyDefaults);
+  const input = container.querySelector<HTMLInputElement>("input")!;
+  expect(input).toBeTruthy();
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, "Prefer Opus for coding");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await planWithAi(container);
+  expect(planSmartSetup).toHaveBeenCalledWith(
+    [candidate],
+    names,
+    expect.objectContaining({ userPrompt: "Prefer Opus for coding" }),
+  );
+  expect(onApplyDefaults).toHaveBeenCalledWith(defaults);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "Draft planned by Sol. Defaults updated.",
+  );
+
+  vi.mocked(planSmartSetup).mockResolvedValueOnce({
+    candidates: [candidate],
+    plan,
+    failure: { planner: "Sol", reason: "error", detail: "rate limit exceeded" },
+  });
+  await planWithAi(container);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "Sol could not complete the plan (rate limit exceeded). Rules prepared the draft.",
+  );
 });

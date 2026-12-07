@@ -607,3 +607,55 @@ it("applies AI order to pool members and baseline tier fallbacks only", () => {
   ]);
   expect(next.routing.pools[0]!.entryIds).toEqual([next.routing.entries[0]!.id]);
 });
+
+it("applies AI-proposed delegation overrides while falling back per-field and clearing layers", () => {
+  const list = [
+    candidate("frontier", 5, 4),
+    candidate("worker", 4, 2),
+    candidate("mid", 3, 2),
+    candidate("mini", 2, 1),
+  ];
+  const base = draft();
+  base.routing.delegation = {
+    global: { imageModels: "keep" },
+    providers: { codex: { crossAdvisor: "old" } },
+    accounts: { "codex\nwork": { crossSubagents: "old", other: "kept" } },
+  };
+  const next = applySmartSetup(
+    base,
+    list,
+    {
+      order: [1, 2, 3, 0],
+      pools: [{ name: "Balanced", members: [1, 2], includes: [] }],
+      roles: { "task.worker": { pool: "Balanced" } },
+      delegation: { advisor: 1, subagents: [3], subagentMaxEffort: "high" },
+    },
+    { ...source(), accountsKnown: () => false },
+  );
+  expect(decodeAdvisor(next.routing.delegation.global.crossAdvisor)).toEqual({
+    harness: "codex",
+    model: "worker",
+  });
+  expect(
+    decodeSubagents(next.routing.delegation.global.crossSubagents).map((r) => r.model),
+  ).toEqual(["mini"]);
+  expect(next.routing.delegation.global.crossSubagentMaxEffort).toBe("high");
+  expect(next.routing.delegation.global.imageModels).toBe("keep");
+  expect(next.routing.delegation.providers).toEqual({});
+  expect(next.routing.delegation.accounts).toEqual({ "codex\nwork": { other: "kept" } });
+
+  // Partial AI delegation: omits advisor and subagents -> falls back to researched defaults
+  const partial = applySmartSetup(
+    base,
+    list,
+    {
+      order: [1, 2, 3, 0],
+      pools: [{ name: "Balanced", members: [1, 2], includes: [] }],
+      roles: { "task.worker": { pool: "Balanced" } },
+      delegation: { subagentMaxEffort: "low" },
+    },
+    { ...source(), accountsKnown: () => false },
+  );
+  expect(decodeAdvisor(partial.routing.delegation.global.crossAdvisor)?.model).toBe("frontier");
+  expect(partial.routing.delegation.global.crossSubagentMaxEffort).toBe("low");
+});

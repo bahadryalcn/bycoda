@@ -179,3 +179,66 @@ it("copies the edited provider and keeps a pending edit over another provider's 
   );
   expect(result.draft.providers.claude).toEqual({ effort: "high", runtimeMode: "full-access" });
 });
+
+it("maps portable edits from the source provider's active account when providerScope is all", () => {
+  const draft = {
+    providerScope: "all" as const,
+    accounts: {
+      "claude\nwork": {
+        model: "opus",
+        effort: "high",
+        runtimeMode: "full-access",
+        extras: { fast: "true" },
+      },
+    },
+    providers: {},
+  };
+  expect(defaultsSource(draft, "antigravity", "claude")).toBe("claude");
+  const mapped = mapDefaultsToProviders(draft, "claude", [codex], {}, { sourceAccountId: "work" });
+  expect(mapped.draft.providers.claude).toEqual({
+    effort: "high",
+    runtimeMode: "full-access",
+    extras: { fast: "true" },
+  });
+  expect(mapped.draft.providers.codex).toEqual({
+    effort: "high",
+    runtimeMode: "full-access",
+    extras: { serviceTier: "fast" },
+  });
+  expect(mapped.draft.accounts).toEqual({ "claude\nwork": { model: "opus" } });
+  expect(mapped.skipped).toEqual([]);
+});
+
+it("copies delegation extras across providers when no Host delegation profile is present", () => {
+  const mapped = mapDefaultsToProviders(
+    {
+      providerScope: "all",
+      accounts: {},
+      providers: {
+        claude: {
+          effort: "high",
+          extras: {
+            crossSubagents: "[]",
+            crossAdvisor: "auto",
+            crossSubagentMaxEffort: "low",
+            imageModels: "gpt-image",
+          },
+        },
+      },
+    },
+    "claude",
+    [codex],
+    {},
+    { hostDelegation: false },
+  );
+  expect(mapped.draft.providers.codex).toEqual({
+    effort: "high",
+    extras: {
+      crossSubagents: "[]",
+      crossAdvisor: "auto",
+      crossSubagentMaxEffort: "low",
+      imageModels: "gpt-image",
+    },
+  });
+  expect(mapped.skipped).toEqual([]);
+});

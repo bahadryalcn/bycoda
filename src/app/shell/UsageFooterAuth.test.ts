@@ -387,3 +387,132 @@ it("does not commit a usage render for an equal host cache payload", async () =>
   });
   expect(onRender).not.toHaveBeenCalled();
 });
+
+it("rotates embedded sidebar providers every 25s and opens a tabbed popover with banked resets", async () => {
+  vi.useFakeTimers();
+  const now = Date.now();
+  const claudeLimits: ProviderRateLimits = {
+    ...connectedLimits("claude"),
+    session: { usedPercent: 40, windowMinutes: 300, resetsAt: now + 3_600_000 },
+    weekly: { usedPercent: 60, windowMinutes: 10080, resetsAt: now + 86_400_000 },
+    resetCredits: {
+      availableCount: 2,
+      credits: [
+        {
+          id: "c1",
+          kind: "weekly",
+          status: "available",
+          expiresAt: now + 2 * 86_400_000,
+        },
+        {
+          id: "c2",
+          kind: "session",
+          status: "available",
+          expiresAt: now + 5 * 86_400_000,
+        },
+      ],
+    },
+  };
+  const codexLimits: ProviderRateLimits = {
+    ...connectedLimits("codex"),
+    session: { usedPercent: 25, windowMinutes: 300, resetsAt: now + 7_200_000 },
+    weekly: { usedPercent: 85, windowMinutes: 10080, resetsAt: now + 172_800_000 },
+    resetCredits: {
+      availableCount: 1,
+      credits: [
+        {
+          id: "x1",
+          title: "Bonus reset",
+          status: "available",
+          expiresAt: now + 3 * 86_400_000,
+        },
+      ],
+    },
+  };
+  setCachedRateLimits("claude", "default", claudeLimits);
+  setCachedRateLimits("codex", "default", codexLimits);
+  setCachedRateLimits("grok", "default", {
+    ...connectedLimits("grok"),
+    session: null,
+    weekly: { usedPercent: 15, windowMinutes: 10080, resetsAt: null },
+  });
+
+  await act(async () =>
+    root.render(
+      createElement(UsageFooter, {
+        embedded: true,
+        providers: ["claude", "codex", "grok"],
+      }),
+    ),
+  );
+
+  // Initially starts on the fullest provider (Codex 85%) + next (Grok Build).
+  const initialButtons = Array.from(container.querySelectorAll("button"));
+  expect(initialButtons).toHaveLength(2);
+  expect(initialButtons[0]?.getAttribute("aria-label")).toBe("Codex usage details");
+  expect(initialButtons[1]?.getAttribute("aria-label")).toBe("Grok Build usage details");
+
+  // After 25s, rotates forward to Grok Build + Claude Code.
+  await act(async () => vi.advanceTimersByTimeAsync(25_000));
+  const rotatedButtons = Array.from(container.querySelectorAll("button"));
+  expect(rotatedButtons[0]?.getAttribute("aria-label")).toBe("Grok Build usage details");
+  expect(rotatedButtons[1]?.getAttribute("aria-label")).toBe("Claude Code usage details");
+
+  // Clicking Claude opens the unified Popover with provider tabs and all Claude banked resets.
+  await act(async () => rotatedButtons[1]?.click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog).not.toBeNull();
+  expect(dialog.textContent).toContain("Claude Code");
+  expect(dialog.textContent).toContain("Banked resets");
+  expect(dialog.textContent).toContain("Use reset");
+  expect(dialog.textContent).toContain("Expires in");
+  expect(dialog.querySelectorAll('[role="listitem"]')).toHaveLength(2);
+
+  // While open, 25s rotation stays paused.
+  await act(async () => vi.advanceTimersByTimeAsync(50_000));
+  expect(container.querySelectorAll("button")[0]?.getAttribute("aria-label")).toBe(
+    "Grok Build usage details",
+  );
+
+  // Switching to the Codex tab inside the Popover shows Codex's banked reset and expiration.
+  const tabs = Array.from(dialog.querySelectorAll("button[aria-pressed]"));
+  expect(tabs).toHaveLength(3);
+  await act(async () => (tabs[1] as HTMLButtonElement).click());
+  const updatedDialog = document.querySelector('[role="dialog"]')!;
+  expect(updatedDialog.textContent).toContain("Codex");
+  expect(updatedDialog.querySelectorAll('[role="listitem"]')).toHaveLength(1);
+});
+
+it("opens a tabbed popover from the single collapsed rail button without rotating", async () => {
+  vi.useFakeTimers();
+  setCachedRateLimits("claude", "default", {
+    ...connectedLimits("claude"),
+    weekly: { usedPercent: 30, windowMinutes: 10080, resetsAt: null },
+  });
+  setCachedRateLimits("codex", "default", {
+    ...connectedLimits("codex"),
+    weekly: { usedPercent: 92, windowMinutes: 10080, resetsAt: null },
+  });
+
+  await act(async () =>
+    root.render(
+      createElement(UsageFooter, {
+        embedded: true,
+        single: true,
+        providers: ["claude", "codex"],
+      }),
+    ),
+  );
+
+  // Collapsed rail renders one static icon button for the fullest provider (Codex).
+  expect(container.querySelectorAll("button")).toHaveLength(1);
+  expect(container.querySelector("button")?.getAttribute("aria-label")).toBe("Codex usage details");
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(container.querySelector("button")?.getAttribute("aria-label")).toBe("Codex usage details");
+
+  // Clicking opens the tabbed Popover with both providers reachable.
+  await act(async () => container.querySelector("button")?.click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog).not.toBeNull();
+  expect(dialog.querySelectorAll("button[aria-pressed]")).toHaveLength(2);
+});

@@ -258,3 +258,17 @@ it("renders the work manager inline without a modal", async () => {
   expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   expect(document.body.textContent).toContain("Loading crews…");
 });
+
+it("shows a clean sidebar message for RPC_WS_REMOTE Host read failed with raw text behind one Details trigger", async () => {
+  const raw =
+    "RPC_WS_REMOTE: Host read failed. The operation outcome is unknown; reconcile its command receipt before retrying.";
+  await renderFeed({ ...visibleFailure(new Error(raw)), refetch: vi.fn() });
+  expect(container.textContent).toContain("Couldn’t load from the machine");
+  expect(container.textContent).not.toContain("RPC_WS_REMOTE:");
+  const detailsButtons = [...container.querySelectorAll("button")].filter(
+    (button) => button.textContent?.trim() === "Details",
+  );
+  expect(detailsButtons).toHaveLength(1);
+  await act(async () => detailsButtons[0]!.click());
+  expect(document.body.textContent).toContain(raw);
+});

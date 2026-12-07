@@ -8,9 +8,9 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { bridgeQueryEvents } from "../../shared/lib/queryClient";
 import { useDismissPopover } from "../../shared/hooks/useDismissPopover";
-import { useT } from "../../shared/i18n";
+import { useFormat, useT } from "../../shared/i18n";
 import { Terminal } from "../../shared/ui/icons";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import { Popover } from "../../shared/ui/Popover";
 import { DropdownMenu } from "../../shared/ui/DropdownMenu";
@@ -20,9 +20,10 @@ import {
   type CodexRateLimitResetOutcome,
 } from "../../features/providers/model/rateLimitsFetch";
 import {
+  clampUsedPercent,
   errorRateLimits,
+  formatUsagePercentWith,
   unavailableRateLimits,
-  type ProviderRateLimits,
   type RateLimitProvider,
 } from "../../features/providers/model/rateLimits";
 import {
@@ -40,10 +41,18 @@ import { type RunningTerminal } from "../../features/terminal/model/terminalTab"
 import { useKeybindingShortcut } from "../../features/settings/public/useKeybindingShortcut";
 import { ConversationToolsButton } from "../../features/host-tools/ConversationToolsButton";
 import type { ConversationTools } from "../../features/host-tools/SessionHostTools";
-import { UsageProviderChip } from "./UsageProviderChip";
-import { peakUsedPercent } from "./usageProviderLabels";
+import {
+  UsageProviderChip,
+  UsageProviderDetails,
+  type UsageProviderChipProps,
+} from "./UsageProviderChip";
+import { peakUsedPercent, usageAttentionTone } from "./usageProviderLabels";
 import { StatusDot } from "../../shared/ui/StatusDot";
 import { WorkingIndicator } from "../../shared/ui/WorkingIndicator";
+import { motionAttributes } from "../../shared/ui/Motion";
+import { observeVisible } from "../../shared/lib/observeVisible";
+import { useShowRemainingUsage } from "../../features/settings/model/displayPrefs";
+import { providerAccountSignedOut } from "../../features/providers/model/accountUsage";
 import {
   saveUsageDisplayAccount,
   useUsageDisplayAccount,
@@ -80,6 +89,13 @@ const FULLEST_ONLY_BELOW: Record<number, string> = {
   3: "@max-[7.25rem]/usage:hidden",
   4: "@max-[9.5rem]/usage:hidden",
   5: "@max-[12rem]/usage:hidden",
+};
+
+const USAGE_ROTATION_MS = 25_000;
+
+type UsageProviderEntry = {
+  provider: RateLimitProvider;
+  props: UsageProviderChipProps;
 };
 
 /**
@@ -121,6 +137,8 @@ export function UsageFooter({
   onManageAccounts?: (provider: ProviderAccountProvider) => void;
 }) {
   const t = useT();
+  const format = useFormat();
+  const showRemaining = useShowRemainingUsage();
   const showStandardUsage = session?.harness !== "pi";
   const wantClaude = showStandardUsage && providers.includes("claude");
   const wantCodex = showStandardUsage && providers.includes("codex");
@@ -130,6 +148,11 @@ export function UsageFooter({
   // One shared minute clock (paused while hidden); countdowns show whole minutes.
   const now = useMinuteNow();
   const [refreshing, setRefreshing] = useState(false);
+  const [openProvider, setOpenProvider] = useState<RateLimitProvider | null>(null);
+  const [rotationIndex, setRotationIndex] = useState(0);
+  const [hovered, setHovered] = useState(false);
+  const [stripVisible, setStripVisible] = useState(true);
+  const popoverAnchor = useRef<HTMLDivElement>(null);
   const inflight = useRef<Promise<void> | null>(null);
   // Set only by refresh; null for consume/reconnect operations, which refresh joins as before.
   const inflightKey = useRef<string | null>(null);
@@ -302,105 +325,262 @@ export function UsageFooter({
           ? t("Session")
           : undefined;
 
-  const chips = [
-    wantClaude ? (
-      <UsageProviderChip
-        key="claude"
-        limits={claude}
-        usageOnly
-        iconOnly={single}
-        now={now}
-        accounts={claudeAccounts}
-        accountId={claudeAccountId}
-        onSelectUsageAccount={(accountId) => saveUsageDisplayAccount("claude", accountId)}
-        onSelectAccount={(accountId) => selectAccount("claude", accountId)}
-        onAddAccount={registerProviderAccount}
-        onManageAccounts={onManageAccounts ? () => onManageAccounts("claude") : undefined}
-        onConsumeReset={(creditId) => consumeReset("claude", claudeAccountId, creditId)}
-        onReconnect={reconnectClaude}
-        refreshing={refreshing}
-        onRefresh={claudeAccountAvailable ? (accountId) => refresh("claude", accountId) : undefined}
-      />
-    ) : null,
-    wantCodex ? (
-      <UsageProviderChip
-        key="codex"
-        limits={codex}
-        usageOnly
-        iconOnly={single}
-        now={now}
-        accounts={codexAccounts}
-        accountId={codexAccountId}
-        onSelectUsageAccount={(accountId) => saveUsageDisplayAccount("codex", accountId)}
-        onSelectAccount={(accountId) => selectAccount("codex", accountId)}
-        onAddAccount={registerProviderAccount}
-        onManageAccounts={onManageAccounts ? () => onManageAccounts("codex") : undefined}
-        onConsumeReset={(creditId) => consumeReset("codex", codexAccountId, creditId)}
-        onReconnect={reconnectCodex}
-        refreshing={refreshing}
-        onRefresh={(accountId) => refresh("codex", accountId)}
-      />
-    ) : null,
-    showOpencodeChip ? (
-      <UsageProviderChip
-        key="opencode"
-        limits={opencode}
-        iconOnly={single}
-        now={now}
-        refreshing={refreshing}
-        onRefresh={() => refresh("opencode")}
-      />
-    ) : null,
-    showGrokChip ? (
-      <UsageProviderChip
-        key="grok"
-        limits={grok}
-        iconOnly={single}
-        now={now}
-        refreshing={refreshing}
-        onRefresh={() => refresh("grok")}
-      />
-    ) : null,
-    showAntigravityChip ? (
-      <UsageProviderChip
-        key="antigravity"
-        limits={antigravity}
-        iconOnly={single}
-        now={now}
-        refreshing={refreshing}
-        onRefresh={() => refresh("antigravity")}
-      />
-    ) : null,
-  ].filter((chip) => chip != null);
+  const candidateEntries: Array<UsageProviderEntry | null> = [
+    wantClaude
+      ? {
+          provider: "claude" as const,
+          props: {
+            limits: claude,
+            usageOnly: true,
+            iconOnly: single,
+            now,
+            accounts: claudeAccounts,
+            accountId: claudeAccountId,
+            onSelectUsageAccount: (accountId: string) =>
+              saveUsageDisplayAccount("claude", accountId),
+            onSelectAccount: (accountId: string) => selectAccount("claude", accountId),
+            onAddAccount: registerProviderAccount,
+            onManageAccounts: onManageAccounts ? () => onManageAccounts("claude") : undefined,
+            onConsumeReset: (creditId?: string) =>
+              consumeReset("claude", claudeAccountId, creditId),
+            onReconnect: reconnectClaude,
+            refreshing,
+            onRefresh: claudeAccountAvailable
+              ? (accountId?: string) => refresh("claude", accountId)
+              : undefined,
+          },
+        }
+      : null,
+    wantCodex
+      ? {
+          provider: "codex" as const,
+          props: {
+            limits: codex,
+            usageOnly: true,
+            iconOnly: single,
+            now,
+            accounts: codexAccounts,
+            accountId: codexAccountId,
+            onSelectUsageAccount: (accountId: string) =>
+              saveUsageDisplayAccount("codex", accountId),
+            onSelectAccount: (accountId: string) => selectAccount("codex", accountId),
+            onAddAccount: registerProviderAccount,
+            onManageAccounts: onManageAccounts ? () => onManageAccounts("codex") : undefined,
+            onConsumeReset: (creditId?: string) => consumeReset("codex", codexAccountId, creditId),
+            onReconnect: reconnectCodex,
+            refreshing,
+            onRefresh: (accountId?: string) => refresh("codex", accountId),
+          },
+        }
+      : null,
+    showOpencodeChip
+      ? {
+          provider: "opencode" as const,
+          props: {
+            limits: opencode,
+            iconOnly: single,
+            now,
+            refreshing,
+            onRefresh: () => refresh("opencode"),
+          },
+        }
+      : null,
+    showGrokChip
+      ? {
+          provider: "grok" as const,
+          props: {
+            limits: grok,
+            iconOnly: single,
+            now,
+            refreshing,
+            onRefresh: () => refresh("grok"),
+          },
+        }
+      : null,
+    showAntigravityChip
+      ? {
+          provider: "antigravity" as const,
+          props: {
+            limits: antigravity,
+            iconOnly: single,
+            now,
+            refreshing,
+            onRefresh: () => refresh("antigravity"),
+          },
+        }
+      : null,
+  ];
+  const providerEntries = candidateEntries.filter(
+    (entry): entry is UsageProviderEntry => entry !== null,
+  );
+
+  const unifiedPopover = embedded || single;
+  const rotating = embedded && !single && providerEntries.length > 1;
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs rotation pause state with element visibility.
+  useEffect(() => {
+    if (!rotating) return;
+    const element = popoverAnchor.current;
+    if (!element) return;
+    return observeVisible(element, setStripVisible);
+  }, [rotating]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Advances the sidebar usage rotation on a 25s timer while visible and idle.
+  useEffect(() => {
+    if (!rotating || hovered || openProvider !== null || !stripVisible) return;
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    const count = providerEntries.length;
+    const timer = window.setInterval(() => {
+      setRotationIndex((current) => (current + 1) % count);
+    }, USAGE_ROTATION_MS);
+    return () => window.clearInterval(timer);
+  }, [rotating, hovered, openProvider, stripVisible, providerEntries.length]);
+
+  const dismissPopover = useDismissPopover((next) => {
+    if (!next) setOpenProvider(null);
+  }, popoverAnchor);
+
+  const toggleProvider = (provider: RateLimitProvider) => {
+    setOpenProvider((current) => (current === provider ? null : provider));
+  };
+
   // One button stands for every provider: the fullest one, so a warning or limit is never the
   // hidden one. The conversation's own provider wins a tie.
-  const fullest = [claude, codex, opencode, grok, antigravity]
-    .filter((limits) => chips.some((chip) => chip.key === limits.provider))
-    .reduce<ProviderRateLimits | undefined>((best, limits) => {
-      if (!best) return limits;
-      const lead = peakUsedPercent(limits) - peakUsedPercent(best);
-      return lead > 0 || (lead === 0 && limits.provider === session?.harness) ? limits : best;
-    }, undefined);
+  const fullest = providerEntries.reduce<UsageProviderEntry | undefined>((best, entry) => {
+    if (!best) return entry;
+    const lead = peakUsedPercent(entry.props.limits) - peakUsedPercent(best.props.limits);
+    return lead > 0 || (lead === 0 && entry.provider === session?.harness) ? entry : best;
+  }, undefined);
+
+  const activeEntry =
+    unifiedPopover && openProvider !== null
+      ? (providerEntries.find((entry) => entry.provider === openProvider) ?? fullest)
+      : undefined;
+
+  const providerSwitcher =
+    unifiedPopover && providerEntries.length > 1 ? (
+      <div className="flex flex-wrap items-center gap-1">
+        {providerEntries.map((entry) => {
+          const selected = activeEntry?.provider === entry.provider;
+          const limits = entry.props.limits;
+          const disconnected = providerAccountSignedOut(limits);
+          const peak = peakUsedPercent(limits);
+          const hasWindows = Boolean(limits.session || limits.weekly || limits.monthly);
+          const attention = disconnected ? "warning" : usageAttentionTone(peak);
+          return (
+            <Button
+              key={entry.provider}
+              variant="tab"
+              size="xs"
+              padding={{ inline: "xs" }}
+              motion="none"
+              type="button"
+              className="gap-1"
+              aria-pressed={selected}
+              tooltip={HARNESS_TITLE[entry.provider]}
+              onClick={() => setOpenProvider(entry.provider)}
+            >
+              <HarnessIcon harness={entry.provider} className="icon-xs shrink-0" />
+              {disconnected ? (
+                <StatusDot tone="warning" appearance="solid" />
+              ) : hasWindows ? (
+                <Text
+                  as="span"
+                  size="inherit"
+                  tone={
+                    attention === "danger"
+                      ? "danger"
+                      : attention === "warning"
+                        ? "warning"
+                        : "inherit"
+                  }
+                  className="tabular-nums"
+                >
+                  {formatUsagePercentWith(
+                    showRemaining ? 100 - clampUsedPercent(peak) : peak,
+                    format,
+                  )}
+                </Text>
+              ) : null}
+            </Button>
+          );
+        })}
+      </div>
+    ) : undefined;
+
+  const fullestIndex = fullest
+    ? Math.max(
+        0,
+        providerEntries.findIndex((entry) => entry.provider === fullest.provider),
+      )
+    : 0;
+  const primaryIndex =
+    providerEntries.length > 0 ? (fullestIndex + rotationIndex) % providerEntries.length : 0;
+  const primaryEntry = providerEntries[primaryIndex];
+  const secondaryEntry =
+    providerEntries.length > 1
+      ? providerEntries[(primaryIndex + 1) % providerEntries.length]
+      : undefined;
+
   const strip =
     session?.harness === "pi" ? (
       <PiUsage model={session.model} now={now} iconOnly={single} />
     ) : showUsage ? (
       single ? (
-        chips.find((chip) => chip.key === fullest?.provider)
+        fullest ? (
+          <UsageProviderChip
+            key={fullest.provider}
+            {...fullest.props}
+            expanded={activeEntry !== undefined}
+            onTriggerClick={() => toggleProvider(fullest.provider)}
+          />
+        ) : null
+      ) : embedded ? (
+        primaryEntry ? (
+          <div
+            key={primaryEntry.provider}
+            {...motionAttributes(
+              { enter: "rise", duration: "standard" },
+              "flex min-w-0 items-center gap-0.5",
+            )}
+          >
+            <UsageProviderChip
+              {...primaryEntry.props}
+              compactStat
+              expanded={activeEntry?.provider === primaryEntry.provider}
+              onTriggerClick={() => toggleProvider(primaryEntry.provider)}
+            />
+            {secondaryEntry ? (
+              <span className="contents @max-[6.5rem]/usage:hidden">
+                <UsageProviderChip
+                  {...secondaryEntry.props}
+                  compactStat
+                  expanded={activeEntry?.provider === secondaryEntry.provider}
+                  onTriggerClick={() => toggleProvider(secondaryEntry.provider)}
+                />
+              </span>
+            ) : null}
+          </div>
+        ) : null
       ) : (
         // Too narrow for one mark per provider, the strip keeps the fullest instead of
         // scrolling a warning out of sight. Every chip keeps its wrapper, so the fullest
         // changing never remounts an open popover.
-        chips.map((chip) => (
+        providerEntries.map((entry) => (
           <span
-            key={chip.key}
+            key={entry.provider}
             className={
-              chip.key === fullest?.provider
+              entry.provider === fullest?.provider
                 ? "contents"
-                : `contents ${FULLEST_ONLY_BELOW[chips.length] ?? ""}`
+                : `contents ${FULLEST_ONLY_BELOW[providerEntries.length] ?? ""}`
             }
           >
-            {chip}
+            <UsageProviderChip {...entry.props} />
           </span>
         ))
       )
@@ -422,7 +602,17 @@ export function UsageFooter({
       )}
     >
       {single ? (
-        <div data-provider-usage className="flex shrink-0 items-center">
+        <div ref={popoverAnchor} data-provider-usage className="flex shrink-0 items-center">
+          {strip}
+        </div>
+      ) : embedded ? (
+        <div
+          ref={popoverAnchor}
+          data-provider-usage
+          className="@container/usage flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden"
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
+        >
           {strip}
         </div>
       ) : (
@@ -436,6 +626,17 @@ export function UsageFooter({
           {strip}
         </ScrollArea>
       )}
+      {activeEntry ? (
+        <UsageFooterDetailsPopover
+          key={activeEntry.provider}
+          entry={activeEntry}
+          popoverSide={single && embedded ? "right" : "top"}
+          providerSwitcher={providerSwitcher}
+          anchor={popoverAnchor}
+          dismiss={dismissPopover}
+          close={() => setOpenProvider(null)}
+        />
+      ) : null}
       {tools || showTerminals || showTerminalButton ? (
         <div className="ms-auto flex shrink-0 items-center gap-1">
           <TerminalControls
@@ -452,6 +653,36 @@ export function UsageFooter({
         </div>
       ) : null}
     </Text>
+  );
+}
+
+function UsageFooterDetailsPopover({
+  entry,
+  popoverSide,
+  providerSwitcher,
+  anchor,
+  dismiss,
+  close,
+}: {
+  entry: UsageProviderEntry;
+  popoverSide: "top" | "right";
+  providerSwitcher?: ReactNode;
+  anchor: RefObject<HTMLElement | null>;
+  dismiss: (reason: string) => void;
+  close: () => void;
+}) {
+  const [usageAccountId, setUsageAccountId] = useState<string | null>(null);
+  return (
+    <UsageProviderDetails
+      {...entry.props}
+      popoverSide={popoverSide}
+      providerSwitcher={providerSwitcher}
+      trigger={anchor}
+      dismiss={dismiss}
+      close={close}
+      usageAccountId={usageAccountId}
+      setUsageAccountId={setUsageAccountId}
+    />
   );
 }
 

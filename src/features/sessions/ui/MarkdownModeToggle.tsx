@@ -61,6 +61,8 @@ export type ViewLabels = { group: string; preview: string; source: string };
 
 export function MarkdownModeToggle({ mode, onChange, labels }: ToggleProps) {
   const t = useT();
+  const previewLabel = labels?.preview ?? t("Preview");
+  const sourceLabel = labels?.source ?? t("Source");
   return (
     <TabStrip
       label={labels?.group ?? t("Markdown view")}
@@ -69,13 +71,15 @@ export function MarkdownModeToggle({ mode, onChange, labels }: ToggleProps) {
       items={[
         {
           value: "preview",
-          label: labels?.preview ?? t("Preview"),
+          label: previewLabel,
+          tooltip: previewLabel,
           icon: <Eye className="icon-sm" />,
           iconOnly: true,
         },
         {
           value: "source",
-          label: labels?.source ?? t("Source"),
+          label: sourceLabel,
+          tooltip: sourceLabel,
           icon: <CodeBlock className="icon-sm" />,
           iconOnly: true,
         },
@@ -98,6 +102,10 @@ type ShellProps = {
   zoomable?: boolean;
   /** Names of the two views when the document is not Markdown. */
   labels?: ViewLabels;
+  /** Optional per-file light/dark surface override applied only to the content area. */
+  surfaceTheme?: "light" | "dark";
+  /** Optional view controls (such as surface theme toggle) placed right beside Zoom and Mode. */
+  viewControls?: ReactNode;
 };
 
 export function MarkdownViewShell({
@@ -109,6 +117,8 @@ export function MarkdownViewShell({
   leading,
   zoomable = true,
   labels,
+  surfaceTheme,
+  viewControls,
 }: ShellProps) {
   useLocale();
   const t = useT();
@@ -149,6 +159,7 @@ export function MarkdownViewShell({
                 aria-haspopup="menu"
                 expanded={zoomOpen}
                 aria-label={`${t("Zoom")} ${zoom}%`}
+                tooltip={t("Zoom")}
                 onClick={() => setZoomOpen((open) => !open)}
               >
                 {zoom}%
@@ -184,11 +195,13 @@ export function MarkdownViewShell({
               ) : null}
             </>
           ) : null}
+          {viewControls}
           <MarkdownModeToggle mode={mode} onChange={onModeChange} labels={labels} />
         </div>
       </div>
       <div
         ref={content}
+        data-surface-theme={surfaceTheme}
         className={`${styles.content} relative min-h-0 min-w-0 flex-1`}
         style={{ "--markdown-document-zoom": zoomable ? zoom / 100 : 1 } as CSSProperties}
       >

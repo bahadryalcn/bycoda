@@ -9,12 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.7.51]
 
+### Added
+
+- Settings > Models > Automatic models AI setup accepts optional custom instructions and can update chat defaults on the local Host alongside model order, groups, roles, and delegation.
+
 ### Changed
 
 - Session lists, chat controls, Tasks, Inbox, and Devices share quieter controls, clearer spacing, and consistent status indicators.
 - Terminal and conversation tools sit in the title bar, and provider usage is available in the sidebar.
+- Settings > Models moves Agent behavior (bykit) to the bottom of Defaults, places Subagents first under Helpers and delegation, and streamlines helper descriptions into on-demand info tooltips.
 - The Host bundles Bykit 0.4.6.
-- The Host bundles Bykit 0.4.5.
+
+### Fixed
+
+- Changing subagents or advisor settings in Settings > Models or during an active turn now updates open sessions immediately without waiting for a new conversation or revoking session approvals.
+- Saving Defaults for All projects and All providers clears conflicting provider and account overrides so the global choice applies across providers.
+- Set up with AI no longer requests unsupported web-fetch tools, hardens JSON parsing, surfaces failure details, and falls back across ranked planning models.
+- Failed Host reads in the Sessions sidebar now show a clear message with raw transport details kept behind Details.
 
 ## [0.7.50]
 

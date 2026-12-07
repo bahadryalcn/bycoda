@@ -218,6 +218,9 @@ export function isWorkspaceNotRegisteredRefusal(error: unknown): boolean {
 /** The fixed messages thrown in English (they are matched above) shown in the user's language. */
 function localizeRemoteMessage(message: string): string {
   const text = message.replace(/^(?:Host rejected request:\s*)?(?:RPC_WS_REMOTE:\s*)?/i, "");
+  if (/^Host read failed\.?(?:\s+The operation outcome is unknown;.*)?$/i.test(text)) {
+    return t("Couldn’t load from the machine");
+  }
   const known: Record<string, string> = {
     [WORKSPACE_NOT_REGISTERED_MESSAGE]: t(
       "This folder is no longer a registered workspace on this machine. Reopen its project or worktree, then start again.",
@@ -246,7 +249,7 @@ function localizeRemoteMessage(message: string): string {
       "This isn’t available for projects on another machine yet.",
     ),
   };
-  return known[text] ?? message;
+  return known[text] ?? (text || message);
 }
 
 /** This computer refused the request before sending it (it did not match its contract), so the

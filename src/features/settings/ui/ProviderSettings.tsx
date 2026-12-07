@@ -93,7 +93,6 @@ import { storedDefaultProvider } from "../model/defaultChoice";
 import { ProviderModelsGroup } from "./ProviderModelsGroup";
 import { ProviderRuntimeGroup } from "./ProviderRuntimeGroup";
 import { ModelsPage as DefaultsPage } from "./models/ModelsPage";
-import { BykitSettingsPage } from "./ToolSettings";
 import { SettingsPageLoading } from "./SettingsPageLoading";
 
 let retainedTab: ProvidersTab = "providers";
@@ -501,8 +500,6 @@ export function ProvidersPage({
                 {null}
               </Group>
             ) : null}
-            {/* Applies to every provider's agents, so it sits with the other all-provider settings. */}
-            {tab === "providers" ? <BykitSettingsPage /> : null}
             <div className="provider-cli-workspace">
               <div className="provider-cli-select">
                 <SearchableSelect

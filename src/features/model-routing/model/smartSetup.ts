@@ -1,4 +1,5 @@
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
+import type { HarnessId } from "../../../shared/model/harnessIdentity";
 import {
   MODEL_ROUTING_MAX_ENTRIES,
   MODEL_ROUTING_MAX_POOLS,
@@ -57,15 +58,31 @@ export type SetupPoolNames = Record<
   string
 >;
 
+export type SetupSubagentMaxEffort = "low" | "medium" | "high" | "max";
+
+export type SetupDelegationPlan = {
+  advisor?: number;
+  subagents?: number[];
+  subagentMaxEffort?: SetupSubagentMaxEffort;
+};
+
+export type SetupDefaultsPlan = {
+  defaultProvider?: HarnessId;
+  defaultAccounts?: Partial<Record<HarnessId, string>>;
+  providers?: Partial<Record<HarnessId, { model?: string; effort?: string }>>;
+};
+
 /**
  * A complete setup proposal over the candidate list: candidate indexes in priority order,
- * pools by name, and role bindings by pool name. The AI planner and the researched rules
- * both produce one; `applySmartSetup` validates it against the draft.
+ * pools by name, role bindings by pool name, and optional AI-proposed delegation and defaults.
+ * The AI planner and the researched rules both produce one; `applySmartSetup` validates it against the draft.
  */
 export type SetupPlan = {
   order: number[];
   pools: { name: string; members: number[]; includes: string[] }[];
   roles: Partial<Record<ModelRoutingRole, { pool: string } | "order">>;
+  delegation?: SetupDelegationPlan;
+  defaults?: SetupDefaultsPlan;
 };
 
 const targetKey = (target: ModelRoutingTarget) =>
@@ -629,7 +646,7 @@ export function applySmartSetup(
       }),
       pools,
       roles,
-      delegation: planDelegation(draft.routing.delegation, candidates),
+      delegation: planDelegation(draft.routing.delegation, candidates, plan.delegation),
     },
   };
 }
@@ -661,15 +678,20 @@ function setupDefaultAccount(candidates: SetupCandidate[], harness: string): str
   return implicitHelperAccountId([...accounts.keys()].map((id) => ({ id })));
 }
 
+const VALID_SUBAGENT_MAX_EFFORT = new Set<SetupSubagentMaxEffort>(["low", "medium", "high", "max"]);
+
 /**
  * Subagents and advisor for every run: the strongest model advises; each provider's best
  * standard and light model are the subagents, on its default account; subagents are capped at
- * medium effort. Provider and account overrides of these keys are cleared so the plan applies.
- * Without candidates for a part, that part keeps its current value.
+ * medium effort. When `proposal` supplies validated overrides from AI setup, each provided field
+ * takes precedence and omitted fields fall back to the researched defaults. Provider and account
+ * overrides of these keys are cleared so the plan applies. Without candidates for a part, that
+ * part keeps its current value.
  */
 export function planDelegation(
   current: ModelRoutingDelegation,
   candidates: SetupCandidate[],
+  proposal?: SetupDelegationPlan,
 ): ModelRoutingDelegation {
   // Only the account the plan is for; a provider without a clear one keeps its helpers out.
   const defaults = new Map<string, string | undefined>();
@@ -687,20 +709,41 @@ export function planDelegation(
     model: target.model,
     ...(target.providerAccountId ? { providerAccountId: target.providerAccountId } : {}),
   });
-  const advisor = order
+  const validIndex = (idx: unknown): idx is number =>
+    typeof idx === "number" && Number.isInteger(idx) && idx >= 0 && idx < candidates.length;
+  const fallbackAdvisor = order
     .filter((candidate) => candidate.profile.intelligence >= 4)
     .sort((a, b) => candidateScore(b) - candidateScore(a))[0];
+  const advisor =
+    proposal?.advisor !== undefined && validIndex(proposal.advisor)
+      ? candidates[proposal.advisor]!
+      : fallbackAdvisor;
+  const proposedRefs = proposal?.subagents?.length
+    ? [
+        ...new Map(
+          proposal.subagents
+            .filter(validIndex)
+            .map((idx) => ref(candidates[idx]!))
+            .map((item) => [JSON.stringify(item), item] as const),
+        ).values(),
+      ]
+    : [];
   const subagents = new Map<string, ReturnType<typeof ref>>();
   for (const tier of ["standard", "light"] as const)
     for (const candidate of order.filter((item) => candidateTier(item) === tier)) {
       const key = `${candidate.target.harness}:${tier}`;
       if (!subagents.has(key)) subagents.set(key, ref(candidate));
     }
-  const refs = [
+  const fallbackRefs = [
     ...new Map([...subagents.values()].map((item) => [JSON.stringify(item), item])).values(),
   ];
+  const refs = proposedRefs.length ? proposedRefs : fallbackRefs;
+  const maxEffort =
+    proposal?.subagentMaxEffort && VALID_SUBAGENT_MAX_EFFORT.has(proposal.subagentMaxEffort)
+      ? proposal.subagentMaxEffort
+      : "medium";
   const planned: Record<string, string> = {
-    [CROSS_SUBAGENT_MAX_EFFORT_KEY]: "medium",
+    [CROSS_SUBAGENT_MAX_EFFORT_KEY]: maxEffort,
     ...(advisor ? { [CROSS_ADVISOR_KEY]: JSON.stringify(ref(advisor)) } : {}),
     ...(refs.length ? { [CROSS_SUBAGENTS_KEY]: encodeSubagents(refs)! } : {}),
   };
