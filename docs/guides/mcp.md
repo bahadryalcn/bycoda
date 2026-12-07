@@ -1,9 +1,23 @@
 # MCP connections
 
-The connection list scrolls continuously, retaining search and provider/scope
-filters during refresh. Open **Filters** and choose a provider or **Plugins and
-accounts** under **Source**. Refresh failures appear after the last loaded row
-and keep that result available with Retry.
+Settings > MCP lists servers managed in bycoda first, followed by **Found in your agents** for
+connections discovered in installed agent configuration files. Choose **Add** on any discovered
+server to import it into bycoda in one click; HTTP servers that require OAuth start sign-in right
+away. Search filters both lists and stays intact during refresh. Refresh failures appear after the
+last loaded row and keep that result available with Retry.
+
+Choose **Add server** to register an HTTP (**URL**), local (**Command**) or **JSON** server directly
+in bycoda without editing individual agent files. For HTTP servers that do not support RFC 7591
+dynamic client registration, switch **OAuth client** to **Manual** to enter a pre-registered
+**Client ID**, optional vaulted **Client secret** (never stored in plain JSON), and optional pinned
+**Issuer URL** / **Token endpoint**. When a server rejects an access token with HTTP 401, the Host
+performs a single-flight refresh and transparently retries the request once before asking to sign in
+again. If a browser callback cannot reach the local loopback listener, open **Paste callback URL**
+inside the server details to finish sign-in manually.
+
+When OAuth sign-in completes or Hub server configuration changes, idle Claude and Codex sessions
+automatically reconnect on the next turn while preserving conversation history. Hub-managed
+servers also bridge into ACP agents through the Host `ext-mcp` stdio proxy when wired.
 
 Each connection shows permission, verified readiness and activity separately.
 Configured or signed in does not mean verified ready. Current successful connection
@@ -50,15 +64,11 @@ Automatic shares only servers known to keep nothing between sessions; every othe
 gets one process per session, started in the project folder. A shared process uses less
 memory and CPU, and the row states what applies now.
 
-Open a row and look under
-**Use in bycoda** to manage sign-in, project credentials where supported, and session
-startup for that server.
+Open a row and look under **Settings** to manage enablement, sign-in, saved credentials,
+session startup, server process sharing, editing and removal in one place.
 A session can also ask for the sign-in itself: the provider's page opens in the browser
 of the computer that owns the project, you finish it there, and the session then uses
 the server. The page stays valid for five minutes, also if you leave MCP settings.
-Provider controls include **Enabled**, the file path, **Edit provider JSON**, and
-**Remove** for Claude Code. Edits save to the same provider file. If the file changes
-after you open it, reload it and apply your edits again.
 
 **Session startup** below the list applies to new sessions on the selected computer.
 **Start MCP servers** chooses **When needed** or **With every session** for

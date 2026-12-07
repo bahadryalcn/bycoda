@@ -25,10 +25,10 @@ import {
   rename,
   mkdtemp,
   mkdir,
-  writeFile,
   open,
   realpath,
 } from "node:fs/promises";
+import { writeFileAtomic } from "./storage/atomic-write";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { homedir, tmpdir } from "node:os";
@@ -398,7 +398,7 @@ export class HostChildBackend implements ChildBackend {
           await created?.(cwd);
           const profile = join(cwd, ".agents", "agents");
           await mkdir(profile, { recursive: true });
-          await writeFile(join(profile, "bycoda-text.md"), content, "utf8");
+          await writeFileAtomic(join(profile, "bycoda-text.md"), content);
           return { cwd, logPath: join(cwd, "agent.log") };
         };
         if (hostRun === undefined) return (await create()) as T;
@@ -620,7 +620,7 @@ export class HostChildBackend implements ChildBackend {
           url,
           args.headers as Record<string, string> | undefined,
           controller,
-        );
+        ).catch(() => undefined);
         return undefined as T;
       }
       case "harness_sse_close":
@@ -1544,15 +1544,33 @@ export class HostChildBackend implements ChildBackend {
   private writeFrame(id: string, child: ProviderChild, line: string): Promise<void> {
     if (child.stdin.destroyed) throw new Error("Provider process is not running");
     this.idle.touch(child);
+    const authorizedExt: string[] = [];
+    const frame = authorizeConversationAcpFrame(
+      authorizeRuntimeLogsAcpFrame(
+        authorizeSocialAcpFrame(line, this.socialEnvironments.get(id) ?? {}),
+        this.runtimeLogEnvironments.get(id) ?? {},
+      ),
+      this.conversationEnvironments.get(id) ?? {},
+      { command: process.execPath, args: [process.argv[1]] },
+      (name) => authorizedExt.push(name),
+    );
+    if (authorizedExt.length) {
+      const active = this.activeTools.get(id);
+      if (active?.live && active.hubLaunch) {
+        const wired = new Set(active.hubLaunch.wiredServers);
+        let added = false;
+        for (const name of authorizedExt) {
+          if (!wired.has(name)) {
+            wired.add(name);
+            added = true;
+          }
+        }
+        if (added) active.hubLaunch = { ...active.hubLaunch, wiredServers: [...wired] };
+      }
+    }
     return this.processLifecycles.write(
       child,
-      `${authorizeConversationAcpFrame(
-        authorizeRuntimeLogsAcpFrame(
-          authorizeSocialAcpFrame(line, this.socialEnvironments.get(id) ?? {}),
-          this.runtimeLogEnvironments.get(id) ?? {},
-        ),
-        this.conversationEnvironments.get(id) ?? {},
-      )}\n`,
+      `${frame}\n`,
       new Error(
         `Provider stdin write timed out (session ${id}, pid ${child.pid}, ${Buffer.byteLength(line)} bytes)`,
       ),

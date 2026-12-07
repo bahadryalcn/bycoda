@@ -1433,8 +1433,45 @@ export async function runConversationMcp(
   await calls.drain();
 }
 
+const EXT_MCP_ACP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const RESERVED_ACP_NAMES = new Set(["bycoda-conversation", "bycoda-social", "bycoda-runtime-logs"]);
+
+function isHostExtMcpAcpServer(
+  server: unknown,
+  bridge: { command: string; args?: readonly string[] },
+): server is { name: string; command: string; args: string[]; env?: unknown } {
+  if (!server || typeof server !== "object" || Array.isArray(server)) return false;
+  const candidate = server as { name?: unknown; command?: unknown; args?: unknown };
+  if (
+    typeof candidate.name !== "string" ||
+    RESERVED_ACP_NAMES.has(candidate.name) ||
+    !EXT_MCP_ACP_NAME.test(candidate.name) ||
+    candidate.command !== bridge.command ||
+    !Array.isArray(candidate.args) ||
+    !candidate.args.every((arg): arg is string => typeof arg === "string")
+  )
+    return false;
+  const args = candidate.args;
+  if (bridge.args !== undefined) {
+    const expected = [...bridge.args, "ext-mcp", candidate.name];
+    return (
+      args.length === expected.length && expected.every((value, index) => args[index] === value)
+    );
+  }
+  return (
+    args.length >= 2 &&
+    args[args.length - 2] === "ext-mcp" &&
+    args[args.length - 1] === candidate.name
+  );
+}
+
 /** ACP SDKs may filter ambient env. Insert grants only after the process boundary. */
-export function authorizeConversationAcpFrame(line: string, env: NodeJS.ProcessEnv): string {
+export function authorizeConversationAcpFrame(
+  line: string,
+  env: NodeJS.ProcessEnv,
+  bridge: { command: string; args?: readonly string[] } = { command: process.execPath },
+  onAuthorizeExternal?: (name: string) => void,
+): string {
   let request: Record<string, any>;
   try {
     request = JSON.parse(line);
@@ -1448,12 +1485,16 @@ export function authorizeConversationAcpFrame(line: string, env: NodeJS.ProcessE
     return line;
   if (!env.BYCODA_CONVERSATION_TOKEN) {
     request.params.mcpServers = request.params.mcpServers.filter(
-      (server: { name?: string }) => server?.name !== "bycoda-conversation",
+      (server: { name?: string }) =>
+        server?.name !== "bycoda-conversation" && !isHostExtMcpAcpServer(server, bridge),
     );
     return JSON.stringify(request);
   }
   for (const server of request.params.mcpServers) {
-    if (server?.name !== "bycoda-conversation" || typeof server.command !== "string") continue;
+    const isConversation =
+      server?.name === "bycoda-conversation" && typeof server.command === "string";
+    const isExtMcp = !isConversation && isHostExtMcpAcpServer(server, bridge);
+    if (!isConversation && !isExtMcp) continue;
     server.env = [
       ...(Array.isArray(server.env)
         ? server.env.filter(
@@ -1466,6 +1507,7 @@ export function authorizeConversationAcpFrame(line: string, env: NodeJS.ProcessE
         "BYCODA_CONVERSATION_ENVIRONMENT",
       ].map((name) => ({ name, value: env[name] })),
     ];
+    if (isExtMcp) onAuthorizeExternal?.(server.name);
   }
   return JSON.stringify(request);
 }

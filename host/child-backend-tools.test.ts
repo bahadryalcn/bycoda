@@ -435,3 +435,97 @@ it("starts without conversation MCP config when the spawn grant fails and logs o
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+
+it("records authorized ACP ext-mcp servers in hubLaunch.wiredServers when written to the child", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bycoda-acp-ext-mcp-"));
+  const script = join(directory, "acp.cjs");
+  await writeFile(
+    script,
+    `
+const readline = require('node:readline');
+readline.createInterface({input:process.stdin}).on('line', (line) => console.log(line));
+`,
+  );
+  const backend = new HostChildBackend();
+  let hubLaunchGetter: (() => { wiredServers: readonly string[] } | undefined) | undefined;
+  const issueSessionGrant = vi.fn(
+    async (
+      _session: string,
+      _device?: string,
+      _scope?: unknown,
+      _ttl?: unknown,
+      _caller?: unknown,
+      hubLaunch?: () => { wiredServers: readonly string[] } | undefined,
+    ) => {
+      hubLaunchGetter = hubLaunch;
+      return {
+        token: "private-conversation-token",
+        expiresAt: Date.now() + 60_000,
+        scope: {
+          sessionId: "acp-session",
+          projectId: "project",
+          provider: "cursor",
+          environmentId: "env",
+        },
+      };
+    },
+  );
+  backend.setConversationAccess(
+    { issueSessionGrant } as unknown as RuntimeLogAccess,
+    "http://127.0.0.1:1",
+  );
+  const lines: string[] = [];
+  const unlisten = await backend.listen<{ line: string }>("harness-stdout", ({ payload }) =>
+    lines.push(payload.line),
+  );
+  try {
+    const receipt = await backend.invoke<HarnessProcessReceipt>("harness_spawn", {
+      sessionId: "acp-session",
+      binaryProvider: "cursor",
+      command: script,
+      args: [],
+      cwd: directory,
+    });
+    expect(hubLaunchGetter?.()?.wiredServers).toEqual([]);
+    await backend.invoke("harness_write", {
+      sessionId: "acp-session",
+      constructionId: receipt.constructionId,
+      line: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "session/new",
+        params: {
+          cwd: directory,
+          mcpServers: [
+            {
+              name: "bycoda-linear-1234",
+              command: process.execPath,
+              args: [process.argv[1], "ext-mcp", "bycoda-linear-1234"],
+              env: [],
+            },
+            {
+              name: "untrusted-user-mcp",
+              command: "/usr/bin/other",
+              args: [process.argv[1], "ext-mcp", "untrusted-user-mcp"],
+              env: [],
+            },
+          ],
+        },
+      }),
+    });
+    await vi.waitFor(() => expect(lines.length).toBeGreaterThan(0));
+    expect(hubLaunchGetter?.()?.wiredServers).toEqual(["bycoda-linear-1234"]);
+    const delivered = JSON.parse(lines[0]);
+    expect(delivered.params.mcpServers[0].env).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "BYCODA_CONVERSATION_TOKEN" }),
+        expect.objectContaining({ name: "BYCODA_CONVERSATION_ENDPOINT" }),
+      ]),
+    );
+    expect(delivered.params.mcpServers[1].env).toEqual([]);
+  } finally {
+    unlisten();
+    await backend.close();
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});

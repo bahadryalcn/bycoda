@@ -14,8 +14,8 @@ for (const theme of ["light", "dark"])
       await expect(settings.getByText("Office PC", { exact: true })).toBeVisible();
       await settings.getByRole("button", { name: "Add server", exact: true }).click();
       const add = page.getByRole("dialog", { name: "Add MCP server" });
-      await expect(add.getByRole("button", { name: "Provider: bycoda Hub" })).toBeVisible();
-      await expect(add.getByRole("button", { name: "Scope: Project" })).toBeVisible();
+      await expect(add.getByRole("button", { name: /^Provider:/ })).toHaveCount(0);
+      await expect(add.getByRole("radio", { name: "Project", exact: true })).toBeChecked();
       await add.getByRole("textbox", { name: "Name", exact: true }).fill("catalog");
       await add
         .getByRole("textbox", { name: "Server URL", exact: true })
@@ -509,7 +509,7 @@ for (const theme of ["light", "dark"])
       await settings.getByRole("button", { name: "Open hostinger" }).click();
       const detail = page.getByRole("dialog", { name: "hostinger", exact: true });
       await expect(detail.getByText(/Office PC · storefront/)).toBeVisible();
-      await expect(detail.getByText("Edit provider JSON")).toBeVisible();
+      await expect(detail.getByText("Edit provider JSON")).toHaveCount(0);
       await expect(detail.getByRole("button", { name: "Show in folder" })).toHaveCount(0);
       await page.screenshot({ path: `${path}-detail.png` });
 
@@ -699,24 +699,10 @@ for (const theme of ["light", "dark"])
       );
       await connections.getByRole("searchbox").fill("missing-server");
       await expect(connections.getByText("No MCP servers match your search.")).toBeVisible();
-      await connections.getByRole("searchbox").fill("");
-      const filters = connections.getByRole("button", { name: "Filters", exact: true });
-      await filters.click();
-      const filterDialog = page.getByRole("dialog", { name: "Filter MCP servers", exact: true });
-      const source = filterDialog.getByRole("button", {
-        name: "Filter MCP servers by source: All",
-      });
-      await source.click();
-      await page
-        .getByRole("listbox", { name: "Filter MCP servers by source", exact: true })
-        .getByRole("option", { name: "Codex", exact: true })
-        .click();
-      await expect(
-        filterDialog.getByRole("button", { name: "Filter MCP servers by source: Codex" }),
-      ).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(filters).toBeFocused();
+      await connections.getByRole("searchbox").fill("Codex");
       await expect(details).toHaveCount(12);
+      await connections.getByRole("searchbox").fill("");
+      await expect(details).toHaveCount(25);
       // The only status is the built-in tools group reporting that this fixture has no Hub
       // session state; the connection list adds no range or loading status.
       await expect(connections.getByRole("status")).toHaveText([

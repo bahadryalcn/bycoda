@@ -117,6 +117,12 @@ export type McpConnectionCheck =
     }
   | { checkedAt: number; toolCount: number; tools: string[] };
 
+export type ManagedMcpOAuth = {
+  clientId: string;
+  hasClientSecret?: boolean;
+  issuer?: string;
+  tokenEndpoint?: string;
+};
 export type ManagedMcpIdentity = {
   name: string;
   scope: "user" | "project";
@@ -124,16 +130,31 @@ export type ManagedMcpIdentity = {
   enabled: boolean;
 };
 export type ManagedMcpConfig =
-  | { url: string; type?: "http" }
+  | { url: string; type?: "http"; oauth?: ManagedMcpOAuth }
   | {
       command: string;
       args?: string[];
       type?: "stdio";
     };
+export type ManagedMcpImportResult = {
+  name: string;
+  hubName: string;
+  revision: string;
+  config: ManagedMcpConfig;
+  kind: "http" | "stdio";
+  needsSignIn: boolean;
+};
 export type ManagedMcpRequest =
   | { action: "get"; name: string }
-  | { action: "add"; name: string; config: unknown }
-  | { action: "update"; name: string; revision: string; config: unknown }
+  | { action: "add"; name: string; config: unknown; oauthClientSecret?: string | null }
+  | {
+      action: "update";
+      name: string;
+      revision: string;
+      config: unknown;
+      oauthClientSecret?: string | null;
+    }
+  | { action: "import"; name: string }
   | { action: "setEnabled"; name: string; revision: string; enabled: boolean }
   /** `null` returns the connection to automatic sharing. */
   | { action: "setSharing"; name: string; revision: string; sharing: McpSharing | null }
@@ -151,6 +172,7 @@ export type McpHubServer = {
   sources: string[];
   aliases: { provider: string; name: string; scope?: "user" | "project" }[];
   signedIn: boolean;
+  oauthClient?: ManagedMcpOAuth;
   gatewayClient?: boolean;
   projectCredentialsConfigured?: boolean;
   credentialsConfigured?: boolean;

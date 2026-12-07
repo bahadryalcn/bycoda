@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { AuthServer } from "./discovery";
 import { oauthFetch, parseJsonObject, type OAuthFetch } from "./net";
 
-export type OAuthClient = { clientId: string; clientSecret?: string };
+export type OAuthClient = { clientId: string; clientSecret?: string; basicAuth?: boolean };
 export type OAuthTokens = { accessToken: string; refreshToken?: string; expiresAt: number };
 
 const CLIENT_NAME = "bycoda";
@@ -87,18 +87,39 @@ function readTokens(body: Record<string, unknown>, now: number, previous?: strin
   };
 }
 
+function basicHeader(client: OAuthClient): string {
+  const credentials = `${encodeURIComponent(client.clientId)}:${encodeURIComponent(client.clientSecret ?? "")}`;
+  return `Basic ${Buffer.from(credentials, "utf8").toString("base64")}`;
+}
+
 async function tokenRequest(
   doFetch: OAuthFetch,
   server: AuthServer,
   client: OAuthClient,
   values: Record<string, string | undefined>,
-) {
-  const response = await oauthFetch(doFetch, server.tokenEndpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-    body: form({ ...values, client_id: client.clientId, client_secret: client.clientSecret }),
-  });
-  if (response.status === 200) return parseJsonObject(response.text);
+): Promise<{ body: Record<string, unknown>; basicAuth: boolean }> {
+  const send = (useBasic: boolean) =>
+    oauthFetch(doFetch, server.tokenEndpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
+        ...(useBasic ? { Authorization: basicHeader(client) } : {}),
+      },
+      body: form(
+        useBasic
+          ? values
+          : { ...values, client_id: client.clientId, client_secret: client.clientSecret },
+      ),
+    });
+  let useBasic = Boolean((client.basicAuth || server.basicAuthOnly) && client.clientSecret);
+  let response = await send(useBasic);
+  // Some OAuth servers accept client secrets only via HTTP Basic even when metadata omits it.
+  if (response.status === 401 && !useBasic && client.clientSecret) {
+    useBasic = true;
+    response = await send(true);
+  }
+  if (response.status === 200) return { body: parseJsonObject(response.text), basicAuth: useBasic };
   if (response.status === 400 || response.status === 401)
     throw new OAuthRejectedError("Sign-in was rejected.");
   throw new Error("Sign-in server error.");
@@ -115,15 +136,15 @@ export async function exchangeCode(
     resource: string;
     now: number;
   },
-): Promise<OAuthTokens> {
-  const body = await tokenRequest(doFetch, input.server, input.client, {
+): Promise<{ tokens: OAuthTokens; basicAuth: boolean }> {
+  const { body, basicAuth } = await tokenRequest(doFetch, input.server, input.client, {
     grant_type: "authorization_code",
     code: input.code,
     redirect_uri: input.redirectUri,
     code_verifier: input.verifier,
     resource: input.resource,
   });
-  return readTokens(body, input.now);
+  return { tokens: readTokens(body, input.now), basicAuth };
 }
 
 export async function refreshTokens(
@@ -135,13 +156,13 @@ export async function refreshTokens(
     resource: string;
     now: number;
   },
-): Promise<OAuthTokens> {
-  const body = await tokenRequest(doFetch, input.server, input.client, {
+): Promise<{ tokens: OAuthTokens; basicAuth: boolean }> {
+  const { body, basicAuth } = await tokenRequest(doFetch, input.server, input.client, {
     grant_type: "refresh_token",
     refresh_token: input.refreshToken,
     resource: input.resource,
   });
-  return readTokens(body, input.now, input.refreshToken);
+  return { tokens: readTokens(body, input.now, input.refreshToken), basicAuth };
 }
 
 /** RFC 7009, best effort: sign-out succeeds locally even when the server cannot be reached. */
@@ -150,14 +171,19 @@ export async function revokeToken(
   input: { revocationEndpoint?: string; client: OAuthClient; token: string; hint: string },
 ): Promise<void> {
   if (!input.revocationEndpoint) return;
+  const useBasic = Boolean(input.client.basicAuth && input.client.clientSecret);
   await oauthFetch(doFetch, input.revocationEndpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      ...(useBasic ? { Authorization: basicHeader(input.client) } : {}),
+    },
     body: form({
       token: input.token,
       token_type_hint: input.hint,
-      client_id: input.client.clientId,
-      client_secret: input.client.clientSecret,
+      ...(useBasic
+        ? {}
+        : { client_id: input.client.clientId, client_secret: input.client.clientSecret }),
     }),
   }).catch(() => undefined);
 }

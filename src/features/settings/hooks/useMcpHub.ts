@@ -8,6 +8,7 @@ import type { RemoteMachine } from "../../connections";
 import {
   withDirectServer,
   type ManagedMcpConfig,
+  type ManagedMcpImportResult,
   type ManagedMcpRequest,
   type McpConnectionCheck,
   type McpLoadingPolicy,
@@ -40,6 +41,10 @@ export type McpHub = {
   setDirect: (name: string, direct: boolean) => Promise<void>;
   signIn: (name: string) => Promise<void>;
   cancelSignIn?: () => void;
+  completeCallbackUrl?: (
+    name: string,
+    callbackUrl: string,
+  ) => Promise<"success" | "cancelled" | "failure">;
   signOut: (name: string) => Promise<void>;
   accountProfile?: (name: string) => Promise<string | undefined>;
   checkConnection?: (name: string) => Promise<McpConnectionCheck>;
@@ -47,7 +52,12 @@ export type McpHub = {
   manageServer?: (
     scope: "user" | "project",
     input: ManagedMcpRequest,
-  ) => Promise<{ name: string; revision: string; config: ManagedMcpConfig } | { removed: true }>;
+  ) => Promise<
+    | { name: string; revision: string; config: ManagedMcpConfig }
+    | ManagedMcpImportResult
+    | { removed: true }
+  >;
+  importServer?: (scope: "user" | "project", name: string) => Promise<ManagedMcpImportResult>;
   projectCredentials?: (
     operation: "status" | "set" | "clear",
     name: string,
@@ -316,6 +326,24 @@ export function useMcpHub(
     finishSignIn(attempt);
   }
 
+  async function completeCallbackUrl(
+    name: string,
+    callbackUrl: string,
+  ): Promise<"success" | "cancelled" | "failure"> {
+    const target = await machineId();
+    const { status } = await request<{ status: "success" | "cancelled" | "failure" }>(
+      target,
+      "mcp.oauth.complete",
+      { name, ...params, callbackUrl },
+      true,
+    );
+    const attempt = activeSignIn.current;
+    if (attempt) finishSignIn(attempt);
+    await load(true);
+    if (status === "failure") setError(t("Sign-in failed"));
+    return status;
+  }
+
   async function signOut(name: string) {
     if (activeSignIn.current || inFlight.current || (!remote && !machine.current)) return;
     inFlight.current = true;
@@ -339,7 +367,9 @@ export function useMcpHub(
           if (scope === "project" && !params.cwd && !params.projectId)
             throw new Error(t("Unavailable"));
           const result = await request<
-            { name: string; revision: string; config: ManagedMcpConfig } | { removed: true }
+            | { name: string; revision: string; config: ManagedMcpConfig }
+            | ManagedMcpImportResult
+            | { removed: true }
           >(
             await machineId(),
             "mcp.hub.servers",
@@ -347,6 +377,20 @@ export function useMcpHub(
             true,
           );
           if (input.action !== "get") await load(true);
+          return result;
+        }
+      : undefined,
+    importServer: loading?.managedServers
+      ? async (scope, name) => {
+          if (scope === "project" && !params.cwd && !params.projectId)
+            throw new Error(t("Unavailable"));
+          const result = await request<ManagedMcpImportResult>(
+            await machineId(),
+            "mcp.hub.servers",
+            { ...(scope === "project" ? params : {}), action: "import", name },
+            true,
+          );
+          await load(true);
           return result;
         }
       : undefined,
@@ -368,6 +412,7 @@ export function useMcpHub(
     },
     signIn,
     cancelSignIn,
+    completeCallbackUrl,
     signOut,
     checks: checkState?.key === cacheKey ? checkState.results : undefined,
     checkConnection: loading?.connectionChecks

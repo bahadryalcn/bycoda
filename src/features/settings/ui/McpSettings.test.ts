@@ -224,9 +224,9 @@ it("groups providers that share a name into one row and keeps progress on the ex
   });
   await act(async () => root.render(createElement(McpSettings, { cwd: "/local-project" })));
   expect(container.querySelectorAll("[data-collection-row]")).toHaveLength(1);
-  expect(rowOf("shared-name").textContent).toContain("Claude Code · Codex");
+  expect(rowOf("shared-name").textContent).toContain("HTTP");
   await openDetail("shared-name");
-  // One Sign in per provider configuration.
+  // One Sign in per provider configuration (legacy fallback when Host Hub is absent).
   const signIns = sheetButtons("Sign in");
   expect(signIns).toHaveLength(2);
   await act(async () => signIns[0].click());
@@ -367,24 +367,6 @@ async function selectProject(path: string) {
   await act(async () => option.click());
 }
 
-const filterDialog = () =>
-  document.querySelector('[role="dialog"][aria-label="Filter MCP servers"]');
-async function openFilters() {
-  if (!filterDialog()) {
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="Filters"]')!.click(),
-    );
-  }
-}
-const sourceTrigger = () =>
-  filterDialog()!.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
-async function selectSource(label: string) {
-  await act(async () => sourceTrigger().click());
-  const option = [
-    ...document.querySelectorAll<HTMLButtonElement>('[role="listbox"] [role="option"]'),
-  ].find((button) => button.textContent === label)!;
-  await act(async () => option.click());
-}
 async function search(text: string) {
   const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
   await act(async () => {
@@ -398,7 +380,7 @@ it("lists servers and offers a quick Sign in that routes through the provider", 
   await refreshStatus();
   expect(container.textContent).toContain("sentry");
   expect(rowOf("sentry").textContent).not.toContain("Needs sign-in");
-  expect(rowOf("docs").textContent).toContain("Codex");
+  expect(rowOf("docs").textContent).toContain("HTTP");
   await act(async () => quickSignIn("sentry")!.click());
   expect(invoke).toHaveBeenCalledWith("mcp_provider_login", {
     cwd: "/repo",
@@ -407,18 +389,53 @@ it("lists servers and offers a quick Sign in that routes through the provider", 
   });
 });
 
-it("filters connections by provider", async () => {
-  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
-  await openFilters();
-  await selectSource("Codex");
-  expect(container.textContent).toContain("docs");
-  expect(container.textContent).not.toContain("sentry");
-  await act(async () => quickSignIn("docs")!.click());
-  expect(invoke).toHaveBeenCalledWith("mcp_provider_login", {
-    cwd: "/repo",
-    provider: "codex",
-    name: "docs",
+it("lists agent-discovered servers under Found in your agents and imports with one click", async () => {
+  const importServer = vi.fn(async () => ({
+    name: "linear",
+    hubName: "linear",
+    revision: "r1",
+    config: { type: "http" as const, url: "https://mcp.linear.app/mcp" },
+    kind: "http" as const,
+    needsSignIn: true,
+  }));
+  const signIn = vi.fn(async () => {});
+  hubMock.hub = makeHub({
+    importServer,
+    signIn,
+    manageServer: vi.fn(async () => ({
+      name: "linear",
+      revision: "r1",
+      config: { url: "https://mcp.linear.app/mcp" },
+    })),
+    loading: {
+      policy: { version: 1, mode: "onDemand", direct: [] },
+      corrupt: false,
+      servers: ["linear"],
+      managedServers: true,
+      inventory: [
+        {
+          name: "linear",
+          kind: "http",
+          source: "claude",
+          sources: ["claude"],
+          aliases: [{ provider: "claude", name: "linear" }],
+          signedIn: false,
+        },
+      ],
+    },
+    oauth: [{ name: "linear", state: "none" }],
   });
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
+  const foundRegion = container.querySelector('[aria-label="Found in your agents"]')!;
+  expect(foundRegion).not.toBeNull();
+  const linearRow = rowOf("linear");
+  expect(linearRow.textContent).toContain("linear");
+  const addButton = [...linearRow.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent === "Add",
+  )!;
+  await act(async () => addButton.click());
+  expect(importServer).toHaveBeenCalledWith("project", "linear");
+  expect(signIn).toHaveBeenCalledWith("linear");
 });
 
 it("searches by name, provider and config path", async () => {
@@ -431,69 +448,14 @@ it("searches by name, provider and config path", async () => {
   expect(rowButton("sentry")).toBeNull();
   await search("nothing-like-this");
   expect(container.textContent).toContain("No MCP servers match your search.");
-});
-
-it("resets the provider and search together from the filter panel", async () => {
-  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
-  await openFilters();
-  await selectSource("Codex");
-  await search("missing");
   await act(async () => {
-    [...document.querySelectorAll<HTMLButtonElement>("button")]
+    [...container.querySelectorAll<HTMLButtonElement>("button")]
       .find((button) => button.textContent === "Reset filters")!
       .click();
   });
-  const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
-  expect(input.value).toBe("");
+  expect(container.querySelector<HTMLInputElement>('input[type="search"]')!.value).toBe("");
   expect(container.textContent).toContain("sentry");
   expect(container.textContent).toContain("docs");
-});
-
-it("keeps a saved provider filter during a cold delayed discovery after returning to Settings", async () => {
-  const render = () => act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
-  await render();
-  await openFilters();
-  await selectSource("Codex");
-  await act(async () => root.unmount());
-  clearMcpSettingsCache();
-  root = createRoot(container);
-  const configured = invoke.getMockImplementation()!;
-  let finish!: (rows: unknown) => void;
-  invoke.mockImplementation((command, ...args) =>
-    command === "mcp_discover"
-      ? new Promise((resolve) => {
-          finish = resolve;
-        })
-      : configured(command, ...args),
-  );
-  await render();
-  await act(async () => finish(await configured("mcp_discover")));
-  expect(container.textContent).toContain("docs");
-  expect(container.textContent).not.toContain("sentry");
-  await openFilters();
-  expect(sourceTrigger().getAttribute("aria-label")).toBe("Filter MCP servers by source: Codex");
-});
-
-it("shows configured rows while Claude health is still pending", async () => {
-  let resolveHealth!: (output: string) => void;
-  const discovery = invoke.getMockImplementation()!;
-  invoke.mockImplementation((command: string, args: unknown) =>
-    command === "claude_mcp_list"
-      ? new Promise((resolve) => {
-          resolveHealth = resolve;
-        })
-      : discovery(command, args),
-  );
-  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
-  await refreshStatus();
-  expect(container.textContent).toContain("docs");
-  expect(container.textContent).toContain("sentry");
-  expect(container.textContent).not.toContain("Checking servers…");
-  // Unknown until Claude answers: not "Needs sign-in" yet.
-  expect(rowOf("sentry").textContent).not.toContain("Needs sign-in");
-  expect(quickSignIn("sentry")).toBeUndefined();
-  await act(async () => resolveHealth("sentry: https://example.com - Needs authentication"));
-  expect(quickSignIn("sentry")).toBeDefined();
 });
 
 it("adds a standard mcpServers entry to the selected provider and project", async () => {
@@ -546,7 +508,6 @@ it("adds a standard mcpServers entry to the selected provider and project", asyn
     config: json,
     scope: "project",
   });
-  expect(invoke).toHaveBeenCalledWith("claude_mcp_list", { cwd: "/other" });
   expect(invoke).toHaveBeenCalledWith("codex_mcp_list", { cwd: "/other" });
 });
 
@@ -642,78 +603,7 @@ it("exposes configured remote sign-in per provider without offering it to disabl
   expect(container.textContent).not.toContain("Ready");
 });
 
-it("shows a connected server as Ready and keeps repeat sign-in in its detail", async () => {
-  invoke.mockImplementation(async (command: string) =>
-    command === "mcp_discover"
-      ? [
-          {
-            provider: "claude",
-            name: "connected",
-            scope: "user",
-            configPath: "/config/claude",
-            transport: "http",
-          },
-        ]
-      : command === "claude_mcp_list"
-        ? "connected: https://example.test/mcp - ✔ Connected"
-        : command === "mcp_server_config_read"
-          ? { config: "{}", revision: "r1" }
-          : undefined,
-  );
-  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
-  await refreshStatus();
-  expect(rowOf("connected").textContent).toContain("Ready");
-  expect(allQuickSignIns()).toHaveLength(0);
-  await openDetail("connected");
-  await act(async () => sheetButtons("Sign in")[0].click());
-  expect(invoke).toHaveBeenCalledWith("mcp_provider_login", {
-    cwd: "/repo",
-    provider: "claude",
-    name: "connected",
-  });
-});
-
-it("shows no sign-in until Claude health arrives, then keeps a timed-out partial result", async () => {
-  let finish!: (result: { output: string; timedOut: boolean }) => void;
-  invoke.mockImplementation((command: string) =>
-    command === "mcp_discover"
-      ? Promise.resolve([
-          {
-            provider: "claude",
-            name: "hostinger",
-            scope: "user",
-            configPath: "/config/claude",
-            transport: "http",
-          },
-          {
-            provider: "claude",
-            name: "arc",
-            scope: "user",
-            configPath: "/config/claude",
-            transport: "http",
-          },
-        ])
-      : command === "claude_mcp_list"
-        ? new Promise((resolve) => {
-            finish = resolve;
-          })
-        : Promise.resolve(undefined),
-  );
-  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
-  await refreshStatus();
-  expect(allQuickSignIns()).toHaveLength(0);
-  // Windows consoles print √; arc was never reached before the CLI was stopped.
-  await act(async () =>
-    finish({ output: "hostinger: https://mcp.hostinger.com (HTTP) - √ Connected", timedOut: true }),
-  );
-  expect(rowOf("hostinger").textContent).toContain("Ready");
-  expect(quickSignIn("hostinger")).toBeUndefined();
-  expect(container.textContent).toContain("Claude did not finish checking every server in time.");
-  expect(allQuickSignIns()).toHaveLength(1);
-  expect(quickSignIn("arc")).toBeDefined();
-});
-
-it("uses Codex sign-in state, tags scopes and explains a missing Cursor CLI", async () => {
+it("uses Codex sign-in state and explains a missing Cursor CLI", async () => {
   invoke.mockImplementation(async (command: string) =>
     command === "mcp_discover"
       ? [
@@ -754,16 +644,14 @@ it("uses Codex sign-in state, tags scopes and explains a missing Cursor CLI", as
           ]
         : command === "mcp_provider_login"
           ? Promise.reject("cursor CLI not found")
-          : command === "claude_mcp_list"
-            ? ""
-            : undefined,
+          : undefined,
   );
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   await refreshStatus();
   expect(quickSignIn("cloudflare")).toBeUndefined();
   expect(quickSignIn("stripe")).toBeDefined();
   expect(quickSignIn("mem0")).toBeUndefined();
-  expect(rowOf("hostinger").textContent).toContain("Cursor (Project)");
+  expect(rowOf("hostinger").textContent).toContain("HTTP");
   await act(async () => quickSignIn("hostinger")!.click());
   expect(container.textContent).toContain("Cursor CLI (cursor-agent) is not installed.");
   expect(container.textContent).not.toContain("Showing the last successful result.");
@@ -789,7 +677,7 @@ it("starts a Host sign-in from the quick action and lists Host-only servers", as
     oauth: [{ name: "plugin-docs", state: "none" }],
   });
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
-  expect(rowOf("plugin-docs").textContent).toContain("Claude plugin");
+  expect(rowOf("plugin-docs").textContent).toContain("HTTP");
   await act(async () => quickSignIn("plugin-docs")!.click());
   expect(hubMock.hub.signIn).toHaveBeenCalledWith("plugin-docs");
   expect(invoke.mock.calls.some(([command]) => command === "mcp_provider_login")).toBe(false);
@@ -916,7 +804,7 @@ it("reuses the loaded list when returning to the page and reloads on Refresh", a
     (button) => button.getAttribute("aria-label") === "Refresh",
   )!;
   await act(async () => refresh.click());
-  expect(invoke).toHaveBeenCalledTimes(4);
+  expect(invoke).toHaveBeenCalledTimes(3);
   expect(hubMock.hub.refresh).toHaveBeenCalledTimes(1);
   expect(container.textContent).toContain("updated");
   expect(container.textContent).not.toContain("sentry");
@@ -925,7 +813,7 @@ it("reuses the loaded list when returning to the page and reloads on Refresh", a
   await act(() => root.render(createElement(McpSettings, { cwd: "/repo" })));
   expect(container.textContent).toContain("updated");
   expect(container.textContent).not.toContain("Checking servers…");
-  expect(invoke).toHaveBeenCalledTimes(4);
+  expect(invoke).toHaveBeenCalledTimes(3);
 });
 
 it("shares the first request across StrictMode and navigation while loading", async () => {
@@ -975,7 +863,7 @@ it("caches discovery failures and lets Refresh retry", async () => {
   await act(async () => refresh.click());
   expect(container.textContent).toContain("sentry");
   expect(container.textContent).not.toContain("Discovery failed");
-  expect(invoke).toHaveBeenCalledTimes(4);
+  expect(invoke).toHaveBeenCalledTimes(3);
 });
 
 it("uses the shared project picker and caches each project's list", async () => {
@@ -1016,8 +904,8 @@ it("uses the shared project picker and caches each project's list", async () => 
     (button) => button.getAttribute("aria-label") === "Refresh",
   )!;
   await act(async () => refresh.click());
-  expect(invoke).toHaveBeenCalledTimes(4);
-  expect(invoke).toHaveBeenLastCalledWith("claude_mcp_list", { cwd: "/other" });
+  expect(invoke).toHaveBeenCalledTimes(3);
+  expect(invoke).toHaveBeenLastCalledWith("mcp_discover", { cwd: "/other" });
 });
 
 it("opens without starting Claude's health helper but reads Codex sign-in state", async () => {

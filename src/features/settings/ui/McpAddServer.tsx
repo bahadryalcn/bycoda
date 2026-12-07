@@ -2,7 +2,11 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { Button } from "../../../shared/ui/Button";
+import { Disclosure } from "../../../shared/ui/Disclosure";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { Field } from "../../../shared/ui/Field";
+import { PasswordField } from "../../../shared/ui/PasswordField";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Select as SharedSelect } from "../../../shared/ui/Select";
 import { TextField } from "../../../shared/ui/TextField";
 import { TextareaField } from "../../../shared/ui/TextareaField";
@@ -13,16 +17,21 @@ import {
   scopeLabel,
   type ManagedMcpConfig,
   type ManagedMcpIdentity,
+  type ManagedMcpOAuth,
   type McpConnection,
 } from "../model/mcp";
 import type { McpHub } from "../hooks/useMcpHub";
 import { errorText } from "../../../shared/lib/errors";
 import { projectName } from "../../../shared/lib/paths";
 import { invokeMcpConfig, type RemoteMcpConfigTarget } from "../model/mcpConfigTarget";
+
 type Scope = McpConnection["scope"];
 export type Provider = McpConnection["provider"];
 export type AddedMcpServer = { name: string; provider: Provider | "hub"; scope: Scope };
 type Destination = Provider | "hub";
+type SetupFormat = "url" | "command" | "json";
+type OAuthMode = "automatic" | "manual";
+
 export const PROVIDERS: Provider[] = ["claude", "claude_desktop", "codex", "cursor", "opencode"];
 const SCOPES: Record<Provider, Scope[]> = {
   claude: ["local", "project", "user"],
@@ -54,6 +63,48 @@ export function serverNameInJson(config: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Splits a shell-style argument string into tokens while respecting single and double quotes. */
+export function parseCommandArgs(raw: string): string[] {
+  const args: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  let tokenStarted = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"' && i + 1 < raw.length) {
+        current += raw[++i];
+      } else if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      tokenStarted = true;
+    } else if (/\s/.test(ch)) {
+      if (tokenStarted) {
+        args.push(current);
+        current = "";
+        tokenStarted = false;
+      }
+    } else {
+      current += ch;
+      tokenStarted = true;
+    }
+  }
+  if (tokenStarted) args.push(current);
+  return args;
+}
+
+/** Formats command arguments back into a readable single-line string for editing. */
+function formatCommandArgs(args?: string[]): string {
+  if (!args?.length) return "";
+  return args.map((arg) => (/\s|"|'/.test(arg) ? `"${arg.replace(/"/g, '\\"')}"` : arg)).join(" ");
 }
 
 export function ProviderIcon({ provider }: { provider: Provider }) {
@@ -102,6 +153,7 @@ export function AddServerModal({
   machineName,
   manageServer,
   editing,
+  initialName,
   providerAvailable = true,
   onClose,
   onAdded,
@@ -113,33 +165,56 @@ export function AddServerModal({
   machineName?: string;
   manageServer?: McpHub["manageServer"];
   editing?: ManagedMcpIdentity & { config: ManagedMcpConfig };
+  initialName?: string;
   providerAvailable?: boolean;
   onClose: () => void;
   onAdded: (server: AddedMcpServer) => Promise<void>;
 }) {
   useLocale();
+  const hubMode = Boolean(manageServer);
   const scopesFor = (option: Destination) =>
     globalOnly
       ? (["user"] as const)
       : option === "hub"
         ? (["project", "user"] as const)
         : SCOPES[option];
-  const initial = manageServer ? "hub" : initialProvider;
+  const initial: Destination = hubMode ? "hub" : initialProvider;
+  const editingHttp = editing && "url" in editing.config ? editing.config : undefined;
+  const editingStdio = editing && "command" in editing.config ? editing.config : undefined;
+
   const [provider, setProvider] = useState<Destination>(initial);
   const [scope, setScope] = useState<Scope>(editing?.scope ?? scopesFor(initial)[0]);
-  const [format, setFormat] = useState<"url" | "json">(
-    initial === "claude_desktop" || (editing && "command" in editing.config) ? "json" : "url",
+  const [format, setFormat] = useState<SetupFormat>(
+    editingStdio
+      ? "command"
+      : editingHttp
+        ? "url"
+        : !hubMode && initial === "claude_desktop"
+          ? "json"
+          : "url",
   );
-  const [url, setUrl] = useState(editing && "url" in editing.config ? editing.config.url : "");
-  const [name, setName] = useState(editing?.name ?? "");
+  const [name, setName] = useState(editing?.name ?? initialName ?? "");
+  const [url, setUrl] = useState(editingHttp?.url ?? "");
+  const [oauthMode, setOAuthMode] = useState<OAuthMode>(
+    editingHttp?.oauth?.clientId ? "manual" : "automatic",
+  );
+  const [clientId, setClientId] = useState(editingHttp?.oauth?.clientId ?? "");
+  const [clientSecret, setClientSecret] = useState("");
+  const [clearClientSecret, setClearClientSecret] = useState(false);
+  const [issuer, setIssuer] = useState(editingHttp?.oauth?.issuer ?? "");
+  const [tokenEndpoint, setTokenEndpoint] = useState(editingHttp?.oauth?.tokenEndpoint ?? "");
+  const [command, setCommand] = useState(editingStdio?.command ?? "");
+  const [commandArgs, setCommandArgs] = useState(formatCommandArgs(editingStdio?.args));
   const [config, setConfig] = useState(editing ? JSON.stringify(editing.config, null, 2) : "");
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState(false);
   const [error, setError] = useState<{ title: string; detail: string } | null>(null);
   const adding = useRef(false);
   const formId = useId();
+
   const nameInJson = format === "json" ? serverNameInJson(config) : null;
   const serverName = editing?.name ?? nameInJson ?? name.trim();
+  const hasSavedSecret = Boolean(editingHttp?.oauth?.hasClientSecret) && !clearClientSecret;
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -150,25 +225,59 @@ export function AddServerModal({
       setBusy(true);
       setError(null);
       if (!written) {
-        if (format === "url" && !/^https?:\/\//i.test(url.trim())) {
-          throw new Error(t("Enter an HTTP or HTTPS server URL."));
-        }
-        const payload =
-          format === "json"
-            ? config
-            : JSON.stringify({
-                ...(provider === "claude" ? { type: "http" } : {}),
-                url: url.trim(),
-              });
-        const parsed: unknown = JSON.parse(payload);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          throw new Error(t("Configuration must be a JSON object"));
-        }
         if (provider === "hub") {
           if (!manageServer) throw new Error(t("Unavailable"));
-          const definition = nameInJson
-            ? (parsed as { mcpServers: Record<string, unknown> }).mcpServers[nameInJson]
-            : parsed;
+          let definition: unknown;
+          let oauthClientSecret: string | null | undefined;
+          if (format === "url") {
+            const trimmedUrl = url.trim();
+            if (!/^https?:\/\//i.test(trimmedUrl)) {
+              throw new Error(t("Enter an HTTP or HTTPS server URL."));
+            }
+            let oauth: ManagedMcpOAuth | undefined;
+            if (oauthMode === "manual") {
+              const trimmedClientId = clientId.trim();
+              if (!trimmedClientId) {
+                throw new Error(t("Enter an OAuth client ID."));
+              }
+              const trimmedIssuer = issuer.trim();
+              const trimmedTokenEndpoint = tokenEndpoint.trim();
+              oauth = {
+                clientId: trimmedClientId,
+                ...(trimmedIssuer ? { issuer: trimmedIssuer } : {}),
+                ...(trimmedTokenEndpoint ? { tokenEndpoint: trimmedTokenEndpoint } : {}),
+              };
+              const trimmedSecret = clientSecret.trim();
+              if (trimmedSecret) oauthClientSecret = trimmedSecret;
+              else if (clearClientSecret) oauthClientSecret = null;
+            } else if (editingHttp?.oauth?.hasClientSecret) {
+              oauthClientSecret = null;
+            }
+            definition = {
+              type: "http",
+              url: trimmedUrl,
+              ...(oauth ? { oauth } : {}),
+            };
+          } else if (format === "command") {
+            const trimmedCommand = command.trim();
+            if (!trimmedCommand) {
+              throw new Error(t("Enter a command to run this server."));
+            }
+            const parsedArgs = parseCommandArgs(commandArgs);
+            definition = {
+              type: "stdio",
+              command: trimmedCommand,
+              ...(parsedArgs.length ? { args: parsedArgs } : {}),
+            };
+          } else {
+            const parsed: unknown = JSON.parse(config);
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+              throw new Error(t("Configuration must be a JSON object"));
+            }
+            definition = nameInJson
+              ? (parsed as { mcpServers: Record<string, unknown> }).mcpServers[nameInJson]
+              : parsed;
+          }
           await manageServer(
             scope === "project" ? "project" : "user",
             editing
@@ -177,10 +286,30 @@ export function AddServerModal({
                   name: editing.name,
                   revision: editing.revision,
                   config: definition,
+                  ...(oauthClientSecret !== undefined ? { oauthClientSecret } : {}),
                 }
-              : { action: "add", name: serverName, config: definition },
+              : {
+                  action: "add",
+                  name: serverName,
+                  config: definition,
+                  ...(oauthClientSecret !== undefined ? { oauthClientSecret } : {}),
+                },
           );
-        } else
+        } else {
+          if (format === "url" && !/^https?:\/\//i.test(url.trim())) {
+            throw new Error(t("Enter an HTTP or HTTPS server URL."));
+          }
+          const payload =
+            format === "json"
+              ? config
+              : JSON.stringify({
+                  ...(provider === "claude" ? { type: "http" } : {}),
+                  url: url.trim(),
+                });
+          const parsed: unknown = JSON.parse(payload);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            throw new Error(t("Configuration must be a JSON object"));
+          }
           await invokeMcpConfig(
             "mcp_add",
             {
@@ -192,6 +321,7 @@ export function AddServerModal({
             },
             remote,
           );
+        }
         written = true;
         setAdded(true);
       }
@@ -258,25 +388,43 @@ export function AddServerModal({
         }}
         className="space-y-4"
       >
-        {/* Provider, scope and name identify the saved server and stay fixed while editing; the
-            description names them instead of showing locked controls. */}
-        {editing ? null : (
+        {editing ? null : hubMode ? (
+          <>
+            {!globalOnly ? (
+              <SegmentedControl
+                label={t("Scope")}
+                value={scope}
+                onValueChange={(value) => setScope(value as Scope)}
+                options={[
+                  { value: "project", label: t("Project"), disabled: busy || added },
+                  { value: "user", label: t("Global"), disabled: busy || added },
+                ]}
+              />
+            ) : null}
+            {nameInJson === null ? (
+              <TextField
+                label={t("Name")}
+                value={name}
+                disabled={busy || added}
+                required
+                pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
+                onChange={(event) => setName(event.target.value)}
+                placeholder={t("my-server")}
+              />
+            ) : null}
+          </>
+        ) : (
           <>
             <div className="grid gap-3 sm:grid-cols-2">
               <McpPicker
                 disabled={busy || added || !providerAvailable}
                 label={t("Provider")}
                 value={provider}
-                options={[
-                  ...(manageServer ? [{ value: "hub" as const, label: "bycoda Hub" }] : []),
-                  ...(providerAvailable
-                    ? PROVIDERS.map((option) => ({
-                        value: option,
-                        label: MCP_PROVIDER_LABELS[option],
-                        icon: <ProviderIcon provider={option} />,
-                      }))
-                    : []),
-                ]}
+                options={PROVIDERS.map((option) => ({
+                  value: option,
+                  label: MCP_PROVIDER_LABELS[option],
+                  icon: <ProviderIcon provider={option} />,
+                }))}
                 onChange={(next) => {
                   setProvider(next);
                   setScope(scopesFor(next)[0]);
@@ -286,7 +434,7 @@ export function AddServerModal({
               <McpPicker
                 disabled={busy || added}
                 label={t("Scope")}
-                description={provider === "hub" ? undefined : scopeDescription(scope)}
+                description={scopeDescription(scope)}
                 value={scope}
                 options={scopesFor(provider).map((option) => ({
                   value: option,
@@ -300,7 +448,7 @@ export function AddServerModal({
                 label={t("Name")}
                 value={name}
                 disabled={busy || added}
-                required={format === "url" || provider === "hub"}
+                required={format === "url"}
                 pattern={provider === "opencode" ? undefined : "[A-Za-z0-9_-]*"}
                 onChange={(event) => setName(event.target.value)}
                 placeholder={t("my-server")}
@@ -309,28 +457,150 @@ export function AddServerModal({
           </>
         )}
 
-        <McpPicker
-          label={t("Setup method")}
-          value={format}
-          disabled={busy || added}
-          options={[
-            ...(provider !== "claude_desktop"
-              ? [{ value: "url" as const, label: t("Server URL") }]
-              : []),
-            { value: "json", label: t("JSON configuration") },
-          ]}
-          onChange={setFormat}
-        />
-        {format === "url" ? (
-          <TextField
-            label={t("Server URL")}
-            required
-            type="url"
-            value={url}
-            disabled={busy || added}
-            onChange={(event) => setUrl(event.target.value)}
-            placeholder="https://example.com/mcp"
+        {hubMode ? (
+          <SegmentedControl
+            label={t("Setup method")}
+            value={format}
+            onValueChange={(value) => setFormat(value as SetupFormat)}
+            options={[
+              { value: "url", label: t("URL"), disabled: busy || added },
+              { value: "command", label: t("Command"), disabled: busy || added },
+              { value: "json", label: t("JSON"), disabled: busy || added },
+            ]}
           />
+        ) : (
+          <McpPicker
+            label={t("Setup method")}
+            value={format === "command" ? "json" : format}
+            disabled={busy || added}
+            options={[
+              ...(provider !== "claude_desktop"
+                ? [{ value: "url" as const, label: t("Server URL") }]
+                : []),
+              { value: "json", label: t("JSON configuration") },
+            ]}
+            onChange={(value) => setFormat(value)}
+          />
+        )}
+
+        {format === "url" ? (
+          <div className="space-y-4">
+            <TextField
+              label={t("Server URL")}
+              required
+              type="url"
+              value={url}
+              disabled={busy || added}
+              onChange={(event) => setUrl(event.target.value)}
+              placeholder="https://example.com/mcp"
+            />
+            {hubMode ? (
+              <div className="space-y-3">
+                <Field label={t("OAuth client")}>
+                  <SegmentedControl
+                    label={t("OAuth client")}
+                    value={oauthMode}
+                    onValueChange={(value) => setOAuthMode(value as OAuthMode)}
+                    options={[
+                      { value: "automatic", label: t("Automatic"), disabled: busy || added },
+                      { value: "manual", label: t("Manual"), disabled: busy || added },
+                    ]}
+                  />
+                </Field>
+                {oauthMode === "manual" ? (
+                  <div className="space-y-3">
+                    <TextField
+                      label={t("Client ID")}
+                      required
+                      value={clientId}
+                      disabled={busy || added}
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={(event) => setClientId(event.target.value)}
+                      placeholder="1234-abc.apps.googleusercontent.com"
+                    />
+                    <PasswordField
+                      label={t("Client secret")}
+                      value={clientSecret}
+                      disabled={busy || added}
+                      autoComplete="off"
+                      onChange={(event) => {
+                        setClientSecret(event.target.value);
+                        if (event.target.value) setClearClientSecret(false);
+                      }}
+                      placeholder={
+                        hasSavedSecret ? t("Saved — leave blank to keep") : t("Optional")
+                      }
+                    />
+                    {hasSavedSecret && !clientSecret ? (
+                      <div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          tone="danger"
+                          disabled={busy || added}
+                          disabledReason={t("Wait for the current operation to finish")}
+                          onClick={() => setClearClientSecret(true)}
+                        >
+                          {t("Clear saved client secret")}
+                        </Button>
+                      </div>
+                    ) : null}
+                    <Disclosure
+                      summary={t("Advanced OAuth")}
+                      defaultOpen={Boolean(issuer || tokenEndpoint)}
+                    >
+                      <div className="space-y-3 pt-2">
+                        <TextField
+                          label={t("Issuer URL")}
+                          type="url"
+                          value={issuer}
+                          disabled={busy || added}
+                          autoComplete="off"
+                          spellCheck={false}
+                          onChange={(event) => setIssuer(event.target.value)}
+                          placeholder="https://accounts.example.com"
+                        />
+                        <TextField
+                          label={t("Token endpoint")}
+                          type="url"
+                          value={tokenEndpoint}
+                          disabled={busy || added}
+                          autoComplete="off"
+                          spellCheck={false}
+                          onChange={(event) => setTokenEndpoint(event.target.value)}
+                          placeholder="https://accounts.example.com/oauth/token"
+                        />
+                      </div>
+                    </Disclosure>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : format === "command" ? (
+          <div className="space-y-3">
+            <TextField
+              label={t("Command")}
+              required
+              value={command}
+              disabled={busy || added}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => setCommand(event.target.value)}
+              placeholder="npx"
+            />
+            <TextField
+              label={t("Arguments")}
+              value={commandArgs}
+              disabled={busy || added}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => setCommandArgs(event.target.value)}
+              placeholder="-y @modelcontextprotocol/server-filesystem"
+            />
+          </div>
         ) : (
           <TextareaField
             label={t("JSON configuration")}

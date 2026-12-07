@@ -177,3 +177,111 @@ it("names a saved Hub server in the description instead of showing locked identi
     "https://cms.example.test/mcp",
   );
 });
+
+it("adds a Hub HTTP server with manual OAuth client and secret without showing a provider picker", async () => {
+  const manageServer = vi.fn(async () => ({
+    name: "gmail",
+    revision: "r1",
+    config: {
+      url: "https://gmail.example.test/mcp",
+      oauth: { clientId: "google-cid", hasClientSecret: true },
+    },
+  }));
+  await act(async () => {
+    root.render(
+      createElement(AddServerModal, {
+        cwd: "/selected-project",
+        globalOnly: true,
+        machineName: "This computer",
+        initialProvider: "claude",
+        manageServer: manageServer as never,
+        onClose,
+        onAdded,
+      }),
+    );
+  });
+  expect(dialog().querySelector('[aria-label^="Provider:"]')).toBeNull();
+  const fill = async (selector: string, value: string) => {
+    const input = dialog().querySelector<HTMLInputElement>(selector)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  await fill('input[placeholder="my-server"]', "gmail");
+  await fill('input[type="url"]', "https://gmail.example.test/mcp");
+  const manual = [...dialog().querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent === "Manual",
+  )!;
+  await act(async () => manual.click());
+  await fill('input[placeholder="1234-abc.apps.googleusercontent.com"]', "google-cid");
+  await fill('input[type="password"]', "google-secret");
+  await act(async () => {
+    dialog()
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(manageServer).toHaveBeenCalledWith("user", {
+    action: "add",
+    name: "gmail",
+    config: {
+      type: "http",
+      url: "https://gmail.example.test/mcp",
+      oauth: { clientId: "google-cid" },
+    },
+    oauthClientSecret: "google-secret",
+  });
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("adds a Hub stdio command server using structured command and arguments fields", async () => {
+  const manageServer = vi.fn(async () => ({
+    name: "fs",
+    revision: "r1",
+    config: { type: "stdio", command: "npx", args: ["-y", "server-fs", "/my dir"] },
+  }));
+  await act(async () => {
+    root.render(
+      createElement(AddServerModal, {
+        cwd: "/selected-project",
+        globalOnly: true,
+        machineName: "This computer",
+        initialProvider: "claude",
+        manageServer: manageServer as never,
+        onClose,
+        onAdded,
+      }),
+    );
+  });
+  const cmdTab = [...dialog().querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) => b.textContent === "Command",
+  )!;
+  await act(async () => cmdTab.click());
+  const fill = async (selector: string, value: string) => {
+    const input = dialog().querySelector<HTMLInputElement>(selector)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  await fill('input[placeholder="my-server"]', "fs");
+  await fill('input[placeholder="npx"]', "npx");
+  await fill(
+    'input[placeholder="-y @modelcontextprotocol/server-filesystem"]',
+    '-y server-fs "/my dir"',
+  );
+  await act(async () => {
+    dialog()
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(manageServer).toHaveBeenCalledWith("user", {
+    action: "add",
+    name: "fs",
+    config: {
+      type: "stdio",
+      command: "npx",
+      args: ["-y", "server-fs", "/my dir"],
+    },
+  });
+});
