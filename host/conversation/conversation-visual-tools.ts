@@ -183,10 +183,15 @@ export async function callVisualConversationTool(
     throw new Error("Supply exactly one of html or path.");
   if (input.path && !/\.html?$/i.test(String(input.path)))
     throw new Error("Visual source must be an HTML file.");
-  const html = typeof input.html === "string" ? input.html : await readHostFile(root, input.path);
+  const isBackground = action === "visuals.applyBackground" || action === "visuals.saveBackground";
+  // Backgrounds may be 2 MiB, so their workspace file is read with that limit. Inline visuals keep
+  // the 1 MiB byte read cap; their limit counts characters and inlineVisualSource enforces it.
+  const html =
+    typeof input.html === "string"
+      ? input.html
+      : await readHostFile(root, input.path, isBackground ? MAX_BACKGROUND_HTML_BYTES : undefined);
   if (input.runtime !== undefined && input.runtime !== "html" && input.runtime !== "three")
     throw new Error("Unsupported visual runtime");
-  const isBackground = action === "visuals.applyBackground" || action === "visuals.saveBackground";
   let visual = inlineVisualSource(
     { title: input.title, html, height: input.height ?? 360 },
     isBackground ? MAX_BACKGROUND_HTML_BYTES : MAX_INLINE_VISUAL_HTML_CHARS,

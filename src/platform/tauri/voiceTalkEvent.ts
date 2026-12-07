@@ -1,8 +1,9 @@
 import { listenWindow, type WindowSubscription } from "./listenWindow";
 
 /**
- * Emitted by `src-tauri/src/desktop_talk_shortcut.rs` to the main window only, after the
- * owner presses the OS-wide "Talk to assistant" shortcut and the window was shown and focused.
+ * Emitted by `src-tauri/src/desktop_talk_shortcut.rs` to one workspace window (the focused one,
+ * else the primary one), after the owner presses the OS-wide "Talk to assistant" shortcut and
+ * the window was shown and focused.
  * Payload: `{ source: "global-shortcut", at: <epoch ms> }`. Pressing is an explicit owner
  * action; whether capture may start (voice connected, permissions) stays the subscriber's call.
  */

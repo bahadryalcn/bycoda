@@ -129,7 +129,11 @@ export class LiveStreamSocialBroadcast {
   }
 
   private ready() {
-    this.initialized ??= this.load();
+    // A failed read is retried by the next call; a damaged file fails again on that read.
+    this.initialized ??= this.load().catch((error: unknown) => {
+      this.initialized = undefined;
+      throw error;
+    });
     return this.initialized;
   }
 

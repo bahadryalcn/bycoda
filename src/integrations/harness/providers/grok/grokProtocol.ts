@@ -808,7 +808,7 @@ function previewKind(kind?: string): ToolPreview["kind"] {
   return "read";
 }
 
-function planEvent(update: Record<string, unknown>): HarnessEvent | null {
+export function planEvent(update: Record<string, unknown>): HarnessEvent | null {
   const entries = update.entries ?? update.plan;
   if (Array.isArray(entries)) {
     const items = entries.flatMap((item) => {

@@ -9,7 +9,7 @@ import {
 } from "../attachments/attachments";
 import { measure, syncDbTiming } from "../diagnostics/perf-metrics";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
-import { ownerVoiceActivity } from "../desktop/desktop-voice-activity";
+import { ownerDeviceActivity, ownerVoiceActivity } from "../desktop/desktop-voice-activity";
 import { assertDomainAuthority } from "../domains/context";
 import { type SessionQueueAction } from "../domains/sessions/queue-service";
 import { fileRevertGeneration } from "../sessions/session-file-revert";
@@ -514,8 +514,12 @@ export async function handleSessionsRpc(
         String(request.params.clientId ?? "legacy"),
         request.params.userActive === true,
       );
-      // Input in a focused window disproves a stale idle or away reading.
-      if (request.params.userActive === true) dependencies.assistant.refreshPresenceSoon();
+      // Input in a focused window disproves a stale idle or away reading. It is also recorded as
+      // owner activity, since a computer whose input cannot be read (Linux) reads away otherwise.
+      if (request.params.userActive === true) {
+        ownerDeviceActivity.record();
+        dependencies.assistant.refreshPresenceSoon();
+      }
       // One window of one device: each bounded stage runs at most one copy per window.
       const beatOwner = `${request.tokenHash}:${String(request.params.clientId ?? "")}`;
       // The provider inbox and the push events touch separate state and neither reads the

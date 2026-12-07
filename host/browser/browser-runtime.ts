@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename } from "node:fs/promises";
+import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -285,6 +285,22 @@ export class BrowserRuntime {
         .find(existsSync);
     if (!npm) throw new Error("Browser setup requires npm beside Node.js or on this host's PATH.");
     const stage = `${this.directory}.stage-${randomUUID()}`;
+    try {
+      await this.populateStage(stage, npm);
+      const previous = `${this.directory}.previous-${randomUUID()}`;
+      const replaced = existsSync(this.directory);
+      if (replaced) await rename(this.directory, previous);
+      await rename(stage, this.directory);
+      // The replaced runtime is dead weight once the new one is in place.
+      if (replaced) await rm(previous, { recursive: true, force: true }).catch(() => {});
+    } catch (error) {
+      // A failed install must not leave its node_modules behind for the next retry to repeat.
+      await rm(stage, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
+  }
+
+  private async populateStage(stage: string, npm: string): Promise<void> {
     await mkdir(stage, { recursive: true, mode: 0o700 });
     await writeFileAtomic(
       join(stage, "package.json"),
@@ -319,8 +335,5 @@ export class BrowserRuntime {
     await writeFileAtomic(join(stage, ".install-complete"), BROWSER_RUNTIME_VERSION, {
       mode: 0o600,
     });
-    if (existsSync(this.directory))
-      await rename(this.directory, `${this.directory}.previous-${randomUUID()}`);
-    await rename(stage, this.directory);
   }
 }

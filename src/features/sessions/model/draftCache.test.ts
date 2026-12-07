@@ -135,9 +135,35 @@ describe("draftCache persistence hooks", () => {
     const { restoreComposerDraft, takeComposerNotice, clearComposerDraft } =
       await import("./draftCache");
     clearComposerDraft("m1");
-    restoreComposerDraft("m1", { text: "x", mcpTags: [], attachments: [], notice: "lost one" });
-    expect(takeComposerNotice("m1")).toBe("lost one");
+    restoreComposerDraft("m1", {
+      text: "x",
+      mcpTags: [],
+      attachments: [],
+      droppedAttachments: ["lost.png"],
+    });
+    expect(takeComposerNotice("m1")).toContain("lost.png");
     expect(takeComposerNotice("m1")).toBeUndefined();
+  });
+
+  it("words a restore notice in the language active when it is shown, not when it was restored", async () => {
+    const { setLanguagePreference } = await import("../../../shared/i18n");
+    const { restoreComposerDraft, takeComposerNotice } = await import("./draftCache");
+    clearComposerDraft("m2");
+    await setLanguagePreference("en");
+    restoreComposerDraft("m2", {
+      text: "x",
+      mcpTags: [],
+      attachments: [],
+      droppedAttachments: ["lost.png"],
+    });
+    try {
+      await setLanguagePreference("de");
+      expect(takeComposerNotice("m2")).toBe(
+        "Ein Anhang aus deinem gespeicherten Entwurf ist nicht mehr verfügbar und wurde entfernt: lost.png.",
+      );
+    } finally {
+      await setLanguagePreference("en");
+    }
   });
 
   it("keeps the selected work mode across a remount until the draft is cleared", async () => {

@@ -124,6 +124,47 @@ it("applies only an owner-directed validated confined source through the desktop
   ).rejects.toThrow("revoked");
 });
 
+it("applies a 1.5 MiB workspace background that the 1 MiB preview cap would refuse", async () => {
+  const cwd = root();
+  const html = `<!--${"a".repeat(1_500_000)}--><b>Big</b>`;
+  writeFileSync(join(cwd, "big.html"), html);
+  const calls: Record<string, unknown>[] = [];
+  await callVisualConversationTool(
+    cwd,
+    "visuals.applyBackground",
+    { title: "Big", path: "big.html", target: "project", confirmed: true },
+    allow,
+    {
+      applyBackground: async (request: Record<string, unknown>) => {
+        calls.push(request);
+        return { applied: true };
+      },
+    },
+  );
+  expect(calls).toHaveLength(1);
+  expect(calls[0]?.html).toBe(html);
+});
+
+it("renders a workspace visual over 512,000 bytes that stays within 512,000 characters", async () => {
+  const cwd = root();
+  const html = `<!--${"ç".repeat(300_000)}--><b>Wide</b>`;
+  expect(Buffer.byteLength(html, "utf8")).toBeGreaterThan(512_000);
+  writeFileSync(join(cwd, "wide.html"), html);
+  const dataDir = root();
+  const published = (await callVisualConversationTool(
+    cwd,
+    "visuals.render",
+    { title: "Wide", path: "wide.html" },
+    allow,
+    { dataDir },
+  )) as { bycodaInlineVisual: { id: string } };
+  const body = readFileSync(
+    join(dataDir, "inline-visuals", `${published.bycodaInlineVisual.id}.json`),
+    "utf8",
+  );
+  expect(JSON.parse(body)).toMatchObject({ html });
+});
+
 it("publishes an immutable workspace snapshot and preview does not publish", async () => {
   const cwd = root();
   writeFileSync(join(cwd, "chart.html"), "<h1>Original</h1>");

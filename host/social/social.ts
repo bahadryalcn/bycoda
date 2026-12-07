@@ -265,9 +265,43 @@ const permissions: SocialPermission[] = ["read", "draft", "publish", "reply", "m
 /** Social scheduler cadence: normal while there is work, longer while idle. */
 const SOCIAL_TICK_MS = 5000;
 const SOCIAL_IDLE_TICK_MS = 30_000;
+/** Core reads handled in `dispatch`; registered module reads are flagged `readOnly` instead. */
+const SOCIAL_READ_ACTIONS = new Set([
+  "programs.list",
+  "programs.status",
+  "programs.preview-schedule",
+  "programs.features",
+  "policy.get",
+  "accounts.list",
+  "capabilities.get",
+  "campaigns.preview",
+  "campaigns.status",
+  "publishing-plans.list",
+  "inbox.list",
+  "thread.read",
+  "drafts.read",
+  "thread.page",
+  "contacts.history",
+  "contacts.search",
+  "jobs.status",
+  "snapshot",
+  "workspace.snapshot",
+]);
 /** Failed OAuth refreshes back off exponentially from the base to the cap per account. */
 const SOCIAL_REFRESH_RETRY_MS = 30_000;
 const SOCIAL_REFRESH_RETRY_MAX_MS = 15 * 60_000;
+/** Instagram and Facebook have no refresh token: their refresh hook renews the access token itself. */
+const renewsAccessToken = (platform: SocialAccount["platform"]) =>
+  platform === "instagram" || platform === "facebook";
+/**
+ * How long before expiry a refresh starts. A refresh token outlives its access token, so a minute
+ * is enough; an access token can only renew itself while valid, so those platforms renew a week
+ * ahead and keep retrying, through Host downtime, until it expires.
+ */
+const REFRESH_TOKEN_LEAD_MS = 60_000;
+const ACCESS_TOKEN_RENEWAL_LEAD_MS = 7 * 24 * 60 * 60_000;
+const refreshLeadMs = (renewsItself: boolean) =>
+  renewsItself ? ACCESS_TOKEN_RENEWAL_LEAD_MS : REFRESH_TOKEN_LEAD_MS;
 const SOCIAL_AUDIT_RETENTION_MS = 30 * 24 * 60 * 60_000;
 const SOCIAL_AUDIT_PRUNE_IDLE_MS = 60 * 60_000;
 // 5,000 rows held the database queue for 4.8 s on the first post-upgrade run.
@@ -924,6 +958,25 @@ export class SocialService implements SocialServiceApi {
   }
   async policy(account: SocialAccount, rule?: SocialRule): Promise<SocialPolicy> {
     return effectiveSocialPolicy(await this.policies(), account.platform, rule?.agent);
+  }
+  /** Writes one personalized outreach message. A social sender's policy chooses the agent; an
+   * email account (or no sender) has no platform policy and uses the global agent. */
+  async personalizeOutreach(
+    prompt: string,
+    signal: AbortSignal,
+    accountId: string | undefined,
+  ): Promise<string> {
+    const row = accountId
+      ? await this.store.db
+          .prepare("SELECT value FROM social_records WHERE kind='account' AND id=?")
+          .get(accountId)
+      : undefined;
+    const agent = row
+      ? (await this.policy(JSON.parse(String(row.value)) as SocialAccount)).agent
+      : (await this.policies()).global.agent;
+    if (!agent || !this.generateText)
+      throw new Error("No text agent is chosen for outreach personalization.");
+    return await this.generateText(agent, prompt, signal, currentSocialTextInvocation());
   }
   async assertLength(
     account: SocialAccount,
@@ -1848,15 +1901,9 @@ export class SocialService implements SocialServiceApi {
         )
       )
         throw new Error("Social identity fields are assigned by the host.");
+      // Reads run again on every call, so they never store a receipt holding a copy of their result.
       const key =
-        requestId &&
-        ![
-          "programs.list",
-          "programs.status",
-          "programs.features",
-          "programs.preview-schedule",
-        ].includes(action) &&
-        !this.actions.get(action)?.readOnly
+        requestId && !SOCIAL_READ_ACTIONS.has(action) && !this.actions.get(action)?.readOnly
           ? `${principal.actorId}:${str(requestId, "request ID", 200)}`
           : undefined;
       const signature = hash(JSON.stringify([action, input]));
@@ -1869,42 +1916,17 @@ export class SocialService implements SocialServiceApi {
             throw new Error("Request ID was already used with another operation.");
           const result: unknown = JSON.parse(String(receipt.value));
           await this.receiptAccess(principal, result);
-          if (
-            ![
-              "programs.list",
-              "programs.status",
-              "programs.preview-schedule",
-              "programs.features",
-              "policy.get",
-              "accounts.list",
-              "capabilities.get",
-              "campaigns.preview",
-              "campaigns.status",
-              "publishing-plans.list",
-              "inbox.list",
-              "thread.read",
-              "drafts.read",
-              "thread.page",
-              "contacts.history",
-              "contacts.search",
-              "jobs.status",
-              "snapshot",
-              "workspace.snapshot",
-            ].includes(action) &&
-            !this.actions.get(action)?.readOnly
-          ) {
-            await this.audit(principal, action, operationId, accountId, "success", result);
-            if (principal.assistantAccountId) {
-              await this.validate(principal);
-              if (
-                ["replies.draft", "messages.draft", "comments.draft", "drafts.update"].includes(
-                  action,
-                )
+          await this.audit(principal, action, operationId, accountId, "success", result);
+          if (principal.assistantAccountId) {
+            await this.validate(principal);
+            if (
+              ["replies.draft", "messages.draft", "comments.draft", "drafts.update"].includes(
+                action,
               )
-                await this.access(principal, principal.assistantAccountId, "draft");
-            }
-            return result;
+            )
+              await this.access(principal, principal.assistantAccountId, "draft");
           }
+          return result;
         }
       }
       const result = await withSocialTextInvocation(
@@ -2640,8 +2662,12 @@ export class SocialService implements SocialServiceApi {
           throw new Error(
             "A dispatched send cannot be recalled. Stop the account to prevent later sends.",
           );
-        if (job.status === "queued") {
+        if (
+          job.status === "queued" ||
+          (job.status === "review" && job.reviewReason === "awaiting_approval")
+        ) {
           job.status = "cancelled";
+          delete job.reviewReason;
           job.error = "Cancelled by user/session.";
           await this.writeJob(job);
         }
@@ -3366,6 +3392,17 @@ export class SocialService implements SocialServiceApi {
                       ? "cancelled"
                       : "draft";
         return [campaign.id, status];
+      }),
+    );
+    // The combined state ranks failed and paused above queued or sent jobs, so it cannot tell
+    // the editor whether campaigns.save would refuse the campaign; this flag can.
+    snapshot.campaignLocks = Object.fromEntries(
+      campaigns.map((campaign) => {
+        const counts = campaignCounts.get(campaign.id) ?? {};
+        return [
+          campaign.id,
+          !!(counts.queued || counts.running || counts.succeeded || counts.review),
+        ];
       }),
     );
     return { cursor, unchanged: false, snapshot };
@@ -5473,10 +5510,23 @@ export class SocialService implements SocialServiceApi {
           `instagram:${hash(JSON.stringify([p.actorId, threadId, kind]))}`,
           input,
           false,
-          (id, bytes) => this.instagramMedia.register(p.actorId, id, kind, bytes),
+          {
+            registerAttachment: (id, bytes) =>
+              this.instagramMedia.register(p.actorId, id, kind, bytes),
+          },
         );
       }
-      return this.videoUploads.call(p.actorId, input, youtubeApi);
+      // Finished videos join media custody, so the same claims and retention sweep apply.
+      return this.videoUploads.call(p.actorId, input, youtubeApi, {
+        registerVideo: (id, staged, size, sha256) =>
+          this.mediaCustody.registerStagedUpload(
+            { accountId: `owner:${p.actorId}` },
+            id,
+            staged,
+            size,
+            sha256,
+          ),
+      });
     });
   }
   async readInstagramAttachment(id: string, query: URLSearchParams) {
@@ -5499,7 +5549,8 @@ export class SocialService implements SocialServiceApi {
     if (
       !initial ||
       initial.expiresAt === undefined ||
-      initial.expiresAt > this.now() + 60000 ||
+      // Only a credential without a refresh token can belong to a platform that renews early.
+      initial.expiresAt > this.now() + refreshLeadMs(!initial.refreshToken) ||
       !this.refreshCredential
     )
       return initial;
@@ -5508,17 +5559,19 @@ export class SocialService implements SocialServiceApi {
       if (
         !credential ||
         credential.expiresAt === undefined ||
-        credential.expiresAt > this.now() + 60000
+        credential.expiresAt > this.now() + refreshLeadMs(!credential.refreshToken)
       )
         return credential;
       const account = await this.get<SocialAccount>("account", accountId);
       if (account.platform === "x" && account.connection !== "browser" && !account.xApiProduct)
         return undefined;
+      const renewsItself = renewsAccessToken(account.platform);
       if (
+        credential.expiresAt > this.now() + refreshLeadMs(renewsItself) ||
         !account.connected ||
         account.paused ||
         account.connection === "browser" ||
-        (!credential.refreshToken && account.platform !== "instagram") ||
+        (!credential.refreshToken && !renewsItself) ||
         account.executorId !== this.store.environmentId ||
         !enabledOAuthPlatform(account.platform)?.refresh
       )
@@ -5537,7 +5590,10 @@ export class SocialService implements SocialServiceApi {
       try {
         refreshed = await this.refreshCredential!(account, credential);
       } catch (error) {
-        await this.recordRefreshFailure(account, failed, error);
+        // An early renewal that failed leaves its still-valid token in use until a retry works.
+        const stillValid = renewsItself && credential.expiresAt > this.now();
+        await this.recordRefreshFailure(account, failed, error, stillValid);
+        if (stillValid) return credential;
         throw new SocialPlatformError("expired");
       }
       // The provider may have rotated the refresh token, so the old one is already dead:
@@ -5599,11 +5655,13 @@ export class SocialService implements SocialServiceApi {
       .run(`refreshState:${accountId}`);
   }
   /** Backoff keeps a failing provider endpoint from being hit every tick; a permanent
-   * rejection also flips the account to the expired (reconnect) state the owner already sees. */
+   * rejection also flips the account to the expired (reconnect) state the owner already sees.
+   * A token that is `stillValid` keeps the account connected until its real expiry. */
   private async recordRefreshFailure(
     account: SocialAccount,
     previous: SocialRefreshState | undefined,
     error: unknown,
+    stillValid: boolean,
   ): Promise<void> {
     try {
       const permanent = isPermanentRefreshFailure(error);
@@ -5618,7 +5676,7 @@ export class SocialService implements SocialServiceApi {
         ...(permanent ? { permanent: true } : {}),
       };
       await this.setSetting(`refreshState:${account.id}`, JSON.stringify(state));
-      if (permanent && !previous?.permanent)
+      if (permanent && !previous?.permanent && !stillValid)
         await this.transaction(async () => {
           const latest = await this.get<SocialAccount>("account", account.id);
           if (
@@ -5723,7 +5781,9 @@ export class SocialService implements SocialServiceApi {
     });
   }
   /** Runs a tick after `delay`, then schedules the next from what that tick found:
-   * every 5 s while there is work, backing off to `SOCIAL_IDLE_TICK_MS` when idle. */
+   * every 5 s while there is work, backing off to `SOCIAL_IDLE_TICK_MS` when idle. The next
+   * tick is armed once dispatch ends, not after the tick's background polls, outreach and
+   * generation, so a slow model call never holds due posts back. */
   private scheduleTick(delay: number): void {
     if (this.disposing) return;
     clearTimeout(this.timer);
@@ -5732,19 +5792,24 @@ export class SocialService implements SocialServiceApi {
     const token = ++this.tickToken;
     const fire = () => {
       this.tickActive = false;
-      void this.tick()
+      let armed = false;
+      const arm = async () => {
+        if (armed) return;
+        armed = true;
+        const stale = () =>
+          token !== this.tickToken || this.disposing || epoch !== this.backgroundEpoch;
+        if (stale()) return;
+        this.idleTicks = this.tickActive ? 0 : this.idleTicks + 1;
+        const next = await this.nextDelay();
+        // A write may have rescheduled while the delay was read; that newer, sooner tick wins.
+        if (stale()) return;
+        this.scheduleTick(next);
+      };
+      const armLogged = () =>
+        void arm().catch((error) => console.error("Social scheduling failed:", error));
+      void this.tick(armLogged)
         .catch((error) => console.error("Social scheduling failed:", error))
-        .then(async () => {
-          const stale = () =>
-            token !== this.tickToken || this.disposing || epoch !== this.backgroundEpoch;
-          if (stale()) return;
-          this.idleTicks = this.tickActive ? 0 : this.idleTicks + 1;
-          const next = await this.nextDelay();
-          // A write may have rescheduled while the delay was read; that newer, sooner tick wins.
-          if (stale()) return;
-          this.scheduleTick(next);
-        })
-        .catch((error) => console.error("Social scheduling failed:", error));
+        .then(armLogged);
     };
     // `this.timer` stays set while a tick runs: it also tells snapshots the scheduler is online.
     // A write's `wake()` reschedules from inside that write's database scope. The tick must not
@@ -5839,9 +5904,10 @@ export class SocialService implements SocialServiceApi {
       return false;
     }
   }
-  tick(): Promise<void> {
+  /** Resolves after the tick's background work too; `dispatched` runs once dispatch ended. */
+  tick(dispatched?: () => void): Promise<void> {
     if (this.disposing) return Promise.resolve();
-    const pending = this.tickOwned();
+    const pending = this.tickOwned(dispatched);
     this.activeTicks.add(pending);
     void pending.then(
       () => this.activeTicks.delete(pending),
@@ -5849,7 +5915,7 @@ export class SocialService implements SocialServiceApi {
     );
     return pending;
   }
-  private async tickOwned(): Promise<void> {
+  private async tickOwned(dispatched?: () => void): Promise<void> {
     await this.ready;
 
     if (this.disposing) return;
@@ -5888,7 +5954,7 @@ export class SocialService implements SocialServiceApi {
             account.connection !== "browser" &&
             account.executorId === this.store.environmentId &&
             account.expiresAt !== undefined &&
-            account.expiresAt <= this.now() + 60000 &&
+            account.expiresAt <= this.now() + refreshLeadMs(renewsAccessToken(account.platform)) &&
             enabledOAuthPlatform(account.platform)?.refresh !== undefined,
         );
         // Accounts whose refresh already failed never hold the barrier: a rejected grant waits
@@ -5923,6 +5989,8 @@ export class SocialService implements SocialServiceApi {
           now: () => this.now(),
           shouldStop: () => this.disposing || epoch !== this.backgroundEpoch,
           emailSecrets: osSecretValues(this.directory, this.store.environmentId),
+          personalize: async (prompt, signal, accountId) =>
+            await this.personalizeOutreach(prompt, signal, accountId),
         })
           .catch((error) =>
             console.error(
@@ -6003,6 +6071,8 @@ export class SocialService implements SocialServiceApi {
       await this.processPublishingPlans();
     } finally {
       this.busy = false;
+      // Arm the next timer tick now: it can admit newly due jobs while this one waits.
+      dispatched?.();
       // Every exit, including failed dispatch preparation, joins work already
       // admitted by this tick before terminal disposal can release the Store.
       await Promise.allSettled(background);
@@ -6076,7 +6146,11 @@ export class SocialService implements SocialServiceApi {
       }
     }
     const cooldown = Number((await this.setting(`rate:${account.id}`)) ?? 0);
-    if (cooldown > this.now() || (await holdExhaustedRetry(this, job))) return false;
+    if (cooldown > this.now()) return false;
+    // An owner browser window holds the account: wait unclaimed, so the wait costs no attempt.
+    if (account.connection === "browser" && this.browserAdapter?.ownerHeld?.(account.id))
+      return false;
+    if (await holdExhaustedRetry(this, job)) return false;
     const claimed = await this.transaction(async () => {
       const current = await this.job(id);
       if (current.status !== "queued") return false;

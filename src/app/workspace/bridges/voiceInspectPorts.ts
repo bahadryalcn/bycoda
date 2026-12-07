@@ -74,7 +74,10 @@ export function createVoiceInspectPorts(latest: Latest): VoiceWorkspaceInspectDe
   // either, the projectless global Room reaches only the global views and never a locked project.
   const scope = (): AppUiRequestContext => {
     const current = latest();
-    const source = current.sessions.find((entry) => entry.id === current.activeId);
+    const focused = current.sessions.find((entry) => entry.id === current.activeId);
+    // A chat without a project is in no project list and no lock covers it: it supplies no
+    // project context, so navigation falls back to the window or the global Room.
+    const source = focused?.cwd === "~" ? undefined : focused;
     if (source) {
       if (!visible(source.cwd))
         throw new Error("Open a conversation in an unlocked project to navigate.");

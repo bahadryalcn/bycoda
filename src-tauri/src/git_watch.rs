@@ -788,7 +788,7 @@ mod tests {
             crate::fs::git_diff_index(cwd.clone()).await.unwrap();
             crate::fs::git_branches(cwd.clone()).await.unwrap();
             crate::fs::git_stash_list(cwd.clone()).await.unwrap();
-            crate::fs::git_history(cwd.clone(), Some(50), Some(true), None)
+            crate::fs::git_history(cwd.clone(), Some(50), Some(true), None, None)
                 .await
                 .unwrap();
         });

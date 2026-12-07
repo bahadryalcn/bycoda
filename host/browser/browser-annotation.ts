@@ -237,12 +237,27 @@ export function inspectBrowserElement(point: {
       NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
     );
     const masks = new Set<string>(point.opaqueHosts ?? []);
+    // The outermost opaque element masked so far. Its mask already covers whatever of its
+    // subtree paints inside its box (and every <option> of a closed select paints nothing), so
+    // only descendants painted outside it, such as a popover, need masks of their own.
+    let maskedRoot: Element | undefined;
+    const paintedWithin = (inner: Element, outer: Element) => {
+      const a = inner.getBoundingClientRect();
+      const b = outer.getBoundingClientRect();
+      return (
+        !a.width ||
+        !a.height ||
+        (a.left >= b.left && a.top >= b.top && a.right <= b.right && a.bottom <= b.bottom)
+      );
+    };
     let current: Node | null;
     let visited = 0;
     while ((current = walker.nextNode())) {
       if (++visited > 20_000) throw new Error("Page exceeds safe inspection budget");
       const element = current instanceof Element ? current : current.parentElement;
       if (!element) continue;
+      // Text under an opaque element never reaches the readout, and its pixels are masked.
+      if (maskedRoot?.contains(element) && paintedWithin(element, maskedRoot)) continue;
       const generatedSecret =
         current instanceof Element &&
         ["::before", "::after"].some((pseudo) => {
@@ -261,6 +276,11 @@ export function inspectBrowserElement(point: {
           privateAlt)
       ) {
         masks.add(selector(element));
+        if (
+          (privateElement(element) || element.localName.includes("-")) &&
+          !maskedRoot?.contains(element)
+        )
+          maskedRoot = element;
         continue;
       }
       if (

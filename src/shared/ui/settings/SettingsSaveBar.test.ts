@@ -97,6 +97,18 @@ it("lists the changes grouped by scope with their details, and reverts one", asy
   expect(revert).toHaveBeenCalledOnce();
 });
 
+it("keeps the list closed for the next edit after its last change was undone", async () => {
+  await render([{ id: "a", label: "Effort", revert: () => undefined }]);
+  await click(button("1 unsaved change"));
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  // Undo cleaned the draft: the list and its trigger leave together.
+  await render([]);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await render([{ id: "b", label: "Model", revert: () => undefined }]);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(button("1 unsaved change").getAttribute("aria-expanded")).toBe("false");
+});
+
 it("runs save and discard and honours canSave and discardEnabled", async () => {
   const { onSave, onDiscard } = await render([{ id: "a", label: "Effort" }]);
   await click(button("Save"));

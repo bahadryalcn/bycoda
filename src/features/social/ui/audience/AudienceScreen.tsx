@@ -49,7 +49,7 @@ type Dialog =
   | { kind: "bulk"; action: BulkAction };
 
 /** Audience: who you reach, the lists they belong to, the rules that collect them and the outreach sequences. */
-export function AudienceScreen({ client, onNavigate, projectId }: SocialScreenProps) {
+export function AudienceScreen({ client, onNavigate, projectId, projects }: SocialScreenProps) {
   const [section, setSection] = useState<AudienceSection>("people");
   const [listId, setListId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -564,6 +564,8 @@ export function AudienceScreen({ client, onNavigate, projectId }: SocialScreenPr
           client={client}
           accounts={data.accounts}
           lists={data.lists}
+          projectId={projectId}
+          projects={projects}
           onClose={() => setDialog(undefined)}
           onImported={() => data.reload()}
         />

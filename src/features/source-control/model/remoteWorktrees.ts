@@ -44,11 +44,24 @@ export async function reviewRemoteWorktreeRemoval(cwd: string, path: string) {
   );
 }
 
-export function checkRemoteWorktreeRemoval(review: RemoteWorktreeRemovalReview) {
-  if (review.blockers.length) throw new Error(review.blockers.join(" "));
+/** What the owner must do before the Host accepts this removal from a remote client; empty when
+ * nothing blocks it. The Host's own blockers come first, as it words them. */
+export function remoteWorktreeRemovalBlockers(review: RemoteWorktreeRemovalReview): string[] {
+  const reasons = [...review.blockers];
   if (review.hasTerminals || review.hasAgents)
-    throw new Error("Stop active terminals and agents before removing the worktree.");
-  if (review.unpushed) throw new Error("Worktree has unpublished commits.");
+    reasons.push(t("Stop active terminals and agents before removing the worktree."));
+  if (review.unpushed)
+    reasons.push(
+      review.unpushed === 1
+        ? t("Push or merge its unpublished commit first.")
+        : t("Push or merge its {p0} unpublished commits first.", { p0: review.unpushed }),
+    );
+  return reasons;
+}
+
+export function checkRemoteWorktreeRemoval(review: RemoteWorktreeRemovalReview) {
+  const reasons = remoteWorktreeRemovalBlockers(review);
+  if (reasons.length) throw new Error(reasons.join(" "));
 }
 
 export async function removeRemoteWorktree(

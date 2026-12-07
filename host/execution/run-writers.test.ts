@@ -348,6 +348,21 @@ it("refuses capacity before mutating A and frees only successfully finished run 
   await f.writers.finish(b);
 });
 
+it("frees the capacity of a failed run once its finish reported the failure", async () => {
+  const f = fixture({ maxRuns: 1 });
+  const a = await f.issue(),
+    p = await f.attach(a),
+    binding = await f.writers.bind(a, p.child, p.source);
+  await expect(
+    f.writers.write(binding, p.child, p.source, async () => {
+      throw new Error("provider stdin failed");
+    }),
+  ).rejects.toThrow(/stdin failed/);
+  await expect(f.writers.finish(a)).rejects.toThrow(/did not settle successfully/);
+  const sourceB = { owner: {}, sessionId: "logical", runId: "B", isCurrent: () => true };
+  expect(() => f.writers.reserve(sourceB)).not.toThrow();
+});
+
 it("compares canonical actual cwd and private logical birth, never a physical ID prefix", async () => {
   const f = fixture();
   const alias = join(f.directory, "alias"),

@@ -320,12 +320,17 @@ export function ServersView({
       label: t("Show details"),
       icon: <Info aria-hidden className="icon-sm" />,
     },
-    {
-      kind: "item",
-      id: "edit",
-      label: server.kind === "ssh" ? t("Edit SSH server") : t("Edit machine"),
-      icon: <Pencil aria-hidden className="icon-sm" />,
-    },
+    // A Host record without SSH settings has no editor in Connections settings.
+    ...(server.kind === "ssh" || server.machine?.ssh
+      ? [
+          {
+            kind: "item" as const,
+            id: "edit",
+            label: server.kind === "ssh" ? t("Edit SSH server") : t("Edit machine"),
+            icon: <Pencil aria-hidden className="icon-sm" />,
+          },
+        ]
+      : []),
     {
       kind: "item",
       id: "favorite",

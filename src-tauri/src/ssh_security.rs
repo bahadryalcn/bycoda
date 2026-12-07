@@ -25,6 +25,10 @@ pub struct SshEndpoint {
         Option<std::sync::Arc<crate::ssh_jump_config::PreparedJumpConfig>>,
     #[serde(skip)]
     pub(crate) runtime_configuration: Option<std::sync::Arc<RuntimeConfiguration>>,
+    /// The name a paired machine's host key is filed under (its saved or `~/.ssh/config`
+    /// HostKeyAlias). Set natively only, never from a saved or submitted endpoint.
+    #[serde(skip)]
+    pub(crate) host_key_alias: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -99,6 +103,13 @@ pub(crate) fn validate_endpoint(endpoint: &SshEndpoint) -> Result<(), String> {
     }
     if !safe_atom(&endpoint.host) || endpoint.host.contains('@') || endpoint.port == 0 {
         return Err("Invalid SSH host or port".into());
+    }
+    if endpoint
+        .host_key_alias
+        .as_ref()
+        .is_some_and(|alias| !safe_atom(alias) || alias.contains('@'))
+    {
+        return Err("Invalid SSH host key alias".into());
     }
     if let Some(user) = &endpoint.user {
         if !safe_atom(user) || user.contains(['@', ':', '[', ']']) {
@@ -200,6 +211,9 @@ pub(crate) fn connection_args(endpoint: &SshEndpoint) -> Result<Vec<String>, Str
         "ConnectTimeout=15",
     ] {
         args.extend(["-o".into(), option.into()]);
+    }
+    if let Some(alias) = &endpoint.host_key_alias {
+        args.extend(["-o".into(), format!("HostKeyAlias={alias}")]);
     }
     args.extend(["-p".into(), endpoint.port.to_string()]);
     if let Some(user) = &endpoint.user {

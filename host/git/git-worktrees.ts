@@ -37,6 +37,7 @@ import {
 } from "../workspaces/workspace-paths";
 
 const gitEnv = { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
+const INSPECTION_MAX_BUFFER = 32 * 1024 * 1024;
 const bufferedOptions = (cwd: string, mutation = false) => ({
   cwd,
   windowsHide: true,
@@ -242,6 +243,19 @@ function parse(text: string): HostWorktree[] {
     }
   }
   return trees;
+}
+
+/** Raw registrations of `repository` with a real `missing`: Git lists a deleted folder until it is pruned. */
+async function registrations(repository: string): Promise<HostWorktree[]> {
+  return Promise.all(
+    parse((await creationGit(repository, LIST_ARGS)).stdout).map(async (tree) => ({
+      ...tree,
+      missing: !(await stat(tree.path).then(
+        (info) => info.isDirectory(),
+        () => false,
+      )),
+    })),
+  );
 }
 
 const LIST_TTL_MS = 5_000;
@@ -510,8 +524,14 @@ export async function inspectHostWorktreeRemoval(
   )
     throw new Error("Choose an absolute worktree path");
   const path = await canonicalWorkspaceEntry(requested);
+  // The index and file listings grow with the repository, so they get the whole-tree cap.
   const git = async (args: string[], directory = path) =>
-    (await hostGitExec.exec("git", args, bufferedOptions(directory))).stdout;
+    (
+      await hostGitExec.exec("git", args, {
+        ...bufferedOptions(directory),
+        maxBuffer: INSPECTION_MAX_BUFFER,
+      })
+    ).stdout;
   // Use the raw registration. The picker resolves aliases for display.
   const trees = parse(await git(LIST_ARGS, cwd));
   const main = trees[0];
@@ -1075,7 +1095,7 @@ export async function createExtraWorktree(input: {
 }): Promise<void> {
   const { repository, path, branch, observer = {} } = input;
   await withHostGitMutation(repository, async () => {
-    const listed = parse((await creationGit(repository, LIST_ARGS)).stdout);
+    const listed = await registrations(repository);
     const known = listed.find((tree) => workspacePathKey(tree.path) === workspacePathKey(path));
     const ours = input.journal.some(
       (record) => workspacePathKey(record.path) === workspacePathKey(path),
@@ -1181,7 +1201,7 @@ async function removeOwnedWorktree(repository: string, registered: HostWorktree)
 export async function rollbackExtraWorktree(record: ExtraWorktreeRecord): Promise<void> {
   await withHostGitMutation(record.repository, async () => {
     try {
-      const listed = parse((await creationGit(record.repository, LIST_ARGS)).stdout);
+      const listed = await registrations(record.repository);
       const registered = listed.find(
         (tree) => workspacePathKey(tree.path) === workspacePathKey(record.path),
       );
@@ -1209,7 +1229,7 @@ export async function rollbackManagedWorkspaceGit(
   const marker = `refs/bycoda/workspaces/${workspace.id}`;
   const branch = workspace.branchRef.replace(/^refs\/heads\//, "");
   try {
-    const listed = parse((await creationGit(cwd, LIST_ARGS)).stdout);
+    const listed = await registrations(cwd);
     const registered = listed.find(
       (tree) => workspacePathKey(tree.path) === workspacePathKey(workspace.path),
     );
@@ -1235,7 +1255,7 @@ export async function removeSiblingWorktree(record: ExtraWorktreeRecord): Promis
     try {
       const blocker = await siblingBlocker(record);
       if (blocker) throw new Error(blocker);
-      const listed = parse((await creationGit(record.repository, LIST_ARGS)).stdout);
+      const listed = await registrations(record.repository);
       const registered = listed.find(
         (tree) => workspacePathKey(tree.path) === workspacePathKey(record.path),
       );
@@ -1250,7 +1270,7 @@ export async function removeSiblingWorktree(record: ExtraWorktreeRecord): Promis
 
 /** Why a sibling worktree cannot be removed now, or null when it is safe (or already gone). */
 export async function siblingBlocker(record: ExtraWorktreeRecord): Promise<string | null> {
-  const listed = parse((await creationGit(record.repository, LIST_ARGS)).stdout);
+  const listed = await registrations(record.repository);
   const registered = listed.find(
     (tree) => workspacePathKey(tree.path) === workspacePathKey(record.path),
   );

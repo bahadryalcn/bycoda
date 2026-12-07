@@ -11,6 +11,8 @@ import {
   contextFromSessionStats,
   contextFromUsage,
   turnMetricsFromUsage,
+  accumulatePiTurnMetrics,
+  newPiTurnUsage,
   extensionUiResponse,
   extensionUiTitle,
   isAgentSettled,
@@ -610,6 +612,36 @@ describe("tools and models", () => {
       cacheReadTokens: 300,
       cacheWriteTokens: 50,
       cacheHitPercent: (300 / 450) * 100,
+    });
+  });
+});
+
+describe("accumulatePiTurnMetrics", () => {
+  const assistant = (type: string, input: number, output: number) => ({
+    type,
+    message: { role: "assistant", usage: { input, output } },
+  });
+
+  it("sums the model calls of a tool-using turn and counts turn_end once", () => {
+    const state = newPiTurnUsage();
+    expect(accumulatePiTurnMetrics(state, assistant("message_update", 20, 100))).toEqual({
+      inputTokens: 20,
+      outputTokens: 100,
+    });
+    accumulatePiTurnMetrics(state, assistant("message_end", 20, 300));
+    // The repeat on turn_end belongs to the same call.
+    expect(accumulatePiTurnMetrics(state, assistant("turn_end", 20, 300))).toEqual({
+      inputTokens: 20,
+      outputTokens: 300,
+    });
+    accumulatePiTurnMetrics(state, assistant("message_start", 21, 0));
+    expect(accumulatePiTurnMetrics(state, assistant("message_update", 21, 50))).toEqual({
+      inputTokens: 41,
+      outputTokens: 350,
+    });
+    expect(accumulatePiTurnMetrics(state, assistant("message_end", 21, 250))).toEqual({
+      inputTokens: 41,
+      outputTokens: 550,
     });
   });
 });

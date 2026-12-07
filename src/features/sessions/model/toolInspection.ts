@@ -1,3 +1,4 @@
+import { truncateCodeUnits } from "../../../shared/lib/text/truncate";
 import type { ToolPreview } from "./session";
 import { normalizeSearchSources } from "./searchSources";
 
@@ -12,7 +13,7 @@ export const MAX_TOOL_INSPECTION_CHARS = 24_000;
 
 export function retainToolInspection(kind: ToolInspection["kind"], text: string): ToolInspection {
   if (text.length <= MAX_TOOL_INSPECTION_CHARS) return { kind, text };
-  return { kind, text: text.slice(0, MAX_TOOL_INSPECTION_CHARS), truncated: true };
+  return { kind, text: truncateCodeUnits(text, MAX_TOOL_INSPECTION_CHARS), truncated: true };
 }
 
 /** Validate history/remote payloads as well as newly captured provider data. */
@@ -44,7 +45,7 @@ function boundedInspection(preview: ToolPreview, max: number): ToolPreview {
     ...rest,
     inspection: {
       kind: row.kind,
-      text: row.text.slice(0, max),
+      text: truncateCodeUnits(row.text, max),
       ...(row.truncated === true || row.text.length > max ? { truncated: true } : {}),
     },
   };

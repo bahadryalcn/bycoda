@@ -212,6 +212,23 @@ it("sends key chords to the exact window", async () => {
     args: { pid: 7, window_id: 42, key: "return" },
   });
   expect(cuaKeys("cmd + esc")).toEqual(["win", "escape"]);
+  // Aliases that become Alt+F4 or Win+L are refused before anything is sent.
+  for (const chord of ["Option+F4", "Cmd+L", "Command+L"]) {
+    const before = client.calls.length;
+    const refused = await run(client, [
+      "press",
+      "--app",
+      "notepad",
+      "--window-id",
+      "42",
+      "--",
+      chord,
+    ]);
+    expect(refused.envelope.error.code, chord).toBe("invalid_key");
+    expect(
+      client.calls.slice(before).some((call) => ["hotkey", "press_key"].includes(call.name)),
+    ).toBe(false);
+  }
 });
 
 it("maps refused and failed driver results to safe and uncertain dispositions", () => {
@@ -393,6 +410,17 @@ it("waits through verify_state and drags or hovers at element centres", async ()
       { element: { selector: { role: "CheckBox", label_contains: "Word wrap" }, enabled: true } },
     ],
   });
+  // Another control with the same role and label never satisfies a wait on this row.
+  const other = toggleClient({ value: false }, 9);
+  await run(other, ["snapshot", "--app", "notepad"]);
+  const elsewhere = await run(other, [
+    "wait",
+    "--element=@c1-s0000000b:3",
+    "--app=notepad",
+    "--predicate=enabled",
+  ]);
+  expect(elsewhere.envelope.ok).toBe(false);
+  expect(elsewhere.envelope.error.code).toBe("state_unknown");
   await run(client, ["--headed", "hover", "--timeout-ms", "5000", "--", "@c1-s0000000b:3"]);
   expect(client.calls.at(-1)).toEqual({
     name: "move_cursor",

@@ -395,6 +395,19 @@ describe("voice workspace owner actions", () => {
     expect(onDelete).toHaveBeenCalledTimes(2);
   });
 
+  it("evicts settled receipts instead of refusing every action after 500 requests", async () => {
+    const onStop = vi.fn(async () => undefined);
+    const { execute } = setup({ onStop });
+    for (let index = 0; index < 600; index++) {
+      const result = await execute("workspace.sessions.stop", {
+        ...args,
+        requestId: `request-${index}`,
+      });
+      expect(result).toMatchObject({ status: "accepted" });
+    }
+    expect(onStop).toHaveBeenCalledTimes(600);
+  });
+
   it("refuses unavailable callbacks and sessions unready for submission", async () => {
     expect(await setup().execute("workspace.sessions.stop", args)).toMatchObject({
       status: "rejected",

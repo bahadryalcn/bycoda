@@ -2,9 +2,11 @@ import { expect, it } from "vitest";
 import {
   PROJECT_VOICE_DEVICE_ACTIONS,
   voiceGlobalToolAllowed,
+  voiceThreadToolAllowed,
 } from "../../src/shared/model/voiceToolScope";
 import { roomManagementToolAllowed } from "../assistant/management/assistant-management-dispatch";
 import { isRoomOnlyConversationAction } from "../conversation/conversation-tools";
+import { isLiveStreamConversationTool } from "../live-stream/tools";
 import { voiceToolsForScope } from "./voice-tool-scope";
 import { voiceToolCatalog } from "./voice-tools";
 
@@ -28,12 +30,32 @@ it("lists only tools the global thread may call, marking project tools", () => {
 it("lists exactly the Room-callable tools for a project thread", () => {
   const scope = { projectId: "project", threadId: "thread" };
   const listed = voiceToolsForScope(scope);
-  const expected = voiceToolCatalog().filter((tool) =>
-    tool.family === "conversation" && tool.action === "desktop.status"
-      ? true
-      : roomManagementToolAllowed(tool.family, tool.action, "project"),
+  // The desktop routes a thread call by voiceThreadToolAllowed and otherwise demands a
+  // focused session, so a session-less thread lists only tools that pass both gates.
+  const expected = voiceToolCatalog().filter(
+    (tool) =>
+      voiceThreadToolAllowed(tool.family, tool.action) &&
+      !(tool.family === "conversation" && isLiveStreamConversationTool(tool.action)) &&
+      ((tool.family === "conversation" && tool.action === "desktop.status") ||
+        roomManagementToolAllowed(tool.family, tool.action, "project")),
   );
   expect(ids(listed)).toEqual(ids(expected));
+  for (const action of ["preferences.patch", "social.send.propose", "observations.read"])
+    expect(ids(listed)).not.toContain(`conversation:${action}`);
+});
+
+it("never lists the live-stream tools the voice boundary excludes", () => {
+  for (const scope of [
+    { threadId: "thread" },
+    { projectId: "project", threadId: "thread" },
+    { projectId: "project", sessionId: "session" },
+    { projectId: "project", threadId: "thread", sessionId: "session" },
+  ])
+    expect(
+      voiceToolsForScope(scope).filter(
+        (tool) => tool.family === "conversation" && isLiveStreamConversationTool(tool.action),
+      ),
+    ).toEqual([]);
 });
 
 const OPENED_PROJECT_TOOLS = [

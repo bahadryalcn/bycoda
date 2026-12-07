@@ -197,7 +197,8 @@ export class HostChildBackend implements ChildBackend {
   private closePromise?: Promise<void>;
 
   constructor(
-    private readonly binaries: Partial<Record<RemoteProvider, string>> = {},
+    /** An Error when the owner's overrides file is unreadable: every resolution reports it. */
+    private readonly binaries: Partial<Record<RemoteProvider, string>> | Error = {},
     private readonly artifactDirectory = join(homedir(), ".bycoda-host", "attachments"),
     private readonly guardianDirectory = fileURLToPath(new URL("./", import.meta.url)),
     private readonly runWriters?: HostRunWriters,
@@ -265,6 +266,7 @@ export class HostChildBackend implements ChildBackend {
   }
 
   async resolve(provider: RemoteProvider): Promise<string> {
+    if (this.binaries instanceof Error) throw this.binaries;
     const configured = this.binaries[provider];
     if (configured) return configuredBinary(provider, configured, false);
     return resolveProvider(provider);
@@ -489,7 +491,18 @@ export class HostChildBackend implements ChildBackend {
           }
           return stdout as T;
         } catch (error) {
-          if (originSlot) this.httpTargets.retainUnknown(originSlot);
+          if (originSlot) {
+            // A status query starts no service (it fails whenever none runs), so its slot is free.
+            let released = false;
+            if ((args.args as string[])[1] === "status")
+              try {
+                this.httpTargets.releaseUnused(originSlot);
+                released = true;
+              } catch {
+                /* an observed origin stays retained below */
+              }
+            if (!released) this.httpTargets.retainUnknown(originSlot);
+          }
           throw error;
         }
       }
@@ -762,8 +775,12 @@ export class HostChildBackend implements ChildBackend {
       if (!controller.signal.aborted)
         error = reason instanceof Error ? reason.message : String(reason);
     } finally {
-      if (this.streams.get(id) === controller) this.streams.delete(id);
-      this.emit("harness-sse-end", { sessionId: id, error });
+      // A stream that was replaced or closed on purpose must not report its end: the id now
+      // belongs to the successor, whose end handler would read it as an unexpected loss.
+      if (this.streams.get(id) === controller) {
+        this.streams.delete(id);
+        this.emit("harness-sse-end", { sessionId: id, error });
+      }
     }
   }
 

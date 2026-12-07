@@ -101,7 +101,7 @@ export function ContextMeter({
     detail,
     ...(sessionUsage ? [`${t("Cost")}: ${formatCostWith(sessionUsage.costUsd, format)}`] : []),
     ...(sessionUsage && sessionUsage.apiMs > 0
-      ? [`${t("API time")}: ${formatApiTime(sessionUsage.apiMs)}`]
+      ? [`${t("API time")}: ${formatApiTime(sessionUsage.apiMs, format)}`]
       : []),
   ].join(". ");
   const panelOpen = hover.open || open;
@@ -156,7 +156,7 @@ export function ContextMeter({
           ) : null}
           {sessionUsage && sessionUsage.apiMs > 0 ? (
             <DescriptionItem term={t("API time")}>
-              {formatApiTime(sessionUsage.apiMs)}
+              {formatApiTime(sessionUsage.apiMs, format)}
             </DescriptionItem>
           ) : null}
         </DescriptionList>

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Block } from "../../sessions";
 import { applyStreamSync, type HostSession } from "./protocol";
 import { RemoteSessionStream } from "./remoteSessionStream";
+import { streamingBlockUpdate } from "../../sessions/public/stableBlocks";
 
 const prompt: Block = { id: "prompt", role: "user", text: "Check the answer" };
 const reply: Block = { id: "reply", role: "assistant", text: "A", streaming: true };
@@ -81,6 +82,24 @@ it("applies every delta in revision order and publishes only the latest text to 
   const blocks = stream.transcript.getSnapshot()(projected);
   expect(blocks).toEqual([second.changed[0], projected[1]]);
   expect(blocks[1]).toBe(projected[1]);
+});
+
+it("keeps one projected array per input and records the streamed block's lineage", () => {
+  const stream = new RemoteSessionStream(initial);
+  const publish = vi.fn(() => true);
+  const pane = initial.session.blocks;
+  const first = textDelta(stream, 1, "AB");
+  stream.stage(first.next, first.changed, publish);
+  frames.values().next().value!(0);
+  const one = stream.transcript.getSnapshot()(pane);
+  expect(stream.transcript.getSnapshot()(pane)).toBe(one);
+  expect(streamingBlockUpdate(pane, one)).toEqual({ index: 1, kind: "text" });
+  const second = textDelta(stream, 2, "ABC");
+  stream.stage(second.next, second.changed, publish);
+  [...frames.values()].at(-1)!(0);
+  const two = stream.transcript.getSnapshot()(pane);
+  expect(two[1].text).toBe("ABC");
+  expect(streamingBlockUpdate(one, two)).toEqual({ index: 1, kind: "text" });
 });
 
 it("publishes a staged revision when a local update replaces its snapshot", () => {

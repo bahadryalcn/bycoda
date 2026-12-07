@@ -8,14 +8,8 @@
     "host/assistant/core/assistant-keep-awake.ts": {
       "bycoda/handled-background-promise": 1
     },
-    "host/attachments/attachments.ts": {
-      "bycoda/handled-background-promise": 1
-    },
     "host/automations/automations.ts": {
       "oxlint/no-restricted-properties": 1
-    },
-    "host/browser/browser-runtime.ts": {
-      "oxlint/no-restricted-imports": 1
     },
     "host/browser/shared-browser.ts": {
       "bycoda/safe-timestamp-render": 1
@@ -30,9 +24,6 @@
     "host/child-backend.ts": {
       "bycoda/handled-background-promise": 1,
       "oxlint/no-restricted-imports": 1
-    },
-    "host/cli.ts": {
-      "bycoda/handled-background-promise": 2
     },
     "host/conversation/conversation-file-mutations.ts": {
       "bycoda/handled-background-promise": 1
@@ -68,8 +59,7 @@
       "oxlint/no-restricted-imports": 1
     },
     "host/mobile/mobile-lan.ts": {
-      "bycoda/handled-background-promise": 2,
-      "oxlint/no-restricted-imports": 1
+      "bycoda/handled-background-promise": 2
     },
     "host/native-authority/deployment.ts": {
       "bycoda/handled-background-promise": 1
@@ -86,9 +76,6 @@
     "host/provider-process-lifecycle.ts": {
       "bycoda/handled-background-promise": 1
     },
-    "host/providers/generic-acp.ts": {
-      "oxlint/no-restricted-imports": 1
-    },
     "host/providers/provider-activity-retirement.ts": {
       "bycoda/handled-background-promise": 1
     },
@@ -97,9 +84,6 @@
     },
     "host/sessions/session-file-revert.ts": {
       "oxlint/no-restricted-imports": 1
-    },
-    "host/sessions/transcriptPage.ts": {
-      "bycoda/grapheme-safe-truncate": 1
     },
     "host/skills/skill-policy.ts": {
       "oxlint/no-restricted-imports": 1
@@ -138,9 +122,6 @@
     "host/transport/read-budget.ts": {
       "oxlint/no-restricted-properties": 2
     },
-    "host/transport/ws/subscriptions.ts": {
-      "bycoda/handled-background-promise": 1
-    },
     "host/tunnels/tunnel-process.ts": {
       "bycoda/handled-background-promise": 5
     },
@@ -148,9 +129,6 @@
       "oxlint/no-restricted-imports": 1
     },
     "host/voice/voice-python-install.ts": {
-      "oxlint/no-restricted-imports": 1
-    },
-    "host/workspace-cleanup.ts": {
       "oxlint/no-restricted-imports": 1
     },
     "host/workspaces/workspace-commands.ts": {
@@ -162,7 +140,7 @@
     "src-tauri/src/fs.rs": {
       "rust-bufreader-lines-on-stream": 3,
       "rust-command-output-without-timeout": 5,
-      "rust-rename-without-fsync": 7
+      "rust-rename-without-fsync": 6
     },
     "src-tauri/src/git_conflicts.rs": {
       "rust-command-output-without-timeout": 2
@@ -267,12 +245,6 @@
     "src/app/hooks/useWorkspaceNavigation.ts": {
       "bycoda/effect-names-its-sync": 3
     },
-    "src/app/model/updater.ts": {
-      "bycoda/grapheme-safe-truncate": 1
-    },
-    "src/app/model/useAppUpdater.ts": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/app/model/useTraySessions.ts": {
       "bycoda/effect-names-its-sync": 4
     },
@@ -286,9 +258,6 @@
     "src/app/model/windowNavigation.ts": {
       "bycoda/effect-names-its-sync": 1,
       "oxlint/no-restricted-imports": 1
-    },
-    "src/app/shell/AppConfirmHost.tsx": {
-      "bycoda/effect-names-its-sync": 2
     },
     "src/app/shell/BootGate.tsx": {
       "bycoda/effect-names-its-sync": 1
@@ -329,14 +298,6 @@
       "bycoda/effect-names-its-sync": 1
     },
     "src/app/shell/SettingsRail.tsx": {
-      "bycoda/effect-names-its-sync": 1
-    },
-    "src/app/shell/Sidebar.tsx": {
-      "bycoda/effect-names-its-sync": 12,
-      "jsx-a11y/no-noninteractive-element-interactions": 1,
-      "oxlint/no-restricted-imports": 2
-    },
-    "src/app/shell/SidebarUpdate.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
     "src/app/shell/TitleBar.tsx": {
@@ -392,9 +353,6 @@
     },
     "src/app/workspace/bridges/useRemoteRailProjects.ts": {
       "bycoda/effect-names-its-sync": 2
-    },
-    "src/app/workspace/control/useAppControlRequests.ts": {
-      "bycoda/effect-names-its-sync": 1
     },
     "src/app/workspace/control/useAppUiControl.ts": {
       "bycoda/effect-names-its-sync": 1
@@ -498,9 +456,6 @@
     "src/app/workspace/sessions/useHarnessEventQueue.ts": {
       "bycoda/effect-names-its-sync": 1
     },
-    "src/app/workspace/sessions/useHistoryRefresh.ts": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/app/workspace/sessions/useHistorySessionDelete.ts": {
       "bycoda/effect-names-its-sync": 1
     },
@@ -511,9 +466,6 @@
       "bycoda/effect-names-its-sync": 1
     },
     "src/app/workspace/sessions/useOpenSessionActions.ts": {
-      "bycoda/effect-names-its-sync": 3
-    },
-    "src/app/workspace/sessions/useQueuedMessageActions.ts": {
       "bycoda/effect-names-its-sync": 3
     },
     "src/app/workspace/sessions/useRecoveryAutoResolve.ts": {
@@ -714,9 +666,6 @@
     "src/features/connections/model/usePhonePairing.ts": {
       "bycoda/effect-names-its-sync": 2
     },
-    "src/features/connections/model/useQueuedSendDrain.ts": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/features/connections/model/useRemoteConnection.ts": {
       "bycoda/effect-names-its-sync": 1
     },
@@ -758,9 +707,6 @@
     },
     "src/features/connections/ui/RemoteConnectionFeedback.tsx": {
       "bycoda/effect-names-its-sync": 4
-    },
-    "src/features/connections/ui/RemoteSession.tsx": {
-      "bycoda/effect-names-its-sync": 24
     },
     "src/features/connections/ui/ServerColorPopover.tsx": {
       "bycoda/effect-names-its-sync": 1,
@@ -822,9 +768,6 @@
       "bycoda/effect-names-its-sync": 2
     },
     "src/features/crews/ui/CrewTaskPicker.tsx": {
-      "bycoda/effect-names-its-sync": 1
-    },
-    "src/features/crews/ui/CrewWorkList.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/crews/ui/CrewWorkSessions.tsx": {
@@ -891,7 +834,7 @@
       "bycoda/effect-names-its-sync": 3
     },
     "src/features/files/ui/CodeMirrorEditor.tsx": {
-      "bycoda/effect-names-its-sync": 17
+      "bycoda/effect-names-its-sync": 14
     },
     "src/features/files/ui/DocumentView.tsx": {
       "bycoda/effect-names-its-sync": 3
@@ -979,9 +922,6 @@
       "bycoda/effect-names-its-sync": 1,
       "oxlint/no-restricted-imports": 1
     },
-    "src/features/host-tools/DesktopControlSettings.tsx": {
-      "bycoda/effect-names-its-sync": 6
-    },
     "src/features/host-tools/DesktopHelperSetup.tsx": {
       "bycoda/effect-names-its-sync": 5
     },
@@ -995,11 +935,6 @@
     },
     "src/features/host-tools/HostToolsWindow.tsx": {
       "bycoda/effect-names-its-sync": 5
-    },
-    "src/features/host-tools/RuntimeLogsPanel.tsx": {
-      "bycoda/effect-names-its-sync": 6,
-      "bycoda/suppression-has-reason": 1,
-      "bycoda/whole-sentence-translation": 1
     },
     "src/features/host-tools/SessionHostTools.tsx": {
       "bycoda/effect-names-its-sync": 3,
@@ -1060,9 +995,6 @@
     },
     "src/features/inbox/ui/InboxPrOverview.tsx": {
       "bycoda/shared-container-appearance": 1
-    },
-    "src/features/inbox/ui/InboxView.tsx": {
-      "bycoda/effect-names-its-sync": 2
     },
     "src/features/inbox/ui/JiraBoardView.tsx": {
       "bycoda/effect-names-its-sync": 5,
@@ -1141,10 +1073,6 @@
     "src/features/onboarding/ui/GuideHub.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
-    "src/features/onboarding/ui/OnboardingAgents.tsx": {
-      "bycoda/effect-names-its-sync": 1,
-      "oxlint/no-restricted-imports": 1
-    },
     "src/features/onboarding/ui/OnboardingCrewPreview.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
@@ -1193,10 +1121,6 @@
     },
     "src/features/projects/ui/ProjectNameConflictDialog.tsx": {
       "bycoda/effect-names-its-sync": 1
-    },
-    "src/features/projects/ui/ProjectQuickActions.tsx": {
-      "bycoda/effect-names-its-sync": 3,
-      "oxlint/no-restricted-imports": 1
     },
     "src/features/projects/ui/ProjectSearch.tsx": {
       "bycoda/compiler-owns-memo": 1,
@@ -1347,9 +1271,6 @@
     "src/features/sessions/ui/ApprovalDecisionContext.tsx": {
       "bycoda/compiler-owns-memo": 1
     },
-    "src/features/sessions/ui/ApprovalToasts.tsx": {
-      "bycoda/effect-names-its-sync": 2
-    },
     "src/features/sessions/ui/AssistantSessionControl.tsx": {
       "bycoda/effect-names-its-sync": 2
     },
@@ -1369,7 +1290,7 @@
     },
     "src/features/sessions/ui/Composer.tsx": {
       "bycoda/compiler-owns-memo": 28,
-      "bycoda/effect-names-its-sync": 27,
+      "bycoda/effect-names-its-sync": 26,
       "bycoda/whole-sentence-translation": 1,
       "jsx-a11y/no-static-element-interactions": 1
     },
@@ -1382,9 +1303,6 @@
     "src/features/sessions/ui/ComposerTips.tsx": {
       "bycoda/compiler-owns-memo": 1,
       "bycoda/effect-names-its-sync": 2
-    },
-    "src/features/sessions/ui/ContextMeter.tsx": {
-      "jsx-a11y/no-noninteractive-tabindex": 1
     },
     "src/features/sessions/ui/CrewBackdrop.tsx": {
       "bycoda/compiler-owns-memo": 1
@@ -1404,10 +1322,6 @@
     },
     "src/features/sessions/ui/DocumentImage.tsx": {
       "bycoda/effect-names-its-sync": 2
-    },
-    "src/features/sessions/ui/GeneratedImage.tsx": {
-      "bycoda/effect-names-its-sync": 2,
-      "bycoda/shared-resize-observer": 1
     },
     "src/features/sessions/ui/HandoffMiniCard.tsx": {
       "bycoda/shared-container-appearance": 1
@@ -1516,7 +1430,7 @@
     },
     "src/features/sessions/ui/SubagentSheet.tsx": {
       "bycoda/compiler-owns-memo": 2,
-      "bycoda/effect-names-its-sync": 5
+      "bycoda/effect-names-its-sync": 4
     },
     "src/features/sessions/ui/SurfaceSelection.tsx": {
       "bycoda/effect-names-its-sync": 3
@@ -1533,7 +1447,7 @@
       "bycoda/effect-names-its-sync": 4
     },
     "src/features/sessions/ui/TranscriptImagePreview.tsx": {
-      "bycoda/effect-names-its-sync": 2
+      "bycoda/effect-names-its-sync": 1
     },
     "src/features/sessions/ui/TranscriptPool.tsx": {
       "bycoda/compiler-owns-memo": 2,
@@ -1680,9 +1594,6 @@
     "src/features/settings/ui/AppearanceSettings.tsx": {
       "bycoda/effect-names-its-sync": 2
     },
-    "src/features/settings/ui/BuildIdentityDetails.tsx": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/features/settings/ui/DiagnosticsSettings.tsx": {
       "bycoda/effect-names-its-sync": 2
     },
@@ -1694,9 +1605,6 @@
     },
     "src/features/settings/ui/GradientBackgroundCard.tsx": {
       "bycoda/effect-names-its-sync": 2
-    },
-    "src/features/settings/ui/InboxConnectionStatus.tsx": {
-      "bycoda/app-locale-formatting": 1
     },
     "src/features/settings/ui/InboxSettings.tsx": {
       "bycoda/effect-names-its-sync": 3
@@ -1739,9 +1647,6 @@
       "bycoda/effect-names-its-sync": 2
     },
     "src/features/settings/ui/UpdateChannelRow.tsx": {
-      "bycoda/effect-names-its-sync": 1
-    },
-    "src/features/settings/ui/WorkspaceSettings.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/settings/ui/appearance/controls/BackgroundLibrary.tsx": {
@@ -1827,9 +1732,6 @@
     "src/features/social/ui/audience/SequenceEditor.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
-    "src/features/social/ui/audience/useAudienceData.ts": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/features/social/ui/browser/NeedsHumanList.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
@@ -1864,9 +1766,6 @@
     "src/features/source-control/hooks/useSubmodulePointers.ts": {
       "bycoda/effect-names-its-sync": 2
     },
-    "src/features/source-control/ui/BranchPicker.tsx": {
-      "bycoda/effect-names-its-sync": 2
-    },
     "src/features/source-control/ui/CommitDiff.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
@@ -1883,24 +1782,13 @@
       "bycoda/effect-names-its-sync": 1,
       "bycoda/suppression-has-reason": 1
     },
-    "src/features/source-control/ui/DiffLayoutToggle.tsx": {
-      "bycoda/effect-names-its-sync": 1,
-      "bycoda/shared-resize-observer": 1
-    },
     "src/features/source-control/ui/DiffOverviewRuler.tsx": {
       "bycoda/effect-names-its-sync": 2,
       "bycoda/shared-resize-observer": 1
     },
-    "src/features/source-control/ui/GitActionsMenu.tsx": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/features/source-control/ui/GitChangesList.tsx": {
       "bycoda/effect-names-its-sync": 2,
       "bycoda/shared-resize-observer": 1
-    },
-    "src/features/source-control/ui/GitChangesPanel.tsx": {
-      "bycoda/effect-names-its-sync": 4,
-      "oxlint/no-restricted-imports": 1
     },
     "src/features/source-control/ui/GitConflictCompare.tsx": {
       "bycoda/effect-names-its-sync": 1
@@ -1927,9 +1815,6 @@
     "src/features/source-control/ui/GitHistoryGraph.tsx": {
       "oxlint/no-restricted-imports": 1
     },
-    "src/features/source-control/ui/GitPanelSections.tsx": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/features/source-control/ui/MergeConflictEditor.tsx": {
       "bycoda/effect-names-its-sync": 6
     },
@@ -1941,9 +1826,6 @@
     },
     "src/features/source-control/ui/SessionChangesDiff.tsx": {
       "bycoda/effect-names-its-sync": 1
-    },
-    "src/features/source-control/ui/SidebarWorktreeSwitcher.tsx": {
-      "bycoda/effect-names-its-sync": 3
     },
     "src/features/source-control/ui/SwitchBranchDialog.tsx": {
       "bycoda/effect-names-its-sync": 2
@@ -1972,8 +1854,7 @@
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/tasks/ui/SprintReports.tsx": {
-      "bycoda/app-locale-formatting": 3,
-      "bycoda/effect-names-its-sync": 1
+      "bycoda/app-locale-formatting": 3
     },
     "src/features/tasks/ui/TaskAccountPicker.tsx": {
       "bycoda/effect-names-its-sync": 1
@@ -2055,10 +1936,6 @@
     },
     "src/features/usage/ui/UsageBudgets.tsx": {
       "bycoda/effect-names-its-sync": 3
-    },
-    "src/features/usage/ui/UsageOverview.tsx": {
-      "bycoda/app-locale-formatting": 1,
-      "bycoda/effect-names-its-sync": 4
     },
     "src/features/usage/ui/UsagePage.tsx": {
       "bycoda/effect-names-its-sync": 1
@@ -2160,10 +2037,6 @@
     "src/features/workspaces/ui/WorkspaceDirectoryRemoval.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
-    "src/features/workspaces/ui/WorkspacePolicySettings.tsx": {
-      "bycoda/effect-names-its-sync": 2,
-      "bycoda/suppression-has-reason": 1
-    },
     "src/features/workspaces/ui/WorkspaceReview.tsx": {
       "bycoda/effect-names-its-sync": 4
     },
@@ -2237,10 +2110,6 @@
       "bycoda/shared-resize-observer": 1,
       "jsx-a11y/no-redundant-roles": 2
     },
-    "src/shared/ui/Button.tsx": {
-      "bycoda/effect-names-its-sync": 2,
-      "bycoda/shared-resize-observer": 1
-    },
     "src/shared/ui/Checkbox.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
@@ -2251,10 +2120,6 @@
     "src/shared/ui/ColorPickerPopover.tsx": {
       "bycoda/effect-names-its-sync": 2
     },
-    "src/shared/ui/ConfirmDialog.tsx": {
-      "bycoda/compiler-owns-memo": 3,
-      "bycoda/effect-names-its-sync": 2
-    },
     "src/shared/ui/ContinuousList.tsx": {
       "bycoda/compiler-owns-memo": 1
     },
@@ -2263,9 +2128,6 @@
     },
     "src/shared/ui/Disclosure.tsx": {
       "bycoda/effect-names-its-sync": 1
-    },
-    "src/shared/ui/DropdownMenu.tsx": {
-      "bycoda/effect-names-its-sync": 5
     },
     "src/shared/ui/FailureState.tsx": {
       "bycoda/effect-names-its-sync": 1,
@@ -2280,8 +2142,8 @@
       "jsx-a11y/no-noninteractive-element-interactions": 1
     },
     "src/shared/ui/ImageLightbox.tsx": {
-      "bycoda/effect-names-its-sync": 3,
-      "jsx-a11y/click-events-have-key-events": 2,
+      "bycoda/effect-names-its-sync": 2,
+      "jsx-a11y/click-events-have-key-events": 1,
       "jsx-a11y/no-noninteractive-element-interactions": 2,
       "jsx-a11y/no-noninteractive-tabindex": 1
     },
@@ -2332,9 +2194,6 @@
     "src/shared/ui/Sheet.tsx": {
       "bycoda/effect-names-its-sync": 3
     },
-    "src/shared/ui/SplitButton.tsx": {
-      "bycoda/effect-names-its-sync": 2
-    },
     "src/shared/ui/Timeline.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
@@ -2344,9 +2203,6 @@
     "src/shared/ui/Tooltip.tsx": {
       "bycoda/effect-names-its-sync": 3,
       "bycoda/shared-resize-observer": 1
-    },
-    "src/shared/ui/WorkingIndicator.tsx": {
-      "bycoda/effect-names-its-sync": 1
     },
     "src/shared/ui/arc/activity-heatmap/activity-heatmap.tsx": {
       "bycoda/compiler-owns-memo": 5,

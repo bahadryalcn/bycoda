@@ -107,7 +107,7 @@ impl ProxyOperation {
                 valid_text(id, 200)
                     && shell_integration
                         .as_deref()
-                        .is_none_or(|mode| matches!(mode, "bash" | "zsh" | "powershell"))
+                        .is_none_or(|mode| matches!(mode, "auto" | "bash" | "zsh" | "powershell"))
             }
             Self::Forward {
                 id,
@@ -741,6 +741,19 @@ mod tests {
     }
     fn secret() -> BasicCredentials {
         BasicCredentials::approved_plain_http("synthetic-user", "synthetic-password", true).unwrap()
+    }
+    #[test]
+    fn terminal_operation_accepts_the_default_auto_shell_integration() {
+        let auto = ProxyOperation::Terminal {
+            id: "owned-terminal".into(),
+            shell_integration: Some("auto".into()),
+        };
+        assert!(auto.validate().is_ok());
+        let bogus = ProxyOperation::Terminal {
+            id: "owned-terminal".into(),
+            shell_integration: Some("fish".into()),
+        };
+        assert!(bogus.validate().is_err());
     }
     #[test]
     fn one_use_owner_binding_and_redacted_operation_grant() {

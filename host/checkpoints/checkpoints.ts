@@ -429,7 +429,7 @@ export class HostCheckpoints {
         }
       } catch (error) {
         // Without a settled record the turn would read as still recording.
-        const record = refusedByOwnership(error) ? await this.load(session) : undefined;
+        const record = await this.load(session).catch(() => undefined);
         if (record?.active?.id === turn) {
           record.error = errorText(error);
           record.settledTurnId = turn;
@@ -1345,7 +1345,9 @@ export class HostCheckpoints {
       await this.save(session, record);
     }).then(() => this.status(session, cwd, generation));
   }
-  recover(session: string, cwd: string) {
+  /** `interruptedTurn`: the run the Host was running when it stopped, whose lease may exist
+   * without a manifest entry (the Host died during the turn's baseline scan). */
+  recover(session: string, cwd: string, interruptedTurn?: string) {
     return this.queue(
       session,
       [cwd],
@@ -1354,6 +1356,8 @@ export class HostCheckpoints {
         if (record?.active) await this.finishNow(session, cwd, record.active.id, true);
         else if (record?.settledTurnId && record.cwd === (await realpath(cwd)))
           await this.leases.release(session, record.settledTurnId);
+        if (interruptedTurn && record?.active?.id !== interruptedTurn)
+          await this.leases.release(session, interruptedTurn);
       },
       true,
     );

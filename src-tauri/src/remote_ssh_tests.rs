@@ -410,6 +410,36 @@ fn a_pinned_lease_cannot_authorize_a_replaced_removed_or_reconnected_tunnel() {
     assert!(!tunnels.is_current("m", &clearing));
 }
 #[test]
+fn a_polled_lease_survives_a_busy_slot_but_not_a_replacement() {
+    let tunnels = Tunnels::default();
+    tunnels.insert("m".into(), "env", Tunnel::adopt(long_lived_child(), 4321));
+    let slot = tunnels.slots().get("m").unwrap().clone();
+    let lease = TunnelLease {
+        endpoint: String::new(),
+        slot: slot.clone(),
+        generation: 1,
+    };
+    assert!(!tunnels.is_replaced("m", &lease));
+    let (locked_tx, locked_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let holder = std::thread::spawn(move || {
+        let _guard = slot.lock().unwrap();
+        locked_tx.send(()).unwrap();
+        let _ = release_rx.recv();
+    });
+    locked_rx.recv().unwrap();
+    assert!(
+        !tunnels.is_replaced("m", &lease),
+        "a Host RPC holding the slot must not end a mounted folder gateway"
+    );
+    release_tx.send(()).unwrap();
+    holder.join().unwrap();
+    tunnels.insert("m".into(), "env", Tunnel::adopt(long_lived_child(), 4321));
+    assert!(tunnels.is_replaced("m", &lease));
+    tunnels.remove("m");
+    assert!(tunnels.is_replaced("m", &lease));
+}
+#[test]
 fn a_slot_held_by_a_tunnel_start_reads_as_busy_without_waiting() {
     let tunnels = Tunnels::default();
     tunnels.insert("m".into(), "env", Tunnel::adopt(long_lived_child(), 4321));
@@ -1046,6 +1076,8 @@ fn tunnels_use_fast_keepalives_without_blocking_interactive_auth() {
         "ExitOnForwardFailure=yes",
         "ConnectTimeout=15",
         "BatchMode=yes",
+        // #1850: a config RemoteCommand made ssh refuse every setup command.
+        "RemoteCommand=none",
     ] {
         assert!(tunnel.contains(&option.to_string()), "{option}");
     }
@@ -1094,6 +1126,24 @@ fn a_refused_forward_is_told_from_a_dead_tunnel() {
     assert!(!tunnels.take_host_refusal("m"), "a report is used once");
     assert!(!tunnels.take_host_refusal("other"));
 }
+// Regression for #1849: a server with `AllowTcpForwarding no` surfaced as a generic
+// "host connection closed" error while ssh's stderr named the real reason.
+#[test]
+fn a_forward_refused_by_server_policy_is_named() {
+    assert!(forwarding_prohibited(
+        "channel 2: open failed: administratively prohibited: open failed\n"
+    ));
+    assert!(!forwarding_prohibited(
+        "channel 2: open failed: connect failed: Connection refused\n"
+    ));
+    let tunnel = Tunnel::adopt(long_lived_child(), 1);
+    tunnel
+        .stderr
+        .lock()
+        .unwrap()
+        .push_str("channel 2: open failed: administratively prohibited: open failed\n");
+    assert_eq!(tunnel.forwarding_refusal(), Some(FORWARDING_PROHIBITED));
+}
 #[test]
 fn ssh_config_dumps_give_the_address_ssh_would_dial() {
     let dump = "user me\nhostname 10.0.0.7\nport 2200\nidentityfile ~/.ssh/id_ed25519\n";
@@ -1132,7 +1182,10 @@ fn a_machine_with_two_addresses_dials_the_one_that_answers_first() {
         ["me@127.0.0.1", "me@nowhere.invalid"]
     );
     // The other address checks the host key filed for the saved one.
-    assert_eq!(order[0].host_key_alias.as_deref(), Some("nowhere.invalid"));
+    assert_eq!(
+        order[0].host_key_alias.as_deref(),
+        Some(format!("[nowhere.invalid]:{port}").as_str())
+    );
     assert_eq!(order[1].host_key_alias, None);
     assert!(order.iter().all(|dial| dial.alternate.is_none()));
 
@@ -1150,6 +1203,36 @@ fn a_machine_with_two_addresses_dials_the_one_that_answers_first() {
         ..target
     };
     assert_eq!(dial_order(&blank).len(), 1);
+}
+
+#[test]
+fn powershell_literals_double_every_single_quote_character() {
+    assert_eq!(
+        powershell_quote("Ana\u{2019}s Mac"),
+        "'Ana\u{2019}\u{2019}s Mac'"
+    );
+    assert_eq!(powershell_quote("it's"), "'it''s'");
+    assert!(
+        pairing_script(HostPlatform::Windows, "bycoda on Ana\u{2019}s Mac", "key")
+            .contains("'bycoda on Ana\u{2019}\u{2019}s Mac'")
+    );
+}
+
+#[test]
+fn the_known_host_name_follows_how_openssh_files_a_non_default_port() {
+    assert_eq!(
+        known_host_key_name_from_config("hostname box.example\nport 2222\n").as_deref(),
+        Some("[box.example]:2222")
+    );
+    assert_eq!(
+        known_host_key_name_from_config("hostname box.example\nport 22\n").as_deref(),
+        Some("box.example")
+    );
+    assert_eq!(
+        known_host_key_name_from_config("hostname box.example\nport 2222\nhostkeyalias home\n")
+            .as_deref(),
+        Some("home")
+    );
 }
 
 #[test]
@@ -1192,10 +1275,11 @@ fn an_address_the_host_taught_is_dialed_when_the_saved_ones_are_silent() {
             ("me@learned-route.invalid", Some(silent_port))
         ]
     );
-    // It checks the host key filed for the saved address.
+    // It checks the host key filed for the saved address, which OpenSSH files
+    // as `[host]:port` for a port other than 22.
     assert_eq!(
         order[0].host_key_alias.as_deref(),
-        Some("learned-route.invalid")
+        Some(format!("[learned-route.invalid]:{silent_port}").as_str())
     );
     drop(listener);
 }
@@ -1331,6 +1415,23 @@ fn remote_platform_probe_handles_cmd_powershell_and_unix() {
         HostPlatform::Unix
     );
     assert!(parse_platform("unrecognized shell").is_err());
+    // A csh-family login shell refuses the cross-shell probe; the sh probe is its fallback.
+    assert!(csh_rejected_probe(
+        "SSH setup failed: Bad : modifier in $ ('O')."
+    ));
+    assert!(csh_rejected_probe(
+        "SSH setup failed: Unknown variable modifier."
+    ));
+    assert!(csh_rejected_probe(
+        "SSH setup failed: OS: Undefined variable."
+    ));
+    assert!(!csh_rejected_probe(
+        "SSH setup failed: Permission denied (publickey)."
+    ));
+    assert_eq!(
+        parse_platform("BYCODA_PLATFORM unix\n").unwrap(),
+        HostPlatform::Unix
+    );
     assert!(powershell_reader().len() < 4096);
     let script = bootstrap_script(HostPlatform::Windows);
     assert!(!script.contains("@@"));

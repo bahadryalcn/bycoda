@@ -13,7 +13,8 @@ export function YouTubeFields({ value, disabled, onChange }: PlatformFieldProps)
   const options = value.youtube ?? {};
   const change = (patch: Partial<YouTubeVideoOptions>) =>
     onChange({ ...value, youtube: { ...options, ...patch } });
-  const titleLength = Array.from(options.title ?? "").length;
+  // The Host counts UTF-16 units, not code points.
+  const titleLength = (options.title ?? "").length;
   return (
     <FieldGroup
       legend={t("YouTube")}

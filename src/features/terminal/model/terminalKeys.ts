@@ -4,9 +4,12 @@ type TerminalLayoutKeyEvent = TerminalKeyEvent & Pick<KeyboardEvent, "keyCode">;
 export function terminalToolShortcut(
   event: TerminalKeyEvent,
   suggestionsAllowed = true,
+  isMac = false,
 ): "search" | "command" | null {
   if (event.altKey || event.shiftKey || (event.ctrlKey && event.metaKey)) return null;
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") return "search";
+  // On macOS Cmd+F is the find chord and Ctrl+F is shell input (forward-char, page forward).
+  const findModifier = isMac ? event.metaKey : event.ctrlKey || event.metaKey;
+  if (findModifier && event.key.toLowerCase() === "f") return "search";
   if (suggestionsAllowed && event.ctrlKey && !event.metaKey && event.key === " ") return "command";
   return null;
 }

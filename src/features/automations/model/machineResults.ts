@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n";
 import { isLocalSyncMachine } from "../../connections/model/localSync";
 import type { RemoteMachine } from "../../connections/model/protocol";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
@@ -32,7 +33,7 @@ type LoadSequence = { issued: number; landed: number };
 const loadSequences = new WeakMap<object, Map<string, LoadSequence>>();
 
 export function machineDisplayName(machine: RemoteMachine): string {
-  return isLocalSyncMachine(machine) ? "this computer" : machine.name;
+  return isLocalSyncMachine(machine) ? t("this computer") : machine.name;
 }
 
 /** Loads every machine's list. A machine that fails keeps its last successful

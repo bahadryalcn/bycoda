@@ -33,8 +33,12 @@ export function PlatformPreviews({ accounts, draft, policies, problems }: Platfo
         const reddit =
           account.platform === "reddit" ? draft.platform[account.id]?.reddit : undefined;
         const redditTarget = reddit?.subreddit.trim();
-        const limit = characterLimit(account, policies, { reel, hasMedia: draft.media.length > 0 });
-        const count = characterCount(account, text, link);
+        const limit = characterLimit(account, policies, {
+          reel,
+          hasMedia: draft.media.length > 0,
+          tiktokPhoto: draft.platform[account.id]?.tiktok?.mediaType === "photo",
+        });
+        const count = characterCount(account, text, link, { reel });
         const over = limit !== undefined && count > limit;
         const own = problems.filter((problem) => problem.accountId === account.id);
         return (

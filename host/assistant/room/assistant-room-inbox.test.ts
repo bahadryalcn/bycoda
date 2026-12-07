@@ -80,6 +80,27 @@ it("retains uncertain Native writes without replay and rejects changed original 
   expect(execute).toHaveBeenCalledOnce();
 });
 
+it("reports a failed provider read with its reason instead of an unknown outcome", async () => {
+  const rows = new Map<string, any>();
+  const execute = vi.fn(async () => {
+    throw new Error("gh: not logged in");
+  });
+  const inbox = new AssistantRoomInbox({
+    read: async (key) => rows.get(key),
+    write: async (key, value) => {
+      rows.set(key, value);
+    },
+    execute,
+  });
+  const input = { provider: "github", requestId: "list" };
+  expect(await inbox.call("inbox.providers.list", input, source, "list", async () => true)).toEqual(
+    { requestId: "list", state: "failed", error: "gh: not logged in" },
+  );
+  expect(
+    await inbox.call("inbox.result", { requestId: "list" }, source, "read", async () => true),
+  ).toEqual({ requestId: "list", state: "failed", error: "gh: not logged in" });
+});
+
 it("supplies the captured CWD for canonical list items and rejects foreign item paths", async () => {
   const rows = new Map<string, any>();
   const execute = vi.fn(async (_input: Record<string, unknown>) => ({ accepted: true }));

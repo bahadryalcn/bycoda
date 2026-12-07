@@ -65,7 +65,7 @@ it("builds a request-only intent that skips names it cannot resolve without data
   expect(intent).toMatchObject({
     preset: "custom",
     window: { start: new Date(2026, 10, 1).getTime() },
-    filters: { provider: [], model: [], project: [pathKey("/work/app")] },
+    filters: { provider: [], model: [], project: [pathKey("/work/app")], machine: ["local"] },
     metric: "tokens",
     resolution: "day",
   });

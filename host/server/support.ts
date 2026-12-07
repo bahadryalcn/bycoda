@@ -16,6 +16,11 @@ import {
 import { discoverAntigravityModels } from "../../src/integrations/harness/providers/antigravity/antigravityCatalog";
 import { discoverClaudeCatalog } from "../../src/integrations/harness/providers/claude/claudeCatalog";
 import type { DiscoveredModels } from "../providers/model-catalog-cache";
+import {
+  providerDefaultAccounts,
+  readProviderAccountStyles,
+} from "../providers/provider-account-styles";
+import type { HostStore } from "../store";
 import { discoverCodexModels } from "../../src/integrations/harness/providers/codex/codexCatalog";
 import { createLogger } from "../diagnostics/logger";
 import { discoverCursorModels } from "../../src/integrations/harness/providers/cursor/cursorCatalog";
@@ -69,11 +74,15 @@ export function boundRequestReceive(
   return () => clearTimeout(timer);
 }
 
-export const discoverModels: Record<RemoteProvider, (cwd: string) => Promise<DiscoveredModels>> = {
-  codex: discoverCodexModels,
+/** `accountId` is the provider account to probe; only Claude and Codex catalogs depend on it. */
+export const discoverModels: Record<
+  RemoteProvider,
+  (cwd: string, accountId?: string) => Promise<DiscoveredModels>
+> = {
+  codex: (cwd, accountId) => discoverCodexModels(cwd, accountId),
   // The static list that stands in for a timed-out `list_models` is retried, not kept as final.
-  claude: async (cwd) => {
-    const { models, live } = await discoverClaudeCatalog(cwd);
+  claude: async (cwd, accountId) => {
+    const { models, live } = await discoverClaudeCatalog(cwd, accountId);
     return live ? models : { models, provisional: true };
   },
   cursor: discoverCursorModels,
@@ -86,6 +95,22 @@ export const discoverModels: Record<RemoteProvider, (cwd: string) => Promise<Dis
   antigravity: discoverAntigravityModels,
   acp: async () => [],
 };
+
+/**
+ * The Host's own catalog probe. A Claude or Codex catalog depends on the sign-in, and the Host
+ * has no desktop storage, so it probes the owner's default account from the mirrored styles.
+ */
+export async function discoverHostModels(
+  provider: RemoteProvider,
+  cwd: string,
+  store: Pick<HostStore, "ready" | "db">,
+): Promise<DiscoveredModels> {
+  const accountId =
+    provider === "claude" || provider === "codex"
+      ? providerDefaultAccounts(await readProviderAccountStyles(store))[provider]
+      : undefined;
+  return await discoverModels[provider](cwd, accountId);
+}
 
 export async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
   let size = 0;

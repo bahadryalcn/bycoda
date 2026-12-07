@@ -133,8 +133,9 @@ per fps slot (the newest wins), and each is held until the next, so a still page
 full length. A browser without a screencast falls back to screenshots, which cannot reach
 these rates.
 `browser.recording.stop` encodes WebM with Playwright's bundled ffmpeg
-(`libvpx-vp9`, deadline 300 s) and deletes the frames; `browser.recording.status`
-reads its state. Recordings stop on maxSeconds, lease loss or browser close, and
+(`libvpx-vp9`, deadline 300 s) and deletes the frames; only a failed ffmpeg download
+keeps them for a retry. `browser.recording.status` reads its state. Recordings stop on
+stop, maxSeconds or browser close (a lapsed or moved lease does not stop them), and
 folders older than 24 hours are removed at Host start. Attaching the video to the chat
 is not supported.
 

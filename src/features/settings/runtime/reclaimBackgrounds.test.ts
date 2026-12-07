@@ -61,6 +61,37 @@ it("sweeps with the collected keep set", async () => {
   );
 });
 
+it("keeps unsaved design media that another window's generator still holds", async () => {
+  localStorage.setItem(
+    "bycoda.backgrounds.generatorRefs:other-window",
+    JSON.stringify({ at: Date.now(), paths: ["/store/asset-draft.html", "not a stored file"] }),
+  );
+  localStorage.setItem(
+    "bycoda.backgrounds.generatorRefs:crashed-window",
+    JSON.stringify({ at: Date.now() - 31 * 86_400_000, paths: ["/store/asset-old.html"] }),
+  );
+  vi.mocked(invoke).mockImplementation(async (command) =>
+    command === "list_background_library" ? [] : { count: 0, bytes: 0 },
+  );
+  await reclaimUnreferencedBackgrounds();
+  const call = vi.mocked(invoke).mock.calls.find(([name]) => name === "chat_background_reclaim");
+  expect((call![1] as { keep: string[] }).keep).toEqual(["/store/asset-draft.html"]);
+});
+
+it("shares this window's unsaved design media for other windows' sweeps", async () => {
+  const session = await import("../ui/appearance/controls/themeGeneratorSession");
+  session.writeGeneratorValue("draft", { path: "/store/asset-mine.html", prompt: "x" }, null);
+  const shared = Object.keys(localStorage).filter((key) =>
+    key.startsWith("bycoda.backgrounds.generatorRefs:"),
+  );
+  expect(shared).toHaveLength(1);
+  expect(JSON.parse(localStorage.getItem(shared[0]!)!).paths).toEqual(["/store/asset-mine.html"]);
+  // Its own entry is not read back as another window's.
+  expect(session.otherWindowGeneratorReferences()).toEqual([]);
+  session.resetGeneratorSession();
+  expect(localStorage.getItem(shared[0]!)).toBeNull();
+});
+
 it("fails closed when a reference source is unreadable", async () => {
   localStorage.setItem("bycoda:project-chat-backgrounds", "{not json");
   vi.mocked(invoke).mockResolvedValue([]);

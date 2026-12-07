@@ -1,4 +1,5 @@
 import { describeRemoteError } from "../../../connections/public/remoteFailure";
+import { classifyCommandFailure } from "../../../connections/public/connections";
 import { useEffect, useId, useRef, useState } from "react";
 import type {
   AssistantJob,
@@ -135,14 +136,18 @@ export function JobOwnerEditDialog({
       if (draft.intent) {
         const next = verify((await request({ op: "jobs.get", id: job.id }, environmentId)).job);
         if (
-          draft.intent.op === "jobs.priority" &&
           next.version > draft.intent.expectedVersion &&
-          (next.priority ?? "normal") === draft.intent.priority
+          (draft.intent.op === "jobs.priority"
+            ? (next.priority ?? "normal") === draft.intent.priority
+            : next.status === "planning")
         ) {
           discard();
           onSaved();
           return;
         }
+        // Unconfirmed: release the form. A new request carries an expectedVersion guard, so
+        // the Host applies at most one request per job version.
+        retain({ ...draft, intent: undefined });
         setProblem({
           message:
             mode === "replan"
@@ -175,7 +180,15 @@ export function JobOwnerEditDialog({
             "Could not save this request locally. Your draft is kept in this window; retry saving before continuing.",
           ),
         );
-      const next = verify((await request(input, environmentId)).job);
+      let response;
+      try {
+        response = await request(input, environmentId);
+      } catch (cause) {
+        // A Host refusal or an undelivered request changed nothing: keep the form editable.
+        if (classifyCommandFailure(cause) !== "uncertain") retain({ ...draft, intent: undefined });
+        throw cause;
+      }
+      const next = verify(response.job);
       if (
         next.version <= job.version ||
         (input.op === "jobs.priority" && (next.priority ?? "normal") !== input.priority) ||

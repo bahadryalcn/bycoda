@@ -65,6 +65,20 @@ describe("normalizeNoteTags", () => {
   });
 });
 
+describe("astral characters at a cut", () => {
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  it("never leaves half an emoji in a tag cut at 48 units", () => {
+    const [tag] = normalizeNoteTags([`${"a".repeat(47)}🚀`]);
+    expect(tag).toBe("a".repeat(47));
+    expect(lone.test(tag!)).toBe(false);
+  });
+
+  it("never leaves half an emoji in a title cut at 200 units", () => {
+    expect(lone.test(noteTitle(`# ${"a".repeat(199)}🚀`))).toBe(false);
+    expect(lone.test(noteTitle(`${"a".repeat(199)}🚀`))).toBe(false);
+  });
+});
+
 describe("notePreview", () => {
   it("skips the title heading", () => {
     expect(notePreview("# Auth\n\nKeep it global.", "Auth")).toBe("Keep it global.");

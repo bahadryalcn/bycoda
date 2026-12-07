@@ -125,10 +125,16 @@ function isLiveBackground(value: unknown): value is LiveBackground {
   return typeof value === "string" && (LIVE_BACKGROUNDS as readonly string[]).includes(value);
 }
 
+/** Set by the first run of this check; a fresh install's later runs must not treat its own
+ * onboarding or projects as proof of an older install. */
+const LEGACY_DEFAULT_CHECKED_KEY = "bycoda.liveBackground.legacyDefaultChecked.v1";
+
 /** Installs from before the still default keep the scene they have been seeing:
  * an earlier onboarding or project history marks one, and the old default is saved once. */
-function keepLegacyDefault() {
+export function keepLegacyDefault() {
   try {
+    if (localStorage.getItem(LEGACY_DEFAULT_CHECKED_KEY) !== null) return;
+    localStorage.setItem(LEGACY_DEFAULT_CHECKED_KEY, "1");
     if (localStorage.getItem(LIVE_BACKGROUND_KEY) !== null) return;
     const earlier =
       localStorage.getItem("bycoda.onboarding.v1") !== null ||

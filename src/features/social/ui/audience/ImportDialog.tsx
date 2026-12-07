@@ -18,6 +18,7 @@ import { Select } from "../../../../shared/ui/Select";
 import { PlatformIcon } from "../common/PlatformIcon";
 import { errorMessage } from "./audienceModel";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
+import type { HostProject } from "../../../connections/public/protocol";
 import {
   IMPORT_FIELDS,
   IMPORT_MAX_BYTES,
@@ -27,6 +28,7 @@ import {
   guessMapping,
   parseDelimited,
   parseJsonTable,
+  submittedFileRows,
   toImportJson,
   type ImportField,
   type ImportFormat,
@@ -57,6 +59,10 @@ export type ImportDialogProps = {
   client: SocialClient;
   accounts: readonly SocialAccount[];
   lists: readonly SocialList[];
+  /** The project the Audience screen shows; the default for an account granted to several. */
+  projectId?: string;
+  /** The Host's projects, to name the granted ones; an unknown one shows its id. */
+  projects?: readonly HostProject[];
   onClose: () => void;
   onImported: (result: ImportResult) => void;
 };
@@ -79,13 +85,22 @@ async function readWorkbook(file: File): Promise<ImportTable> {
 }
 
 /** Import people from a CSV, Excel or JSON file. Every row is checked before anything is sent. */
-export function ImportDialog({ client, accounts, lists, onClose, onImported }: ImportDialogProps) {
+export function ImportDialog({
+  client,
+  accounts,
+  lists,
+  projectId,
+  projects = [],
+  onClose,
+  onImported,
+}: ImportDialogProps) {
   const [fileName, setFileName] = useState<string>();
   const [format, setFormat] = useState<ImportFormat>();
   const [table, setTable] = useState<ImportTable>();
   const [mapping, setMapping] = useState<ImportMapping>({});
   const [accountId, setAccountId] = useState(accounts.length === 1 ? accounts[0]!.id : "");
   const [listId, setListId] = useState("");
+  const [projectChoice, setProjectChoice] = useState("");
   const [reading, setReading] = useState(false);
   const [fileError, setFileError] = useState<string>();
   const [importing, setImporting] = useState(false);
@@ -97,19 +112,31 @@ export function ImportDialog({ client, accounts, lists, onClose, onImported }: I
   const attention = checks.filter((check) => check.issues.length > 0);
   const missingRequired = REQUIRED.filter((field) => !mapping[field]);
   const tooMany = table !== undefined && table.rows.length > IMPORT_MAX_ROWS;
+  // The Host defaults the project only for an account granted to exactly one, so a shared
+  // account needs the rows to name theirs.
+  const granted = Object.keys(accounts.find((account) => account.id === accountId)?.grants ?? {});
+  const sharedAccount = granted.length > 1;
+  const project =
+    projectChoice && granted.includes(projectChoice)
+      ? projectChoice
+      : projectId && granted.includes(projectId)
+        ? projectId
+        : "";
 
   const reason = !table
     ? t("Choose a file first.")
     : !accountId
       ? t("Choose the account the people belong to.")
-      : missingRequired.length
-        ? t("Match the {p0} and {p1} columns.", {
-            p0: fieldLabel("platformId"),
-            p1: fieldLabel("name"),
-          })
-        : ready === 0
-          ? t("No row can be imported. Fix the rows listed below.")
-          : undefined;
+      : sharedAccount && !project
+        ? t("Choose a project first.")
+        : missingRequired.length
+          ? t("Match the {p0} and {p1} columns.", {
+              p0: fieldLabel("platformId"),
+              p1: fieldLabel("name"),
+            })
+          : ready === 0
+            ? t("No row can be imported. Fix the rows listed below.")
+            : undefined;
 
   async function chooseFile(file: File | undefined) {
     if (!file) return;
@@ -152,12 +179,21 @@ export function ImportDialog({ client, accounts, lists, onClose, onImported }: I
     setImporting(true);
     setError(undefined);
     try {
-      const imported = await client.audience.import({
+      const fileRows = submittedFileRows(checks);
+      const response = await client.audience.import({
         format: "json",
-        content: toImportJson(checks),
+        content: toImportJson(checks, sharedAccount ? [project] : undefined),
         accountId,
         listId: listId || undefined,
       });
+      // The Host numbers rows by their place among the submitted ones; show file row numbers.
+      const imported = {
+        ...response,
+        rejected: response.rejected.map((item) => ({
+          ...item,
+          row: fileRows[item.row - 1] ?? item.row,
+        })),
+      };
       setResult(imported);
       onImported(imported);
     } catch (err) {
@@ -243,6 +279,21 @@ export function ImportDialog({ client, accounts, lists, onClose, onImported }: I
               ]}
               onValueChange={setAccountId}
             />
+            {sharedAccount ? (
+              <Select
+                label={t("Project")}
+                value={project}
+                disabled={importing}
+                options={[
+                  { value: "", label: t("Choose a project") },
+                  ...granted.map((id) => ({
+                    value: id,
+                    label: projects.find((item) => item.id === id)?.name || id,
+                  })),
+                ]}
+                onValueChange={setProjectChoice}
+              />
+            ) : null}
             <Select
               label={t("Add them to")}
               value={listId}

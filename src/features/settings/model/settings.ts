@@ -14,6 +14,7 @@ import { ACCOUNT_SECTION } from "./accountSection";
 import { SECRETS_SECTION } from "./secretsSection";
 import { SETTINGS_GROUPS, SETTINGS_SECTION_ORDER, type SettingsGroupId } from "./settingsGroups";
 import { t, sourceMessages } from "../../../shared/i18n/core";
+import { keybindingActionLabel } from "./keybindingLabel";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { HARNESSES, HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
 import {
@@ -2523,6 +2524,23 @@ const QUICK_COMPOSER_COMMAND = "App: Quick Composer";
 const ACTIVATE_RANGE_COMMAND = "Tab: Activate 1–8";
 
 /**
+ * Every chord a stored shortcut stands for. A rebind of the range row records one digit with
+ * its modifiers, and those modifiers apply to every digit 1–8, like the default row.
+ */
+function overrideChords(command: string, shortcut: string): string[] {
+  if (command !== ACTIVATE_RANGE_COMMAND || !/Digit[1-8]$/.test(shortcut)) return [shortcut];
+  return [1, 2, 3, 4, 5, 6, 7, 8].map((digit) => shortcut.replace(/Digit[1-8]$/, `Digit${digit}`));
+}
+
+/** The label of a stored shortcut, as a `<mods>1 … <mods>8` range for the range row. */
+function overrideLabel(command: string, shortcut: string): string {
+  const chords = overrideChords(command, shortcut);
+  return chords.length > 1
+    ? `${storedShortcutLabel(chords[0]!)} … ${storedShortcutLabel(chords[chords.length - 1]!)}`
+    : storedShortcutLabel(shortcut);
+}
+
+/**
  * Every chord a command owns by default, in stored form. Grouped rows expand
  * to one chord per key so a rebind can never shadow a working shortcut.
  */
@@ -2531,10 +2549,15 @@ function defaultShortcutsFor(command: string): string[] {
   if (!row) return [];
   let rest = row.keys;
   const modifiers: string[] = [];
-  for (const [display, modifier] of DISPLAY_MODIFIERS) {
-    if (rest.startsWith(display)) {
-      modifiers.push(modifier);
-      rest = rest.slice(display.length);
+  // Strip in any order: macOS writes Full Screen as "⌃⌘F", Control before Command.
+  for (let found = true; found;) {
+    found = false;
+    for (const [display, modifier] of DISPLAY_MODIFIERS) {
+      if (rest.startsWith(display)) {
+        modifiers.push(modifier);
+        rest = rest.slice(display.length);
+        found = true;
+      }
     }
   }
   const chords = (code: string) => {
@@ -2563,7 +2586,8 @@ function shortcutOwners(): Map<string, string> {
     for (const chord of chords) owners.set(chord, row.command);
   }
   for (const [command, override] of Object.entries(loadKeybindingOverrides(true))) {
-    if (override.shortcut) owners.set(override.shortcut, command);
+    if (override.shortcut)
+      for (const chord of overrideChords(command, override.shortcut)) owners.set(chord, command);
   }
   return owners;
 }
@@ -2576,10 +2600,12 @@ function validateShortcut(command: string, shortcut: string): string {
     return holdKey;
   }
   const canonical = canonicalShortcut(shortcut);
-  if (!canonical) throw new Error("That combination is not a valid shortcut");
+  if (!canonical) throw new Error(t("That combination is not a valid shortcut"));
   requireGlobal(command, isGlobalShortcut(canonical));
   if (command === ACTIVATE_RANGE_COMMAND && !/Digit[1-8]$/.test(canonical)) {
-    throw new Error("Tab: Activate 1–8 needs a number key from 1 to 8");
+    throw new Error(
+      t("{p0} needs a number key from 1 to 8", { p0: keybindingActionLabel(command) }),
+    );
   }
   return canonical;
 }
@@ -2587,9 +2613,12 @@ function validateShortcut(command: string, shortcut: string): string {
 /** Shared by both save paths so no chord can be claimed twice. */
 export function validateKeybindingShortcut(command: string, shortcut: string): string {
   const canonical = validateShortcut(command, shortcut);
-  const owner = shortcutOwners().get(canonical);
-  if (owner && owner !== command) {
-    throw new Error(`Already used by ${owner}`);
+  const owners = shortcutOwners();
+  for (const chord of overrideChords(command, canonical)) {
+    const owner = owners.get(chord);
+    if (owner && owner !== command) {
+      throw new Error(t("Already used by {p0}", { p0: keybindingActionLabel(owner) }));
+    }
   }
   return canonical;
 }
@@ -2710,7 +2739,10 @@ export function shortcutMatches(shortcut: string, event: ShortcutEvent): boolean
 export function matchCustomKeybinding(event: ShortcutEvent): string | null {
   if (isImeComposition(event)) return null;
   for (const [command, override] of Object.entries(loadKeybindingOverrides())) {
-    if (override.shortcut && shortcutMatches(override.shortcut, event)) {
+    if (
+      override.shortcut &&
+      overrideChords(command, override.shortcut).some((chord) => shortcutMatches(chord, event))
+    ) {
       return command;
     }
   }
@@ -2725,14 +2757,17 @@ export function keybindingPressed(
   if (isImeComposition(event)) return false;
   const override = loadKeybindingOverrides()[command];
   if (override?.disabled) return false;
-  if (override?.shortcut) return shortcutMatches(override.shortcut, event);
+  if (override?.shortcut)
+    return overrideChords(command, override.shortcut).some((chord) =>
+      shortcutMatches(chord, event),
+    );
   return defaultMatch;
 }
 
 export function keybindingShortcutLabel(command: string, fallback: string): string | null {
   const override = loadKeybindingOverrides()[command];
   if (override?.disabled) return null;
-  return override?.shortcut ? storedShortcutLabel(override.shortcut) : fallback;
+  return override?.shortcut ? overrideLabel(command, override.shortcut) : fallback;
 }
 
 export function keybindingShortcutTokens(command: string, fallback: string): string | null {
@@ -2771,7 +2806,7 @@ export function currentKeybindings(): KeybindingRow[] {
       keys: override?.disabled
         ? "Disabled"
         : override?.shortcut
-          ? storedShortcutLabel(override.shortcut)
+          ? overrideLabel(row.command, override.shortcut)
           : row.command === "Terminal: Toggle Dock"
             ? `${row.keys} / Ctrl+"`
             : row.keys,

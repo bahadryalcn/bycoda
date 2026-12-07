@@ -6,7 +6,10 @@ export const MAX_PR_WATCHES = 30;
 export const PR_WATCH_INTERVAL_MS = 3 * 60_000;
 export const PR_WATCH_CALLS_PER_TICK = 5;
 export const PR_WATCH_TTL_MS = 14 * 24 * 60 * 60_000;
+/** Consecutive failed reads after which the owner hears once that GitHub is unreachable. */
 export const PR_WATCH_FAILURE_LIMIT = 3;
+/** Failed reads back off exponentially up to this delay instead of ending the watch. */
+export const PR_WATCH_MAX_BACKOFF_MS = 30 * 60_000;
 const prefix = "prwatch:";
 
 export type PrChecks = "pending" | "passing" | "failing" | "none";
@@ -35,7 +38,11 @@ export type PrWatch = {
 type Row = RecordValue & { value: PrWatch };
 type Notice = Pick<TrackedWorkNotification, "kind" | "body">;
 
-const AUTH = /auth|log ?in|credential|token|401|403|not logged/i;
+/** Definite gh answers that retrying cannot fix; network drops, timeouts and rate limits are not. */
+const PERMANENT =
+  /not logged|gh auth login|authentication (?:required|failed)|bad credentials|http 401|could not resolve to a (?:pull ?request|repository)|http 404/i;
+const retryDelay = (failures: number) =>
+  Math.min(PR_WATCH_INTERVAL_MS * 2 ** Math.min(failures, 10), PR_WATCH_MAX_BACKOFF_MS);
 const REVIEW: Record<string, string> = {
   CHANGES_REQUESTED: "Changes requested.",
   APPROVED: "Approved.",
@@ -112,7 +119,27 @@ export class AssistantPrWatch {
           row.value.repo === repo &&
           row.value.number === input.number,
       );
-      if (same) return { watch: same.value, existing: true };
+      if (same) {
+        // The fresh read above succeeded, so a watch that gave up or is backing off resumes.
+        if (!same.value.unavailable && !same.value.failures)
+          return { watch: same.value, existing: true };
+        const { unavailable: _gaveUp, ...rest } = same.value;
+        const { title, ...lastState } = seen;
+        const now = this.deps.now();
+        const revived: PrWatch = {
+          ...rest,
+          ...(title ? { title: title.slice(0, 200) } : {}),
+          lastState,
+          lastCheckedAt: now,
+          failures: 0,
+        };
+        await this.deps.repository.put<Row>(
+          "runtime",
+          { ...same, updatedAt: now, value: revived },
+          same.version,
+        );
+        return { watch: revived, existing: true };
+      }
       if (rows.length >= MAX_PR_WATCHES)
         throw new Error(
           `At most ${MAX_PR_WATCHES} pull requests can be watched; unwatch one first.`,
@@ -185,7 +212,7 @@ export class AssistantPrWatch {
           }, "critical");
           continue;
         }
-        if (watch.unavailable || now - watch.lastCheckedAt < PR_WATCH_INTERVAL_MS) continue;
+        if (watch.unavailable || now - watch.lastCheckedAt < retryDelay(watch.failures)) continue;
         if (calls >= PR_WATCH_CALLS_PER_TICK) break;
         calls += 1;
         await this.check(reader, row, now);
@@ -206,7 +233,9 @@ export class AssistantPrWatch {
     await this.store.transaction(async () => {
       if (!seen) {
         const failures = watch.failures + 1;
-        const give = failures >= PR_WATCH_FAILURE_LIMIT || AUTH.test(reason);
+        const give = PERMANENT.test(reason);
+        // A sustained outage is announced once; the watch keeps retrying with backoff.
+        const announce = give || failures === PR_WATCH_FAILURE_LIMIT;
         await this.deps.repository.put<Row>(
           "runtime",
           {
@@ -221,7 +250,7 @@ export class AssistantPrWatch {
           },
           row.version,
         );
-        if (give)
+        if (announce)
           await this.deps.notify({
             id: `${prefix}${watch.id}:unavailable`,
             kind: "job.waiting",

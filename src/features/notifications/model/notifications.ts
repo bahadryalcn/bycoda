@@ -24,7 +24,7 @@ import {
 import { loadNotificationEvents } from "./notificationEvents";
 import { logNotification } from "./notificationLog";
 import { allowsProjectNotification, type NotificationSubject } from "./notificationPreferences";
-import { knownNotificationProject } from "./notificationProjects";
+import { knownNotificationProject, sessionNotificationProject } from "./notificationProjects";
 import { reminderKey, type DueReminder } from "./reminderNotification";
 import { socialWaitingVisibility, type SocialWaitingItem } from "./socialWaiting";
 import { SOCIAL_PLATFORM_NAMES } from "../../social/public/waiting";
@@ -218,7 +218,7 @@ function attentionKind(event: NotificationEvent): AttentionKind {
 }
 
 function notificationProjectName(session: Session): string {
-  return knownNotificationProject(session.cwd)?.name ?? projectName(session.cwd);
+  return sessionNotificationProject(session.cwd)?.name ?? projectName(session.cwd);
 }
 
 const EVENT_CATEGORY = {
@@ -265,7 +265,7 @@ export async function notifySession(
   // A finished or failed discussion stays quiet. One that asks something is announced.
   if (isHiddenDiscussion(session)) return false;
   const occurredAt = Date.now();
-  const project = knownNotificationProject(session.cwd);
+  const project = sessionNotificationProject(session.cwd);
   if (!project) return false;
   return notifyProjectSession(session, event, sessionVisible, {
     projectId: project.id,
@@ -355,15 +355,22 @@ export async function notifyAssistant(input: {
  * the unfocused-window rule apply like for every other banner; the per-event OS channel and the
  * quiet hours were already applied by `planFeed`.
  */
-export async function notifyServerItem(item: { title: string; body: string }): Promise<boolean> {
-  logNotification({
-    kind: "account",
-    key: `account:${item.title}`,
-    title: item.title,
-    label: item.body,
-    target: BACKGROUND_NOTIFICATION_TARGETS.account,
-    occurredAt: Date.now(),
-  });
+export async function notifyServerItem(
+  item: { title: string; body: string; createdAt?: string },
+  options: { log?: boolean } = {},
+): Promise<boolean> {
+  // The item's own time keeps a retried banner the same occurrence, so a repeat never counts up
+  // or turns the row unread again; `log: false` skips an item the caller already logged.
+  const created = Date.parse(item.createdAt ?? "");
+  if (options.log !== false)
+    logNotification({
+      kind: "account",
+      key: `account:${item.title}`,
+      title: item.title,
+      label: item.body,
+      target: BACKGROUND_NOTIFICATION_TARGETS.account,
+      occurredAt: Number.isFinite(created) ? created : Date.now(),
+    });
   if (
     !shouldNotify({
       enabled: loadNotificationsEnabled(),
@@ -657,7 +664,7 @@ async function announceFinished(session: Session, sessionVisible: boolean): Prom
   )
     return;
   const occurredAt = Date.now();
-  const project = knownNotificationProject(session.cwd);
+  const project = sessionNotificationProject(session.cwd);
   if (!project) return;
   const subject: NotificationSubject = {
     projectId: project.id,

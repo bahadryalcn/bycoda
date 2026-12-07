@@ -11,6 +11,7 @@ import { gitBranches } from "../../../platform/tauri/fs";
 import { looksLikeProject } from "../../projects/model/recents";
 import {
   AUTOMATION_WEEKDAYS,
+  automationWeekdayName,
   gmtOffsetLabel,
   nextAutomationRunAt,
   nextRunPreview,
@@ -161,9 +162,9 @@ export function TimeTriggerSentence<T extends AutomationSchedule>({
   onChange: (trigger: T) => void;
 }) {
   useLocale();
-  const dayOptions = AUTOMATION_WEEKDAYS.map((label, value) => ({
+  const dayOptions = AUTOMATION_WEEKDAYS.map((value) => ({
     value: String(value),
-    label,
+    label: automationWeekdayName(value),
   }));
   const minuteOptions = [0, 15, 30, 45].map((value) => ({
     value: String(value),

@@ -2,7 +2,7 @@ import { withoutBackgroundOwner } from "../../src/shared/model/host-contracts/de
 import { retireReviewedPlanner } from "./planner-retirement";
 import type { HostEngine } from "../engine";
 import { resolveEpicRunModel } from "./model-routing";
-import { readSessionWorkReceipt } from "../work/session-adapter";
+import { readSessionWorkReceipt, retireAbandonedWork } from "../work/session-adapter";
 import { routingRun, routingWait, routingWaitDue } from "../tasks/model-routing";
 import { parseHostEpic } from "./routing-input";
 import { lastTurnReply } from "../sessions/turn-reply";
@@ -54,6 +54,7 @@ import {
 import { hasUnmergedBranch, orderTasksForDeletion } from "../../src/features/tasks/model/taskRules";
 const FEEDBACK_LIMIT = 8000;
 const MAX_PLANNER_FORMAT_REPAIRS = 2;
+const EPIC_WORK_KINDS = ["goal.planner", "goal.finalReview"];
 /** An owner decision made on an older read of the epic is refused; callers that did not
  * send a version (older desktops, mobile) keep the unguarded behavior. */
 function assertReviewedVersion(epic: HostEpic, expectedUpdatedAt: number | undefined): void {
@@ -397,7 +398,13 @@ export class HostEpics {
     });
     const retry = epic.status === "cancelled";
     if (epic.status === "planning") await this.stopPlanner(epic);
-    if (!retry) await this.stopFinalReview(epic);
+    if (!retry) {
+      await this.stopFinalReview(epic);
+      // A cancelled epic launches no planner or final review again.
+      await retireAbandonedWork(this.store, id, EPIC_WORK_KINDS).catch((error) =>
+        console.error("Could not retire an epic's queued Work:", errorMessage(error)),
+      );
+    }
     const unstopped: string[] = [];
     for (const taskId of retry ? epic.unstoppedTaskIds! : epic.taskIds) {
       await this.store.db.checkAuthorization();
@@ -452,6 +459,9 @@ export class HostEpics {
         await this.tasks.detachEpic(id);
         await this.closeAssistantJob(id);
         this.store.afterCommit(() => this.onDelete?.({ id }));
+        this.store.afterCommit(async () => {
+          await retireAbandonedWork(this.store, id, EPIC_WORK_KINDS);
+        });
       }
     });
   }
@@ -1396,6 +1406,7 @@ export class HostEpics {
         note,
         completedAt: now,
         recoveryPending: undefined,
+        formatRepairPending: undefined,
       },
       updatedAt: now,
     });
@@ -1780,6 +1791,7 @@ export class HostEpics {
           runId,
           startedAt: now,
           recoveryPending: undefined,
+          formatRepairPending: undefined,
         },
         updatedAt: now,
       });
@@ -1826,7 +1838,8 @@ export class HostEpics {
       );
       return;
     }
-    if (final.recoveryPending) {
+    // A counted format repair whose launch was deferred is resumed, never counted again.
+    if (final.recoveryPending || final.formatRepairPending) {
       await this.resumeFinalReview(epic, now);
       return;
     }
@@ -1863,6 +1876,7 @@ export class HostEpics {
             startedAt: undefined,
             accountedRunId: undefined,
             recoveryPending: undefined,
+            formatRepairPending: undefined,
             error: undefined,
           },
           updatedAt: now,
@@ -1946,7 +1960,11 @@ export class HostEpics {
     ) {
       const pending = await this.write({
         ...epic,
-        finalAcceptance: { ...final, formatRepairAttempts: (final.formatRepairAttempts ?? 0) + 1 },
+        finalAcceptance: {
+          ...final,
+          formatRepairAttempts: (final.formatRepairAttempts ?? 0) + 1,
+          formatRepairPending: true,
+        },
         updatedAt: now,
       });
       await this.resumeFinalReview(pending, now);

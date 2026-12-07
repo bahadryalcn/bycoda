@@ -39,6 +39,7 @@ import {
   nativeConnectionFailureCode,
   remoteErrorText,
 } from "../../connections/model/remoteFailure";
+import { t } from "../../../shared/i18n";
 import { syncOwnerFailureText } from "./nativeSyncCompletion";
 import { ROOM_PRIVACY_NOT_CONFIRMED } from "../../connections/model/syncSummary";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
@@ -746,7 +747,7 @@ export function startSyncLoop(
         failed = true;
         recordSyncStatus(slot.id, {
           state: "error",
-          lastError: syncOwnerFailureText(error, "Sync completion is unconfirmed"),
+          lastError: syncOwnerFailureText(error, t("Sync completion is unconfirmed")),
         });
       }
     }

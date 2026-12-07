@@ -526,8 +526,12 @@ export function createCommandService<View, Author = unknown>(
         await assertDomainAuthority(context);
         return receipt;
       }
+      // Git prepares a contextual conversation's folder before the writer is taken, so no outer
+      // transaction may hold it. The engine commits the conversation and its receipt atomically.
+      const transaction = <T>(work: () => Promise<T>) =>
+        command.type === "contextual" ? work() : ports.repository.transaction(work);
       const dispatch = () =>
-        ports.repository.transaction(async () => {
+        transaction(async () => {
           await assertDomainAuthority(context);
           // Here, so that nothing can take the conversation over between this check and the write.
           await refuseOwnedChat();

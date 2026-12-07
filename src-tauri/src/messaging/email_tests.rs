@@ -107,10 +107,28 @@ fn numbered(count: u32) -> (Vec<Summary>, Vec<usize>) {
         .map(|index| Summary {
             uid: 100 + index,
             at: u64::from(index),
+            size: Some(10_000),
             ..Summary::default()
         })
         .collect();
     (summaries, (0..count as usize).collect())
+}
+
+#[test]
+fn a_page_of_large_mails_stays_under_the_byte_budget_and_walks_back() {
+    let per_page = (THREAD_PAGE_BYTES / MAX_MESSAGE_BYTES) as usize;
+    assert!(per_page * 2 <= THREAD_PAGE_SIZE);
+    let (mut summaries, members) = numbered(per_page as u32 * 2);
+    for summary in &mut summaries {
+        summary.size = Some(3 * 1024 * 1024);
+    }
+    let (first, earlier) = member_page(&summaries, &members, None);
+    assert_eq!(first, members[members.len() - per_page..]);
+    let cursor = earlier.expect("older messages remain");
+    assert_eq!(cursor, summaries[first[0]].uid.to_string());
+    let (second, earlier) = member_page(&summaries, &members, cursor.parse().ok());
+    assert_eq!(second, members[..per_page]);
+    assert_eq!(earlier, None);
 }
 
 #[test]

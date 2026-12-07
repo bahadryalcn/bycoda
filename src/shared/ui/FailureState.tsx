@@ -8,6 +8,7 @@ import {
 import { InlineError } from "./InlineError";
 import { NoticeButton, type NoticeAction } from "./Notice";
 import { Button } from "./Button";
+import { copyText } from "../../platform/tauri/clipboard";
 import { useCopyFeedback } from "../hooks/useCopyFeedback";
 import styles from "./FailureState.module.css";
 import { useConnectionErrorShownCentrally } from "./connectionErrorGate";
@@ -128,7 +129,7 @@ export function FailureState({
   const shownCentrally = useConnectionErrorShownCentrally(fullScreen ? undefined : error);
 
   function copyDetails() {
-    copyFeedback.copy(() => navigator.clipboard.writeText(`${title}\n\n${full}`));
+    copyFeedback.copy(() => copyText(`${title}\n\n${full}`));
   }
   async function retry() {
     if (retryGuard.current || retrying || !onRetry) return;

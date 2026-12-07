@@ -44,6 +44,33 @@ it("runs a tick rescheduled from inside a write after that write's scope closed"
     await s.social.stop();
   }
 });
+it("arms the next tick while a slow draft generation is still running", async () => {
+  const s = await fixture();
+  await s.account("facebook");
+  let release!: (generated: boolean) => void;
+  const generating = vi
+    .spyOn(
+      s.social as unknown as { generateQueuedDraft(): Promise<boolean> },
+      "generateQueuedDraft",
+    )
+    .mockImplementation(() => new Promise<boolean>((resolve) => (release = resolve)));
+  const scheduler = s.social as unknown as { scheduleTick(delay: number): void };
+  const schedule = vi.spyOn(scheduler, "scheduleTick");
+  const tick = vi.spyOn(s.social, "tick");
+  await s.social.start();
+  try {
+    await vi.waitFor(() => expect(generating).toHaveBeenCalledTimes(1));
+    // Dispatch ended: the next timer tick is armed although the generation has not finished.
+    await vi.waitFor(() => expect(schedule.mock.calls.some(([delay]) => delay > 0)).toBe(true));
+    let settled = false;
+    void tick.mock.results[0]!.value.then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+  } finally {
+    release(false);
+    await s.social.stop();
+  }
+});
 it("pages owned publications by indexed identity without loading full account history", async () => {
   const s = await fixture();
   const account = await s.account("facebook");
@@ -2362,6 +2389,7 @@ describe("social workspace performance and authorization", () => {
     });
     expect(campaigns.snapshot!.campaigns.map((row) => row.id)).toEqual([campaign.id]);
     expect(campaigns.snapshot!.campaignStates![campaign.id]).toBe("failed");
+    expect(campaigns.snapshot!.campaignLocks![campaign.id]).toBe(false);
     const history = await s.social.workspaceSnapshot(principal, {
       section: "history",
       filters: {
@@ -2391,6 +2419,37 @@ describe("social workspace performance and authorization", () => {
         })
       ).snapshot!.pages!.jobs!.total,
     ).toBe(0);
+    // A sent job under a failed one: the combined state stays "failed", but the post is locked.
+    const sent: SocialJob = {
+      id: "search-job-sent",
+      dedupeKey: "search-sent",
+      operationId: "operation-sent",
+      actorId: "owner",
+      provider: "owner",
+      accountId: account.id,
+      projectIds: [s.a.id],
+      campaignId: campaign.id,
+      kind: "publish",
+      payload: { text: "Sent", media: [] },
+      status: "succeeded",
+      scheduledAt: 200,
+      createdAt: 200,
+      attempts: 1,
+    };
+    await insertJob.run(
+      sent.id,
+      sent.dedupeKey,
+      account.id,
+      sent.status,
+      sent.scheduledAt,
+      JSON.stringify(sent),
+    );
+    const locked = await s.social.workspaceSnapshot(principal, {
+      section: "campaigns",
+      filters: { campaigns: { query: "arşivde içerik" } },
+    });
+    expect(locked.snapshot!.campaignStates![campaign.id]).toBe("failed");
+    expect(locked.snapshot!.campaignLocks![campaign.id]).toBe(true);
   });
   it("invalidates on approval, policy and credential expiry and rejects invalid pages", async () => {
     const s = await fixture();
@@ -2770,6 +2829,43 @@ describe("Merkezi sosyal servis", () => {
     await expect(
       s.call("drafts.update", { id: draft.id, text: "Recipient changed." }),
     ).rejects.toThrow("assignment changed");
+  });
+  it("stores no idempotency receipt for core reads that carry a request ID", async () => {
+    const s = await fixture();
+    const account = await s.account("x");
+    const thread = await s.thread(account, "receipt-read", "Hello");
+    const count = async () =>
+      Number((await s.store.db.prepare("SELECT count(*) AS n FROM social_receipts").get())!.n);
+    const before = await count();
+    await s.call("snapshot", {}, owner, "read-snapshot");
+    await s.call("inbox.list", {}, owner, "read-inbox");
+    await s.call("thread.read", { id: thread.id }, owner, "read-thread");
+    await s.call("contacts.search", { query: "x" }, owner, "read-contacts");
+    expect(await count()).toBe(before);
+  });
+  it("opts a sender out on a bare stop word but not on a sentence that starts with one", async () => {
+    const s = await fixture();
+    const account = await s.account("x");
+    const inbound = (contactId: string, text: string) => ({
+      eventId: contactId,
+      threadId: contactId,
+      contactId,
+      contactName: contactId,
+      kind: "message" as const,
+      text,
+      at: ++s.clock.value,
+    });
+    await s.social.ingest(account.id, [
+      inbound("booth", "Stop by our booth tomorrow"),
+      inbound("question", "Opt out of what?"),
+      inbound("bare", "STOP!"),
+      inbound("phrase", "Unsubscribe me please"),
+    ]);
+    const optedOut = (await s.social.list<SocialContact>("contact"))
+      .filter((contact) => contact.optedOut)
+      .map((contact) => contact.name)
+      .sort();
+    expect(optedOut).toEqual(["bare", "phrase"]);
   });
   it("session snapshots show LinkedIn inbound content under the same policy as other platforms (D3)", async () => {
     const s = await fixture();
@@ -3465,7 +3561,10 @@ describe("Merkezi sosyal servis", () => {
         0, 0, 0, 20, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0,
       ]).toString("base64"),
     });
-    await s.social.uploadVideo(owner, { mode: "finish", uploadId });
+    // #1626: a finished video joins media custody like an uploaded image.
+    await expect(s.social.uploadVideo(owner, { mode: "finish", uploadId })).resolves.toMatchObject({
+      managed: { mediaId: uploadId, uploadClaimId: uploadId, revision: 1 },
+    });
     const campaign = await s.call<SocialCampaign>(
       "campaigns.create",
       {
@@ -4881,6 +4980,34 @@ describe("multi-platform browser dispatch", () => {
       status: "succeeded",
       platformId: "persisted-web-post",
     });
+  });
+  it("leaves a web post queued without spending attempts while an owner window holds the account", async () => {
+    const send = vi.fn<SocialAdapter["send"]>(async () => ({ platformId: "web-post" }));
+    let held = true;
+    const s = await fixture(undefined, {
+      send,
+      poll: vi.fn(async () => ({ events: [] })),
+      ownerHeld: () => held,
+    });
+    const account = await webAccount(s, "facebook");
+    const campaign = await s.campaign([account]);
+    await s.enable();
+    await s.call("campaigns.schedule", { id: campaign.id });
+    // Longer than the retry cap would allow if every wait counted as a failed attempt.
+    for (let tick = 0; tick < 12; tick++) {
+      s.clock.value += 60_001;
+      await s.social.tick();
+    }
+    expect(send).not.toHaveBeenCalled();
+    expect((await s.call<SocialJob[]>("jobs.status"))[0]).toMatchObject({
+      status: "queued",
+      attempts: 0,
+    });
+    held = false;
+    s.clock.value += 60_001;
+    await s.social.tick();
+    expect(send).toHaveBeenCalledOnce();
+    expect((await s.call<SocialJob[]>("jobs.status"))[0]).toMatchObject({ status: "succeeded" });
   });
   it("keeps the approval gate on a web campaign rather than treating login as send approval", async () => {
     const send = vi.fn<SocialAdapter["send"]>();

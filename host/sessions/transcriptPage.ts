@@ -398,12 +398,27 @@ export function withHead(value: HostSession): Pick<HostSession, "head"> {
   return head ? { head } : {};
 }
 
+type RewindPreview = Pick<HostSession["session"], "rewindHistory" | "rewindHistoryTruncated">;
+/**
+ * Projections by archive, and each projection by itself. A save keeps an unchanged archive's
+ * array, so every streamed delta reuses one projection, and a stream can tell by identity
+ * that the archive it sent last is unchanged.
+ */
+const rewindPreviews = new WeakMap<ConversationRewindEntry[], RewindPreview>();
+
 /** Projects the archive for transport only; the stored host transcript is unchanged. */
-export function previewRewindHistory(
-  session: Pick<HostSession["session"], "rewindHistory" | "rewindHistoryTruncated">,
-): Pick<HostSession["session"], "rewindHistory" | "rewindHistoryTruncated"> {
+export function previewRewindHistory(session: RewindPreview): RewindPreview {
   const history = session.rewindHistory;
   if (!history?.length) return { rewindHistory: history, rewindHistoryTruncated: undefined };
+  const known = rewindPreviews.get(history);
+  if (known) return known;
+  const preview = projectRewindHistory(history);
+  rewindPreviews.set(history, preview);
+  if (preview.rewindHistory) rewindPreviews.set(preview.rewindHistory, preview);
+  return preview;
+}
+
+function projectRewindHistory(history: ConversationRewindEntry[]): RewindPreview {
   let truncated = false;
   const projected: ConversationRewindEntry[] = [];
   const projectBlock = (block: Block): Block => {

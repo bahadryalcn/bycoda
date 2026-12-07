@@ -15,6 +15,7 @@ export {
   projectGroupTree,
   projectGroupWorkspaceRoot,
   projectGroupWorkspaceRootKeys,
+  projectGroupsReadable,
   projectOwnerGroupId,
   releaseProjectFiling,
   removeProjectGroupAssignment,

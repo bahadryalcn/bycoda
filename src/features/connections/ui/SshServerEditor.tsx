@@ -32,6 +32,13 @@ import { saveSshConnection, type ServerRecord, type SshEndpoint } from "../model
 import { connectionProblem } from "../model/connectionReason";
 import type { SshTerminalOpenResult } from "./serversTerminalContext";
 
+/**
+ * Saves per server in this window. A saved scope keeps the values it was saved from, so a record
+ * edited back to an earlier name and endpoint must not map to it again: each editor opened after
+ * a save gets a new scope. An unsaved draft (Cancel) keeps its scope and is restored.
+ */
+const savedGenerations = new Map<string, number>();
+
 /** Stores endpoint references only. Password and private key material never enter this form. */
 export function SshServerEditor({
   server,
@@ -50,7 +57,9 @@ export function SshServerEditor({
 }) {
   // Retain unfinished drafts, while a later canonical edit starts from its new
   // endpoint/name instead of silently reviving an older editor snapshot.
-  const scope = `servers:${onConnect ? "quick" : `editor:${server?.id ?? "new"}:${server ? JSON.stringify([server.name, server.sshEndpoint]) : ""}`}`;
+  // Read once at mount: saving from this editor must not move the fields it keeps showing.
+  const [generation] = useState(() => (server ? (savedGenerations.get(server.id) ?? 0) : 0));
+  const scope = `servers:${onConnect ? "quick" : `editor:${server?.id ?? "new"}:${generation}:${server ? JSON.stringify([server.name, server.sshEndpoint]) : ""}`}`;
   const [name, setName] = useRetainedState(`${scope}:name`, server?.name ?? "");
   const [host, setHost] = useRetainedState(`${scope}:host`, server?.sshEndpoint?.host ?? "");
   const [user, setUser] = useRetainedState(`${scope}:user`, server?.sshEndpoint?.user ?? "");
@@ -221,7 +230,11 @@ export function SshServerEditor({
               if (result !== "accepted") return;
               clearDraft();
               onClose();
-            } else if (saved) onSaved?.(saved);
+            } else if (saved) {
+              if (server)
+                savedGenerations.set(server.id, (savedGenerations.get(server.id) ?? 0) + 1);
+              onSaved?.(saved);
+            }
             if (!onConnect) clearDraft();
           } catch (reason) {
             setProblem(

@@ -17,6 +17,21 @@ import type {
   WorkspaceRewindOperation,
 } from "./workspaces/workspace-contracts";
 const cleanups: Array<() => void | Promise<void>> = [];
+describe("receipt lookups", () => {
+  it("finds a run's receipt by session and run from an index, not a table scan", async () => {
+    const store = new HostStore(":memory:");
+    cleanups.push(() => store.close());
+    await store.ready;
+    const plan = JSON.stringify(
+      await store.db
+        .prepare(
+          "EXPLAIN QUERY PLAN SELECT receipt FROM receipts WHERE json_extract(receipt,'$.sessionId')=? AND json_extract(receipt,'$.runId')=? LIMIT 2",
+        )
+        .all("session", "run"),
+    );
+    expect(plan).toContain("receipts_session_run");
+  });
+});
 describe("managed workspace persistence", () => {
   it("hydrates legacy summaries in bounded batches without overwriting newer projections", async () => {
     const store = new HostStore(join(open(), "summary-batches.db"));

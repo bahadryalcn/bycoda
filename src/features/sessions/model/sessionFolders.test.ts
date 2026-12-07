@@ -7,6 +7,7 @@ import {
   setFolderPinned,
   addSessionToFolder,
   applySessionListDrop,
+  arrangeFolderSessions,
   buildSessionList,
   createFolderWithSessions,
   dissolveFolder,
@@ -33,6 +34,28 @@ import {
   uniqueFolderName,
   type SessionFolder,
 } from "./sessionFolders";
+
+describe("arrangeFolderSessions", () => {
+  it("keeps a parent whose only content is the arranged subfolder", () => {
+    const parent: SessionFolder = { id: "p", name: "Client", sessionIds: [], collapsed: false };
+    const child: SessionFolder = {
+      id: "t",
+      name: "New folder",
+      parentId: "p",
+      sessionIds: ["s1", "s2"],
+      collapsed: false,
+    };
+    const other: SessionFolder = { id: "o", name: "Other", sessionIds: ["s3"], collapsed: false };
+    expect(arrangeFolderSessions([child, parent], "t", ["s2", "s1"])).toEqual([
+      { ...child, sessionIds: ["s2", "s1"], ordered: true },
+      parent,
+    ]);
+    expect(arrangeFolderSessions([child, parent, other], "t", ["s1", "s2", "s3"])).toEqual([
+      { ...child, sessionIds: ["s1", "s2", "s3"], ordered: true },
+      parent,
+    ]);
+  });
+});
 
 function summary(id: string, overrides: Partial<SessionSummary> = {}): SessionSummary {
   return {

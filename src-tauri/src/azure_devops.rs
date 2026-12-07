@@ -1039,6 +1039,14 @@ fn parse_wit_thread(value: &Value, truncated: bool) -> Result<AzureDevOpsWorkIte
 struct IterationChange {
     path: String,
     change_type: String,
+    /// The path before a rename; the base side is read from it.
+    original_path: Option<String>,
+}
+
+impl IterationChange {
+    fn base_path(&self) -> &str {
+        self.original_path.as_deref().unwrap_or(&self.path)
+    }
 }
 
 fn parse_iteration_change_list(value: &Value) -> Vec<IterationChange> {
@@ -1064,9 +1072,14 @@ fn parse_iteration_change_list(value: &Value) -> Vec<IterationChange> {
         if clean.is_empty() {
             continue;
         }
+        let original_path = string_field(entry, "originalPath")
+            .or_else(|| string_field(entry, "sourceServerItem"))
+            .map(|original| original.trim_start_matches('/').to_string())
+            .filter(|original| !original.is_empty() && *original != clean);
         changes.push(IterationChange {
             path: clean,
             change_type: string_field(entry, "changeType").unwrap_or_default(),
+            original_path,
         });
     }
     changes.sort_by(|a, b| a.path.cmp(&b.path));
@@ -1107,7 +1120,7 @@ fn diff_iteration_file(
         return Ok(FileDiff::Skipped { too_large: false });
     }
     let base = if need_base {
-        azure_file_content(config, project, repo_name, &change.path, base_sha)?
+        azure_file_content(config, project, repo_name, change.base_path(), base_sha)?
     } else {
         None
     };
@@ -1119,14 +1132,12 @@ fn diff_iteration_file(
     if let (Some(FileContent::TooLarge), _) | (_, Some(FileContent::TooLarge)) = (&base, &target) {
         return Ok(FileDiff::Skipped { too_large: true });
     }
+    let (old, new) = (change.base_path(), change.path.as_str());
     if let (Some(FileContent::Binary), _) | (_, Some(FileContent::Binary)) = (&base, &target) {
         return Ok(FileDiff::Ready {
             additions: 0,
             deletions: 0,
-            block: format!(
-                "diff --git a/{0} b/{0}\nBinary files a/{0} and b/{0} differ\n",
-                change.path
-            ),
+            block: format!("diff --git a/{old} b/{new}\nBinary files a/{old} and b/{new} differ\n"),
         });
     }
     let base_bytes = base.and_then(|content| content.into_text());
@@ -1135,7 +1146,14 @@ fn diff_iteration_file(
         return Ok(FileDiff::Skipped { too_large: false });
     }
     if base_bytes == target_bytes {
-        return Ok(FileDiff::Unchanged);
+        if change.original_path.is_none() {
+            return Ok(FileDiff::Unchanged);
+        }
+        return Ok(FileDiff::Ready {
+            additions: 0,
+            deletions: 0,
+            block: iteration_diff_block(change, false, false, ""),
+        });
     }
     // Sides are already capped at MAX_DIFF_FILE_BYTES by azure_file_content.
     let is_add = base_bytes.is_none();
@@ -1146,26 +1164,40 @@ fn diff_iteration_file(
             Ok(None) => return Ok(FileDiff::Skipped { too_large: false }),
             Err(_) => return Ok(FileDiff::GitTimedOut),
         };
-    let mut block = format!("diff --git a/{0} b/{0}\n", change.path);
+    Ok(FileDiff::Ready {
+        additions,
+        deletions,
+        block: iteration_diff_block(change, is_add, is_delete, &hunks),
+    })
+}
+
+/// A Git-style patch block; a renamed file names both paths, as `gitlab_diff_block` does.
+fn iteration_diff_block(
+    change: &IterationChange,
+    is_add: bool,
+    is_delete: bool,
+    hunks: &str,
+) -> String {
+    let (old, new) = (change.base_path(), change.path.as_str());
+    let mut block = format!("diff --git a/{old} b/{new}\n");
     if is_add {
         block.push_str("new file mode 100644\n");
     }
     if is_delete {
         block.push_str("deleted file mode 100644\n");
     }
-    if is_add {
-        block.push_str(&format!("--- /dev/null\n+++ b/{}\n", change.path));
-    } else if is_delete {
-        block.push_str(&format!("--- a/{}\n+++ /dev/null\n", change.path));
-    } else {
-        block.push_str(&format!("--- a/{0}\n+++ b/{0}\n", change.path));
+    if !is_add && !is_delete && change.original_path.is_some() {
+        block.push_str(&format!("rename from {old}\nrename to {new}\n"));
     }
-    block.push_str(&hunks);
-    Ok(FileDiff::Ready {
-        additions,
-        deletions,
-        block,
-    })
+    if is_add {
+        block.push_str(&format!("--- /dev/null\n+++ b/{new}\n"));
+    } else if is_delete {
+        block.push_str(&format!("--- a/{old}\n+++ /dev/null\n"));
+    } else {
+        block.push_str(&format!("--- a/{old}\n+++ b/{new}\n"));
+    }
+    block.push_str(hunks);
+    block
 }
 
 enum FileContent {
@@ -1388,9 +1420,10 @@ fn parse_git_diff_hunks(output: &str) -> (i64, i64, String, bool) {
         }
         hunks.push_str(line);
         hunks.push('\n');
-        if line.starts_with('+') && !line.starts_with("+++") {
+        // Header lines were skipped above, so `+++` and `---` here are changed lines.
+        if line.starts_with('+') {
             additions += 1;
-        } else if line.starts_with('-') && !line.starts_with("---") {
+        } else if line.starts_with('-') {
             deletions += 1;
         }
     }
@@ -1766,24 +1799,77 @@ fn azure_get_bytes(config: &AzureDevOpsConfig, path: &str) -> Result<(Vec<u8>, b
     Ok((bytes, truncated))
 }
 
+/// Streams the whole response and keeps only its final `max_bytes`, for a log whose
+/// end matters; `true` when earlier bytes were dropped.
+fn azure_get_tail(
+    config: &AzureDevOpsConfig,
+    path: &str,
+    max_bytes: usize,
+) -> Result<(Vec<u8>, bool), String> {
+    let url = format!("{}{}", config.url.trim_end_matches('/'), path);
+    let response = azure_ok_response(
+        azure_agent()
+            .get(&url)
+            .set("Authorization", &basic_auth(&config.token))
+            .set("Accept", "text/plain")
+            .set("User-Agent", USER_AGENT)
+            .call(),
+    )?;
+    let status = response.status();
+    let (bytes, cut) = read_tail(response.into_reader(), max_bytes)
+        .map_err(|_| "Azure DevOps returned an unreadable response".to_string())?;
+    if !(200..300).contains(&status) {
+        return Err(azure_http_error(status, &String::from_utf8_lossy(&bytes)));
+    }
+    Ok((bytes, cut))
+}
+
+/// Reads `reader` to its end holding at most about `2 * max_bytes`, and returns the
+/// final `max_bytes` and whether anything before them was dropped.
+fn read_tail(mut reader: impl Read, max_bytes: usize) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut tail = Vec::new();
+    let mut chunk = [0u8; 16 * 1024];
+    let mut cut = false;
+    loop {
+        let read = reader.read(&mut chunk)?;
+        if read == 0 {
+            break;
+        }
+        tail.extend_from_slice(&chunk[..read]);
+        if tail.len() > 2 * max_bytes {
+            tail.drain(..tail.len() - max_bytes);
+            cut = true;
+        }
+    }
+    if tail.len() > max_bytes {
+        tail.drain(..tail.len() - max_bytes);
+        cut = true;
+    }
+    Ok((tail, cut))
+}
+
+fn azure_ok_response(
+    result: Result<ureq::Response, ureq::Error>,
+) -> Result<ureq::Response, String> {
+    match result {
+        Ok(response) => Ok(response),
+        Err(ureq::Error::Status(401, _) | ureq::Error::Status(403, _)) => {
+            Err("Azure DevOps personal access token is invalid or lacks permission".into())
+        }
+        Err(ureq::Error::Status(404, _)) => Err("Azure DevOps did not find that item".into()),
+        Err(ureq::Error::Status(status, response)) => {
+            let body = response.into_string().unwrap_or_default();
+            Err(azure_http_error(status, &body))
+        }
+        Err(_) => Err("Could not reach Azure DevOps".into()),
+    }
+}
+
 fn read_azure_bytes(
     result: Result<ureq::Response, ureq::Error>,
     max_bytes: Option<usize>,
 ) -> Result<(Vec<u8>, u16, bool), String> {
-    let response = match result {
-        Ok(response) => response,
-        Err(ureq::Error::Status(401, _) | ureq::Error::Status(403, _)) => {
-            return Err("Azure DevOps personal access token is invalid or lacks permission".into());
-        }
-        Err(ureq::Error::Status(404, _)) => {
-            return Err("Azure DevOps did not find that item".into());
-        }
-        Err(ureq::Error::Status(status, response)) => {
-            let body = response.into_string().unwrap_or_default();
-            return Err(azure_http_error(status, &body));
-        }
-        Err(_) => return Err("Could not reach Azure DevOps".into()),
-    };
+    let response = azure_ok_response(result)?;
     let status = response.status();
     let truncated = response
         .header("x-ms-continuationtoken")
@@ -2244,12 +2330,36 @@ mod tests {
         let changes = vec![IterationChange {
             path: "same.ts".into(),
             change_type: "edit".into(),
+            original_path: None,
         }];
         let result = render_iteration_diff(&changes, false, |_| Ok(FileDiff::Unchanged)).unwrap();
         assert!(!result.truncated);
         assert_eq!(result.additions, 0);
         assert_eq!(result.deletions, 0);
         assert!(result.patch.is_empty());
+    }
+
+    #[test]
+    fn renamed_file_reads_its_base_from_the_original_path() {
+        let changes = parse_iteration_change_list(&json!({ "changeEntries": [
+            {
+                "item": { "path": "/src/new_name.ts" },
+                "originalPath": "/src/old_name.ts",
+                "changeType": "edit, rename"
+            },
+            {
+                "item": { "path": "/src/edited.ts" },
+                "sourceServerItem": "/src/edited.ts",
+                "changeType": "edit"
+            }
+        ] }));
+        assert_eq!(changes[0].base_path(), "src/edited.ts");
+        assert!(changes[0].original_path.is_none());
+        assert_eq!(changes[1].base_path(), "src/old_name.ts");
+        let block = iteration_diff_block(&changes[1], false, false, "@@ -1 +1 @@\n-a\n+b\n");
+        assert!(block.starts_with("diff --git a/src/old_name.ts b/src/new_name.ts\n"));
+        assert!(block.contains("rename from src/old_name.ts\nrename to src/new_name.ts\n"));
+        assert!(block.contains("--- a/src/old_name.ts\n+++ b/src/new_name.ts\n"));
     }
 
     #[test]
@@ -2466,6 +2576,14 @@ mod tests {
             "diff --git a/img.png b/img.png\nBinary files a/img.png and b/img.png differ\n";
         let (_, _, _, binary) = parse_git_diff_hunks(binary_output);
         assert!(binary);
+    }
+
+    #[test]
+    fn counts_hunk_lines_that_start_with_double_markers() {
+        let output =
+            "--- a/a.sql\n+++ b/a.sql\n@@ -1,2 +1,2 @@\n--- old comment\n+++ new\n-x\n+y\n";
+        let (additions, deletions, _, _) = parse_git_diff_hunks(output);
+        assert_eq!((additions, deletions), (2, 2));
     }
 
     #[test]

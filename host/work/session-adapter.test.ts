@@ -272,6 +272,41 @@ it("counts a running session during Work admission without loading any transcrip
   expect(loadSession).not.toHaveBeenCalled();
 });
 
+it("leaves deferred producer Work to its producer instead of re-dispatching it every tick", async () => {
+  const { store, engine, project, id } = await setup();
+  const runtime = bindSessionWork(store, engine);
+  await new HostLimits(store).save({ maxRunningTasks: 1 });
+  const idle = await store.session(id);
+  await store.save(
+    {
+      ...idle,
+      revision: 1,
+      status: "running",
+      runId: "external-turn",
+      session: { ...idle.session, id: "external-session" },
+    },
+    { type: "test" },
+  );
+  const result = await launchSessionRun(store, engine, {
+    projectId: project.id,
+    harness: "codex",
+    model: "codex:test",
+    modelSettings: {},
+    runtimeMode: "supervised",
+    title: "Abandoned",
+    prompt: "Read only.",
+    workspaceMode: "current",
+    work: { kind: "task.worker", id: "abandoned", occurrence: "first" },
+  });
+  expect(result).toMatchObject({ deferred: true });
+  const [waiting] = await runtime.work.list();
+  expect(waiting).toMatchObject({ state: "waiting", reserved: false });
+  const start = vi.spyOn(runtime.work, "start");
+  await runtime.work.tick();
+  expect(start).not.toHaveBeenCalled();
+  expect(await runtime.work.get(waiting!.id)).toEqual(waiting);
+});
+
 it("queues an automation behind a task and resumes the same durable occurrence", async () => {
   const { store, engine, project, turns, waitForTurnStart } = await setup();
   const runtime = bindSessionWork(store, engine);

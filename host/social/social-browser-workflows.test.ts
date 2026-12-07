@@ -758,6 +758,46 @@ describe("owner-assisted social browser workflows", () => {
     expect(f.plain).toHaveBeenCalledTimes(1);
     await browser.workflows.stop(f.service);
   });
+  it("defers a due send instead of waiting on an account held by an owner window", async () => {
+    const f = await fixture();
+    const browser = new XBrowserSessions(
+      f.directory,
+      vi.fn(),
+      () => 5000,
+      async () => new Promise((resolve) => setTimeout(resolve, 1)),
+      true,
+      f.plain,
+    );
+    await browser.workflows.begin(f.service, owner, {
+      accountId: f.account.id,
+      intent: "signup",
+      acknowledgeRisk: true,
+    });
+    await until(() => f.windows.length === 1);
+    await expect(
+      browser.adapter().send(
+        f.account,
+        {
+          id: "job",
+          operationId: "operation",
+          dedupeKey: "dedupe",
+          accountId: f.account.id,
+          projectIds: [],
+          provider: "owner",
+          kind: "publish",
+          payload: { text: "Hello", media: [] },
+          status: "running",
+          scheduledAt: 0,
+          attempts: 0,
+          createdAt: 0,
+          actorId: "device",
+        },
+        "",
+        async () => new Uint8Array(),
+      ),
+    ).rejects.toMatchObject({ code: "rate_limit", retryAt: 65000 });
+    await browser.workflows.stop(f.service);
+  });
 });
 describe("browser route boundaries", () => {
   it.each([

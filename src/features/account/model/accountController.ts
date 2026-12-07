@@ -61,6 +61,11 @@ export function createAccountController(deps: AccountControllerDeps) {
   let sessionEpoch = 0;
   // The start-up verification counts as the first attempt.
   let lastRevalidate = now();
+  // True when the credential store holds a session that start-up could not confirm (offline,
+  // service error, no usable cache). `revalidate` retries it instead of staying signed out.
+  let unverifiedSession = false;
+  /** Reads the phase after an await without TypeScript's stale narrowing of `state`. */
+  const getPhase = (): AccountState["phase"] => state.phase;
 
   const dispatch = (event: AccountEvent) => {
     const next = accountReducer(state, event);
@@ -92,6 +97,7 @@ export function createAccountController(deps: AccountControllerDeps) {
 
   async function endSession(reason: "session-ended" | "device-revoked") {
     sessionEpoch += 1;
+    unverifiedSession = false;
     deviceId = null;
     clearAccountCache(storage);
     dispatch({ type: "session-ended", reason });
@@ -244,14 +250,19 @@ export function createAccountController(deps: AccountControllerDeps) {
         await verify(false);
       } catch (error) {
         await handleFailure(error);
-        // Offline with no cached view: stay usable signed out; `start` can be retried.
-        if (state.phase === "starting") dispatch({ type: "no-session" });
+        // Offline with no cached view: stay usable signed out; `revalidate` retries the
+        // stored session when the window is focused or the network returns.
+        if (state.phase === "starting") {
+          unverifiedSession = true;
+          dispatch({ type: "no-session" });
+        }
       }
     },
 
     /** Runs the browser sign-in and resolves when it ends, successfully or not. */
     async signIn(): Promise<void> {
       if (state.phase !== "signed-out") return;
+      unverifiedSession = false;
       dispatch({ type: "sign-in-requested" });
       const flow = { handle: null as string | null, cancelled: false };
       activeSignIn = flow;
@@ -347,6 +358,22 @@ export function createAccountController(deps: AccountControllerDeps) {
      * does not stay "saved hours ago" while the computer is online.
      */
     async revalidate(): Promise<void> {
+      if (unverifiedSession && state.phase === "signed-out" && !activeSignIn) {
+        if (now() - lastRevalidate < REVALIDATE_MS) return;
+        lastRevalidate = now();
+        const epoch = sessionEpoch;
+        dispatch({ type: "restore-requested" });
+        try {
+          await verify(false);
+        } catch (error) {
+          await handleFailure(error);
+        }
+        if (epoch !== sessionEpoch) return;
+        // `dispatch` and `verify` replaced `state`; the narrowing to "signed-out" above is stale.
+        if (getPhase() === "starting") dispatch({ type: "no-session" });
+        else unverifiedSession = false;
+        return;
+      }
       if (!isSignedIn(state) || !state.stale || now() - lastRevalidate < REVALIDATE_MS) return;
       lastRevalidate = now();
       try {

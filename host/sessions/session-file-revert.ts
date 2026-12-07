@@ -205,6 +205,28 @@ export function reverseProviderUpdate(current: string, diff: string): string {
  * checkout; edits, claims and reverts never pass one and check every component each time.
  */
 type ScanFolders = Map<string, Promise<void>>;
+/**
+ * Puts `from` at `to` without replacing anything already there. A hard link is exclusive, but
+ * exFAT, FAT32 and some network or FUSE volumes refuse links; there the move is a rename after
+ * confirming the path is still free, so a revert never leaves the file only under a rescue name.
+ */
+async function placeExclusive(from: string, to: string) {
+  try {
+    await link(from, to);
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+  }
+  const taken = await lstat(to).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    },
+  );
+  if (taken) throw new Error("File changed during revert");
+  await rename(from, to);
+}
 /** The parent-folder part of `filePath`: no link, a directory, and not a nested repository. */
 async function plainFolder(folder: string) {
   const meta = await lstat(folder).catch((error: NodeJS.ErrnoException) => {
@@ -392,7 +414,7 @@ export class SessionFileRevert {
     }
     if (
       value.version !== 3 ||
-      value.cwd !== cwd ||
+      typeof value.cwd !== "string" ||
       !Array.isArray(value.turns) ||
       value.turns.length > 2048 ||
       value.turns.some(
@@ -409,6 +431,16 @@ export class SessionFileRevert {
       value.checksum !== this.indexChecksum(value.cwd, value.turns)
     )
       throw new Error("File history index is invalid or belongs to another checkout");
+    if (value.cwd !== cwd) {
+      // A turn beginning after the session moved to another folder (a reattached conversation)
+      // starts a new history there; the old folder's turns cannot be reverted here anyway.
+      // `begin` finished any active capture first, so no entry is still being written.
+      if (!startFresh)
+        throw new Error("File history index is invalid or belongs to another checkout");
+      console.warn("File history was reset for a session that moved to another folder");
+      await this.writeIndex(session, cwd, [], value.turns);
+      return { version: 3, cwd, turns: [], checksum: this.indexChecksum(cwd, []) };
+    }
     return value;
   }
   private async writeIndex(
@@ -422,7 +454,9 @@ export class SessionFileRevert {
       turns.reduce((sum, entry) => sum + entry.bytes, 0) +
       Math.max(0, turns.length - 1);
     while ((bytes > this.budget || turns.length > 2048) && turns.length) {
-      if (!turns[0].settled)
+      // Only the newest entry can belong to a capture in progress. An older unsettled entry is a
+      // finished but incomplete turn, or a stub a restart orphaned, and ages out like any other.
+      if (!turns[0].settled && turns.length === 1)
         throw new Error("File history capacity is held by unresolved captures");
       bytes -= turns[0].bytes + (turns.length > 1 ? 1 : 0);
       turns.shift();
@@ -498,11 +532,9 @@ export class SessionFileRevert {
       throw new Error("File history retirement requires a valid current index");
     // Verify all named evidence before retiring the index. An orphan is not
     // presumed dead merely because it is absent from the published index.
-    for (const entry of index.turns) {
-      const turn = await this.readTurn(session, entry);
-      if (turn.unavailable)
-        throw new Error("File capture outcome is unresolved; file history retained");
-    }
+    // No capture is active here (checked above), so an unavailable turn is an incomplete or
+    // orphaned one that nothing will resolve; it must not keep the history on disk.
+    for (const entry of index.turns) await this.readTurn(session, entry);
     await writeFileAtomic(marker, raw);
     await writeFileAtomic(
       this.indexPath(session),
@@ -1120,7 +1152,7 @@ export class SessionFileRevert {
           guard.check();
           await filePath(cwd, path);
           await assertFileRevertAuthority(this.authority, session, generation);
-          if (staged) await link(staged, abs);
+          if (staged) await placeExclusive(staged, abs);
           else if (
             await lstat(abs).then(
               () => true,
@@ -1141,8 +1173,8 @@ export class SessionFileRevert {
           let reason = message(error);
           if (rescue) {
             try {
-              await link(rescue, await filePath(cwd, path));
-              await rm(rescue);
+              await placeExclusive(rescue, await filePath(cwd, path));
+              await rm(rescue, { force: true });
             } catch {
               reason += `; original preserved at ${rescue}`;
             }

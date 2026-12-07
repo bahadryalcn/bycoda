@@ -20,6 +20,13 @@ vi.mock("node:os", async (original) => ({
     Cgnat: [{ address: "100.128.0.1", family: "IPv4", internal: false }],
     "vEthernet (Default Switch)": [{ address: "192.168.96.1", family: "IPv4", internal: false }],
     "vEthernet (WSL)": [{ address: "172.20.1.1", family: "IPv4", internal: false }],
+    "br-3f2a9c1b7d4e": [
+      { address: "172.18.0.1", netmask: "255.255.0.0", family: "IPv4", internal: false },
+    ],
+    virbr0: [
+      { address: "192.168.122.1", netmask: "255.255.255.0", family: "IPv4", internal: false },
+    ],
+    vmnet8: [{ address: "172.16.12.1", netmask: "255.255.255.0", family: "IPv4", internal: false }],
   }),
 }));
 
@@ -42,6 +49,21 @@ describe("reachableAddresses", () => {
       "192.168.2.145",
       "100.97.82.0",
     ]);
+  });
+  it("keeps a named Linux bridge such as br-lan, dropping only Docker's br-<id> networks", () => {
+    expect(
+      localMobileAddresses(
+        {
+          "br-lan": [
+            { address: "192.168.1.20", netmask: "255.255.255.0", family: "IPv4", internal: false },
+          ],
+          "br-3f2a9c1b7d4e": [
+            { address: "172.18.0.1", netmask: "255.255.0.0", family: "IPv4", internal: false },
+          ],
+        } as unknown as ReturnType<typeof networkInterfaces>,
+        undefined,
+      ),
+    ).toEqual(["192.168.1.20"]);
   });
   it("offers the tailnet listener only this machine's Tailscale addresses", async () => {
     expect(tailnetMobileAddresses()).toEqual(["100.97.82.0"]);
@@ -87,5 +109,8 @@ describe("reachableAddresses", () => {
   it("leaves out virtual adapters another computer cannot reach", () => {
     expect(reachableAddresses()).not.toContain("192.168.96.1");
     expect(reachableAddresses()).not.toContain("172.20.1.1");
+    // #1852: Linux and macOS container and VM bridges.
+    for (const bridge of ["172.18.0.1", "192.168.122.1", "172.16.12.1"])
+      expect(reachableAddresses()).not.toContain(bridge);
   });
 });

@@ -1900,7 +1900,13 @@ function Workspace({
   });
 
   const { onFileMoved, onFileDeleted, onPinFile, onFileDirtyChange, onSelectFileSurface } =
-    useEditorFileEvents({ tabsRef, setTabs, setDirtyFiles, setComposerFocused });
+    useEditorFileEvents({
+      tabsRef,
+      setTabs,
+      setProjectTerminals,
+      setDirtyFiles,
+      setComposerFocused,
+    });
 
   const { applyProjectLocationChange } = useProjectLocationChange({
     onFileMoved,

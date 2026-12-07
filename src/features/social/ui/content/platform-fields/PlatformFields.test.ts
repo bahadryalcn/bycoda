@@ -246,9 +246,9 @@ describe("TikTok options", () => {
 });
 
 describe("YouTube options", () => {
-  it("counts the title in characters against the limit of 100", () => {
+  it("counts the title in UTF-16 units against the limit of 100, as the Host does", () => {
     render("youtube", { value: { youtube: { title: "😀😀😀" } } });
-    expect(text()).toContain("3 of 100 characters");
+    expect(text()).toContain("6 of 100 characters");
   });
 
   it("starts with no privacy chosen and the kids question unanswered as 'not for kids'", () => {

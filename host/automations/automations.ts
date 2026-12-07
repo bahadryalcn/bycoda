@@ -658,12 +658,11 @@ export class HostAutomations {
         id: automationId,
         occurrence: runId,
       });
-      const work = (await bindSessionWork(this.store, this.engine).work.list()).find(
-        (item) =>
-          item.source.kind === "automation" &&
-          item.source.id === automationId &&
-          item.source.occurrence === runId,
-      );
+      const work = await bindSessionWork(this.store, this.engine).work.findBySource({
+        kind: "automation",
+        id: automationId,
+        occurrence: runId,
+      });
       // A stop request for dispatched work does not prove physical retirement.
       if (run.status === "pending" && (!work || work.state === "completed"))
         return { requested: true, run: await this.finish(run, "cancelled", undefined, this.now()) };
@@ -685,12 +684,20 @@ export class HostAutomations {
 
     const now = this.now();
     const started: Promise<void>[] = [];
-    for (const run of await this.activeRuns()) {
+    const runs = await this.activeRuns();
+    // Runs are newest first, so the last pending event occurrence per automation is its oldest.
+    // Only that one is dispatched: siblings wait for it instead of racing it and being skipped.
+    const eventTurn = new Map<string, string>();
+    for (const run of runs)
+      if (run.status === "pending" && !run.taskId && run.trigger === "event")
+        eventTurn.set(run.automationId, run.id);
+    for (const run of runs) {
       try {
         if (run.cleanupPending) await this.releaseFailedRunActivity(run);
         else if (run.status === "pending" && !run.taskId) {
           // Pending direct/Work occurrences launch from settle; never hold the tick on that.
           if (!this.hasLaunchSlot()) continue;
+          if (run.trigger === "event" && eventTurn.get(run.automationId) !== run.id) continue;
           const launch = this.dispatch(`run:${run.id}`, "Could not settle an automation run:", () =>
             this.settle(run, now),
           );
@@ -738,7 +745,8 @@ export class HostAutomations {
         const run = await this.newRun(due, "scheduled", scheduledFor);
         if (
           automation.trigger?.kind !== "continuous" &&
-          now - scheduledFor > missedRunGrace(automation)
+          // Ticks are not aligned to schedule times: "Do not catch up" still allows tick latency.
+          now - scheduledFor > Math.max(missedRunGrace(automation), 2 * TICK_MS)
         ) {
           await this.finish(run, "skipped", MISSED_RUN_SKIP, now);
           await this.closeOnce(due);
@@ -1261,12 +1269,11 @@ export class HostAutomations {
     if (automation && !automation.projectId) {
       const runtime = getSessionWork(this.store);
       if (!runtime) return;
-      const work = (await runtime.list()).find(
-        (item) =>
-          item.source.kind === "automation" &&
-          item.source.id === automation.id &&
-          item.source.occurrence === run.id,
-      );
+      const work = await runtime.findBySource({
+        kind: "automation",
+        id: automation.id,
+        occurrence: run.id,
+      });
       if (!work) {
         if (run.status === "pending") await this.launch(automation, run, now, !automation.enabled);
         return;

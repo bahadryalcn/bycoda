@@ -159,9 +159,25 @@ describe("BulkDialog list", () => {
   });
 });
 
+/** A client whose Host already holds these tags for each person. */
+function clientWithStoredTags(stored: Record<string, string[]>) {
+  const base = clientMock();
+  return clientMock({
+    people: {
+      ...base.people,
+      get: vi.fn(async (personId: string) => ({
+        person: { id: personId, tags: stored[personId] ?? [] },
+        interactions: [],
+        enrollments: [],
+        suppressed: false,
+      })),
+    },
+  });
+}
+
 describe("BulkDialog tag", () => {
   it("trims the tag and keeps each person's other tags", async () => {
-    const mock = clientMock();
+    const mock = clientWithStoredTags({ p1: ["vip"] });
     renderDialog(mock, { action: "tag" });
     await flush();
     expect(buttonByText("Add a tag")?.getAttribute("aria-disabled")).toBe("true");
@@ -176,7 +192,7 @@ describe("BulkDialog tag", () => {
   });
 
   it("does not add a tag the person already has twice", async () => {
-    const mock = clientMock();
+    const mock = clientWithStoredTags({ p1: ["vip"] });
     renderDialog(mock, {
       action: "tag",
       people: [{ id: "p1", name: "Ada Lovelace", tags: ["vip"] }],

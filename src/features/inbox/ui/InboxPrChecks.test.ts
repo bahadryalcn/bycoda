@@ -200,6 +200,8 @@ it("shows annotation source from the checked commit and links to that same revis
     cwd: "/tmp/web",
     sha: headOid,
     relative: "src/preview test.ts",
+    // Annotation paths are repository-relative, also for a project at a repository subfolder.
+    repoRelative: true,
   });
   expect(container.textContent).toContain("expect(status).toBe(200);");
   expect(container.textContent).toContain("Received: 500");

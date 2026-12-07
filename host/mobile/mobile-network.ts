@@ -18,6 +18,12 @@ export function currentNetworkInterfaces(): ReturnType<typeof networkInterfaces>
   return interfaces.value;
 }
 
+/** Drops the shared snapshot so the next read queries the OS. For a caller about to act on a
+ * missing address, which a snapshot taken during a brief adapter gap would keep reporting. */
+export function invalidateNetworkInterfaces(): void {
+  interfaces = undefined;
+}
+
 /** `os.hostname()` is a synchronous system query (~2 ms on Windows) and every phone-access
  * and environment status read asked for it. A rename shows within the cache period. */
 let machine: { value: string; at: number } | undefined;

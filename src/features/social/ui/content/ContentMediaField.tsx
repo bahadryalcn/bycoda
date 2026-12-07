@@ -11,6 +11,7 @@ import { INSTAGRAM_CAROUSEL_MAX } from "../../../../integrations/social/adapters
 import type { SocialClient } from "../../model/socialClient";
 import { uploadForSocialEditor, type SocialMediaEditor } from "../../model/socialMediaEditor";
 import type { ContentMedia } from "./contentDraft";
+import { pickedFileSizeProblem } from "../../model/socialUploadLimits";
 import { probeVideo } from "./mediaProbe";
 import { isPublicMediaUrl } from "./contentRules";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
@@ -101,6 +102,10 @@ export function ContentMediaField({
         files.length + media.length !== 1
       )
         throw new Error(t("Attach one PDF document by itself."));
+      for (const file of files) {
+        const problem = pickedFileSizeProblem(file, youtubeAccountId);
+        if (problem) throw new Error(problem);
+      }
       const added: ContentMedia[] = [];
       for (const file of files) {
         const isDocument = file.type === PDF_TYPE;

@@ -4,6 +4,18 @@ import {
   type UserQuestionReply,
 } from "../../../../shared/model/userQuestion";
 
+/**
+ * Cursor questions are fixed-choice: its reply has no field for typed text. An option labeled
+ * "Other" is a plain option here, so the card never asks for text that could not be delivered.
+ */
+export function cursorQuestions(questions: UserQuestion[]): UserQuestion[] {
+  return questions.map((question) => ({
+    ...question,
+    allowCustom: false,
+    options: question.options.map((option) => ({ ...option, literal: true })),
+  }));
+}
+
 export function cursorAskQuestionResponse(
   reply: UserQuestionReply,
   questions: UserQuestion[],

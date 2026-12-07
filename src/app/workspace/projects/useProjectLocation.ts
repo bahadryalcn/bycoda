@@ -100,6 +100,7 @@ export function useProjectLocationChange({
         projectCwdRef.current = to;
         setProjectCwd(to);
       }
+      // `onFileMoved` below rebases every dock's terminal folders.
       const nextDocks = projectTerminalsRef.current.map((dock) =>
         sameProjectPath(dock.projectPath, from) ? { ...dock, projectPath: to } : dock,
       );

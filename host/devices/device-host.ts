@@ -250,6 +250,7 @@ export class DeviceHost {
   private closing = false;
   private disposal?: Promise<void>;
   private serial: Promise<unknown> = Promise.resolve();
+  private installQueue: Promise<unknown> = Promise.resolve();
   private readonly deviceSerial = new Map<string, Promise<unknown>>();
   private readonly capturePending = new Map<string, Promise<DeviceFrame>>();
   private lastCapture?: { id: string; maxEdge?: number; frame: DeviceFrame; time: number };
@@ -502,7 +503,16 @@ export class DeviceHost {
       return this.status(effect);
     }, effect);
   }
-  private async installTools(tools: (keyof typeof TOOLS)[], effect?: DeviceEffectContext) {
+  /**
+   * Installs run one at a time: device lanes install on demand in parallel, and a finished
+   * install's leftover sweep would delete another install's in-flight stage.
+   */
+  private installTools(tools: (keyof typeof TOOLS)[], effect?: DeviceEffectContext) {
+    const next = this.installQueue.then(() => this.installToolsNow(tools, effect));
+    this.installQueue = next.catch(() => {});
+    return next;
+  }
+  private async installToolsNow(tools: (keyof typeof TOOLS)[], effect?: DeviceEffectContext) {
     if (!(await this.status(effect)).platforms.some((item) => item.available))
       throw new Error("Install a simulator/emulator SDK before device tools.");
     const [major, minor] = process.versions.node.split(".").map(Number);
@@ -561,7 +571,7 @@ export class DeviceHost {
   }
   /**
    * Removes stage and replaced-cache siblings left by earlier installs. Runs inside
-   * runExclusive and only matches the UUID-suffixed names, never a live version directory.
+   * the install queue, so no other install is in flight, and only matches the UUID-suffixed names, never a live version directory.
    */
   private async sweepToolLeftovers(tools: (keyof typeof TOOLS)[]) {
     // shortcut: assumes one Host per data directory; a second Host sharing it could lose an in-flight stage, upgrade to a lock marker if that becomes possible.

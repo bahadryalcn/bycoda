@@ -89,7 +89,9 @@ function CheckAnnotation({
     let active = true;
     let request = sources.get(relative);
     if (!request) {
-      request = gitCommitFileDiff(cwd, headOid, relative)
+      // A CI annotation names the file from the repository's top level, like the blob URL
+      // below, even when the project is a repository subfolder.
+      request = gitCommitFileDiff(cwd, headOid, relative, { repoRelative: true })
         .then((file) =>
           file && !file.binary && !file.tooLarge && typeof file.current === "string"
             ? file.current

@@ -1,4 +1,5 @@
 import { formatNumber } from "../../../shared/i18n/core";
+import { formatDuration } from "../../../shared/i18n/format";
 import type { BoundFormat } from "../../../shared/i18n/boundFormat";
 
 export type TurnUsage = {
@@ -66,12 +67,9 @@ export function formatCostWith(costUsd: number, format: Pick<BoundFormat, "forma
   return format.formatNumber(costUsd, USD);
 }
 
-export function formatApiTime(ms: number): string {
-  const totalSeconds = Math.max(0, Math.round(ms / 1000));
-  if (totalSeconds < 60) return `${totalSeconds}s`;
-  const minutes = Math.floor(totalSeconds / 60);
-  if (minutes < 60) return `${minutes}m ${totalSeconds % 60}s`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+/** Rounded to whole seconds; a component passes its `useFormat()` to re-render on change. */
+export function formatApiTime(ms: number, format: Pick<BoundFormat, "formatDuration">): string {
+  return format.formatDuration(Math.round(ms / 1000) * 1000);
 }
 
 export function sessionUsageTooltip(usage: SessionUsage): {
@@ -80,6 +78,6 @@ export function sessionUsageTooltip(usage: SessionUsage): {
 } {
   return {
     headline: `Total cost: ${formatCost(usage.costUsd)}`,
-    details: usage.apiMs > 0 ? [`API time: ${formatApiTime(usage.apiMs)}`] : [],
+    details: usage.apiMs > 0 ? [`API time: ${formatApiTime(usage.apiMs, { formatDuration })}`] : [],
   };
 }

@@ -29,6 +29,7 @@ import { canInspectPickerOption } from "./picker/usePickerList";
 import { useT } from "../i18n";
 import { Field, fieldDescribedBy, type FieldVariant } from "./Field";
 import { useKeyedActiveIndex } from "../hooks/useKeyedActiveIndex";
+import { typeaheadStep } from "../lib/typeahead";
 
 export type SelectChoice = {
   value: string;
@@ -195,12 +196,11 @@ export function Select({
     if (e.nativeEvent.isComposing || disabled || trigger.current?.matches(":disabled")) return;
     if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const now = Date.now();
-      const previous = typeahead.current;
-      const text = (now - previous.at < 700 ? previous.text : "") + e.key.toLocaleLowerCase();
-      typeahead.current = { text, at: now };
-      const query = [...text].every((letter) => letter === text[0]) ? text[0]! : text;
-      for (let offset = 1; offset <= options.length; offset++) {
-        const index = (active + offset) % options.length;
+      const { buffer, query, firstOffset } = typeaheadStep(typeahead.current, e.key, now);
+      typeahead.current = buffer;
+      const start = active < 0 ? 0 : active + firstOffset;
+      for (let offset = 0; offset < options.length; offset++) {
+        const index = (start + offset) % options.length;
         const option = options[index]!;
         if (!option.disabled && option.label.toLocaleLowerCase().startsWith(query)) {
           e.preventDefault();

@@ -666,8 +666,9 @@ fn acquire_desktop_removal_lease(
 }
 
 /// Only the window owning a local PTY can query its launch shell's catalog.
-#[tauri::command(async)]
-pub fn pty_suggestions(
+/// On the blocking pool: a catalog rebuild spawns the shell and walks PATH.
+#[tauri::command]
+pub async fn pty_suggestions(
     window: tauri::Window,
     host: State<'_, PtyHost>,
     id: String,
@@ -679,9 +680,12 @@ pub fn pty_suggestions(
     }
     let shell = live
         .completion_shell
-        .as_deref()
+        .clone()
         .ok_or("Shell catalog unavailable")?;
-    Ok(crate::terminal_completion::suggestions(shell, &prefix))
+    crate::harness::run_blocking("pty_suggestions", move || {
+        Ok(crate::terminal_completion::suggestions(&shell, &prefix))
+    })
+    .await
 }
 
 fn ensure_identity(live: Option<&LivePty>, identity: Option<&str>) -> Result<(), String> {
@@ -1599,6 +1603,17 @@ fn spawn_windows(
         // Window teardown can remove the registry entry before the shell exits.
         let _workspace = workspace;
         let exit = child.wait();
+        // ConPTY keeps its output pipe open until the pseudoconsole closes, and the
+        // registered `LivePty` (its master) is its last owner. Retire it before awaiting
+        // the drain so the reader reaches end-of-file; later bytes keep their owner
+        // through `PtyHost::output_owner`.
+        let owner = if let Some(host) = wait_app.try_state::<PtyHost>() {
+            release_held_output(&host, &wait_app, &wait_id, pid);
+            host.remove_if_pid(&wait_id, pid)
+                .map(|live| live.owner_label())
+        } else {
+            None
+        };
         let output_complete = command::await_drain(one_shot, drain);
         let code = crate::pty_runtime_logs::report_exit(log_exit.as_ref(), exit.as_ref().ok());
         if exit.is_ok() && !private {
@@ -1607,13 +1622,6 @@ fn spawn_windows(
             }
         }
 
-        let owner = if let Some(host) = wait_app.try_state::<PtyHost>() {
-            release_held_output(&host, &wait_app, &wait_id, pid);
-            host.remove_if_pid(&wait_id, pid)
-                .map(|live| live.owner_label())
-        } else {
-            None
-        };
         if let Some(owner) = owner {
             emit_to_owner(
                 &wait_app,

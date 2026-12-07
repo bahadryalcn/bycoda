@@ -73,10 +73,54 @@ async function refresh() {
           true,
         ),
       );
-    } else acceptAgentDefaults(result);
+      forgetLegacyClaudeHooks();
+    } else acceptAgentDefaults(await carryLegacyClaudeHooks(target.id, result, record));
   } finally {
     reading = false;
   }
+}
+
+const LEGACY_CLAUDE_HOOKS = "bycoda.claudeHooks";
+function forgetLegacyClaudeHooks() {
+  try {
+    localStorage.removeItem(LEGACY_CLAUDE_HOOKS);
+  } catch {
+    /* Storage unavailable; nothing to forget. */
+  }
+}
+/**
+ * The hooks switch was desktop storage until it became a Host default, after every existing
+ * Host had already migrated its version-0 record. Carry an Off choice over once, then drop it.
+ */
+async function carryLegacyClaudeHooks(
+  targetId: string,
+  result: { agentDefaults: AgentDefaultsRecord },
+  record: AgentDefaultsRecord,
+): Promise<unknown> {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(LEGACY_CLAUDE_HOOKS);
+  } catch {
+    return result;
+  }
+  if (raw === null) return result;
+  const next =
+    (raw === "0" || raw === "false") && record.claudeHooks
+      ? await remoteRequest(
+          targetId,
+          "host.settings.save",
+          {
+            settings: {
+              agentDefaults: { claudeHooks: false },
+              expectedAgentDefaultsVersion: record.version,
+            },
+          },
+          false,
+          true,
+        )
+      : result;
+  forgetLegacyClaudeHooks();
+  return next;
 }
 /** Startup recovery must await this before reading automatic-continuation defaults. */
 export function initializeAgentDefaults(): Promise<void> {

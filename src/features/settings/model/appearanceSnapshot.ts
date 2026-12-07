@@ -24,6 +24,7 @@ import {
   type NewThreadBackgroundEffect,
   type ThemePreference,
 } from "./appearance";
+import { loadGlassBlur, normalizeGlassBlur } from "./glassBlur";
 import { loadAppearancePreferences, normalizeAppearancePreferences } from "./appearancePreferences";
 import type { AppearancePreferences } from "./appearancePreferences";
 import { savedMotionChoice } from "./decorativeMotion";
@@ -92,6 +93,8 @@ export type AppearanceSnapshot = {
     bodyGlass: boolean;
     windowGlass: boolean;
   };
+  /** Panel and menu blur in px; `null` follows the theme. Absent in looks saved earlier. */
+  panelBlur?: number | null;
   live?: { scene: LiveBackground; intensity: number };
   image?: {
     scope: ChatBackgroundScope;
@@ -139,6 +142,7 @@ export function captureAppearanceSnapshot(): AppearanceSnapshot {
       bodyGlass: loadBodyGlass(),
       windowGlass: loadWindowGlass(),
     },
+    panelBlur: loadGlassBlur(),
     live: {
       scene: loadLiveBackground(),
       intensity: loadLiveBackgroundIntensity(),
@@ -229,6 +233,11 @@ export function normalizeAppearanceSnapshot(input: unknown): AppearanceSnapshot 
       windowGlass: flag(glass.windowGlass),
     })),
   );
+  if (raw.panelBlur === null) snapshot.panelBlur = null;
+  else if (typeof raw.panelBlur === "number") {
+    const blur = normalizeGlassBlur(raw.panelBlur);
+    if (blur !== null) snapshot.panelBlur = blur;
+  }
   put(
     "live",
     whole<NonNullable<AppearanceSnapshot["live"]>>(raw.live, (live) => ({

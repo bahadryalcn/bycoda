@@ -1019,6 +1019,7 @@ export function SkillsPage({
             group={openGroup}
             groups={skillGroups}
             entries={entries}
+            lists={lists}
             onEdit={setGroupEdit}
             onClose={() => groupView.selectGroup(null)}
           />

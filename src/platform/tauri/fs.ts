@@ -522,10 +522,23 @@ export type GitHistory = {
 /**
  * `all` widens the graph from the current branch to every branch and tag.
  * `skip` continues after that many commits of the same walk, so a next page is
- * read without walking the pages already loaded.
+ * read without walking the pages already loaded. `revision` walks from that one ref or commit
+ * instead, so its tip comes first; a Host or app from before it ignores it and walks as usual.
  */
-export function gitHistory(cwd: string, limit = 200, all = false, skip = 0): Promise<GitHistory> {
-  return invoke<GitHistory>("git_history", { cwd, limit, all, skip });
+export function gitHistory(
+  cwd: string,
+  limit = 200,
+  all = false,
+  skip = 0,
+  revision?: string,
+): Promise<GitHistory> {
+  return invoke<GitHistory>("git_history", {
+    cwd,
+    limit,
+    all,
+    skip,
+    ...(revision ? { revision } : {}),
+  });
 }
 
 export function gitCommitFiles(cwd: string, sha: string): Promise<GitChangedFile[]> {
@@ -537,12 +550,22 @@ export function gitCommitMessage(cwd: string, sha: string): Promise<string> {
   return invoke<string>("git_commit_message", { cwd, sha });
 }
 
+/**
+ * `relative` is relative to the project folder, which may be a repository subfolder;
+ * `repoRelative` reads it from the repository's top level instead (a CI annotation path).
+ */
 export function gitCommitFileDiff(
   cwd: string,
   sha: string,
   relative: string,
+  options: { repoRelative?: boolean } = {},
 ): Promise<GitFileDiff> {
-  return invoke<GitFileDiff>("git_commit_file_diff", { cwd, sha, relative });
+  return invoke<GitFileDiff>("git_commit_file_diff", {
+    cwd,
+    sha,
+    relative,
+    ...(options.repoRelative ? { repoRelative: true } : {}),
+  });
 }
 
 export function gitStageContents(
@@ -1696,7 +1719,8 @@ async function readLargeRemoteText(
   if (info.size > limit)
     throw new Error(`${TOO_LARGE_TO_EDIT_PREFIX} (maximum ${limit / 1024 / 1024} MB).`);
   const isTransient = await transientRemoteFailure();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
+  // ignoreBOM keeps a leading byte-order mark in the text, so a save writes it back.
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   const parts: string[] = [];
   let received = 0;
   while (received < info.size) {

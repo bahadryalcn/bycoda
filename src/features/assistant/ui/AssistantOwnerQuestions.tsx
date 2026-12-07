@@ -30,6 +30,7 @@ import {
 } from "../model/assistantOwnerQuestions";
 import styles from "./AssistantOwnerQuestions.module.css";
 import {
+  discardOwnerQuestionPresentation,
   OwnerQuestionPresentationPending,
   pendingOwnerQuestionPresentations,
   retryOwnerQuestionPresentation,
@@ -183,6 +184,23 @@ function PendingPresentation({
         </Text>
       )}
       <div className={styles.footer}>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={pending}
+          onClick={() => {
+            try {
+              discardOwnerQuestionPresentation(storage, value);
+            } catch (cause) {
+              setProblem(actionError(cause));
+              return;
+            }
+            notify();
+            onChanged?.();
+          }}
+        >
+          {t("Discard")}
+        </Button>
         <Button size="sm" loading={pending} disabled={pending} onClick={() => void retry()}>
           {t("Retry")}
         </Button>

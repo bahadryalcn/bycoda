@@ -42,6 +42,27 @@ describe("host allowlist", () => {
   });
 });
 
+describe("X partial success", () => {
+  const x = (body: unknown, method = "GET") =>
+    new SocialHttp(vi.fn(async () => Response.json(body, { status: 200 }))).request(
+      "https://api.x.com/2/tweets/analytics?ids=1,2",
+      "token",
+      { method },
+    );
+  const errors = [{ resource_id: "2", title: "Not Found Error" }];
+  it("returns data with its errors for a read that partly succeeded", async () => {
+    await expect(x({ data: [{ id: "1" }], errors })).resolves.toMatchObject({
+      value: { data: [{ id: "1" }], errors },
+    });
+  });
+  it("still rejects errors without data, and errors on a write", async () => {
+    await expect(x({ errors })).rejects.toMatchObject({ code: "rejected" });
+    await expect(x({ data: { id: "1" }, errors }, "POST")).rejects.toMatchObject({
+      code: "rejected",
+    });
+  });
+});
+
 describe("TikTok body errors", () => {
   const tiktok = (error: unknown) =>
     new SocialHttp(

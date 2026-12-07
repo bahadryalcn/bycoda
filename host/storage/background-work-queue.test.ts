@@ -124,7 +124,7 @@ it("runs compaction, search indexing and the attachment sweep on one queue witho
   const holders = () => (store.db as unknown as { ownerSequence: number }).ownerSequence;
   const holdersAtStart = holders();
   const stepsAhead: number[] = [];
-  /** Lengths of index ranges still being written, as a request between steps sees them. */
+  /** Rows each conversation's index holds, as a request between steps sees them. */
   const building = new Set<number>();
   while (!compactionDone || !indexingDone || !sweepDone) {
     const queuedAfter = holders();
@@ -134,7 +134,7 @@ it("runs compaction, search indexing and the attachment sweep on one queue witho
         .prepare("INSERT OR REPLACE INTO metadata (key, value) VALUES ('probe', ?)")
         .run(String(queuedAfter));
       for (const row of await store.db
-        .prepare("SELECT last_rowid - first_rowid + 1 AS n FROM session_search_garbage")
+        .prepare("SELECT count(*) AS n FROM session_search_rows GROUP BY session_id")
         .all())
         building.add(Number(row.n));
     });
@@ -160,7 +160,7 @@ it("runs compaction, search indexing and the attachment sweep on one queue witho
   // They interleaved: search made progress while compaction batches were still to come.
   expect(seenByCompaction.some((count) => count > 0 && count < SESSIONS)).toBe(true);
   // A request queued behind both was served between their steps, including in the middle of
-  // one conversation's index: a range part written, not empty and not whole.
+  // one conversation's index: part written, not empty and not whole.
   // The work took the queue in hundreds of short steps, and no request waited behind more
   // than the one step each of the three kinds of work can have in the queue at a time.
   expect(stepsAhead.length).toBeGreaterThan(3);
@@ -170,7 +170,7 @@ it("runs compaction, search indexing and the attachment sweep on one queue witho
   expect([...building].some((length) => length > 0 && !whole.has(length))).toBe(true);
 
   // The compaction rewrote `events` only: no conversation needs indexing again, each index
-  // is whole, and nothing is left between ranges.
+  // is whole, and every index row has its row record.
   expect((await internals(search).pendingIds()).ids).toEqual([]);
   expect(await indexed()).toBe(SESSIONS);
   const hits = await search.searchContent({ query: "s3word47" });
@@ -179,8 +179,8 @@ it("runs compaction, search indexing and the attachment sweep on one queue witho
     Number((await store.db.prepare("SELECT count(*) AS n FROM session_search_fts").get())?.n),
   ).toBe(ids.reduce((sum, id) => sum + blockCount(id), 0));
   expect(
-    Number((await store.db.prepare("SELECT count(*) AS n FROM session_search_garbage").get())?.n),
-  ).toBe(0);
+    Number((await store.db.prepare("SELECT count(*) AS n FROM session_search_rows").get())?.n),
+  ).toBe(ids.reduce((sum, id) => sum + blockCount(id), 0));
 });
 
 it("indexes what memory holds and matches the final write, never tool output", async () => {

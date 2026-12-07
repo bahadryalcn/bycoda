@@ -4,6 +4,7 @@ import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { t, useT } from "../../../shared/i18n";
 import { Text } from "../../../shared/ui/Text";
 import type { DockAgent } from "../model/activityDock";
+import { STOPPING_TIMEOUT_MS } from "../model/backgroundStop";
 import {
   delegatedAgentBlock,
   delegationParentOf,
@@ -181,10 +182,12 @@ async function retryChild(
   }
 }
 
-/** How long a Stop waits for the child's Host owner to connect. */
+/** How long a message waits for the child's Host owner to connect. */
 const OWNER_DEADLINE_MS = 15_000;
+/** A Stop gives up before its request settles, so the failure still shows "Retry stop". */
+const STOP_OWNER_DEADLINE_MS = STOPPING_TIMEOUT_MS - 2_000;
 
-function waitForOwner(id: string): Promise<boolean> {
+function waitForOwner(id: string, deadline = OWNER_DEADLINE_MS): Promise<boolean> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (ready: boolean) => {
@@ -194,7 +197,7 @@ function waitForOwner(id: string): Promise<boolean> {
       unsubscribe();
       resolve(ready);
     };
-    const timer = setTimeout(() => finish(false), OWNER_DEADLINE_MS);
+    const timer = setTimeout(() => finish(false), deadline);
     const unsubscribe = subscribeRemoteSessionActions(id, () => {
       if (readyOwner(id)) finish(true);
     });
@@ -269,7 +272,7 @@ export function useDelegatedSheet({
       const child = getSessions().find((session) => session.id === id);
       if (child && isHostChild(child, hostSessionBinding) && !readyOwner(id)) {
         setStopping((current) => (current.includes(id) ? current : [...current, id]));
-        if (!(await waitForOwner(id))) {
+        if (!(await waitForOwner(id, STOP_OWNER_DEADLINE_MS))) {
           setStopping((current) => current.filter((entry) => entry !== id));
           throw new Error(t("This local conversation is unavailable or inaccessible."));
         }
@@ -354,9 +357,14 @@ export function useDockActions({
         ? stopBackground(agent.callId)
         : Promise.reject(new Error("No call to stop")),
   );
+  // The confirmed Stop all interrupts this turn at once, even when a child's owner is unreachable.
   const stopDockAll = useStableCallback(async () => {
-    await delegated.stopRunning();
-    if (busy) await (perItemStop ? stopBackground() : onStop(sessionId));
+    const results = await Promise.allSettled([
+      delegated.stopRunning(),
+      busy ? (perItemStop ? stopBackground() : onStop(sessionId)) : undefined,
+    ]);
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure) throw failure.reason;
   });
   return {
     delegated,
@@ -605,15 +613,15 @@ export function SessionSubagentSheet({
             ? { name: delegatedAgentBlock(owner).text, open: () => delegated.open(owner.id) }
             : undefined
         }
+        // One structure whether or not a nested agent waits: the child's Host owner keeps its
+        // fiber, so its connection and composer are not remounted.
         requests={
-          nestedRequests.length ? (
+          nestedRequests.length || ownRequests ? (
             <>
               {nestedRequests}
               {ownRequests}
             </>
-          ) : (
-            (ownRequests ?? undefined)
-          )
+          ) : undefined
         }
         historySlot={ownRequests ? setHistoryTarget : undefined}
         cwd={child.cwd}

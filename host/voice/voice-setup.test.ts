@@ -2,12 +2,19 @@ import { afterEach, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { join } from "node:path";
-import { VoiceSetupService } from "./voice-setup";
+import { runSetupCommand, VoiceSetupService } from "./voice-setup";
 import type { VoiceRuntimeConfig } from "./voice-runtime";
 
-const { spawn } = vi.hoisted(() => ({ spawn: vi.fn() }));
+const { spawn, folderBytes } = vi.hoisted(() => ({ spawn: vi.fn(), folderBytes: vi.fn() }));
 vi.mock("node:child_process", () => ({ spawn }));
-afterEach(() => spawn.mockReset());
+vi.mock("./voice-models", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./voice-models")>()),
+  folderBytes,
+}));
+afterEach(() => {
+  spawn.mockReset();
+  folderBytes.mockReset();
+});
 
 const home = join("test-home", "owner");
 const python = join(home, ".bycoda", "voice", "Scripts/python.exe");
@@ -26,18 +33,25 @@ function fixture(natural = true, gpuValue?: { name: string; cuda?: string }) {
       ...(natural ? { accelerated: false } : {}),
     };
   });
-  const run = vi.fn(async (_program: string, args: string[], _signal: AbortSignal) => {
-    if (args.includes("venv")) venv = true;
-    if (args.includes("index"))
-      return "torch (2.14.1+cu130)\nAvailable versions: 2.14.1+cu130, 2.14.0+cu130";
-    if (args[0] !== "-c") return "";
-    const config = JSON.parse(args[2]);
-    return JSON.stringify({
-      ...config,
-      whisperPath: config.whisperPath ?? args[3],
-      ...(natural ? { ttsPath: config.ttsPath ?? args[4] } : {}),
-    });
-  });
+  const run = vi.fn(
+    async (
+      _program: string,
+      args: string[],
+      _signal: AbortSignal,
+      _options?: { tmpdir?: string; watch?: readonly string[] },
+    ) => {
+      if (args.includes("venv")) venv = true;
+      if (args.includes("index"))
+        return "torch (2.14.1+cu130)\nAvailable versions: 2.14.1+cu130, 2.14.0+cu130";
+      if (args[0] !== "-c") return "";
+      const config = JSON.parse(args[2]);
+      return JSON.stringify({
+        ...config,
+        whisperPath: config.whisperPath ?? args[3],
+        ...(natural ? { ttsPath: config.ttsPath ?? args[4] } : {}),
+      });
+    },
+  );
   const mkdir = vi.fn(async () => {});
   const preparePython = vi.fn(async () => "downloaded-python");
   const gpu = vi.fn(async () => gpuValue);
@@ -330,4 +344,63 @@ it("installs no local speech package or model for the ElevenLabs reply voice", a
   expect(torchInstalls(run)).toHaveLength(0);
   const download = run.mock.calls.find(([, args]) => args[0] === "-c")!;
   expect(JSON.parse(download[1][2])).toMatchObject({ engine: "elevenlabs" });
+});
+
+it("watches the pip temporary folder and the model folders while their commands run", async () => {
+  const { service, run } = fixture(true, rtx);
+  service.start({ natural: true, engine: "voxcpm2" });
+  await vi.waitFor(() => expect(service.status().state).toBe("ready"));
+  const tmpdir = join(home, ".bycoda", "voice", "tmp");
+  const pip = run.mock.calls.find(([, args]) => args.includes("faster-whisper"))!;
+  expect(pip[3]).toEqual({ tmpdir, watch: [tmpdir] });
+  expect(torchInstalls(run)[0][3]).toEqual({ tmpdir, watch: [tmpdir] });
+  const download = run.mock.calls.find(([, args]) => args[0] === "-c")!;
+  expect(download[3]).toEqual({ watch: [join(home, ".bycoda", "voice", "models")] });
+});
+
+it("keeps a silent command alive while its download grows and stops one that stalls", async () => {
+  vi.useFakeTimers();
+  try {
+    const children: Array<EventEmitter & { kill: ReturnType<typeof vi.fn> }> = [];
+    spawn.mockImplementation(() => {
+      const child = Object.assign(new EventEmitter(), {
+        pid: 4242,
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: vi.fn(),
+      });
+      children.push(child);
+      return child;
+    });
+    let bytes = 0;
+    folderBytes.mockImplementation(async () => bytes);
+    const options = { tmpdir: "voice-tmp", watch: ["voice-tmp"] };
+    const signal = new AbortController().signal;
+
+    // One wheel that takes 45 minutes and prints nothing.
+    const growing = runSetupCommand("python", ["-m", "pip", "install"], signal, options);
+    expect(spawn.mock.calls[0][2].env).toMatchObject({ TMPDIR: "voice-tmp", TEMP: "voice-tmp" });
+    for (let minute = 0; minute < 45; minute++) {
+      bytes += 50_000_000;
+      await vi.advanceTimersByTimeAsync(60_000);
+    }
+    expect(children[0].kill).not.toHaveBeenCalled();
+    children[0].emit("close", 0);
+    await expect(growing).resolves.toBe("");
+
+    const stalled = runSetupCommand("python", ["-m", "pip", "install"], signal, options);
+    const outcome = expect(stalled).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(31 * 60_000);
+    await outcome;
+    // Windows stops the whole process tree with taskkill; elsewhere the child is signalled.
+    if (process.platform === "win32")
+      expect(spawn).toHaveBeenLastCalledWith(
+        "taskkill",
+        ["/PID", "4242", "/T", "/F"],
+        expect.objectContaining({ windowsHide: true }),
+      );
+    else expect(children[1].kill).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
 });

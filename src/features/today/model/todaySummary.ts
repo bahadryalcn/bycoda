@@ -1,4 +1,3 @@
-import { utcDay } from "../../../shared/lib/time/timestamps";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import type { UsagePricing } from "../../providers/public/providerUsage";
 import type { TodayData } from "./todayAggregate";
@@ -26,7 +25,7 @@ const round = (value: number) => Number(value.toFixed(2));
 export function buildSummaryPrompt(data: TodayData, options: SummaryOptions): string {
   const payload = {
     period: data.period === "today" ? "today" : "this week (Monday to now)",
-    from: utcDay(data.window.start),
+    from: localDay(new Date(data.window.start)),
     activeMinutes: options.activeMinutes,
     totals: {
       sessions: data.totals.sessions,
@@ -112,13 +111,34 @@ export type DailyNoteApi = {
 
 export const DAILY_NOTE_TAG = "daily-summary";
 
-export function dailyNoteTitle(date: Date): string {
+/** The local calendar day as YYYY-MM-DD; the window itself starts at local midnight. */
+function localDay(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, "0");
-  return `Daily summary ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export function dailyNoteTitle(date: Date): string {
+  return `Daily summary ${localDay(date)}`;
+}
+
+/**
+ * A note is renamed after the first level-one heading of its body, which would hide the dated
+ * title the day's note is found by; generated headings therefore start at level two.
+ */
+function demoteTitleHeadings(text: string): string {
+  let inFence = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      if (/^\s*```/.test(line)) inFence = !inFence;
+      return inFence ? line : line.replace(/^( {0,3})#(?=[ \t])/, "$1##");
+    })
+    .join("\n");
 }
 
 /** One note per local day: the first save creates it, later saves append. */
-export async function saveDailyNote(api: DailyNoteApi, text: string, now: Date): Promise<void> {
+export async function saveDailyNote(api: DailyNoteApi, entry: string, now: Date): Promise<void> {
+  const text = demoteTitleHeadings(entry);
   const title = dailyNoteTitle(now);
   const existing = await api.find(title);
   const note = existing ? await api.read(existing.id) : null;

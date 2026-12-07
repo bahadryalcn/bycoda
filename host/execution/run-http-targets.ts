@@ -296,6 +296,11 @@ export class HostRunHttpTargets {
       read = method === "GET" || method === "HEAD";
     const create = method === "POST" && (!id || action === "fork");
     let original = id ? origin.sessions.get(id) : undefined;
+    if (original) {
+      // Most recently used last, so capacity evicts the session idle the longest.
+      origin.resources.delete(original);
+      origin.resources.add(original);
+    }
     const [resume, ...extraResumeValues] = url.searchParams.getAll("resume");
     const interrupt =
       action === "interrupt" &&
@@ -426,6 +431,8 @@ export class HostRunHttpTargets {
             return;
           }
           if (!target) {
+            // A deleted session is gone from OpenCode; its record must not hold capacity.
+            if (method === "DELETE" && action === "" && original) this.forget(origin, original);
             completed = true;
             resolve();
             return;
@@ -473,11 +480,25 @@ export class HostRunHttpTargets {
       },
     });
   }
+  private forget(origin: Origin, session: Session): void {
+    origin.resources.delete(session);
+    if (session.id && origin.sessions.get(session.id) === session)
+      origin.sessions.delete(session.id);
+  }
   private reserveSession(origin: Origin, id?: string): Session {
-    if (origin.resources.size >= this.sessionCapacity)
-      throw new Error(
-        "OpenCode original session capacity is full; unknown creations were retained.",
+    if (origin.resources.size >= this.sessionCapacity) {
+      // A verified, idle session can be verified again on its next use; pending and unknown
+      // records are the uncertainty the cap retains.
+      const idle = [...origin.resources].find(
+        (session) =>
+          session.state === "observed" && session.work.size === 0 && session.errors.length === 0,
       );
+      if (!idle)
+        throw new Error(
+          "OpenCode original session capacity is full; unknown creations were retained.",
+        );
+      this.forget(origin, idle);
+    }
     const record: Session = { id, state: "pending", work: new Set(), errors: [] };
     origin.resources.add(record);
     if (id) origin.sessions.set(id, record);

@@ -68,8 +68,8 @@ function parseStored(text: string): Map<string, readonly string[]> {
   const map = new Map<string, readonly string[]>();
   for (const [id, dirs] of Object.entries(value)) {
     if (!Array.isArray(dirs) || !dirs.every((dir) => typeof dir === "string")) continue;
-    const present = dirs.filter(isDirectory);
-    if (present.length > 0) map.set(id, present);
+    // Missing folders are kept (an unmounted drive may return); the resolver filters at launch.
+    if (dirs.length > 0) map.set(id, dirs);
   }
   return map;
 }
@@ -106,7 +106,7 @@ export function installHostAdditionalDirsResolver(file?: string): void {
   stateFile = file;
   bySession = new Map();
   if (file) {
-    const stored = readStateFileSync(file, parseStored, { quarantine: false });
+    const stored = readStateFileSync(file, parseStored);
     if (stored.status === "ok") bySession = stored.value;
   }
   setAdditionalDirsResolver((sessionId) => (bySession.get(sessionId) ?? []).filter(isDirectory));

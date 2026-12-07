@@ -10,6 +10,7 @@ import {
 } from "../../../src/features/sessions/model/turnInterruption";
 import type { HostStore } from "../../store";
 import type { SessionQueues } from "../../sessions/session-queue";
+import { projectlessSessionCwd } from "../../sessions/projectless-scope";
 import { hasTable, parseJson } from "./source";
 
 export type ImportLog = (message: string, detail?: unknown) => void;
@@ -143,6 +144,68 @@ function withoutLegacyFollowUpMarks(blocks: Block[]): Block[] {
 const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /**
+ * An import from before conversations without a project went to the reserved scope filed them
+ * under a project with cwd "~", where every turn fails and the bogus project shows on every
+ * device. Moves those that are not running into the reserved scope with a scratch folder, then
+ * drops the "~" project once nothing refers to it. Idempotent, so every Host start may run it.
+ */
+export async function repairDesktopHomeProject(store: HostStore, log: ImportLog): Promise<number> {
+  const homes = await store.db.prepare("SELECT id FROM projects WHERE cwd='~'").all();
+  let moved = 0;
+  for (const home of homes) {
+    const projectId = String(home.id);
+    const rows = await store.db
+      .prepare("SELECT id FROM session_state WHERE project_id=?")
+      .all(projectId);
+    for (const row of rows) {
+      const id = String(row.id);
+      const current = await store.session(id);
+      if (current.status === "running") continue;
+      const homeCwd = current.session.cwd === "~" && !current.session.worktreeCwd;
+      // Computed outside the write: the authority callback is SQL-only.
+      const cwd = homeCwd ? await projectlessSessionCwd(`desktop-import:${id}`) : undefined;
+      const scope = (await store.ensureProjectlessScope()).id;
+      await store.withAuthorityGeneration(id, undefined, async () => {
+        const latest = await store.session(id);
+        if (latest.status === "running" || latest.projectId !== projectId) return;
+        await store.save(
+          {
+            ...latest,
+            projectId: scope,
+            revision: latest.revision + 1,
+            session:
+              cwd && latest.session.cwd === "~" ? { ...latest.session, cwd } : latest.session,
+          },
+          { type: "session.metadata", patch: {} },
+        );
+        moved++;
+      });
+    }
+    if (await projectInUse(store, projectId)) {
+      log(`project "~" (${projectId}) still has records; it is kept`);
+      continue;
+    }
+    await store.db.prepare("DELETE FROM projects WHERE id=? AND cwd='~'").run(projectId);
+  }
+  return moved;
+}
+
+/** Whether any row of any table still names this project in its `project_id` column. */
+async function projectInUse(store: HostStore, projectId: string): Promise<boolean> {
+  const tables = await store.db
+    .prepare(
+      "SELECT m.name AS name FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table' AND p.name='project_id'",
+    )
+    .all();
+  for (const table of tables) {
+    const name = String(table.name).replaceAll('"', '""');
+    if (await store.db.prepare(`SELECT 1 FROM "${name}" WHERE project_id=? LIMIT 1`).get(projectId))
+      return true;
+  }
+  return false;
+}
+
+/**
  * Copies every desktop conversation the Host lacks into host.db, keeping its id, and replaces a
  * Host copy only with a newer desktop copy that continues it. An older desktop copy never wins,
  * even with more blocks: the Host may have rewound the conversation. It is reported as diverged
@@ -253,11 +316,20 @@ export async function importDesktopSessions(input: {
             id,
             "This conversation was imported from the desktop app. Review its queued messages before sending them.",
           );
+        // A conversation without a project had cwd "~" on the desktop. The Host keeps those in
+        // its reserved scope with a scratch folder; "~" is no directory a turn can run in, and
+        // no project. One in a worktree keeps running there.
+        const projectless = String(row.cwd) === "~";
         await store.save(
           {
-            session,
+            session:
+              projectless && !session.worktreeCwd
+                ? { ...session, cwd: await projectlessSessionCwd(`desktop-import:${id}`) }
+                : session,
             ...(session.managedBy ? { managedBy: session.managedBy } : {}),
-            projectId: await projectFor(String(row.cwd)),
+            projectId: projectless
+              ? (await store.ensureProjectlessScope()).id
+              : await projectFor(String(row.cwd)),
             revision: 1,
             ...fields,
           },

@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { SocialPlatform } from "../../src/features/social/model/social";
 import { liveViewFrame, liveViewInput } from "./browser-layers/live-view";
 import { SocialOAuth } from "./social-oauth";
+import { enabledOAuthPlatform } from "./oauth/registry";
 import { receiveTelegramWebhook } from "./inbox/social-webhooks";
 import { SocialTokenConnections } from "./social-token-connections";
 import type { XBrowserSessions } from "./social-browser-x";
@@ -341,9 +342,10 @@ export class SocialTransport {
       }
       return true;
     }
-    const callback = parsed.pathname.match(
-      /^\/social\/oauth\/(x|instagram|facebook|linkedin|youtube|tiktok|snapchat)\/callback$/,
-    );
+    // Every enabled OAuth platform's configured redirect path is routed here.
+    const oauthPath = parsed.pathname.match(/^\/social\/oauth\/([a-z]+)\/callback$/);
+    const callback =
+      oauthPath && enabledOAuthPlatform(oauthPath[1] as SocialPlatform) ? oauthPath : null;
     const webhook = parsed.pathname.match(/^\/social\/webhooks\/(instagram|facebook|whatsapp)$/);
     const telegram = parsed.pathname.match(
       /^\/social\/webhooks\/telegram\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,

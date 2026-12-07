@@ -137,6 +137,16 @@ it("performs real TLS with the paired CA and rejects an untrusted CA or wrong SA
   await expect(request(material.caCertificatePem, "wrong.invalid")).rejects.toThrow();
 });
 
+it("retries a failed authority load instead of caching the rejection", async () => {
+  const input = await fixture();
+  const authority = new MobileTlsAuthority(input.file, input.environmentId);
+  await writeFile(input.file, "{ not json");
+  await expect(authority.issue(["127.0.0.1"])).rejects.toThrow();
+  await rm(input.file);
+  const material = await authority.issue(["127.0.0.1"]);
+  expect(new X509Certificate(material.caCertificatePem).ca).toBe(true);
+});
+
 it("rejects wildcard, credential, URL and unbounded SAN input", async () => {
   const input = await fixture();
   const authority = new MobileTlsAuthority(input.file, input.environmentId);

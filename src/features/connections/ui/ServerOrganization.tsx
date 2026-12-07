@@ -7,7 +7,11 @@ import { Checkbox } from "../../../shared/ui/Checkbox";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { TextField } from "../../../shared/ui/TextField";
-import { updateServerMetadata, type ServerRecord } from "../model/serverInventory";
+import {
+  updateServerMetadata,
+  type ServerMetadataPatch,
+  type ServerRecord,
+} from "../model/serverInventory";
 
 /** Metadata remains attached to canonical IDs, never to a second connection list. */
 export function ServerOrganization({
@@ -33,30 +37,54 @@ export function ServerOrganization({
   const [favorite, setFavorite] = useState(server.metadata.favorite);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
-  /** What the last acknowledged save (or the loaded record) holds; an unchanged draft saves nothing. */
-  const persisted = useRef(JSON.stringify([group, tags, favorite]));
+  /** What the last acknowledged save (or the loaded record) holds; an unchanged field saves nothing. */
+  const [persisted, setPersisted] = useState({ group, tags, favorite });
+  /** The server record last seen in props; a save does not change it until the inventory reloads. */
+  const [seen, setSeen] = useState(persisted);
+  const record = {
+    group: server.metadata.group ?? "",
+    tags: server.metadata.tags.join(", "),
+    favorite: server.metadata.favorite,
+  };
+  // The record can change while the pane is open (server menu, another window, an agent): adopt
+  // the new value for every field the user is not editing, so a later save cannot revert it.
+  // Compare with the last seen record, not the saved baseline: right after a save the prop still
+  // holds the old metadata, and adopting it then would put the saved field back.
+  if (
+    seen.group !== record.group ||
+    seen.tags !== record.tags ||
+    seen.favorite !== record.favorite
+  ) {
+    if (group === persisted.group) setGroup(record.group);
+    if (tags === persisted.tags) setTags(record.tags);
+    if (favorite === persisted.favorite) setFavorite(record.favorite);
+    setSeen(record);
+    setPersisted(record);
+  }
   const title = <>{t("Organization")}</>;
   // Metadata saves itself when a field is left or the favorite flips; there is no Save button.
+  // Only the fields that differ from the saved record are sent, never the untouched ones.
   const save = async (next: { group: string; tags: string; favorite: boolean }) => {
-    const snapshot = JSON.stringify([next.group, next.tags, next.favorite]);
-    if (pending.current || snapshot === persisted.current) return;
+    const patch: ServerMetadataPatch = {};
+    if (next.group !== persisted.group) patch.group = next.group.trim();
+    if (next.tags !== persisted.tags) {
+      patch.tags = [
+        ...new Set(
+          next.tags
+            .split(",")
+            .map((tag) => tag.trim())
+            .filter(Boolean),
+        ),
+      ];
+    }
+    if (next.favorite !== persisted.favorite) patch.favorite = next.favorite;
+    if (pending.current || Object.keys(patch).length === 0) return;
     pending.current = true;
     setSaving(true);
     setSaveMessage("");
     try {
-      await updateServerMetadata(server.id, {
-        group: next.group.trim(),
-        tags: [
-          ...new Set(
-            next.tags
-              .split(",")
-              .map((tag) => tag.trim())
-              .filter(Boolean),
-          ),
-        ],
-        favorite: next.favorite,
-      });
-      persisted.current = snapshot;
+      await updateServerMetadata(server.id, patch);
+      setPersisted({ ...next });
     } catch {
       setSaveMessage(t("Couldn’t save server organization."));
     } finally {

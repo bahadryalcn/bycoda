@@ -19,6 +19,7 @@ import {
   useReducedMotion,
 } from "motion/react";
 import type { Variants } from "motion/react";
+import { useT } from "../../../i18n";
 import { motionTokens } from "../lib/motion-tokens";
 import { TOOLTIP_DELAY_MS } from "../../Tooltip";
 import styles from "./activity-heatmap.module.css";
@@ -333,6 +334,7 @@ export function ActivityHeatmap({
   markers = true,
   legendLabel = "Highlight days by level",
 }: ActivityHeatmapProps) {
+  const t = useT();
   const reduced = useReducedMotionSafe();
   const id = useId();
   // Keyed by its words, so an inline unit object does not rebuild every cell on each render.
@@ -438,6 +440,7 @@ export function ActivityHeatmap({
     };
   }
   const [a, b, c] = model.thresholds;
+  const num = (value: number) => formats.number.format(value);
   const ranges = formatValue
     ? [
         formatValue(0),
@@ -447,26 +450,42 @@ export function ActivityHeatmap({
         `> ${formatValue(c)}`,
       ]
     : [
-        `no ${unit.other}`,
-        a === 1 ? `1 ${unit.one}` : `1 to ${a} ${unit.other}`,
-        `${a + 1} to ${b} ${unit.other}`,
-        `${b + 1} to ${c} ${unit.other}`,
-        `${c + 1} or more ${unit.other}`,
+        t("no {p0}", { p0: unit.other }),
+        a === 1
+          ? t("1 {p0}", { p0: unit.one })
+          : t("{p0} to {p1} {p2}", { p0: num(1), p1: num(a), p2: unit.other }),
+        t("{p0} to {p1} {p2}", { p0: num(a + 1), p1: num(b), p2: unit.other }),
+        t("{p0} to {p1} {p2}", { p0: num(b + 1), p1: num(c), p2: unit.other }),
+        t("{p0} or more {p1}", { p0: num(c + 1), p1: unit.other }),
       ];
   const shortRanges = formatValue
     ? ranges
     : [
-        `no ${unit.other}`,
-        a === 1 ? `1 ${unit.one}` : `1–${a} ${unit.other}`,
-        `${a + 1}–${b} ${unit.other}`,
-        `${b + 1}–${c} ${unit.other}`,
-        `${c + 1}+ ${unit.other}`,
+        ranges[0]!,
+        a === 1 ? ranges[1]! : t("{p0}–{p1} {p2}", { p0: num(1), p1: num(a), p2: unit.other }),
+        t("{p0}–{p1} {p2}", { p0: num(a + 1), p1: num(b), p2: unit.other }),
+        t("{p0}–{p1} {p2}", { p0: num(b + 1), p1: num(c), p2: unit.other }),
+        t("{p0}+ {p1}", { p0: num(c + 1), p1: unit.other }),
       ];
+  const highlightedDays = highlight === null ? 0 : model.perLevel[highlight]!;
   const dayCount =
     highlight === null
       ? ""
-      : `${formats.number.format(model.perLevel[highlight]!)} ${model.perLevel[highlight] === 1 ? "day" : "days"}`;
-  const caption = highlight === null ? "" : `${dayCount} with ${shortRanges[highlight]}`;
+      : highlightedDays === 1
+        ? t("{p0} day", { p0: formats.number.format(highlightedDays) })
+        : t("{p0} days", { p0: formats.number.format(highlightedDays) });
+  const caption =
+    highlight === null
+      ? ""
+      : highlightedDays === 1
+        ? t("{p0} day with {p1}", {
+            p0: formats.number.format(highlightedDays),
+            p1: shortRanges[highlight]!,
+          })
+        : t("{p0} days with {p1}", {
+            p0: formats.number.format(highlightedDays),
+            p1: shortRanges[highlight]!,
+          });
   function show(next: Tip) {
     window.clearTimeout(hideTimer.current);
     setChange(tip && openRef.current ? (Math.sign(next.value - tip.value) as Change) : "instant");
@@ -760,7 +779,10 @@ export function ActivityHeatmap({
 
       <div className={styles.legend}>
         <span id={`${id}-legend`} className={styles.srOnly}>
-          Darker squares mean more {unit.other}. Levels: {ranges.join(", ")}.
+          {t("Darker squares mean more {p0}. Levels: {p1}.", {
+            p0: unit.other,
+            p1: ranges.join(", "),
+          })}
         </span>
         <span className={styles.caption} aria-live="polite">
           <RiseText text={caption} reduced={reduced}>
@@ -792,7 +814,7 @@ export function ActivityHeatmap({
                 data-level={level}
                 tabIndex={level === legendFocus ? 0 : -1}
                 aria-pressed={pinned === level}
-                aria-label={`Highlight days with ${ranges[level]}`}
+                aria-label={t("Highlight days with {p0}", { p0: ranges[level]! })}
                 onClick={() => setPinned((current) => (current === level ? null : level))}
                 onPointerEnter={() => previewLevel(level)}
                 onPointerLeave={() => previewLevel(null)}

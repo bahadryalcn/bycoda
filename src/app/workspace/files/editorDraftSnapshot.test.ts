@@ -55,6 +55,7 @@ it("preserves a historical locator through the actual file-move producer and wor
       setTabs: (update) => {
         tabs.current = typeof update === "function" ? update(tabs.current) : update;
       },
+      setProjectTerminals: vi.fn(),
       setDirtyFiles: vi.fn(),
       setComposerFocused: vi.fn(),
     }).onFileMoved;

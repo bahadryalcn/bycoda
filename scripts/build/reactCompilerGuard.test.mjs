@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { transformSync } from "@babel/core";
 import { scanSource } from "../checks/check-compiler-coverage.mjs";
-import { reactCompilerGuard } from "./reactCompilerGuard.ts";
+import { invalidateGuardModules, reactCompilerGuard } from "./reactCompilerGuard.ts";
 
 const file = "src/shared/ui/Demo.tsx";
 const PRELUDE =
@@ -311,4 +313,47 @@ test("useFormat from shared/i18n does not taint its callers, the module formatte
     ),
     true,
   );
+});
+
+test("an edited helper is re-analyzed once its change is reported and an unparsable one counts as tainted", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "guard-"));
+  try {
+    const helper = path.join(dir, "helper.ts");
+    const component = path.join(dir, "Comp.tsx");
+    const source =
+      'import { read } from "./helper";\nexport function Comp() { return <p>{read()}</p>; }\n';
+    const optedOut = () =>
+      transformSync(source, {
+        filename: component,
+        babelrc: false,
+        configFile: false,
+        parserOpts: { plugins: ["typescript", "jsx"] },
+        plugins: [reactCompilerGuard()],
+      }).code.includes("use no memo");
+    let stamp = 1_000;
+    const save = (code) => {
+      writeFileSync(helper, code);
+      stamp += 10;
+      utimesSync(helper, stamp, stamp);
+    };
+    const write = (code) => {
+      save(code);
+      invalidateGuardModules(helper);
+    };
+    write("export function read() { return 1; }\n");
+    assert.equal(optedOut(), false);
+    // A one-shot build reports no changes, so the cached analysis stands until one is reported.
+    save('export function read() { return localStorage.getItem("a"); }\n');
+    assert.equal(optedOut(), false);
+    invalidateGuardModules(helper);
+    assert.equal(optedOut(), true);
+    write("export function read() { return 1; }\n");
+    assert.equal(optedOut(), false);
+    write("export function read( {{{\n");
+    assert.equal(optedOut(), true);
+    write("export function read() { return 1; }\n");
+    assert.equal(optedOut(), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

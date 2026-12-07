@@ -112,6 +112,17 @@ describe("browser recording ffmpeg helpers", () => {
     ).rejects.toThrow("exit 3): final failure");
   });
 
+  it("reports ffmpeg's exit message, not EPIPE, when it exits while frames are still queued", async () => {
+    async function* large() {
+      for (let index = 0; index < 40; index += 1) yield Buffer.alloc(150 * 1024, index);
+    }
+    const script =
+      "let bytes = 0; process.stdin.on('data', (chunk) => { bytes += chunk.length; if (bytes > 1024 * 1024) { console.error('No space left on device'); process.exit(1); } });";
+    await expect(encodeFrameSequence(process.execPath, ["-e", script], large())).rejects.toThrow(
+      "exit 1): No space left on device",
+    );
+  });
+
   it("kills ffmpeg and rethrows when the frame source fails, instead of hanging", async () => {
     async function* broken() {
       yield Buffer.from("first");

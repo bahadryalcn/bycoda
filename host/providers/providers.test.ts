@@ -12,6 +12,13 @@ it("offers Claude steering through the Host provider policy", () => {
   expect(hostProviders.claude.steer).toBeTypeOf("function");
 });
 
+it("lets the Host reseed Claude's task map from the persisted task panel", () => {
+  expect(hostProviders.claude.restoreTaskLists).toBeTypeOf("function");
+  // Binding then restoring must be safe for a session without any persisted list.
+  hostProviders.claude.bind("task-restore", "claude-conversation", "/work");
+  expect(() => hostProviders.claude.restoreTaskLists!("task-restore", [])).not.toThrow();
+});
+
 it("rechecks machine policy after async discovery and at exact prepared dispatch", async () => {
   const transport = { send: vi.fn(async () => {}) } as unknown as HostProvider;
   let release!: () => void;

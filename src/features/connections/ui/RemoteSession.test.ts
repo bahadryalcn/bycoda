@@ -7707,6 +7707,35 @@ slow("starts a new conversation with Try again after the Host refused to create 
 });
 
 slow(
+  "keeps the first message when Stop comes during the create on a Host without firstTurn",
+  async () => {
+    hostDrafts.rows = new Map();
+    const original = vi.mocked(invoke).getMockImplementation()!;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let createStarted = false;
+    vi.mocked(invoke).mockImplementation(async (command, input) => {
+      const request = input as { method?: string; params?: HostCommand } | undefined;
+      if (request?.method === "commands.dispatch" && request.params?.type === "create") {
+        createStarted = true;
+        await gate;
+      }
+      return original(command, input);
+    });
+    await renderRemoteProbe();
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "Stopped first", [])).toBe(true),
+    );
+    await vi.waitFor(() => expect(createStarted).toBe(true));
+    await act(async () => remoteOverrides.onStop!("shell"));
+    release();
+    await settle();
+    await vi.waitFor(() => expect(unsentButton("Delete message", "Stopped first")).toBeDefined());
+    expect(sentTexts()).toEqual([]);
+  },
+);
+
+slow(
   "keeps a queued message queued and frees the conversation when the Host refuses it",
   async () => {
     sharedQueueSupported = true;

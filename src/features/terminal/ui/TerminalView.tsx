@@ -6,6 +6,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { getPtyStatus } from "../../../platform/tauri/pty";
+import { IS_MAC } from "../../../platform/tauri/platform";
 import { shouldPollTerminalMeta } from "../model/terminalMetaPolling";
 import { isTerminalTextEdit, terminalToolShortcut } from "../model/terminalKeys";
 import { isImeComposition } from "../../../shared/lib/keyboard";
@@ -648,7 +649,7 @@ export function TerminalView({
       onKeyDownCapture={(event) => {
         if (snippets) return;
         if (isImeComposition(event.nativeEvent)) return;
-        const next = terminalToolShortcut(event, !privateTerminal || integrated);
+        const next = terminalToolShortcut(event, !privateTerminal || integrated, IS_MAC);
         if (!next) return;
         // Scope shortcuts to this terminal (including split panes), before xterm
         // or workspace search handlers consume them.

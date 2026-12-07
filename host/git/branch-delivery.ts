@@ -157,6 +157,25 @@ async function streamGitInto(cwd: string, args: string[], digest: Hash): Promise
 async function streamFileInto(path: string, digest: Hash): Promise<void> {
   for await (const chunk of createReadStream(path)) digest.update(chunk as Buffer);
 }
+/**
+ * Ignored files under `paths`. Batches keep the command line short on Windows (32,767 characters);
+ * outputs join in the order of `paths`, so review and revalidation fingerprint alike.
+ */
+async function ignoredUnder(cwd: string, paths: string[]): Promise<string> {
+  let ignored = "";
+  for (let offset = 0; offset < paths.length; offset += PATHSPEC_BATCH)
+    ignored += await git(cwd, [
+      "ls-files",
+      "--others",
+      "--ignored",
+      "--exclude-standard",
+      "-z",
+      "--",
+      ...paths.slice(offset, offset + PATHSPEC_BATCH),
+    ]);
+  return ignored;
+}
+const PATHSPEC_BATCH = 100;
 /** Includes bytes, index stages and rename endpoints; status text alone misses same-status edits. */
 async function snapshot(cwd: string, protectedPaths: string[] = []) {
   // Do not inventory caches wholesale; ignored files that delivery would replace
@@ -164,17 +183,7 @@ async function snapshot(cwd: string, protectedPaths: string[] = []) {
   const [status, index, ignored] = await Promise.all([
     git(cwd, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
     git(cwd, ["ls-files", "--stage", "-z"]),
-    protectedPaths.length
-      ? git(cwd, [
-          "ls-files",
-          "--others",
-          "--ignored",
-          "--exclude-standard",
-          "-z",
-          "--",
-          ...protectedPaths,
-        ])
-      : "",
+    ignoredUnder(cwd, protectedPaths),
   ]).catch((error: unknown) => {
     if ((error as { code?: unknown }).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
       throw new Error(

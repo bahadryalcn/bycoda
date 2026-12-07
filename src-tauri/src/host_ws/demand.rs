@@ -55,9 +55,23 @@ pub(super) struct Operation {
 }
 #[derive(Debug)]
 pub(super) enum Notice {
-    Opened { member: MemberId, stream: String },
-    Event { member: MemberId, event: Value },
-    Rejected { member: MemberId },
+    Opened {
+        member: MemberId,
+        stream: String,
+    },
+    Event {
+        member: MemberId,
+        event: Value,
+    },
+    /// A native per-member `resync-required` for a lagging window. It must not
+    /// fence healthy members that share the Host target.
+    Evicted {
+        member: MemberId,
+        event: Value,
+    },
+    Rejected {
+        member: MemberId,
+    },
 }
 #[derive(Default, Debug)]
 pub(super) struct Effects {
@@ -550,6 +564,10 @@ impl DemandUnion {
             }
         } else if demand.phase == Phase::Active {
             Self::begin_close(&key, demand, true, &mut effects);
+        } else if demand.phase == Phase::Closing {
+            // A member joining while the upstream close is in flight must make
+            // `complete(Close)` reopen the registration instead of deleting it.
+            Self::begin_close(&key, demand, true, &mut effects);
         } else if demand.phase == Phase::Opening && demand.current.is_none() {
             effects.operations.push(Self::begin_open(&key, demand));
         }
@@ -1004,7 +1022,7 @@ impl DemandUnion {
                         if member.waiting {
                             effects.notices.push(Notice::Rejected { member: id });
                         } else {
-                            effects.notices.push(Notice::Event {
+                            effects.notices.push(Notice::Evicted {
                                 event: Self::rewrite(demand, &id, &resync),
                                 member: id.clone(),
                             });

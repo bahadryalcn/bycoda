@@ -50,7 +50,7 @@ import {
   fenceConflictChildren,
   releaseConflictStop,
 } from "./conflict-recovery";
-import { assertTaskWorkRetired } from "../work/session-adapter";
+import { assertTaskWorkRetired, retireAbandonedTaskWork } from "../work/session-adapter";
 export async function acceptCrewTask(context: TaskContext, id: string): Promise<HostTask> {
   await context.ready;
 
@@ -121,6 +121,7 @@ export async function recheckReview(context: TaskContext, id: string): Promise<H
       updatedAt: context.now(),
     });
     context.store.afterCommit(() => releaseConflictStop(id, conflictFence));
+    retireAbandonedTaskWork(context.store, id, () => context.find(id));
     return saved;
   });
   await context.verify(next);

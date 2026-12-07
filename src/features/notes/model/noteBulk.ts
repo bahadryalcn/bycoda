@@ -31,11 +31,14 @@ function changed(note: Note, change: BulkNoteChange): Pick<Note, "tags" | "sourc
   if ("move" in change) {
     return note.sourceCwd === change.move ? null : { tags: note.tags, sourceCwd: change.move };
   }
-  const tags = normalizeNoteTags([...note.tags, change.addTag]);
-  if (tags.length === note.tags.length && tags.every((tag, index) => tag === note.tags[index]))
-    return null;
-  if (!tags.includes(normalizeNoteTags([change.addTag])[0] ?? ""))
+  const tag = normalizeNoteTags([change.addTag])[0] ?? "";
+  if (tag && note.tags.includes(tag)) return null;
+  // A full note's list is a fixed point of the normalizer, so the limit is checked before it.
+  if (note.tags.length >= MAX_NOTE_TAGS)
     throw new Error(t("Up to {p0} tags per note", { p0: MAX_NOTE_TAGS }));
+  const tags = normalizeNoteTags([...note.tags, change.addTag]);
+  if (tags.length === note.tags.length && tags.every((item, index) => item === note.tags[index]))
+    return null;
   return { tags, sourceCwd: note.sourceCwd };
 }
 

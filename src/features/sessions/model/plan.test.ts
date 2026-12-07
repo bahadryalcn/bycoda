@@ -5,9 +5,16 @@ import {
   consumePlanCommand,
   isProviderFailureText,
   isReviewablePlan,
+  planTitle,
   planTurnPrompt,
 } from "./plan";
 import { newSession, type Block } from "./session";
+
+describe("planTitle", () => {
+  it("never cuts the first line inside a surrogate pair", () => {
+    expect(planTitle(`${"a".repeat(79)}🚀 step one`)).toBe("a".repeat(79));
+  });
+});
 
 describe("explicit plan approval", () => {
   const plan: Block = {

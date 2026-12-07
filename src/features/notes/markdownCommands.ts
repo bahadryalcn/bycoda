@@ -148,7 +148,8 @@ function isTarget(line: string, lines: string[]) {
   return lines.length === 1 || line.trim() !== "";
 }
 
-const HEADING = /^(#{1,6})[ \t]+(.*)$/;
+// `[\s\S]*` rather than `.*`: a pasted U+2028/U+2029 stays inside a CodeMirror line.
+const HEADING = /^(#{1,6})[ \t]+([\s\S]*)$/;
 
 function cycleHeading(lines: string[]): EditedLine[] {
   const first = lines.find((line) => isTarget(line, lines)) ?? "";
@@ -163,7 +164,7 @@ function cycleHeading(lines: string[]): EditedLine[] {
 
 type ListKind = "bullet" | "numbered" | "checklist";
 
-const LIST_LINE = /^(\s*)((?:[-*+] \[[ xX]\] |[-*+] |\d+[.)] )?)(.*)$/;
+const LIST_LINE = /^(\s*)((?:[-*+] \[[ xX]\] |[-*+] |\d+[.)] )?)([\s\S]*)$/;
 
 function listKind(marker: string): ListKind | null {
   if (!marker) return null;
@@ -196,7 +197,7 @@ function toggleList(lines: string[], kind: ListKind): EditedLine[] {
   });
 }
 
-const QUOTE = /^(\s*)> ?(.*)$/;
+const QUOTE = /^(\s*)> ?([\s\S]*)$/;
 
 function toggleQuote(lines: string[]): EditedLine[] {
   const remove = lines.every((line) => QUOTE.test(line));

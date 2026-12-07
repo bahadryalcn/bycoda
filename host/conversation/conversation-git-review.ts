@@ -91,6 +91,20 @@ export async function conversationGitReviewHash(cwd: string): Promise<string> {
       add(await readlink(path));
       continue;
     }
+    // Git lists an untracked nested repository or in-tree worktree as one `dir/` entry and does
+    // not descend into it; its commit is what staging it would record.
+    if (entry.isDirectory() && row.endsWith("/")) {
+      add(
+        await git(["-C", path, "rev-parse", "--verify", "--quiet", "HEAD"]).catch(
+          () => "no commit",
+        ),
+      );
+      continue;
+    }
+    if (!entry.isFile())
+      throw new Error(
+        `Git review requires explicit regular untracked files: ${relative(cwd, path)}`,
+      );
     const content = await readGitReviewContent(cwd, path, entry, MAX_BYTES - bytes);
     bytes += content.length;
     add(content);

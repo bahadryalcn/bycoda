@@ -153,7 +153,7 @@ function downloadFailure(error: unknown): string {
 }
 
 /** Bytes of every regular file below `path`; a missing folder counts as zero. */
-async function folderBytes(path: string): Promise<number> {
+export async function folderBytes(path: string): Promise<number> {
   const entries = await readdir(path, { recursive: true, withFileTypes: true }).catch(() => []);
   const sizes = await Promise.all(
     entries

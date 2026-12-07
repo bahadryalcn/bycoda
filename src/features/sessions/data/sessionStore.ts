@@ -36,6 +36,7 @@ import { isHiddenDiscussionRow } from "../model/discussionVisibility";
 import { asRuntimeMode } from "./storedSessionFields";
 import { assistantSessionManagement } from "../model/sessionProvenance";
 import type { DelegationCollectionMetadata } from "../../../shared/model/host-contracts/delegation";
+import { hasImportableMessages } from "../../../shared/model/host-contracts/session-import";
 import type { OrchestrationSummary } from "../../orchestration/model/orchestrationSummary";
 
 export type SessionSummary = DelegationCollectionMetadata & {
@@ -156,13 +157,14 @@ const sessionPersistence = rendererPersistenceDrain.reuseModuleProducer("session
 /**
  * Store a conversation brought in from a provider's own history, keeping its original
  * timestamps so it sorts where it happened. Resolves to `null` when the conversation is already
- * stored: an import never replaces a session. Needs the Host RPC `sessions.import`.
+ * stored: an import never replaces a session. Needs the Host RPC `sessions.import`. The caller
+ * refreshes the session index once its whole batch is stored.
  */
 export async function importSessionRecord(
   session: Session,
   times: { createdAt: number; updatedAt: number },
 ): Promise<SessionSummary | null> {
-  if (!session.blocks.some((block) => block.role === "user")) {
+  if (!hasImportableMessages(session.blocks)) {
     throw new Error("The conversation has no messages to import");
   }
   if (!isPersistableId(session.id)) throw new Error("Invalid session id");
@@ -171,7 +173,6 @@ export async function importSessionRecord(
     { session, ...times },
     true,
   );
-  if (summary) await refreshLocalHostSessions().catch(() => undefined);
   return summary ? normalizeSummary(summary) : null;
 }
 

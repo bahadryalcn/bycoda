@@ -36,11 +36,14 @@ export const REVEAL_LABEL = IS_MAC
 /** What the Machine item shows for a remote project: the machine and its connection, as plain text. */
 type MachineMenuStatus = {
   description: string;
+  /** Only machines with SSH settings have an editor in Connections settings. */
+  canEdit: boolean;
 };
 
 export function machineMenuStatus(
   machineName: string | undefined,
   indicator: ReturnType<typeof connectionIndicator>,
+  canEdit: boolean,
 ): MachineMenuStatus {
   const status =
     indicator.tone === "connected"
@@ -52,6 +55,7 @@ export function machineMenuStatus(
           : t("Not connected");
   return {
     description: [machineName, status].filter(Boolean).join(" · "),
+    canEdit,
   };
 }
 
@@ -114,12 +118,16 @@ export function projectMenuExtraItems(
                 label: t("Reconnect machine"),
                 icon: <RefreshCw className="icon-sm" strokeWidth={1.75} />,
               },
-              {
-                kind: "item" as const,
-                id: "edit-machine",
-                label: t("Edit machine…"),
-                icon: <Pencil className="icon-sm" strokeWidth={1.75} />,
-              },
+              ...(machine.canEdit
+                ? [
+                    {
+                      kind: "item" as const,
+                      id: "edit-machine",
+                      label: t("Edit machine…"),
+                      icon: <Pencil className="icon-sm" strokeWidth={1.75} />,
+                    },
+                  ]
+                : []),
             ],
           },
         ]

@@ -94,7 +94,9 @@ function cliFallback(
   bridges: Parameters<typeof mcpCliCommand>[0][],
 ) {
   if (harness === "claude" || harness === "codex") return "";
-  const commands = [...new Set(bridges.map(mcpCliCommand))];
+  // Pi and Oh My Pi run their bash tool through Git Bash on Windows, where `& '…'` is a syntax error.
+  const posixShell = harness === "pi" || harness === "omp";
+  const commands = [...new Set(bridges.map((bridge) => mcpCliCommand(bridge, posixShell)))];
   return `If MCP is absent, use ${commands.join(" or ")} <group> --help. Groups: ${groups.join(", ")}.`;
 }
 

@@ -54,6 +54,14 @@ export async function discoverGithubRepositories(cwd: string): Promise<string[]>
     if (forgetMissingGithubCheckout(cwd, message)) return [];
     // Expected stale recents/non-repository folders. Auth, permissions, executable,
     // network failures and malformed provider responses must stay visible and retryable.
+    // A signed-out gh and remotes on another host are permanent states, not read failures:
+    // reporting them failed the provider on every poll and blocked seeding the unread baseline.
+    if (
+      /To get started with GitHub CLI, please run:\s+gh auth login|none of the git remotes configured for this repository point to a known GitHub host/i.test(
+        message,
+      )
+    )
+      return [];
     if (
       /not a git repository|^no git remotes found\s*$|\(os error 267\)/i.test(message) &&
       !/executable|program|command not found|failed to (?:spawn|start)|gh(?:\.exe)?:/i.test(message)

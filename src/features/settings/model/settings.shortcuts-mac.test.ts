@@ -16,11 +16,18 @@ vi.mock("../../../platform/tauri/platform", () => ({
 beforeEach(() => localStorage.clear());
 afterEach(() => localStorage.clear());
 
+it("reserves Control+Command+F, which Full Screen owns on macOS", () => {
+  expect(() => saveKeybindingOverride("App: Search", { shortcut: "Control+Command+KeyF" })).toThrow(
+    "Already used by Toggle Full Screen",
+  );
+  expect(localStorage.getItem("bycoda.keybindingOverrides")).toBeNull();
+});
+
 it("reserves the canonical chord of a separately stored Mac Quick Composer shortcut", () => {
   expect(KEYBINDINGS.some((row) => row.command === "App: Quick Composer")).toBe(true);
   localStorage.setItem("bycoda.quickComposerShortcut", "Shift+Control+F23");
   expect(() => saveKeybindingOverride("App: Search", { shortcut: "Control+Shift+F23" })).toThrow(
-    "Already used by App: Quick Composer",
+    "Already used by Quick Composer",
   );
   expect(localStorage.getItem("bycoda.keybindingOverrides")).toBeNull();
 });

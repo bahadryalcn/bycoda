@@ -13,7 +13,11 @@ import {
   saveCrewSceneEnabled,
   saveCrewTheme,
 } from "../../../model/settings";
-import { saveDecorativeMotionEnabled } from "../../../model/decorativeMotion";
+import {
+  noteDisplayRefreshRate,
+  saveDecorativeMotionEnabled,
+  savedMotionChoice,
+} from "../../../model/decorativeMotion";
 import { CrewStageCard } from "./CrewStageCard";
 
 vi.mock("../../../../sessions/ui/crewCodeArt", () => ({
@@ -81,6 +85,27 @@ it("stops a running preview when decorative animations are disabled", async () =
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    saveDecorativeMotionEnabled(true);
+  }
+});
+
+it("offers a motion reset for a stored Off that equals the high-refresh automatic value", async () => {
+  noteDisplayRefreshRate(120);
+  saveDecorativeMotionEnabled(false);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const reset = () => host.querySelector<HTMLButtonElement>('[aria-label="Reset motion"]');
+  try {
+    await act(async () => root.render(createElement(CrewStageCard)));
+    expect(reset()).not.toBeNull();
+    await act(async () => reset()!.click());
+    expect(savedMotionChoice()).toBeUndefined();
+    expect(reset()).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    noteDisplayRefreshRate(null);
     saveDecorativeMotionEnabled(true);
   }
 });

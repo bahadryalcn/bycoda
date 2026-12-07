@@ -49,7 +49,7 @@ import {
 } from "../../connections/public/remoteCapabilities";
 import { useProjectBranchesState } from "../hooks/useProjectBranches";
 import { deleteLocalBranch } from "../model/deleteBranch";
-import { isDivergedPull, operationLabel } from "../model/commitActions";
+import { isDivergedPull, operationLabel, operationSentence } from "../model/commitActions";
 import type { GitOperationFeedback } from "../model/gitPanelState";
 import {
   commitMenuOptions,
@@ -280,7 +280,7 @@ export function GitActionsMenu({
     dialog: Omit<Extract<Dialog, { kind: "pick" }>, "kind" | "items">,
   ) => {
     try {
-      const items = await withGitOperation(cwd, "Loading Git options…", load);
+      const items = await withGitOperation(cwd, t("Loading Git options…"), load);
       setDialog({ kind: "pick", items, ...dialog });
     } catch (error) {
       setGitFeedback(cwd, {
@@ -384,12 +384,12 @@ export function GitActionsMenu({
 
   const abortOperation = async () => {
     if (!data.operation) return;
-    const label = operationLabel(data.operation).toLowerCase();
     if (
       !(await confirmGitAction({
-        title: t("Abort the {p0}?", { p0: label }),
+        title: operationSentence(data.operation, "abort-question"),
         message: t("Changes made while resolving it are discarded."),
-        confirmLabel: t("Abort {p0}", { p0: label }),
+        // The same label as the menu item: the translated name is never lower-cased.
+        confirmLabel: t("Abort {p0}", { p0: operationLabel(data.operation) }),
       }))
     ) {
       return;

@@ -267,7 +267,7 @@ export function useRailSections(shown: ReadonlySet<RailSectionId>) {
     <ExplorerMenu
       x={menu.x}
       y={menu.y}
-      ariaLabel="Section actions"
+      ariaLabel={t("Section actions")}
       items={[
         {
           kind: "item",

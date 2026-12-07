@@ -21,7 +21,7 @@ import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 import { Folder, MoreHorizontal, Pencil, Trash2, X } from "../../../shared/ui/icons";
 import { skillGroupInvocation, type SkillGroup } from "../index";
 import { setSkillGroupMembers } from "../model/skillGroups";
-import type { SkillEntry } from "../model/skillLibrary";
+import { missingGroupMembers, type MachineSkillList, type SkillEntry } from "../model/skillLibrary";
 import type { GroupEdit } from "./SkillGroupDialogs";
 import styles from "./SkillsPage.module.css";
 
@@ -57,12 +57,15 @@ export function SkillGroupEditor({
   group,
   groups,
   entries,
+  lists,
   onEdit,
   onClose,
 }: {
   group: SkillGroup;
   groups: SkillGroup[];
   entries: SkillEntry[];
+  /** Per-machine lists: a member is missing only once every list has loaded and lacks it. */
+  lists: MachineSkillList[];
   onEdit: (edit: GroupEdit) => void;
   /** Back to the group list; on narrow widths the editor replaces it. */
   onClose: () => void;
@@ -84,8 +87,7 @@ export function SkillGroupEditor({
   // Filters match membership as of the last filter or search change, so a checked row stays in
   // place (and keeps focus) instead of leaving "Ungrouped" or "In group" mid-review.
   const [basis, setBasis] = useState(membership);
-  const installed = new Set(entries.map((entry) => entry.name));
-  const missing = group.skillNames.filter((name) => !installed.has(name));
+  const missing = missingGroupMembers(group.skillNames, lists);
   const needle = query.trim().toLocaleLowerCase();
   const shown = entries.filter(
     (entry) =>

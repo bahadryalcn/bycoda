@@ -52,6 +52,13 @@ it("waits for native approval before showing a command as running", () => {
   expect(project(blocks, [{ ...receipt, state: "pendingApproval" }])).toBe(blocks);
 });
 
+it("reuses the command block for an unchanged receipt across streamed frames", () => {
+  const before = project([first, reply], [receipt])[1]!;
+  const after = project([first, { ...reply, text: "Host ready now" }], [receipt])[1]!;
+  expect(after).toBe(before);
+  expect(project([first, reply], [{ ...receipt }])[1]).not.toBe(before);
+});
+
 it("keeps failure and unknown remote outcome distinct from success", () => {
   const failed = project([first], [{ ...receipt, state: "exited", exitCode: 3 }])[1]!;
   expect(inspectCommand(failed, false)).toMatchObject({ lifecycle: "failed", output: "rea" });

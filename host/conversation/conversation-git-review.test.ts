@@ -35,6 +35,29 @@ it("binds Git approval to staged, working and untracked contents with unchanged 
   }
 });
 
+it("hashes an untracked nested repository by its commit instead of failing", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "bycoda-git-review-nested-"));
+  const starts = vi.spyOn(hostGitStarts, "enter").mockResolvedValue();
+  const git = (args: string[], at = cwd) =>
+    execFileAsync("git", args, { cwd: at, timeout: 30_000, windowsHide: true });
+  try {
+    await git(["init"]);
+    const nested = join(cwd, "nested");
+    await git(["init", nested]);
+    await writeFile(join(nested, "file.txt"), "inside\n");
+    const empty = await conversationGitReviewHash(cwd);
+    await git(["add", "file.txt"], nested);
+    await git(
+      ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "x"],
+      nested,
+    );
+    expect(await conversationGitReviewHash(cwd)).not.toBe(empty);
+  } finally {
+    starts.mockRestore();
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
 it("rejects untracked growth and replacement after the size and identity snapshot", async () => {
   const cwd = await mkdtemp(join(tmpdir(), "bycoda-git-review-race-"));
   const path = join(cwd, "file.txt");

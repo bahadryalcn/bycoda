@@ -22,6 +22,12 @@ beforeEach(() => {
         if (cwd === "G:/plain")
           throw new Error("fatal: not a git repository (or any of the parent directories): .git");
         if (cwd === "G:/no-remote") throw new Error("no git remotes found");
+        if (cwd === "G:/gitlab")
+          throw new Error(
+            "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`",
+          );
+        if (cwd === "G:/signed-out")
+          throw new Error("To get started with GitHub CLI, please run:  gh auth login");
         if (cwd === "G:/gone") throw new Error("The directory name is invalid. (os error 267)");
         if (cwd === "G:/denied") throw new Error("Access is denied. (os error 5)");
         if (cwd === "G:/offline") throw new Error("error connecting to api.github.com");
@@ -43,7 +49,16 @@ it("does not send remote machine paths to local GitHub discovery", async () => {
 
 it("ignores ineligible remembered folders while keeping operational failures visible", async () => {
   const result = await listInboxItems(
-    ["G:/plain", "G:/no-remote", "G:/gone", "G:/denied", "G:/offline", "G:/web"].map((path) => ({
+    [
+      "G:/plain",
+      "G:/no-remote",
+      "G:/gitlab",
+      "G:/signed-out",
+      "G:/gone",
+      "G:/denied",
+      "G:/offline",
+      "G:/web",
+    ].map((path) => ({
       path,
     })),
     query,

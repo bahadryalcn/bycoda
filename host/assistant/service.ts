@@ -500,6 +500,10 @@ const refuseJob = (message: string) =>
 export class HostAssistant {
   private readonly nativeSendInstance = randomUUID();
   private readonly pendingJobStops = new Set<string>();
+  /** Owner pause, stop and delete requests per job that set the early hold and have not settled. */
+  private readonly jobHolds = new Map<string, number>();
+  /** Held jobs whose epic control already ran in one of those requests: their hold is never lifted. */
+  private readonly jobControlStarted = new Set<string>();
   readonly ready: Promise<void>;
   private readonly repository: AssistantRepository;
   private readonly queue = new AssistantRequestQueue();
@@ -3157,9 +3161,15 @@ export class HostAssistant {
       this.queue.abortTurns();
     if (principal === "owner" && input.op === "jobs.control" && input.action !== "resume") {
       this.pendingJobStops.add(input.id);
+      this.jobHolds.set(input.id, (this.jobHolds.get(input.id) ?? 0) + 1);
       this.queue.abortTurns();
       this.ports.onJobPause?.(input.id);
     }
+    const heldJobId =
+      principal === "owner" && input.op === "jobs.control" && input.action !== "resume"
+        ? input.id
+        : undefined;
+    let settled = false;
     const revokeSupervision =
       principal === "owner" &&
       (input.op === "manual.policy" ||
@@ -3351,8 +3361,10 @@ export class HostAssistant {
           );
         AssistantResponseValidationSchema.parse(response);
         this.ports.onChange?.();
+        settled = true;
         return response;
       } finally {
+        if (heldJobId) await this.settleJobHold(heldJobId, settled);
         if (
           principal === "owner" &&
           input.op === "profile.update" &&
@@ -3750,25 +3762,42 @@ export class HostAssistant {
               entry.scope === input.scope &&
               entry.text.toLocaleLowerCase() === input.text.toLocaleLowerCase(),
           );
-          if (!input.id && duplicate) return { memory: duplicate };
-          const old = input.id
-            ? await this.repository.get<AssistantMemory>("memory", input.id)
-            : undefined;
+          // The owner adding an entry that already exists means it should apply: a switched-off
+          // duplicate turns back on and newly typed forbidden words are kept. Anyone else, or an
+          // add that changes nothing, reuses the existing entry as it is.
+          let reuse: AssistantMemory | undefined;
+          if (!input.id && duplicate) {
+            const terms = [
+              ...new Set([...duplicate.forbiddenTerms, ...(input.forbiddenTerms ?? [])]),
+            ].slice(0, 30);
+            if (
+              principal !== "owner" ||
+              (duplicate.active === (input.active ?? true) &&
+                terms.length === duplicate.forbiddenTerms.length)
+            )
+              return { memory: duplicate };
+            reuse = { ...duplicate, forbiddenTerms: terms };
+          }
+          const old =
+            reuse ??
+            (input.id ? await this.repository.get<AssistantMemory>("memory", input.id) : undefined);
           if (input.id && (!old || input.expectedVersion === undefined))
             throw new Error("Editing memory requires its current version.");
           if (principal !== "owner" && old && (old.kind !== "fact" || old.source !== "learned"))
             throw new Error("Learned facts cannot replace an owner's explicit memory.");
-          const item = {
-            ...(old ?? this.stamp()),
-            kind: input.kind,
-            text: input.text,
-            scope: input.scope,
-            source: input.source,
-            quote: input.quote ?? "",
-            active: input.active ?? true,
-            forbiddenTerms: input.forbiddenTerms ?? [],
-            updatedAt: this.now(),
-          };
+          const item = reuse
+            ? { ...reuse, active: input.active ?? true, updatedAt: this.now() }
+            : {
+                ...(old ?? this.stamp()),
+                kind: input.kind,
+                text: input.text,
+                scope: input.scope,
+                source: input.source,
+                quote: input.quote ?? "",
+                active: input.active ?? true,
+                forbiddenTerms: input.forbiddenTerms ?? [],
+                updatedAt: this.now(),
+              };
           const all = [...entries.filter((entry) => entry.id !== item.id), item];
           const rules = all.filter((entry) => entry.kind === "rule" && entry.active);
           if (rules.length > 40 || rules.reduce((sum, r) => sum + r.text.length, 0) > 4000)
@@ -3782,7 +3811,7 @@ export class HostAssistant {
           const memory = await this.repository.put(
             "memory",
             item,
-            input.id ? input.expectedVersion : 0,
+            reuse ? reuse.version : input.id ? input.expectedVersion : 0,
           );
           await this.activity(
             "memory.saved",
@@ -5402,6 +5431,36 @@ export class HostAssistant {
       throw new Error("Invalid deleted item identity.");
     return [table as "jobs" | "memory" | "activity" | "messages" | "notetrash", id];
   }
+  /**
+   * The owner's pause, stop or delete holds the job before `controlJob` checks it. A refused request
+   * (stale version, changed deletion review) leaves the job as it was, so its hold is lifted here
+   * when no other such request for the job is still pending and the job is still active. A failure
+   * after the stop really began (epic control ran, or a task deletion intent exists) keeps the hold.
+   */
+  private async settleJobHold(jobId: string, succeeded: boolean): Promise<void> {
+    const pending = (this.jobHolds.get(jobId) ?? 1) - 1;
+    if (pending > 0) {
+      this.jobHolds.set(jobId, pending);
+      return;
+    }
+    this.jobHolds.delete(jobId);
+    const started = this.jobControlStarted.delete(jobId);
+    if (succeeded || started) return;
+    try {
+      const job = await this.repository.get<AssistantJob>("jobs", jobId);
+      if (
+        !job ||
+        job.pendingTaskDeletion ||
+        !["queued", "planning", "running", "stalled", "waiting"].includes(job.status) ||
+        (await this.ports.jobDeletion?.pending(jobId))
+      )
+        return;
+      this.pendingJobStops.delete(jobId);
+      this.ports.onJobResume?.(jobId);
+    } catch (error) {
+      this.ports.onError?.(error);
+    }
+  }
   private async controlJob(
     id: string,
     expectedVersion: number,
@@ -5483,15 +5542,19 @@ export class HostAssistant {
     if (job.epicId && !terminal.has(job.status)) {
       if (!this.ports.controlEpic)
         throw refuseJob("Epic control is unavailable; this job has not been stopped.");
+      // Epic control can pause or stop work before it fails; a failure from here on keeps the hold.
+      if (this.jobHolds.has(id)) this.jobControlStarted.add(id);
       try {
         await this.ports.controlEpic(job.epicId, action === "delete" ? "stop" : action, job);
       } catch (error) {
         if (!hasErrorCode(error, "ASSISTANT_EPIC_MISSING")) throw error;
         // Nothing runs behind an epic row that is gone: closing the job is the whole stop.
-        if (action !== "stop" && action !== "delete")
+        if (action !== "stop" && action !== "delete") {
+          this.jobControlStarted.delete(id);
           throw refuseJob(
             `${error instanceof Error ? error.message : String(error)} Stop or delete the job instead.`,
           );
+        }
         epicMissing = true;
       }
     }
@@ -5819,6 +5882,8 @@ export class HostAssistant {
       });
     }
   }
+  /** Session revision each grant's usage was last completely reconciled at. */
+  private readonly manualUsageRevisions = new Map<string, string>();
   private async manualTick(
     profile: AssistantProfile,
   ): Promise<{ digest: Record<string, unknown>[]; incomplete: boolean }> {
@@ -5830,14 +5895,26 @@ export class HostAssistant {
       if (this.closing || this.emergencyStop) break;
       try {
         if (this.ports.manualUsage) {
-          const usage = await this.ports.manualUsage(grant);
-          incomplete ||= usage.incomplete;
-          await this.store.transaction(
-            () => this.reconcileWorkerTurns({ supervisionId: grant.id }, usage.turns),
-            "critical",
-          );
+          // An unchanged transcript has no new usage: skip loading and walking it (and evicting
+          // open conversations from the session cache) on every tick.
+          const state = await this.store.db
+            .prepare("SELECT revision,updated_at FROM session_state WHERE id=?")
+            .get(grant.sessionId);
+          const revision = state ? `${state.revision}:${state.updated_at}` : undefined;
+          if (revision === undefined || this.manualUsageRevisions.get(grant.id) !== revision) {
+            const usage = await this.ports.manualUsage(grant);
+            incomplete ||= usage.incomplete;
+            await this.store.transaction(
+              () => this.reconcileWorkerTurns({ supervisionId: grant.id }, usage.turns),
+              "critical",
+            );
+            if (revision !== undefined && !usage.incomplete)
+              this.manualUsageRevisions.set(grant.id, revision);
+            else this.manualUsageRevisions.delete(grant.id);
+          }
         }
       } catch {
+        this.manualUsageRevisions.delete(grant.id);
         incomplete = true;
       }
       if (!grant.active || !policy.enabled || !policy.projectIds.includes(grant.source.projectId))
@@ -6470,11 +6547,15 @@ export class HostAssistant {
     for (const sessionId of sessions) {
       let record;
       try {
+        // Cheap state-row reads first: only a running session's transcript is loaded.
+        if ((await this.store.sessionStatus(sessionId)) !== "running") continue;
+        if (!(await this.store.sessionRunId(sessionId))) continue;
         record = await this.store.session(sessionId);
       } catch {
         continue;
       }
       if (record.status !== "running" || !record.runId) continue;
+      // Served by the receipts_session_run index; keep the expressions identical to it.
       const accepted = await this.store.db
         .prepare(
           "SELECT receipt FROM receipts WHERE json_extract(receipt,'$.sessionId')=? AND json_extract(receipt,'$.runId')=? LIMIT 2",

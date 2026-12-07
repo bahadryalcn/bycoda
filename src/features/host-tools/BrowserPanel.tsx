@@ -66,6 +66,12 @@ import { BrowserStartPage } from "./ui/BrowserStartPage";
 import { BrowserViewportMenu } from "./ui/BrowserViewportMenu";
 import { rememberBrowserUrl } from "./model/browserRecents";
 import { browserInputDisabledReason, browserStatusPresentation } from "./model/browserStatus";
+import {
+  BROWSER_INPUT_QUEUE_LIMIT,
+  BROWSER_INPUT_TEXT_LIMIT,
+  browserTextBatch,
+} from "./model/browserTextChunks";
+import { formatNumber } from "../../shared/i18n";
 import { browserKeyInput, browserModifiers } from "./model/browserKeys";
 import {
   readFrameWithRetry,
@@ -865,7 +871,10 @@ function ProjectBrowserPanel({
       return;
     }
     coalescedInput.current = undefined;
-    if (queuedInputs.current >= 32 && !(params.kind === "pointer" && params.action === "up")) {
+    if (
+      queuedInputs.current >= BROWSER_INPUT_QUEUE_LIMIT &&
+      !(params.kind === "pointer" && params.action === "up")
+    ) {
       setError(t("Browser input queue is full. Wait for pending actions, then try again."));
       return;
     }
@@ -961,11 +970,23 @@ function ProjectBrowserPanel({
     const text = event.clipboardData.getData("text/plain");
     if (!text) return;
     event.preventDefault();
-    if (text.length > 4096) {
-      setError(t("Browser unavailable"));
-      return;
+    queueText(text);
+  };
+  /** Queues long text in Host-sized pieces, all of them or none. */
+  const queueText = (text: string) => {
+    const free = BROWSER_INPUT_QUEUE_LIMIT - queuedInputs.current;
+    const chunks = browserTextBatch(text, free);
+    if (chunks) {
+      for (const chunk of chunks) queueInput({ kind: "text", text: chunk });
+    } else if (free <= 0) {
+      setError(t("Browser input queue is full. Wait for pending actions, then try again."));
+    } else {
+      setError(
+        t("Paste at most {p0} characters at a time.", {
+          p0: formatNumber(free * BROWSER_INPUT_TEXT_LIMIT),
+        }),
+      );
     }
-    queueInput({ kind: "text", text });
   };
   const inputDisabledReason = browserInputDisabledReason({
     busy,
@@ -1712,11 +1733,7 @@ function ProjectBrowserPanel({
                       target.value = "";
                       return;
                     }
-                    if (target.value.length > 4096) {
-                      setError(t("Browser unavailable"));
-                      return;
-                    }
-                    queueInput({ kind: "text", text: target.value });
+                    queueText(target.value);
                     target.value = "";
                   }}
                   onCompositionEnd={(event) => {

@@ -75,8 +75,8 @@ export function RemoveMachineDialog({
         <Text as="p" tone="muted" leading="relaxed">
           {localSync
             ? t(
-                "Removing this stops syncing projects and groups with the {p0} on this computer. It is created again automatically the next time {p1} starts.",
-                { p0: PRODUCT_IDENTITY.displayName, p1: PRODUCT_IDENTITY.displayName },
+                "This computer’s link to {p0} is removed and created again right away, so local chats, drafts and notes keep working.",
+                { p0: PRODUCT_IDENTITY.displayName },
               )
             : t("The host and its sessions keep running. You can add it again later.")}
         </Text>

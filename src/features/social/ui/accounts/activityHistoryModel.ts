@@ -1,6 +1,36 @@
+import { t } from "../../../../shared/i18n";
 import type { AiAction } from "../../model/autonomy";
-import type { SocialJob } from "../../model/social";
+import type { SocialCampaign, SocialJob } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
+
+/** A job the Host holds until the owner approves the draft or campaign it came from. */
+export function heldForApproval(job: SocialJob): boolean {
+  return job.status === "review" && job.reviewReason === "awaiting_approval";
+}
+
+/**
+ * Approves the campaign behind a held post. The approval signs the campaign revision the Host
+ * holds now, so it goes ahead only while that revision still carries the text the owner sees on
+ * the row; a changed campaign is reviewed in Content instead.
+ */
+export async function approveHeldCampaign(
+  client: Pick<SocialClient, "request">,
+  job: SocialJob,
+): Promise<void> {
+  if (!job.campaignId || !heldForApproval(job)) throw new Error("This post is not held.");
+  const { campaign } = await client.request<{ campaign: SocialCampaign }>("campaigns.preview", {
+    id: job.campaignId,
+  });
+  const variant = campaign?.variants.find((item) => item.accountId === job.accountId);
+  if (campaign?.id !== job.campaignId || variant?.text !== job.payload.text)
+    throw new Error(
+      t("The campaign changed after this post was held. Review it in Content before approving."),
+    );
+  await client.request("campaigns.approveReviewed", {
+    id: campaign.id,
+    expectedRevision: campaign.revision,
+  });
+}
 
 /** Jobs read per page; the Host caps a page at 100 and reports the total. */
 export const JOB_PAGE = 20;

@@ -2,7 +2,7 @@
 //! for it, and where the repository's git directory is. `git ls-files -u` is
 //! the one source (the host in host/git/git-conflicts.ts reads the same listing).
 
-use crate::fs::{git_output, git_run, MAX_TEXT_FILE_BYTES};
+use crate::fs::{git_output_capped, git_run, MAX_TEXT_FILE_BYTES};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -221,18 +221,24 @@ pub(crate) fn git_conflict_stages_for(
     let stages = entries.iter().fold(0, |bits, entry| bits | entry.stage);
     let mut binary = false;
     let mut too_large = false;
-    let read = |stage: u8| -> Result<Option<Vec<u8>>, String> {
+    let mut read = |stage: u8| -> Result<Option<Vec<u8>>, String> {
         let Some(entry) = entries.iter().find(|entry| entry.stage == stage) else {
             return Ok(None);
         };
-        git_output(root, &["cat-file", "blob", &entry.sha])
-            .map(Some)
-            .ok_or_else(|| "Could not read this version of the file".to_string())
+        // Git is stopped at the text limit: a larger version is only reported, never held whole.
+        let (bytes, over_limit) = git_output_capped(
+            root,
+            &["cat-file", "blob", &entry.sha],
+            MAX_TEXT_FILE_BYTES as usize,
+            None,
+        )
+        .ok_or_else(|| "Could not read this version of the file".to_string())?;
+        too_large |= over_limit || bytes.len() as u64 > MAX_TEXT_FILE_BYTES;
+        Ok(Some(bytes))
     };
     let blobs = [read(BASE)?, read(OURS)?, read(THEIRS)?];
     for bytes in blobs.iter().flatten() {
         binary |= bytes.contains(&0);
-        too_large |= bytes.len() as u64 > MAX_TEXT_FILE_BYTES;
     }
     let images = (is_image_path(&relative) && !too_large).then(|| {
         use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -243,18 +249,18 @@ pub(crate) fn git_conflict_stages_for(
             theirs: encode(&blobs[2]),
         }
     });
+    // Binary or oversized versions are returned empty, so they are not copied into strings.
+    let skip_text = binary || too_large;
     let text = |blob: &Option<Vec<u8>>| {
-        blob.as_ref()
-            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
-    };
-    let [mut base, mut ours, mut theirs] = [text(&blobs[0]), text(&blobs[1]), text(&blobs[2])];
-    if binary || too_large {
-        for side in [&mut base, &mut ours, &mut theirs] {
-            if side.is_some() {
-                *side = Some(String::new());
+        blob.as_ref().map(|bytes| {
+            if skip_text {
+                String::new()
+            } else {
+                String::from_utf8_lossy(bytes).into_owned()
             }
-        }
-    }
+        })
+    };
+    let [base, ours, theirs] = [text(&blobs[0]), text(&blobs[1]), text(&blobs[2])];
     Ok(GitConflictStages {
         path: crate::fs::path_to_js(&root.join(&relative)),
         relative,

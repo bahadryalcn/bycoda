@@ -5,6 +5,7 @@ import {
   hideEditorDraftRecovery,
   listEditorDraftRecovery,
   prepareEditorDraftRestore,
+  releaseEditorDraftRestore,
   type EditorDraftRecoveryMetadata,
   type EditorDraftRecoverySource,
   type PreparedEditorDraftRestore,
@@ -104,9 +105,17 @@ export function useEditorDraftRecovery(dependencies: Dependencies) {
       if (intention?.pending) return intention.pending;
       if (intention?.opened && !latest.current.isTargetOpen(intention.documentId)) {
         intentions.current.delete(key);
+        releaseEditorDraftRestore(intention.documentId);
         intention = undefined;
       }
       if (!intention) {
+        // Restored tabs that were closed since no longer need their remembered target.
+        if (intentions.current.size >= 64)
+          for (const [other, value] of intentions.current)
+            if (value.opened && !value.pending && !latest.current.isTargetOpen(value.documentId)) {
+              intentions.current.delete(other);
+              releaseEditorDraftRestore(value.documentId);
+            }
         if (intentions.current.size >= 64) {
           setErrors((previous) => new Set(previous).add(key));
           return Promise.reject(new Error("Recovery capacity reached"));
@@ -177,7 +186,9 @@ export function useEditorDraftRecovery(dependencies: Dependencies) {
       setPendingKeys((previous) => new Set(previous).add(key));
       try {
         await hideEditorDraftRecovery(source);
+        const forgotten = intentions.current.get(key);
         intentions.current.delete(key);
+        if (forgotten) releaseEditorDraftRestore(forgotten.documentId);
         if (mounted.current) {
           setRecords((previous) => previous.filter((row) => editorDraftRecoveryKey(row) !== key));
           setErrors((previous) => {

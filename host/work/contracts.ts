@@ -33,4 +33,8 @@ export interface WorkCallbacks {
   /** Existing external run accounting; exact identities allow deduplication. */
   externalRunning(): Promise<Array<WorkReceipt & { projectId?: string }>>;
   projectConcurrency?(projectId: string): Promise<number | undefined>;
+  /** Whether the Host tick may dispatch this pending record. False for a record only its
+   * producer can launch while that producer is not launching it, so the tick neither
+   * reserves nor rewrites it every pass. */
+  schedulable?(work: WorkRecord): boolean;
 }

@@ -61,7 +61,14 @@ export interface PhysicalStoreAdmission {
   guardedMove?(
     from: string,
     to: string,
-  ): Promise<{ path: string; recoveryPath: string; receiptPath: string; warning?: string | null }>;
+  ): Promise<{
+    path: string;
+    recoveryPath: string;
+    receiptPath: string;
+    /** False after a clean move; absent on older artifacts, which always kept the recovery copy. */
+    recoveryRetained?: boolean;
+    warning?: string | null;
+  }>;
   openRegistry(protectedRoot: string): PhysicalRegistry;
   /** Shared Core location derivation only; caller establishes canonical provenance. */
   registryRootForDatabase(canonicalAbsDbPath: string): string;

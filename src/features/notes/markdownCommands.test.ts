@@ -47,6 +47,12 @@ describe("line formatting", () => {
     expect(run("heading", "### Ti|tle")).toBe("Ti|tle");
   });
 
+  it("handles lines that contain a Unicode line or paragraph separator", () => {
+    expect(run("bullet", "a b|")).toBe("- a b|");
+    expect(run("heading", "# a b|")).toBe("## a b|");
+    expect(run("quote", "> a b|")).toBe("a b|");
+  });
+
   it("turns the selected lines into a list and back", () => {
     expect(run("bullet", "{one\ntwo}")).toBe("{- one\n- two}");
     expect(run("bullet", "{- one\n- two}")).toBe("{one\ntwo}");

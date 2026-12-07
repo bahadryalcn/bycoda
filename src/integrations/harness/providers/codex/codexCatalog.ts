@@ -48,9 +48,10 @@ const REASONING_LABELS: Record<string, string> = {
 
 let inflight: Promise<void> | null = null;
 
-export function refreshCodexCatalog(): Promise<void> {
+/** `accountId` is the default account the window named; the Host cannot read the window's list. */
+export function refreshCodexCatalog(accountId?: string): Promise<void> {
   if (inflight) return inflight;
-  inflight = discoverCodexModels()
+  inflight = discoverCodexModels(undefined, accountId)
     .then((models) => applyProbedCatalog("codex", models))
     .finally(() => {
       inflight = null;
@@ -58,7 +59,10 @@ export function refreshCodexCatalog(): Promise<void> {
   return inflight;
 }
 
-export async function discoverCodexModels(workingDirectory?: string): Promise<AgentModel[]> {
+export async function discoverCodexModels(
+  workingDirectory?: string,
+  accountId?: string,
+): Promise<AgentModel[]> {
   const { path } = await resolveCodexBinary();
   const cwd = workingDirectory ?? (await homeDir());
   const probeId = `${PROBE_ID}-${crypto.randomUUID()}`;
@@ -90,7 +94,9 @@ export async function discoverCodexModels(workingDirectory?: string): Promise<Ag
   return withProviderRetirement(
     async () => {
       // The catalog depends on the signed-in account; probe the session account.
-      const account = defaultHarnessAccount("codex");
+      const account = accountId
+        ? { provider: "codex" as const, id: accountId }
+        : defaultHarnessAccount("codex");
       await spawnChild(probeProcess, path, ["app-server"], cwd, account, "codex");
       return await withTimeout(
         DISCOVERY_TIMEOUT_MS,

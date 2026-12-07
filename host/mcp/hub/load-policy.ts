@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { copyFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { readStateFile, writeFileAtomic } from "../../storage/atomic-write";
@@ -71,6 +71,9 @@ export async function writeLoadingPolicy(
       throw new Error("The MCP loading policy changed; reload and try again.");
     const saved = { ...next, revision: current.revision + 1 };
     await mkdir(join(dataDir, "mcp-hub"), { recursive: true });
+    // Keep the damaged file as evidence before the repair replaces it; an unreadable file
+    // cannot be copied, and the repair still proceeds.
+    if (current.corrupt) await copyFile(file, `${file}.corrupt`).catch(() => undefined);
     await writeFileAtomic(file, JSON.stringify(saved, null, 2));
     return saved;
   })();

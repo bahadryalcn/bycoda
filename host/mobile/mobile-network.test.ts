@@ -28,6 +28,16 @@ afterEach(() => {
   vi.resetModules();
 });
 
+it("serves a cached adapter snapshot until it is invalidated", async () => {
+  const { currentNetworkInterfaces, invalidateNetworkInterfaces } =
+    await import("./mobile-network");
+  expect(currentNetworkInterfaces()["Wi-Fi"]).toHaveLength(1);
+  networkInterfaces.mockReturnValue({});
+  expect(currentNetworkInterfaces()["Wi-Fi"]).toHaveLength(1);
+  invalidateNetworkInterfaces();
+  expect(currentNetworkInterfaces()["Wi-Fi"]).toBeUndefined();
+});
+
 it.each([
   ['{"Ethernet":"Public"}\r\n', true],
   ['{"Ethernet":"Private"}\r\n', false],

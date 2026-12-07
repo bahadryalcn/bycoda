@@ -72,8 +72,8 @@ export async function fingerprintPaths(
         break;
       }
     }
-    // Drain the batch before propagating an error into the Git fallback, so
-    // failed reads cannot leave extra I/O running alongside its next batch.
+    // Drain the batch before propagating an error, so failed reads cannot
+    // leave extra I/O running after the fingerprint gives up.
     const contents = await Promise.all(reads.map(({ result }) => result));
     for (let index = 0; index < reads.length; index++) {
       // The old implementation adds the name even if reading then fails.
@@ -140,36 +140,41 @@ export async function workspaceFingerprint(
   // files its worker changed, so other sessions' edits elsewhere cannot void
   // its independent review. Without attribution it keeps the strict snapshot.
   if (attributed) return await scopedFingerprint(hash.update("attributed\0"), cwd, attributed);
+  let untracked: string[] | undefined;
   try {
     const tree = await git(cwd, ["rev-parse", "HEAD^{tree}"]);
     hash.update(tree).update(await git(cwd, ["diff", "--binary", "HEAD"]));
-    const untracked = await git(cwd, ["ls-files", "--others", "--exclude-standard"]);
-    if (
-      !(await fingerprintPaths(hash, cwd, untracked.split(/\r?\n/).filter(Boolean).sort(), {
-        entries: 0,
-        bytes: 0,
-      }))
-    )
-      return undefined;
+    // -z: without it Git quotes and octal-escapes non-ASCII names, which then do not exist on disk.
+    untracked = (await git(cwd, ["ls-files", "--others", "--exclude-standard", "-z"]))
+      .split("\0")
+      .filter(Boolean)
+      .sort();
+  } catch {
+    // Not a Git checkout (or Git failed): the bounded walk below decides.
+  }
+  // Git answered, so this is a repository: a failed path read is not a reason for the non-Git walk.
+  if (untracked) {
+    const complete = await fingerprintPaths(hash, cwd, untracked, { entries: 0, bytes: 0 }).catch(
+      () => false,
+    );
+    return complete ? hash.digest("hex") : undefined;
+  }
+  // A non-Git project may be a small report/artifact folder. Keep this
+  // fallback bounded so large projects cannot stall the scheduler.
+  const pending = [""];
+  const budget = { entries: 0, bytes: 0 };
+  try {
+    while (pending.length) {
+      const directory = pending.pop()!;
+      const names = (await readdir(join(cwd, directory)))
+        .sort()
+        .filter((name) => ![".git", "node_modules", "temp"].includes(name))
+        .map((name) => join(directory, name));
+      if (!(await fingerprintPaths(hash, cwd, names, budget, pending))) return undefined;
+    }
     return hash.digest("hex");
   } catch {
-    // A non-Git project may be a small report/artifact folder. Keep this
-    // fallback bounded so large projects cannot stall the scheduler.
-    const pending = [""];
-    const budget = { entries: 0, bytes: 0 };
-    try {
-      while (pending.length) {
-        const directory = pending.pop()!;
-        const names = (await readdir(join(cwd, directory)))
-          .sort()
-          .filter((name) => ![".git", "node_modules", "temp"].includes(name))
-          .map((name) => join(directory, name));
-        if (!(await fingerprintPaths(hash, cwd, names, budget, pending))) return undefined;
-      }
-      return hash.digest("hex");
-    } catch {
-      return undefined;
-    }
+    return undefined;
   }
 }
 

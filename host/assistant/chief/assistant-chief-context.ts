@@ -516,12 +516,24 @@ export function createAssistantChiefContext(
       const completedOperation = await read<Operation>(key);
       if (compactBefore && !completedOperation?.compaction)
         throw new Error("Chief compaction completion was not recorded.");
-      const actions = chiefActions(response.text);
+      // The reply is in hand, so a malformed one is a known outcome (no actions), not an
+      // uncertain transport failure: it stays in the journal and supervision keeps running.
+      let actions: ReturnType<typeof chiefActions> = [];
+      let reads: ReturnType<typeof chiefReadRequests> = [];
+      try {
+        const decision = response.text
+          .trim()
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/, "");
+        actions = chiefActions(decision);
+        reads = chiefReadRequests(decision);
+      } catch {
+        actions = [];
+        reads = [];
+      }
       const result: Result = {
         actions,
-        ...(chiefReadRequests(response.text).length
-          ? { reads: chiefReadRequests(response.text) }
-          : {}),
+        ...(reads.length ? { reads } : {}),
         ...(response.tokens === undefined ? {} : { tokens: response.tokens }),
       };
       await store.transaction(async () => {

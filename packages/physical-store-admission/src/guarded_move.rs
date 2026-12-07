@@ -36,24 +36,53 @@ pub(crate) fn sync_dir(dir: &Dir) -> io::Result<()> {
     dir.open(".")?.sync_all()
 }
 
-fn same_copy(source: &[SnapshotEntry], copy: &[SnapshotEntry]) -> bool {
-    source.len() == copy.len()
-        && source.iter().zip(copy).all(|(a, b)| {
-            let same = a.path == b.path
-                && a.kind == b.kind
-                && a.data == b.data
-                && a.modified == b.modified
-                && (a.kind == 2 || a.permissions == b.permissions)
-                && (a.kind != 1 || a.size == b.size);
-            #[cfg(windows)]
-            {
-                same && a.security == b.security
+/// A destination filesystem stores timestamps at its own granularity (1 s on HFS+ and old ext,
+/// 2 s on FAT), so a staged copy counts as having the source's time within that span.
+fn same_modified(
+    a: &Option<cap_std::time::SystemTime>,
+    b: &Option<cap_std::time::SystemTime>,
+) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => {
+            let (x, y) = (x.into_std(), y.into_std());
+            let gap = x.duration_since(y).unwrap_or_else(|error| error.duration());
+            gap < std::time::Duration::from_secs(2)
+        }
+        _ => a == b,
+    }
+}
+
+/// The first way the staged copy differs from the source, or `None` when it is faithful. Content,
+/// kind, size and (on Windows) ownership stay exact. The mode is compared by its read-only state
+/// because FAT, exFAT and similar mounts cannot store any other part of it.
+fn copy_difference(source: &[SnapshotEntry], copy: &[SnapshotEntry]) -> Option<&'static str> {
+    if source.len() != copy.len() {
+        return Some("entry count");
+    }
+    for (a, b) in source.iter().zip(copy) {
+        if a.path != b.path || a.kind != b.kind {
+            return Some("path or type");
+        }
+        if a.data != b.data {
+            return Some("content");
+        }
+        if !same_modified(&a.modified, &b.modified) {
+            return Some("modified time");
+        }
+        if a.kind != 2 && a.permissions.readonly() != b.permissions.readonly() {
+            return Some("permissions");
+        }
+        if a.kind == 1 && a.size != b.size {
+            return Some("size");
+        }
+        #[cfg(windows)]
+        {
+            if a.security != b.security {
+                return Some("ownership or access rules");
             }
-            #[cfg(not(windows))]
-            {
-                same
-            }
-        })
+        }
+    }
+    None
 }
 
 /// On success the original source remains in recovery under `source`. On error,
@@ -115,8 +144,10 @@ pub fn move_with_recovery(
         #[cfg(unix)]
         sync_dir(stage)?;
         let staged = snapshot_child(stage, OsStr::new("entry"))?;
-        if !same_copy(&original, &staged) {
-            return Err(io::Error::other("Staged copy differs from source"));
+        if let Some(field) = copy_difference(&original, &staged) {
+            return Err(io::Error::other(format!(
+                "Staged copy differs from source ({field})"
+            )));
         }
         check_admission()?;
         rename_no_replace_at(source, source_name, recovery, OsStr::new("source"))?;
@@ -191,4 +222,26 @@ pub fn move_with_recovery(
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_modified;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    fn at(seconds: u64, nanos: u32) -> Option<cap_std::time::SystemTime> {
+        Some(cap_std::time::SystemTime::from_std(
+            UNIX_EPOCH + Duration::new(seconds, nanos),
+        ))
+    }
+
+    #[test]
+    fn modified_time_matches_within_destination_granularity() {
+        // ext4 keeps nanoseconds; HFS+ and ext2 keep whole seconds, FAT even seconds.
+        assert!(same_modified(&at(100, 183_381_631), &at(100, 0)));
+        assert!(same_modified(&at(101, 900_000_000), &at(100, 0)));
+        assert!(!same_modified(&at(103, 0), &at(100, 0)));
+        assert!(same_modified(&None, &None));
+        assert!(!same_modified(&at(1, 0), &None));
+    }
 }

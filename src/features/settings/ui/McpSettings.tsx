@@ -807,7 +807,10 @@ function McpConnections({
         descriptionVisible
         feedback={
           hub.loading?.corrupt ? (
-            <SettingsFeedback state="error">
+            <SettingsFeedback
+              state="error"
+              action={{ label: t("Reset"), onClick: () => void hub.repairLoading() }}
+            >
               {t(
                 "The MCP loading file is unreadable, so servers load on demand. Repair it to save changes.",
               )}

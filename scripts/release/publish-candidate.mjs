@@ -94,11 +94,29 @@ export function changelogNotes(version, changelog) {
   return (core && section(core)) || section("Unreleased");
 }
 
-export function updaterMetadata(
-  candidate,
-  packages,
-  changelog = readFileSync("CHANGELOG.md", "utf8"),
-) {
+/**
+ * CHANGELOG.md of the candidate's own source commit. The publishing checkout is main's tip,
+ * which has no section for a hotfix tagged on a release branch.
+ */
+export async function sourceChangelog(token, candidate, request = api) {
+  const source = await request(
+    token,
+    `repos/${candidate.repository}/contents/CHANGELOG.md?ref=${candidate.sha}`,
+  );
+  assert(
+    source?.type === "file" &&
+      source.encoding === "base64" &&
+      typeof source.content === "string" &&
+      Number.isSafeInteger(source.size) &&
+      source.size > 0 &&
+      source.size <= 1024 * 1024,
+    "Invalid source changelog",
+  );
+  return Buffer.from(source.content, "base64").toString("utf8");
+}
+
+export function updaterMetadata(candidate, packages, changelog) {
+  assert(typeof changelog === "string", "The updater feed needs the source changelog");
   assert(isSignedChannel(candidate.channel), "Only signed packages may produce an updater feed");
   const platforms = {};
   for (const { manifest, root } of packages) {
@@ -211,15 +229,24 @@ export function previewReleasesToPrune(releases, kept = PREVIEW_RELEASES_KEPT) {
     .slice(kept);
 }
 
+/** Looks the feed up by tag: it falls off any fixed-size page of the newest releases. */
+export async function findPreviewFeed(token, repository, request = api) {
+  try {
+    const feed = await request(token, `repos/${repository}/releases/tags/${PREVIEW_FEED_TAG}`);
+    return feed?.tag_name === PREVIEW_FEED_TAG ? feed : undefined;
+  } catch (error) {
+    if (/HTTP 404/.test(error instanceof Error ? error.message : "")) return undefined;
+    throw error;
+  }
+}
+
 /**
  * Rolling `updater-feed` prerelease. The new feed is uploaded beside the old one, then
  * swapped by rename, so the feed URL is missing only between a delete and a rename.
  */
 async function publishPreviewFeed(token, candidate, packages) {
   const { repository } = candidate;
-  const releases = await api(token, `repos/${repository}/releases?per_page=100`);
-  assert(Array.isArray(releases) && releases.length <= 100, "Malformed release history");
-  let feed = releases.find((entry) => entry.tag_name === PREVIEW_FEED_TAG);
+  let feed = await findPreviewFeed(token, repository);
   if (!feed)
     feed = await mutate(token, `repos/${repository}/releases`, "POST", {
       tag_name: PREVIEW_FEED_TAG,
@@ -245,7 +272,10 @@ async function publishPreviewFeed(token, candidate, packages) {
   }
   for (const stale of assets.filter((asset) => asset.name === `${PREVIEW_FEED_ASSET}.next`))
     await mutate(token, `repos/${repository}/releases/assets/${stale.id}`, "DELETE");
-  const bytes = Buffer.from(JSON.stringify(updaterMetadata(candidate, packages), null, 2));
+  const changelog = await sourceChangelog(token, candidate);
+  const bytes = Buffer.from(
+    JSON.stringify(updaterMetadata(candidate, packages, changelog), null, 2),
+  );
   const next = await uploadAsset(token, repository, feed.id, `${PREVIEW_FEED_ASSET}.next`, bytes);
   if (current) await mutate(token, `repos/${repository}/releases/assets/${current.id}`, "DELETE");
   await mutate(token, `repos/${repository}/releases/assets/${next.id}`, "PATCH", {
@@ -451,7 +481,13 @@ async function main() {
       release,
       candidate,
       "latest.json",
-      Buffer.from(JSON.stringify(updaterMetadata(candidate, packages), null, 2)),
+      Buffer.from(
+        JSON.stringify(
+          updaterMetadata(candidate, packages, await sourceChangelog(token, candidate)),
+          null,
+          2,
+        ),
+      ),
     );
   else
     assert(

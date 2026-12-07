@@ -63,3 +63,57 @@ it("reports unavailable optional runtime without installing or broadening permis
     ),
   ).rejects.toThrow("Runtime not configured");
 });
+
+it("times out a page that keeps the frame busy and releases the Host-wide preview flag", async () => {
+  let closed: (() => void) | undefined;
+  let closes = 0;
+  const frame = {
+    parentFrame: () => ({}),
+    waitForLoadState: async () => undefined,
+    // Never answers until the browser is closed, like a frame stuck in an endless loop.
+    evaluate: () =>
+      new Promise((_, reject) => {
+        closed = () => reject(new Error("Target closed"));
+      }),
+  };
+  const page = {
+    on: () => undefined,
+    setContent: async () => undefined,
+    evaluate: async () => undefined,
+    frames: () => [frame],
+    waitForTimeout: async () => undefined,
+  };
+  const browser = {
+    newContext: async () => ({
+      route: async () => undefined,
+      routeWebSocket: async () => undefined,
+      newPage: async () => page,
+    }),
+    close: async () => {
+      closes += 1;
+      closed?.();
+    },
+  };
+  const load = async () => ({ chromium: { launch: async () => browser } }) as never;
+  await expect(
+    previewInlineVisual(
+      { title: "Busy", html: "<p>x</p>", height: 160 },
+      { width: 728, dark: true },
+      () => true,
+      load,
+      50,
+    ),
+  ).rejects.toThrow("timed out");
+  expect(closes).toBeGreaterThan(0);
+  // The flag is free again: a later preview is not refused as already running.
+  await expect(
+    previewInlineVisual(
+      { title: "Next", html: "x", height: 160 },
+      { width: 728, dark: true },
+      () => true,
+      async () => {
+        throw Error("Runtime not configured");
+      },
+    ),
+  ).rejects.toThrow("Runtime not configured");
+});

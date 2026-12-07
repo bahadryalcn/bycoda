@@ -1,5 +1,22 @@
 import { expect, it } from "vitest";
-import { voiceGlobalToolAllowed, voiceThreadToolAllowed } from "./voiceToolScope";
+import {
+  voiceGlobalToolAllowed,
+  voiceRoomRelayAction,
+  voiceThreadToolAllowed,
+} from "./voiceToolScope";
+it("relays every Global remote and social-send tool to the Room dispatcher", () => {
+  for (const action of [
+    "remote.grants.list",
+    "remote.call",
+    "remote.result",
+    "social.send.propose",
+    "social.send.status",
+  ]) {
+    expect(voiceGlobalToolAllowed("conversation", action)).toBe(true);
+    expect(voiceRoomRelayAction(action)).toBe(true);
+  }
+  expect(voiceRoomRelayAction("tasks.list")).toBe(false);
+});
 it("allows approved cross-session control only with an explicit project scope", () => {
   for (const action of ["sessions.message", "sessions.cancel"]) {
     expect(voiceThreadToolAllowed("conversation", action)).toBe(true);

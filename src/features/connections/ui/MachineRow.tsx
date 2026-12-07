@@ -151,7 +151,13 @@ export function MachineRow({
   const connection = useMachineConnection(machine, probed);
   const routes = useMachineRouteSummary(machine, probed);
   const canPairAgain = Boolean(machine.ssh) && connection.refused && connection.enabled;
-  const canUpdate = !canPairAgain && Boolean(machine.ssh) && needsUpdate && connection.enabled;
+  // An outdated Host can still report the probed capabilities; a request that met an
+  // unknown method marks it "update" too, and only this button reinstalls it.
+  const canUpdate =
+    !canPairAgain &&
+    Boolean(machine.ssh) &&
+    (needsUpdate || connection.status === "update") &&
+    connection.enabled;
   const canReconnect =
     !canPairAgain &&
     !canUpdate &&

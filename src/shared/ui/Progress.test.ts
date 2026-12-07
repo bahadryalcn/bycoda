@@ -2,6 +2,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { setLanguagePreference } from "../i18n";
 import { Progress } from "./Progress";
 import { Meter } from "./Meter";
 import { UsageMeter } from "./UsageMeter";
@@ -72,6 +73,24 @@ describe("measure jobs", () => {
       }),
     );
     expect(unknown.querySelector('[role="meter"]')).toBeNull();
+  });
+
+  it("formats the legend and limit with the app language, not en-US", async () => {
+    await setLanguagePreference("de");
+    try {
+      const meter = render(
+        createElement(UsageMeter, {
+          label: "Budget",
+          limit: 2_000_000.5,
+          decimals: 1,
+          segments: [{ id: "used", label: "Used", value: 1_234_567.5 }],
+        }),
+      );
+      expect(meter.textContent).toContain("1.234.567,5");
+      expect(meter.textContent).not.toContain("1,234,567.5");
+    } finally {
+      await setLanguagePreference("en");
+    }
   });
 });
 

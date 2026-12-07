@@ -247,7 +247,15 @@ export async function gitMergeReview(cwd: string, input: Review): Promise<Review
       sourceSha,
     ]).then(
       () => undefined,
-      (error: { stdout?: string }) => String(error.stdout ?? ""),
+      (error: { code?: unknown; stdout?: string; stderr?: string; message?: string }) => {
+        if (error.code === 1) return String(error.stdout ?? "");
+        // Git before 2.38 has no --write-tree (usage, exit 129); unrelated histories exit 128.
+        if (error.code === 129) throw new Error("Merge previews need Git 2.38 or newer.");
+        const detail = String(error.stderr || error.message || "").trim();
+        throw new Error(
+          `Merge preview failed: ${scrubRuntimeLogText(detail, 500) || "git merge-tree"}`,
+        );
+      },
     );
     if (conflict !== undefined) {
       const files = conflict.split("\n").slice(1).filter(Boolean);

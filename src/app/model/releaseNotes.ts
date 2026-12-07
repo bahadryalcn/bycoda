@@ -1,5 +1,8 @@
 import bundledChangelog from "../../../CHANGELOG.md?raw";
+import { t, type BoundFormat } from "../../shared/i18n";
 import { appName } from "../../shared/lib/appName";
+
+type Translate = typeof t;
 
 export type ReleaseNotesTabSource = {
   version: string;
@@ -11,12 +14,16 @@ export type ReleaseNotesDocument = {
 };
 
 export function releaseNotesTitle(version: string): string {
-  return releaseNotesTitleForName(version, appName());
+  return releaseNotesTitleForName(version, appName(), t);
 }
 
-/** Release title using the caller's reactive product name. */
-export function releaseNotesTitleForName(version: string, name: string): string {
-  return `What's new in ${name} ${version}`;
+/** Release title using the caller's reactive product name and `useT()` translator. */
+export function releaseNotesTitleForName(
+  version: string,
+  name: string,
+  translate: Translate,
+): string {
+  return translate("What's new in {p0}", { p0: `${name} ${version}` });
 }
 
 export function releaseNotesForVersion(
@@ -74,25 +81,16 @@ export function presentReleaseNotes(
   };
 }
 
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
-export function formatReleaseDate(iso: string): string {
+/** `format` is the caller's `useFormat()` in render, so the date follows a language change. */
+export function formatReleaseDate(
+  iso: string,
+  { formatDate }: Pick<BoundFormat, "formatDate">,
+): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match) return iso;
-  const month = MONTHS[Number(match[2]) - 1];
-  if (!month) return iso;
-  return `${Number(match[3])} ${month} ${match[1]}`;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  // Reject dates that roll over (month 13, day 31 of a short month).
+  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return iso;
+  return formatDate(date, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }

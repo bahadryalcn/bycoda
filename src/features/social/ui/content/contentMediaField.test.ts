@@ -339,3 +339,15 @@ it("reports attachment work to the owner so save and close cannot race it", asyn
   expect(onBusyChange.mock.calls.map(([value]) => value)).toEqual([true, false]);
   expect(onChange.mock.calls[0]?.[0]).toMatchObject([{ media: { uploadId: "pending" } }]);
 });
+
+it("refuses a pick with an oversized file before uploading any of it", async () => {
+  const big = png("big.png");
+  Object.defineProperty(big, "size", { value: 6 * 1024 * 1024 });
+  render();
+  choose(mp4(), big);
+  await flush();
+  expect(text()).toContain("Images can be at most 5 MiB.");
+  expect(uploadVideo).not.toHaveBeenCalled();
+  expect(upload).not.toHaveBeenCalled();
+  expect(onChange).not.toHaveBeenCalled();
+});

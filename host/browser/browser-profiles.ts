@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { isBrowserDevelopmentAddress } from "../../src/shared/lib/browserProfile";
 import { withTimeout } from "../../src/shared/lib/withTimeout";
+import { truncateCodeUnits } from "../../src/shared/lib/text/truncate";
 import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
 import { RECORDING_FPS_OPTIONS } from "./browser-recording";
 import {
@@ -96,10 +97,18 @@ const initial: Settings = {
 type StoredProfile = Settings["profiles"][number];
 const keyOf = (name: string) => name.normalize("NFKC").toLowerCase();
 /** "Chrome – Personal": the short browser name and the profile's own name, without control characters. */
-function importedName({ browserName, profileName }: BrowserSource) {
+export function importedName({
+  browserName,
+  profileName,
+}: Pick<BrowserSource, "browserName" | "profileName">) {
   const browser = browserName.replace(/^(Google|Microsoft|Mozilla) /, "");
   const profile = profileName.replace(/\p{C}/gu, "").trim();
-  return `${browser}${profile && profile !== browser ? ` – ${profile}` : ""}`.slice(0, 60).trim();
+  // The stored name is limited in UTF-16 units; a cut must not leave half a surrogate pair,
+  // which the settings schema rejects when the file is read again.
+  return truncateCodeUnits(
+    `${browser}${profile && profile !== browser ? ` – ${profile}` : ""}`,
+    60,
+  ).trim();
 }
 const summary = ({ id, name, agents }: StoredProfile) => ({ id, name, agents });
 
@@ -273,9 +282,11 @@ export class BrowserProfiles {
       let unused = name;
       for (let number = 2; unique && taken(unused); number++) {
         const suffix = ` ${number}`;
-        unused = `${name.slice(0, 60 - suffix.length).trimEnd()}${suffix}`;
+        unused = `${truncateCodeUnits(name, 60 - suffix.length).trimEnd()}${suffix}`;
       }
       if (taken(unused)) throw new Error("Choose a unique browser profile name.");
+      // Never write a name the next read of the file would reject.
+      unused = nameSchema.parse(unused);
       return {
         ...settings,
         profiles: [

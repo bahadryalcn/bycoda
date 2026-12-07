@@ -319,11 +319,23 @@ export function useSessionStop(deps: SessionStopDeps) {
       if (
         !session ||
         session.continuingElsewhere ||
-        hostSessionBinding(session) ||
-        remoteSessionProject(session) ||
+        crewManagedSession(sessionId) ||
         orchestrator.forSession(sessionId)
       )
         throw new Error("Session stop owner is unavailable in this window.");
+      if (hostSessionBinding(session) || remoteSessionProject(session)) {
+        // A Host turn: the pane also ends a message it is still preparing, and the
+        // Host's answer settles the Room request (both share one Stop per run).
+        remoteSessionActions(sessionId)?.stop();
+        await stopWithoutPane(sessionId, session, () =>
+          toast.show({
+            id: `host-stop:${sessionId}`,
+            tone: "warning",
+            title: t("Could not stop it. Try again."),
+          }),
+        );
+        return;
+      }
       await onStop(sessionId, false, undefined, true);
     },
     [onStop, sessionsRef],

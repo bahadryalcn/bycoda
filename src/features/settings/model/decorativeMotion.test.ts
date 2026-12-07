@@ -16,6 +16,8 @@ import {
   saveFollowSystemMotionEnabled,
   subscribeDecorativeMotion,
   motionWindowVisible,
+  savedMotionChoice,
+  clearDecorativeMotionChoice,
 } from "./decorativeMotion";
 
 let reduced = false;
@@ -229,6 +231,18 @@ describe("high refresh displays", () => {
     reduced = false;
     vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     expect(audioFeedbackMotionEnabled()).toBe(false);
+  });
+
+  it("restores the automatic off default instead of storing animations on", () => {
+    subscribe();
+    noteDisplayRefreshRate(240);
+    saveDecorativeMotionEnabled(true);
+    expect(decorativeMotionEnabled()).toBe(true);
+    clearDecorativeMotionChoice(); // What "Reset motion" and Restore defaults call.
+    expect(localStorage.getItem(DECORATIVE_MOTION_KEY)).toBeNull();
+    expect(savedMotionChoice()).toBeUndefined();
+    expect(loadDecorativeMotionEnabled()).toBe(false);
+    expect(decorativeMotionEnabled()).toBe(false);
   });
 
   it("plays a chosen background at 240 Hz but honors an explicit off and reduced motion", () => {

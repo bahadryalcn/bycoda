@@ -598,6 +598,7 @@ export class GitTurnHistory implements TurnGitHistory {
       .split("\0")
       .filter(Boolean);
     const result: SourceEntry[] = [];
+    const manifest = new Map(snapshot.paths.map((entry) => [entry.path, entry.fingerprint]));
     const parsed = rows.map((row) => {
       const match = /^(100644|100755|120000) blob ([a-f0-9]+)\t([\s\S]+)$/.exec(row);
       if (!match) throw new Error("Invalid worktree snapshot");
@@ -622,7 +623,7 @@ export class GitTurnHistory implements TurnGitHistory {
         throw new Error("Truncated captured blob stream");
       offset = end + 2 + length;
       const fingerprint = digest(Buffer.concat([Buffer.from(`${mode}\0`), bytes]));
-      if (!snapshot.paths.some((entry) => entry.path === path && entry.fingerprint === fingerprint))
+      if (manifest.get(path) !== fingerprint)
         throw new Error("Snapshot manifest does not match Git content");
       result.push({ path, mode, bytes, kind: mode === "120000" ? "symlink" : "file", fingerprint });
     }

@@ -1,6 +1,7 @@
 import { accountBlockedReason } from "../blockedReason";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { HostProject } from "../../../../connections/public/protocol";
+import { classifyCommandFailure } from "../../../../connections/public/connections";
 import { presentRemoteError } from "../../../../connections/public/remoteFailure";
 import { t } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
@@ -333,8 +334,17 @@ function Composer({
       );
       showReceipt(store, job);
     } catch (cause) {
+      // A Host that refused the request (opted-out contact, suppression, missing capability)
+      // created no job, so there is nothing to check: release the attempt instead of locking it.
+      // Anything short of a definitive refusal may have queued a job and stays uncertain.
+      const refused =
+        !!store.read().attempt?.sendAttempted && classifyCommandFailure(cause) === "definitive";
       store.update({
-        ...(store.read().attempt?.sendAttempted ? { feedback: "uncertain" as const } : {}),
+        ...(refused
+          ? { attempt: undefined, feedback: "notQueued" as const }
+          : store.read().attempt?.sendAttempted
+            ? { feedback: "uncertain" as const }
+            : {}),
         ...failureOf(cause, t("Could not send this message. Try again.")),
       });
     } finally {

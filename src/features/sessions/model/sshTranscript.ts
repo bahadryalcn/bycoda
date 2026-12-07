@@ -28,6 +28,15 @@ function commandStatus(receipt: SshActivity): string {
   }
 }
 
+type CachedBlock = { t: ReturnType<typeof useT>; block: Block };
+
+/**
+ * The tool block built for a polled receipt row, per owning block id. The poll keeps a row's
+ * identity until its content changes, so reusing the block keeps settled turns identical across
+ * streamed frames and lets the transcript cache skip regrouping them.
+ */
+const receiptBlocks = new WeakMap<SshActivity, Map<string, CachedBlock>>();
+
 /** Project desktop-owned SSH observations into the ordinary, read-only tool trail. */
 export function sshTranscript(
   blocks: Block[],
@@ -57,6 +66,11 @@ export function sshTranscript(
     while (end < result.length && result[end]!.role !== "user") end += 1;
     // Keep the command in the activity trail above the agent's closing response.
     while (end > owner + 1 && result[end - 1]!.role === "assistant") end -= 1;
+    const cached = receiptBlocks.get(receipt)?.get(id);
+    if (cached && cached.t === t) {
+      result.splice(end, 0, cached.block);
+      continue;
+    }
     const status = commandStatus(receipt);
     const detail =
       status === "interrupted"
@@ -64,7 +78,7 @@ export function sshTranscript(
         : status === "failed" && receipt.exitCode != null
           ? t("failed (exit code {p0})", { p0: receipt.exitCode })
           : undefined;
-    result.splice(end, 0, {
+    const block: Block = {
       id,
       role: "tool",
       text: receipt.command,
@@ -80,7 +94,11 @@ export function sshTranscript(
           inspection: { kind: "command", text: receipt.command },
         },
       },
-    });
+    };
+    let perOwner = receiptBlocks.get(receipt);
+    if (!perOwner) receiptBlocks.set(receipt, (perOwner = new Map()));
+    perOwner.set(id, { t, block });
+    result.splice(end, 0, block);
   }
   return result.length === blocks.length ? blocks : result;
 }

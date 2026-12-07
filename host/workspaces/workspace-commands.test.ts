@@ -99,6 +99,28 @@ async function managedDeliverySetup(startMutation?: WorkspaceCommandDelivery["st
   return { commands, registry, service, project, tree, git, projects };
 }
 
+it("lists and diffs commit files with non-ASCII names by their real names", async () => {
+  const { commands, project, git } = await managedDeliverySetup();
+  const names = ["café.md", "日本語 notes.md", "plain.md"];
+  for (const name of names) await writeFile(join(project, name), `${name}\n`);
+  git(project, "add", "-A");
+  git(project, "commit", "-q", "-m", "names");
+  const sha = git(project, "rev-parse", "HEAD");
+  const files = (await commands.run("git_commit_files", { cwd: project, sha })) as Array<{
+    relative: string;
+    additions: number;
+  }>;
+  expect(files.map((file) => file.relative).sort()).toEqual([...names].sort());
+  expect(files.every((file) => file.additions === 1)).toBe(true);
+  expect(
+    await commands.run("git_commit_file_diff", { cwd: project, sha, relative: "café.md" }),
+  ).toMatchObject({
+    original: "",
+    current: "café.md\n",
+    status: "added",
+  });
+});
+
 it("generates commit context from working changes without staging and prefers a populated index", async () => {
   const { commands, tree, git } = await managedDeliverySetup();
   const tracked = join(tree, "tracked.txt");
@@ -373,6 +395,48 @@ it.each([false, true])(
     );
   },
 );
+
+it("keeps a leading byte-order mark through a read and a save", async () => {
+  const { projects, commands } = await setup();
+  const path = join(projects[104].cwd, "bom.ps1");
+  await writeFile(path, Buffer.from([0xef, 0xbb, 0xbf, ...Buffer.from("Write-Host 'Größe'\n")]));
+  const text = String(await commands.run("read_text_file", { path }));
+  expect(text.startsWith("﻿")).toBe(true);
+  await commands.run("write_text_file", { path, content: `${text}# edited\n` });
+  const saved = await readFile(path);
+  expect([...saved.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+});
+
+it("copies a folder with its relative symbolic links unchanged", async () => {
+  const { projects, commands } = await setup();
+  const cwd = projects[104].cwd;
+  const site = join(cwd, "site");
+  await mkdir(join(site, "v2"), { recursive: true });
+  await writeFile(join(site, "v2", "index.html"), "page");
+  await symlink("v2", join(site, "current"), "dir");
+  await commands.run("copy_path", { from: site, destParent: cwd });
+  const copy = join(cwd, "site copy");
+  expect(await readlink(join(copy, "current"))).toBe("v2");
+  expect(await readFile(join(copy, "current", "index.html"), "utf8")).toBe("page");
+});
+
+// #1526: deleting a CLAUDE.md link to AGENTS.md deleted AGENTS.md.
+it("deletes, renames and moves a symbolic link itself, never its target", async () => {
+  const { projects, commands } = await setup();
+  const cwd = projects[104].cwd;
+  const target = join(cwd, "AGENTS.md");
+  await writeFile(target, "rules");
+  await mkdir(join(cwd, "docs"), { recursive: true });
+  await symlink("AGENTS.md", join(cwd, "CLAUDE.md"), "file");
+  await commands.run("rename_path", { path: join(cwd, "CLAUDE.md"), name: "GEMINI.md" });
+  expect(await readlink(join(cwd, "GEMINI.md"))).toBe("AGENTS.md");
+  await commands.run("move_path", { from: join(cwd, "GEMINI.md"), destParent: join(cwd, "docs") });
+  expect(await readlink(join(cwd, "docs", "GEMINI.md"))).toBe("AGENTS.md");
+  await symlink("AGENTS.md", join(cwd, "CLAUDE.md"), "file");
+  await commands.run("delete_path", { path: join(cwd, "CLAUDE.md") });
+  await expect(readlink(join(cwd, "CLAUDE.md"))).rejects.toThrow();
+  expect(await readFile(target, "utf8")).toBe("rules");
+});
 
 it("does not mistake an existing hard-link name for a case-insensitive spelling alias", async () => {
   const { projects, commands } = await setup();

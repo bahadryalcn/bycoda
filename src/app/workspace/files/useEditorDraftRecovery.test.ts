@@ -5,12 +5,18 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useEditorDraftRecovery, editorDraftRecoveryKey } from "./useEditorDraftRecovery";
 import type { EditorDraftRecoveryMetadata } from "../../../features/files/data/editorDraftRecovery";
 
-const bridge = vi.hoisted(() => ({ list: vi.fn(), prepare: vi.fn(), hide: vi.fn() }));
+const bridge = vi.hoisted(() => ({
+  list: vi.fn(),
+  prepare: vi.fn(),
+  hide: vi.fn(),
+  release: vi.fn(),
+}));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true }));
 vi.mock("../../../features/files/data/editorDraftRecovery", () => ({
   listEditorDraftRecovery: bridge.list,
   hideEditorDraftRecovery: bridge.hide,
   prepareEditorDraftRestore: bridge.prepare,
+  releaseEditorDraftRestore: bridge.release,
 }));
 const row = (id = "source") =>
   ({
@@ -182,9 +188,12 @@ it("retains accepted copy identity across open failure but creates a fresh copy 
   await act(async () => result.restore(row()));
   const id = bridge.prepare.mock.calls[0][1].documentId;
   expect(bridge.prepare.mock.calls[1][1].documentId).toBe(id);
+  expect(bridge.release).not.toHaveBeenCalled();
   openTargets.clear();
   await act(async () => result.restore(row()));
   expect(bridge.prepare.mock.calls[2][1].documentId).not.toBe(id);
+  // The closed tab's preparation is released, so it cannot crowd out an open one.
+  expect(bridge.release).toHaveBeenCalledWith(id);
 });
 it("rechecks current concealment after preparation before opening and preserves the source catalog", async () => {
   await mount();

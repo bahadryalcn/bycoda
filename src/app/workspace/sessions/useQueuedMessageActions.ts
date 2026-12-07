@@ -210,9 +210,14 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
     const attempt = (retryAttempts.current.get(sessionId) ?? 0) + 1;
     retryAttempts.current.set(sessionId, attempt);
     const delay = Math.min(QUEUE_RETRY_MS * 2 ** (attempt - 1), QUEUE_RETRY_MAX_MS);
-    retryAfter.current.set(sessionId, Date.now() + delay);
+    const now = Date.now();
+    retryAfter.current.set(sessionId, now + delay);
+    // One wake-up serves every chat: arm it for the earliest pending backoff, so
+    // another chat's retry never drops this one's wake-up.
+    let due = now + delay;
+    for (const at of retryAfter.current.values()) if (at > now && at < due) due = at;
     window.clearTimeout(retryTimer.current);
-    retryTimer.current = window.setTimeout(() => setRetryTick((value) => value + 1), delay);
+    retryTimer.current = window.setTimeout(() => setRetryTick((value) => value + 1), due - now);
     return attempt;
   }, []);
 
@@ -294,6 +299,12 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
         continue;
       }
       hostWaitSince.current.delete(session.id);
+      const retryWait = (retryAfter.current.get(session.id) ?? 0) - Date.now();
+      if (retryWait > 0 && autoSendMode(session, sessions)) {
+        // Still inside its backoff: wake the drain when it ends, since the shared
+        // wake-up may serve an earlier retry of another chat.
+        timers.push(window.setTimeout(() => setRetryTick((value) => value + 1), retryWait));
+      }
       if (
         !autoSendMode(session, sessions) ||
         !sharedLocalQueueReady(session.id) ||

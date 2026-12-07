@@ -12,6 +12,30 @@ HOST_PORT=${BYCODA_HOST_PORT:-3776}
 ARCHIVE=${BYCODA_HOST_ARCHIVE:-}
 NO_SERVICE=${BYCODA_HOST_NO_SERVICE:-0}
 STAGE_ONLY=${BYCODA_HOST_STAGE_ONLY:-0}
+TMP=
+OLD_RUNTIME=
+# Set while the replaced runtime's service is being swapped for the new one.
+ROLLBACK=0
+# A failed update must leave the previous Host serving: point the launcher back at the
+# previous runtime and register its service again, as the Windows installer does.
+on_exit() {
+  STATUS=$?
+  if [ "$ROLLBACK" = 1 ] && [ "$STATUS" -ne 0 ]; then
+    ROLLBACK=0
+    if [ -x "$OLD_RUNTIME/bycoda-host" ]; then
+      { printf '%s\n' "$OLD_RUNTIME" > "$BASE/runtime-path.rollback" && mv "$BASE/runtime-path.rollback" "$BASE/runtime-path"; } || true
+      "$ENTRY" service uninstall --preserve-mode >/dev/null 2>&1 || true
+      if [ -n "$ARCHIVE" ]; then
+        "$ENTRY" service install --port "$HOST_PORT" >/dev/null 2>&1 || true
+      else
+        "$ENTRY" service install --ssh-setup --port "$HOST_PORT" >/dev/null 2>&1 || true
+      fi
+    fi
+  fi
+  [ -z "$TMP" ] || rm -rf "$TMP"
+  return "$STATUS"
+}
+trap on_exit EXIT
 
 if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
   [ -n "$ARCHIVE" ] || [ -n "$RELEASE" ] || { echo 'bycoda host distribution is not configured. Set BYCODA_HOST_RELEASE_URL when building the desktop, or install an bycoda host package manually.' >&2; exit 1; }
@@ -20,13 +44,12 @@ if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
   FILE="bycoda-host-$OS-$ARCH.tar.gz"
   mkdir -p "$BASE/runtime"
   TMP=$(mktemp -d "$BASE/runtime/.install.XXXXXXXX")
-  trap 'rm -rf "$TMP"' EXIT
   trap 'exit 130' HUP INT TERM
   download() {
     if command -v curl >/dev/null 2>&1; then
-      curl --proto '=https' --proto-redir '=https' -fLsS --connect-timeout 15 --max-time 180 "$1" -o "$2"
+      curl --proto '=https' --proto-redir '=https' -fLsS --connect-timeout 15 --speed-limit 10240 --speed-time 60 "$1" -o "$2"
     elif command -v wget >/dev/null 2>&1; then
-      wget --https-only --timeout=180 -q -O "$2" "$1"
+      wget --https-only --timeout=180 -nv -O "$2" "$1"
     else
       echo 'Install curl or wget on this host and reconnect.' >&2; exit 1
     fi
@@ -34,7 +57,7 @@ if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
   if [ -n "$ARCHIVE" ]; then
     cp "$ARCHIVE" "$TMP/$FILE" && cp "$ARCHIVE.sha256" "$TMP/checksum" || { echo 'The bundled bycoda Host package is missing.' >&2; exit 1; }
   elif ! download "$RELEASE/$FILE" "$TMP/$FILE" || ! download "$RELEASE/$FILE.sha256" "$TMP/checksum"; then
-    echo "The bycoda Host package for version $VERSION is unavailable. Install a bycoda release that includes host packages." >&2; exit 1
+    echo "Could not download the bycoda Host package for version $VERSION from $RELEASE. Check that this server can reach it over HTTPS (proxy, firewall, DNS), or that this bycoda release includes host packages." >&2; exit 1
   fi
   EXPECTED=$(awk 'NR == 1 {print $1}' "$TMP/checksum")
   case "$EXPECTED" in *[!0-9a-f]*|'') echo 'Invalid host package checksum.' >&2; exit 1 ;; esac
@@ -108,6 +131,9 @@ SH
 fi
 
 if [ "$NO_SERVICE" != 1 ]; then
+  if [ "$EXISTED" = 1 ] && [ -n "$OLD_RUNTIME" ] && [ "$OLD_RUNTIME" != "$DEST" ] && ! grep -Eq '"mode"[[:space:]]*:[[:space:]]*"app"' "$BASE/lifecycle.json" 2>/dev/null; then
+    ROLLBACK=1
+  fi
   if [ "$EXISTED" = 1 ] && { [ "$FORCE_UPGRADE" = 1 ] || [ "${BYCODA_HOST_REPAIR:-0}" = 1 ]; }; then
     if ! grep -Eq '"mode"[[:space:]]*:[[:space:]]*"app"' "$BASE/lifecycle.json" 2>/dev/null; then
       "$ENTRY" service uninstall --preserve-mode >/dev/null
@@ -124,6 +150,7 @@ if [ "$NO_SERVICE" != 1 ]; then
     esac
   fi
 fi
+ROLLBACK=0
 # Every install unpacks a fresh runtime (with its Node engine) beside the old
 # ones. Now that the new host answers, drop the others, except the previous
 # runtime, a runtime that a registered service definition still launches and

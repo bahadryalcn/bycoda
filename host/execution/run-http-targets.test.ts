@@ -140,6 +140,23 @@ it("reserves unknown creation capacity before another effect and keeps actual re
   expect(g.uncertain).toEqual([]);
 });
 
+it("frees the capacity of verified idle and deleted sessions but keeps unknown creations", async () => {
+  const f = fixture(2),
+    binding = await f.bind();
+  // Two verified sessions fill the cap; a third creation evicts the one idle longest.
+  for (const id of ["session_a", "session_b", "session_c"]) {
+    const work = await f.prepare(binding, "POST", "/session");
+    await work.complete(f.proof(id));
+  }
+  for (const id of ["session_b", "session_c"]) {
+    const removal = await f.prepare(binding, "DELETE", `/session/${id}`);
+    await removal.complete({ status: 200, body: "true" });
+  }
+  for (let attempt = 0; attempt < 2; attempt++)
+    (await f.prepare(binding, "POST", "/session")).fail(new Error("outcome lost"));
+  await expect(f.prepare(binding, "POST", "/session")).rejects.toThrow(/capacity is full/);
+});
+
 it("uses actual GET directory proof and preserves only the creator's fork/move workflow", async () => {
   const f = fixture(),
     oldDirectory = join(f.directory, "old");

@@ -65,6 +65,19 @@ describe("holdForHuman", () => {
     ]);
   });
 
+  it("reuses the item the layered driver opened for the same job", async () => {
+    const { s, settings } = service();
+    await new NeedsHumanQueue(settings).open({
+      accountId: "acc",
+      kind: "captcha",
+      url: "https://x.example/c",
+      jobId: "job-1",
+    });
+    const error = new SocialPlatformError("needs_human", undefined, { url: "https://x.example/c" });
+    expect(await holdForHuman(s, job(), "acc", error)).toBe(true);
+    expect(await new NeedsHumanQueue(settings).list()).toMatchObject([{ kind: "captcha" }]);
+  });
+
   it("leaves every other error to the caller", async () => {
     const { s, settings } = service();
     const target = job();
@@ -134,6 +147,13 @@ describe("browser.needsHuman.resolve end-to-end", () => {
       accountId: account.id,
       kind: "login",
       url: "https://x.example/login",
+    });
+    // The hold reuses the driver's item for the job, so open a second (sibling) item for it here.
+    await new NeedsHumanQueue(s.social.audience, () => s.clock.value).open({
+      accountId: account.id,
+      kind: "unexpected",
+      url: "https://x.example/challenge",
+      jobId: scheduled!.id,
     });
 
     const before = await s.call<{ items: Array<{ id: string; jobId?: string; reason: string }> }>(

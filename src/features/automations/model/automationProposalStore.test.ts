@@ -5,6 +5,7 @@ import type { RemoteMachine } from "../../connections/model/protocol";
 import {
   automationProposalSnapshot,
   closeAutomationProposal,
+  discardAutomationProposal,
   openAutomationProposal,
   saveAutomationProposal,
 } from "./automationProposalStore";
@@ -106,4 +107,30 @@ it("persists the exact create-only receipt before sending, then recovers a lost 
   await saveAutomationProposal();
   expect(automationProposalSnapshot()?.status).toBe("saved");
   expect(mocks.request.mock.calls.filter((call) => call[1] === "automations.save")).toHaveLength(1);
+});
+it("lets the owner discard a receipt that can no longer be completed", async () => {
+  await open();
+  const read = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (...args: Parameters<typeof read>) => {
+    if (args[1] === "automations.save" || args[1] === "automations.list")
+      throw new Error("Machine is no longer connected");
+    return read(...args);
+  });
+  await saveAutomationProposal();
+  closeAutomationProposal();
+  openAutomationProposal(newSession("codex", "/repo"), "Review weekly");
+  await saveAutomationProposal();
+  expect(automationProposalSnapshot()).toMatchObject({ status: "failed", saveAttempted: true });
+  discardAutomationProposal();
+  expect(automationProposalSnapshot()).toBeNull();
+  expect(window.localStorage.length).toBe(0);
+  mocks.request.mockImplementation(read);
+  await open();
+  expect(automationProposalSnapshot()?.request).toBe("Review daily at 09:00");
+});
+it("drops an unreadable receipt after reporting it", () => {
+  window.localStorage.setItem("bycoda.automation-proposal.creation.v1:broken", "{");
+  openAutomationProposal(newSession("codex", "/repo"), "Review daily");
+  expect(automationProposalSnapshot()?.status).toBe("failed");
+  expect(window.localStorage.length).toBe(0);
 });

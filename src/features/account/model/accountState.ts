@@ -25,6 +25,7 @@ export type AccountEvent =
   | { type: "no-session" }
   | { type: "cached"; context: AccountContext; deviceId: string | null; verifiedAt: number }
   | { type: "sign-in-requested" }
+  | { type: "restore-requested" }
   | { type: "sign-in-cancelled" }
   | { type: "sign-in-declined" }
   | { type: "sign-in-failed"; message: string | null }
@@ -60,6 +61,9 @@ export function accountReducer(state: AccountState, event: AccountEvent): Accoun
       };
     case "sign-in-requested":
       return state.phase === "signed-out" ? { phase: "signing-in" } : state;
+    case "restore-requested":
+      // A stored session that start-up could not verify gets another try from the resting state.
+      return state.phase === "signed-out" ? { phase: "starting" } : state;
     case "sign-in-cancelled":
       return state.phase === "signing-in" ? signedOut() : state;
     case "sign-in-declined":

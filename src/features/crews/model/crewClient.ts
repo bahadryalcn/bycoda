@@ -193,13 +193,17 @@ export function useProjectCrews(cwd: string, enabled = true) {
     const data = query.data;
     if (!data) throw new Error("Crew host is not connected");
     try {
-      return await remoteRequest<T>(
+      const result = await remoteRequest<T>(
         data.machine.id,
         action,
         { ...input, projectId: data.project.id },
         false,
         true,
       );
+      // Older work loaded by paging is not on the refetched first page, so drop a deleted run here.
+      if (action === "crews.deleteRun")
+        setOlder((previous) => previous.filter((run) => run.id !== input.runId));
+      return result;
     } finally {
       // Stop can pause the crew before a provider cancellation fails.
       // Refresh that authoritative partial result without retrying the mutation.

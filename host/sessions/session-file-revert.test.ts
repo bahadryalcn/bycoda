@@ -19,8 +19,21 @@ import { hostGitExec } from "../git/git-exec-pool";
 import { reverseProviderUpdate, SessionFileRevert } from "./session-file-revert";
 import { acquireRevertFileGuard, createRevertGuardSession } from "./session-file-revert-guard";
 
+const hardLinks = vi.hoisted(() => ({ supported: true }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    link: async (...args: Parameters<typeof actual.link>) => {
+      if (!hardLinks.supported) throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" });
+      return actual.link(...args);
+    },
+  };
+});
+
 const roots: string[] = [];
 afterEach(async () => {
+  hardLinks.supported = true;
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -547,6 +560,44 @@ describe("session message file revert", () => {
     expect((await history.plan("s", f.cwd, "three")).unavailable).toBeUndefined();
     expect((await history.revert("s", f.cwd, "three")).reverted).toEqual(["a.txt"]);
     expect(await f.read("a.txt")).toBe("two".repeat(110));
+  });
+  it("restores a file on a volume without hard links instead of leaving it under a rescue name", async () => {
+    const f = await fixture();
+    await f.turn("one", () => f.write("a.txt", "edited\n"));
+    hardLinks.supported = false;
+    const result = await f.checkpoints.filesRevert("s", f.cwd, "one");
+    expect(result.reverted).toEqual(["a.txt"]);
+    expect(result.skipped).toEqual([]);
+    expect(await f.read("a.txt")).toBe("base\n");
+    expect((await readdir(f.cwd)).filter((name) => name.startsWith(".bycoda-"))).toEqual([]);
+  });
+  it("lets an interrupted turn age out instead of blocking the history at capacity", async () => {
+    const f = await fixture();
+    const root = join(f.root, "history");
+    // A capture a restart orphaned: its stub stays in the index with no owner to finish it.
+    await new SessionFileRevert(root, 1800, async () => {}).begin("s", f.cwd, "one");
+    const history = new SessionFileRevert(root, 1800, async () => {});
+    for (const id of ["two", "three", "four"]) {
+      await history.begin("s", f.cwd, id);
+      await f.write("a.txt", id.repeat(110));
+      await history.finish("s", f.cwd, id);
+    }
+    expect((await history.plan("s", f.cwd, "four")).unavailable).toBeUndefined();
+  });
+  it("starts a new history when a session's turn begins in another folder", async () => {
+    const f = await fixture();
+    const history = new SessionFileRevert(join(f.root, "history"), 1024 * 1024, async () => {});
+    await history.begin("s", f.cwd, "one");
+    await f.write("a.txt", "one\n");
+    await history.finish("s", f.cwd, "one");
+    const moved = await realpath(await mkdtemp(join(f.root, "moved-")));
+    await writeFile(join(moved, "b.txt"), "base\n");
+    await history.begin("s", moved, "two");
+    await writeFile(join(moved, "b.txt"), "two\n");
+    await history.finish("s", moved, "two");
+    expect((await history.revert("s", moved, "two")).reverted).toEqual(["b.txt"]);
+    expect(await readFile(join(moved, "b.txt"), "utf8")).toBe("base\n");
+    expect((await history.plan("s", f.cwd, "one")).unavailable).toMatch(/another checkout/);
   });
   it("restores a linked worktree as uncommitted changes without changing commits or index", async () => {
     const f = await fixture();

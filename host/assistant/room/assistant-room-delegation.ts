@@ -29,7 +29,7 @@ type Grant = DelegatedRoomPrincipal & {
 };
 type Receipt = {
   signature: string;
-  state: "pending" | "completed" | "uncertain";
+  state: "pending" | "completed" | "uncertain" | "failed";
   result?: unknown;
   expiresAt?: number;
 };
@@ -135,17 +135,26 @@ export class AssistantRoomDelegation {
         );
       await this.ports.store.saveReceipt(key, { signature, state: "pending" });
     });
-    const approval = await this.ports.approve({
-      action: "assistant.delegation.issue",
-      input,
-      operationHash: signature,
-    });
-    if (
-      !approval.approved ||
-      approval.operationHash !== signature ||
-      !(await this.ports.verifyOrigin(origin, input.originPublicKey))
-    )
-      throw new Error("Exact native approval and live Room source required.");
+    try {
+      const approval = await this.ports.approve({
+        action: "assistant.delegation.issue",
+        input,
+        operationHash: signature,
+      });
+      if (
+        !approval.approved ||
+        approval.operationHash !== signature ||
+        !(await this.ports.verifyOrigin(origin, input.originPublicKey))
+      )
+        throw new Error("Exact native approval and live Room source required.");
+    } catch (cause) {
+      // No grant exists yet, so settle the pending receipt: `uncertain` must only
+      // describe an in-flight request, and the owner can start a new one.
+      await this.ports.store
+        .atomic(() => this.ports.store.saveReceipt(key, { signature, state: "failed" }))
+        .catch(() => undefined);
+      throw cause;
+    }
     const token = randomBytes(32).toString("base64url");
     const grant: Grant = {
       kind: "delegated-assistant-thread",

@@ -704,6 +704,7 @@ const handlers: Record<
   "decisionModels.sources.test": handleDecisionModelsRpc,
   "decisionModels.sources.evaluate": handleDecisionModelsRpc,
   "decisionModels.discovery.scan": handleDecisionModelsRpc,
+  "decisionModels.discovery.cancel": handleDecisionModelsRpc,
   "decisionModels.discovery.results": handleDecisionModelsRpc,
   "decisionModels.discovery.settings.get": handleDecisionModelsRpc,
   "decisionModels.discovery.settings.set": handleDecisionModelsRpc,

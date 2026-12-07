@@ -30,6 +30,7 @@ const SURFACES = [
   "features/inbox/ui/CheckEvidence.tsx",
   "features/automations/ui/TriggerEditor.tsx",
   "features/tasks/ui/EpicCard.tsx",
+  "features/group-lock/ui/SetLockPasswordDialog.tsx",
 ];
 
 const FRAGMENTS = [
@@ -62,6 +63,8 @@ const FRAGMENTS = [
   " is still running in this project.",
   " more annotations",
   "Show ",
+  "This hides locked groups inside ",
+  ". It does not encrypt your project files, the session database, or the Claude Code and Codex transcripts on disk; anyone with access to this computer's files can still read them.",
 ];
 
 const MESSAGES = [
@@ -70,7 +73,7 @@ const MESSAGES = [
   "Updated to {p0}",
   "Reconnecting failed: {p0}",
   "Reconnecting failed",
-  "Removing this stops syncing projects and groups with the {p0} on this computer. It is created again automatically the next time {p1} starts.",
+  "This computer’s link to {p0} is removed and created again right away, so local chats, drafts and notes keep working.",
   "To stop the host and turn off its background service, run {p0} on that machine ({p1} on Windows). Its sessions and history are kept.",
   "Indexing {p0} conversation",
   "Indexing {p0} conversations",
@@ -90,6 +93,7 @@ const MESSAGES = [
   "Show {p0} more annotation",
   "Show {p0} more annotations",
   "Next run {p0}",
+  "This hides locked groups inside {p0}. It does not encrypt your project files, the session database, or the Claude Code and Codex transcripts on disk; anyone with access to this computer's files can still read them.",
 ];
 
 const LOCALES = ["de", "en", "es", "fr", "ja", "pt", "tr", "zh-CN"];

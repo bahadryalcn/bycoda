@@ -132,6 +132,8 @@ const LOADING_SET_INPUT = z.object({
   mode: z.enum(["onDemand", "always"]),
   direct: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)).max(200),
   expectedRevision: z.number().int().nonnegative(),
+  /** Owner action: replace a corrupt loading file, keeping the damaged copy beside it. */
+  repair: z.boolean().optional(),
 });
 export function mcpCatalog(group: McpGroup, codingSession = false) {
   if (group === "conversation") return conversationToolCatalog(codingSession);
@@ -146,12 +148,24 @@ export function mcpCatalog(group: McpGroup, codingSession = false) {
   return socialToolCatalog();
 }
 
+const staticCatalogs = new Map<string, ReturnType<typeof mcpCatalog>>();
+/** The ungranted catalogs never change, so their entry objects are built once per process. */
+function staticMcpCatalog(group: McpGroup, codingSession: boolean) {
+  const key = `${group}:${codingSession}`;
+  let entries = staticCatalogs.get(key);
+  if (!entries) {
+    entries = mcpCatalog(group, codingSession);
+    staticCatalogs.set(key, entries);
+  }
+  return entries;
+}
+
 /** Discovery metadata is not execution authority or live domain readiness. */
 export function managedMcpCatalog(grant?: McpGrant, codingSession = false): ManagedTool[] {
   return MCP_GROUPS.flatMap((group) =>
     createManagedToolCatalog(
       group,
-      grant ? externalMcpCatalog(group, grant) : mcpCatalog(group, codingSession),
+      grant ? externalMcpCatalog(group, grant) : staticMcpCatalog(group, codingSession),
     ),
   );
 }
@@ -662,11 +676,12 @@ export class McpHttp {
   private async loadingSet(input: Record<string, unknown>) {
     const parsed = LOADING_SET_INPUT.safeParse(input);
     if (!parsed.success) throw new Error("Invalid MCP loading policy.");
-    // Refuses while the stored file is corrupt; the owner repairs it first.
+    // Refuses while the stored file is corrupt unless the owner explicitly repairs it.
     const policy = await writeLoadingPolicy(
       this.hub.dataDir,
       { version: 1, mode: parsed.data.mode, direct: parsed.data.direct },
       parsed.data.expectedRevision,
+      { repair: parsed.data.repair === true },
     );
     this.hub.resetPublications();
     return { policy, corrupt: false };
@@ -714,7 +729,7 @@ export class McpHttp {
       if (!identity) return [];
       const entries = identity.grant
         ? externalMcpCatalog(group, identity.grant)
-        : mcpCatalog(group, principal?.kind === "session");
+        : staticMcpCatalog(group, principal?.kind === "session");
       return createManagedToolCatalog(
         group,
         entries.filter((entry) => {

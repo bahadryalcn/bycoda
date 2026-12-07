@@ -205,6 +205,31 @@ describe("voice workspace inspect tools", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("navigates from a focused chat without a project through the window or global context", async () => {
+    const calls: unknown[][] = [];
+    unregister = registerAppUiControl(async (...args) => {
+      calls.push(args);
+      return {};
+    });
+    const session = { id: "first", cwd: "~", title: "First" } as Session;
+    for (const projectPath of ["/project", "/locked"]) {
+      const inspect = createVoiceInspectPorts(() => ({
+        projects: [{ path: "/project" }],
+        sessions: [session],
+        projectPath,
+        activeId: "first",
+      }));
+      const { execute } = setup(inspect);
+      expect((await execute("workspace.views.open", { view: "settings" })).status).toBe(
+        "completed",
+      );
+    }
+    expect(calls.map(([owner]) => owner)).toEqual([
+      { cwd: "/project", window: true, title: "Voice navigation" },
+      { global: true, title: "Voice navigation" },
+    ]);
+  });
+
   it("never closes a conversation as a view and rejects closing unknown views", async () => {
     const close = vi.fn(async () => ({}));
     const { execute } = setup({ close });

@@ -180,6 +180,11 @@ it("uses an unlimited, unelevated per-user task and preserves literal paths", ()
   expect(secured).toBeLessThan(script.indexOf("Start-ScheduledTask -TaskName $name"));
   expect(script).toContain("New-Object -ComObject Schedule.Service");
   expect(script).toContain("could not be secured for its owner");
+  // #1856: a refused start (no desktop session) fails at once, not after the start wait.
+  expect(script.indexOf("'800710E0'")).toBeGreaterThan(
+    script.indexOf("Start-ScheduledTask -TaskName $name"),
+  );
+  expect(script).toContain("Sign in to the Windows desktop as the SSH user");
   expect(windowsUninstallPreflightScript()).toContain(
     "SetSecurityDescriptor('O:${sid}G:${sid}D:(A;;FA;;;${sid})(A;;FA;;;BA)(A;;FA;;;SY)', 0)",
   );

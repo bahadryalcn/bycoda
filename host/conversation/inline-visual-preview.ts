@@ -8,23 +8,34 @@ import {
 } from "../../src/features/sessions/model/inlineVisual";
 
 let active = false;
+/** Whole-preview bound: a script that keeps the page busy after load never answers `evaluate`. */
+const PREVIEW_DEADLINE_MS = 30_000;
 /** Separate ephemeral browser: never touches a shared browser lease, profile or app bridge. */
 export async function previewInlineVisual(
   visual: InlineVisualSource,
   view: { width: number; dark: boolean },
   authorized: () => boolean | Promise<boolean>,
   load: BrowserLoader,
+  deadlineMs = PREVIEW_DEADLINE_MS,
 ) {
   if (active)
     throw new Error("A visual preview is already running on this Host. Retry after it completes.");
   active = true;
   let browser: Browser | undefined;
+  let timedOut = false;
+  // Closing the browser ends every pending call, including a stuck `evaluate`, so the `finally`
+  // below runs and releases the Host-wide flag.
+  const deadline = setTimeout(() => {
+    timedOut = true;
+    void browser?.close().catch(() => undefined);
+  }, deadlineMs);
   try {
     // BrowserRuntime exposes a narrow shared-browser facade over the same
     // Playwright module. Only this dedicated renderer uses its context API.
     const chromium = (await load()).chromium as unknown as BrowserType;
     if (!(await authorized())) throw new Error("Session authority revoked.");
     browser = await chromium.launch({ headless: true, timeout: 10000 });
+    if (timedOut) throw new Error("The visual preview timed out.");
     const context = await browser.newContext({
       viewport: { width: view.width, height: MAX_INLINE_VISUAL_HEIGHT },
       acceptDownloads: false,
@@ -93,7 +104,11 @@ export async function previewInlineVisual(
       frame: { mime: "image/jpeg", data: data.toString("base64") },
       next: `Call visuals.render with the same source and height ${contentHeight} to show the visual in this conversation.`,
     };
+  } catch (error) {
+    if (timedOut) throw new Error("The visual preview timed out.");
+    throw error;
   } finally {
+    clearTimeout(deadline);
     try {
       await browser?.close();
     } finally {

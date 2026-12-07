@@ -87,7 +87,12 @@ export function useMountedComposerClosure(options: {
   return useMemo(
     () => ({
       canMutate,
-      admitAction: () => leaseRef.current?.admitAction() ?? null,
+      // Without a lease (registration failed) sending passes through like `prepare`: a full
+      // registry must never block a send that nothing is preparing.
+      admitAction: () =>
+        leaseRef.current
+          ? leaseRef.current.admitAction()
+          : { apply: <T>(mutation: () => T) => mutation(), finish() {} },
       prepare,
       changed: () => leaseRef.current?.changed(),
       publishCache: (operation: () => void) =>

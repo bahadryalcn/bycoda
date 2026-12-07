@@ -11,6 +11,24 @@ export { isSkillGroupPickerItem, type SkillGroupPickerItem } from "./skillGroupP
 export function skillGroupInvocation(group: Pick<SkillGroup, "name" | "invocation">): string {
   return group.invocation || `group-${slugSkillName(group.name) || "skills"}`;
 }
+/**
+ * Give each new group a command that no existing or earlier new group uses (`-2`, `-3`, ...),
+ * so a sent `/group-…` token always expands the group that was picked.
+ */
+export function withUniqueSkillGroupInvocations<T extends Pick<SkillGroup, "name" | "invocation">>(
+  inputs: readonly T[],
+  existing: readonly Pick<SkillGroup, "name" | "invocation">[],
+): T[] {
+  const used = new Set(existing.map(skillGroupInvocation));
+  return inputs.map((input) => {
+    const base = skillGroupInvocation(input);
+    let command = base;
+    for (let n = 2; used.has(command); n++)
+      command = `${base.slice(0, 63 - String(n).length).replace(/-+$/, "")}-${n}`;
+    used.add(command);
+    return command === base ? input : { ...input, invocation: command };
+  });
+}
 /** File skills and provider-reported invocations; exclude builtins and templates. */
 export function skillGroupMembers(
   group: SkillGroup,

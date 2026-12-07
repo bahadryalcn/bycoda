@@ -31,6 +31,9 @@ const OPERATION_DEADLINE: Duration = Duration::from_secs(120);
 /// Messages fetched in full per conversation page.
 const THREAD_PAGE_SIZE: usize = 50;
 const MAX_MESSAGE_BYTES: u64 = 2 * 1024 * 1024;
+/// Bytes of message bodies fetched per conversation page, well under the IMAP reader's
+/// 96 MiB cap on one command's responses, so a page of large mails still loads.
+const THREAD_PAGE_BYTES: u64 = 48 * 1024 * 1024;
 /// Enough to reach the text behind the style block of most HTML-only newsletters.
 const PREVIEW_BYTES: usize = 16 * 1024;
 /// Second try for a mail whose HTML text starts after `PREVIEW_BYTES`.
@@ -164,7 +167,8 @@ pub(crate) fn thread_messages(
 }
 
 /// One page of a thread's members (oldest first): the newest `THREAD_PAGE_SIZE` before the
-/// member whose UID is `before`, with that member's UID as the cursor for the page before it.
+/// member whose UID is `before`, fewer when their bodies would pass `THREAD_PAGE_BYTES`, with
+/// the first member's UID as the cursor for the page before it.
 /// A cursor that is no longer in the scanned window ends the history instead of failing.
 fn member_page(
     summaries: &[Summary],
@@ -178,7 +182,19 @@ fn member_page(
             .position(|index| summaries[*index].uid == uid)
             .unwrap_or(0),
     };
-    let start = end.saturating_sub(THREAD_PAGE_SIZE);
+    let mut start = end;
+    let mut bytes = 0;
+    while start > 0 && end - start < THREAD_PAGE_SIZE {
+        // A body is fetched up to MAX_MESSAGE_BYTES; an unknown size counts as that much.
+        let size = summaries[members[start - 1]]
+            .size
+            .map_or(MAX_MESSAGE_BYTES, |size| size.min(MAX_MESSAGE_BYTES));
+        if start < end && bytes + size > THREAD_PAGE_BYTES {
+            break;
+        }
+        bytes += size;
+        start -= 1;
+    }
     let earlier = (start > 0).then(|| summaries[members[start]].uid.to_string());
     (members[start..end].to_vec(), earlier)
 }

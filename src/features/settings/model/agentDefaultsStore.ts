@@ -58,6 +58,7 @@ export function legacyAgentDefaults(): AgentDefaultsRecord {
       "keepAwakeWhileAgentsWork",
       "autoContinueInterrupted",
       "resumeAtReset",
+      "claudeHooks",
     ] as const) {
       const raw = localStorage.getItem(`bycoda.${key}`);
       if (raw !== null) value[key] = raw === "1" || raw === "true";

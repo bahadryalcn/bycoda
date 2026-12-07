@@ -21,6 +21,16 @@ const nativeEmbeddedInputs = new Set([
 const desktopStyles = /^src\/(?:app\/|features\/[^/]+\/ui\/|shared\/ui\/|styles\/).+\.css$/;
 const webTest = /^src\/.+\.test\.ts$/;
 
+// Documents the web bundle imports with `?raw`; tests assert on their text, so editing one
+// selects the same gates as a `src/` change.
+const bundledDocuments = new Set([
+  "CHANGELOG.md",
+  "LICENSE",
+  "docs/guides/privacy-policy.md",
+  "docs/guides/terms-of-use.md",
+  "docs/guides/third-party-data.md",
+]);
+
 export function classifyChanges(paths, { full = false, reason, pullRequest = false } = {}) {
   const selected = Object.fromEntries(gates.map((gate) => [gate, false]));
   const files = [];
@@ -47,6 +57,10 @@ export function classifyChanges(paths, { full = false, reason, pullRequest = fal
     }
     const file = input.replaceAll("\\", "/").replace(/^\.\//, "");
     files.push(file);
+    if (bundledDocuments.has(file)) {
+      select("web", "host", "browser", "scripts");
+      continue;
+    }
     if (
       /^(docs\/|\.agents\/|\.vscode\/)|^[^/]+\.md$|^LICENSE$/.test(file) ||
       file === ".github/CI.md"

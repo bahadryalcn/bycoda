@@ -81,6 +81,24 @@ function isStreamPayloadGone(error: unknown): boolean {
   const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
   return code === "RPC_WS_BULK_GRANT" || code === "RPC_WS_BULK";
 }
+/** Time one chunk of a stream payload may take on a slow, high-latency link. */
+const STREAM_BULK_CHUNK_MS = 3_000;
+/** Below the Host's 120 s transfer lifetime, so a timed-out download is still a real failure. */
+const STREAM_BULK_MAX_MS = 110_000;
+/**
+ * A stream payload is fetched in sequential chunks, so its deadline grows with its size; the
+ * fixed default failed (and re-downloaded) a long conversation's snapshot on a slow link.
+ */
+export function streamBulkTimeoutMs(descriptor: {
+  totalBytes: number;
+  chunkBytes: number;
+}): number {
+  const chunks = Math.ceil(descriptor.totalBytes / descriptor.chunkBytes);
+  return Math.min(
+    STREAM_BULK_MAX_MS,
+    Math.max(WS_LIMITS.defaultResponseTimeoutMs, chunks * STREAM_BULK_CHUNK_MS),
+  );
+}
 
 export class HostCommandUncertainError extends Error {
   readonly delivery = "unknown";
@@ -945,7 +963,9 @@ export class EnvironmentRuntime {
     const { $bulk: descriptor } = BulkResultSchema.parse(value);
     if (descriptor.environmentId !== this.scope.environmentId)
       throw new Error("Host bulk environment changed");
-    const resolved = await this.port.bulk(descriptor, { responseTimeoutMs });
+    const resolved = await this.port.bulk(descriptor, {
+      responseTimeoutMs: responseTimeoutMs ?? streamBulkTimeoutMs(descriptor),
+    });
     this.assertCurrent(generation, version);
     return resolved;
   }

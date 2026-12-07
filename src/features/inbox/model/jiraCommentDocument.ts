@@ -32,15 +32,48 @@ export function jiraCommentDocument(markdown: string, images: JiraCommentImage[]
       ]);
   };
   const source = (node: Node) => markdown.slice(node.from, node.to);
-  const children = (node: Node, marks: Adf[] = []): Adf[] => {
+  /** Inline content of `node` between `from` and `to`, keeping the text between syntax nodes. */
+  const children = (
+    node: Node,
+    marks: Adf[] = [],
+    from = node.from,
+    to = node.to,
+    keepLinkMarks = false,
+  ): Adf[] => {
     const result: Adf[] = [];
-    let offset = node.from;
+    let offset = from;
     for (let child = node.firstChild; child; child = child.nextSibling) {
-      result.push(...text(markdown.slice(offset, child.from), marks), ...convert(child, marks));
+      if (child.from < from || child.to > to) continue;
+      const converted =
+        keepLinkMarks && child.name === "LinkMark"
+          ? text(source(child), marks)
+          : convert(child, marks);
+      result.push(...text(markdown.slice(offset, child.from), marks), ...converted);
       offset = child.to;
     }
-    result.push(...text(markdown.slice(offset, node.to), marks));
+    result.push(...text(markdown.slice(offset, to), marks));
     return result;
+  };
+  /** ADF containers hold only block nodes: wrap each run of stray inline nodes in a paragraph. */
+  const blocks = (nodes: Adf[]): Adf[] => {
+    const result: Adf[] = [];
+    let run: Adf[] | undefined;
+    for (const node of nodes) {
+      if (node.type !== "text" && node.type !== "hardBreak") {
+        result.push(node);
+        run = undefined;
+      } else if (run) run.push(node);
+      else result.push({ type: "paragraph", content: (run = [node]) });
+    }
+    return result;
+  };
+  const heading = (node: Node, marks: Adf[]): Adf[] => {
+    const end = node.name.startsWith("Setext")
+      ? (node.getChild("HeaderMark")?.from ?? node.to)
+      : node.to;
+    const content = children(node, marks, node.from, end);
+    while (content[content.length - 1]?.type === "hardBreak") content.pop();
+    return [{ type: "paragraph", content }];
   };
   const convert = (node: Node, marks: Adf[] = []): Adf[] => {
     if (
@@ -60,13 +93,24 @@ export function jiraCommentDocument(markdown: string, images: JiraCommentImage[]
       );
     if (node.name === "Link") {
       const url = node.getChild("URL");
-      const href = url ? source(url) : "";
-      const label = source(node).match(/^\[([\s\S]*?)\]/)?.[1] ?? source(node);
-      return text(
-        label,
+      // `[x]` without a URL (an index, a tag, a reference) is literal text, brackets included.
+      if (!url) return children(node, marks, node.from, node.to, true);
+      const href = source(url);
+      const [open, close] = node.getChildren("LinkMark");
+      return children(
+        node,
         /^(https?:|mailto:)/i.test(href) ? [...marks, { type: "link", attrs: { href } }] : marks,
+        open.to,
+        close.from,
       );
     }
+    // ADF allows `rule` only directly under `doc`; inside a quote or list item it stays text.
+    if (node.name === "HorizontalRule")
+      return node.parent?.name === "Document"
+        ? [{ type: "rule" }]
+        : [{ type: "paragraph", content: text(source(node), marks) }];
+    if (node.name.startsWith("ATXHeading") || node.name.startsWith("SetextHeading"))
+      return heading(node, marks);
     if (node.name === "HardBreak") return [{ type: "hardBreak" }];
     if (node.name === "FencedCode" || node.name === "CodeBlock") {
       const code = node.getChildren("CodeText").map(source).join("\n");
@@ -83,17 +127,14 @@ export function jiraCommentDocument(markdown: string, images: JiraCommentImage[]
     if (block[node.name]) {
       const content: Adf[] = [];
       for (let child = node.firstChild; child; child = child.nextSibling)
-        content.push(...convert(child, marks));
+        content.push(...blocks(convert(child, marks)));
       // Paragraph text between inline syntax nodes must remain intact.
-      return [
-        {
-          type: block[node.name],
-          content: node.name === "Paragraph" ? children(node, marks) : content,
-        },
-      ];
+      if (node.name === "Paragraph") return [{ type: "paragraph", content: children(node, marks) }];
+      // A list item needs a block child; `- ` alone has none.
+      if (node.name === "ListItem" && !content.length)
+        content.push({ type: "paragraph", content: [] });
+      return [{ type: block[node.name], content }];
     }
-    if (node.name.startsWith("ATXHeading"))
-      return [{ type: "paragraph", content: children(node, marks) }];
     return text(source(node), marks);
   };
   const doc = convert(parser.parse(markdown).topNode)[0];

@@ -1,9 +1,9 @@
 import { remoteRequest } from "../../connections/public/connections";
-import { isLocalSyncMachine } from "../../connections/public/localSync";
+import { t } from "../../../shared/i18n";
 import type { RemoteMachine } from "../../connections";
 import { invoke } from "@tauri-apps/api/core";
 import { backgroundMachines } from "../../automations/model/hostAutomationClient";
-import { machineCapabilities } from "../../automations/public/hostMachines";
+import { machineCapabilities, machineDisplayName } from "../../automations/public/hostMachines";
 import {
   HOST_SETTINGS,
   parseHostSettingsState,
@@ -38,7 +38,7 @@ function machineLimits(machine: RemoteMachine, state: HostSettingsState): Machin
   return {
     ...state,
     machineId: machine.id,
-    machineName: isLocalSyncMachine(machine) ? "this computer" : machine.name,
+    machineName: machineDisplayName(machine),
   };
 }
 
@@ -76,9 +76,10 @@ export function dailyLimitNotice(
 ): string | null {
   const notices = limits
     .filter((entry) => entry.limitReached)
-    .map(
-      (entry) =>
-        `Daily agent time on ${entry.machineName} is used up; queued work resumes tomorrow.`,
+    .map((entry) =>
+      t("Daily agent time on {p0} is used up; queued work resumes tomorrow.", {
+        p0: entry.machineName,
+      }),
     );
   return notices.length ? notices.join(" ") : null;
 }

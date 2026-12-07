@@ -185,6 +185,20 @@ describe("isLintable", () => {
     }
   });
 
+  it("skips JSON-with-comments files such as tsconfig and VS Code settings", () => {
+    for (const path of [
+      "/a/tsconfig.json",
+      "/a/tsconfig.node.json",
+      "/a/jsconfig.json",
+      "/a/.vscode/settings.json",
+      "C:\\a\\.vscode\\launch.json",
+      "/a/.devcontainer/devcontainer.json",
+    ]) {
+      expect(isLintable(path)).toBe(false);
+    }
+    expect(isLintable("/a/package.json")).toBe(true);
+  });
+
   it("skips Markdown, whose parser accepts anything", () => {
     expect(isLintable("/a/README.md")).toBe(false);
     expect(isLintable("/a/b.mdx")).toBe(false);

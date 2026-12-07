@@ -585,6 +585,9 @@ fn build_session_window_with_url(
     {
         let _ = window.set_decorations(false);
         let _ = window.set_shadow(true);
+        // Every workspace window offers dictation and voice, not only `main`.
+        #[cfg(target_os = "linux")]
+        crate::voice_media_origin::enable(&window);
     }
 
     if reveal {

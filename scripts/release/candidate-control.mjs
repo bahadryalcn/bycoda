@@ -10,6 +10,17 @@ import {
   verifySourceCandidate,
 } from "./release-candidate.mjs";
 
+/**
+ * A preview run orders by its own run id, so a late CI completion for an older main commit
+ * would move the feed back. Only the current tip of main may publish; a newer tip has its own
+ * CI completion that publishes it.
+ */
+export async function previewSourceIsMainTip({ repository, token, sha, request = api }) {
+  const ref = await request(token, `repos/${repository}/git/ref/heads/main`);
+  assert(/^[a-f0-9]{40}$/.test(ref?.object?.sha ?? ""), "Malformed main branch reference");
+  return ref.object.sha === sha;
+}
+
 export async function nightlySource({ repository, token, force = false, request = api }) {
   const data = await request(
     token,
@@ -121,6 +132,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
         process.exit(0);
       }
       sha = selected.sha;
+    }
+    if (channel === "preview" && sha) {
+      if (!(await previewSourceIsMainTip({ repository, token, sha }))) {
+        console.log(`Skipping preview: ${sha} is no longer the tip of main.`);
+        output({ should_build: "false" });
+        process.exit(0);
+      }
     }
     // Preview builds the commit whose CI just passed (RELEASE_SOURCE_SHA), never the tip.
     const candidate = await verifySourceCandidate({

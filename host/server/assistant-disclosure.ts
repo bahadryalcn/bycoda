@@ -487,23 +487,37 @@ export function createAssistantDisclosureRuntime(
       try {
         await withRoomProjectScope(call, authorized, async (scopeValid, source) => {
           const valid = () => active() && scopeValid();
-          const page = await dependencies.observationJournal.read(
-            "chief:task",
-            { projectId },
-            authorized,
-            async (event) =>
-              event.source === "task" &&
-              event.projectIds.length === 1 &&
-              event.projectIds[0] === projectId,
-            valid,
-            3,
-            3000,
-            "task",
-          );
-          if (page.status === "gap")
-            throw new Error(
-              "Task observation history has a retention gap; owner resnapshot is required.",
+          const read = () =>
+            dependencies.observationJournal.read(
+              "chief:task",
+              { projectId },
+              authorized,
+              async (event) =>
+                event.source === "task" &&
+                event.projectIds.length === 1 &&
+                event.projectIds[0] === projectId,
+              valid,
+              3,
+              3000,
+              "task",
             );
+          let page = await read();
+          if (page.status === "gap") {
+            // No owner resnapshot can reach this Host-owned cursor, and a new supervised
+            // project starts below a raised floor. The skipped events have expired, so they
+            // would be stale announcements; each task's last category stays in its state key,
+            // so its next change is still compared against it. Resume at the floor.
+            await dependencies.observationJournal.resumeAfterResnapshot(
+              "chief:task",
+              { projectId },
+              page.retainedAfter,
+              authorized,
+              valid,
+            );
+            page = await read();
+          }
+          if (page.status === "gap")
+            throw new Error("Task observation retention changed during recovery.");
           for (const event of page.events) {
             if (!(await accept(event, valid))) break;
             await dependencies.observationJournal.acknowledge(

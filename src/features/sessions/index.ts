@@ -112,6 +112,7 @@ export type * as modelShellRunApi from "./public/shellRun";
 export type * as modelTitlePreferencesApi from "./public/titlePreferences";
 export type * as modelTranslationPreferencesApi from "./public/translationPreferences";
 export type * as modelTurnRecoveryApi from "./public/turnRecovery";
+export type * as modelStableBlocksApi from "./public/stableBlocks";
 export type * as uiAgentMarkdownApi from "./public/AgentMarkdown";
 export type * as uiComposerMarkdownApi from "./public/ComposerMarkdown";
 export type * as uiAccessPickerApi from "./public/AccessPicker";

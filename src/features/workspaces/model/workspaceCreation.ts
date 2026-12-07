@@ -122,6 +122,8 @@ async function readWorkspacePolicy(cwd: string, choice?: WorkspaceMode): Promise
   return { policy: resolved.policy };
 }
 
+const HISTORY_PAGE = 200;
+
 async function readWorkspacePreview(
   cwd: string,
   selectedBase: string | undefined,
@@ -143,12 +145,22 @@ async function readWorkspacePreview(
     baseRef === "HEAD" || index.branch === normalized
       ? index.head || undefined
       : trees.worktrees.find((tree) => tree.branch === normalized)?.head;
+  const isBase = (commit: { sha: string; refs: { name: string }[] }) =>
+    commit.sha === baseRef || commit.refs.some((ref) => ref.name === normalized);
   if (!baseCommit) {
-    const history = await gitHistory(cwd, 200, true);
-    baseCommit = history.commits.find(
-      (commit) => commit.sha === baseRef || commit.refs.some((ref) => ref.name === normalized),
-    )?.sha;
+    // A walk from the base itself starts at its tip, however deep it lies in the all-refs walk.
+    // A Host or app from before `revision` walks from HEAD instead, so its first commit only
+    // counts when it is the base; a missing base fails this read.
+    const tip = await gitHistory(cwd, 1, false, 0, baseRef).then(
+      ({ commits }) => commits[0],
+      () => undefined,
+    );
+    if (tip && isBase(tip)) baseCommit = tip.sha;
   }
+  // shortcut: an older Host or app only searches the first page of the all-refs walk; remove
+  // once every supported Host answers `revision`.
+  if (!baseCommit)
+    baseCommit = (await gitHistory(cwd, HISTORY_PAGE, true)).commits.find(isBase)?.sha;
   if (!baseCommit)
     throw new Error(
       t("The selected base could not be verified. Refresh or choose another branch."),

@@ -4,8 +4,23 @@ import {
   AGENT_OUTPUT_RUN_CHARS,
   PERSISTED_AGENT_OUTPUT_RUN_CHARS,
 } from "./agentOutput";
-import { boundedToolPreview, MAX_TOOL_INSPECTION_CHARS } from "./toolInspection";
+import {
+  boundedToolPreview,
+  MAX_TOOL_INSPECTION_CHARS,
+  retainToolInspection,
+} from "./toolInspection";
 import type { AgentStep, ToolPreview } from "./session";
+
+describe("tool inspection cuts", () => {
+  it("never leaves a lone surrogate at the limit", () => {
+    const text = "x".repeat(MAX_TOOL_INSPECTION_CHARS - 1) + "🚀" + "y".repeat(10);
+    const retained = retainToolInspection("content", text);
+    expect(retained.text.isWellFormed()).toBe(true);
+    expect(retained.truncated).toBe(true);
+    const bounded = boundedToolPreview({ inspection: { kind: "content", text } } as ToolPreview);
+    expect(bounded?.inspection?.text.isWellFormed()).toBe(true);
+  });
+});
 
 describe("retained tool inspection limits", () => {
   it("validates loaded payloads and keeps valid preview metadata when dropping malformed inspection", () => {

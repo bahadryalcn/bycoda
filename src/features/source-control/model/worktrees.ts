@@ -70,13 +70,14 @@ const withHostSessionIds = (ids: readonly string[], path: string) =>
 
 /**
  * The Host decides about unsaved editor text from its own draft store, which lags the editors by
- * a debounce. Hand every pending edit over first; when that fails the removal stops (fail closed).
+ * a debounce. Hand every pending edit over first; when a file open inside `path` cannot be handed
+ * over the removal stops (fail closed). Files open elsewhere do not block it.
  * The draft manager starts Tauri-bound state when it loads, so only a removal pays for it.
  */
-export async function settleEditorDrafts() {
+export async function settleEditorDrafts(path: string) {
   try {
     const { flushEditorDrafts } = await import("../../files/public/editorDraftFlush");
-    await flushEditorDrafts();
+    await flushEditorDrafts(path);
   } catch (cause) {
     throw new Error(t("Close the files and terminals open in this worktree first."), { cause });
   }
@@ -84,7 +85,7 @@ export async function settleEditorDrafts() {
 
 export const reviewWorktreeRemoval = async (cwd: string, path: string) => {
   assertLocalRemoval(cwd, path);
-  await settleEditorDrafts();
+  await settleEditorDrafts(path);
   const [review, used] = await Promise.all([
     invoke<WorktreeRemovalReview>("git_worktree_removal_review", { cwd, path }),
     // The Rust review no longer knows sessions, agents or terminals: the Host does.
@@ -239,7 +240,7 @@ export async function removeWorktree(
   deleteBranch = false,
 ) {
   assertLocalRemoval(cwd, path);
-  await settleEditorDrafts();
+  await settleEditorDrafts(path);
   // This computer's Host removes the worktree and detaches the sessions that used it, like any
   // machine's Host; its review token is the one the removal needs.
   const project = await ensureLocalHostProject(cwd);
@@ -279,7 +280,7 @@ export async function removeWorktree(
 }
 
 export async function removeOrchestrationWorktree(cwd: string, path: string) {
-  await settleEditorDrafts();
+  await settleEditorDrafts(path);
   const result = await invoke<{ sessionIds: string[]; projectCwd: string }>(
     "git_orchestration_worktree_remove",
     { cwd, path },

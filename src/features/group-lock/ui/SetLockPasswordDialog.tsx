@@ -211,10 +211,9 @@ export function SetLockPasswordDialog({ mode, onClose, onDone }: Props) {
           className="flex list-disc flex-col gap-1 ps-4"
         >
           <li>
-            {t("This hides locked groups inside ")}
-            {PRODUCT_IDENTITY.displayName}
             {t(
-              ". It does not encrypt your project files, the session database, or the Claude Code and Codex transcripts on disk; anyone with access to this computer's files can still read them.",
+              "This hides locked groups inside {p0}. It does not encrypt your project files, the session database, or the Claude Code and Codex transcripts on disk; anyone with access to this computer's files can still read them.",
+              { p0: PRODUCT_IDENTITY.displayName },
             )}
           </li>
           <li>

@@ -52,7 +52,55 @@ function mergedMarks(marks: readonly SettledMark[]): Map<string, number | null> 
   return merged;
 }
 
+const sortRows = (a: SessionSummary, b: SessionSummary) =>
+  activityOf(b) - activityOf(a) || (a.id < b.id ? -1 : +(a.id > b.id));
+
+const RESULT_CACHE_MAX = 32;
+let cache:
+  | {
+      revision: number;
+      source: ReadonlyMap<string, unknown>;
+      size: number;
+      /** Every listed row that is not hidden, built once and sorted newest activity first. */
+      base: SessionSummary[];
+      /** Filtered rows per query, so each page and count of one refresh share a single pass. */
+      results: Map<string, SessionSummary[]>;
+    }
+  | undefined;
+
+/** The rows of the current Host revision: summaries are built and sorted once per revision. */
+function currentCache() {
+  const source = localHostSessionRows();
+  const revision = localHostRevision();
+  if (cache && cache.revision === revision && cache.source === source && cache.size === source.size)
+    return cache;
+  const base: SessionSummary[] = [];
+  for (const entry of source.values()) {
+    const summary = entry.summary;
+    // Delegated children and background work belong to their parent conversation, and an idle
+    // inbox discussion to its item.
+    if (summary.delegationParent || summary.backgroundOwner || isHiddenDiscussionRow(summary))
+      continue;
+    base.push(hostRowSummary(entry));
+  }
+  base.sort(sortRows);
+  cache = { revision, source, size: source.size, base, results: new Map() };
+  return cache;
+}
+
 function visibleRows(query: SessionListQuery): SessionSummary[] {
+  const { base, results } = currentCache();
+  const { limit: _limit, ...filter } = query;
+  const key = JSON.stringify(filter);
+  const cached = results.get(key);
+  if (cached) return cached;
+  const rows = filterRows(base, query);
+  if (results.size >= RESULT_CACHE_MAX) results.clear();
+  results.set(key, rows);
+  return rows;
+}
+
+function filterRows(base: readonly SessionSummary[], query: SessionListQuery): SessionSummary[] {
   const marks = query.settled?.length ? mergedMarks(query.settled) : undefined;
   const mode = marks ? query.settledMode : undefined;
   // A settled-only list without marks matches nothing.
@@ -64,13 +112,7 @@ function visibleRows(query: SessionListQuery): SessionSummary[] {
     .filter(Boolean)
     .slice(0, MAX_TITLE_WORDS);
   const rows: SessionSummary[] = [];
-  for (const entry of localHostSessionRows().values()) {
-    const summary = entry.summary;
-    // Delegated children and background work belong to their parent conversation, and an idle
-    // inbox discussion to its item.
-    if (summary.delegationParent || summary.backgroundOwner || isHiddenDiscussionRow(summary))
-      continue;
-    const row = hostRowSummary(entry);
+  for (const row of base) {
     if (!!row.archived !== !!query.archived || !!row.pinned !== query.pinned) continue;
     if (query.since !== undefined && activityOf(row) < query.since) continue;
     if (cwds && !cwds.has(row.cwd)) continue;
@@ -90,7 +132,8 @@ function visibleRows(query: SessionListQuery): SessionSummary[] {
     }
     rows.push(row);
   }
-  return rows.sort((a, b) => activityOf(b) - activityOf(a) || (a.id < b.id ? -1 : +(a.id > b.id)));
+  // `base` is sorted and filtering keeps its order.
+  return rows;
 }
 
 /** One keyset page of the Host's sessions, newest activity first. */

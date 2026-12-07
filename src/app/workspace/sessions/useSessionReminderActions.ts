@@ -1,4 +1,5 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react";
+import { t } from "../../../shared/i18n";
 import { type Session } from "../../../features/sessions/model/session";
 import { localHostSessionRow } from "../../../features/connections/public/localHost";
 import { rememberProject, type RecentProject } from "../../../features/projects/model/recents";
@@ -42,7 +43,7 @@ export function useSessionReminderActions({
     async (sessionId: string) => {
       const session = await ensureOpenSession(sessionId);
       if (!session || !(await openSession(sessionId)))
-        throw new Error("This conversation is no longer available.");
+        throw new Error(t("This conversation is no longer available."));
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
@@ -74,7 +75,7 @@ export function useSessionReminderActions({
     for (const id of ids) {
       // The Host stores the conversation once it has its first message.
       if (!localHostSessionRow(id)) {
-        throw new Error("Send a message in this conversation before setting a reminder.");
+        throw new Error(t("Send a message in this conversation before setting a reminder."));
       }
     }
   }, []);

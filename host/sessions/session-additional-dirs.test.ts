@@ -105,4 +105,20 @@ describe("Host session additional folders", () => {
     expect(additionalDirsFor("s")).toEqual([docs]);
     expect(additionalDirsFor("only-gone")).toEqual([]);
   });
+
+  it("keeps folders missing at start in the saved file so a later save does not erase them", async () => {
+    const file = join(root, "state", "session-additional-dirs.json");
+    installHostAdditionalDirsResolver(file);
+    const gone = join(root, "gone");
+    mkdirSync(gone);
+    setSessionAdditionalDirs("s", [gone]);
+    await flushSessionAdditionalDirs();
+    rmSync(gone, { recursive: true });
+    installHostAdditionalDirsResolver(file);
+    setSessionAdditionalDirs("other", [join(root, "docs")]);
+    await flushSessionAdditionalDirs();
+    mkdirSync(gone);
+    installHostAdditionalDirsResolver(file);
+    expect(additionalDirsFor("s")).toEqual([gone]);
+  });
 });

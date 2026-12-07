@@ -117,6 +117,8 @@ export const sharingOf = (def: InventoryDefinition): McpSharing =>
 /** Hosts inherited stdio MCP servers behind `/mcp/ext/<name>`, one child per (name, scope). */
 export class McpHub {
   private readonly children = new Map<string, McpChild>();
+  /** Probe children released from `children` whose launchers have not exited yet. */
+  private readonly released = new Set<McpChild>();
   private closing = false;
   private readonly cacheStore: HubCacheStore;
   private readonly cacheMemo = new Map<string, Promise<HubCache | undefined>>();
@@ -622,6 +624,10 @@ export class McpHub {
       if (child.scopeKey !== scopeKey) continue;
       child.stop();
       this.children.delete(key);
+      // Out of the map but maybe still in its stop grace period, which shutdown must wait for.
+      this.released.add(child);
+      const settled = () => this.released.delete(child);
+      void child.stopped().then(settled, settled);
     }
   }
 
@@ -965,14 +971,19 @@ export class McpHub {
     this.externalMcp(`http://127.0.0.1:${port}/mcp/conversation`).catch(() => undefined);
   }
 
-  shutdown(): void {
+  /** Resolves once every server has exited or had its process tree killed. */
+  async shutdown(): Promise<void> {
     this.closing = true;
     for (const reset of this.connectionResets) reset();
     // Waiters must not spawn after shutdown.
     for (const ticket of this.slotQueue) ticket.closed = true;
-    for (const child of this.children.values()) child.stop();
+    const stopped = [...this.children.values(), ...this.released].map((child) =>
+      child.stopForShutdown(),
+    );
     this.children.clear();
+    this.released.clear();
     this.wakeWaiters();
+    await Promise.all(stopped);
   }
 }
 

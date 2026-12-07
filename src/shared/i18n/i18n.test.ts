@@ -25,7 +25,11 @@ import englishSource from "./locales/en.json";
 import englishOverrides from "./en-overrides.json";
 import turkishOverrides from "./tr-overrides.json";
 import { t as technicalText } from "./technical";
-import { searchSettings, settingsSectionLabel } from "../../features/settings/model/settings";
+import {
+  searchSettings,
+  settingsSectionLabel,
+  validateKeybindingShortcut,
+} from "../../features/settings/model/settings";
 import { LanguageSettings } from "../../features/settings/ui/LanguageSettings";
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -139,6 +143,14 @@ describe("application language", () => {
     await setLanguagePreference("tr");
     expect(t("Settings")).toBe("Ayarlar");
     expect(settingsSectionLabel("general")).toBe("Genel");
+    await setLanguagePreference("de");
+    expect(searchSettings("Sperrpasswort festlegen").map((result) => result.settingId)).toContain(
+      "group-lock-password",
+    );
+    expect(() => validateKeybindingShortcut("Tab: Activate 1–8", "Control+KeyM")).toThrow(
+      "benötigt eine Zifferntaste",
+    );
+    await setLanguagePreference("tr");
     expect(searchSettings("dil").map((result) => result.settingId)).toEqual(
       expect.arrayContaining(["interface-language", "git-language", "technical-language"]),
     );

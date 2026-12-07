@@ -5,6 +5,7 @@ import {
   voiceExternalMcpAction,
   voiceGlobalToolAllowed,
   voiceRoomInboxAction,
+  voiceRoomRelayAction,
 } from "../../src/shared/model/voiceToolScope";
 import { callThreadExternalMcp } from "../conversation/conversation-thread-mcp-tools";
 import { isAssistantObservationAction } from "../assistant/observations/assistant-observation-tools";
@@ -424,17 +425,24 @@ async function dispatchVoiceTools(
       family: call.family,
       action: call.action,
     });
-    if (call.family === "conversation" && voiceRoomInboxAction(call.action)) {
+    if (
+      call.family === "conversation" &&
+      (voiceRoomInboxAction(call.action) || voiceRoomRelayAction(call.action))
+    ) {
       const admission = {
         environmentId: dependencies.engine.store.environmentId,
         deviceHash: request.tokenHash,
         authorized: authorizeGlobal,
       };
+      // Remote and social relays name their operation inside the input and refuse any other
+      // dispatch id, so that id wins over the voice envelope's.
       const requestId =
-        call.requestId ??
-        (call.action !== "inbox.result" && typeof call.input.requestId === "string"
+        voiceRoomRelayAction(call.action) && typeof call.input.requestId === "string"
           ? call.input.requestId
-          : randomUUID());
+          : (call.requestId ??
+            (call.action !== "inbox.result" && typeof call.input.requestId === "string"
+              ? call.input.requestId
+              : randomUUID()));
       const output = await dependencies.assistantPorts.roomManagement!(
         {
           threadId: call.threadId!,

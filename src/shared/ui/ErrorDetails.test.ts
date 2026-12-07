@@ -73,6 +73,21 @@ it("copies the complete text and confirms it", async () => {
   expect(inDialog("Copied")).toBeTruthy();
 });
 
+it("falls back to the hardened clipboard path when the WebView refuses the write", async () => {
+  writeText.mockRejectedValue(new Error("Clipboard blocked"));
+  const execCommand = vi.fn(() => true);
+  Object.defineProperty(document, "execCommand", { value: execCommand, configurable: true });
+  try {
+    await act(async () => root.render(createElement(ErrorDetails, { detail: "boom" })));
+    await act(async () => trigger().click());
+    await act(async () => inDialog("Copy details").click());
+    expect(execCommand).toHaveBeenCalledWith("copy");
+    expect(inDialog("Copied")).toBeTruthy();
+  } finally {
+    Reflect.deleteProperty(document, "execCommand");
+  }
+});
+
 it("reports a failed copy instead of claiming success", async () => {
   writeText.mockRejectedValue(new Error("Clipboard blocked"));
   await act(async () => root.render(createElement(ErrorDetails, { detail: "boom" })));

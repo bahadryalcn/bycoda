@@ -1,11 +1,12 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { randomUUID } from "node:crypto";
-import { mkdtemp, rm, utimes } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../store";
 import { SocialMediaCustody } from "./media-custody";
 import { SocialMediaQuarantine } from "./media-quarantine";
+import { SocialVideoUploads } from "./social-media";
 
 const DAY_MS = 86_400_000;
 const cleanup: Array<() => Promise<void>> = [];
@@ -132,4 +133,83 @@ it("manual quarantine waits for the rebuild before checking owners", async () =>
 
   gate.release();
   await expect(request).resolves.toMatchObject({ state: "quarantined", activeClaims: 0 });
+});
+
+const mp4 = Buffer.from([0, 0, 0, 20, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0]);
+
+/** Uploads a video in two chunks through the production finish path into custody. */
+async function uploadVideo(f: Awaited<ReturnType<typeof fixture>>, uploads: SocialVideoUploads) {
+  const scope = { accountId: "owner:a" };
+  const finish = {
+    registerVideo: (id: string, staged: string, size: number, sha256: string) =>
+      f.custody.registerStagedUpload(scope, id, staged, size, sha256),
+  };
+  const { uploadId } = await uploads.call("a", { mode: "begin", size: mp4.length });
+  for (const offset of [0, 8])
+    await uploads.call("a", {
+      mode: "chunk",
+      uploadId,
+      offset,
+      base64: mp4.subarray(offset, offset + 8).toString("base64"),
+    });
+  return { uploadId, scope, finish };
+}
+
+// #1626: finished videos were renamed into media/ without custody, so nothing retired them.
+it("registers a finished video so jobs claim it and the sweep retires it once unreferenced", async () => {
+  const f = await fixture();
+  const uploads = new SocialVideoUploads(f.directory);
+  const { uploadId, scope, finish } = await uploadVideo(f, uploads);
+  const result = await uploads.call("a", { mode: "finish", uploadId }, false, finish);
+  expect(result.managed).toEqual({ mediaId: uploadId, uploadClaimId: uploadId, revision: 1 });
+  const path = join(f.directory, "media", uploadId);
+  expect(await readFile(path)).toEqual(mp4);
+  const row = await f.store.db
+    .prepare("SELECT sha256,state FROM social_media_files WHERE id=?")
+    .get(uploadId);
+  expect(row).toMatchObject({
+    sha256: createHash("sha256").update(mp4).digest("hex"),
+    state: "active",
+  });
+
+  // A queued job references the video the same way it references an image.
+  await f.store.db
+    .prepare("INSERT INTO social_jobs VALUES (?,?)")
+    .run(
+      "job-1",
+      JSON.stringify({ id: "job-1", payload: { media: [{ kind: "video", uploadId }] } }),
+    );
+  const old = new Date(Date.now() - 8 * DAY_MS);
+  await utimes(path, old, old);
+  await f.quarantine.sweep();
+  expect(await stateOf(f, uploadId)).toBe("active");
+
+  await f.store.db.prepare("DELETE FROM social_jobs WHERE id=?").run("job-1");
+  await f.quarantine.sweep();
+  // Quarantine verifies the digest computed while the chunks were written.
+  expect(await stateOf(f, uploadId)).toBe("quarantined");
+  await expect(readFile(path)).rejects.toThrow();
+  await expect(f.quarantine.status(scope, uploadId)).resolves.toMatchObject({
+    state: "quarantined",
+    identityKnown: true,
+  });
+});
+
+it("keeps a video staged and finishable when its custody registration fails", async () => {
+  const f = await fixture();
+  const uploads = new SocialVideoUploads(f.directory);
+  const { uploadId, finish } = await uploadVideo(f, uploads);
+  // A conflicting row makes the registration insert fail after the file was moved.
+  await f.store.db
+    .prepare("INSERT INTO social_media_files VALUES (?,?,?,?,?,?,?,?,?,?)")
+    .run(uploadId, "owner:a", "x", "x", null, null, "x", "purged", 1, null);
+  await expect(uploads.call("a", { mode: "finish", uploadId }, false, finish)).rejects.toThrow();
+  expect(await readFile(join(f.directory, "media", "incoming", uploadId))).toEqual(mp4);
+  await expect(readFile(join(f.directory, "media", uploadId))).rejects.toThrow();
+
+  await f.store.db.prepare("DELETE FROM social_media_files WHERE id=?").run(uploadId);
+  await expect(
+    uploads.call("a", { mode: "finish", uploadId }, false, finish),
+  ).resolves.toMatchObject({ managed: { mediaId: uploadId } });
+  expect(await stateOf(f, uploadId)).toBe("active");
 });

@@ -1203,7 +1203,7 @@ function ChangedFiles({
       if (runtime.state.busy || runtime.state.generating || generateAbortRef.current) return;
       setGitFeedback(cwd, null);
       setBusy(createPr ? "pr" : "commit");
-      setPending("Committing…");
+      setPending(t("Committing…"));
       setMenuOpen(false);
       let committed = false;
       let pushed = false;
@@ -1227,7 +1227,7 @@ function ChangedFiles({
         if (committedIndex) showOptimistic(committedIndex, { publishStats: true });
         clearDraft();
         if (push || createPr) {
-          setPending("Pushing…");
+          setPending(t("Pushing…"));
           await gitPush(cwd);
           pushed = true;
           recordPrActivity();
@@ -1235,7 +1235,7 @@ function ChangedFiles({
         }
         onMutated();
         if (createPr) {
-          setPending("Creating pull request…");
+          setPending(t("Creating pull request…"));
           await openCreatedPr();
         }
       } catch (error) {
@@ -1357,27 +1357,33 @@ function ChangedFiles({
     return withGitPanelRuntime(cwd, async () => {
       let remainingPush = push;
       try {
-        await withGitOperation(cwd, push ? "Pushing…" : "Creating pull request…", async () => {
-          const current = await gitDiffIndex(cwd);
-          if (current.branch !== branch)
-            throw new Error(t("The branch changed. Review the current branch before publishing."));
-          if (remainingPush) {
-            await gitPush(cwd);
-            remainingPush = false;
-          }
-          if (createPr) {
-            const existing = await gitPrStatus(cwd);
-            if (existing?.state === "open")
-              setGitFeedback(cwd, {
-                kind: "success",
-                get title() {
-                  return t("Pull request already exists");
-                },
-                url: existing.url,
-              });
-            else await openCreatedPr(commitSummary);
-          }
-        });
+        await withGitOperation(
+          cwd,
+          push ? t("Pushing…") : t("Creating pull request…"),
+          async () => {
+            const current = await gitDiffIndex(cwd);
+            if (current.branch !== branch)
+              throw new Error(
+                t("The branch changed. Review the current branch before publishing."),
+              );
+            if (remainingPush) {
+              await gitPush(cwd);
+              remainingPush = false;
+            }
+            if (createPr) {
+              const existing = await gitPrStatus(cwd);
+              if (existing?.state === "open")
+                setGitFeedback(cwd, {
+                  kind: "success",
+                  get title() {
+                    return t("Pull request already exists");
+                  },
+                  url: existing.url,
+                });
+              else await openCreatedPr(commitSummary);
+            }
+          },
+        );
       } catch (error) {
         setGitFeedback(cwd, {
           kind: "warning",
@@ -1404,12 +1410,12 @@ function ChangedFiles({
       let pushed = false;
       try {
         if ((index?.ahead ?? 0) > 0) {
-          setPending("Pushing…");
+          setPending(t("Pushing…"));
           await gitPush(cwd);
           pushed = true;
           if (index) showOptimistic(applySync(index));
         }
-        setPending("Creating pull request…");
+        setPending(t("Creating pull request…"));
         await openCreatedPr();
         onMutated();
       } catch (error) {

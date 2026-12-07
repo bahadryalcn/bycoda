@@ -65,6 +65,11 @@ function upgrade(port: number, token: string) {
 }
 
 describe("Host ingress", () => {
+  it("keeps tunnel connections open longer than the proxies' 90 s origin keep-alive", async () => {
+    await start();
+    expect(ingress.keepAliveTimeout).toBeGreaterThan(90_000);
+  });
+
   it("tells direct, phone-listener and tunnel requests apart although all come from loopback", async () => {
     const { mainPort, tunnelPort } = await start();
     expect((await get(mainPort)).body).toBe("direct");

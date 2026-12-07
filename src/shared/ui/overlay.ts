@@ -423,7 +423,9 @@ function onMutation(records: MutationRecord[]) {
   )
     syncInert();
 }
-const RECORDING_SELECTOR = '[data-shortcut-recorder-active="true"]';
+/** A capturing shortcut recorder, or a control whose own Escape action runs first (an inline
+ * edit cancels, an empty search folds); the surface gets the next Escape. */
+const RECORDING_SELECTOR = '[data-shortcut-recorder-active="true"], [data-owns-escape="true"]';
 function onKey(event: KeyboardEvent) {
   if (event.defaultPrevented || isImeComposition(event)) return;
   // Escape and Tab inside a toast the owner reached by shortcut belong to that toast, not the dialog.
@@ -432,7 +434,8 @@ function onKey(event: KeyboardEvent) {
     const top = [...entries].reverse().find((entry) => !entry.passive);
     if (!top?.escape) return;
     if (top.keepEscape?.(event)) return;
-    // A shortcut recorder that is capturing owns Escape (it cancels the capture); outside capture the dialog gets it.
+    // A shortcut recorder that is capturing owns Escape (it cancels the capture), as does a field
+    // that declares its own Escape action; otherwise the dialog gets it.
     if (event.target instanceof Element && event.target.closest(RECORDING_SELECTOR)) return;
     event.preventDefault();
     event.stopImmediatePropagation();

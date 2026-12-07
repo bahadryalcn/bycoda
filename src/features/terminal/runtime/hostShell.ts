@@ -167,6 +167,8 @@ export function createHostShell(
       // Sent once and never retried: a repeated key would type twice.
       for (const chunk of hostShellInputChunks(data))
         await call("terminals.write", { id: terminalId, data: chunk });
+      // An accepted write proves the machine is reachable: drop the read backoff so the echo shows at once.
+      failures = 0;
       poke();
     },
     async resize(cols: number, rows: number): Promise<void> {

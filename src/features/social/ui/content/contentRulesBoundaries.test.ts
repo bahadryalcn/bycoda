@@ -9,11 +9,13 @@ import { emptyDraft, type ContentDraft, type ContentMedia } from "./contentDraft
 import {
   buildVariants,
   characterCount,
+  characterLimit,
   draftProblems,
   mediaProblems,
   redditProblems,
   reelProblems,
   tiktokProblems,
+  youtubeDescriptionProblems,
   youtubeProblems,
   type RuleInput,
 } from "./contentRules";
@@ -247,13 +249,21 @@ describe("TikTok rules", () => {
 });
 
 describe("YouTube and Reddit boundaries", () => {
-  it("accepts a title of exactly 100 characters and counts emoji as one character each", () => {
+  it("accepts a title of exactly 100 UTF-16 units, as the Host counts, so an emoji counts twice", () => {
     const options = { privacy: "private" as const, madeForKids: false };
     expect(youtubeProblems({ ...options, title: "x".repeat(100) })).toEqual([]);
-    expect(youtubeProblems({ ...options, title: "😀".repeat(100) })).toEqual([]);
-    expect(youtubeProblems({ ...options, title: "😀".repeat(101) })).toEqual([
+    expect(youtubeProblems({ ...options, title: "😀".repeat(50) })).toEqual([]);
+    expect(youtubeProblems({ ...options, title: "😀".repeat(51) })).toEqual([
       "YouTube titles can be at most 100 characters.",
     ]);
+  });
+
+  it("counts an API Facebook Reel caption in UTF-16 units like the adapter", () => {
+    const fb = account({ id: "fb1", platform: "facebook" });
+    expect(characterCount(fb, "😀")).toBe(1);
+    expect(characterCount(fb, "😀", undefined, { reel: true })).toBe(2);
+    const browser = account({ id: "fb2", platform: "facebook", connection: "browser" });
+    expect(characterCount(browser, "😀", undefined, { reel: true })).toBe(1);
   });
 
   it("treats a blank title as missing and a made-for-kids answer of no as an answer", () => {
@@ -440,11 +450,14 @@ describe("draftProblems time, link and repeat", () => {
     );
   });
 
-  it("accepts only http and https links", () => {
+  it("accepts only https links", () => {
     expect(texts(draftProblems(input({ link: "ftp://example.com" }, [x])))).toEqual([
       "Enter a link that starts with https://.",
     ]);
     expect(texts(draftProblems(input({ link: "example.com" }, [x])))).toEqual([
+      "Enter a link that starts with https://.",
+    ]);
+    expect(texts(draftProblems(input({ link: "http://example.com" }, [x])))).toEqual([
       "Enter a link that starts with https://.",
     ]);
     expect(draftProblems(input({ link: "https://example.com/a" }, [x]))).toEqual([]);
@@ -535,5 +548,29 @@ describe("buildVariants shape", () => {
       height: 0,
       frameRate: 30,
     });
+  });
+});
+
+describe("API caption limits and YouTube description rules", () => {
+  it("limits TikTok, Instagram and LinkedIn API captions like their adapters", () => {
+    const api = (platform: "tiktok" | "instagram" | "linkedin", connection = "oauth") =>
+      account({ id: platform, platform, connection: connection as SocialAccount["connection"] });
+    expect(characterLimit(api("tiktok"), undefined, {})).toBe(2200);
+    expect(characterLimit(api("tiktok"), undefined, { tiktokPhoto: true })).toBe(4000);
+    expect(characterLimit(api("instagram"), undefined, {})).toBe(2200);
+    expect(characterLimit(api("linkedin"), undefined, {})).toBe(3000);
+    expect(characterLimit(api("instagram", "browser"), undefined, {})).toBeUndefined();
+    expect(characterCount(api("instagram"), "😀")).toBe(2);
+  });
+
+  it("refuses YouTube descriptions with angle brackets or more than 5000 UTF-8 bytes", () => {
+    expect(youtubeDescriptionProblems("fine")).toEqual([]);
+    expect(youtubeDescriptionProblems("<Button>")).toEqual([
+      "YouTube descriptions cannot contain < or > characters.",
+    ]);
+    expect(youtubeDescriptionProblems("é".repeat(2501))).toEqual([
+      "YouTube descriptions can be at most 5000 bytes.",
+    ]);
+    expect(youtubeDescriptionProblems("é".repeat(2500))).toEqual([]);
   });
 });

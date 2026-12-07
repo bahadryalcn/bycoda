@@ -41,11 +41,6 @@ export function setTokensMode(mode: SharingMode): boolean {
   setAnonymousUsageEnabled(mode !== "off");
   return true;
 }
-const tokensPermission = {
-  load: getTokensMode,
-  save: setTokensMode,
-  subscribe: subscribeTokensMode,
-};
 
 export function setAnonymousUsageEnabled(enabled: boolean): void {
   if (enabled !== isAnonymousUsageEnabled()) sharing.save(enabled ? Date.now() : 0);
@@ -95,6 +90,7 @@ async function sendCompletedDays(
   end: number,
   signal: AbortSignal,
   review: boolean,
+  onDeclined: () => void,
 ): Promise<boolean> {
   const status = await native.status();
   if (!status.configured || !status.apiBaseUrl || signal.aborted) return false;
@@ -127,7 +123,7 @@ async function sendCompletedDays(
         linkedToAccount: false,
         files: [jsonSharingFile("anonymous-usage.json", body.data)],
       },
-      tokensPermission,
+      { load: getTokensMode, save: setTokensMode, subscribe: subscribeTokensMode, onDeclined },
       send,
       signal,
     );
@@ -150,7 +146,8 @@ export function startAnonymousUsage(
     if (!since || since >= end || completed === key || running) return;
     const request = new AbortController();
     running = request;
-    void sendCompletedDays(native, since, end, request.signal, review)
+    // A "Do not send" answer settles this window, so the retry interval does not ask again.
+    void sendCompletedDays(native, since, end, request.signal, review, () => (completed = key))
       .then((sent) => {
         if (sent) completed = key;
       })

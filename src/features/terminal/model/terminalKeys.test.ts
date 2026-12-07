@@ -15,6 +15,11 @@ it("reserves terminal tools while preserving find-in-files and macOS fullscreen"
   expect(terminalToolShortcut(key("Tab"))).toBeNull();
 });
 
+it("leaves Ctrl+F to the shell on macOS and keeps Cmd+F as search", () => {
+  expect(terminalToolShortcut(key("f", { ctrlKey: true }), true, true)).toBeNull();
+  expect(terminalToolShortcut(key("f", { metaKey: true }), true, true)).toBe("search");
+});
+
 it("leaves remote shell assistance keys to the PTY when app suggestions are unavailable", () => {
   for (const event of [
     key("ArrowUp"),

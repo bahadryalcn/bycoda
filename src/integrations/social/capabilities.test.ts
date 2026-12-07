@@ -277,6 +277,11 @@ describe("capability table shape", () => {
     expect(organization.reasonCode).not.toBe("unsupported.not_yet");
   });
 
+  it("reports media as available for a connected LinkedIn member with its publishing scope", () => {
+    const member = apiAccount("linkedin", { scopes: ["w_member_social"] });
+    expect(row(accountCapabilities(member), "media")).toMatchObject({ status: "available" });
+  });
+
   it("passes the requirement's reasonCode through for an unsupported API row", () => {
     expect(row(accountCapabilities(apiAccount("tiktok")), "search")).toMatchObject({
       status: "unsupported",

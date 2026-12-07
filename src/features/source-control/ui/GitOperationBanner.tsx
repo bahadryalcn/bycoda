@@ -10,7 +10,7 @@ import {
   gitOperationContinue,
   type GitOperation,
 } from "../../../platform/tauri/fs";
-import { operationLabel } from "../model/commitActions";
+import { operationLabel, operationSentence } from "../model/commitActions";
 import { operationSummary } from "../model/conflictSection";
 
 type Props = {
@@ -37,12 +37,12 @@ export function GitOperationBanner({ cwd, operation, conflictCount, onChanged }:
 
   const run = async (work: () => Promise<unknown>) => {
     try {
-      await withGitOperation(cwd, `Updating ${label.toLowerCase()}…`, work);
+      await withGitOperation(cwd, operationSentence(operation, "updating"), work);
     } catch (error) {
       setGitFeedback(cwd, {
         kind: "error",
         get title() {
-          return t("Couldn’t update {p0}", { p0: label.toLowerCase() });
+          return operationSentence(operation, "update-failed");
         },
         detail: errorText(error),
       });
@@ -53,7 +53,7 @@ export function GitOperationBanner({ cwd, operation, conflictCount, onChanged }:
 
   const abort = async () => {
     const confirmed = await confirm({
-      title: t("Abort the {p0}?", { p0: label.toLowerCase() }),
+      title: operationSentence(operation, "abort-question"),
       message: t("Changes made while resolving it are discarded."),
       confirmLabel: t("Abort"),
     });

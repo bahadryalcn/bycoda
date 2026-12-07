@@ -116,6 +116,12 @@ describe("campaignState", () => {
     ).toBe("queued");
   });
 
+  it("uses the Host's state for a post whose jobs are not among the loaded ones", () => {
+    expect(campaignState(draftPost, latestPublishJobs([]), "succeeded")).toBe("succeeded");
+    expect(campaignState(draftPost, latestPublishJobs([]), "partial")).toBe("succeeded");
+    expect(campaignState(draftPost, latestPublishJobs([]), "draft")).toBe("draft");
+  });
+
   it("is Draft with no jobs, and Paused when a campaign without jobs is paused", () => {
     expect(campaignState(draftPost, latestPublishJobs([]))).toBe("draft");
     expect(campaignState({ ...draftPost, paused: true }, latestPublishJobs([]))).toBe("paused");

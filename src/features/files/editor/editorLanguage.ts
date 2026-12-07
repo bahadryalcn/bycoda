@@ -129,6 +129,18 @@ function legacyLanguage(parser: StreamParser<unknown>): Extension {
   return StreamLanguage.define(parser);
 }
 
+/**
+ * `.json` files whose tools accept comments and trailing commas (TypeScript configs, VS Code
+ * settings, dev containers, ESLint rc files); the strict JSON grammar would flag valid files.
+ */
+export function isJsoncPath(path: string): boolean {
+  const name = basename(path).toLowerCase();
+  if (!name.endsWith(".json")) return false;
+  if (/^(tsconfig|jsconfig)(\..+)?\.json$/.test(name)) return true;
+  if (name === "devcontainer.json" || name === ".eslintrc.json") return true;
+  return path.replace(/\\/g, "/").toLowerCase().includes("/.vscode/");
+}
+
 export async function languageForPath(path: string): Promise<Extension | null> {
   const name = basename(path).toLowerCase();
   const extension = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
@@ -141,11 +153,11 @@ export async function languageForPath(path: string): Promise<Extension | null> {
       typescript: [".ts", ".tsx", ".mts", ".cts"].includes(extension),
     });
   }
-  if (extension === ".json" || name === "package-lock.json") {
+  if ((extension === ".json" || name === "package-lock.json") && !isJsoncPath(path)) {
     const { json } = await import("@codemirror/lang-json");
     return json();
   }
-  if (extension === ".jsonc") {
+  if (extension === ".jsonc" || isJsoncPath(path)) {
     // Lezer's JSON grammar rejects comments; the legacy JS-based mode tokenizes them.
     const { json } = await import("@codemirror/legacy-modes/mode/javascript");
     return legacyLanguage(json);

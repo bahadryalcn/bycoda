@@ -14,13 +14,15 @@ import {
 } from "./release-candidate.mjs";
 import {
   changelogNotes,
+  findPreviewFeed,
   previewReleasesToPrune,
   revalidateSource,
   shouldReplacePreviewFeed,
+  sourceChangelog,
   validateProducerRun,
 } from "./publish-candidate.mjs";
 import { previewIdentity } from "./preview-control.mjs";
-import { nightlySource } from "./candidate-control.mjs";
+import { nightlySource, previewSourceIsMainTip } from "./candidate-control.mjs";
 import { versionOverlay } from "./prepare-candidate.mjs";
 const sha = "a".repeat(40),
   repository = "owner/project";
@@ -400,5 +402,57 @@ test("unpublished successful nightly artifacts suppress unchanged-source rebuild
   assert.equal(
     (await nightlySource({ repository, token: "fixture", request, force: true })).sha,
     sha,
+  );
+});
+
+test("a preview only publishes the commit that is still the tip of main", async () => {
+  const tip = "b".repeat(40);
+  const request = async () => ({ object: { sha: tip } });
+  const args = { repository: "owner/repo", token: "fixture", request };
+  assert.equal(await previewSourceIsMainTip({ ...args, sha: tip }), true);
+  assert.equal(await previewSourceIsMainTip({ ...args, sha: "a".repeat(40) }), false);
+  await assert.rejects(
+    previewSourceIsMainTip({ ...args, sha: tip, request: async () => ({}) }),
+    /Malformed main branch reference/,
+  );
+});
+
+test("update notes come from the candidate's own source commit, not the publishing checkout", async () => {
+  const text = "## [Unreleased]\n\n- main only\n\n## [1.2.4]\n\n- hotfix fix\n";
+  const routes = [];
+  const changelog = await sourceChangelog(
+    "fixture",
+    { repository: "owner/repo", sha },
+    async (_token, route) => {
+      routes.push(route);
+      return {
+        type: "file",
+        encoding: "base64",
+        size: text.length,
+        content: Buffer.from(text).toString("base64"),
+      };
+    },
+  );
+  assert.deepEqual(routes, [`repos/owner/repo/contents/CHANGELOG.md?ref=${sha}`]);
+  assert.equal(changelogNotes("1.2.4", changelog), "- hotfix fix");
+});
+
+test("the preview feed is found by tag and a missing feed is not an error", async () => {
+  const routes = [];
+  const found = await findPreviewFeed("fixture", "owner/repo", async (_token, route) => {
+    routes.push(route);
+    return { tag_name: "updater-feed", id: 7 };
+  });
+  assert.equal(found.id, 7);
+  assert.deepEqual(routes, ["repos/owner/repo/releases/tags/updater-feed"]);
+  const missing = await findPreviewFeed("fixture", "owner/repo", async () => {
+    throw new Error("GitHub source-check request failed: HTTP 404");
+  });
+  assert.equal(missing, undefined);
+  await assert.rejects(
+    findPreviewFeed("fixture", "owner/repo", async () => {
+      throw new Error("GitHub source-check request failed: HTTP 500");
+    }),
+    /HTTP 500/,
   );
 });

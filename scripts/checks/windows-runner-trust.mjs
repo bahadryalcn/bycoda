@@ -13,7 +13,7 @@ const workflowScopes = {
   "ci.yml": { scope: "ci", jobs: ["host", "check"] },
   "windows-runner-check.yml": { scope: "ci", jobs: ["verify"] },
   "release-cache.yml": { scope: "release-cache", jobs: ["warm"] },
-  "release.yml": { scope: "package", jobs: ["package"] },
+  "release.yml": { scope: "package", jobs: ["package", "windows-launchers"] },
   "release-candidate.yml": { scope: "package", jobs: ["package"] },
   "nightly-candidate.yml": { scope: "package", jobs: ["package"] },
 };

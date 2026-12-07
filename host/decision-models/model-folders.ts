@@ -19,12 +19,17 @@ export async function insideFile(root: string, path: string): Promise<string | u
   return within && !within.startsWith("..") && !isAbsolute(within) ? real : undefined;
 }
 
-/** Bounded breadth-first walk. Models are emitted immediately, before later folders use the budget. */
+/**
+ * Bounded breadth-first walk. Models are emitted immediately, before later folders use the budget.
+ * `onModel` gets the resolved file and the name it was listed under: a Hugging Face cache lists
+ * `snapshots/<rev>/x.gguf` as a symlink to an extensionless blob, so the link keeps the name.
+ */
 export async function scanModelFolder(
   folder: string,
   signal: AbortSignal,
-  onModel: (path: string) => void,
+  onModel: (path: string, name: string) => void,
 ): Promise<{ incomplete: boolean }> {
+  const emitted = new Set<string>();
   const root = await realpath(folder).catch(() => undefined);
   if (!root) return { incomplete: true };
   const queue = [{ folder: root, depth: 0 }];
@@ -43,20 +48,21 @@ export async function scanModelFolder(
       for await (const entry of directory) {
         if (signal.aborted || ++visited > MAX_ENTRIES || models >= MAX_FOLDER_MODELS)
           return { incomplete: true };
-        if (entry.isSymbolicLink()) continue;
         const path = join(current.folder, entry.name);
+        // Symlinked folders are never followed; a symlinked .gguf must resolve inside the root.
         if (entry.isDirectory()) {
           if (current.depth < MAX_DEPTH) queue.push({ folder: path, depth: current.depth + 1 });
           else incomplete = true;
         } else if (
-          entry.isFile() &&
+          (entry.isFile() || entry.isSymbolicLink()) &&
           extname(path).toLowerCase() === ".gguf" &&
           !isProjector(path)
         ) {
           const real = await insideFile(root, path);
-          if (real && (await readGgufHeader(real))) {
+          if (real && !emitted.has(real) && (await readGgufHeader(real))) {
+            emitted.add(real);
             models++;
-            onModel(real);
+            onModel(real, entry.name);
           }
         }
       }

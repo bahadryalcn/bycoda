@@ -28,7 +28,63 @@ export function writeGeneratorValue<T>(
   const value = typeof next === "function" ? (next as (current: T) => T)(current) : next;
   if (Object.is(value, current)) return;
   values.set(key, value);
+  shareGeneratorReferences();
   changes.notify();
+}
+
+/**
+ * Each window keeps its own session, but any window's background sweep deletes stored files it
+ * does not know about. Every window therefore shares the stored design files its unsaved drafts
+ * and results point at, so a sweep in another window keeps them.
+ */
+const SHARED_PREFIX = "bycoda.backgrounds.generatorRefs:";
+const sharedKey = SHARED_PREFIX + crypto.randomUUID();
+/** A window that crashed never removed its entry; its files are kept this long at most. */
+const SHARED_STALE_MS = 30 * 86_400_000;
+const isStoredAsset = (value: string) =>
+  value.length <= 4096 && /(?:^|[\\/])asset-[^\\/\n]+$/.test(value);
+
+function shareGeneratorReferences() {
+  try {
+    const paths = [...new Set(generatorSessionStrings().filter(isStoredAsset))];
+    if (paths.length > 0)
+      localStorage.setItem(sharedKey, JSON.stringify({ at: Date.now(), paths }));
+    else localStorage.removeItem(sharedKey);
+  } catch {
+    /* Best effort: this window's own sweep still reads its session directly. */
+  }
+}
+
+if (typeof window !== "undefined")
+  window.addEventListener("pagehide", () => {
+    try {
+      localStorage.removeItem(sharedKey);
+    } catch {
+      /* A stale entry only keeps files longer. */
+    }
+  });
+
+/**
+ * Stored design files the generator sessions of other windows still point at. Throws when the
+ * shared list cannot be read, so the sweep is skipped instead of guessing.
+ */
+export function otherWindowGeneratorReferences(now = Date.now()): string[] {
+  const found: string[] = [];
+  for (let index = 0; index < localStorage.length; index++) {
+    const key = localStorage.key(index);
+    if (!key?.startsWith(SHARED_PREFIX) || key === sharedKey) continue;
+    let entry: { at?: unknown; paths?: unknown } | null = null;
+    try {
+      entry = JSON.parse(localStorage.getItem(key) ?? "null");
+    } catch {
+      /* Malformed entries reference nothing. */
+    }
+    if (typeof entry?.at === "number" && now - entry.at > SHARED_STALE_MS) continue;
+    if (Array.isArray(entry?.paths))
+      for (const path of entry.paths)
+        if (typeof path === "string" && isStoredAsset(path)) found.push(path);
+  }
+  return found;
 }
 
 /**
@@ -127,5 +183,6 @@ export function resetGeneratorSession() {
   values.clear();
   gradientCallback = undefined;
   Object.assign(state, { batch: 0, selected: null, appearance: null, intent: 0 });
+  shareGeneratorReferences();
   changes.notify();
 }

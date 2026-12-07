@@ -43,6 +43,33 @@ describe("bounded model folder scan", () => {
     expect(result.incomplete).toBe(true);
   });
 
+  it("lists a Hugging Face snapshot symlink once under its own name and skips outside targets", async () => {
+    const repo = join(root, "models--org--name");
+    mkdirSync(join(repo, "blobs"), { recursive: true });
+    mkdirSync(join(repo, "snapshots", "rev1"), { recursive: true });
+    mkdirSync(join(repo, "snapshots", "rev2"), { recursive: true });
+    writeFileSync(join(repo, "blobs", "abc123"), HEADER);
+    for (const rev of ["rev1", "rev2"])
+      symlinkSync(
+        join("..", "..", "blobs", "abc123"),
+        join(repo, "snapshots", rev, "model.Q4_K_M.gguf"),
+      );
+    const outside = mkdtempSync(join(tmpdir(), "model-outside-"));
+    try {
+      writeFileSync(join(outside, "secret"), HEADER);
+      symlinkSync(join(outside, "secret"), join(repo, "snapshots", "rev1", "secret.gguf"));
+      const found: [string, string][] = [];
+      await scanModelFolder(root, new AbortController().signal, (path, name) =>
+        found.push([path, name]),
+      );
+      expect(found).toEqual([
+        [realpathSync.native(join(repo, "blobs", "abc123")), "model.Q4_K_M.gguf"],
+      ]);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it("refuses a manifest path outside the selected folder", async () => {
     expect(await insideFile(root, tmpdir())).toBeUndefined();
   });

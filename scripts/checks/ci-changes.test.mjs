@@ -18,6 +18,11 @@ const fixtureGitEnv = () =>
 
 test("docs are inert; shared application/native/fixture inputs keep their real dependents", () => {
   assert(gates.every((gate) => !classifyChanges(["docs/guides/chat.md"]).gates[gate]));
+  for (const file of ["docs/guides/privacy-policy.md", "LICENSE", "CHANGELOG.md"]) {
+    const result = classifyChanges([file]);
+    for (const gate of ["web", "browser", "scripts"])
+      assert.equal(result.gates[gate], true, `${file}: ${gate}`);
+  }
   for (const file of [
     "src/shared/model/host-contracts/generated/manifest.json",
     "src/features/social/model/socialClient.ts",
@@ -188,6 +193,35 @@ test("Git detection includes renamed old/new paths, deleted files, staged and un
   assert.equal(detectChanges({ ...css, event: "pull_request" }).gates.host, false);
   assert.equal(detectChanges({ ...css, event: "push" }).gates.host, true);
   assert(gates.every((gate) => detectChanges({ ...css, event: "merge_group" }).gates[gate]));
+});
+
+test("adjacent package and tsx tests run in the web Vitest step", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "bycoda-local-plan-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const file of [
+    "packages/core/src/concurrent.ts",
+    "packages/core/src/concurrent.test.ts",
+    "src/shared/ui/Thing.tsx",
+    "src/shared/ui/Thing.test.tsx",
+    "node_modules/vite-plus/package.json",
+    "node_modules/tsrs/package.json",
+    "node_modules/vitest/package.json",
+  ]) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(
+      path.join(root, file),
+      file.endsWith("package.json")
+        ? JSON.stringify({ bin: { vp: "bin/vp", tsrs: "bin/tsrs", vitest: "bin/vitest" } })
+        : "x",
+    );
+  }
+  const plan = localPlan({
+    root,
+    decision: classifyChanges(["packages/core/src/concurrent.ts", "src/shared/ui/Thing.tsx"]),
+  });
+  const web = plan.steps.find((step) => step.name === "Adjacent web behavior tests");
+  assert(web?.args.includes("packages/core/src/concurrent.test.ts"));
+  assert(web?.args.includes("src/shared/ui/Thing.test.tsx"));
 });
 
 test("bounded local plans share classification but never promise full acceptance or install dependencies", (t) => {

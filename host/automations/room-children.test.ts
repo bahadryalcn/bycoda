@@ -202,6 +202,34 @@ it("Stop before native reply fences a late queued child and cancellation remains
   expect(await f.children.taskAllowed(await f.readTask(task.id))).toBe(true);
 });
 
+it("Stop blocks a child task the scheduler started under the same owner epoch", async () => {
+  const f = await fixture();
+  const operation = call("tasks.create");
+  const task = await f.children.withChild(
+    operation,
+    parent,
+    async () => true,
+    async () => {
+      const created = {
+        id: String(operation.input.taskId),
+        projectId: "project",
+        createdAt: 1,
+        status: "queued",
+        workInvocationId: "epoch",
+      };
+      await f.putTask(created);
+      await f.completed(operation, created);
+      return created;
+    },
+  );
+  // The scheduler's queued -> running write bumps the admission generation only.
+  await f.putTask({ ...task, status: "running" }, 2);
+  expect(await f.children.taskAllowed(await f.readTask(task.id))).toBe(true);
+  await f.children.stop(parent.occurrence);
+  expect(f.move).toHaveBeenCalledExactlyOnceWith(task.id, "blocked", undefined, 2);
+  expect(await f.children.taskAllowed(await f.readTask(task.id))).toBe(false);
+});
+
 it("tracks a work.compose task and repeat by the id the thread compose assigns", async () => {
   const f = await fixture();
   expect(f.children.supports("work.compose")).toBe(true);
@@ -274,6 +302,80 @@ it("tracks a work.compose task and repeat by the id the thread compose assigns",
   await f.children.stop(parent.occurrence);
   expect(f.move).toHaveBeenCalledWith(taskId, "blocked", undefined, 1);
   expect(f.stopRun).toHaveBeenCalledExactlyOnceWith(automationId, run.id);
+});
+
+it("Pause all stops a finished occurrence's automation runs but admits its later runs", async () => {
+  const f = await fixture();
+  const automationId = threadComposeRecordId("room", "project", "compose-repeat");
+  const operation: RoomManagementCall = {
+    ...call("work.compose"),
+    requestId: "compose-repeat",
+    input: { draft: { shape: "task", when: { kind: "repeat" } } },
+  };
+  const automation = { id: automationId, projectId: "project", createdAt: 1 } as HostAutomation;
+  await f.children.withChild(
+    operation,
+    parent,
+    async () => true,
+    async () => {
+      await f.store.db
+        .prepare("INSERT INTO automations VALUES(?,?)")
+        .run(automationId, JSON.stringify(automation));
+      const key = `voice-work:${createHash("sha256")
+        .update(JSON.stringify([operation.threadId, operation.projectId, operation.requestId]))
+        .digest("hex")}`;
+      await f.store.db.prepare("INSERT INTO metadata(key,value) VALUES(?,?)").run(
+        key,
+        JSON.stringify({
+          status: "completed",
+          ownership: {
+            kind: "automation",
+            id: automationId,
+            threadId: "room",
+            projectId: "project",
+            state: "completed",
+            entityCreatedAt: 1,
+          },
+          result: { kind: "automation", id: automationId },
+        }),
+      );
+      return { kind: "automation", id: automationId };
+    },
+  );
+  await f.store.db
+    .prepare("INSERT INTO automation_runs VALUES(?,?,?)")
+    .run(parent.occurrence, "room-automation", JSON.stringify({ status: "succeeded" }));
+  const current = { id: "current", automationId, status: "running" } as HostAutomationRun;
+  f.runs.mockResolvedValue([current]);
+  await f.children.stopAll();
+  expect(f.stopRun).toHaveBeenCalledExactlyOnceWith(automationId, current.id);
+  const later = { id: "later", automationId, status: "pending" } as HostAutomationRun;
+  expect(await f.children.automationAllowed(automation, later)).toBe(true);
+  // A fence an earlier Pause all wrote for this finished occurrence is lifted on recovery.
+  await f.store.db
+    .prepare("INSERT INTO metadata(key,value) VALUES(?,?)")
+    .run(`room-child-stop:${parent.occurrence}`, JSON.stringify({ occurrence: parent.occurrence }));
+  expect(await f.children.automationAllowed(automation, later)).toBe(false);
+  await f.children.recover();
+  expect(await f.children.automationAllowed(automation, later)).toBe(true);
+});
+
+it("keeps the fence of an occurrence the owner stopped through recovery", async () => {
+  const f = await fixture();
+  await f.store.db
+    .prepare("INSERT INTO automation_runs VALUES(?,?,?)")
+    .run(
+      parent.occurrence,
+      "room-automation",
+      JSON.stringify({ status: "cancelled", cancellationRequested: true }),
+    );
+  await f.children.stop(parent.occurrence);
+  await f.children.recover();
+  expect(
+    await f.store.db
+      .prepare("SELECT 1 FROM metadata WHERE key=?")
+      .get(`room-child-stop:${parent.occurrence}`),
+  ).toBeTruthy();
 });
 
 it("runNow binds one exact automation run while preserving unrelated owner schedules and runs", async () => {

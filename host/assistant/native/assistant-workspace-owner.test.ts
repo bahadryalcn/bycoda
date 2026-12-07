@@ -233,3 +233,47 @@ it("commits signed ownership once and never replays an uncertain transfer", asyn
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("evicts the oldest settled receipts at capacity but never an unsettled one", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "assistant-workspace-owner-cap-"));
+  const store = new HostStore(join(dir, "host.db"));
+  const owner = new AssistantWorkspaceOwner(store);
+  try {
+    await owner.ready;
+    // One in-flight handoff first, then settled receipts up to the cap.
+    await store.db.exec(
+      `INSERT INTO assistant_workspace_owner(id,value) VALUES('inflight','{"state":"unknown"}');
+       WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<9999)
+       INSERT INTO assistant_workspace_owner(id,value) SELECT 'settled'||i, '{"state":"completed"}' FROM n;`,
+    );
+    const source = {
+      environmentId: store.environmentId,
+      threadId: "room",
+      projectId: "project",
+      targetProjectCwd: "C:/fixture",
+      targetDeviceHash: "a".repeat(64),
+      installationId: "installation",
+      registryRevision: "revision",
+      visibilityEpoch: 1,
+      policyGeneration: "policy",
+      action: "workspace.sessions.stop" as const,
+      originalInput: { requestId: "after-cap", sessionId: "session" },
+      requestId: "after-cap",
+    };
+    const receipt = await owner.prepare(
+      source,
+      async () => true,
+      () => true,
+    );
+    expect(receipt.state).toBe("prepared");
+    expect(
+      await store.db.prepare("SELECT id FROM assistant_workspace_owner WHERE id='inflight'").get(),
+    ).toBeTruthy();
+    expect(
+      await store.db.prepare("SELECT id FROM assistant_workspace_owner WHERE id='settled1'").get(),
+    ).toBeUndefined();
+  } finally {
+    await store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

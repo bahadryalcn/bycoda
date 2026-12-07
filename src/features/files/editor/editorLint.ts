@@ -3,6 +3,7 @@ import { diagnosticCount, linter, type Diagnostic } from "@codemirror/lint";
 import type { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { basename } from "../../../platform/tauri/fs";
+import { isJsoncPath } from "./editorLanguage";
 
 /**
  * Syntax diagnostics straight off the Lezer parse tree.
@@ -94,7 +95,8 @@ function errorCountReporter(onErrorCount: (count: number) => void): Extension {
 export function isLintable(path: string): boolean {
   const name = basename(path).toLowerCase();
   const extension = name.includes(".") ? name.slice(name.lastIndexOf(".")) : "";
-  return LINTABLE_EXTENSIONS.has(extension);
+  // JSONC files (tsconfig, .vscode settings) are valid with comments the JSON grammar rejects.
+  return LINTABLE_EXTENSIONS.has(extension) && !isJsoncPath(path);
 }
 
 export function syntaxDiagnostics(state: EditorState): Diagnostic[] {

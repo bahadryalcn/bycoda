@@ -350,6 +350,30 @@ describe("Codex native commands and cancellation ownership", () => {
     expect(nextAccepted).toHaveBeenCalledOnce();
   });
 
+  it("keeps the next turn open after a Stop that lands once the turn finished", async () => {
+    const first = codex.sendCodexTurn(input("cancel-test"));
+    await handshake();
+    await waitFor("turn/start");
+    reply("turn/start", { turn: { id: "turn_first" } });
+    complete("turn_first");
+    await first;
+    await codex.cancelCodexTurn("cancel-test");
+    mock.lines.length = 0;
+
+    let finished = false;
+    const next = codex.sendCodexTurn(input("cancel-test"));
+    void next.then(() => {
+      finished = true;
+    });
+    await waitFor("turn/start");
+    reply("turn/start", { turn: { id: "turn_next" } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(finished).toBe(false);
+    complete("turn_next");
+    await next;
+    expect(finished).toBe(true);
+  });
+
   it("cancels a warm adapter before its scheduled turn starts", async () => {
     const first = codex.sendCodexTurn(input("cancel-test"));
     await handshake();

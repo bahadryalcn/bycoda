@@ -35,6 +35,18 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
   invoke,
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
+// Passes through to the real board; records the props each board render received.
+const boardProps = vi.hoisted(() => [] as Record<string, unknown>[]);
+vi.mock("./TaskBoardColumns", async (original) => {
+  const actual = await original<typeof import("./TaskBoardColumns")>();
+  return {
+    ...actual,
+    TaskBoardColumns: (props: Parameters<typeof actual.TaskBoardColumns>[0]) => {
+      boardProps.push(props);
+      return createElement(actual.TaskBoardColumns, props);
+    },
+  };
+});
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
     isMaximized: async () => false,
@@ -732,6 +744,38 @@ it("lays tasks out in six columns with the actions each status allows", async ()
   expect(document.body.textContent).toContain("Not signed in");
   await act(async () => button(document.body.querySelector('[role="dialog"]')!, "Close")!.click());
   expect(column("queued").textContent).not.toContain("on this computer");
+});
+
+it("keeps the board's per-card lookups stable across a render that changes no task data", async () => {
+  host([
+    task({
+      id: "e",
+      status: "blocked",
+      completedAt: 2,
+      error: "Not signed in",
+      stop: stopOf({ code: "run_failed", phase: "worker", message: "Not signed in" }),
+    }),
+  ]);
+  await render();
+  for (let settle = 0; settle < 5; settle++) await act(async () => {});
+  const before = boardProps.at(-1)!;
+  const renders = boardProps.length;
+  // A parent render with new callbacks re-renders the view without changing any task data.
+  await act(async () =>
+    root.render(
+      createElement(TasksView, {
+        cwd: "/work/project",
+        recents: [],
+        onClose: vi.fn(),
+        onOpenBackgroundSession: vi.fn(),
+      }),
+    ),
+  );
+  expect(boardProps.length).toBeGreaterThan(renders);
+  const after = boardProps.at(-1)!;
+  expect(after.tasks).toBe(before.tasks);
+  expect(after.taskContext).toBe(before.taskContext);
+  expect(after.planningLabel).toBe(before.planningLabel);
 });
 
 it("searches epic filters in the compact popover, marks active scope and resets without writes", async () => {

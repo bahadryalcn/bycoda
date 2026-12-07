@@ -154,7 +154,7 @@ export async function encodeFrameSequence(
     }
     if (pending.byteLength > 64 * 1024) pending = Buffer.alloc(0);
   });
-  child.stdin.on("error", () => undefined); // EPIPE after ffmpeg exits; its exit status reports it
+  child.stdin.on("error", () => undefined); // EPIPE (EOF on Windows) after ffmpeg exits; its exit status reports it
   const closed = new Promise<void>((resolve, reject) => {
     child.once("error", (error: Error) =>
       reject(
@@ -192,6 +192,11 @@ export async function encodeFrameSequence(
     exitError = error;
   }
   await feeding;
-  if (feedError) throw feedError;
+  // A write into a pipe ffmpeg already closed only echoes its exit; the exit error names the cause.
+  // Windows reports that closed pipe as EOF where POSIX reports EPIPE.
+  const pipeClosed = ["EPIPE", "EOF", "ERR_STREAM_DESTROYED"].includes(
+    String((feedError as NodeJS.ErrnoException | undefined)?.code),
+  );
+  if (feedError && !(exitError && pipeClosed)) throw feedError;
   if (exitError) throw exitError;
 }

@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { resolveHostWorktreeAsync } from "../git/git-worktrees";
+import { sessionWorkCwd } from "../../src/features/sessions/model/session";
 import type { HostStore } from "../store";
 import type { RuntimeLogPrincipal } from "../execution/runtime-log-tools";
 import {
@@ -157,10 +159,16 @@ export class ConversationSecretTools {
     );
     const env = Object.fromEntries(names.map((name, index) => [name, used[index]!.value]));
     const project = await this.store.project(principal.projectId);
+    // The caller's own work folder: a session in a worktree runs against that code, not the
+    // project's main checkout.
+    const caller = await this.session(principal.sessionId);
+    const cwd = caller.session
+      ? await resolveHostWorktreeAsync(project.cwd, sessionWorkCwd(caller.session))
+      : project.cwd;
     await check();
     const raw = await runShellCommand({
       command: parsed.command,
-      cwd: project.cwd,
+      cwd,
       env,
       timeoutMs: parsed.timeoutSeconds * 1000,
     });

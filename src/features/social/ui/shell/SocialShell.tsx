@@ -220,6 +220,7 @@ export function SocialShell({
                   target={panel.target}
                   visited={panel.visited}
                   projectId={workspace.projectFor(host)}
+                  projects={workspace.projectsFor(host)}
                   shellState={workspace.shellFor(host)}
                   onNavigate={sections.navigate}
                 />

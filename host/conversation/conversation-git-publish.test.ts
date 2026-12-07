@@ -152,6 +152,15 @@ it("refuses a conflicting merge at review and leaves the tree untouched", async 
   expect(await head(f)).toBe(before);
   expect(await readFile(join(f.root, "a.txt"), "utf8")).toBe("main\n");
 });
+it("reports a merge-tree failure as Git's error, not as a conflict", async () => {
+  const f = await fixture();
+  await f.git("checkout", "--orphan", "unrelated");
+  await f.commit("u.txt", "u\n", "unrelated root");
+  await f.git("checkout", "main");
+  const review = gitMergeReview(f.root, { source: "unrelated" });
+  await expect(review).rejects.toThrow("Merge preview failed");
+  await expect(review).rejects.toThrow("unrelated histories");
+});
 it("never starts a merge that conflicts at run time, leaving the checkout clean", async () => {
   const f = await fixture();
   await f.git("checkout", "-b", "topic");

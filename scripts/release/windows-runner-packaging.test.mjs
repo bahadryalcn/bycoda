@@ -234,3 +234,22 @@ test("portable Windows Host archives receive source-bound launchers from an admi
     /node host\/package\.mjs --all --host-launcher-dir temp\/build\/host-launcher/,
   );
 });
+
+test("a late preview run for an older commit cannot cancel the tip's preview", () => {
+  const preview = readFileSync(
+    new URL("../../.github/workflows/preview.yml", import.meta.url),
+    "utf8",
+  );
+  const top = /^concurrency:\r?\n((?:^ {2}.*\r?\n)+)/m.exec(preview)?.[1] ?? "";
+  assert.match(
+    top,
+    /group: preview-\$\{\{ github\.event\.workflow_run\.head_sha \|\| github\.sha \}\}/,
+  );
+  assert.match(top, /cancel-in-progress: false/);
+  const publish = job(preview, "publish");
+  assert.match(
+    publish,
+    /concurrency:\r?\n\s+group: preview-publish\r?\n\s+cancel-in-progress: false/,
+  );
+  assert.doesNotMatch(preview, /cancel-in-progress: true/);
+});

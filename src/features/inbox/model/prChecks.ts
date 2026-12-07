@@ -68,3 +68,33 @@ export async function fetchCheckDetails(
     expectedInstance: check.instance,
   });
 }
+
+/**
+ * Translates the fixed English notices the native check-detail commands and the fallbacks above
+ * return. Azure DevOps joins several notices with a space, so each known sentence is replaced
+ * inside the text; anything else (for example a GitLab failure reason) is shown as received.
+ */
+export function localizeCheckNotice(notice: string, t: (message: string) => string): string {
+  const known: [string, string][] = [
+    [
+      "Showing the first 100 annotations. View the full log on GitHub for more.",
+      t("Showing the first 100 annotations. View the full log on GitHub for more."),
+    ],
+    [
+      "Could not load error annotations. View the full log on GitHub.",
+      t("Could not load error annotations. View the full log on GitHub."),
+    ],
+    [
+      "Error annotations are unavailable. View the full log on GitHub.",
+      t("Error annotations are unavailable. View the full log on GitHub."),
+    ],
+    ["Showing the last 64 KiB of the job log.", t("Showing the last 64 KiB of the job log.")],
+    ["Job log truncated.", t("Job log truncated.")],
+    ["A failing task log is unavailable.", t("A failing task log is unavailable.")],
+    [
+      "This check does not expose job details. Inspect its check URL.",
+      t("This check does not expose job details. Inspect its check URL."),
+    ],
+  ];
+  return known.reduce((text, [english, local]) => text.replace(english, () => local), notice);
+}

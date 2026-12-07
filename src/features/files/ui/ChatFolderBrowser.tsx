@@ -67,10 +67,10 @@ export function ChatFolderBrowser({
   const revealRequested = useRef(false);
   const copyAbort = useRef<AbortController | null>(null);
   const revealLabel = IS_MAC
-    ? "Reveal in Finder"
+    ? t("Reveal in Finder")
     : IS_WIN
-      ? "Reveal in File Explorer"
-      : "Open in File Manager";
+      ? t("Reveal in File Explorer")
+      : t("Open in File Manager");
   const entries = listing?.entries;
   // Large folders render a first chunk; the listing itself is already sorted.
   const { shown, hidden } = windowEntries(entries ?? [], limit, []);
@@ -103,7 +103,9 @@ export function ChatFolderBrowser({
   async function openMappedDirectory(localPath: string) {
     if (!(await isLocalDirectory(localPath)))
       throw new Error(
-        "The shared folder is unavailable on this computer. Check its connection or update the shared folder path.",
+        t(
+          "The shared folder is unavailable on this computer. Check its connection or update the shared folder path.",
+        ),
       );
     await openPathWithDefaultApp(localPath);
   }

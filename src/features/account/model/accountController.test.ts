@@ -269,6 +269,17 @@ describe("account controller", () => {
     expect(second.requests.length).toBe(calls);
   });
 
+  it("retries a stored session that start-up could not verify when the network returns", async () => {
+    const t = setup({ signedIn: true });
+    t.goOffline();
+    await t.controller.start();
+    expect(t.controller.getState().phase).toBe("signed-out");
+    t.goOnline();
+    t.advance(60_000);
+    await t.controller.revalidate();
+    expect(t.controller.getState()).toMatchObject({ phase: "signed-in", stale: false });
+  });
+
   it("ignores a cache older than seven days", async () => {
     const stale = {
       [CACHE_KEY]: JSON.stringify({

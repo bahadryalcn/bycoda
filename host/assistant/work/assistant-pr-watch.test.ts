@@ -11,6 +11,7 @@ import {
   MAX_PR_WATCHES,
   PR_WATCH_CALLS_PER_TICK,
   PR_WATCH_INTERVAL_MS,
+  PR_WATCH_MAX_BACKOFF_MS,
   PR_WATCH_TTL_MS,
   type PrObservation,
   type PrReader,
@@ -152,18 +153,58 @@ describe("assistant PR watch", () => {
     expect(new Set(f.calls).size).toBe(8);
   });
 
-  it("marks a watch unavailable after three failures with one notice", async () => {
+  it("keeps retrying a network outage with backoff and announces it once", async () => {
     const f = await setup();
     await f.add();
     f.next.value = new Error("network down");
     for (let i = 0; i < 5; i++) {
-      f.advance();
+      f.advance(PR_WATCH_MAX_BACKOFF_MS);
       await f.watch.tick();
     }
     expect(f.sent).toHaveLength(1);
     expect(f.sent[0].body).toBe("Cannot watch PR #12: network down.");
-    expect(f.calls).toHaveLength(4);
-    expect((await f.watch.list())[0].unavailable).toBe("network down");
+    expect(f.calls).toHaveLength(6);
+    expect((await f.watch.list())[0].unavailable).toBeUndefined();
+    f.next.value = { ...open, checks: "failing" };
+    f.advance(PR_WATCH_MAX_BACKOFF_MS);
+    await f.watch.tick();
+    expect(f.sent.at(-1)?.body).toContain("Checks failed.");
+  });
+
+  it("backs off a failing watch instead of polling it every interval", async () => {
+    const f = await setup();
+    await f.add();
+    f.next.value = new Error("network down");
+    f.advance();
+    await f.watch.tick();
+    f.advance();
+    await f.watch.tick();
+    expect(f.calls).toHaveLength(2);
+  });
+
+  it("watching again revives a watch that gave up once GitHub answers", async () => {
+    const f = await setup();
+    await f.add();
+    f.next.value = new Error("gh auth login required");
+    f.advance();
+    await f.watch.tick();
+    expect((await f.watch.list())[0].unavailable).toBeDefined();
+    f.next.value = open;
+    expect((await f.add()).existing).toBe(true);
+    expect((await f.watch.list())[0]).toMatchObject({ failures: 0 });
+    expect((await f.watch.list())[0].unavailable).toBeUndefined();
+  });
+
+  it("gives up at once when gh reports the pull request does not exist", async () => {
+    const f = await setup();
+    await f.add();
+    f.next.value = new Error(
+      "GraphQL: Could not resolve to a PullRequest with the number of 99999. (repository.pullRequest)",
+    );
+    f.advance();
+    await f.watch.tick();
+    expect((await f.watch.list())[0].unavailable).toBeDefined();
+    expect(f.sent).toHaveLength(1);
   });
 
   it("gives up at once when GitHub auth is missing", async () => {
@@ -183,7 +224,7 @@ describe("assistant PR watch", () => {
     await f.add();
     for (const value of [new Error("boom"), new Error("boom"), open, new Error("boom")]) {
       f.next.value = value;
-      f.advance();
+      f.advance(PR_WATCH_MAX_BACKOFF_MS);
       await f.watch.tick();
     }
     expect(f.sent).toEqual([]);

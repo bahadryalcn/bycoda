@@ -7,6 +7,7 @@ import {
   type WorkOutcome,
   type WorkReceipt,
   type WorkRecord,
+  type WorkSource,
   type WorkSubmission,
   type WorkWait,
 } from "../../src/shared/model/host-contracts/work";
@@ -38,8 +39,18 @@ export class HostWork {
   get(id: string): Promise<WorkRecord> {
     return this.storage.get(id);
   }
+  /** Every record ever admitted, for diagnostics: lookups use the indexed reads below. */
   list(): Promise<WorkRecord[]> {
     return this.storage.list();
+  }
+  findBySource(source: WorkSource): Promise<WorkRecord | undefined> {
+    return this.storage.findBySource(source);
+  }
+  listBySourceId(id: string): Promise<WorkRecord[]> {
+    return this.storage.listBySourceId(id);
+  }
+  findByReceipt(receipt: WorkReceipt): Promise<WorkRecord | undefined> {
+    return this.storage.findByReceipt(receipt.sessionId, receipt.runId);
   }
 
   /** Dispatch only queued/waiting work. Unknown reservations are never replayed. */
@@ -62,7 +73,8 @@ export class HostWork {
   }
 
   private async schedule(): Promise<void> {
-    for (const work of await this.storage.listPending()) await this.start(work.id);
+    for (const work of await this.storage.listPending())
+      if (this.callbacks.schedulable?.(work) !== false) await this.start(work.id);
     await this.storage.archiveCompleted();
   }
 

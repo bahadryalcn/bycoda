@@ -423,6 +423,54 @@ describe("project-scoped sources", () => {
     expect(sameProjectPath("/a/B", "/a/b", "linux")).toBe(false);
     expect(sameProjectPath("/a/b", "/a/b/", "linux")).toBe(true);
   });
+
+  it("skips disabled Claude plugins and keeps project-scope plugins in their project", async () => {
+    const { files, home, claudeDir } = fixtureHome();
+    const project = join(home, "work", "client-x");
+    const manifest = (root: string, name: string) => {
+      mkdirSync(root, { recursive: true });
+      writeFileSync(
+        join(root, ".mcp.json"),
+        JSON.stringify({ mcpServers: { [name]: { command: "node", args: [`${name}.mjs`] } } }),
+      );
+      return root;
+    };
+    const plugins = join(claudeDir, "plugins", "cache");
+    writeFileSync(
+      join(claudeDir, "plugins", "installed_plugins.json"),
+      JSON.stringify({
+        version: 2,
+        plugins: {
+          "design@market": [{ installPath: join(plugins, "design") }],
+          "db-tools@market": [
+            { scope: "user", installPath: manifest(join(plugins, "db"), "postgres") },
+          ],
+          "client-x@market": [
+            {
+              scope: "project",
+              projectPath: project,
+              installPath: manifest(join(plugins, "cx"), "cx"),
+            },
+          ],
+        },
+      }),
+    );
+    writeFileSync(
+      join(claudeDir, "settings.json"),
+      JSON.stringify({ enabledPlugins: { "db-tools@market": false } }),
+    );
+
+    const inventory = new McpInventory(files, Date.now, undefined, noAccounts);
+    const global = (await inventory.definitions()).map((def) => def.name);
+    expect(global).toContain("figma");
+    expect(global).not.toContain("postgres");
+    expect(global).not.toContain("cx");
+    const inProject = await inventory.definitions(join(project, "src"));
+    expect(inProject.find((def) => def.name === "cx")?.source).toBe("claude-project");
+    expect(inProject.map((def) => def.name)).not.toContain("postgres");
+    const elsewhere = await inventory.definitions(join(home, "work", "other"));
+    expect(elsewhere.map((def) => def.name)).not.toContain("cx");
+  });
 });
 
 describe("provider-account sources", () => {

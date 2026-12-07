@@ -99,6 +99,13 @@ export async function runPowerShell(
  * Importing the in-box modules by their $PSHOME path skips that discovery. */
 export const windowsCoreModulesImport =
   'Import-Module -Name "$PSHOME\\Modules\\Microsoft.PowerShell.Management", "$PSHOME\\Modules\\Microsoft.PowerShell.Utility", "$PSHOME\\Modules\\Microsoft.PowerShell.Security"';
+/** The scheduled-task cmdlets come from their own in-box module, imported by path for the same
+ * reason; falling back to autoloading keeps a system without it working. */
+export const windowsScheduledTasksImport =
+  'Import-Module -Name "$PSHOME\\Modules\\ScheduledTasks" -ErrorAction SilentlyContinue';
+/** Installing the service runs more cmdlets and file hashing than the ACL step; give a cold
+ * module cache the same longer deadline the ACL retry uses. */
+export const WINDOWS_SERVICE_INSTALL_TIMEOUT_MS = 120_000;
 
 /**
  * Every Host start runs this before serving. Right after a Windows restart, PowerShell can miss

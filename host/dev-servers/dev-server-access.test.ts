@@ -139,6 +139,17 @@ describe("private development server relay", () => {
     ).rejects.toThrow("unavailable");
   });
 
+  it("connects a server bound to every interface (`*`) through loopback", async () => {
+    const test = await fixture();
+    test.details.server.endpoints = [
+      { port: test.params.port, address: "*", url: `http://127.0.0.1:${test.params.port}` },
+    ];
+    await expect(test.service.endpoint({ ...test.params, address: "*" })).resolves.toMatchObject({
+      connectAddress: "127.0.0.1",
+    });
+    await expect(test.call("Check", { ...test.params, address: "*" })).resolves.toBeDefined();
+  });
+
   it("rejects oversized or malformed data before writing", async () => {
     const test = await fixture();
     const streamId = await test.open();

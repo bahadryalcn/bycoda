@@ -201,7 +201,12 @@ export function localPlan({
     }
   }
   const selected = [...tests].sort().slice(0, limit);
-  const web = selected.filter((file) => file.startsWith("src/") && file.endsWith(".test.ts"));
+  // The web Vitest config includes src/**/*.test.ts(x) and packages/**/*.test.ts.
+  const web = selected.filter(
+    (file) =>
+      (file.startsWith("src/") && /\.test\.tsx?$/.test(file)) ||
+      (file.startsWith("packages/") && file.endsWith(".test.ts")),
+  );
   const host = selected.filter((file) => file.startsWith("host/") && file.endsWith(".test.ts"));
   const scriptsTests = selected.filter((file) => /\.test\.(?:mjs|cjs)$/.test(file));
   if (web.length)
@@ -257,6 +262,13 @@ export function localPlan({
       `${impact.deferred.length} more browser suites reach the changed files through shared imports; CI runs them`,
     );
   if (!browser) deferred.push("Browser suites skipped by --no-browser");
+  const unrun = selected.filter(
+    (file) => !web.includes(file) && !host.includes(file) && !scriptsTests.includes(file),
+  );
+  if (unrun.length)
+    deferred.push(
+      `${unrun.length} selected test files have no local runner here: ${unrun.join(", ")}`,
+    );
   if (tests.size > selected.length)
     deferred.push(
       `${tests.size - selected.length} adjacent test files exceed --max-tests=${limit}; CI still owns complete suites`,

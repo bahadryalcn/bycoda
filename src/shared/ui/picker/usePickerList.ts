@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { isImeComposition } from "../../lib/keyboard";
+import { typeaheadStep } from "../../lib/typeahead";
 import type { PopoverSearchMove } from "../PopoverSearchHeader";
 
 /** One row of a picker list. Only `value` and `title` are required. */
@@ -236,13 +237,13 @@ export function usePickerList(props: PickerListOptions) {
     }
     if (key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const now = Date.now();
-      const previous = typeahead.current;
-      const text = (now - previous.at < 700 ? previous.text : "") + key.toLocaleLowerCase();
-      typeahead.current = { text, at: now };
-      // Repeating one letter cycles through rows starting with it.
-      const query = [...text].every((letter) => letter === text[0]) ? text[0]! : text;
-      for (let offset = 1; offset <= options.length; offset++) {
-        const index = (Math.max(activeIndex, 0) + offset) % options.length;
+      // Repeating one letter cycles through rows starting with it; a longer prefix keeps the
+      // highlighted row while it still matches.
+      const { buffer, query, firstOffset } = typeaheadStep(typeahead.current, key, now);
+      typeahead.current = buffer;
+      const start = activeIndex < 0 ? 0 : activeIndex + firstOffset;
+      for (let offset = 0; offset < options.length; offset++) {
+        const index = (start + offset) % options.length;
         const option = options[index]!;
         if (choosable(option) && pickerOptionText(option).toLocaleLowerCase().startsWith(query)) {
           event.preventDefault();

@@ -97,19 +97,35 @@ export async function fixture(
         accountId,
         platformId,
         name: String(input.name ?? previous?.name ?? platformId),
-        ...(typeof input.profileUrl === "string" ? { profileUrl: input.profileUrl } : {}),
+        // Like the real upsert, fields missing from the input keep their previous values.
+        ...(typeof input.profileUrl === "string"
+          ? { profileUrl: input.profileUrl }
+          : previous?.profileUrl
+            ? { profileUrl: previous.profileUrl }
+            : {}),
         source: (input.source as SocialContact["source"]) ?? previous?.source ?? "manual",
         tags: (input.tags as string[] | undefined) ?? previous?.tags ?? [],
-        ...(typeof input.language === "string" ? { language: input.language } : {}),
+        ...(typeof input.language === "string"
+          ? { language: input.language }
+          : previous?.language
+            ? { language: previous.language }
+            : {}),
         projectIds: (input.projectIds as string[] | undefined) ??
           previous?.projectIds ?? [principal.projectId ?? "p1"],
         replyEligible: false,
         commentEligible: false,
         optedOut: false,
-        history: [],
+        history: previous?.history ?? [],
       };
       contacts.set(id, contact);
       return contact;
+    },
+    eraseContact: async (contact: SocialContact) => {
+      const erased: SocialContact = { ...contact, name: "Deleted contact", tags: [], history: [] };
+      delete erased.profileUrl;
+      delete erased.language;
+      contacts.set(erased.id, erased);
+      return erased;
     },
     authorizeAutonomous: async (input: { accountId: string; action: string }) => {
       const level = levels[input.accountId] ?? "suggest";

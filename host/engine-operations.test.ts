@@ -46,6 +46,55 @@ it("waits for a busy session outside the global database writer", async () => {
   expect((await store.session(id)).session.runtimeMode).toBe("supervised");
 });
 
+it.each(["updateSession", "sessionStoreWrite"] as const)(
+  "%s waits for a provider retirement without holding the database writer",
+  async (method) => {
+    const { engine, store, id } = await setup("codex");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let entered!: () => void;
+    const holding = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    // Retirement holds the session key outside the writer until its gate opens.
+    const retirement = engine.withRetiredProviderWriter(
+      id,
+      async () => "retired",
+      async () => {
+        entered();
+        await gate;
+      },
+    );
+    await holding;
+    const write =
+      method === "updateSession"
+        ? engine.updateSession(id, { title: "Renamed behind retirement" })
+        : engine.sessionStoreWrite(id, () =>
+            store.updateSession(id, { title: "Renamed behind retirement" }),
+          );
+    let settled = false;
+    void write.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    // Let the write reach its same-session wait before an unrelated writer queues.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const unrelated = store.db.scope(async () => "written");
+    const outcome = await Promise.race([
+      unrelated,
+      new Promise((resolve) => setTimeout(resolve, 1_000, "blocked")),
+    ]);
+    expect(settled).toBe(false);
+    release();
+    expect(outcome).toBe("written");
+    expect(await retirement).toBe("retired");
+    await write;
+    expect((await store.session(id)).session.title).toBe("Renamed behind retirement");
+  },
+);
+
 it("keeps the writer free and the call order while queued work waits for a busy key", async () => {
   const operations = new EngineOperations();
   // A one-owner writer like the store's scope, without reentrancy.

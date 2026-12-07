@@ -592,7 +592,7 @@ export const SOCIAL_TOOL_SCHEMAS: Record<SocialTool, Record<string, unknown>> = 
     },
     ["name", "kind", "projectIds"],
   ),
-  "lists.delete": object({ listId: string() }, ["listId"]),
+  "lists.delete": object({ id: string() }, ["id"]),
   "lists.addMembers": membersSchema(),
   "lists.removeMembers": membersSchema(),
   "audience.collect": object(
@@ -616,11 +616,11 @@ export const SOCIAL_TOOL_SCHEMAS: Record<SocialTool, Record<string, unknown>> = 
     },
     ["name", "source", "targetListId"],
   ),
-  "captureRules.setEnabled": object({ ruleId: string(), enabled: { type: "boolean" } }, [
-    "ruleId",
+  "captureRules.setEnabled": object({ id: string(), enabled: { type: "boolean" } }, [
+    "id",
     "enabled",
   ]),
-  "captureRules.delete": object({ ruleId: string() }, ["ruleId"]),
+  "captureRules.delete": object({ id: string() }, ["id"]),
   "sequences.list": object({}, []),
   "sequences.save": object(
     {

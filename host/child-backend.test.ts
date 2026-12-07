@@ -1677,6 +1677,39 @@ it("bridges OpenCode HTTP and event streams on loopback", async () => {
   }
 });
 
+it("does not report the end of an event stream that a new open replaced", async () => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.write('data: {"type":"ready"}\n\n');
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("No server address");
+  const backend = new HostChildBackend();
+  const events: string[] = [];
+  const ends: unknown[] = [];
+  const unlisten = await backend.listen<{ data: string }>("harness-sse", ({ payload }) =>
+    events.push(payload.data),
+  );
+  const unlistenEnd = await backend.listen("harness-sse-end", ({ payload }) => ends.push(payload));
+  try {
+    const url = `http://127.0.0.1:${address.port}/event`;
+    await backend.invoke("harness_sse_open", { sessionId: "fixture", url });
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    await backend.invoke("harness_sse_open", { sessionId: "fixture", url });
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ends).toEqual([]);
+    await backend.invoke("harness_sse_close", { sessionId: "fixture" });
+  } finally {
+    unlisten();
+    unlistenEnd();
+    await backend.close();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 it("runs the resolved Claude version fallback in headless mode", async () => {
   const backend = new HostChildBackend({ claude: process.execPath });
   try {

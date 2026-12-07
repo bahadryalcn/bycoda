@@ -4,6 +4,7 @@ import {
   type ModelRoutingTarget,
 } from "../../../shared/model/host-contracts/model-routing";
 import { NO_VERDICT } from "./taskRules";
+import { truncateCodeUnits } from "../../../shared/lib/text/truncate";
 import type { TaskStop, TaskWait } from "../../../shared/model/host-contracts/task-stop";
 import {
   TaskSprintIntentSchema,
@@ -494,7 +495,7 @@ export function parseReviewVerdict(reply: string): {
   const line = (reply.trim().split(/\r?\n/).pop() ?? "").replace(/[*_`]/g, "").trim();
   const match = /^VERDICT:\s*(PASS|FAIL)\b\s*[-–—:.]?\s*(.*)$/i.exec(line);
   if (!match) return { verdict: "fail", note: NO_VERDICT };
-  const note = match[2].trim().slice(0, 300);
+  const note = truncateCodeUnits(match[2].trim(), 300);
   return match[1].toUpperCase() === "PASS"
     ? { verdict: "pass", note }
     : { verdict: "fail", note: note || "The reviewer gave no reason." };

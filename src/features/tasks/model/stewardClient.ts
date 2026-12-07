@@ -1,7 +1,6 @@
 import type { ModelRoutingItemChoice } from "../../../shared/model/host-contracts/model-routing";
 import { defaultModelSettings, resolveModel } from "../../sessions/public/models";
 import { remoteRequest } from "../../connections/public/connections";
-import { isLocalSyncMachine } from "../../connections/public/localSync";
 import {
   isRemoteProvider,
   type HostProject,
@@ -16,6 +15,7 @@ import {
 } from "../../automations/model/hostAutomationClient";
 import {
   collectMachineResults,
+  machineDisplayName,
   type LastGoodLists,
   type MachineResult,
 } from "../../automations/model/machineResults";
@@ -187,7 +187,7 @@ export function boardStewardsFromHost(
           {
             ...steward,
             machineId: machine.id,
-            machineName: isLocalSyncMachine(machine) ? "this computer" : machine.name,
+            machineName: machineDisplayName(machine),
             cwd: hostProjectCwd(machine, project),
           },
         ]

@@ -728,8 +728,14 @@ fn gitlab_diff_block(row: &Value, old_path: &str, new_path: &str, diff: &str) ->
 fn diff_counts(diff: &str) -> (i64, i64) {
     let mut additions = 0;
     let mut deletions = 0;
+    let mut in_hunks = false;
     for line in diff.lines() {
-        if line.starts_with("+++") || line.starts_with("---") {
+        if line.starts_with("@@") {
+            in_hunks = true;
+        }
+        // Anything before the first hunk is a header; inside a hunk `---` and `+++` are
+        // removed and added lines whose text starts with `--` or `++`.
+        if !in_hunks {
             continue;
         }
         if line.starts_with('+') {
@@ -1488,6 +1494,12 @@ mod tests {
             thread.comments[0].url,
             "https://gitlab.example.com/acme/web/-/merge_requests/9#note_2"
         );
+    }
+
+    #[test]
+    fn diff_counts_include_lines_that_start_with_double_markers() {
+        let diff = "@@ -1,2 +1,2 @@\n--- front matter\n-plain\n+++ passthrough\n+plain\n";
+        assert_eq!(diff_counts(diff), (2, 2));
     }
 
     #[test]

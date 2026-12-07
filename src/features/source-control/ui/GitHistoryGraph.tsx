@@ -139,7 +139,7 @@ export function GitHistoryGraph({
   const run = async (action: () => Promise<unknown>) => {
     if (!actions || busy || !(await discardResolution())) return;
     try {
-      await withGitOperation(cwd, "Updating repository…", action);
+      await withGitOperation(cwd, t("Updating repository…"), action);
     } catch (error) {
       if (fullOpen) setFullCommit(null);
       setGitFeedback(cwd, {
@@ -220,7 +220,7 @@ export function GitHistoryGraph({
     setNamingBusy(true);
     setNamingError(null);
     try {
-      await withGitOperation(cwd, "Creating reference…", async () => {
+      await withGitOperation(cwd, t("Creating reference…"), async () => {
         if (naming.kind === "branch") await gitCreateBranchAt(cwd, name, naming.commit.sha);
         else await gitCreateTag(cwd, name, naming.commit.sha);
       });

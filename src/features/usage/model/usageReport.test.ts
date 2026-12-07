@@ -216,11 +216,31 @@ describe("usage report", () => {
     expect(usageIntentFor(report)).toEqual({
       preset: "custom",
       window: { start: report.window.startMs, end: report.window.endMs },
-      filters: { ...emptyUsageFilters(), provider: ["codex"] },
+      filters: { ...emptyUsageFilters(), provider: ["codex"], machine: ["local"] },
       metric: "cost",
       resolution: "week",
     });
     const recent = usageIntentFor(ok(build({ period: "last-30-days" })));
     expect(recent).toMatchObject({ preset: "30d", resolution: "day", metric: "tokens" });
+  });
+
+  it("opens a dashboard whose totals match the report when other machines add rows", () => {
+    const report = ok(build({ period: "month-to-date" }));
+    const intent = usageIntentFor(report);
+    const remote = {
+      ...account("codex", "laptop/work", [row(slot(2026, 10, 4, 9), "known-a", "/work/app")]),
+      machine: { id: "laptop", label: "Laptop" },
+    };
+    const dashboard = usageSamples(
+      [...usage(), remote].map((item) => ({
+        ...item,
+        rows: item.rows.filter((entry) => !entry.project.startsWith("/secret")),
+      })),
+      pricing,
+      () => null,
+    );
+    const shown = usageTotals(filterUsage(dashboard, intent.filters, intent.window));
+    expect(shown.tokens).toBe(report.totals.tokens);
+    expect(shown.cost).toBeCloseTo(report.totals.cost);
   });
 });

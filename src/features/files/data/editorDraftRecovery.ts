@@ -126,6 +126,8 @@ type Entry = {
   ownerEpoch?: string;
   readEpoch?: string;
   accepted: boolean;
+  /** Bytes charged to the prepared-record budget for `record`. */
+  charge?: number;
   rejectedCapture?: boolean;
   pending?: Promise<PreparedEditorDraftRestore>;
   result?: PreparedEditorDraftRestore;
@@ -340,6 +342,31 @@ function implement(options: Options, state: Runtime) {
       }),
     );
   }
+  function release(documentId: string, entry: Entry) {
+    state.retainedBytes -= entry.charge ?? 0;
+    state.entries.delete(documentId);
+  }
+  /**
+   * Releases settled preparations (and their byte charge) until `enough()` holds, so restores
+   * repeated over a window's life never exhaust the budget. Preparations that failed before
+   * their copy was admitted go first, finished ones (oldest first) only after them: a
+   * finished one answers a repeated Open of a tab that is still open. One whose copy was
+   * admitted but not finished is kept, since its retry resumes that same copy.
+   */
+  function evictSettled(enough: () => boolean, keep?: Entry) {
+    for (const finished of [false, true])
+      for (const [id, candidate] of state.entries) {
+        if (enough()) return;
+        if (candidate === keep || candidate.pending || !!candidate.result !== finished) continue;
+        if (!finished && candidate.accepted) continue;
+        release(id, candidate);
+      }
+  }
+  /** The restored tab of `documentId` is gone: its preparation is never asked for again. */
+  function releaseEditorDraftRestore(documentId: string) {
+    const entry = state.entries.get(documentId);
+    if (entry && !entry.pending) release(documentId, entry);
+  }
   async function prepareActual(entry: Entry): Promise<PreparedEditorDraftRestore> {
     if (!entry.record) {
       const { record, ownerEpoch } = await readActual(entry.source);
@@ -349,9 +376,11 @@ function implement(options: Options, state: Runtime) {
           (record.payload.serializedText?.length ?? 0)) *
           2 +
         1024;
+      evictSettled(() => state.retainedBytes + charge <= MAX_PREPARED_BYTES, entry);
       if (state.retainedBytes + charge > MAX_PREPARED_BYTES)
         throw new EditorDraftRecoveryError("capacity");
       state.retainedBytes += charge;
+      entry.charge = charge;
       entry.record = record;
       entry.readEpoch = ownerEpoch;
     }
@@ -473,6 +502,7 @@ function implement(options: Options, state: Runtime) {
     if (entry && JSON.stringify(entry.source) !== JSON.stringify(source))
       throw new EditorDraftRecoveryError("target-conflict");
     if (!entry) {
+      evictSettled(() => state.entries.size < 64);
       if (state.entries.size >= 64) throw new EditorDraftRecoveryError("capacity");
       entry = { source, documentId, accepted: false };
       state.entries.set(documentId, entry);
@@ -499,6 +529,7 @@ function implement(options: Options, state: Runtime) {
     readEditorDraftRecovery,
     hideEditorDraftRecovery,
     prepareEditorDraftRestore,
+    releaseEditorDraftRestore,
     observation: () =>
       Object.freeze({
         qualified: false as const,
@@ -517,3 +548,4 @@ export const listEditorDraftRecovery = recovery.listEditorDraftRecovery;
 export const readEditorDraftRecovery = recovery.readEditorDraftRecovery;
 export const hideEditorDraftRecovery = recovery.hideEditorDraftRecovery;
 export const prepareEditorDraftRestore = recovery.prepareEditorDraftRestore;
+export const releaseEditorDraftRestore = recovery.releaseEditorDraftRestore;

@@ -122,6 +122,45 @@ describe("inbox.unified", () => {
     expect(byTag.items.map((item) => item.threadId)).toEqual(["t-msg"]);
   });
 
+  it("reopens a replied or done conversation when the customer writes again", async () => {
+    const data = fixture();
+    const { ctx } = inboxContext(data);
+    await setInboxStatus(ctx, { threadId: "t-msg", status: "replied" });
+    await setInboxStatus(ctx, { threadId: "t-comment", status: "assigned" });
+    // Tagging an unread conversation stores its momentary status.
+    await setInboxStatus(ctx, { threadId: "t-old", addTags: ["lead"] });
+    const later = 2_000_000;
+    data.threads[0]!.events.push(event("e4", later, "inbound", "One more question"));
+    data.threads[1]!.events.push(event("e5", later, "inbound", "Still there?"));
+    data.threads[2]!.events.push(event("e6", later, "inbound", "Hi again"));
+    const status = async (threadId: string) =>
+      (await unifiedInbox(ctx, {})).items.find((item) => item.threadId === threadId)?.status;
+    expect(await status("t-msg")).toBe("unread");
+    expect(await status("t-comment")).toBe("assigned");
+    expect(await status("t-old")).toBe("unread");
+    // A reply sent outside the Inbox box turns the reopened conversation into replied.
+    data.threads[2]!.events.push(event("e7", later + 1, "outbound", "Answered"));
+    expect(await status("t-old")).toBe("replied");
+  });
+
+  it("reopens on a message the Host stored after the status write, whatever its platform time", async () => {
+    const data = fixture();
+    let now = 1_000_000;
+    const { ctx } = inboxContext(data);
+    ctx.now = () => now;
+    await setInboxStatus(ctx, { threadId: "t-msg", status: "replied" });
+    // Written on the platform before the reply was marked, polled only afterwards.
+    now += 60_000;
+    data.threads[0]!.events.push({ ...event("e4", 999_000, "inbound", "Wait"), ingestedAt: now });
+    const status = async () =>
+      (await unifiedInbox(ctx, {})).items.find((item) => item.threadId === "t-msg")?.status;
+    expect(await status()).toBe("unread");
+    // A message stored before the status write stays covered by it.
+    await setInboxStatus(ctx, { threadId: "t-msg", status: "done" });
+    data.threads[0]!.events.push({ ...event("e5", 999_500, "inbound", "Old"), ingestedAt: now });
+    expect(await status()).toBe("done");
+  });
+
   it("keeps the existing tags when a status change sends no tags", async () => {
     const { ctx, statuses } = inboxContext(fixture());
     await setInboxStatus(ctx, { threadId: "t-msg", status: "assigned", tags: ["sales"] });

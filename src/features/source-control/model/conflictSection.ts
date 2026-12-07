@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n/git";
 import type {
   GitChangedFile,
   GitConflictFile,
@@ -18,51 +19,53 @@ type KindInfo = {
   title: string;
 };
 
-const KIND_INFO: Record<ConflictRowKind, KindInfo> = {
+const kindInfoTable = (): Record<ConflictRowKind, KindInfo> => ({
   "both-modified": {
     letter: "UU",
-    label: "Both modified",
-    title: "Both modified: the current branch and the incoming branch changed this file",
+    label: t("Both modified"),
+    title: t("Both modified: the current branch and the incoming branch changed this file"),
   },
   "both-added": {
     letter: "AA",
-    label: "Both added",
-    title: "Both added: the current branch and the incoming branch each added this file",
+    label: t("Both added"),
+    title: t("Both added: the current branch and the incoming branch each added this file"),
   },
   "deleted-by-us": {
     letter: "DU",
-    label: "Deleted by current",
-    title: "Deleted by us: the current branch deleted this file, the incoming branch changed it",
+    label: t("Deleted by current"),
+    title: t("Deleted by us: the current branch deleted this file, the incoming branch changed it"),
   },
   "deleted-by-them": {
     letter: "UD",
-    label: "Deleted by incoming",
-    title: "Deleted by them: the incoming branch deleted this file, the current branch changed it",
+    label: t("Deleted by incoming"),
+    title: t(
+      "Deleted by them: the incoming branch deleted this file, the current branch changed it",
+    ),
   },
   "added-by-us": {
     letter: "AU",
-    label: "Added by current",
-    title: "Added by us: only the current branch has this file",
+    label: t("Added by current"),
+    title: t("Added by us: only the current branch has this file"),
   },
   "added-by-them": {
     letter: "UA",
-    label: "Added by incoming",
-    title: "Added by them: only the incoming branch has this file",
+    label: t("Added by incoming"),
+    title: t("Added by them: only the incoming branch has this file"),
   },
   "both-deleted": {
     letter: "DD",
-    label: "Both deleted",
-    title: "Both deleted: neither branch has this file any more",
+    label: t("Both deleted"),
+    title: t("Both deleted: neither branch has this file any more"),
   },
   unknown: {
     letter: "U",
-    label: "Unmerged",
-    title: "Unmerged: this file has a merge conflict",
+    label: t("Unmerged"),
+    title: t("Unmerged: this file has a merge conflict"),
   },
-};
+});
 
 export function conflictKindInfo(kind: ConflictRowKind): KindInfo {
-  return KIND_INFO[kind];
+  return kindInfoTable()[kind];
 }
 
 export type ConflictChoiceId = "current" | "incoming" | "both" | "keep" | "delete";
@@ -75,34 +78,34 @@ export type ConflictChoice = {
   side: "ours" | "theirs" | "both";
 };
 
-const CURRENT: ConflictChoice = {
+const current = (): ConflictChoice => ({
   id: "current",
-  label: "Current",
-  title: "Keep the current branch's version of the whole file",
+  label: t("Current"),
+  title: t("Keep the current branch’s version of the whole file"),
   side: "ours",
-};
-const INCOMING: ConflictChoice = {
+});
+const incoming = (): ConflictChoice => ({
   id: "incoming",
-  label: "Incoming",
-  title: "Keep the incoming version of the whole file",
+  label: t("Incoming"),
+  title: t("Keep the incoming version of the whole file"),
   side: "theirs",
-};
-const BOTH: ConflictChoice = {
+});
+const both = (): ConflictChoice => ({
   id: "both",
-  label: "Both",
-  title: "Keep both sides of every conflict, current first",
+  label: t("Both"),
+  title: t("Keep both sides of every conflict, current first"),
   side: "both",
-};
+});
 const keep = (side: "ours" | "theirs"): ConflictChoice => ({
   id: "keep",
-  label: "Keep file",
-  title: "Keep the file and stage it",
+  label: t("Keep file"),
+  title: t("Keep the file and stage it"),
   side,
 });
 const remove = (side: "ours" | "theirs"): ConflictChoice => ({
   id: "delete",
-  label: "Delete file",
-  title: "Delete the file and stage the deletion",
+  label: t("Delete file"),
+  title: t("Delete the file and stage the deletion"),
   side,
 });
 
@@ -116,9 +119,9 @@ export function conflictChoices(kind: ConflictRowKind): ConflictChoice[] {
   switch (kind) {
     case "both-modified":
     case "both-added":
-      return [CURRENT, INCOMING, BOTH];
+      return [current(), incoming(), both()];
     case "unknown":
-      return [CURRENT, INCOMING];
+      return [current(), incoming()];
     case "deleted-by-us":
       return [keep("theirs"), remove("ours")];
     case "deleted-by-them":
@@ -212,19 +215,21 @@ export function commitBlockedMessage(conflicts: readonly { relative: string }[])
   if (conflicts.length === 0) return null;
   const names = conflicts.slice(0, NAMED_FILES).map((conflict) => conflict.relative);
   const more = conflicts.length - names.length;
-  const list = more > 0 ? `${names.join(", ")} and ${more} more` : names.join(", ");
-  return `Resolve ${conflicts.length === 1 ? "the merge conflict" : `${conflicts.length} merge conflicts`} before committing: ${list}`;
+  const list =
+    more > 0 ? t("{p0} and {p1} more", { p0: names.join(", "), p1: more }) : names.join(", ");
+  return conflicts.length === 1
+    ? t("Resolve the merge conflict before committing: {p0}", { p0: list })
+    : t("Resolve {p0} merge conflicts before committing: {p1}", {
+        p0: conflicts.length,
+        p1: list,
+      });
 }
 
 /** The banner's one-line summary: "Merge in progress · 3 conflicts". */
 export function operationSummary(label: string, conflictCount: number): string {
-  const conflicts =
-    conflictCount === 0
-      ? "no conflicts left"
-      : conflictCount === 1
-        ? "1 conflict"
-        : `${conflictCount} conflicts`;
-  return `${label} in progress · ${conflicts}`;
+  if (conflictCount === 0) return t("{p0} in progress · no conflicts left", { p0: label });
+  if (conflictCount === 1) return t("{p0} in progress · 1 conflict", { p0: label });
+  return t("{p0} in progress · {p1} conflicts", { p0: label, p1: conflictCount });
 }
 
 /** The conflicted file after `current` in `relatives`, wrapping; null when no other has a conflict. */

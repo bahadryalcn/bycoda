@@ -55,6 +55,7 @@ import { TurnNotReadyError } from "./types";
 import { retireProviderEpoch, retireProviderOwnerAndCommands } from "./providerEpoch";
 import { providersRunOnHost, runProviderOperation } from "./hostOperation";
 import { publishProbedCatalog } from "./probedCatalogStore";
+import { defaultHarnessAccount } from "./auth";
 import type { AgentModel } from "../../../shared/model/agentModel";
 import {
   PROVIDER_CATALOG_HARNESSES,
@@ -185,7 +186,7 @@ export type HarnessAdapter = {
   /** Seed provider task state from a restored session's persisted panels. */
   restoreTaskLists?(threadId: string, lists: TaskListMeta[]): void;
   /** Refresh the model catalog overlay when supported. */
-  refreshCatalog?(): Promise<void>;
+  refreshCatalog?(accountId?: string): Promise<void>;
   /** The refresh starts no provider process (it reads a Host list), so any window runs it itself. */
   catalogWithoutProvider?: true;
   /** Optional LLM tab title for the first turn. */
@@ -1370,6 +1371,10 @@ async function refreshAdapterCatalog(
   const published = await runProviderOperation<{ models: AgentModel[]; live: boolean }>({
     name: "catalog.refresh",
     harness: harness as (typeof PROVIDER_CATALOG_HARNESSES)[number],
+    // The account list lives in this window's storage, which the Host cannot read.
+    ...(harness === "claude" || harness === "codex"
+      ? { accountId: defaultHarnessAccount(harness).id }
+      : {}),
   });
   publishProbedCatalog(harness, published.models, published.live);
 }

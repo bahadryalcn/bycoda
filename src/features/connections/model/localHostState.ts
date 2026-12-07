@@ -52,6 +52,13 @@ export function localHostMachine(): RemoteMachine | undefined {
   return machine;
 }
 
+/** This computer's link was removed: forget it so the next request resolves a fresh one. */
+export function clearLocalHostMachine(): void {
+  machine = undefined;
+  identity = undefined;
+  localHostChanged();
+}
+
 export function setLocalHostMachine(found: RemoteMachine): LocalHostIdentity {
   machine = found;
   identity = { machineId: found.id, environmentId: found.environmentId };

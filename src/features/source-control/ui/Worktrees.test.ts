@@ -33,6 +33,14 @@ vi.mock("../model/worktrees", async (original) => ({
   createWorktree: vi.fn(),
   checkWorktreeRemoval: vi.fn(),
 }));
+vi.mock("../model/remoteWorktrees", async (original) => ({
+  ...(await original<typeof import("../model/remoteWorktrees")>()),
+  reviewRemoteWorktreeRemoval: vi.fn(),
+}));
+vi.mock("../../connections/public/remoteCapabilities", async (original) => {
+  const actual = await original<typeof import("../../connections/public/remoteCapabilities")>();
+  return { ...actual, useRemoteSupports: vi.fn(actual.useRemoteSupports) };
+});
 vi.mock("../hooks/useProjectBranches", () => ({
   useProjectBranchesState: vi.fn(() => ({
     branches: {
@@ -81,6 +89,11 @@ import { DeleteWorktreeDialog } from "./DeleteWorktreeDialog";
 import { DeleteSessionDialog } from "../../sessions/ui/DeleteSessionDialog";
 import { WorktreesPage } from "./WorktreesPage";
 import { getWorkspaceCapabilities, workspaceRequest } from "../../workspaces/model/workspaceClient";
+import {
+  reviewRemoteWorktreeRemoval,
+  type RemoteWorktreeRemovalReview,
+} from "../model/remoteWorktrees";
+import { useRemoteSupports } from "../../connections/public/remoteCapabilities";
 
 // Deletion is an inline row action; a reasoned disabled state stays focusable (aria-disabled).
 function worktreeDelete(scope: ParentNode, selector: string): HTMLButtonElement | null {
@@ -1292,6 +1305,42 @@ it("creates on the owning Host but keeps delete off for a project on a connected
   expect(
     container.querySelector<HTMLButtonElement>('[aria-label="Reveal feature"]')!.disabled,
   ).toBe(false);
+});
+
+it("says what blocks a connected machine's worktree removal instead of opening the dialog", async () => {
+  const actual = vi.mocked(useRemoteSupports).getMockImplementation()!;
+  vi.mocked(useRemoteSupports).mockReturnValue(true);
+  vi.mocked(reviewRemoteWorktreeRemoval).mockResolvedValue({
+    projectCwd: "/repo",
+    commonDir: "/repo/.git",
+    path: "/repo-worktrees/feature",
+    branch: "feature",
+    head: "abc",
+    status: "",
+    unpushed: 3,
+    sessionIds: [],
+    hasTerminals: false,
+    hasAgents: false,
+    blockers: [],
+    token: "token",
+    expiresAt: 0,
+  } satisfies RemoteWorktreeRemovalReview);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(WorktreesPage, { cwd: "remote://machine/repo", onRemove: vi.fn() }),
+      ),
+    );
+    await act(async () => worktreeDelete(container, '[aria-label="Delete feature"]')!.click());
+    expect(reviewRemoteWorktreeRemoval).toHaveBeenCalled();
+    expect(container.textContent).toContain(
+      "This worktree can’t be removed yet. Push or merge its 3 unpublished commits first.",
+    );
+    expect(container.textContent).not.toContain("Couldn’t review the worktree for removal");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  } finally {
+    vi.mocked(useRemoteSupports).mockImplementation(actual);
+  }
 });
 
 it("loads, shows and creates for the chosen project's own computer, with readable paths", async () => {

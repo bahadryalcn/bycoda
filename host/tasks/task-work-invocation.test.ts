@@ -5,6 +5,7 @@ import { reserveShellOwnership } from "../execution/shell-ownership";
 import { TaskPayloadSchema } from "../../src/shared/model/host-contracts/tasks";
 import * as sessionRuns from "../sessions/sessionRuns";
 import { move } from "./task-actions";
+import { WorkStorage } from "../work/storage";
 import type { TaskContext } from "./context";
 
 afterEach(async () => {
@@ -84,6 +85,52 @@ it("rotates Host-owned Work invocation only for owner configuration edits", asyn
   await f.tasks.tick();
   expect((await f.task()).workInvocationId).toBe(changed.workInvocationId);
   expect(f.turns).toHaveLength(1);
+});
+
+it("retires undispatched Work of an abandoned invocation and of a deleted task", async () => {
+  const f = await fixture();
+  const first = await f.tasks.save(f.input());
+  const work = new WorkStorage(f.store, Date.now);
+  // A worker occurrence left waiting for capacity; only its producer can launch it.
+  const waiting = async (id: string, invocation: string | undefined) => {
+    const record = await work.submit({
+      source: {
+        kind: "task.worker",
+        id,
+        occurrence: JSON.stringify([invocation, first.createdAt, 0, 0, 0]),
+      },
+      projectId: f.project.id,
+      payload: {},
+    });
+    return work.save({
+      ...record,
+      state: "waiting",
+      wait: { code: "capacity", message: "Shared Work capacity is full." },
+    });
+  };
+  const abandoned = await waiting("main", first.workInvocationId);
+  const unrelated = await waiting("other", first.workInvocationId);
+  // Pausing to To do abandons the occurrence: queueing again starts a new invocation.
+  await f.tasks.move("main", "todo");
+  await vi.waitFor(async () => expect((await work.get(abandoned.id)).state).toBe("completed"));
+  expect((await work.get(abandoned.id)).outcome).toEqual({ status: "cancelled" });
+  const requeued = await f.tasks.move("main", "queued");
+  expect(requeued.workInvocationId).not.toBe(first.workInvocationId);
+  const superseded = await waiting("main", requeued.workInvocationId);
+  // An owner configuration edit rotates the invocation; the current one stays launchable.
+  const edited = await f.tasks.save(f.input({ title: "Revised report" }));
+  expect(edited.workInvocationId).not.toBe(requeued.workInvocationId);
+  await vi.waitFor(async () => expect((await work.get(superseded.id)).state).toBe("completed"));
+  const current = await waiting("main", edited.workInvocationId);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect((await work.get(current.id)).state).toBe("waiting");
+  await f.tasks.delete("main", true);
+  await vi.waitFor(async () => expect((await work.get(current.id)).state).toBe("completed"));
+  const pending = (await work.listPending()).map((item) => item.id);
+  expect(pending).not.toContain(abandoned.id);
+  expect(pending).not.toContain(superseded.id);
+  expect(pending).not.toContain(current.id);
+  expect(pending).toContain(unrelated.id);
 });
 
 it("refuses a new owner invocation while exact Work retirement is unknown", async () => {

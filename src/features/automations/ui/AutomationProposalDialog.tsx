@@ -12,6 +12,7 @@ import {
   automationProposalSnapshot,
   subscribeAutomationProposal,
   closeAutomationProposal,
+  discardAutomationProposal,
   saveAutomationProposal,
 } from "../model/automationProposalStore";
 
@@ -34,6 +35,11 @@ export function AutomationProposalDialog() {
           <Button variant="ghost" disabled={busy} onClick={closeAutomationProposal}>
             {saved ? t("Close") : t("Cancel")}
           </Button>
+          {state.saveAttempted && !saved ? (
+            <Button variant="ghost" disabled={busy} onClick={discardAutomationProposal}>
+              {t("Discard")}
+            </Button>
+          ) : null}
           {proposal && !saved ? (
             <Button
               variant="primary"

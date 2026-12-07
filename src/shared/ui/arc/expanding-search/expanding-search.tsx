@@ -512,6 +512,9 @@ export function ExpandingSearch({
           aria-controls={panelOpen && mode !== "empty" ? listboxId : undefined}
           aria-autocomplete="list"
           aria-activedescendant={panelOpen && activeItem ? optionId(activeItem) : undefined}
+          // Escape folds an open field with no results panel before a dialog around it closes;
+          // while the panel is open its Popover owns Escape.
+          data-owns-escape={expanded && !panelOpen ? "true" : undefined}
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}

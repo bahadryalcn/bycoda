@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/core", () => tauri);
 // The default transport is the Host adapter; route it through the same fake as the injected one.
 vi.mock("./editorDraftHost", () => ({
   hostEditorDraftInvoke: (command: string, args?: unknown) => tauri.invoke(command, args),
+  forgetHostEditorDraft: () => {},
 }));
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -534,6 +535,55 @@ describe("Native editor full capture ownership", () => {
     expect(f.doc.observe().error).toBeUndefined();
   });
 
+  it("ignores the draft error of a closed document when flushing the whole manager", async () => {
+    const f = nativeFixture();
+    const rejected = f.doc.capture({ ...input("invalid"), eol: "bad" as any });
+    await f.doc.ready;
+    await expect(rejected.persisted).rejects.toMatchObject({ code: "invalid-capture" });
+    await expect(f.manager.flush()).rejects.toMatchObject({ code: "invalid-capture" });
+    f.doc.dispose();
+    await expect(f.manager.flush()).resolves.toBeUndefined();
+  });
+
+  it("lets an open document's error block only a flush of the folder that holds it", async () => {
+    const f = nativeFixture();
+    const rejected = f.doc.capture({ ...input("invalid"), eol: "bad" as any });
+    await f.doc.ready;
+    await expect(rejected.persisted).rejects.toMatchObject({ code: "invalid-capture" });
+    // The document is /fixture/file.txt and stays open.
+    await expect(f.manager.flush("/fixture")).rejects.toMatchObject({ code: "invalid-capture" });
+    await expect(f.manager.flush("/fixture-other")).resolves.toBeUndefined();
+    await expect(f.manager.flush("/elsewhere/worktree")).resolves.toBeUndefined();
+  });
+
+  it("scopes an oversized open edit the Host has no copy of to its own folder", async () => {
+    const f = nativeFixture();
+    await f.doc.ready;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    f.doc.capture(input("x".repeat(2 * 1024 * 1024 + 1)));
+    await expect(f.manager.flush("/fixture")).rejects.toMatchObject({ code: "capacity" });
+    await expect(f.manager.flush("/elsewhere")).resolves.toBeUndefined();
+    vi.mocked(console.warn).mockRestore();
+  });
+
+  it("forgets a closed document even when its last write failed", async () => {
+    const f = nativeFixture();
+    const rejected = f.doc.capture({ ...input("invalid"), eol: "bad" as any });
+    await f.doc.ready;
+    await expect(rejected.persisted).rejects.toMatchObject({ code: "invalid-capture" });
+    f.doc.dispose();
+    for (let n = 0; n < 256; n++) {
+      const lease = f.manager.bindDocument({
+        documentId: `tab-${n}`,
+        path: `/fixture/${n}.txt`,
+        origin: "local-native",
+      });
+      await lease.ready;
+      lease.dispose();
+    }
+    expect(f.manager.observation().documents).toBeLessThanOrEqual(256);
+  });
+
   it("skips an oversized capture without raising a draft error", async () => {
     const f = nativeFixture();
     await f.doc.ready;
@@ -542,6 +592,33 @@ describe("Native editor full capture ownership", () => {
     await expect(big.persisted).rejects.toMatchObject({ code: "invalid-capture" });
     expect(f.doc.observe().error).toBeUndefined();
     (console.warn as unknown as { mockRestore(): void }).mockRestore();
+  });
+
+  it("treats text over the UTF-8 byte limit but under the UTF-16 limit as oversized, not malformed", async () => {
+    const f = nativeFixture();
+    await f.doc.ready;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    // 1M CJK characters are 3 MiB of UTF-8 but only 1M UTF-16 units.
+    f.doc.capture(input("中".repeat(1024 * 1024)));
+    expect(f.doc.observe().error).toBeUndefined();
+    expect(f.putPayloads).toHaveLength(0);
+    (console.warn as unknown as { mockRestore(): void }).mockRestore();
+  });
+
+  it("forgets closed documents so tabs opened over time never exhaust the document table", async () => {
+    const f = nativeFixture();
+    await f.doc.ready;
+    f.doc.dispose();
+    for (let n = 0; n < 300; n++) {
+      const lease = f.manager.bindDocument({
+        documentId: `tab-${n}`,
+        path: `/fixture/${n}.txt`,
+        origin: "local-native",
+      });
+      await lease.ready;
+      lease.dispose();
+    }
+    expect(f.manager.observation().documents).toBeLessThanOrEqual(256);
   });
 
   it("fails a worktree flush while an oversized edit has no copy, until it is saved or closed", async () => {

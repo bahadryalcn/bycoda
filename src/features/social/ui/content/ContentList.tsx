@@ -7,7 +7,7 @@ import { SocialStatusDot } from "../common/SocialStatusDot";
 import { Button } from "../../../../shared/ui/Button";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Select } from "../../../../shared/ui/Select";
-import type { SocialAccount, SocialCampaign, SocialJob } from "../../model/social";
+import type { SocialAccount, SocialCampaign, SocialJob, SocialSnapshot } from "../../model/social";
 import type { SocialProgram } from "../../model/socialProgram";
 import { PlatformMark } from "../common/PlatformIcon";
 import { ContentStateDot, type ContentState } from "./ContentStatus";
@@ -24,6 +24,8 @@ export type ContentListStatus =
 export type ContentListProps = {
   campaigns: SocialCampaign[];
   jobs: SocialJob[];
+  /** The Host's per-campaign state over every job, for posts whose jobs are not in `jobs`. */
+  campaignStates?: SocialSnapshot["campaignStates"];
   accounts: SocialAccount[];
   programs: SocialProgram[];
   accountFilter: string;
@@ -46,13 +48,18 @@ export function latestPublishJobs(jobs: SocialJob[]): Map<string, SocialJob> {
   return latest;
 }
 
-/** The campaign's state in one word: its newest job, or Draft / Paused when it has none. */
+/**
+ * The campaign's state in one word: its newest loaded job, else the Host's state over all of its
+ * jobs (the loaded job pages can miss an older post's jobs), else Draft / Paused.
+ */
 export function campaignState(
   campaign: SocialCampaign,
   latestJobs: ReadonlyMap<string, SocialJob> | undefined,
+  hostState?: NonNullable<SocialSnapshot["campaignStates"]>[string],
 ): ContentState {
   const latest = latestJobs?.get(campaign.id);
   if (latest) return latest.status;
+  if (hostState && hostState !== "draft") return hostState === "partial" ? "succeeded" : hostState;
   return campaign.paused ? "paused" : "draft";
 }
 
@@ -79,6 +86,7 @@ function matchesStatus(state: string, filter: ContentListStatus): boolean {
 export function ContentList({
   campaigns,
   jobs,
+  campaignStates,
   accounts,
   programs,
   accountFilter,
@@ -111,7 +119,9 @@ export function ContentList({
       );
       const states = [
         ...new Set(
-          targets.map(({ accountId }) => campaignState(campaign, accountJobs.get(accountId))),
+          targets.map(({ accountId }) =>
+            campaignState(campaign, accountJobs.get(accountId), campaignStates?.[campaign.id]),
+          ),
         ),
       ];
       return { campaign, targets, states };

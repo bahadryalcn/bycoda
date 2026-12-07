@@ -1,12 +1,49 @@
+import { mkdtemp, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { saveProviderAccountStyles } from "../providers/provider-account-styles";
+import { HostStore } from "../store";
 import {
   body,
   boundRequestReceive,
+  discoverHostModels,
+  discoverModels,
   MAX_BODY,
   REQUEST_RECEIVE_TIMEOUT_MS,
   UNAUTHENTICATED_RECEIVE_TIMEOUT_MS,
 } from "./support";
+
+describe("discoverHostModels", () => {
+  it("probes Claude and Codex under the owner's default account, other providers without one", async () => {
+    const root = await mkdtemp(join(tmpdir(), "host-discovery-"));
+    const store = new HostStore(join(root, "host.db"));
+    const original = { ...discoverModels };
+    const probe = vi.fn(async () => []);
+    discoverModels.claude = probe;
+    discoverModels.codex = probe;
+    discoverModels.grok = probe;
+    try {
+      await discoverHostModels("claude", "/work", store);
+      expect(probe).toHaveBeenLastCalledWith("/work", "default");
+      await saveProviderAccountStyles(store, {
+        claude: { work: { isDefault: true }, default: { isDefault: false } },
+        codex: { team: { isDefault: true } },
+      });
+      await discoverHostModels("claude", "/work", store);
+      expect(probe).toHaveBeenLastCalledWith("/work", "work");
+      await discoverHostModels("codex", "/work", store);
+      expect(probe).toHaveBeenLastCalledWith("/work", "team");
+      await discoverHostModels("grok", "/work", store);
+      expect(probe).toHaveBeenLastCalledWith("/work", undefined);
+    } finally {
+      Object.assign(discoverModels, original);
+      await store.close();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
 
 // Mock upload stream: yields pre-built chunks and records when it is released, so tests can
 // assert cleanup without any socket or timer.

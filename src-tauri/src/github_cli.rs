@@ -178,6 +178,12 @@ pub(crate) async fn status() -> Result<GitHubStatus, String> {
         .map_err(|error| error.to_string())
 }
 
+fn rejects_unknown_flag(stderr: &[u8]) -> bool {
+    String::from_utf8_lossy(stderr)
+        .to_ascii_lowercase()
+        .contains("unknown flag")
+}
+
 fn status_for() -> GitHubStatus {
     let Some(program) = installed_program() else {
         start_install();
@@ -190,17 +196,26 @@ fn status_for() -> GitHubStatus {
             install_error: state.error.clone(),
         };
     };
-    let mut cmd = Command::new(program);
-    cmd.args(["auth", "status", "--active", "--hostname", "github.com"])
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GH_PROMPT_DISABLED", "1")
-        .env("GH_PAGER", "cat")
-        .env("GIT_PAGER", "cat");
-    crate::harness::apply_gui_env(&mut cmd);
-    crate::hide_window_console(&mut cmd);
-    let authenticated = crate::fs::output_with_timeout(&mut cmd, PROBE_TIMEOUT)
-        .map(|output| output.status.success())
-        .unwrap_or(false);
+    let probe = |args: &[&str]| {
+        let mut cmd = Command::new(&program);
+        cmd.args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GH_PROMPT_DISABLED", "1")
+            .env("GH_PAGER", "cat")
+            .env("GIT_PAGER", "cat");
+        crate::harness::apply_gui_env(&mut cmd);
+        crate::hide_window_console(&mut cmd);
+        crate::fs::output_with_timeout(&mut cmd, PROBE_TIMEOUT).ok()
+    };
+    // gh before 2.57 rejects `--active` as an unknown flag: probe it without the flag.
+    let authenticated = match probe(&["auth", "status", "--active", "--hostname", "github.com"]) {
+        Some(output) if output.status.success() => true,
+        Some(output) if rejects_unknown_flag(&output.stderr) => {
+            probe(&["auth", "status", "--hostname", "github.com"])
+                .is_some_and(|output| output.status.success())
+        }
+        _ => false,
+    };
     GitHubStatus {
         connected: authenticated,
         installed: true,
@@ -368,6 +383,16 @@ mod tests {
             )),
             "host/git/gh-runtime.ts must pin the same GitHub CLI version"
         );
+    }
+
+    #[test]
+    fn recognises_an_old_gh_rejecting_the_active_flag() {
+        assert!(rejects_unknown_flag(
+            b"unknown flag: --active\n\nUsage:  gh auth status"
+        ));
+        assert!(!rejects_unknown_flag(
+            b"You are not logged into any GitHub hosts."
+        ));
     }
 
     #[test]

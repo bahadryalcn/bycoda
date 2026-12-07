@@ -1,3 +1,4 @@
+import type { HostProject } from "../../../connections/public/protocol";
 import type { SocialClient } from "../../model/socialClient";
 
 /** The Social sections, in navigation order. */
@@ -26,6 +27,8 @@ export type SocialScreenProps = {
   client: SocialClient;
   machineId: string;
   projectId?: string;
+  /** This Host's projects, for pickers that name a project; empty until they are read. */
+  projects?: HostProject[];
   shellState: SocialShellState;
   /** False while the screen is retained but hidden. Pause polling and timers when false. */
   active: boolean;

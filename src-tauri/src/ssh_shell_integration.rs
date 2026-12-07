@@ -82,11 +82,10 @@ pub(crate) struct ShellIntegration {
 }
 
 fn safe_atom(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 253
-        && value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    // Account and host names are only compared and shown: domain accounts (`jdoe@corp`,
+    // `CORP\jdoe`), spaces and non-ASCII letters are valid. Only the `;` field separator
+    // and control characters are excluded.
+    !value.is_empty() && value.len() <= 253 && value.chars().all(|c| c != ';' && !c.is_control())
 }
 pub(crate) fn safe_prefix(value: &str) -> bool {
     SAFE_HISTORY
@@ -683,6 +682,34 @@ fn zsh_launcher(write_rc: &str) -> String {
 mod tests {
     use super::*;
     #[test]
+    fn integration_scripts_reproduce_the_login_initialisation_they_would_skip() {
+        let bash = ShellIntegration::for_shell("bash").unwrap().script();
+        for file in [
+            "/etc/profile",
+            ".bash_profile",
+            ".bash_login",
+            ".profile",
+            ".bashrc",
+        ] {
+            assert!(bash.contains(file), "bash script must read {file}");
+        }
+        assert!(bash.contains("-l"), "old bash falls back to a login shell");
+        let zsh = ShellIntegration::for_shell("zsh").unwrap().script();
+        for file in [
+            "/etc/zprofile",
+            ".zprofile",
+            "/etc/zshrc",
+            ".zshrc",
+            ".zlogin",
+        ] {
+            assert!(zsh.contains(file), "zsh script must read {file}");
+        }
+        // A ZDOTDIR set by .zshenv must apply to the files after it, so the directory is
+        // resolved per file inside the loop, never expanded once in the word list.
+        assert!(zsh.contains("__bycoda_rc=${ZDOTDIR-$HOME}/$__bycoda_rc"));
+        assert!(!zsh.contains("\"${ZDOTDIR-$HOME}/.zprofile\""));
+    }
+    #[test]
     fn automatic_bootstrap_detects_shell_and_keeps_nonce_scoped_protocol() {
         let mut shell = ShellIntegration::for_shell("auto").unwrap();
         let command = shell.remote_command();
@@ -976,6 +1003,23 @@ mod tests {
     }
     fn message(shell: &ShellIntegration, body: &str) -> Vec<u8> {
         format!("\x1b]777;bycoda;{};{body}\x07", shell.nonce).into_bytes()
+    }
+    #[test]
+    fn ready_accepts_domain_spaced_and_non_ascii_account_names() {
+        for user in [
+            "jdoe@corp.example.com",
+            "CORP\\jdoe",
+            "John Smith",
+            "Gökhan",
+        ] {
+            let mut shell = ShellIntegration::new();
+            let (_, events) = shell.filter("t", &message(&shell, &format!("ready;{user};srv;1;0")));
+            assert!(!events.is_empty(), "{user}");
+            assert!(shell.ready, "{user}");
+        }
+        let mut shell = ShellIntegration::new();
+        shell.filter("t", &message(&shell, "ready;a\tb;srv;1;0"));
+        assert!(!shell.ready);
     }
     #[test]
     fn nonce_scope_prompt_and_input_invalidation_gate_acceptance() {

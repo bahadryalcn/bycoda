@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
-import { lstat, mkdtemp, rename, rm } from "node:fs/promises";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { lstat, mkdtemp, readdir, rename, rm } from "node:fs/promises";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
 import source from "./voice-gguf-catalog.json";
@@ -67,7 +67,28 @@ function runNode(args: string[], signal: AbortSignal, timeout: number, cwd?: str
   });
 }
 
-async function installRuntime(home: string, signal: AbortSignal) {
+/**
+ * Runtimes of other engine versions, and their abandoned stages, are never loaded again once
+ * this one is installed. Best effort: a folder still in use stays until a later install.
+ */
+async function removeSupersededRuntimes(target: string) {
+  const parent = dirname(target);
+  const current = basename(target);
+  const names = await readdir(parent).catch(() => []);
+  await Promise.all(
+    names
+      .filter(
+        (name) =>
+          name.startsWith("dictation-gguf-") &&
+          name !== current &&
+          !name.startsWith(`${current}.stage-`),
+      )
+      .map((name) => rm(join(parent, name), { recursive: true, force: true }).catch(() => {})),
+  );
+}
+
+/** Resolves true when this call installed the runtime, false when it was already in place. */
+async function installRuntime(home: string, signal: AbortSignal): Promise<boolean> {
   const target = runtimeDirectory(home);
   const stat = await lstat(target).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined;
@@ -76,7 +97,7 @@ async function installRuntime(home: string, signal: AbortSignal) {
   if (stat) {
     if (!stat.isDirectory() || !existsSync(join(target, nodeEntry)))
       throw new Error("The local dictation runtime folder is invalid.");
-    return;
+    return false;
   }
   const npm = [
     dirname(process.execPath),
@@ -124,6 +145,8 @@ async function installRuntime(home: string, signal: AbortSignal) {
     );
     signal.throwIfAborted();
     await rename(stage, target);
+    await removeSupersededRuntimes(target);
+    return true;
   } catch (error) {
     if (signal.aborted) throw error;
     throw new Error("Could not install the local GGUF dictation runtime.");
@@ -139,8 +162,14 @@ export async function downloadGguf(
   model: GgufModel,
   signal: AbortSignal,
 ) {
-  await installRuntime(home, signal);
+  const runtimeWasMissing = await installRuntime(home, signal);
   const target = join(path, model.filename);
+  // An engine version bump only replaces the runtime. A file already on disk at the catalog size
+  // was verified when it was downloaded, so repairing the runtime must not fetch it again.
+  if (runtimeWasMissing) {
+    const existing = await lstat(target).catch(() => undefined);
+    if (existing?.isFile() && existing.size === model.size) return;
+  }
   const partial = `${target}.partial`;
   await rm(partial, { force: true });
   const digest = createHash("sha256");

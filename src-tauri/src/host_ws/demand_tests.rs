@@ -349,6 +349,7 @@ fn revoked_cohort_member_and_host_snapshot_force_fresh_baseline() {
         assert!(effects.notices.iter().all(|notice| match notice {
             Notice::Opened { member, .. }
             | Notice::Event { member, .. }
+            | Notice::Evicted { member, .. }
             | Notice::Rejected { member } => member != &members[1].0,
         }));
         assert_eq!(
@@ -386,6 +387,7 @@ fn closed_cohort_does_not_notify_absent_member() {
     assert!(closed.notices.iter().all(|notice| match notice {
         Notice::Opened { member, .. }
         | Notice::Event { member, .. }
+        | Notice::Evicted { member, .. }
         | Notice::Rejected { member } => member != &members[1].0,
     }));
 }
@@ -546,6 +548,27 @@ fn only_the_last_window_release_closes_host_demand_and_detach_keeps_other_consum
     let close = union.close(&b).unwrap();
     assert_eq!(close.operations.len(), 1);
     assert_eq!(close.operations[0].kind, OperationKind::Close);
+}
+
+#[test]
+fn an_open_after_the_last_close_reopens_when_the_upstream_close_completes() {
+    let mut union = union();
+    let (a, _) = opened(&mut union, "a", "a", "s");
+    let close = union.close(&a).unwrap();
+    let close_op = operation(&close, OperationKind::Close);
+    let (b, joined) = union.open("a", &params("b", "s")).unwrap();
+    assert!(joined.operations.is_empty());
+    let done = union
+        .complete(&close_op, &json!({"accepted":true}))
+        .unwrap();
+    let reopen = operation(&done, OperationKind::Open);
+    union
+        .complete(
+            &reopen,
+            &json!({"subscriptionId":reopen.params["subscriptionId"],"streamId":"host-stream-2"}),
+        )
+        .unwrap();
+    assert!(union.close(&b).is_ok());
 }
 
 #[test]
@@ -735,7 +758,7 @@ fn lagging_member_is_resynced_without_fabricating_its_ack() {
         union.acknowledge(&fast, &cursor(sequence)).unwrap();
     }
     let isolated = union.event(&event(&open, "delta", 6)).unwrap();
-    assert!(isolated.notices.iter().any(|notice| matches!(notice, Notice::Event { member, event } if member == &slow && event["params"]["kind"] == "resync-required")));
+    assert!(isolated.notices.iter().any(|notice| matches!(notice, Notice::Evicted { member, event } if member == &slow && event["params"]["kind"] == "resync-required")));
     let ack = operation(&isolated, OperationKind::Ack);
     assert_eq!(ack.params["cursor"], cursor(5));
     assert!(union.acknowledge(&slow, &cursor(6)).is_err());

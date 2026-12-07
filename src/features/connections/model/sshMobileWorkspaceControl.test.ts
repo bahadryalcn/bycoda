@@ -290,3 +290,13 @@ it("revocation during a delayed close confirmation refuses the destructive nativ
   ).toMatchObject({ state: "failed" });
   expect(f.owner.close).not.toHaveBeenCalled();
 });
+it("evicts settled receipts instead of refusing every request after the budget", async () => {
+  const f = fixture();
+  vi.mocked(f.owner.open).mockResolvedValue(false);
+  for (let index = 0; index < 300; index++) {
+    const review = await f.review();
+    expect(await f.approve(review.reviewId, `request-${index}`)).toMatchObject({
+      state: "failed",
+    });
+  }
+});

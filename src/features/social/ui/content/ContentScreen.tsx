@@ -111,7 +111,12 @@ export function ContentScreen({
       : { disabled: false };
   const lockedReason =
     draft.campaignId &&
-    postHasLockingJob(draft.campaignId, [...(snapshot?.jobs ?? []), ...data.scheduledJobs])
+    postHasLockingJob(
+      draft.campaignId,
+      [...(snapshot?.jobs ?? []), ...data.scheduledJobs],
+      snapshot?.campaignStates?.[draft.campaignId],
+      snapshot?.campaignLocks?.[draft.campaignId],
+    )
       ? t("This post was already scheduled or sent, so it can't be edited here.")
       : undefined;
 
@@ -348,6 +353,7 @@ export function ContentScreen({
             <ContentList
               campaigns={snapshot?.campaigns ?? []}
               jobs={snapshot?.jobs ?? []}
+              campaignStates={snapshot?.campaignStates}
               accounts={accounts}
               programs={data.programs}
               accountFilter={accountFilter}

@@ -36,12 +36,12 @@ export function useConflictActions({ cwd, busy, setBusy, onMutated }: Options) {
         if (result !== false)
           setGitFeedback(cwd, {
             kind: "success",
-            title: "Conflict operation complete",
+            title: t("Conflict operation complete"),
           });
       } catch (error) {
         setGitFeedback(cwd, {
           kind: "error",
-          title: "Couldn’t resolve conflict",
+          title: t("Couldn’t resolve conflict"),
           detail: errorText(error),
         });
       } finally {

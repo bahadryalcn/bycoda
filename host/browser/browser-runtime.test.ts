@@ -119,7 +119,7 @@ describe("optional shared browser runtime", () => {
     expect(ready).not.toHaveProperty("setup");
   });
 
-  it("retains failed staging directories and reports a retryable error", async () => {
+  it("removes failed staging directories and reports a retryable error", async () => {
     const { directory, command, runtime } = await fixture();
     command.mockRejectedValueOnce(new Error("download failed"));
     await expect(runtime.setup()).rejects.toThrow("download failed");
@@ -128,10 +128,9 @@ describe("optional shared browser runtime", () => {
       installing: false,
       lastError: "download failed",
     });
-    const stages = await readdir(join(directory, "tools"));
-    expect(stages).toHaveLength(1);
+    expect(await readdir(join(directory, "tools"))).toHaveLength(0);
     await runtime.setup();
-    expect((await readdir(join(directory, "tools"))).length).toBe(2);
+    expect((await readdir(join(directory, "tools"))).length).toBe(1);
     expect((await runtime.status()).lastError).toBeUndefined();
   });
 

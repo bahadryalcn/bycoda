@@ -331,7 +331,11 @@ import {
 } from "../model/remoteProjects";
 import { carryModelSettings, findRemoteModel, sameModelSettings } from "../model/remoteModels";
 import { configurationAccountId } from "../model/configurationAccount";
-import { draftCreateRequestKey, draftCreationKey } from "../model/draftCreation";
+import {
+  draftCreateRequestKey,
+  draftCreationKey,
+  forgetDraftCreation,
+} from "../model/draftCreation";
 import { draftTarget } from "../model/draftTarget";
 import {
   type ProviderSwitchDefaults,
@@ -2248,6 +2252,27 @@ function ConnectedRemoteSession({
             receipt.sessionId,
             alive.current && version === bindingGen.version,
           );
+        // A create without `firstTurn` carries its message as a follow-up that was never sent.
+        // Keep it as an unsent message before the settle deletes it, as every other Stop does.
+        if (command.type === "create" && !command.firstTurn) {
+          const stoppedMessage = (
+            await readDurableRemoteEntry(project.key, machine.environmentId, command.commandId)
+          ).entry?.followup;
+          const turn = stoppedMessage
+            ? refusedCommandTurn(
+                command,
+                stoppedMessage,
+                machine.environmentId,
+                optimistic?.turnModel ?? selectedTurnModel(),
+              )
+            : undefined;
+          if (turn && !isAppRequestId(turn.commandId))
+            await unsent.saveRefused(
+              shell.id,
+              { ...turn, refused: true },
+              t("The turn was stopped before this message was sent."),
+            );
+        }
         await settleDurableRemoteCommand(project.key, machine.environmentId, command);
         const handedOff =
           command.type === "create" ? command.firstTurn?.commandId : command.commandId;
@@ -2559,6 +2584,9 @@ function ConnectedRemoteSession({
         recordsKept();
       }
       cachedSessionSnapshots.delete(snapshotKey(machine.id, id));
+      // The Host never accepts a deleted session id again, so the tab's next create needs new ones.
+      // The tab is bound to the deleted conversation, so no create of its own is in flight.
+      forgetDraftCreation(creationIdentityKey);
       // Takes along what was kept meanwhile. The store doesn't clear rows that are still moving.
       void unsent.move(id, shell.id).catch((error: unknown) => console.warn(error));
       // A chat on this computer has its tab's id, so its unsent messages are the tab's.
@@ -5778,7 +5806,9 @@ function ConnectedRemoteSession({
       if (!stillCurrent()) return 0;
       if (!next) {
         setRemoteHistoryError(
-          "The conversation changed while loading. Try again to continue from its current version.",
+          t(
+            "The conversation changed while loading. Try again to continue from its current version.",
+          ),
         );
         setRefresh((value) => value + 1);
         return 0;

@@ -56,7 +56,7 @@ describe("automation schedules", () => {
         time: "09:00",
         dayOfWeek: 1,
       } as Automation),
-    ).toMatch(/^Monday at /);
+    ).toMatch(/^Weekly on Monday at /);
   });
 
   it("starts without triggers and hydrates a legacy provider trigger", () => {

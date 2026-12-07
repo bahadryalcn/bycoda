@@ -61,6 +61,10 @@ export class SessionWorkAdapter {
   private timer?: ReturnType<typeof setInterval>;
   private advancing?: Promise<void>;
   private closing = false;
+  /** Whether a producer is inside `launch` for this record right now. */
+  launching(id: string): boolean {
+    return this.pending.has(id);
+  }
   start(): void {
     if (this.timer) return;
     this.closing = false;
@@ -113,6 +117,9 @@ export class SessionWorkAdapter {
     this.work = new HostWork(
       store,
       {
+        // Producer-launched Work dispatches only while its producer is in `launch`; a record
+        // its producer abandoned would otherwise be reserved or rewritten every second.
+        schedulable: (work) => !!this.executor(work) || this.pending.has(work.id),
         admit: async (work) => {
           if (this.closing) return { code: "owner", message: "Host Work scheduling is stopping." };
           const executor = this.executor(work);
@@ -385,13 +392,7 @@ export class SessionWorkAdapter {
         value.worktreeCwd,
         value.resumeSessionId,
       ]);
-    const records = await this.work.list();
-    let existing = records.find(
-      (work) =>
-        work.source.kind === source.kind &&
-        work.source.id === source.id &&
-        work.source.occurrence === source.occurrence,
-    );
+    let existing = await this.work.findBySource(source);
     // Retain each accepted receipt forever. Only exact known-zero proof plus
     // physical retirement permits a deterministic successor, including restart.
     while (
@@ -406,12 +407,7 @@ export class SessionWorkAdapter {
         ...source,
         occurrence: deferredOccurrence(existing),
       };
-      const successor = records.find(
-        (work) =>
-          work.source.kind === successorSource.kind &&
-          work.source.id === successorSource.id &&
-          work.source.occurrence === successorSource.occurrence,
-      );
+      const successor = await this.work.findBySource(successorSource);
       // Existing durable successor already carries the admission proof. Its run
       // may have advanced a resumed session past the original proof snapshot.
       if (
@@ -499,7 +495,7 @@ export class SessionWorkAdapter {
   }
 
   async awaitStoppedTask(taskId: string): Promise<void> {
-    for (const work of await this.work.list()) {
+    for (const work of await this.work.listBySourceId(taskId)) {
       if (
         work.source.id === taskId &&
         (work.source.kind.startsWith("task.") || work.source.kind === "crew.member") &&
@@ -594,9 +590,7 @@ export async function cancelSessionWorkRun(
 ): Promise<boolean> {
   const runtime = runtimes.get(store);
   if (!runtime) return false;
-  const work = (await runtime.work.list()).find(
-    (item) => item.receipt?.sessionId === receipt.sessionId && item.receipt.runId === receipt.runId,
-  );
+  const work = await runtime.work.findByReceipt(receipt);
   if (!work) return false;
   await runtime.work.stop(work.id);
   return true;
@@ -608,21 +602,12 @@ export async function cancelSessionWorkOccurrence(
 ): Promise<void> {
   const runtime = runtimes.get(store);
   if (!runtime) throw new Error("Shared Work admission is unavailable.");
-  const records = await runtime.work.list();
-  let work = records.find(
-    (item) =>
-      item.source.kind === source.kind &&
-      item.source.id === source.id &&
-      item.source.occurrence === source.occurrence,
-  );
+  let work = await runtime.work.findBySource(source);
   while (work?.receipt) {
-    const occurrence = deferredOccurrence(work);
-    const successor = records.find(
-      (item) =>
-        item.source.kind === source.kind &&
-        item.source.id === source.id &&
-        item.source.occurrence === occurrence,
-    );
+    const successor = await runtime.work.findBySource({
+      ...source,
+      occurrence: deferredOccurrence(work),
+    });
     if (!successor) break;
     work = successor;
   }
@@ -636,22 +621,13 @@ export async function readSessionWorkReceipt(
 ): Promise<{ exists: false } | { exists: true; receipt?: WorkReceipt }> {
   const runtime = runtimes.get(store);
   if (!runtime) throw new Error("Shared Work admission is unavailable.");
-  const records = await runtime.work.list();
-  let work = records.find(
-    (item) =>
-      item.source.kind === source.kind &&
-      item.source.id === source.id &&
-      item.source.occurrence === source.occurrence,
-  );
+  let work = await runtime.work.findBySource(source);
   if (!work) return { exists: false };
   while (work.receipt) {
-    const occurrence = deferredOccurrence(work);
-    const successor = records.find(
-      (item) =>
-        item.source.kind === source.kind &&
-        item.source.id === source.id &&
-        item.source.occurrence === occurrence,
-    );
+    const successor = await runtime.work.findBySource({
+      ...source,
+      occurrence: deferredOccurrence(work),
+    });
     if (!successor) break;
     work = successor;
   }
@@ -662,16 +638,75 @@ export async function readSessionWorkReceipt(
     : { exists: true };
 }
 
+/**
+ * Retires the producer Work of `sourceId` that its producer abandoned, so the Work tick stops
+ * reading it every second. Only undispatched, unreserved, unaccepted queued or waiting records
+ * of `kinds` that no producer is launching right now are retired, unless `keep` names one its
+ * producer may still launch. Dispatched or uncertain Work keeps its own recovery.
+ */
+export async function retireAbandonedWork(
+  store: HostStore,
+  sourceId: string,
+  kinds: readonly string[],
+  keep: (work: WorkRecord) => boolean = () => false,
+): Promise<number> {
+  const runtime = runtimes.get(store);
+  if (!runtime) return 0;
+  let retired = 0;
+  for (const work of await runtime.work.listBySourceId(sourceId)) {
+    if (
+      work.source.id !== sourceId ||
+      !kinds.includes(work.source.kind) ||
+      (work.state !== "queued" && work.state !== "waiting") ||
+      work.reserved ||
+      work.dispatchStarted ||
+      work.receipt ||
+      runtime.launching(work.id) ||
+      keep(work)
+    )
+      continue;
+    const stopped = await runtime.work.stop(work.id);
+    if (stopped.state === "completed") retired++;
+  }
+  return retired;
+}
+
+const TASK_WORK_KINDS = ["task.worker", "task.repair", "task.recovery"];
+
+/**
+ * A task launches only Work of its current invocation (the first element of its occurrence).
+ * Once the saved task has a new invocation or is deleted, earlier undispatched Work can never
+ * launch. Runs after the commit, against the task as then saved.
+ */
+export function retireAbandonedTaskWork(
+  store: HostStore,
+  taskId: string,
+  read: () => Promise<{ workInvocationId?: string } | undefined>,
+): void {
+  store.afterCommit(async () => {
+    const task = await read();
+    await retireAbandonedWork(store, taskId, TASK_WORK_KINDS, (work) => {
+      if (!task) return false;
+      if (!task.workInvocationId) return true;
+      try {
+        const occurrence: unknown = JSON.parse(work.source.occurrence);
+        return !Array.isArray(occurrence) || occurrence[0] === task.workInvocationId;
+      } catch {
+        // A deferred successor names no invocation; its producer may still resume it.
+        return true;
+      }
+    });
+  });
+}
+
 /** Owner configuration/restart cannot create a fresh identity around unknown work. */
 export async function assertTaskWorkRetired(store: HostStore, taskId: string): Promise<void> {
   const runtime = runtimes.get(store);
   if (!runtime) return;
   await runtime.awaitStoppedTask(taskId);
   await runtime.work.reconcile();
-  const records = (await runtime.work.list()).filter(
-    (work) =>
-      work.source.id === taskId &&
-      (work.source.kind.startsWith("task.") || work.source.kind === "crew.member"),
+  const records = (await runtime.work.listBySourceId(taskId)).filter(
+    (work) => work.source.kind.startsWith("task.") || work.source.kind === "crew.member",
   );
   if (records.some((work) => work.reserved || (work.dispatchStarted && work.state !== "completed")))
     throw new Error("The previous task execution is not proven stopped. Retry after it retires.");

@@ -35,6 +35,7 @@ import {
   isPersistableId,
   type SessionSummary,
 } from "../data/sessionStore";
+import { refreshLocalHostSessions } from "../../connections/public/localHost";
 import { buildImportedSession, hydrateImportedClaudeWorkflows } from "../model/claudeSessionImport";
 import { newSession, titleFromPrompt, type Block, type Session } from "../model/session";
 import { buildCodexSession } from "./codexTranscript";
@@ -115,6 +116,8 @@ export type ImportDeps = {
   hydrateClaudeWorkflows?: typeof hydrateImportedClaudeWorkflows;
   /** Give the webview a turn between conversations. */
   yieldToUi: () => Promise<void>;
+  /** Re-reads the session index; once per run, since each read re-sends the grown project list. */
+  refreshSessions: () => Promise<void>;
 };
 
 const defaultDeps: ImportDeps = {
@@ -129,6 +132,7 @@ const defaultDeps: ImportDeps = {
   },
   hydrateClaudeWorkflows: hydrateImportedClaudeWorkflows,
   yieldToUi: () => new Promise((resolve) => setTimeout(resolve, 0)),
+  refreshSessions: refreshLocalHostSessions,
 };
 
 type FolderTarget = {
@@ -462,6 +466,11 @@ export async function runSessionImport(input: {
   }
   progress.current = null;
   input.onProgress({ ...progress, failed: [...progress.failed] });
+  // One read for the whole run, cancelled or not; a failed read leaves the next refresh to catch up.
+  if (progress.imported > 0)
+    await deps.refreshSessions().catch((error: unknown) => {
+      console.warn("[import] could not refresh the session list:", errorText(error));
+    });
 
   // Cancelling still registers what was imported, so none of it is stranded
   // in a folder the rail does not list.

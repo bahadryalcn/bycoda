@@ -156,6 +156,7 @@ it("does not reissue a lost grant or bypass native approval", async () => {
   const denied = setup();
   denied.ports.approve = async () => ({ approved: false });
   await expect(denied.issue()).rejects.toThrow("native approval");
+  await expect(denied.service.issueStatus("issue")).resolves.toMatchObject({ state: "failed" });
 });
 it("revocation fences new calls and drains admitted effects", async () => {
   const f = setup(),

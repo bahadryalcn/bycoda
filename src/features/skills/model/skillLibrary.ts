@@ -54,6 +54,17 @@ export function mergeSkillLibrary(lists: MachineSkillList[]): SkillEntry[] {
   return [...entries.values()];
 }
 
+/**
+ * Group members no machine has. A list that is loading, failed or cut short cannot prove a name
+ * absent, so while any is unknown nothing is reported missing and nothing offers removal.
+ */
+export function missingGroupMembers(names: string[], lists: MachineSkillList[]): string[] {
+  return names.filter((name) => {
+    const presence = skillPresence(name, lists);
+    return presence.length > 0 && presence.every((state) => state === "missing");
+  });
+}
+
 /** Whether a skill with this name exists on each machine, in list order. */
 export function skillPresence(name: string, lists: MachineSkillList[]): SkillPresence[] {
   const wanted = nameKey(name);

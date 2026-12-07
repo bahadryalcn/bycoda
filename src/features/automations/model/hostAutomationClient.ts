@@ -10,7 +10,12 @@ import {
 import { parseRemotePath, remotePath } from "../../connections/model/remoteProjects";
 import { pathKey } from "../../../shared/lib/paths";
 import type { AutomationSchedule } from "./automationSchedule";
-import { collectMachineResults, type LastGoodLists, type MachineResult } from "./machineResults";
+import {
+  collectMachineResults,
+  machineDisplayName,
+  type LastGoodLists,
+  type MachineResult,
+} from "./machineResults";
 import { sharedMachineListReads } from "./machineListReads";
 import { invalidateMachineSnapshot, machineCapabilities, machineProjects } from "./machineSnapshot";
 import {
@@ -94,7 +99,7 @@ export async function probeMachines(
     }),
   );
   for (const { machine, capable, error } of answers) {
-    const name = isLocalSyncMachine(machine) ? "this computer" : machine.name;
+    const name = machineDisplayName(machine);
     if (capable) reach.capable.push(machine);
     else if (capable === false) reach.outdated.push(name);
     else {
@@ -203,7 +208,7 @@ export function automationFromHost(
     host: {
       machineId: machine.id,
       environmentId: machine.environmentId,
-      machineName: isLocalSyncMachine(machine) ? "this computer" : machine.name,
+      machineName: machineDisplayName(machine),
       projectId: host.projectId,
       configuration: structuredClone(host),
       ...(host.needsInput ? { needsInput: true } : {}),

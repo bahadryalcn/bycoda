@@ -147,6 +147,12 @@ export function AssistantRemoteAccess({
         requestId: request.requestId,
       });
       setRetainedGrant(status.result?.grantId ?? "");
+      if (status.state === "unknown" || status.state === "failed") {
+        // The reachable target proves no grant exists for this request, so there
+        // is nothing to revoke and the lock must not outlive it.
+        localStorage.removeItem(requestKey(draftKey));
+        setRequest(undefined);
+      }
       setResult(
         `${t("Original request")}: ${status.state}${status.result?.grantId ? ` (${status.result.grantId})` : ""}`,
       );

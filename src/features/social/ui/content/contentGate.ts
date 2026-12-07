@@ -75,7 +75,23 @@ const LOCKING_JOB_STATUSES: ReadonlySet<SocialJob["status"]> = new Set([
   "review",
 ]);
 
-/** Whether a saved post has a job that makes it read-only in the editor. */
-export function postHasLockingJob(campaignId: string, jobs: SocialJob[]): boolean {
+/**
+ * Whether a saved post has a job that makes it read-only in the editor, for posts whose jobs are
+ * not among the loaded ones too. `hostLock` is the Host's answer over all of the post's jobs.
+ * Only an older Host omits it; its combined `hostState` then decides, which misses a post whose
+ * failed or paused state outranks a queued or sent job.
+ */
+export function postHasLockingJob(
+  campaignId: string,
+  jobs: SocialJob[],
+  hostState?: string,
+  hostLock?: boolean,
+): boolean {
+  if (hostLock) return true;
+  if (
+    hostLock === undefined &&
+    (hostState === "partial" || LOCKING_JOB_STATUSES.has(hostState as SocialJob["status"]))
+  )
+    return true;
   return jobs.some((job) => job.campaignId === campaignId && LOCKING_JOB_STATUSES.has(job.status));
 }

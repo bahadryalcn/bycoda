@@ -1,6 +1,7 @@
 "use client";
 
 import { dateTimeFormat } from "../../../lib/intl";
+import { utcDay } from "../../../lib/time/timestamps";
 
 import {
   createContext,
@@ -161,7 +162,7 @@ function RollingCount({ value, reduced }: { value: number; reduced: boolean }) {
   );
 }
 
-function dayKey(time: number, timeZone: string) {
+export function dayKey(time: number, timeZone: string) {
   const parts = dateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
@@ -170,6 +171,12 @@ function dayKey(time: number, timeZone: string) {
   }).formatToParts(new Date(time));
   const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
   return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/** The calendar day before a `YYYY-MM-DD` key. Day length varies across DST, so never subtract 24 hours. */
+export function previousDayKey(key: string) {
+  const [year, month, day] = key.split("-").map(Number);
+  return utcDay(Date.UTC(year!, month! - 1, day! - 1));
 }
 
 function relative(time: number, now: number) {
@@ -478,7 +485,7 @@ export function Timeline({
   );
   const groups = useMemo<Group[]>(() => {
     const today = dayKey(now, timeZone),
-      yesterday = dayKey(now - 24 * HOUR, timeZone);
+      yesterday = previousDayKey(today);
     const heading = dateTimeFormat(locale, {
       weekday: "long",
       month: "long",

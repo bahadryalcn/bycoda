@@ -951,6 +951,11 @@ export class HostStore {
         COMMIT;`);
     }
     await this.db.exec("CREATE INDEX IF NOT EXISTS receipts_created_at ON receipts(created_at)");
+    // The assistant's keep-awake check finds a running turn's receipt by session and run on every
+    // request; the expressions match its query text exactly so SQLite uses this index.
+    await this.db.exec(
+      "CREATE INDEX IF NOT EXISTS receipts_session_run ON receipts(json_extract(receipt,'$.sessionId'), json_extract(receipt,'$.runId'))",
+    );
     const workspaceReceiptColumns = await this.db
       .prepare("PRAGMA table_info(workspace_mutation_receipts)")
       .all();
@@ -1858,6 +1863,9 @@ export class HostStore {
   async addProject(cwd: string, name: string): Promise<HostProject> {
     if (cwd.trim().toLowerCase() === PROJECTLESS_SCOPE.cwd)
       throw new Error("This location is reserved for sessions without a project");
+    // "~" and relative paths name no folder a turn can run in; POSIX, Windows and UNC forms count.
+    if (!/^(?:[\\/]|[A-Za-z]:[\\/])/.test(cwd))
+      throw new Error("A project folder must be an absolute path");
     return this.db.storeScope(async () => {
       // Use the same filesystem identity as desktop session discovery. Legacy
       // spellings remain registered so their sessions and feature data stay valid.

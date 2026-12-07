@@ -3,7 +3,10 @@ name: Preview
 # Every main push whose full CI passes becomes a signed preview release, and the preview
 # updater feed moves to it. Apps on the preview update channel (Settings > General >
 # Updates) read that feed next to the stable one; stable-channel apps never see it.
-# A newer preview run cancels an older one. Policy and recovery: docs/reference/releases.md.
+# Runs are grouped per source commit, so a late run for an older commit can never cancel
+# the tip's run; it stops at `source` because its commit is no longer the tip. Publishing
+# is serialized and the monotonic feed keeps order. Policy and recovery:
+# docs/reference/releases.md.
 on:
   workflow_run:
     workflows: [CI]
@@ -15,8 +18,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: preview-main
-  cancel-in-progress: true
+  group: preview-${{ github.event.workflow_run.head_sha || github.sha }}
+  cancel-in-progress: false
 
 env:
   # workflow_run reports the tip of main as github.sha; build the commit CI actually passed.
@@ -38,6 +41,7 @@ jobs:
       actions: read
     outputs:
       version: ${{ steps.candidate.outputs.version }}
+      should_build: ${{ steps.candidate.outputs.should_build }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -52,7 +56,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_SOURCE_SHA: ${{ env.SOURCE_SHA }}
         run: node scripts/release/candidate-control.mjs preview
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - if: steps.candidate.outputs.should_build == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-candidate-${{ env.SOURCE_SHA }}
           path: temp/test-results/release-candidate/candidate.json
@@ -61,6 +66,8 @@ jobs:
 
   package:
     needs: source
+    # A commit that is no longer the tip of main publishes nothing (publish skips with it).
+    if: needs.source.outputs.should_build == 'true'
     uses: ./.github/workflows/desktop-package.yml
     with:
       expected-sha: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -85,6 +92,9 @@ jobs:
 
   publish:
     needs: [source, package]
+    concurrency:
+      group: preview-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -115,3 +115,11 @@ export function setMachineEnabled(environmentId: string, enabled: boolean): void
   stored.save(enabled ? rest : [...rest, environmentId]);
   if (!enabled && wasEnabled) disabledListeners.forEach((listener) => listener(environmentId));
 }
+
+/**
+ * A removed computer has no switch left, but a Host keeps its environment id: adding it again
+ * must not meet its old off entry. A computer that was on changes nothing.
+ */
+export function forgetDisabledMachine(environmentId: string): void {
+  if (!isMachineEnabled(environmentId)) setMachineEnabled(environmentId, true);
+}

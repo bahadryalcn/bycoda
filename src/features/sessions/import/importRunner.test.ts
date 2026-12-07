@@ -117,6 +117,7 @@ function harness(overrides: Partial<ImportDeps> = {}): Harness {
     storedKeys: async () => [...stored],
     forgetReplay: () => undefined,
     yieldToUi: async () => undefined,
+    refreshSessions: async () => undefined,
     ...overrides,
   };
   return { deps, persisted, stored, placeholders };
@@ -334,6 +335,17 @@ describe("runSessionImport", () => {
     const again = await run(h, list);
     expect(again).toMatchObject({ imported: 0, skipped: 2 });
     expect(h.persisted).toHaveLength(2);
+  });
+
+  it("refreshes the session list once per run, not once per imported conversation", async () => {
+    const refreshSessions = vi.fn(async () => undefined);
+    const h = harness({ refreshSessions });
+    const list = [1, 2, 3].map((n) => candidate({ providerSessionId: `conv-${n}` }));
+    expect((await run(h, list)).imported).toBe(3);
+    expect(refreshSessions).toHaveBeenCalledTimes(1);
+    await run(h, list);
+    // Nothing new was stored, so there is nothing to re-read.
+    expect(refreshSessions).toHaveBeenCalledTimes(1);
   });
 
   it("skips what Bycoda already holds, by provider conversation", async () => {

@@ -264,6 +264,9 @@ beforeEach(() => {
       return { disabledNames: [], disabledPaths: loadDisabledSkillPaths() };
     if (command === "list_skills") return skills;
     if (command === "read_text_file") return markdown;
+    // No connected machines by default. The inventory is a module cache that keeps its list when
+    // a read fails, so answering here drops machines an earlier test connected.
+    if (command === "remote_machines") return [];
     throw new Error(`Unexpected command: ${command}`);
   });
   container = document.createElement("div");

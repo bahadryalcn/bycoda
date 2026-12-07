@@ -133,12 +133,90 @@ static WRITTEN: Mutex<u64> = Mutex::new(0);
 /// over, `None` once the saved route answered instead. Memory only.
 static ACCOUNT_IN_USE: Mutex<Vec<(String, Option<String>)>> = Mutex::new(Vec::new());
 
+/// How long an account tunnel stays first for describe probes before the saved route is tried again.
+const SAVED_ROUTE_RETRY: Duration = Duration::from_secs(60);
+/// The longest wait between saved-route probes. Each failed probe doubles the wait up to this,
+/// because a probe of an unreachable saved route (an SSH dial) holds its describe for the whole
+/// connect timeout before the tunnel answers; away from home that must not happen every minute.
+const SAVED_ROUTE_RETRY_MAX: Duration = Duration::from_secs(16 * 60);
+/// When each environment's saved route was last tried while an account tunnel was in use, and
+/// how long to wait from then before the next try.
+static SAVED_PROBED: Mutex<Vec<(String, Instant, Duration)>> = Mutex::new(Vec::new());
+
 pub(crate) fn note_account_route(environment_id: &str, endpoint: Option<&str>) {
     let mut guard = ACCOUNT_IN_USE
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    let adopted = endpoint.is_some()
+        && guard
+            .iter()
+            .find(|(id, _)| id == environment_id)
+            .is_none_or(|(_, previous)| previous.is_none());
     guard.retain(|(id, _)| id != environment_id);
     guard.push((environment_id.to_string(), endpoint.map(str::to_string)));
+    drop(guard);
+    if adopted {
+        // The saved route just failed or was passed over: its next retry waits one interval.
+        mark_saved_probe(environment_id, SAVED_ROUTE_RETRY);
+    } else if endpoint.is_none() {
+        // The saved route answers: a later tunnel starts again from the shortest wait.
+        SAVED_PROBED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(id, _, _)| id != environment_id);
+    }
+}
+
+fn mark_saved_probe(environment_id: &str, wait: Duration) {
+    let mut probed = SAVED_PROBED.lock().unwrap_or_else(PoisonError::into_inner);
+    probed.retain(|(id, _, _)| id != environment_id);
+    probed.push((environment_id.to_string(), Instant::now(), wait));
+}
+
+fn saved_probe_wait(environment_id: &str) -> Duration {
+    SAVED_PROBED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|(id, _, _)| id == environment_id)
+        .map_or(SAVED_ROUTE_RETRY, |(_, _, wait)| *wait)
+}
+
+/// Whether a describe probe should try the saved route before the account tunnel in use, so
+/// traffic returns to a direct route once it answers again. Due once per (backed-off) interval.
+pub(crate) fn saved_probe_due(environment_id: &str) -> bool {
+    let due = SAVED_PROBED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .find(|(id, _, _)| id == environment_id)
+        .is_none_or(|(_, at, wait)| at.elapsed() >= *wait);
+    if due {
+        mark_saved_probe(environment_id, saved_probe_wait(environment_id));
+    }
+    due
+}
+
+/// A due probe of the saved route did not answer: the next one waits twice as long, up to
+/// `SAVED_ROUTE_RETRY_MAX`, until the saved route answers again.
+pub(crate) fn saved_probe_failed(environment_id: &str) {
+    let wait = (saved_probe_wait(environment_id) * 2).min(SAVED_ROUTE_RETRY_MAX);
+    mark_saved_probe(environment_id, wait);
+}
+
+#[cfg(test)]
+pub(crate) fn backdate_saved_probe(environment_id: &str) {
+    let wait = saved_probe_wait(environment_id);
+    let mut probed = SAVED_PROBED.lock().unwrap_or_else(PoisonError::into_inner);
+    probed.retain(|(id, _, _)| id != environment_id);
+    if let Some(past) = Instant::now().checked_sub(wait + Duration::from_secs(1)) {
+        probed.push((environment_id.to_string(), past, wait));
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn saved_probe_wait_for_test(environment_id: &str) -> Duration {
+    saved_probe_wait(environment_id)
 }
 
 pub(crate) fn account_in_use(environment_id: &str) -> Option<String> {
@@ -498,7 +576,26 @@ fn reported_addresses(descriptor: &Value) -> Vec<String> {
             addresses.push(address);
         }
     }
-    addresses.truncate(MAX_ROUTES);
+    // Hosts list home-network addresses first; many container or VM bridges must not
+    // push every Tailscale route out of the cap. `usable` admits 100.x only as tailnet.
+    let tailnet = |address: &String| address.starts_with("100.");
+    let tailnet_total = addresses.iter().filter(|address| tailnet(address)).count();
+    let tailnet_room = tailnet_total.min(
+        MAX_ROUTES
+            .saturating_sub(addresses.len() - tailnet_total)
+            .max(1),
+    );
+    let lan_room = MAX_ROUTES - tailnet_room;
+    let (mut lan_kept, mut tailnet_kept) = (0, 0);
+    addresses.retain(|address| {
+        let (kept, room) = if tailnet(address) {
+            (&mut tailnet_kept, tailnet_room)
+        } else {
+            (&mut lan_kept, lan_room)
+        };
+        *kept += 1;
+        *kept <= room
+    });
     addresses
 }
 
@@ -1376,6 +1473,27 @@ mod tests {
         assert_eq!(
             reported_addresses(&descriptor),
             ["192.168.2.145", "10.0.0.4", "100.97.82.0", "172.20.1.1"]
+        );
+    }
+
+    // Regression for #1852: five container bridges pushed the trailing Tailscale
+    // address out of the six-route cap.
+    #[test]
+    fn home_network_addresses_never_push_the_tailnet_route_out_of_the_cap() {
+        let descriptor = json!({ "addresses": [
+            "192.168.1.20", "172.18.0.1", "172.19.0.1", "172.20.0.1", "172.21.0.1",
+            "172.22.0.1", "100.101.2.3"
+        ]});
+        assert_eq!(
+            reported_addresses(&descriptor),
+            [
+                "192.168.1.20",
+                "172.18.0.1",
+                "172.19.0.1",
+                "172.20.0.1",
+                "172.21.0.1",
+                "100.101.2.3"
+            ]
         );
     }
 

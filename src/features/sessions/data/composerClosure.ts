@@ -512,6 +512,29 @@ function implement(options: Options, state: State) {
       state.bindings.delete(previous.id);
       state.bytes -= previous.charge;
     }
+    // Bounded by eviction: a closed chat's retired composer whose checkpoint settled holds
+    // nothing unpersisted, so the oldest such bindings make room instead of refusing a mount.
+    if (state.bindings.size >= 256 && !state.closures.size) {
+      for (const stale of state.bindings.values()) {
+        if (state.bindings.size < 256) break;
+        if (
+          !stale.retired ||
+          !stale.retirementSettled ||
+          stale.capturing ||
+          stale.jobs.size ||
+          stale.actions.size
+        )
+          continue;
+        state.bindings.delete(stale.id);
+        state.bytes -= stale.charge;
+        const sessionId = stale.adapter.sessionId;
+        if (sessionId && state.owners.get(sessionId) === stale) {
+          state.owners.delete(sessionId);
+          if (![...state.bindings.values()].some((other) => other.adapter.sessionId === sessionId))
+            state.cacheVersions.delete(sessionId);
+        }
+      }
+    }
     if (state.bindings.size >= 256 || !Number.isSafeInteger(state.next + 1)) {
       state.overflow = true;
       throw new ComposerClosureError("capacity");

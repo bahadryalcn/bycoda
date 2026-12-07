@@ -24,6 +24,8 @@ export async function moveWithRecovery(
       throw new Error(
         "Cross-volume move is unavailable for revocable Room authority until publication can be reauthorized.",
       );
-    return await crossVolumeMove(source, destination);
+    const result = await crossVolumeMove(source, destination);
+    // A clean move leaves no recovery copy to report; the caller returns the plain path.
+    return result.recoveryRetained === false ? undefined : result;
   }
 }

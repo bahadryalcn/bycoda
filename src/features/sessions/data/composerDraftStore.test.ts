@@ -323,6 +323,27 @@ describe("composer draft store", () => {
     expect(cache.getComposerDraft(id)).toBeUndefined();
   });
 
+  it("reads saved drafts again after a failed startup read until checkpoints are confirmed", async () => {
+    vi.useFakeTimers();
+    try {
+      let failRead = true;
+      invoke.mockImplementation(async (command: string) => {
+        if (command === "session_list_drafts" && failRead) throw new Error("Host unreachable");
+        return command === "session_list_drafts" ? [] : null;
+      });
+      await store.hydrateComposerDrafts();
+      await expect(store.flushComposerDraftsStrict(["after-failed-boot"])).rejects.toThrow(
+        "Unconfirmed persistence",
+      );
+      failRead = false;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(store.composerDraftsLoaded()).toBe(true);
+      await expect(store.flushComposerDraftsStrict(["after-failed-boot"])).resolves.toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps boot waiting for slow saved drafts and marks them loaded only after the last row", async () => {
     const id = "slow-startup-read";
     let finishList!: (rows: unknown[]) => void;

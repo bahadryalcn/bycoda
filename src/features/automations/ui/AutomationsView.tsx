@@ -31,7 +31,7 @@ import { useAutomationDraftStart } from "../hooks/useAutomationDraftStart";
 import { useAutomationHistory } from "../hooks/useAutomationHistory";
 import { useHostAutomations } from "../hooks/useHostAutomations";
 import { assistantAutomationSelection } from "../model/assistantAutomationSelection";
-import { automationKey } from "../model/automationKey";
+import { automationKey, automationSelection } from "../model/automationKey";
 import { automationName } from "../model/automationDraftRules";
 import { draftFromAutomation, type Automation, type AutomationDraft } from "../model/automations";
 import { backgroundMachineFor } from "../model/hostAutomationClient";
@@ -149,15 +149,13 @@ function AutomationsContent({
     ]),
   );
 
-  // The retained choice, normalized against the list. While the host list is
-  // still arriving it stands, so a retained host selection survives.
-  const selectedId =
-    storedSelectedId &&
-    (!host.loaded || automations.some((entry) => automationKey(entry) === storedSelectedId))
-      ? storedSelectedId
-      : automations[0]
-        ? automationKey(automations[0])
-        : null;
+  // An orphaned edit (its automation left the list) is kept as a new automation.
+  const { selectedId, orphaned: orphanDraft } = automationSelection(
+    automations,
+    storedSelectedId,
+    draft,
+    host.loaded,
+  );
   const history = useAutomationHistory({
     selectedId,
     target: automations.find((entry) => automationKey(entry) === selectedId),
@@ -229,7 +227,10 @@ function AutomationsContent({
   const readFailed = !!host.error;
   const error = actionError;
 
-  const editorDraft = draft ?? (selected ? draftFromAutomation(selected) : null);
+  const editorDraft =
+    draft && orphanDraft
+      ? { ...draft, id: undefined }
+      : (draft ?? (selected ? draftFromAutomation(selected) : null));
   const machine = editorDraft ? editorMachine(machines, selected, editorDraft) : undefined;
   // A saved project Host automation is edited in the work composer; recipes and General (room)
   // automations keep the automation editor until the composer holds steps and no project.

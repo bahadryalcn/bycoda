@@ -95,7 +95,11 @@ export class LiveStreamService {
   }
 
   private ready() {
-    this.initialized ??= this.load();
+    // A failed load is retried by the next call; a damaged file fails again on that read.
+    this.initialized ??= this.load().catch((error: unknown) => {
+      this.initialized = undefined;
+      throw error;
+    });
     return this.initialized;
   }
 
@@ -113,7 +117,8 @@ export class LiveStreamService {
       }
       this.obs.configureView(this.state.obsConfigured === true);
     }
-    await this.save();
+    // A failed write keeps the state dirty with its persistenceError; the timer below retries it.
+    await this.save().catch(() => undefined);
     if (this.closing) return;
     this.timer = setInterval(() => {
       if (this.dirty && !this.pendingSave) {

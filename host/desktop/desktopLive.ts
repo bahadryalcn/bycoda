@@ -488,6 +488,15 @@ export class DesktopLive {
       // Heartbeat expiry is not proof that native PTYs have exited.
       if (this.directories.delete(id)) directoryChanged = true;
     }
+    // A closed window (each has its own client id) never beats again. The native lease that a
+    // live client grants covers every PTY of its app, so after the grace a long-silent client no
+    // longer has to answer removal leases. Pruning only while a client beats keeps a Host that
+    // has seen a desktop off the headless path.
+    for (const [id, seenAt] of this.removalSeen) {
+      if (id === clientId || this.awake() - seenAt <= DESKTOP_UNATTENDED_GRACE_MS) continue;
+      this.removalSeen.delete(id);
+      this.removalPages.delete(id);
+    }
     if (directoryChanged) this.onDirectoryChange?.();
     this.onRemovalHeartbeat?.();
     return {

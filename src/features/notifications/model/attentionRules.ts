@@ -5,7 +5,7 @@ import {
   allowsProjectNotificationIndicator,
   subscribeNotificationPreferences,
 } from "./notificationPreferences";
-import { knownNotificationProject } from "./notificationProjects";
+import { sessionNotificationProject } from "./notificationProjects";
 import { loadNotificationsEnabled, subscribeNotificationsEnabled } from "./notifications";
 
 /** Counters that follow the owner's notification preferences. */
@@ -24,7 +24,7 @@ export function attentionRulesFor(surface: AttentionSurface): AttentionRules {
     unseen: on && surface === "taskbar",
     hidden: (session) => isProjectLocked(session.cwd),
     inputAllowed: (session) => {
-      const project = knownNotificationProject(session.cwd);
+      const project = sessionNotificationProject(session.cwd);
       return (
         !!project &&
         allowsProjectNotificationIndicator({

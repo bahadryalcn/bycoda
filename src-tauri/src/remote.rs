@@ -533,6 +533,12 @@ fn rpc_timeout(method: &str, params: &Value) -> std::time::Duration {
         {
             std::time::Duration::from_secs(1800)
         }
+        // One reply carries up to 10 MB of base64 (about 13.4 MB); a 1 Mbit/s link needs ~110 s.
+        "workspace.run"
+            if params.get("command").and_then(Value::as_str) == Some("read_binary_file") =>
+        {
+            std::time::Duration::from_secs(150)
+        }
         // A thread send waits for the assistant's reply; its contract allows 150 s so the
         // phone's own 120 s wait decides. Keep the durable request identity past that deadline.
         "assistant.request" if params.get("op").and_then(Value::as_str) == Some("threads.send") => {
@@ -1197,6 +1203,19 @@ fn rpc_transport_failure(error: &ureq::Transport, method: &str) -> String {
     format!("The host request did not complete [{code}] ({method}). {remedy}")
 }
 
+/// A request through a live ssh whose path to the server went silent (a network or
+/// VPN switch) times out or is cut instead of being refused; the tunnel probe decides.
+fn tunnel_may_be_silent(error: &str) -> bool {
+    error.starts_with("The host request did not complete")
+        && [
+            "[RPC_TIMEOUT]",
+            "[RPC_HOST_UNAVAILABLE]",
+            "[RPC_CONNECTION_INTERRUPTED]",
+        ]
+        .iter()
+        .any(|code| error.contains(code))
+}
+
 /// Only a failed address lookup or proxy connection proves the request body was never
 /// sent. A reset, EOF, timeout or unreadable response can follow a delivered command.
 fn transport_failure_proves_unsent(error: &str) -> bool {
@@ -1286,37 +1305,61 @@ fn machine_rpc_for_consumer(
                         &ws_fingerprint(machine),
                     )
                     .map_err(|error| error.to_string())?;
-                    let pending = with_current_ws_machine(app, state, machine, || {
-                        state.ws.begin_request(
-                            &route,
-                            consumer,
-                            method,
-                            params.clone(),
-                            RequestOptions::default(),
-                        )
-                    });
-                    match pending.and_then(|pending| pending.wait()) {
-                        Ok(reply) => {
-                            let (value, guard) = reply.into_guarded_result();
-                            if let Some(retained) = retained {
-                                *retained
-                                    .lock()
-                                    .map_err(|_| "Native reply disclosure is unavailable")? =
-                                    Some(guard);
-                            } else {
-                                guard.check().map_err(native_ws_failure)?;
-                            }
-                            Ok(value)
+                    let ws_reply = || {
+                        with_current_ws_machine(app, state, machine, || {
+                            state.ws.begin_request(
+                                &route,
+                                consumer,
+                                method,
+                                params.clone(),
+                                RequestOptions::default(),
+                            )
+                        })
+                        .and_then(|pending| pending.wait())
+                    };
+                    let accept = |reply: WsReply| -> Result<Value, String> {
+                        let (value, guard) = reply.into_guarded_result();
+                        if let Some(retained) = retained {
+                            *retained
+                                .lock()
+                                .map_err(|_| "Native reply disclosure is unavailable")? =
+                                Some(guard);
+                        } else {
+                            guard.check().map_err(native_ws_failure)?;
                         }
-                        // Compatibility fallbacks reuse the same params, so a durable commandId is unchanged.
-                        Err(error) if ws_failure_allows_http_fallback(&error) => rpc(
+                        Ok(value)
+                    };
+                    // Compatibility fallbacks reuse the same params, so a durable commandId is unchanged.
+                    let http = || {
+                        rpc(
                             endpoint,
                             &machine.token,
                             Some(&machine.environment_id),
                             method,
                             params.clone(),
-                        ),
-                        Err(error) => Err(native_ws_failure(error)),
+                        )
+                    };
+                    if state.ws.route_retrying(&route) {
+                        // A lane that keeps failing to connect would hold the request for its
+                        // whole admission budget, so HTTP goes first. A request HTTP proves it
+                        // never delivered (a refused connection while the Host restarts, or a
+                        // method with no HTTP route) still gets the lane's admission window.
+                        match http() {
+                            Err(error) if http_never_reached_owner(&error) => match ws_reply() {
+                                Ok(reply) => accept(reply),
+                                Err(ws_error) if ws_failure_allows_http_fallback(&ws_error) => {
+                                    Err(error)
+                                }
+                                Err(ws_error) => Err(native_ws_failure(ws_error)),
+                            },
+                            other => other,
+                        }
+                    } else {
+                        match ws_reply() {
+                            Ok(reply) => accept(reply),
+                            Err(error) if ws_failure_allows_http_fallback(&error) => http(),
+                            Err(error) => Err(native_ws_failure(error)),
+                        }
                     }
                 } else {
                     rpc(
@@ -1348,17 +1391,19 @@ fn machine_rpc_for_consumer(
                     }
                     other => other,
                 };
-                if response
-                    .as_ref()
-                    .err()
-                    .is_some_and(|error| error.starts_with("Machine is unreachable"))
-                {
-                    if let Some(lease) = &lease {
+                if let (Some(lease), Some(error)) = (&lease, response.as_ref().err()) {
+                    if error.starts_with("Machine is unreachable") {
                         // Probe first: a failed request on a live tunnel (a sleep gap, a
                         // slow Host) must not rebuild it.
                         state.tunnels.invalidate_unless_healthy(&machine.id, lease);
                         // Pooled WS links of this machine are retired even when the tunnel
                         // survives, so a half-open socket does not linger.
+                        state.invalidate_ws(&machine.id);
+                    } else if tunnel_may_be_silent(error)
+                        && state.tunnels.invalidate_unless_healthy(&machine.id, lease)
+                    {
+                        // ssh still accepts on its listener after a network switch, so
+                        // the request timed out or was cut instead of being refused.
                         state.invalidate_ws(&machine.id);
                     }
                 }
@@ -1383,6 +1428,18 @@ fn ws_failure_allows_http_fallback(error: &WsFailure) -> bool {
                 error.code.as_str(),
                 "RPC_WS_DEADLINE" | "RPC_WS_UNAVAILABLE" | "RPC_WS_BLOCKED" | "RPC_WS_INTERRUPTED"
             ))
+}
+
+/// An HTTP failure that proves the Host never ran the request: the connection was refused
+/// (the Host is down or restarting), or the method has no HTTP owner route (WS-only).
+fn http_never_reached_owner(error: &str) -> bool {
+    [
+        CONNECTION_REFUSED,
+        transport_health::LOCAL_HOST_REFUSED,
+        transport_health::LOCAL_HOST_UPDATING,
+        "Host rejected request: Unsupported host method",
+    ]
+    .contains(&error)
 }
 
 /// Formats a WS failure the way the HTTP path reports a Host refusal, so the

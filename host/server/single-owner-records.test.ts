@@ -304,6 +304,20 @@ describe("sessions.import", () => {
     const empty = imported("imp-empty", cwd);
     (empty.session as { blocks: unknown[] }).blocks = [];
     await expect(sessionImport.import(empty)).rejects.toThrow("no messages");
+    const notesOnly = imported("imp-notes", cwd, "prov-notes");
+    (notesOnly.session as { blocks: unknown[] }).blocks = [{ id: "n", role: "system", text: "x" }];
+    await expect(sessionImport.import(notesOnly)).rejects.toThrow("no messages");
+  });
+
+  it("stores a tail truncated inside a turn, whose prompt was not kept", async () => {
+    const store = memoryStore();
+    const sessionImport = new SessionImport(store, async () => undefined);
+    const tail = imported("imp-tail", folder(), "prov-tail");
+    (tail.session as { blocks: unknown[] }).blocks = [
+      { id: "n", role: "system", text: "The retained history starts inside a turn." },
+      { id: "a", role: "assistant", text: "Done." },
+    ];
+    expect(await sessionImport.import(tail)).toMatchObject({ id: "imp-tail" });
   });
 });
 

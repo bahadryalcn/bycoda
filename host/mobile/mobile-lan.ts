@@ -23,14 +23,19 @@ import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
 import {
   currentHostname,
   currentNetworkInterfaces,
+  invalidateNetworkInterfaces,
   type NetworkInterfaces,
   defaultRouteAddress,
   knownDefaultRouteAddress,
   windowsNetworkHint,
 } from "./mobile-network";
 
-/** Adapters that only reach this computer's own VMs, containers or a VPN. */
-const VIRTUAL_INTERFACE = /virtual|vethernet|docker|wsl|vpn|vmware|vbox|hyper-v/i;
+/** Adapters that only reach this computer's own VMs, containers or a VPN, including
+ * Linux and macOS bridges (Docker user networks `br-<12 hex>`, libvirt, LXD, Podman/CNI,
+ * VMware `vmnet*`, macOS `bridge1xx`). Named bridges such as `br-lan` stay: they are
+ * often the real home-network interface. */
+const VIRTUAL_INTERFACE =
+  /virtual|vethernet|docker|wsl|vpn|vmware|vbox|hyper-v|^br-[0-9a-f]{12}$|virbr|lxdbr|podman|^cni|^vmnet|^bridge1\d\d/i;
 export function localMobileAddresses(
   interfaces = currentNetworkInterfaces(),
   preferred = knownDefaultRouteAddress(),
@@ -513,10 +518,19 @@ export class MobileLanAccess {
       const check = (async () => {
         const selected = this.saved?.address;
         if (!selected) return;
-        const current = this.saved?.interfaceName
-          ? addressForInterface(this.saved.interfaceName, this.accepts)
-          : selected;
-        const available = !!current && this.addresses().includes(current);
+        const lookup = () => {
+          const current = this.saved?.interfaceName
+            ? addressForInterface(this.saved.interfaceName, this.accepts)
+            : selected;
+          return { current, available: !!current && this.addresses().includes(current) };
+        };
+        let { current, available } = lookup();
+        if (!available) {
+          // The interface snapshot is cached for 30 s; one taken during a brief adapter gap
+          // must not count as a miss for the following polls. Misses are rare, so re-read.
+          invalidateNetworkInterfaces();
+          ({ current, available } = lookup());
+        }
         const active = this.gateway?.address();
         if (!available) {
           // A Wi-Fi roam or DHCP renewal drops the address for a moment. Closing the

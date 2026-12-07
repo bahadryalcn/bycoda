@@ -14,22 +14,13 @@ export async function refuseSingleSlotChild(store: HostStore, record: Delegation
     if ((await limits.settings()).maxRunningTasks !== 1) return false;
     const parent = await store.session(record.parentSessionId);
     if (parent.status !== "running" || !parent.runId) return false;
-    const work = await storage.list();
-    if (
-      !work.some(
-        (item) =>
-          item.reserved &&
-          item.receipt?.sessionId === record.parentSessionId &&
-          item.receipt.runId === parent.runId,
-      )
-    )
+    if (!(await storage.findByReceipt(record.parentSessionId, parent.runId))?.reserved)
       return false;
-    const child = work.find(
-      (item) =>
-        item.source.kind === `delegation.${record.kind}` &&
-        item.source.id === record.runId &&
-        item.source.occurrence === record.requestKey,
-    );
+    const child = await storage.findBySource({
+      kind: `delegation.${record.kind}`,
+      id: record.runId,
+      occurrence: record.requestKey,
+    });
     // A dispatched or uncertain child may already have effects; never retire it here.
     if (
       child &&

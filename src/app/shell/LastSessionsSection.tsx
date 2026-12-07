@@ -269,7 +269,7 @@ function CountPicker({
         type="button"
         data-no-drag
         tooltip={t("Sessions shown")}
-        aria-label={t("Sessions shown: {p0}", { p0: recentCountLabel(count) })}
+        aria-label={t("Sessions shown: {p0}", { p0: recentCountLabel(count, t) })}
         aria-haspopup="menu"
         expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -290,7 +290,7 @@ function CountPicker({
           items={RECENT_SESSION_COUNTS.map((option) => ({
             kind: "item",
             id: String(option),
-            label: recentCountLabel(option),
+            label: recentCountLabel(option, t),
             checked: option === count,
             selectionRole: "radio",
           }))}

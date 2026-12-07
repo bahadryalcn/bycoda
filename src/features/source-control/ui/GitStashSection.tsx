@@ -72,7 +72,7 @@ export function GitStashSection({ cwd, enabled, hasChanges, onOpenCommit }: Prop
     if (gitPanelRuntime(cwd).state.busy) return;
     setStashAction(target);
     try {
-      await withGitOperation(cwd, "Updating stash…", work);
+      await withGitOperation(cwd, t("Updating stash…"), work);
     } catch (error) {
       setGitFeedback(cwd, {
         kind: "error",

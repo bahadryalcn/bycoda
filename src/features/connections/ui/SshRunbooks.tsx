@@ -602,7 +602,8 @@ export function SshRunbooks({
                 onValueChange={(shell) => change({ shell: shell as "posix" | "powershell" })}
                 options={[
                   { value: "posix", label: "POSIX" },
-                  { value: "powershell", label: "PowerShell" },
+                  // Runbooks start `pwsh`; Windows PowerShell 5.1 alone cannot run them.
+                  { value: "powershell", label: "PowerShell 7 (pwsh)" },
                 ]}
               />
               <TextareaField

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dateTimeFormat } from "../../../shared/lib/intl";
 import {
   ASSISTANT_REMINDER_MAX_AHEAD_MS,
   type AssistantReminder,
@@ -12,7 +13,7 @@ import type {
 export const VOICE_REMINDER_TOOL = {
   name: "assistant_reminder",
   description:
-    "Create, list or cancel the owner's personal timed reminders; no work is started. create needs text (what to remind, at most 500 characters) and at: the ABSOLUTE due time in epoch milliseconds, which you resolve in the owner's local timezone from the current local date and time (never pass relative words like tomorrow). It must be in the future and at most a year ahead. After creating, say the resolved date and time aloud so the owner can correct it. Reuse the same requestId when retrying the identical create. list returns pending reminders with ids and versions. cancel needs the id and expectedVersion from list and only follows an explicit owner request. The reminder arrives as an assistant notification at its time.",
+    "Create, list or cancel the owner's personal timed reminders; no work is started. create needs text (what to remind, at most 500 characters) and at: the ABSOLUTE due time in epoch milliseconds, which you resolve in the owner's local timezone from the clock that app_context returns (never a guessed date, never relative words like tomorrow). It must be in the future and at most a year ahead. After creating, say the resolved date and time aloud so the owner can correct it. Reuse the same requestId when retrying the identical create. list returns pending reminders with ids and versions. cancel needs the id and expectedVersion from list and only follows an explicit owner request. The reminder arrives as an assistant notification at its time.",
   properties: {
     action: { type: "string", enum: ["create", "list", "cancel"] },
     text: { type: "string", minLength: 1, maxLength: 500 },
@@ -47,6 +48,15 @@ const row = ({ id, text, at, version }: AssistantReminder) => ({
   localTime: new Date(at).toString(),
 });
 
+/** The owner's clock for the model, which has none: local date and time with UTC offset, and zone. */
+export function voiceClock(now = Date.now()) {
+  return {
+    epochMs: now,
+    localTime: new Date(now).toString(),
+    timeZone: dateTimeFormat().resolvedOptions().timeZone,
+  };
+}
+
 /** Runs one reminder tool call against the Host; times are checked here and again by the Host. */
 export async function voiceReminderCall(
   args: unknown,
@@ -55,7 +65,12 @@ export async function voiceReminderCall(
 ) {
   const input = reminderArgs.parse(args);
   if (input.action === "create") {
-    if (input.at <= now) throw new Error("The reminder time is in the past. Resolve it again.");
+    if (input.at <= now) {
+      const clock = voiceClock(now);
+      throw new Error(
+        `The reminder time is in the past. Now is ${clock.localTime} (${clock.timeZone}, ${clock.epochMs} epoch ms). Resolve it again.`,
+      );
+    }
     if (input.at > now + ASSISTANT_REMINDER_MAX_AHEAD_MS)
       throw new Error("A reminder can be at most one year ahead.");
     const { reminders } = await request({

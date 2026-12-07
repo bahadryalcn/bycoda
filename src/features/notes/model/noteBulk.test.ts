@@ -77,6 +77,14 @@ it("adds a normalized tag once and leaves notes that already have it untouched",
   expect(writes[0][1].note).toMatchObject({ id: "a", tags: ["idea"] });
 });
 
+it("reports a note that already holds the maximum number of tags instead of counting it done", async () => {
+  const full = Array.from({ length: 20 }, (_, index) => `tag${index}`);
+  store.set("a", note("a", { tags: full }));
+  const outcome = await applyBulkNoteChange(["a", "b"], { addTag: "release" });
+  expect(outcome.done).toEqual(["b"]);
+  expect(outcome.failed).toEqual([{ id: "a", message: "Up to 20 tags per note" }]);
+});
+
 it("skips a note whose editor holds unsaved edits so the draft is never overwritten", async () => {
   drafts.set("a", draftWith(store.get("a")!, { body: "Typing in the editor" }));
   const outcome = await applyBulkNoteChange(["a", "b"], { move: "/work/new" });

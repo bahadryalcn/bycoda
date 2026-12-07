@@ -21,7 +21,8 @@ it("defers cold managed reads and binds only the exact captured session after wo
       {
         projectId: project.id,
         revision: 1,
-        status: "idle",
+        // An interrupted conversation that is not running is as cold as an idle one.
+        status: i % 2 ? "interrupted" : "idle",
         updatedAt: i,
         desktop: { updatedAt: 0 },
         session: {

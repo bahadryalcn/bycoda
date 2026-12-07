@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, open, realpath, rm } from "node:fs/promises";
+import type { BigIntStats } from "node:fs";
+import { lstat, mkdir, open, realpath, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { HostStore } from "../store";
 import { sanitizeSocialError } from "./core/social-helpers";
@@ -252,25 +253,7 @@ export class SocialMediaCustody {
         after.dev !== stat.dev
       )
         throw new Error("Managed media changed during registration.");
-      await this.store.transaction(async () => {
-        await this.store.db
-          .prepare("INSERT INTO social_media_files VALUES (?,?,?,?,?,?,?,?,?,?)")
-          .run(
-            id,
-            scope.accountId,
-            path,
-            root,
-            stat.dev === 0n ? null : String(stat.dev),
-            stat.ino === 0n ? null : String(stat.ino),
-            digest.digest("hex"),
-            "active",
-            1,
-            null,
-          );
-        await this.store.db
-          .prepare("INSERT INTO social_media_claims VALUES (?,?,?,?,?)")
-          .run(id, "upload", scope.accountId, id, "active");
-      });
+      await this.record(scope, id, root, path, stat, digest.digest("hex"));
       registered = true;
     } finally {
       await file.close();
@@ -279,6 +262,85 @@ export class SocialMediaCustody {
           console.error("Social media orphan cleanup failed:", error),
         );
     }
+  }
+
+  /**
+   * Moves a finished staged upload (a video) into the media root and registers it, so the
+   * same claims and retention apply as to images. `sha256` was computed while the chunks were
+   * written, so a large video is never read again here. On failure the bytes return to
+   * `staged`, where the upload can be finished again or cancelled.
+   */
+  async registerStagedUpload(
+    scope: MediaCustodyScope,
+    id: string,
+    staged: string,
+    size: number,
+    sha256: string,
+  ): Promise<{ mediaId: string; uploadClaimId: string; revision: number }> {
+    if (!/^[a-f0-9-]{36}$/.test(id) || !scope.accountId || !/^[a-f0-9]{64}$/.test(sha256))
+      throw new Error("Invalid managed media identity.");
+    const rootPath = join(this.directory, "media");
+    await mkdir(rootPath, { recursive: true, mode: 0o700 });
+    const root = await realpath(rootPath);
+    const path = join(root, id);
+    // Never replace an existing file: rename would overwrite it on POSIX.
+    const exists = await lstat(path).then(
+      () => true,
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return false;
+        throw error;
+      },
+    );
+    if (exists) throw new Error("Managed media already exists.");
+    await rename(staged, path);
+    let registered = false;
+    try {
+      const file = await open(path, "r");
+      try {
+        const stat = await file.stat({ bigint: true });
+        if (!stat.isFile() || stat.size !== BigInt(size))
+          throw new Error("Managed media changed during registration.");
+        await this.record(scope, id, root, path, stat, sha256);
+      } finally {
+        await file.close();
+      }
+      registered = true;
+    } finally {
+      if (!registered)
+        await rename(path, staged).catch((error) =>
+          console.error("Social media staged upload restore failed:", error),
+        );
+    }
+    return { mediaId: id, uploadClaimId: id, revision: 1 };
+  }
+
+  private async record(
+    scope: MediaCustodyScope,
+    id: string,
+    root: string,
+    path: string,
+    stat: BigIntStats,
+    sha256: string,
+  ): Promise<void> {
+    await this.store.transaction(async () => {
+      await this.store.db
+        .prepare("INSERT INTO social_media_files VALUES (?,?,?,?,?,?,?,?,?,?)")
+        .run(
+          id,
+          scope.accountId,
+          path,
+          root,
+          stat.dev === 0n ? null : String(stat.dev),
+          stat.ino === 0n ? null : String(stat.ino),
+          sha256,
+          "active",
+          1,
+          null,
+        );
+      await this.store.db
+        .prepare("INSERT INTO social_media_claims VALUES (?,?,?,?,?)")
+        .run(id, "upload", scope.accountId, id, "active");
+    });
   }
 
   private async mutate(

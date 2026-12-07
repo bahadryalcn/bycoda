@@ -155,20 +155,29 @@ fn rank_dials(
 }
 
 /// The name ssh files the primary address's host key under: its
-/// HostKeyAlias when the config sets one, else the host name it dials.
+/// HostKeyAlias when the config sets one (used verbatim by ssh), else the host
+/// name it dials, written `[host]:port` for any port but 22 as OpenSSH files it.
 fn known_host_key_name(primary: &SshTarget, deadline: Option<Instant>) -> Option<String> {
-    let output = ssh_config_dump_until(primary, deadline)?;
+    known_host_key_name_from_config(&ssh_config_dump_until(primary, deadline)?)
+}
+
+fn known_host_key_name_from_config(output: &str) -> Option<String> {
     let mut hostname = None;
+    let mut port = None;
     for line in output.lines() {
         match line.split_once(' ') {
             Some(("hostkeyalias", value)) if !value.trim().eq_ignore_ascii_case("none") => {
                 return Some(value.trim().to_string());
             }
             Some(("hostname", value)) => hostname = Some(value.trim().to_string()),
+            Some(("port", value)) => port = value.trim().parse::<u16>().ok(),
             _ => {}
         }
     }
-    hostname
+    hostname.map(|host| match port {
+        Some(port) if port != 22 => format!("[{host}]:{port}"),
+        _ => host,
+    })
 }
 
 /// Accepts an empty alternate as none; otherwise it must be a valid target too.
@@ -399,6 +408,9 @@ fn command_with_keepalive(target: &SshTarget, interactive: bool, keepalive: u32)
         "ControlPath=none",
         "-o",
         "PermitLocalCommand=no",
+        // A config RemoteCommand (say, attaching tmux) makes ssh refuse the app's own command.
+        "-o",
+        "RemoteCommand=none",
         "-o",
         "ExitOnForwardFailure=yes",
         "-o",
@@ -545,6 +557,8 @@ pub enum HostPlatform {
 }
 
 const PLATFORM_PROBE: &[&str] = &["echo", "BYCODA_PLATFORM", "$env:OS", "%OS%", "$OS"];
+/// For a csh-family login shell; `sh` runs its quoted command line the same way everywhere.
+const UNIX_PROBE: &[&str] = &["sh", "-c", "'echo BYCODA_PLATFORM unix'"];
 
 fn parse_platform(output: &str) -> Result<HostPlatform, String> {
     let marker = output
@@ -578,8 +592,28 @@ pub fn detect_platform(
             command(dial, true),
             PLATFORM_PROBE,
         )
+        .or_else(|error| {
+            if !csh_rejected_probe(&error) {
+                return Err(error);
+            }
+            run_remote_command(
+                dial,
+                String::new(),
+                job,
+                askpass,
+                command(dial, true),
+                UNIX_PROBE,
+            )
+        })
         .and_then(|output| parse_platform(&output))
     })
+}
+
+/// The cross-shell probe expands `$env:OS` and `$OS`, which csh and tcsh refuse to parse.
+fn csh_rejected_probe(error: &str) -> bool {
+    ["modifier", "Undefined variable", "Unknown variable"]
+        .iter()
+        .any(|text| error.contains(text))
 }
 
 /// One failed address keeps its own message; several are each named, so a
@@ -672,6 +706,10 @@ fn run_script_with_command(
     run_remote_command(target, script, job, askpass, command, &["sh", "-l", "-s"])
 }
 
+/// Whole-script limit for Host install and update over SSH. The downloads stop on stalls
+/// instead of total time, so a slow but steady link needs room for the transfer.
+const SCRIPT_DEADLINE: Duration = Duration::from_secs(900);
+
 fn run_remote_command(
     target: &SshTarget,
     script: String,
@@ -697,9 +735,16 @@ fn run_remote_command(
     let stdout = capture(pipes.0);
     let stderr = capture(pipes.1);
     let mut stdin = pipes.2;
+    // A script (install or update) downloads a package of tens of MB over the server's own link;
+    // the probe, which sends no script, only has to answer.
+    let budget = if script.is_empty() {
+        Duration::from_secs(300)
+    } else {
+        SCRIPT_DEADLINE
+    };
     // Detached on purpose: it ends once the child exits and its stdin closes.
     std::thread::spawn(move || stdin.write_all(script.as_bytes()));
-    let deadline = Instant::now() + Duration::from_secs(300);
+    let deadline = Instant::now() + budget;
     let result = loop {
         if job.cancelled.load(Ordering::Relaxed) || Instant::now() >= deadline {
             stop(&mut child);
@@ -738,8 +783,22 @@ fn run_remote_command(
 pub fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
+/// PowerShell also treats U+2018 to U+201B as single quotes, so each one is
+/// doubled like the ASCII apostrophe to stay inside the literal.
 fn powershell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
+    let mut quoted = String::with_capacity(value.len() + 2);
+    quoted.push('\'');
+    for character in value.chars() {
+        quoted.push(character);
+        if matches!(
+            character,
+            '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}'
+        ) {
+            quoted.push(character);
+        }
+    }
+    quoted.push('\'');
+    quoted
 }
 
 pub fn bootstrap_script(platform: HostPlatform) -> String {
@@ -871,6 +930,15 @@ fn host_refused(stderr: &str) -> bool {
         line.contains("open failed: connect failed")
             && line.to_ascii_lowercase().contains("refused")
     })
+}
+
+pub(crate) const FORWARDING_PROHIBITED: &str = "The SSH server does not allow port forwarding (AllowTcpForwarding). Ask its administrator to enable it for this user, then try again.";
+
+/// ssh's report that the server's policy (`AllowTcpForwarding no`) refused the forward.
+fn forwarding_prohibited(stderr: &str) -> bool {
+    stderr
+        .lines()
+        .any(|line| line.contains("open failed") && line.contains("administratively prohibited"))
 }
 
 /// `(host, port)` that `ssh -G` resolved for a target, or `None` when the
@@ -1065,6 +1133,21 @@ impl Tunnel {
     }
     fn alive(&self) -> bool {
         matches!(self.child().try_wait(), Ok(None))
+    }
+    /// After a request through this tunnel failed: the SSH server's refusal to forward,
+    /// if ssh reported one. ssh keeps running and writes the reason as it closes the
+    /// socket, so this waits briefly for it.
+    pub fn forwarding_refusal(&self) -> Option<&'static str> {
+        let deadline = Instant::now() + Duration::from_millis(500);
+        loop {
+            if forwarding_prohibited(&self.stderr.lock().unwrap_or_else(PoisonError::into_inner)) {
+                return Some(FORWARDING_PROHIBITED);
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
     }
     /// Takes over a running ssh and collects what it prints to stderr.
     fn adopt(mut child: Child, port: u16) -> Self {
@@ -1470,6 +1553,25 @@ impl Tunnels {
             return false;
         };
         current.generation == lease.generation && current.tunnel.as_ref().is_some_and(Tunnel::alive)
+    }
+    /// For a long-lived holder that polls its lease (a mounted folder gateway): true only
+    /// when the slot is known to be removed, replaced, re-dialled or dead. A slot another
+    /// caller holds right now (every Host RPC takes it) reads as unchanged, so ordinary
+    /// contention never ends the holder; the next poll sees a real replacement.
+    pub(crate) fn is_replaced(&self, id: &str, lease: &TunnelLease) -> bool {
+        let Some(slot) = self.slots().get(id).cloned() else {
+            return true;
+        };
+        if !Arc::ptr_eq(&slot, &lease.slot) {
+            return true;
+        }
+        let current = match slot.try_lock() {
+            Ok(guard) => guard,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return false,
+        };
+        current.generation != lease.generation
+            || !current.tunnel.as_ref().is_some_and(Tunnel::alive)
     }
     fn slots(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Mutex<Slot>>>> {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)

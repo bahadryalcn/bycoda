@@ -4,11 +4,13 @@ import { PRODUCT_IDENTITY } from "../../shared/lib/productIdentity";
 import { confirmInApp } from "../../shared/model/appConfirm";
 import { getIdentifier, getVersion } from "@tauri-apps/api/app";
 import { message } from "@tauri-apps/plugin-dialog";
-import { relaunch } from "@tauri-apps/plugin-process";
+import { invoke } from "@tauri-apps/api/core";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import { checkForAppUpdate } from "../../features/settings/model/updateChannel";
 import { announceUpdateAvailable } from "../../features/settings/model/sounds";
-import { rememberInstalledUpdate } from "./updateNotice";
+import { dismissInstalledUpdate, rememberInstalledUpdate } from "./updateNotice";
+import { IS_WIN } from "../../platform/tauri/platform";
+import { listenWindowAsync } from "../../platform/tauri/listenWindow";
 import { settleUpdateCheck } from "./updateProbeBackoff";
 import { appName } from "../../shared/lib/appName";
 import { toast } from "../../shared/ui/ToastRegion";
@@ -26,6 +28,8 @@ export type UpdaterSnapshot = {
 };
 
 let pendingUpdate: Update | null = null;
+/** Downloaded (Windows) or installed (macOS, Linux) and waiting only for the restart. */
+let readyUpdate: Update | null = null;
 let probeSerial = 0;
 let updateFlow: Promise<UpdaterSnapshot> | null = null;
 let updateFlowManual = false;
@@ -206,6 +210,16 @@ export type InstallUpdateOptions = {
   confirmed?: boolean;
 };
 
+const installProgressListeners = new Set<(snapshot: UpdaterSnapshot) => void>();
+
+/** Hears the progress of every update installation, whichever entry point started it. */
+export function subscribeInstallProgress(listener: (snapshot: UpdaterSnapshot) => void) {
+  installProgressListeners.add(listener);
+  return () => {
+    installProgressListeners.delete(listener);
+  };
+}
+
 export function installPendingUpdate(
   onProgress?: (snapshot: UpdaterSnapshot) => void,
   options?: InstallUpdateOptions,
@@ -215,10 +229,54 @@ export function installPendingUpdate(
       onProgress?.(snapshot);
       return snapshot;
     });
-  installation = installPendingUpdateOnce(onProgress, options).finally(() => {
+  // Every entry point (menu, Host prompt, Settings, sidebar) feeds the shared updater state.
+  const report = (snapshot: UpdaterSnapshot) => {
+    onProgress?.(snapshot);
+    installProgressListeners.forEach((listener) => listener(snapshot));
+  };
+  installation = installPendingUpdateOnce(report, options).finally(() => {
     installation = null;
   });
   return installation;
+}
+
+/** Fired by the native quit run once windows saved and work stopped; see `request_app_update_install`. */
+const UPDATE_INSTALL_EVENT = "app_update_install";
+let installListener: Promise<unknown> | null = null;
+
+/**
+ * On Windows the updater plugin's install launches the installer and exits the process at once,
+ * so this page installs only when the save-and-confirm quit run hands over to it.
+ */
+function installWhenQuitHandsOver(): Promise<unknown> {
+  // The app already stopped its work; relaunching the installed version beats a stopped app.
+  const abandon = () => void invoke("abandon_update_install").catch(() => undefined);
+  installListener ??= listenWindowAsync(UPDATE_INSTALL_EVENT, () => {
+    const update = readyUpdate;
+    if (!update) return abandon();
+    rememberInstalledUpdate(update.version);
+    void update.install().catch((err: unknown) => {
+      // Nothing was installed: the relaunched app must not announce the new version.
+      console.warn("[bycoda] update installer did not start", err);
+      dismissInstalledUpdate(update.version);
+      abandon();
+    });
+  }).catch((err: unknown) => {
+    installListener = null;
+    throw err;
+  });
+  return installListener;
+}
+
+/** Start the save-and-confirm quit run that ends in the new version. */
+async function restartIntoUpdate() {
+  if (!IS_WIN) {
+    // plugin-process relaunch exits immediately and skips drafts, terminals and dirty files.
+    await invoke("request_app_restart");
+    return;
+  }
+  await installWhenQuitHandsOver();
+  await invoke("request_app_update_install");
 }
 
 async function installPendingUpdateOnce(
@@ -232,6 +290,15 @@ async function installPendingUpdateOnce(
     onProgress?.(idle);
     return idle;
   }
+  // The user can cancel the quit run at its terminal or unsaved-file prompt. The update then
+  // stays one restart away instead of being reported as the running version.
+  const restartPending: UpdaterSnapshot = {
+    phase: "available",
+    currentVersion,
+    availableVersion: update.version,
+  };
+  const ready = readyUpdate?.version === update.version ? readyUpdate : null;
+  if (ready) return restart(ready, restartPending, onProgress);
 
   if (!options?.confirmed) {
     const notes = update.body?.trim() ?? "";
@@ -263,7 +330,7 @@ async function installPendingUpdateOnce(
   onProgress?.(downloading);
 
   try {
-    await update.downloadAndInstall((event: DownloadEvent) => {
+    const onEvent = (event: DownloadEvent) => {
       if (event.event === "Started") {
         contentLength = event.data.contentLength ?? 0;
         downloaded = 0;
@@ -282,38 +349,52 @@ async function installPendingUpdateOnce(
         availableVersion: update.version,
         progress,
       });
-    });
-
-    rememberInstalledUpdate(update.version);
-    pendingUpdate = null;
-    try {
-      await relaunch();
-    } catch (err) {
-      const detail = errorText(err);
-      const error = t("The update was installed. Restart the app manually to finish.\n\n{p0}", {
-        p0: detail,
-      });
-      const failed: UpdaterSnapshot = { phase: "error", currentVersion: update.version, error };
-      onProgress?.(failed);
-      await message(error, { title: appName() });
-      return failed;
+    };
+    if (IS_WIN) {
+      // Installing exits the process on Windows; it runs after the quit run instead.
+      await update.download(onEvent);
+    } else {
+      await update.downloadAndInstall(onEvent);
+      rememberInstalledUpdate(update.version);
     }
-    return {
-      phase: "current",
-      currentVersion: update.version,
-    };
+    readyUpdate = update;
   } catch (err) {
-    const error = errorText(err);
-    const failed: UpdaterSnapshot = {
-      phase: "error",
-      currentVersion,
-      availableVersion: update.version,
-      error,
-    };
-    onProgress?.(failed);
-    await message(t("Couldn't install the update.\n\n{p0}", { p0: error }), {
-      title: appName(),
+    return installFailed(err, restartPending, onProgress);
+  }
+  return restart(update, restartPending, onProgress);
+}
+
+async function restart(
+  update: Update,
+  restartPending: UpdaterSnapshot,
+  onProgress?: (snapshot: UpdaterSnapshot) => void,
+): Promise<UpdaterSnapshot> {
+  try {
+    await restartIntoUpdate();
+  } catch (err) {
+    if (IS_WIN) return installFailed(err, restartPending, onProgress);
+    const error = t("The update was installed. Restart the app manually to finish.\n\n{p0}", {
+      p0: errorText(err),
     });
+    const failed: UpdaterSnapshot = { phase: "error", currentVersion: update.version, error };
+    onProgress?.(failed);
+    await message(error, { title: appName() });
     return failed;
   }
+  onProgress?.(restartPending);
+  return restartPending;
+}
+
+async function installFailed(
+  err: unknown,
+  restartPending: UpdaterSnapshot,
+  onProgress?: (snapshot: UpdaterSnapshot) => void,
+): Promise<UpdaterSnapshot> {
+  const error = errorText(err);
+  const failed: UpdaterSnapshot = { ...restartPending, phase: "error", error };
+  onProgress?.(failed);
+  await message(t("Couldn't install the update.\n\n{p0}", { p0: error }), {
+    title: appName(),
+  });
+  return failed;
 }

@@ -28,6 +28,8 @@ export function providersTabForSetting(id: string | null): ProvidersTab | undefi
     id === "ollama-models" ||
     id === "ollama-port" ||
     id === "claude-hooks" ||
+    id === "ollama-models" ||
+    id === "ollama-port" ||
     id === "antigravity-account" ||
     id === "provider-accounts" ||
     id.startsWith("terminal-account-profiles") ||

@@ -6,6 +6,7 @@ import type {
 } from "../../src/features/connections/model/protocol";
 import type { Session } from "../../src/features/sessions/model/session";
 import {
+  hasImportableMessages,
   SESSION_IMPORT_MAX_BYTES,
   type SessionsImportParams,
 } from "../../src/shared/model/host-contracts/session-import";
@@ -62,7 +63,7 @@ export class SessionImport {
       throw new Error("The conversation has no provider");
     if (typeof session.cwd !== "string" || !isAbsolute(session.cwd) || parseRemotePath(session.cwd))
       throw new Error("The conversation has no local folder");
-    if (!Array.isArray(session.blocks) || !session.blocks.some((block) => block.role === "user"))
+    if (!Array.isArray(session.blocks) || !hasImportableMessages(session.blocks))
       throw new Error("The conversation has no messages to import");
     const db = this.store.db;
     if (

@@ -221,20 +221,21 @@ if id==0{return Err("Invalid build id".into());
 
 let mut notices=Vec::new();
 
-  for record in records.iter().filter(|r|r["result"]=="failed").take(3) {
+  // Task records come first so their parent Stage, Phase and Job records do not use up the slots.
+  let mut failed:Vec<&Value>=records.iter().filter(|r|r["result"]=="failed").collect();
+  failed.sort_by_key(|r|r["type"]!="Task");
 
-   if let Some(log)=record.pointer("/log/id").and_then(Value::as_u64) {
+  let failed:Vec<u64>=failed.into_iter().take(3).filter_map(|r|r.pointer("/log/id").and_then(Value::as_u64)).collect();
+  let line_counts=if failed.is_empty(){std::collections::HashMap::new()}else{log_line_counts(&config,&base)};
 
-    match azure_get_bytes(&config,&format!("{base}/logs/{log}?api-version={API_VERSION}")) {
-
-     Ok((bytes,truncated))=>{let text=String::from_utf8_lossy(&bytes);
-logs.push_str(&text.chars().take(16384).collect::<String>());
-
-if truncated||text.len()>16384{notices.push("Job log truncated.");
-}},
+  for log in failed {
+    match failed_log_tail(&config,&base,log,line_counts.get(&log).copied()) {
+     Ok((tail,truncated))=>{
+      logs.push_str(&tail);
+      if truncated{notices.push("Job log truncated.");}
+     }
      Err(_)=>notices.push("A failing task log is unavailable."),
     }
-   }
   }
   Ok(json!({
 "steps":steps,
@@ -289,6 +290,55 @@ pub async fn azure_devops_list_projects(app: AppHandle) -> Result<Value, String>
     .await
     .map_err(|e| e.to_string())?
 }
+const LOG_CHARS: usize = 16384;
+
+/// The last `limit` characters of a log: a failing task writes its error at the end.
+fn log_tail(text: &str, limit: usize) -> (String, bool) {
+    let count = text.chars().count();
+    if count <= limit {
+        return (text.to_string(), false);
+    }
+    (text.chars().skip(count - limit).collect(), true)
+}
+
+/// Lines read from the end of a failing log; more than `LOG_CHARS` needs in practice.
+const LOG_TAIL_LINES: u64 = 1000;
+
+/// Line count per log id of a build, so a failing log is read from near its end.
+/// An unreadable listing only costs that optimization.
+fn log_line_counts(config: &AzureDevOpsConfig, base: &str) -> std::collections::HashMap<u64, u64> {
+    let Ok(response) = azure_get(config, &format!("{base}/logs?api-version={API_VERSION}")) else {
+        return Default::default();
+    };
+    response.value["value"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|log| Some((log["id"].as_u64()?, log["lineCount"].as_u64()?)))
+        .collect()
+}
+
+/// The end of a failing log: a failing task writes its error last. The request starts
+/// near the end when the line count is known, and the response is streamed keeping only
+/// its final bytes, so a log of any size yields its real end.
+fn failed_log_tail(
+    config: &AzureDevOpsConfig,
+    base: &str,
+    log: u64,
+    line_count: Option<u64>,
+) -> Result<(String, bool), String> {
+    let start = line_count
+        .filter(|count| *count > LOG_TAIL_LINES)
+        .map(|count| count - LOG_TAIL_LINES + 1);
+    let range = start.map_or(String::new(), |line| format!("startLine={line}&"));
+    let (bytes, dropped) = azure_get_tail(
+        config,
+        &format!("{base}/logs/{log}?{range}api-version={API_VERSION}"),
+        LOG_CHARS * 4,
+    )?;
+    let (tail, cut) = log_tail(&String::from_utf8_lossy(&bytes), LOG_CHARS);
+    Ok((tail, start.is_some() || dropped || cut))
+}
 fn ensure_instance(actual: &str, expected: &str) -> Result<(), String> {
     if actual.trim_end_matches('/') != expected.trim_end_matches('/') {
         return Err("Azure DevOps instance changed; reload checks".into());
@@ -298,6 +348,53 @@ fn ensure_instance(actual: &str, expected: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_tail_keeps_the_end_of_a_long_log() {
+        let log = format!("{}##[error]exit 1", "setup\n".repeat(5000));
+        let (tail, cut) = log_tail(&log, LOG_CHARS);
+        assert!(cut);
+        assert_eq!(tail.chars().count(), LOG_CHARS);
+        assert!(tail.ends_with("##[error]exit 1"));
+        assert_eq!(log_tail("short", LOG_CHARS), ("short".to_string(), false));
+    }
+
+    #[test]
+    fn failed_log_reads_the_real_end_of_a_log_past_the_download_cap() {
+        let config = |url| AzureDevOpsConfig {
+            url,
+            token: "test-only".into(),
+        };
+        let base = "/p/_apis/build/builds/1";
+        let (url, server) = fixture(vec![r#"{"value":[{"id":7,"lineCount":50000}]}"#]);
+        assert_eq!(log_line_counts(&config(url), base).get(&7), Some(&50000));
+        server.join().unwrap();
+
+        // Larger than MAX_DIFF_FILE_BYTES, so a capped head read would miss the error.
+        let log: &'static str =
+            Box::leak(format!("{}##[error]exit 1", "setup\n".repeat(100_000)).into_boxed_str());
+        assert!(log.len() > MAX_DIFF_FILE_BYTES);
+        let (url, server) = fixture(vec![log, log]);
+        let (tail, truncated) =
+            failed_log_tail(&config(url.clone()), base, 7, Some(50000)).unwrap();
+        assert!(truncated);
+        assert_eq!(tail.chars().count(), LOG_CHARS);
+        assert!(tail.ends_with("##[error]exit 1"));
+        let (tail, truncated) = failed_log_tail(&config(url), base, 7, None).unwrap();
+        assert!(truncated);
+        assert!(tail.ends_with("##[error]exit 1"));
+        let paths = server.join().unwrap();
+        assert!(paths[0].contains("/logs/7?startLine=49001&api-version="));
+        assert!(paths[1].contains("/logs/7?api-version="));
+    }
+
+    #[test]
+    fn read_tail_keeps_only_the_final_bytes() {
+        let (tail, cut) = read_tail(&b"0123456789"[..], 4).unwrap();
+        assert_eq!((tail.as_slice(), cut), (&b"6789"[..], true));
+        let (tail, cut) = read_tail(&b"ab"[..], 4).unwrap();
+        assert_eq!((tail.as_slice(), cut), (&b"ab"[..], false));
+    }
 
     #[test]
     fn required_build_failure_and_structured_log_reference() {

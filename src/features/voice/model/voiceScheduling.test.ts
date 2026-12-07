@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AssistantJobBatch } from "../../assistant/model/assistantJobs";
 import { VoiceJobDraftsSchema, voiceJobDrafts } from "./voiceJobs";
 import { voiceJobReceipt } from "./voiceJobReceipt";
-import { voiceReminderCall } from "./voiceReminders";
+import { voiceClock, voiceReminderCall } from "./voiceReminders";
 import { VOICE_ASSISTANT_CONTROL_TOOLS } from "./voiceAssistantControls";
 
 const project = { id: "p1", path: "C:/work/app" };
@@ -193,5 +193,17 @@ describe("assistant_reminder tool", () => {
       voiceReminderCall({ action: "create", text: "x", at: now + 1000 }, request, now),
     ).rejects.toThrow();
     expect(request).not.toHaveBeenCalled();
+  });
+  it("gives the model the owner's clock to resolve an absolute time from", async () => {
+    const tool = VOICE_ASSISTANT_CONTROL_TOOLS.find((item) => item.name === "assistant_reminder");
+    expect(tool?.description).toContain("clock that app_context returns");
+    expect(voiceClock(now)).toEqual({
+      epochMs: now,
+      localTime: new Date(now).toString(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    await expect(
+      voiceReminderCall({ action: "create", text: "x", at: now - 1, requestId: "q" }, vi.fn(), now),
+    ).rejects.toThrow(`Now is ${new Date(now).toString()}`);
   });
 });

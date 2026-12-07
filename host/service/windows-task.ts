@@ -124,5 +124,16 @@ if ($null -eq $task -or $registered.GetSecurityDescriptor(7) -notlike "O:\${sid}
   }
 }
 Start-ScheduledTask -TaskName $name
+# Task Scheduler refuses an Interactive task while its user has no desktop session
+# (0x800710E0). Say so now instead of after the Host's whole cold-start wait; an
+# earlier run's result is trusted only once the task has had a second to start.
+for ($attempt = 0; $attempt -lt 20; $attempt++) {
+  $info = Get-ScheduledTaskInfo -TaskName $name -ErrorAction SilentlyContinue
+  if ($null -eq $info -or (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue).State -eq 'Running') { break }
+  if ($attempt -ge 4 -and ('{0:X8}' -f $info.LastTaskResult) -eq '800710E0') {
+    throw 'The host task did not start. Sign in to the Windows desktop as the SSH user and keep that account signed in (locking is fine), then reconnect.'
+  }
+  Start-Sleep -Milliseconds 250
+}
 `;
 }

@@ -14,6 +14,7 @@ import {
   saveDecorativeMotionEnabled,
   savedMotionChoice,
 } from "../../../model/decorativeMotion";
+import { loadGlassBlur, saveGlassBlur } from "../../../model/glassBlur";
 import { loadInteractionTint, saveInteractionTint } from "../../../model/interactionTint";
 import {
   loadLiveBackground,
@@ -193,6 +194,25 @@ describe("applyAppearanceSnapshot", () => {
       showModel: false,
       showBranch: false,
     });
+  });
+
+  it("captures and restores the panel and menu blur with saved looks", () => {
+    saveGlassBlur(0);
+    const solid = captureAppearanceSnapshot();
+    expect(solid.panelBlur).toBe(0);
+    saveGlassBlur(null);
+    const themed = captureAppearanceSnapshot();
+    expect(themed.panelBlur).toBeNull();
+    const { appearance } = mockAppearance();
+    applyAppearanceSnapshot(appearance, solid);
+    expect(loadGlassBlur()).toBe(0);
+    applyAppearanceSnapshot(appearance, themed);
+    expect(loadGlassBlur()).toBeNull();
+    // A look saved before the blur was captured leaves the current blur alone.
+    saveGlassBlur(20);
+    applyAppearanceSnapshot(appearance, normalizeAppearanceSnapshot({ hue: 10 }));
+    expect(loadGlassBlur()).toBe(20);
+    expect(normalizeAppearanceSnapshot({ panelBlur: 500 }).panelBlur).toBeLessThanOrEqual(60);
   });
 
   it("captures and restores the chat image layer with saved looks", () => {

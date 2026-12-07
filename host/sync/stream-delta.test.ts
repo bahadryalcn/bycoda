@@ -6,6 +6,7 @@ import {
   rememberStreamDelta,
   rememberStreamSnapshot,
 } from "../../src/features/connections/model/sessionStreamDelta";
+import { previewRewindHistory } from "../sessions/transcriptPage";
 import { StreamDeltaEncoder, tailStreamKey, tailStreamSessionId } from "./stream-delta";
 
 const view = (revision: number, texts: Record<string, string>, history = false) =>
@@ -119,6 +120,83 @@ it("rejects an append that does not follow the receiver's text", () => {
     ),
   ).toThrow("previous text");
   expect(() => expandStreamDelta({ blocks: [] }, createStreamDeltaState())).toThrow("block list");
+});
+
+it("sends the rewind archive to an opted-in stream only when it changed", () => {
+  // Every streamed delta repeated the whole projected archive, up to 128 KiB, so each frame
+  // after a rewind became a bulk transfer.
+  const archive = previewRewindHistory({
+    rewindHistory: [
+      {
+        id: "r1",
+        createdAt: 1,
+        fromBlockId: "a",
+        blocks: [{ id: "old", role: "assistant", text: "removed reply" } as never],
+      },
+    ],
+  });
+  const withArchive = (sync: SessionSync, rewind = archive): SessionSync => {
+    if (sync.kind === "unchanged") return sync;
+    const value = sync.value as unknown as { session: Record<string, unknown> };
+    return { ...sync, value: { ...value, session: { ...value.session, ...rewind } } } as never;
+  };
+  const encoder = new StreamDeltaEncoder();
+  const state = createStreamDeltaState();
+  const snapshot = withArchive(view(1, { a: "first" }));
+  encoder.encode("k", snapshot, true);
+  if (snapshot.kind === "snapshot")
+    rememberStreamSnapshot(state, snapshot.value.session.blocks, snapshot.value.session);
+
+  // Each delta re-projects the stored archive; the memoized projection is the same object.
+  const next = withArchive(delta(1, 2, { a: "first more" }, ["a"]), previewRewindHistory(archive));
+  const wire = encoder.encode("k", next, true) as unknown as {
+    rewindHistoryKept?: true;
+    value: { session: Record<string, unknown> };
+  };
+  expect(wire.rewindHistoryKept).toBe(true);
+  expect(wire.value.session).not.toHaveProperty("rewindHistory");
+  const expanded = expandStreamDelta(JSON.parse(JSON.stringify(wire)), state) as {
+    blockIds: string[];
+    blocks: { id: string; text: string }[];
+    value: { session: Record<string, unknown> };
+  };
+  expect(expanded.value.session.rewindHistory).toEqual(archive.rewindHistory);
+  rememberStreamDelta(state, expanded.blockIds, expanded.blocks, expanded.value.session);
+
+  // A new rewind changes the archive: it is sent again, and the receiver keeps the new one.
+  const grown = previewRewindHistory({
+    rewindHistory: [
+      ...(archive.rewindHistory ?? []),
+      { id: "r2", createdAt: 2, fromBlockId: "a", blocks: [] },
+    ],
+  });
+  const changed = encoder.encode("k", withArchive(delta(2, 3, { a: "x" }, ["a"]), grown), true) as {
+    rewindHistoryKept?: true;
+    value: { session: Record<string, unknown> };
+  };
+  expect(changed.rewindHistoryKept).toBeUndefined();
+  expect(changed.value.session.rewindHistory).toBe(grown.rewindHistory);
+
+  // A stream that did not opt in replaces the session from each delta: it always gets it.
+  const plain = new StreamDeltaEncoder();
+  plain.encode("k", snapshot);
+  const full = plain.encode("k", next) as unknown as {
+    rewindHistoryKept?: true;
+    value: { session: Record<string, unknown> };
+  };
+  expect(full.rewindHistoryKept).toBeUndefined();
+  expect(full.value.session.rewindHistory).toBe(archive.rewindHistory);
+  // A receiver without a remembered archive asks for a snapshot instead of dropping it.
+  expect(() =>
+    expandStreamDelta(
+      { blockIds: [], blocks: [], rewindHistoryKept: true, value: { session: {} } },
+      createStreamDeltaState(),
+    ),
+  ).toThrow("rewind archive");
+  // An opted-in stream keeps its own sender state beside a plain tail stream of the session.
+  const keptKey = tailStreamKey("p:1", "s", true);
+  expect(keptKey).not.toBe(tailStreamKey("p:1", "s"));
+  expect(tailStreamSessionId(keptKey)).toBe("s");
 });
 
 it("keeps a stream whose principal id contains colons while its session is subscribed", () => {

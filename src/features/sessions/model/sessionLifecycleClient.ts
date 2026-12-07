@@ -78,7 +78,7 @@ function publishShown(): void {
 }
 
 /** Field by field: a repeated payload is the same record, whatever its object identity. */
-function sameView(a: SessionLifecycleView, b: SessionLifecycleView): boolean {
+export function sameView(a: SessionLifecycleView, b: SessionLifecycleView): boolean {
   return (
     a.sessionId === b.sessionId &&
     a.state === b.state &&

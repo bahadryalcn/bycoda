@@ -12,12 +12,31 @@ import {
   loadLiveBackgroundIntensity,
   saveLiveBackground,
   saveLiveBackgroundIntensity,
+  keepLegacyDefault,
   type LiveBackground,
 } from "./liveBackground";
 
 afterEach(() => localStorage.clear());
 
 describe("live background preference", () => {
+  it("keeps a fresh install still after onboarding and a restart", () => {
+    keepLegacyDefault(); // First run of a fresh install: no onboarding or projects yet.
+    localStorage.setItem("bycoda.onboarding.v1", "complete");
+    localStorage.setItem("bycoda.recentProjects", "[]");
+    keepLegacyDefault(); // The next start.
+    expect(localStorage.getItem(LIVE_BACKGROUND_KEY)).toBeNull();
+    expect(loadLiveBackground()).toBe("none");
+  });
+
+  it("keeps the old scene once for an install from before the still default", () => {
+    localStorage.setItem("bycoda.onboarding.v1", "complete");
+    keepLegacyDefault();
+    expect(loadLiveBackground()).toBe("latent-face");
+    saveLiveBackground("none");
+    keepLegacyDefault();
+    expect(loadLiveBackground()).toBe("none");
+  });
+
   it("defaults to no animation and rejects unknown stored values", () => {
     expect(LIVE_BACKGROUND_DEFAULT).toBe("none");
     expect(loadLiveBackground()).toBe(LIVE_BACKGROUND_DEFAULT);

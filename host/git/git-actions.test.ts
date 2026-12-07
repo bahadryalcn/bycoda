@@ -743,6 +743,30 @@ describe("history and blame", () => {
       (await history({ limit: 2 })).commits.map((c) => c.sha),
     );
   });
+
+  it("walks from one revision so a branch tip is found without paging", async () => {
+    const r = repo();
+    r.commit("a.txt", "first\n", "first");
+    r.git("checkout", "-q", "-b", "side");
+    r.commit("b.txt", "side\n", "on side");
+    r.git("checkout", "-q", "main");
+    r.commit("c.txt", "main\n", "on main");
+    const commands = new WorkspaceCommands(
+      { projects: () => [{ cwd: r.cwd }], attachmentDir: join(r.cwd, "attachments") } as never,
+      (async (_id: string, action: () => Promise<unknown>) => action()) as never,
+    );
+    const history = (revision: unknown) =>
+      commands.run("git_history", { cwd: r.cwd, limit: 1, revision }) as Promise<{
+        commits: { sha: string; refs: { name: string }[] }[];
+      }>;
+    const side = await history("refs/heads/side");
+    expect(side.commits).toHaveLength(1);
+    expect(side.commits[0].sha).toBe(r.git("rev-parse", "side"));
+    expect(side.commits[0].refs.map((ref) => ref.name)).toContain("side");
+    await expect(history("refs/heads/gone")).rejects.toThrow();
+    await expect(history("--all")).rejects.toThrow("Invalid revision");
+    await expect(history("main extra")).rejects.toThrow("Invalid revision");
+  });
 });
 
 describe("stopped operations", () => {

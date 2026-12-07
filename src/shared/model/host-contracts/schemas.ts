@@ -92,6 +92,11 @@ export const SubscriptionTargetSchema = z.discriminatedUnion("kind", [
     sessionId: IdentifierSchema,
     /** Hosts advertising `transport.ws.sessions.tail.v1`: newest page first, compact deltas. */
     tail: z.literal(true).optional(),
+    /**
+     * Hosts advertising `transport.ws.sessions.tail.rewindKept.v1`, with `tail`: a delta leaves
+     * out a rewind archive the stream already sent and carries `rewindHistoryKept` instead.
+     */
+    rewindKept: z.literal(true).optional(),
   }),
 ]);
 export const SubscriptionOpenParamsSchema = z.strictObject({

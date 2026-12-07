@@ -2767,3 +2767,23 @@ fn a_blocking_reply_wait_on_a_runtime_worker_keeps_the_woken_route_task_running(
         "the woken route task was stranded behind a blocking wait"
     );
 }
+
+// Regression for #1845: a lane whose upgrade keeps failing temporarily spends its time in
+// retry-wait, where a queued request waited its whole admission budget before the HTTP
+// fallback. The broker reports that phase so remote RPC skips the lane.
+#[test]
+fn a_lane_in_reconnect_backoff_reports_retrying_for_the_http_fallback() {
+    // The fixture closes its listener at once, so every dial is refused (temporary).
+    let server = Server::spawn(|listener| async move { drop(listener) });
+    let route = server.route();
+    drop(server);
+    let broker = HostWsBroker::default();
+    assert!(!broker.route_retrying(&route));
+    broker.attach(&route, "window.a", Arc::new(|_| {})).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !broker.route_retrying(&route) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert!(broker.route_retrying(&route));
+    broker.shutdown();
+}

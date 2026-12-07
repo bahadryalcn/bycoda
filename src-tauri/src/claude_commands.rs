@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::dirs_home;
 use crate::fs::expand_home;
-use crate::skills::{claude_plugin_skill_roots, read_prefix, unquote, yaml_value};
+use crate::skills::{claude_plugin_skill_roots, read_prefix, unquote, utf8_prefix, yaml_value};
 
 const MAX_COMMANDS: usize = 300;
 const MAX_DEPTH: usize = 4;
@@ -109,7 +109,7 @@ fn scan_dir(
         }
         let head = read_prefix(&path, MAX_HEAD_BYTES)
             .ok()
-            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .and_then(utf8_prefix)
             .unwrap_or_default();
         let (description, argument_hint) = parse_command_head(&head);
         out.push(ClaudeCommand {
@@ -253,6 +253,22 @@ mod tests {
             (found[0].name.as_str(), found[0].scope.as_str()),
             ("demo:hello", "plugin")
         );
+    }
+
+    #[test]
+    fn keeps_frontmatter_when_the_prefix_cuts_a_character() {
+        let project = tmp("cut");
+        // A 3-byte character starts one byte before the 16 KiB cut.
+        let mut body = String::from("---\ndescription: Review it\nargument-hint: [pr]\n---\n");
+        while body.len() < MAX_HEAD_BYTES - 1 {
+            body.push('x');
+        }
+        body.push('あ');
+        write(&project.0, ".claude/commands/review.md", &body);
+        let found = list_claude_commands_from(&project.0, None);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].description, "Review it");
+        assert_eq!(found[0].argument_hint, "[pr]");
     }
 
     #[test]

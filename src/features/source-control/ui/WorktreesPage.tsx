@@ -37,6 +37,7 @@ import {
 } from "../model/worktrees";
 import {
   checkRemoteWorktreeRemoval,
+  remoteWorktreeRemovalBlockers,
   removeRemoteWorktree,
   reviewRemoteWorktreeRemoval,
   REMOTE_WORKTREE_REMOVAL,
@@ -262,7 +263,10 @@ export function WorktreesPage({
           renderWorktrees={(query) => (
             <>
               {error && (
-                <SettingsFeedback state="error" extra={<ErrorDetails detail={error.details} />}>
+                <SettingsFeedback
+                  state="error"
+                  extra={error.details ? <ErrorDetails detail={error.details} /> : undefined}
+                >
                   {error.title}
                 </SettingsFeedback>
               )}
@@ -359,6 +363,20 @@ export function WorktreesPage({
                           .then(
                             (review) => {
                               if (reviewRequest.current !== request) return;
+                              // The Host refuses these removals for a remote client, so say why
+                              // now instead of offering a delete that can only fail.
+                              const reasons = remoteWorktreeRemovalBlockers(review);
+                              if (reasons.length) {
+                                // The reasons are what makes removal possible, so they are the
+                                // message itself, not technical details behind a toggle.
+                                setError({
+                                  title: t("This worktree can’t be removed yet. {p0}", {
+                                    p0: reasons.join(" "),
+                                  }),
+                                  details: "",
+                                });
+                                return;
+                              }
                               setRemoteReview({
                                 project,
                                 review,

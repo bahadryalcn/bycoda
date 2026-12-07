@@ -144,8 +144,13 @@ export class RemoteSessionLists {
     const version = this.versions.get(key) ?? 0;
     const read = this.request(machineId, projectId, entry?.etag ?? "")
       .then((reply) => {
-        if (generation !== this.generation || version !== (this.versions.get(key) ?? 0))
-          return this.entries.get(key)?.value ?? this.load(machineId, projectId);
+        if (generation !== this.generation || version !== (this.versions.get(key) ?? 0)) {
+          const held = this.entries.get(key)?.value;
+          if (held) return held;
+          // Eviction keeps this read registered; load() would hand back this very promise.
+          if (this.pending.get(key) === read) this.pending.delete(key);
+          return this.load(machineId, projectId);
+        }
         let etag: string | undefined;
         let next: HostSessionSummary[];
         if (Array.isArray(reply)) next = reply;

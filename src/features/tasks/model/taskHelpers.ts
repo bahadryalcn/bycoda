@@ -1,4 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import {
   TasksHelpersResultSchema,
   type TaskHelper,
@@ -69,7 +70,8 @@ export function useHelperFailures(
       retry: false,
     })),
   });
-  return new Map(
+  // Keyed by content, so the board's memoized task contexts keep their identity between polls.
+  const signature = JSON.stringify(
     [
       ...failuresByTask(
         machineIds,
@@ -77,6 +79,7 @@ export function useHelperFailures(
       ),
     ].map(([key, helper]) => [key, helper.error ?? ""]),
   );
+  return useMemo(() => new Map(JSON.parse(signature) as [string, string][]), [signature]);
 }
 
 /** Newest failure per task; the machine id keeps equal task ids on two machines apart. */

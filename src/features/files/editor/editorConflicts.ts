@@ -8,6 +8,7 @@ import {
   type Transaction,
 } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
+import { t } from "../../../shared/i18n/git";
 import {
   conflictReplacement,
   findConflictBlocks,
@@ -70,11 +71,11 @@ class ConflictActionsWidget extends WidgetType {
     const bar = document.createElement("div");
     bar.className = "cm-conflictActions";
     bar.setAttribute("role", "group");
-    bar.setAttribute("aria-label", "Resolve merge conflict");
+    bar.setAttribute("aria-label", t("Resolve merge conflict"));
     const actions: [ConflictSide, string, string][] = [
-      ["ours", `Accept Current${labelSuffix(this.oursLabel)}`, this.oursLabel],
-      ["theirs", `Accept Incoming${labelSuffix(this.theirsLabel)}`, this.theirsLabel],
-      ["both", "Accept Both", ""],
+      ["ours", `${t("Accept Current")}${labelSuffix(this.oursLabel)}`, this.oursLabel],
+      ["theirs", `${t("Accept Incoming")}${labelSuffix(this.theirsLabel)}`, this.theirsLabel],
+      ["both", t("Accept Both"), ""],
     ];
     for (const [side, text, title] of actions) {
       const button = document.createElement("button");

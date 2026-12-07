@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { BrowserProfiles } from "./browser-profiles";
+import { BrowserProfiles, importedName } from "./browser-profiles";
 import { SessionBrowserRegistry, type BrowserLoader } from "./shared-browser";
 
 const storage = {
@@ -283,6 +283,17 @@ it("imports a detected browser profile by id, names it uniquely and rejects unkn
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+it("never cuts an imported profile name inside an emoji", () => {
+  const name = importedName({
+    browserName: "Google Chrome",
+    profileName: "Team workspace for the spring marketing campaigns 🚀",
+  });
+  expect(name.length).toBeLessThanOrEqual(60);
+  // A lone surrogate is a control character the stored settings schema rejects on reload.
+  expect(name).toMatch(/^[^\p{C}]+$/u);
+  expect(JSON.parse(JSON.stringify(name))).toBe(name);
 });
 
 it("stores the recording and live frame rates, rejecting rates outside the lists", async () => {

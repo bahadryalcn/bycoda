@@ -42,6 +42,7 @@ import {
   openEditorTab,
   openSessionChangesTab,
   pinEditorFile,
+  rebaseTerminalFile,
   openWorkspaceFile,
   openTerminalTab,
   paneEdgeFromPoint,
@@ -584,6 +585,23 @@ describe("openEditorTab", () => {
     expect(next.terminalPanes[0]?.files.every(isTerminalTab)).toBe(true);
     expect(next.editorPanes[0]?.files.map((file) => file.path)).toEqual(["/repo/App.tsx"]);
     expect(layoutLeaves(next.layout)).toHaveLength(3);
+  });
+});
+
+describe("rebaseTerminalFile", () => {
+  it("moves a terminal's cwd and default title with its renamed folder", () => {
+    const file = newTerminalFile("/code/app/src", undefined, "/code/app");
+    const moved = rebaseTerminalFile(file, "/code/app", "/code/app2");
+    expect(moved.cwd).toBe("/code/app2/src");
+    expect(moved.projectCwd).toBe("/code/app2");
+    expect(moved.path).toBe(newTerminalFile("/code/app2/src").path);
+  });
+
+  it("leaves terminals elsewhere and custom titles alone", () => {
+    const other = newTerminalFile("/code/other");
+    expect(rebaseTerminalFile(other, "/code/app", "/code/app2")).toBe(other);
+    const named = newTerminalFile("/code/app", "build");
+    expect(rebaseTerminalFile(named, "/code/app", "/code/app2").path).toBe("build");
   });
 });
 

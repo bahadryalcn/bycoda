@@ -1,6 +1,9 @@
 import { stat } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { AGENT_DESKTOP_PROTOCOL } from "../../src/shared/model/host-contracts/desktop-control";
+import {
+  AGENT_DESKTOP_PROTOCOL,
+  isForbiddenDesktopShortcut,
+} from "../../src/shared/model/host-contracts/desktop-control";
 import type { DesktopRunner } from "./desktop-control-runner";
 import { sameDesktopApp } from "./desktop-control-permission";
 import { CuaDriverRestarted, type CuaDriverClient, type CuaToolResult } from "./cua-driver-client";
@@ -512,7 +515,19 @@ export function createCuaDriverRunner(
           const expect: Record<string, boolean> =
             predicate === "enabled" ? { enabled: true } : { exists: true };
           const timeout = Math.min(10000, Math.max(0, Number(flag(rest, "timeout")) || 0));
-          const { status } = await verify(target, expect, timeout);
+          // The selector matches by role and label, so without either it names no element.
+          if (!target.element.role && !target.element.label)
+            throw new CommandError(
+              "state_unknown",
+              "The element has no role or label to wait on; take a snapshot and wait on another element.",
+            );
+          const { status, index } = await verify(target, expect, timeout);
+          // A same-named control elsewhere must not satisfy a wait on this exact row.
+          if (status === "satisfied" && index !== target.row)
+            throw new CommandError(
+              "state_unknown",
+              "The state could not be read for this exact element.",
+            );
           if (status !== "satisfied")
             throw new CommandError(
               "timeout",
@@ -554,6 +569,9 @@ export function createCuaDriverRunner(
           const ref = flag(rest, "observed-ref");
           if (ref) actionToken(ref);
           if (!keys.length) throw new CommandError("invalid_key", "No key was given.");
+          // The aliases turn Cmd into Win and Option into Alt, so check the chord actually sent.
+          if (isForbiddenDesktopShortcut(keys.join("+")))
+            throw new CommandError("invalid_key", "Alt+F4 and Win+L stay blocked.");
           const target = { pid: window.pid, window_id: window.window_id };
           const mode = headed ? { delivery_mode: "foreground" } : {};
           return cuaActionEnvelope(

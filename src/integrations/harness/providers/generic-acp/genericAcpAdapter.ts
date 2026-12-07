@@ -1,4 +1,5 @@
 import { requireProviderSession } from "../../core/providerSession";
+import { planEvent } from "../grok/grokProtocol";
 import {
   queueProviderOperation,
   assertProviderOperation,
@@ -251,6 +252,18 @@ export async function sendGenericAcpTurn(
                 update.text.trim()
               )
                 state.onEvent({ type: "plan", text: update.text });
+              // Standard ACP plans carry `entries` instead of text.
+              if (update.sessionUpdate === "plan" && Array.isArray(update.entries)) {
+                const event = planEvent({ entries: update.entries });
+                if (event) state.onEvent(event);
+              }
+              if (
+                update.sessionUpdate === "agent_thought_chunk" &&
+                (update.content as { type?: string })?.type === "text"
+              ) {
+                const text = String((update.content as { text?: string }).text ?? "");
+                if (text) state.onEvent({ type: "reasoning.delta", text });
+              }
               if (
                 update.sessionUpdate === "agent_message_chunk" &&
                 (update.content as { type?: string })?.type === "text"

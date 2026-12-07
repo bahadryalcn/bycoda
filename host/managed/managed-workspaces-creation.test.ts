@@ -342,6 +342,25 @@ it("lists a workspace's committed siblings and removes one safely, keeping its b
   expect(await siblingBlocker(sibling)).toBeNull();
 });
 
+it("treats a sibling whose folder was deleted without pruning as removable", async () => {
+  const f = await fixture();
+  const extra = makeRepo(f.parent, "extra");
+  const result = await f.registry.prepare({ ...f.request, repositories: [extra] });
+  const [sibling] = await f.store.workspaceSiblings({
+    workspaceId: result.workspace.id,
+    committedOnly: true,
+  });
+  rmSync(sibling.path, { recursive: true, force: true });
+  // Git lists worktree paths with forward slashes on Windows too.
+  expect(gitAt(extra, "worktree", "list", "--porcelain")).toContain(
+    sibling.path.replaceAll("\\", "/"),
+  );
+  expect(await siblingBlocker(sibling)).toBeNull();
+  await removeSiblingWorktree(sibling);
+  expect(gitAt(extra, "worktree", "list", "--porcelain")).not.toContain(sibling.path);
+  expect(branches(extra)).toContain(sibling.branch);
+});
+
 it("keeps one journal row per sibling path and clears it on rollback", async () => {
   const f = await fixture();
   const row = { operationId: "op", workspaceId: "ws", repository: "/r", path: "/p", branch: "b" };

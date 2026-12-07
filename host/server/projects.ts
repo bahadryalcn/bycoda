@@ -45,7 +45,7 @@ import { readUsageLimits } from "../usage/limits-report";
 import { hostUsageLimitsDeps } from "./usage-limits-deps";
 import { WorkspaceCommands } from "../workspaces/workspace-commands";
 import type { ServerBindings } from "./bindings";
-import { discoverModels, providerBinaries } from "./support";
+import { discoverHostModels, providerBinaries } from "./support";
 export function createProjectsRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -87,10 +87,12 @@ export function createProjectsRuntime(
               name: config.name,
               contextWindow: config.contextWindow,
             }))
-          : await discoverModels[provider](cwd).catch((error: unknown) => {
-              if (error instanceof CodexCatalogSignedOut) return [];
-              throw error;
-            });
+          : await discoverHostModels(provider, cwd, dependencies.engine.store).catch(
+              (error: unknown) => {
+                if (error instanceof CodexCatalogSignedOut) return [];
+                throw error;
+              },
+            );
       const models = Array.isArray(discovered) ? discovered : discovered.models;
       if (models.length || provider === "acp") setHarnessModels(provider, models);
       return discovered;

@@ -55,12 +55,13 @@ it("saves metadata when a field is left, once per change, and reports a failed w
   expect(updateServerMetadata).toHaveBeenCalledTimes(1);
   expect(updateServerMetadata).toHaveBeenCalledWith("server-1", {
     group: "Production",
-    tags: [],
-    favorite: false,
   });
   await act(async () => finish());
+  // The saved value stays while the inventory has not reloaded yet (the prop is unchanged).
+  expect(container.querySelector("input")?.value).toBe("Production");
   // The acknowledged value is not written again.
   await leave();
+  expect(container.querySelector("input")?.value).toBe("Production");
   expect(updateServerMetadata).toHaveBeenCalledTimes(1);
   vi.mocked(updateServerMetadata).mockRejectedValue(new Error("write failed"));
   await input("Edited draft");
@@ -78,8 +79,19 @@ it("saves the favorite flag as soon as it flips", async () => {
     container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
   );
   expect(updateServerMetadata).toHaveBeenCalledWith("server-1", {
-    group: "",
-    tags: [],
     favorite: true,
   });
+});
+
+it("adopts a favorite changed elsewhere and does not write it back stale", async () => {
+  vi.mocked(updateServerMetadata).mockResolvedValue(undefined);
+  await act(async () => root.render(createElement(ServerOrganization, { server, expanded: true })));
+  const changed = { ...server, metadata: { ...server.metadata, favorite: true } };
+  await act(async () =>
+    root.render(createElement(ServerOrganization, { server: changed, expanded: true })),
+  );
+  expect(container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
+  await input("prod");
+  await leave();
+  expect(updateServerMetadata).toHaveBeenCalledWith("server-1", { group: "prod" });
 });

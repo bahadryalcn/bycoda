@@ -94,7 +94,7 @@ If a mobile terminal close reports that exit is unconfirmed, keep its existing
 terminal identity and check again after the process exits. A close request alone
 does not prove the shell stopped. Hiding or detaching still leaves it running.
 
-Ctrl/Cmd+F opens a compact **Find** overlay that searches the terminal buffer.
+Ctrl+F (Cmd+F on macOS, where Ctrl+F stays terminal input) opens a compact **Find** overlay that searches the terminal buffer.
 Escape closes Find and returns focus to the terminal. Next/previous actions and Enter/Shift+Enter
 move between matches. The result indicator shows the current match and count when
 the search addon supplies them, or a bounded-results notice for large result sets.

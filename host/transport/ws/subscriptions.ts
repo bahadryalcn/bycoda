@@ -68,17 +68,19 @@ const streamRetryMaxMs = 30_000;
 /** Data no retry can fix; consumers resync at once. */
 class StreamResyncRequired extends Error {}
 /**
- * The resource a target reads, without its wire-form options (`tail`, `delta`), so an
- * invalidation of the plain target also reaches the compact-form streams of it.
+ * The resource a target reads, without its wire-form options (`tail`, `delta`, `rewindKept`),
+ * so an invalidation of the plain target also reaches the compact-form streams of it.
  */
 function streamResource(target: HostStreamTarget): string {
   const {
     tail: _tail,
     delta: _delta,
+    rewindKept: _rewindKept,
     ...resource
   } = target as HostStreamTarget & {
     tail?: true;
     delta?: true;
+    rewindKept?: true;
   };
   return JSON.stringify(resource);
 }
@@ -257,7 +259,12 @@ export class HostSubscriptionHub {
       activate: () => {
         if (this.stopped || !this.subscriptions.has(identity) || consumer.active) return;
         consumer.active = true;
-        void this.activate(selected, consumer, input.cursor).catch(() => this.remove(identity));
+        void this.activate(selected, consumer, input.cursor).catch(() => {
+          // The open already succeeded: an unverifiable device resyncs this consumer alone, so
+          // its client re-opens instead of waiting for a first snapshot that never comes.
+          if (consumer.active && this.subscriptions.get(identity)?.consumer === consumer)
+            this.overflow(selected, consumer);
+        });
       },
     };
   }
@@ -356,10 +363,14 @@ export class HostSubscriptionHub {
   }
 
   private async activate(stream: Stream, consumer: Consumer, cursor?: StreamCursor): Promise<void> {
-    if (!(await consumer.owner.authorized()) || !consumer.active || this.stopped) {
+    const allowed = await consumer.owner.authorized();
+    // Only a revoked device loses its whole connection. A consumer closed or reset while the
+    // check was pending leaves the connection's other subscriptions alone.
+    if (!allowed) {
       this.detach(consumer.owner.connectionId);
       return;
     }
+    if (!consumer.active || this.stopped) return;
     if (stream.deleted) {
       this.deliver(stream, consumer, this.event(stream, "closed", { reason: "deleted" }));
       this.remove(JSON.stringify([consumer.owner.connectionId, consumer.id]));
@@ -610,6 +621,12 @@ export class HostSubscriptionHub {
     read.abandoned = true;
     this.abandoned++;
     if (stream.reading === controller) {
+      // The aborted read consumed the invalidation without publishing it: a returning
+      // consumer must start a new read instead of resuming on pre-change data.
+      if (!stream.deleted) {
+        stream.dirty = true;
+        if (stream.readingBaseline) stream.forceSnapshot = true;
+      }
       stream.reading = undefined;
       stream.readingBaseline = undefined;
     }

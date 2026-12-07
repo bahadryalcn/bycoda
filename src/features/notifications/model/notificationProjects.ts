@@ -1,3 +1,5 @@
+import { t } from "../../../shared/i18n";
+import { PROJECTLESS_PROJECT_ID } from "../../../shared/model/host-contracts/projectless-sessions";
 import { pathKey } from "../../../shared/lib/paths";
 import { looksLikeProject } from "../../projects/model/recents";
 import type { InboxItem } from "../../inbox/model/githubTasks";
@@ -32,6 +34,22 @@ function localNotificationProject(
     kind: "local",
     paths: [path],
   };
+}
+
+/**
+ * The notification subject of a conversation by its cwd. Chats without a project (`"~"`) have no
+ * project to match, so they share one stable "No project" subject and follow the global settings.
+ */
+export function sessionNotificationProject(cwd: string): NotificationProject | undefined {
+  if (cwd === "~")
+    return {
+      id: PROJECTLESS_PROJECT_ID,
+      name: t("No project"),
+      detail: "",
+      kind: "local",
+      paths: [],
+    };
+  return knownNotificationProject(cwd);
 }
 
 export function knownNotificationProject(path: string): NotificationProject | undefined {

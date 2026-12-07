@@ -37,6 +37,8 @@ const actions = new Set<Action>([
   "workspace.sessions.stop",
   "organization.patch",
 ]);
+const RECEIPT_CAPACITY = 10000;
+const RECEIPT_EVICTION_BATCH = 1000;
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export const workspaceOperationJson = (
   source: Pick<Source, "action" | "targetProjectCwd" | "originalInput">,
@@ -114,14 +116,23 @@ export class AssistantWorkspaceOwner {
           );
         return previous;
       }
-      if (
+      const count = async () =>
         Number(
           (await this.store.db
             .prepare("SELECT COUNT(*) AS count FROM assistant_workspace_owner")
             .get())!.count,
-        ) >= 10000
-      )
-        throw new Error("Native workspace receipt capacity reached.");
+        );
+      if ((await count()) >= RECEIPT_CAPACITY) {
+        // Settled receipts need no reader once their operation finished; the oldest go first.
+        // Prepared and unknown rows stay: they guard a handoff that may still be in flight.
+        await this.store.db
+          .prepare(
+            "DELETE FROM assistant_workspace_owner WHERE rowid IN (SELECT rowid FROM assistant_workspace_owner WHERE json_extract(value,'$.state') IN ('completed','ownerAccepted') ORDER BY rowid LIMIT ?)",
+          )
+          .run(RECEIPT_EVICTION_BATCH);
+        if ((await count()) >= RECEIPT_CAPACITY)
+          throw new Error("Native workspace receipt capacity reached.");
+      }
       await this.store.db
         .prepare("INSERT INTO assistant_workspace_owner(id,value) VALUES(?,?)")
         .run(id, JSON.stringify(next));

@@ -242,7 +242,7 @@ describe("keybinding overrides", () => {
   it("rejects a shortcut already used by another command", () => {
     saveKeybindingOverride("App: Search", { shortcut: "Command+KeyY" });
     expect(() => saveKeybindingOverride("App: Go to File", { shortcut: "Command+KeyY" })).toThrow(
-      "Already used by App: Search",
+      "Already used by Search",
     );
   });
 
@@ -252,10 +252,10 @@ describe("keybinding overrides", () => {
     // vacuously.
     const mod = IS_MAC ? "Command" : "Control";
     expect(() => saveKeybindingOverride("App: Search", { shortcut: `${mod}+KeyP` })).toThrow(
-      "Already used by App: Go to File",
+      "Already used by Go to File",
     );
     expect(() => saveKeybindingOverride("Tab: New", { shortcut: "Control+Tab" })).toThrow(
-      "Already used by Tab: Cycle Next",
+      "Already used by Cycle Next",
     );
   });
 
@@ -266,8 +266,27 @@ describe("keybinding overrides", () => {
         saveKeybindingOverride("App: Search", {
           shortcut: `${mod}+Digit${digit}`,
         }),
-      ).toThrow("Already used by Tab: Activate 1–8");
+      ).toThrow("Already used by Activate 1–8");
     }
+  });
+
+  it("applies a rebound tab activation range to every digit", () => {
+    saveKeybindingOverride("Tab: Activate 1–8", { shortcut: "Control+Option+Digit3" });
+    const press = (digit: number) =>
+      ({
+        code: `Digit${digit}`,
+        ctrlKey: true,
+        altKey: true,
+        metaKey: false,
+        shiftKey: false,
+      }) as const;
+    for (const digit of [1, 3, 8]) {
+      expect(matchCustomKeybinding(press(digit))).toBe("Tab: Activate 1–8");
+      expect(keybindingPressed("Tab: Activate 1–8", press(digit), false)).toBe(true);
+    }
+    expect(() =>
+      saveKeybindingOverride("App: Search", { shortcut: "Control+Option+Digit7" }),
+    ).toThrow("Already used by");
   });
 
   it("rejects a chord the command cannot use and invalid chords", () => {
@@ -548,7 +567,7 @@ describe("workspace navigation keybindings", () => {
         saveKeybindingOverride("Tab: New", {
           shortcut: IS_MAC ? "Command+Option+KeyN" : "Control+Option+KeyN",
         }),
-      ).toThrow(`Already used by ${NOTES_PANEL_COMMAND}`);
+      ).toThrow("Already used by Toggle Notes Panel");
     });
 
     it("lets a command already moved onto the chord by the user keep it", () => {

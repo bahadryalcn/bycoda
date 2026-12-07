@@ -313,6 +313,20 @@ export function createSshMobileWorkspaceControl(overrides: Partial<Deps> = {}) {
       (review.public.operation === "close") !== closing
     )
       throw new Error("SSH review is unavailable; review again");
+    // Receipts are kept for retries, but only settled ones may be evicted (oldest first) so the
+    // budget is not a lifetime cap on one app run.
+    for (const [key, entry] of attempts) {
+      if (attempts.size < 256) break;
+      if (entry.state !== "pending" && entry.state !== "opening") attempts.delete(key);
+    }
+    for (const [key, entry] of workspaces) {
+      if (workspaces.size < 128) break;
+      if (entry.state !== "closed" && entry.state !== "failed" && entry.state !== "exited")
+        continue;
+      workspaces.delete(key);
+      for (const [requestKey, attempt] of attempts)
+        if (attempt.workspaceId === key) attempts.delete(requestKey);
+    }
     if (attempts.size >= 256 || (!closing && workspaces.size >= 128))
       throw new Error("SSH workspace receipt budget reached");
     reviews.delete(reviewId);

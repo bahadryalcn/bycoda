@@ -87,6 +87,20 @@ function parseTimelineCursor(value: unknown): { at: number; id: string } | undef
   return { at, id: str(text.slice(separator + 1), "inbox cursor", 300) };
 }
 
+const INTERACTION_EVENT = "interaction:";
+
+/**
+ * The stored-interaction bound matching a timeline cursor. Events sort by (at, event id), and an
+ * interaction's event id is its row id behind a fixed prefix, so at the cursor's time a row is older
+ * when its id is below the cursor's (an interaction cursor), when every prefixed id is (a cursor id
+ * above the prefix: all rows at that time), or never (a cursor id below it).
+ */
+function interactionBound(cursor: { at: number; id: string }): { at: number; id?: string } {
+  if (cursor.id.startsWith(INTERACTION_EVENT))
+    return { at: cursor.at, id: cursor.id.slice(INTERACTION_EVENT.length) };
+  return cursor.id > INTERACTION_EVENT ? { at: cursor.at } : { at: cursor.at, id: "" };
+}
+
 /**
  * Every conversation event of one person, across all handles and channels the principal can read,
  * plus the person's stored interactions. Oldest first. One page is the newest 200 events, or the 200
@@ -122,13 +136,23 @@ export async function inboxTimeline(
   const seen = new Set(
     events.map((event) => `${event.accountId}|${event.direction}|${event.at}|${event.text}`),
   );
-  for (const interaction of await ctx.store.listInteractions(personId)) {
-    if (!readableAccountIds.has(interaction.accountId)) continue;
+  // One window of readable interactions older than the cursor is read in SQL; one extra row shows
+  // whether older ones remain beyond it.
+  const window = await ctx.store.listTimelineInteractions(
+    personId,
+    [...readableAccountIds],
+    TIMELINE_LIMIT + 1,
+    cursor && interactionBound(cursor),
+  );
+  const windowFull = window.length > TIMELINE_LIMIT;
+  const fetched = window.slice(0, TIMELINE_LIMIT);
+  const oldestFetched = windowFull ? fetched.at(-1) : undefined;
+  for (const interaction of fetched) {
     const text = interaction.text ?? "";
     if (seen.has(`${interaction.accountId}|${interaction.direction}|${interaction.at}|${text}`))
       continue;
     events.push({
-      id: `interaction:${interaction.id}`,
+      id: `${INTERACTION_EVENT}${interaction.id}`,
       at: interaction.at,
       direction: interaction.direction,
       platform: interaction.platform,
@@ -138,15 +162,20 @@ export async function inboxTimeline(
     });
   }
   events.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  // shortcut: every page re-reads the person's threads and filters in memory, output stays bounded at 200 events; upgrade to a SQL event window when one person's history is large.
-  const older = cursor
-    ? events.filter(
-        (event) => event.at < cursor.at || (event.at === cursor.at && event.id < cursor.id),
-      )
-    : events;
+  // shortcut: every page re-reads the person's threads and filters them in memory; interactions are windowed in SQL. Upgrade threads to a SQL event window when one person's history is large.
+  const before = (event: InboxTimelineEvent, at: number, id: string) =>
+    event.at < at || (event.at === at && event.id < id);
+  // When the window was cut, older interactions were not read: events older than the window's last
+  // row wait for the next page, so the cursor never passes an interaction that was not fetched.
+  const older = events.filter(
+    (event) =>
+      (!cursor || before(event, cursor.at, cursor.id)) &&
+      (!oldestFetched ||
+        !before(event, oldestFetched.at, `${INTERACTION_EVENT}${oldestFetched.id}`)),
+  );
   const page = older.slice(-TIMELINE_LIMIT);
   const oldest = page[0];
-  const more = older.length > page.length;
+  const more = older.length > page.length || windowFull;
   return {
     personId,
     events: page,

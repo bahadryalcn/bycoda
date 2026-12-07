@@ -1,3 +1,5 @@
+import { truncateCodeUnits } from "../../../../shared/lib/text/truncate";
+
 const MAX_RESULT_CHARS = 8_000;
 const MAX_RESULT_NODES = 256;
 const BINARY = "[Binary content omitted]";
@@ -10,7 +12,7 @@ export function codexStructuredResultText(value: unknown): string | undefined {
   let shortened = false;
   const ancestors = new WeakSet<object>();
   const text = (input: string): string => {
-    const kept = input.slice(0, Math.max(0, remaining));
+    const kept = truncateCodeUnits(input, Math.max(0, remaining));
     remaining -= kept.length;
     if (kept.length !== input.length) shortened = true;
     return kept;
@@ -72,7 +74,7 @@ export function codexStructuredResultText(value: unknown): string | undefined {
     if (serialized === undefined) return undefined;
     if (!shortened && serialized.length <= MAX_RESULT_CHARS) return serialized;
     const suffix = "\n… [structured result shortened]";
-    return serialized.slice(0, MAX_RESULT_CHARS - suffix.length) + suffix;
+    return truncateCodeUnits(serialized, MAX_RESULT_CHARS - suffix.length) + suffix;
   } catch {
     return "[Structured result could not be displayed]";
   }

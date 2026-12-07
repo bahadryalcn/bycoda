@@ -90,6 +90,7 @@ export class RoomAttestationSigner {
     if (this.keyPromise) return this.keyPromise;
     const existing = keyLoads.get(this.path);
     if (existing) return (this.keyPromise = existing);
+    let corrupt = false;
     const load = (async () => {
       const saved = await readStateFile(
         this.path,
@@ -100,8 +101,10 @@ export class RoomAttestationSigner {
         },
         { quarantine: false },
       );
-      if (saved.status === "corrupt")
+      if (saved.status === "corrupt") {
+        corrupt = true;
         throw new Error("Room attestation key is corrupt; owner recovery required.");
+      }
       if (saved.status === "ok") return saved.value;
       const pair = generateKeyPairSync("ed25519");
       const privateKey = pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -110,6 +113,13 @@ export class RoomAttestationSigner {
     })();
     keyLoads.set(this.path, load);
     this.keyPromise = load;
+    // A transient read or write failure is retried on the next call; a corrupt key stays failed
+    // because it needs owner recovery.
+    load.catch(() => {
+      if (corrupt) return;
+      if (keyLoads.get(this.path) === load) keyLoads.delete(this.path);
+      if (this.keyPromise === load) this.keyPromise = undefined;
+    });
     return load;
   }
   async publicKey() {

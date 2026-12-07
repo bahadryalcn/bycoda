@@ -12,6 +12,7 @@ vi.mock("./updater", () => ({
   probeForUpdate: mocks.probe,
   readAppVersion: async () => "0.8.33",
   installPendingUpdate: vi.fn(),
+  subscribeInstallProgress: vi.fn(() => () => {}),
 }));
 
 const MINUTE = 60 * 1000;

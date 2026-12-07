@@ -461,7 +461,6 @@ export class RoomAutomationChildren {
         child.state === "bound" &&
         (task.projectId !== child.projectId ||
           child.createdAt !== task.createdAt ||
-          child.generation !== (await this.generation(task.id)) ||
           child.workInvocationId !== task.workInvocationId)
       )
         continue;
@@ -506,7 +505,6 @@ export class RoomAutomationChildren {
           !!root &&
           root.createdAt === child.createdAt &&
           root.workInvocationId === child.workInvocationId &&
-          (await this.generation(child.id)) === child.generation &&
           root.crewExecutionId === task.crewRunId &&
           !!value?.assignments?.some((assignment) => assignment.taskId === task.id);
       }
@@ -533,11 +531,7 @@ export class RoomAutomationChildren {
         await this.write(child);
       }
       if (child.kind === "task" && child.id === task.id && child.state === "bound") {
-        if (
-          child.createdAt !== task.createdAt ||
-          child.generation !== (await this.generation(task.id)) ||
-          child.workInvocationId !== task.workInvocationId
-        )
+        if (child.createdAt !== task.createdAt || child.workInvocationId !== task.workInvocationId)
           return false;
       }
     }
@@ -624,12 +618,11 @@ export class RoomAutomationChildren {
     const dependencies = this.services();
     if (child.kind === "task") {
       const task = current as unknown as HostTask;
-      if (task.projectId !== child.projectId) return;
-      if (
-        (await this.generation(child.id)) !== child.generation ||
-        task.workInvocationId !== child.workInvocationId
-      )
+      // The owner epoch is createdAt + workInvocationId: every owner re-run or edit issues a new
+      // invocation id, while the admission generation also moves on the scheduler's own starts.
+      if (task.projectId !== child.projectId || task.workInvocationId !== child.workInvocationId)
         return;
+      const generation = await this.generation(child.id);
       if (["queued", "running", "verifying"].includes(task.status))
         await this.store.db.withAuthorization(
           async () => {
@@ -638,10 +631,10 @@ export class RoomAutomationChildren {
               !!fresh &&
               fresh.createdAt === child.createdAt &&
               fresh.workInvocationId === child.workInvocationId &&
-              (await this.generation(child.id)) === child.generation
+              (await this.generation(child.id)) === generation
             );
           },
-          () => dependencies.tasks.move(child.id, "blocked", undefined, child.generation),
+          () => dependencies.tasks.move(child.id, "blocked", undefined, generation),
         );
     } else if (child.kind === "goal") {
       if (current.plannerRequestId !== child.plannerRequestId) {
@@ -675,11 +668,26 @@ export class RoomAutomationChildren {
           await dependencies.automations.stopRun(child.id, run.id);
     }
   }
-  async stop(occurrence: string): Promise<void> {
-    this.stopped.add(occurrence);
-    await this.store.db
-      .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
-      .run(`room-child-stop:${occurrence}`, JSON.stringify({ occurrence }));
+  /** True when the occurrence is a Room automation run that already finished. */
+  private async settled(occurrence: string): Promise<boolean> {
+    const row = await this.store.db
+      .prepare("SELECT value FROM automation_runs WHERE id=?")
+      .get(occurrence);
+    if (!row) return false;
+    const run = JSON.parse(String(row.value)) as HostAutomationRun;
+    return !["pending", "running"].includes(run.status);
+  }
+  /**
+   * Stops the occurrence's current children. `fence` also refuses their future runs for good;
+   * Pause all leaves finished occurrences unfenced so the work they set up runs after Resume.
+   */
+  async stop(occurrence: string, fence = true): Promise<void> {
+    if (fence) {
+      this.stopped.add(occurrence);
+      await this.store.db
+        .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
+        .run(`room-child-stop:${occurrence}`, JSON.stringify({ occurrence }));
+    }
     const errors: unknown[] = [];
     for (const child of (await this.rows()).filter((item) => item.occurrence === occurrence)) {
       try {
@@ -715,9 +723,13 @@ export class RoomAutomationChildren {
       ...(await this.terminals.occurrences()),
       ...(await this.ssh.occurrences()),
     ]);
-    for (const occurrence of occurrences) this.stopped.add(occurrence);
+    // A finished occurrence's children are stopped now but stay admissible after Resume all.
+    const fenced = new Set<string>();
+    for (const occurrence of occurrences)
+      if (!(await this.settled(occurrence))) fenced.add(occurrence);
+    for (const occurrence of fenced) this.stopped.add(occurrence);
     await this.store.transaction(async () => {
-      for (const occurrence of occurrences)
+      for (const occurrence of fenced)
         await this.store.db
           .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
           .run(`room-child-stop:${occurrence}`, JSON.stringify({ occurrence }));
@@ -725,7 +737,7 @@ export class RoomAutomationChildren {
     const errors: unknown[] = [];
     for (const occurrence of occurrences) {
       try {
-        await this.stop(occurrence);
+        await this.stop(occurrence, fenced.has(occurrence));
       } catch (error) {
         errors.push(error);
       }
@@ -735,8 +747,31 @@ export class RoomAutomationChildren {
         "Room Stop retains children with unproven retirement; other owned occurrences were fenced.",
       );
   }
+  /**
+   * Lifts stop fences an earlier Pause all wrote for occurrences that had already finished. An
+   * owner Stop cancels its run, so a finished run that was not cancelled never had a Stop of its
+   * own; its children stay admissible like those of any finished occurrence.
+   */
+  private async liftFinishedFences(): Promise<void> {
+    const rows = await this.store.db
+      .prepare(
+        "SELECT m.key AS key, r.value AS run FROM metadata m JOIN automation_runs r ON r.id=substr(m.key,17) WHERE m.key>='room-child-stop:' AND m.key<'room-child-stop;'",
+      )
+      .all();
+    for (const row of rows) {
+      const run = JSON.parse(String(row.run)) as HostAutomationRun;
+      if (["pending", "running", "cancelled"].includes(run.status) || run.cancellationRequested)
+        continue;
+      await this.store.db.prepare("DELETE FROM metadata WHERE key=?").run(String(row.key));
+    }
+  }
   async recover(): Promise<void> {
     const errors: unknown[] = [];
+    try {
+      await this.liftFinishedFences();
+    } catch (error) {
+      errors.push(error);
+    }
     try {
       await this.sessions.recover();
     } catch (error) {

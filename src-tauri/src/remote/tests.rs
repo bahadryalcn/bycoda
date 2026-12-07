@@ -832,6 +832,27 @@ fn a_tunnel_host_refusal_keeps_an_ambiguous_request_outcome_unknown() {
     }
 }
 
+// Regression for #1853: a live but silent tunnel times out or cuts requests instead of
+// refusing them, and only "Machine is unreachable" used to probe it.
+#[test]
+fn timed_out_or_cut_requests_probe_the_tunnel() {
+    for silent in [
+        "RPC_TIMEOUT",
+        "RPC_HOST_UNAVAILABLE",
+        "RPC_CONNECTION_INTERRUPTED",
+    ] {
+        let error = format!("The host request did not complete [{silent}] (projects.list).");
+        assert!(super::tunnel_may_be_silent(&error), "{error}");
+    }
+    for other in [
+        "The host request did not complete [RPC_DNS] (projects.list).",
+        "The host request did not complete [RPC_PROTOCOL] (projects.list).",
+        "Host is not running on the machine. Start bycoda Host there, then reconnect.",
+    ] {
+        assert!(!super::tunnel_may_be_silent(other), "{other}");
+    }
+}
+
 #[test]
 fn a_host_that_accepts_a_command_then_disconnects_is_not_sent_it_again() {
     use std::io::{BufRead, BufReader};
@@ -895,6 +916,63 @@ fn a_host_that_accepts_a_command_then_disconnects_is_not_sent_it_again() {
     assert!(result.unwrap_err().contains("RPC_HOST_UNAVAILABLE"));
     assert_eq!(delivered.len(), 1);
     assert_eq!(delivered[0]["params"], command);
+}
+
+// #1845: a request sent over HTTP first because the WS lane keeps failing goes back to the
+// lane only when HTTP proves it never ran: a refused connection (Host restarting) or a
+// WS-only method such as `work.compose` that has no HTTP owner route.
+#[test]
+fn http_failures_that_prove_the_host_never_ran_the_request_go_back_to_the_ws_lane() {
+    use std::io::{BufRead, BufReader};
+    use std::{net::TcpListener, thread};
+
+    let refused = {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}", listener.local_addr().unwrap())
+    };
+    let error =
+        super::rpc(&refused, "fixture", Some("env"), "work.compose", json!({})).unwrap_err();
+    assert!(super::http_never_reached_owner(&error), "{error}");
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        for answer in ["Unsupported host method", "Workspace is busy"] {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut size = 0;
+            loop {
+                let mut line = String::new();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                if line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    size = value.trim().parse::<usize>().unwrap();
+                }
+            }
+            let mut body = vec![0; size];
+            reader.read_exact(&mut body).unwrap();
+            let body = json!({ "error": answer }).to_string();
+            write!(
+                reader.get_mut(),
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+    });
+    let unsupported =
+        super::rpc(&endpoint, "fixture", Some("env"), "work.compose", json!({})).unwrap_err();
+    assert!(
+        super::http_never_reached_owner(&unsupported),
+        "{unsupported}"
+    );
+    // A Host that ran the method and refused it is a definitive answer, not a miss.
+    let refusal =
+        super::rpc(&endpoint, "fixture", Some("env"), "work.compose", json!({})).unwrap_err();
+    assert!(!super::http_never_reached_owner(&refusal), "{refusal}");
+    server.join().unwrap();
 }
 
 #[test]
@@ -1238,6 +1316,15 @@ fn assistant_and_desktop_owner_routes_are_finite_and_not_shared_reads() {
     );
     assert_eq!(
         rpc_timeout("assistant.request", &json!({"op":"snapshot"})),
+        DEFAULT_RPC_TIMEOUT
+    );
+    // A whole preview file travels in one reply, so it outlasts a slow link.
+    assert!(
+        rpc_timeout("workspace.run", &json!({"command": "read_binary_file"}))
+            > std::time::Duration::from_secs(100)
+    );
+    assert_eq!(
+        rpc_timeout("workspace.run", &json!({"command": "read_file_info"})),
         DEFAULT_RPC_TIMEOUT
     );
 }

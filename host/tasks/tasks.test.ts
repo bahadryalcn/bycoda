@@ -3097,6 +3097,22 @@ describe("task verification", () => {
     expect((await s.task()).retryFeedback).toContain("unresolved");
     expect((await s.task()).retryFeedback).not.toContain("verified:");
   });
+  it("cuts a long incomplete-evidence note without splitting a surrogate pair", async () => {
+    // Only the unresolved second criterion is listed ("#2 ..."); the 2,000-unit cut of
+    // that list falls between the two halves of the emoji.
+    const second = `${"x".repeat(2000 - 1 - "#2 ".length)}🚀 tail`;
+    const s = await setup();
+    const started = await s.reviewing({
+      prompt: JSON.stringify({
+        ...JSON.parse(acceptancePrompt),
+        acceptance: ["The report covers the requested topic", second],
+      }),
+    });
+    await s.finish(started.reviewer!.sessionId!, acceptanceReply("unresolved"));
+    const task = await s.task();
+    expect(task.attemptHistory?.at(-1)?.note).toContain("Acceptance evidence is incomplete");
+    expect(JSON.stringify(task)).not.toMatch(/\\ud[89ab]/i);
+  });
   it("invalidates criterion evidence when the workspace changes during review", async () => {
     const s = await setup();
     const started = await s.reviewing({ prompt: acceptancePrompt });

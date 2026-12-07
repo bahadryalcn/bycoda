@@ -110,6 +110,9 @@ export function SettingsSaveBar({
   const running = useRef(false);
   const working = pending || busy;
   const dirty = changes.length > 0;
+  // Undoing the last change unmounts the list and its trigger without closing it; a later
+  // edit must not reopen it on its own and pull focus out of the field being edited.
+  if (!dirty && open) setOpen(false);
   // Every way to save (button, Retry, leave prompt) runs here, so a rejection is never unhandled.
   const save = () => saveSettings(onSave, running, setBusy, setFailure, notes, saveButton);
   const discard = () => {

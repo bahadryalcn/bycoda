@@ -503,7 +503,7 @@ pub(super) async fn worker(
             local_endpoints::contains(&shared.route.endpoint),
         );
         attempts = attempts.saturating_add(1);
-        shared.retry_wait(generation, category, delay);
+        shared.retry_wait(generation, category, delay, attempts);
         let delay = time::sleep(delay);
         tokio::pin!(delay);
         loop {
@@ -724,7 +724,12 @@ impl SubscriptionWork {
                             }
                         }
                     }
-                    Notice::Event { member, event } => {
+                    notice @ (Notice::Event { .. } | Notice::Evicted { .. }) => {
+                        let (member, event, isolated) = match notice {
+                            Notice::Event { member, event } => (member, event, false),
+                            Notice::Evicted { member, event } => (member, event, true),
+                            _ => unreachable!("only event notices reach this arm"),
+                        };
                         let Some((token, target, _, issuer)) = self.bindings.get(&member) else {
                             continue;
                         };
@@ -736,6 +741,7 @@ impl SubscriptionWork {
                                 &event,
                                 token,
                                 target,
+                                isolated,
                             )
                             .map_err(|category| (category, category != "overload"))?
                         {
@@ -1204,6 +1210,7 @@ impl SubscriptionWork {
                 let member = match notice {
                     Notice::Opened { member, .. }
                     | Notice::Event { member, .. }
+                    | Notice::Evicted { member, .. }
                     | Notice::Rejected { member } => member,
                 };
                 if let Some((_, target, _, _)) = self.bindings.get(member) {
@@ -1572,9 +1579,10 @@ async fn serve(
                                 tokio::spawn(async move {
                                     let Ok(permit) = slots.acquire_owned().await else { return; };
                                     if cancel.load(Ordering::Acquire) { return; }
-                                    let output = tokio::task::spawn_blocking(move || bulk::resolve(&route, &descriptor, deadline, &cancel,disclosure)).await.unwrap_or(Err("unavailable"));
+                                    // The permit travels inside the resolved value and is released
+                                    // with its process-wide budget, not when the result is queued.
+                                    let output = tokio::task::spawn_blocking(move || bulk::resolve(&route, &descriptor, deadline, &cancel,disclosure,Some(permit))).await.unwrap_or(Err("unavailable"));
                                     let _ = sender.send((id, output)).await;
-                                    drop(permit);
                                 });
                             },
                             Ok(None) => {

@@ -5,6 +5,7 @@ import {
   ownerFilingChoices,
   projectGroupIncludesWorkspaceRoot,
   projectGroupWorkspaceRoot,
+  projectGroupsReadable,
   reorderProjectGroups,
   saveProjectGroupAssignments,
   saveProjectGroups,
@@ -303,6 +304,8 @@ export function captureLocalGroupChanges(
   pathToProjectId: Record<string, string> = {},
   supportsWorkspaceLayout = true,
 ): void {
+  // A store that cannot be read says nothing about what the owner deleted: queue no tombstones.
+  if (!projectGroupsReadable()) return;
   applyWorkspaceLayouts(machineId);
   const localGroups = loadProjectGroups();
   const seen = loadSeen("seenGroups", machineId);

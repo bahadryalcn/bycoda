@@ -36,7 +36,10 @@ const readAgentDesktop = async () =>
     ? ((await bundledAgentDesktop()) ?? readDesktopHelper())
     : ((await readDesktopHelper()) ?? bundledAgentDesktop());
 const cuaPorts: Ports = {
-  read: async () => (await readCuaDriver()) ?? (await readCuaDriverBundle(packaged("cua-driver"))),
+  // A cached bundle that fails verification reads as not prepared, so Prepare can replace it.
+  read: async () =>
+    (await readCuaDriver().catch(() => undefined)) ??
+    (await readCuaDriverBundle(packaged("cua-driver"))),
   prepare: (options) =>
     prepareCuaDriver({
       signal: options.signal,

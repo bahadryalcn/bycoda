@@ -63,6 +63,39 @@ export function selectedOccurrence(before: string, text: string): number {
   return count;
 }
 
+const WHITESPACE = /\s+/g;
+
+/**
+ * Source offsets of the `occurrence`th non-overlapping match of a quote, or null. Selection text
+ * separates blocks with blank lines that Range text and `textContent` lack, so a quote across
+ * paragraphs never occurs in its source verbatim; it is matched with all whitespace ignored.
+ */
+export function quoteOffsets(
+  source: string,
+  text: string,
+  occurrence: number,
+): { start: number; end: number } | null {
+  const exact = source.includes(text);
+  // shortcut: such a quote's occurrence is counted verbatim at capture, so it is always 0 and a
+  // repeated cross-paragraph passage resolves to its first match; count whitespace-free if needed.
+  const needle = exact ? text : text.replace(WHITESPACE, "");
+  if (!needle) return null;
+  const positions: number[] = [];
+  const haystack = exact
+    ? source
+    : Array.from(source.matchAll(/\S/g), (match) => {
+        positions.push(match.index);
+        return match[0];
+      }).join("");
+  let offset = -needle.length;
+  for (let index = 0; index <= occurrence; index++) {
+    offset = haystack.indexOf(needle, offset + needle.length);
+    if (offset < 0) return null;
+  }
+  if (exact) return { start: offset, end: offset + needle.length };
+  return { start: positions[offset], end: positions[offset + needle.length - 1] + 1 };
+}
+
 /**
  * Copies the selection with its occurrence and response text read now. Null when the selected
  * text is gone, so the action refuses instead of acting on a stale location.

@@ -5,6 +5,7 @@ import { localHostRequest } from "../../connections/model/localHost";
 import type { UsageTurn } from "../../usage/public/usageAnalytics";
 import { setStatsChoice } from "./accountPrivacy";
 import { setAnonymousUsageEnabled, startAnonymousUsage } from "./anonymousUsage";
+import { dataTransfers } from "../../data-sharing";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../../connections/model/localHost", () => ({ localHostRequest: vi.fn() }));
@@ -78,6 +79,33 @@ it("requires separate consent and sends only measured post-consent daily aggrega
     setAnonymousUsageEnabled(false);
     await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
     expect(fetch).toHaveBeenCalledTimes(1);
+  } finally {
+    stop();
+  }
+});
+
+it("does not ask again for a window the owner declined to send", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(midnight - 1_000);
+  setStatsChoice("on");
+  const status = vi
+    .fn()
+    .mockResolvedValue({ configured: true, apiBaseUrl: "https://example.test" });
+  const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", fetch);
+  vi.mocked(localHostRequest).mockResolvedValue({ truncated: false, turns: [sample] });
+  vi.mocked(invoke).mockResolvedValue({ models: [] });
+  setAnonymousUsageEnabled(true);
+  const stop = startAnonymousUsage({ status }, true);
+  try {
+    await vi.advanceTimersByTimeAsync(20_000);
+    const review = dataTransfers.pending();
+    expect(review?.kind).toBe("tokens");
+    review!.decide(false, "user");
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(dataTransfers.pending()).toBeNull();
+    expect(status).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
   } finally {
     stop();
   }

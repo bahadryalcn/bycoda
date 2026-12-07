@@ -107,6 +107,13 @@ it("quotes POSIX CLI paths for the shell", async () => {
   );
 });
 
+it("quotes a Windows CLI path for Git Bash when the provider runs a POSIX shell", async () => {
+  const { mcpCliCommand } = await import("./mcpTransport");
+  const bridge = { command: "C:\\Program Files\\node.exe", args: ["C:\\b\\host.js"] };
+  expect(mcpCliCommand(bridge)).toBe("& 'C:\\Program Files\\node.exe' 'C:\\b\\host.js'");
+  expect(mcpCliCommand(bridge, true)).toBe("'C:\\Program Files\\node.exe' 'C:\\b\\host.js'");
+});
+
 const delegationSettings = {
   crossAdvisor: JSON.stringify({ harness: "codex", model: "codex:gpt-6.1-sol" }),
 };

@@ -113,6 +113,21 @@ it("announces an agent that finished while background commands keep running", as
   expect(calls("show_notification")).toHaveLength(1);
 });
 
+it("announces a turn that ended normally exactly once", async () => {
+  const working = { ...session({ busy: true }), id: "turn-end" };
+  await render([working], "other");
+  expect(calls("show_notification")).toEqual([]);
+
+  const done = { ...working, busy: false };
+  await render([done], "other");
+  expect(calls("show_notification")).toEqual([
+    expect.objectContaining({ sessionId: "turn-end", title: "Finished · app" }),
+  ]);
+  // A later render of the same idle turn says nothing new.
+  await render([{ ...done, title: "renamed" }], "other");
+  expect(calls("show_notification")).toHaveLength(1);
+});
+
 it("badges the taskbar for a session that needs input and clears it once viewed", async () => {
   const asking = session({
     busy: true,

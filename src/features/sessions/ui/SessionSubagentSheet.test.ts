@@ -3,6 +3,7 @@ import {
   act,
   Children,
   createElement,
+  Fragment,
   isValidElement,
   type ComponentProps,
   type ReactElement,
@@ -163,10 +164,18 @@ function lastSheet() {
   return fake.sheetProps[fake.sheetProps.length - 1] as {
     relay: SubagentRelay;
     composer?: ReactElement<ComponentProps<typeof SubagentChatComposer>>;
-    requests?: ReactElement<{ child: Session; composer?: { parentSessionId?: string } }>;
+    requests?: ReactElement<{ children: [ReactNode[], ReactElement | null] }>;
     onStop?: () => Promise<void>;
     onClose: () => void;
   };
+}
+
+/** The child's own Host owner, always the second slot of the sheet's requests fragment. */
+function ownRequests(sheet: Record<string, unknown> = lastSheet()) {
+  return (sheet.requests as ReturnType<typeof lastSheet>["requests"])?.props.children[1] as
+    | ReactElement<{ child: Session; composer?: { parentSessionId?: string } }>
+    | null
+    | undefined;
 }
 
 beforeEach(() => {
@@ -345,8 +354,10 @@ it("places the Host composer with its child owner and routes Stop there", async 
   const onStopSession = vi.fn();
   render(props({ onSubmitToSession, onStopSession, delegated: delegatedState("child-1") }));
   expect(lastSheet().composer).toBeUndefined();
-  expect(lastSheet().requests?.key).toBe("child-1");
-  expect(lastSheet().requests?.props).toMatchObject({
+  // Same fragment as when a nested agent waits, so the owner is never remounted.
+  expect(lastSheet().requests?.type).toBe(Fragment);
+  expect(ownRequests()?.key).toBe("child-1");
+  expect(ownRequests()?.props).toMatchObject({
     child: { id: "child-1" },
     composer: { name: expect.any(String) },
   });
@@ -412,7 +423,7 @@ it("connects a child Host owner only for its open panel or a pending Stop", () =
   render(props({ delegated: delegatedState("child-1", { agents }) }));
   const sheet = fake.sheetProps.at(-1)!;
   expect(sheet.agentRole).toBe("advisor");
-  expect((sheet.requests as { props: { child: Session } }).props.child.id).toBe("child-1");
+  expect(ownRequests(sheet)?.props.child.id).toBe("child-1");
   // Waiting and running children leave nothing in the parent pane.
   expect(fake.owners).toHaveLength(0);
   render(props({ delegated: delegatedState("child-1", { agents, isOpen: false }) }));
@@ -487,6 +498,63 @@ it("connects a closed Host child's owner only for Stop, then stops that child", 
   expect(stop).toHaveBeenCalledOnce();
   expect(onStopSession).not.toHaveBeenCalled();
   release();
+});
+
+it("stops the main turn at once when a delegated child's owner never connects", async () => {
+  vi.useFakeTimers();
+  const binding = {
+    kind: "local-host" as const,
+    machineId: "m",
+    environmentId: "e",
+    projectId: "p",
+    sessionId: "child-1",
+    authorityGeneration: null,
+    created: true,
+  };
+  const marker = JSON.stringify({
+    parentSessionId: "parent",
+    runId: "r",
+    kind: "subagent",
+    model: "m",
+    startedAt: 1,
+  });
+  fake.sessions.set(
+    "parent",
+    child({ id: "parent", hostBinding: { ...binding, sessionId: "parent" } }),
+  );
+  fake.sessions.set(
+    "child-1",
+    child({ busy: true, hostBinding: binding, modelSettings: { delegationParent: marker } }),
+  );
+  let stopAll!: () => Promise<void>;
+  const onStop = vi.fn();
+  function Probe() {
+    stopAll = useDockActions({
+      sessionId: "parent",
+      blocks: [],
+      busy: true,
+      perItemStop: false,
+      stopBackground: async () => undefined,
+      onStop,
+      onSubmitToSession: () => true,
+      native: { open: vi.fn(), close: vi.fn() },
+      btwOpen: false,
+    }).stopDockAll;
+    return null;
+  }
+  try {
+    act(() => root.render(createElement(Probe)));
+    let stopped!: Promise<void>;
+    act(() => {
+      stopped = stopAll();
+    });
+    const outcome = expect(stopped).rejects.toThrow("unavailable or inaccessible");
+    expect(onStop).toHaveBeenCalledWith("parent");
+    await act(async () => vi.advanceTimersByTime(8_000));
+    await outcome;
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("shows a delegated child's card in the transcript from its sheet", () => {

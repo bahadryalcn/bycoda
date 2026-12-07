@@ -136,6 +136,28 @@ describe("syncLock", () => {
     expect(takeOutbox(MACHINE).some((entry) => entry.table === "lock")).toBe(false);
   });
 
+  it("never pushes a removal while the stored lock setting is unreadable", () => {
+    markPulled(MACHINE, [
+      {
+        table: "lock",
+        id: "lock",
+        rev: 1,
+        value: {
+          record: {
+            v: 1,
+            alg: "PBKDF2-SHA256",
+            iterations: 600_000,
+            salt: VALID_SALT,
+            hash: VALID_HASH,
+          },
+        },
+      },
+    ]);
+    localStorage.setItem("bycoda.groupLock", "{ damaged");
+    captureLocalLockChanges(MACHINE);
+    expect(takeOutbox(MACHINE).some((entry) => entry.table === "lock")).toBe(false);
+  });
+
   it("pushes a null record as a deliberate removal after a lock was known", () => {
     markPulled(MACHINE, [
       {

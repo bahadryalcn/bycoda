@@ -58,6 +58,34 @@ export function railSessions(
   );
 }
 
+/** `railSessions` for lists that change one project at a time: a project whose list and
+ * freshness are unchanged keeps its row objects, and `changed` says whether anything the rail
+ * shows moved, so a failure count or an identical poll costs no rebuild and no new snapshot. */
+export function createRailSessionsProjector(): (
+  lists: ReadonlyMap<string, { list: readonly HostSessionSummary[]; fresh: boolean }>,
+) => { sessions: RemoteRailSession[]; changed: boolean } {
+  type Held = { list: readonly HostSessionSummary[]; fresh: boolean; rows: RemoteRailSession[] };
+  let cache = new Map<string, Held>();
+  return (lists) => {
+    const next = new Map<string, Held>();
+    for (const [project, { list, fresh }] of lists) {
+      const held = cache.get(project);
+      next.set(
+        project,
+        held && held.list === list && held.fresh === fresh
+          ? held
+          : { list, fresh, rows: railSessions(new Map([[project, { list, fresh }]])) },
+      );
+    }
+    const before = [...cache.values()];
+    const after = [...next.values()];
+    const changed =
+      before.length !== after.length || after.some((entry, index) => entry !== before[index]);
+    cache = next;
+    return { sessions: after.flatMap((entry) => entry.rows), changed };
+  };
+}
+
 /** Host sessions no open tab has loaded; a loaded one is already in the app's session state.
  * While a tab creates its host session (`creating`), the host lists that session
  * before the tab is bound to it: any session of that project the create did not

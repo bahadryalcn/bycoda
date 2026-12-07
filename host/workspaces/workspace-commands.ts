@@ -674,7 +674,13 @@ export class WorkspaceCommands {
           input.repository,
         );
       case "git_history":
-        return await this.gitHistory(input.cwd, input.limit, input.all === true, input.skip);
+        return await this.gitHistory(
+          input.cwd,
+          input.limit,
+          input.all === true,
+          input.skip,
+          input.revision,
+        );
       case "git_commit_files":
         return await this.gitCommitFiles(input.cwd, input.sha);
       case "git_commit_file_diff":
@@ -1058,7 +1064,8 @@ export class WorkspaceCommands {
     const decode = (bytes: Buffer) => {
       if (bytes.includes(0)) throw new Error("Binary files cannot be edited.");
       try {
-        return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        // ignoreBOM keeps a leading byte-order mark in the text, so a save writes it back.
+        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
       } catch {
         throw new Error("File is not valid UTF-8.");
       }
@@ -1497,6 +1504,7 @@ export class WorkspaceCommands {
       }
       await this.verifyExpectedPath(sourceRoot, from, source, expectedHash);
       if (authorized && !(await authorized())) throw new Error("Room file authority revoked.");
+      // verbatimSymlinks keeps relative link targets as written, so the copy stays self-contained.
       await cp(source, to, {
         recursive: true,
         errorOnExist: true,
@@ -1801,9 +1809,24 @@ export class WorkspaceCommands {
     return resolved.trim();
   }
 
-  private async gitHistory(cwd: unknown, limit: unknown, all: boolean, skip?: unknown) {
+  /** `revision` walks from that one ref or commit instead, so its tip comes first. */
+  private async gitHistory(
+    cwd: unknown,
+    limit: unknown,
+    all: boolean,
+    skip?: unknown,
+    revision?: unknown,
+  ) {
     const count = Number.isSafeInteger(limit) ? Math.min(5000, Math.max(1, Number(limit))) : 200;
     const offset = Number.isSafeInteger(skip) ? Math.max(0, Number(skip)) : 0;
+    if (
+      revision !== undefined &&
+      (typeof revision !== "string" ||
+        !revision ||
+        revision.startsWith("-") ||
+        /[\s\p{Cc}]/u.test(revision))
+    )
+      throw new Error("Invalid revision");
     const [head, upstream, index, refs] = await Promise.all([
       this.gitCommand(cwd, ["rev-parse", "--verify", "HEAD"]).catch(() => ""),
       this.gitCommand(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]).catch(() => ""),
@@ -1819,9 +1842,16 @@ export class WorkspaceCommands {
     const headSha = head.trim() || null;
     if (!headSha) return { head: null, commits: [] };
     // Not `--all`: that would pull in `refs/stash` and its index commits.
-    const tips = all ? ["HEAD", "--branches", "--remotes", "--tags"] : ["HEAD"];
-    if (!all && upstream.trim()) tips.push("@{upstream}");
-    if (!all && index.defaultBranch && index.remote) {
+    // `--` keeps a revision from being read as a path.
+    const tips =
+      typeof revision === "string"
+        ? [revision, "--"]
+        : all
+          ? ["HEAD", "--branches", "--remotes", "--tags"]
+          : ["HEAD"];
+    const scoped = !all && typeof revision !== "string";
+    if (scoped && upstream.trim()) tips.push("@{upstream}");
+    if (scoped && index.defaultBranch && index.remote) {
       const defaultRef = `refs/remotes/origin/${index.defaultBranch}`;
       const exists = await this.gitCommand(cwd, ["rev-parse", "--verify", defaultRef]).then(
         () => true,
@@ -1849,34 +1879,45 @@ export class WorkspaceCommands {
     );
     const range = parent ? [parent, sha] : ["--root", sha];
     const diffTree = (mode: string) =>
-      this.gitCommand(cwd, ["diff-tree", "--no-commit-id", "--no-renames", mode, "-r", ...range]);
+      // -z prints real, unquoted names; without it Git octal-escapes every non-ASCII byte.
+      this.gitCommand(cwd, [
+        "diff-tree",
+        "--no-commit-id",
+        "--no-renames",
+        mode,
+        "-r",
+        "-z",
+        ...range,
+      ]);
     const [names, stats] = await Promise.all([diffTree("--name-status"), diffTree("--numstat")]);
     const counts = new Map(
       stats
-        .split("\n")
+        .split("\0")
         .filter(Boolean)
-        .map((line) => {
-          const [added, removed, path] = line.split("\t");
+        .map((record) => {
+          const [added, removed, ...path] = record.split("\t");
           return [
-            path,
+            path.join("\t"),
             { additions: Number(added) || 0, deletions: Number(removed) || 0 },
           ] as const;
         }),
     );
-    return names
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => {
-        const [code, relativePath] = line.split("\t");
-        return {
-          path: relativePath,
-          relative: relativePath,
-          status: code === "A" ? "added" : code === "D" ? "deleted" : "modified",
-          ...(counts.get(relativePath) ?? { additions: 0, deletions: 0 }),
-          staged: false,
-          unstaged: false,
-        };
+    // Name-status records are a status field and then its path, both NUL-terminated.
+    const fields = names.split("\0");
+    const files = [];
+    for (let index = 0; index + 1 < fields.length; index += 2) {
+      const code = fields[index];
+      const relativePath = fields[index + 1];
+      files.push({
+        path: relativePath,
+        relative: relativePath,
+        status: code === "A" ? "added" : code === "D" ? "deleted" : "modified",
+        ...(counts.get(relativePath) ?? { additions: 0, deletions: 0 }),
+        staged: false,
+        unstaged: false,
       });
+    }
+    return files;
   }
 
   private async gitCommitFileDiff(cwd: unknown, shaInput: unknown, input: unknown) {

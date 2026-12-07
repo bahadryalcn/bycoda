@@ -170,6 +170,53 @@ it("retains an uncertain original request and inspects it without issuing again"
     vi.unstubAllGlobals();
   }
 });
+it("releases the retained request when the target proves no grant exists", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
+  invoke.mockReset();
+  invoke
+    .mockRejectedValueOnce(new Error("connection lost"))
+    .mockResolvedValueOnce({ state: "unknown" });
+  const container = document.createElement("div"),
+    root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(AssistantRemoteAccess, {
+          threadId: "unknown-room",
+          environmentId: "origin",
+          sourceStatus: "registered",
+          open: true,
+          onClose: () => {},
+        }),
+      ),
+    );
+    const select = container.querySelector("select")!;
+    await act(async () => {
+      select.value = "remote";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const input = container.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "project",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const button = (label: string) =>
+      [...container.querySelectorAll("button")].find((item) => item.textContent === label)!;
+    await act(async () => button("Connect").click());
+    expect(button("Connect").disabled).toBe(true);
+    await act(async () => button("Inspect request").click());
+    expect(button("Connect").disabled).toBe(false);
+    expect(localStorage.length).toBe(0);
+  } finally {
+    await act(async () => root.unmount());
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  }
+});
 it("keeps prepared project IDs separate for each Room during view switches", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div"),

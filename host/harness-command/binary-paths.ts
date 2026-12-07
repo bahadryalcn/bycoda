@@ -4,7 +4,11 @@ import type {
   HarnessBinaryPathsResult,
   HarnessBinaryProvider,
 } from "../../src/shared/model/host-contracts/harness-command";
-import { configuredBinary, readProviderBinaryOverrides } from "../providers/provider-binary";
+import {
+  configuredBinary,
+  readProviderBinaryFile,
+  readProviderBinaryOverrides,
+} from "../providers/provider-binary";
 import { writeFileAtomic } from "../storage/atomic-write";
 
 /**
@@ -29,17 +33,22 @@ export class ProviderBinaryPaths {
   /** Validates like a configured binary, then stores or (null) clears the override. */
   save(provider: HarnessBinaryProvider, path: string | null): Promise<HarnessBinaryPathsResult> {
     const work = this.queue.then(async () => {
-      const saved = (await readProviderBinaryOverrides(this.directory)) as HarnessBinaryPaths;
+      // A file that does not parse throws here, so a save never replaces the owner's entries;
+      // entries this Host does not know are written back unchanged.
+      const file = await readProviderBinaryFile(this.directory);
       const value = path?.trim();
       if (value) {
         await configuredBinary(provider, value, true);
-        saved[provider] = value;
-      } else delete saved[provider];
+        file[provider] = value;
+      } else delete file[provider];
       await writeFileAtomic(
         join(this.directory, "provider-binaries.json"),
-        `${JSON.stringify(saved, null, 2)}\n`,
+        `${JSON.stringify(file, null, 2)}\n`,
       );
-      return { saved, active: { ...this.active() } };
+      return {
+        saved: (await readProviderBinaryOverrides(this.directory)) as HarnessBinaryPaths,
+        active: { ...this.active() },
+      };
     });
     // Later saves still run after a failed one.
     this.queue = work.catch(() => undefined);

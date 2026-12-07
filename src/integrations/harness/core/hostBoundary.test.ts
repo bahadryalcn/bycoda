@@ -25,6 +25,10 @@ import type {
 } from "../../../shared/model/host-contracts/provider-operation";
 import { catalogModelsFor } from "../../../features/sessions/model/models";
 import { fetchCodexRateLimits } from "../../../features/providers/model/rateLimitsFetch";
+import {
+  saveProviderAccount,
+  setDefaultProviderAccount,
+} from "../../../features/providers/model/providerAccounts";
 import { fetchGrokRateLimits } from "../providers/grok/grokQuota";
 import { discoverPiSkills } from "../providers/pi/piSkills";
 import { loginHarness, HarnessLoginError } from "./auth";
@@ -175,8 +179,37 @@ describe("provider work from the window", () => {
     });
     const probed = await refreshHarnessCatalogsStrict(["codex"], { force: true });
     expect([...probed]).toEqual(["codex"]);
-    expect(host.started).toEqual([{ name: "catalog.refresh", harness: "codex" }]);
+    expect(host.started).toEqual([
+      { name: "catalog.refresh", harness: "codex", accountId: "default" },
+    ]);
     expect(catalogModelsFor("codex").map((model) => model.id)).toContain("codex:host-model");
+  });
+
+  it("names the owner's default account to the Host's catalog probe", async () => {
+    // The Host cannot read the window's account list, so the probe must carry the account.
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+      removeItem: (key: string) => stored.delete(key),
+    });
+    vi.stubGlobal("window", { dispatchEvent: () => true });
+    try {
+      saveProviderAccount({ id: "work", provider: "claude", label: "Work" });
+      setDefaultProviderAccount("claude", "work");
+      host.script = () => ({
+        result: {
+          live: true,
+          models: [{ id: "claude:host", harness: "claude", name: "Host", nativeId: "host" }],
+        },
+      });
+      await refreshHarnessCatalogsStrict(["claude"], { force: true });
+      expect(host.started).toEqual([
+        { name: "catalog.refresh", harness: "claude", accountId: "work" },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("runs a one-shot prompt on the Host, streams its events and stops it on cancel", async () => {

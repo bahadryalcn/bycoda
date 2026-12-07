@@ -3,12 +3,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setNativePollingWindow } from "../../../shared/lib/foregroundPolling";
 
 const host = vi.hoisted(() => ({
-  rows: new Map<string, { summary: { status?: string; needsInput?: boolean } }>(),
+  rows: new Map<string, { summary: Record<string, unknown> }>(),
+  revision: 7,
   listeners: new Set<() => void>(),
   refresh: vi.fn(async () => undefined),
 }));
 vi.mock("../../connections/public/localHost", () => ({
-  localHostRevision: () => 7,
+  localHostRevision: () => host.revision,
   localHostSessionRows: () => host.rows,
   refreshLocalHostSessions: host.refresh,
   subscribeLocalHost: (listener: () => void) => {
@@ -17,9 +18,15 @@ vi.mock("../../connections/public/localHost", () => ({
   },
   whenLocalHostIndexed: async () => undefined,
 }));
-vi.mock("./sessionStore", () => ({ hostRowSummary: (row: { summary: unknown }) => row.summary }));
+const summaryOf = vi.hoisted(() => vi.fn((row: { summary: unknown }) => row.summary));
+vi.mock("./sessionStore", () => ({ hostRowSummary: summaryOf }));
 
-import { sessionListRevision, watchSessionListFeed } from "./sessionListFeed";
+import {
+  countSessions,
+  listSessionPage,
+  sessionListRevision,
+  watchSessionListFeed,
+} from "./sessionListFeed";
 
 const indexChanged = () => {
   for (const listener of host.listeners) listener();
@@ -123,4 +130,27 @@ it("slows down once the user has been away, unless a conversation is working or 
   await vi.advanceTimersByTimeAsync(16_000);
   expect(rereads() - quiet).toBe(2);
   stop();
+});
+
+it("builds and sorts the row summaries once per Host revision for every page and count", async () => {
+  host.rows.clear();
+  host.revision = 100;
+  for (const [id, at] of [
+    ["a", 10],
+    ["b", 30],
+    ["c", 20],
+  ] as const)
+    host.rows.set(id, { summary: { id, cwd: "/p", updatedAt: at, title: id } });
+  summaryOf.mockClear();
+  const query = { pinned: false };
+  const first = await listSessionPage({ ...query, limit: 2 }, null);
+  expect(first.rows.map((row) => row.id)).toEqual(["b", "c"]);
+  const second = await listSessionPage({ ...query, limit: 2 }, first.nextCursor);
+  expect(second.rows.map((row) => row.id)).toEqual(["a"]);
+  expect((await countSessions(query)).total).toBe(3);
+  expect(summaryOf).toHaveBeenCalledTimes(3);
+  host.revision = 101;
+  await listSessionPage(query, null);
+  expect(summaryOf).toHaveBeenCalledTimes(6);
+  host.revision = 7;
 });

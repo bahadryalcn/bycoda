@@ -87,7 +87,8 @@ export function useWorkspaceKeyboardShortcuts({
       const terminalTarget = e.target instanceof Element ? e.target : null;
       if (terminalTarget?.closest("[data-terminal-tools]")) return;
       const inTerminal = terminalTarget?.closest(".bycoda-terminal");
-      if (inTerminal && (isTerminalLayoutInput(e, IS_MAC) || terminalToolShortcut(e))) return;
+      if (inTerminal && (isTerminalLayoutInput(e, IS_MAC) || terminalToolShortcut(e, true, IS_MAC)))
+        return;
       const customCommand = matchCustomKeybinding(e);
       // Plain Ctrl+letter is readline input in a focused terminal. Only a chord
       // the owner explicitly recorded still reaches the app from there.

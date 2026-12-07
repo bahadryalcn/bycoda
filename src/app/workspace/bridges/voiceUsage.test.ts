@@ -191,7 +191,7 @@ describe("voice usage tools", () => {
             model: ["gpt-5"],
             project: [],
             group: [],
-            machine: [],
+            machine: ["local"],
           },
           metric: "cost",
           resolution: "day",

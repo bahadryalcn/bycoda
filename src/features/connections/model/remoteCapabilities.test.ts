@@ -22,6 +22,19 @@ it("tells an old host from a new one, and unknown from both", () => {
   expect(remoteSupports(remotePath("env-b", "/x"), GIT_ACTIONS)).toBe(false);
 });
 
+// #1858: a capability change on one machine restarted every machine's rail channels.
+it("keys session effects only on the capabilities they read, for the machines they reach", async () => {
+  const { sessionCapabilityKey } = await import("./connections");
+  recordRemoteCapabilities("env-k1", ["machine.changes"]);
+  recordRemoteCapabilities("env-k2", ["workspace.run"]);
+  const key = sessionCapabilityKey(["env-k1"]);
+  recordRemoteCapabilities("env-k2", ["workspace.run", "group.lock"]);
+  recordRemoteCapabilities("env-k1", ["machine.changes", "group.lock"]);
+  expect(sessionCapabilityKey(["env-k1"])).toBe(key);
+  recordRemoteCapabilities("env-k1", ["machine.changes", "transport.ws.sessions.v2"]);
+  expect(sessionCapabilityKey(["env-k1"])).not.toBe(key);
+});
+
 it("reads capabilities from the machine", async () => {
   const { invoke } = await import("@tauri-apps/api/core");
   vi.mocked(invoke).mockImplementation(async (command: string) => {

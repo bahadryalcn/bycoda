@@ -235,6 +235,20 @@ it.each<[string, object | undefined, boolean]>([
   expect(await listAllHostFiles(root)).toEqual({ paths: ["a.txt"], complete });
 });
 
+it("still lists files when the index listing for gitlinks overflows its buffer", async () => {
+  const root = await repo();
+  api.exec.mockImplementation(async (_file: string, args: string[]) => {
+    if (args.includes("check-ignore")) throw Object.assign(new Error("No"), { code: 1 });
+    if (args.includes("--stage"))
+      throw Object.assign(new RangeError("stdout maxBuffer length exceeded"), {
+        code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+      });
+    if (args.includes("--is-inside-work-tree")) return { stdout: "true", stderr: "" };
+    return { stdout: args.includes("--others") ? "a.txt\0" : "", stderr: "" };
+  });
+  expect(await listAllHostFiles(root)).toEqual({ paths: ["a.txt"], complete: false });
+});
+
 it("keeps a file list incomplete when Git could not say where the folder is", async () => {
   const root = await repo();
   api.exec.mockImplementation(async (_file: string, args: string[]) => {

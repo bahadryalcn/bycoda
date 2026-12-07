@@ -45,6 +45,13 @@ export function XListActions({ account, client, disabled }: Props) {
     read.write("lists", async () => {
       setLists(await client.request<Lists>("x.lists", { accountId: account.id }));
     });
+  const loadMoreLists = (cursor: string) =>
+    read.write("moreLists", async () => {
+      const page = await client.request<Lists>("x.lists", { accountId: account.id, cursor });
+      setLists((current) =>
+        current ? { items: [...current.items, ...page.items], next: page.next } : page,
+      );
+    });
   const loadMembers = (list: List) =>
     read.write("members", async () => {
       const page = await client.request<Members>("x.lists", {
@@ -52,6 +59,19 @@ export function XListActions({ account, client, disabled }: Props) {
         listId: list.id,
       });
       setMembers({ list, page });
+    });
+  const loadMoreMembers = (list: List, cursor: string) =>
+    read.write("moreMembers", async () => {
+      const page = await client.request<Members>("x.lists", {
+        accountId: account.id,
+        listId: list.id,
+        cursor,
+      });
+      setMembers((current) =>
+        current?.list.id === list.id
+          ? { list, page: { items: [...current.page.items, ...page.items], next: page.next } }
+          : current,
+      );
     });
   const create = async () => {
     const done = await x.apply({
@@ -253,6 +273,20 @@ export function XListActions({ account, client, disabled }: Props) {
                       ))}
                     </ul>
                   )}
+                  {members.page.next ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="self-start"
+                      disabled={busy}
+                      loading={read.is("moreMembers")}
+                      onClick={() =>
+                        void loadMoreMembers(list, members.page.next!).catch(() => undefined)
+                      }
+                    >
+                      {t("Load more")}
+                    </Button>
+                  ) : null}
                   <div className="social-x-toolbar">
                     <TextField
                       label={t("User ID")}
@@ -281,6 +315,18 @@ export function XListActions({ account, client, disabled }: Props) {
             </Surface>
           ))}
         </ul>
+      ) : null}
+      {lists?.next ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="self-start"
+          disabled={busy}
+          loading={read.is("moreLists")}
+          onClick={() => void loadMoreLists(lists.next!).catch(() => undefined)}
+        >
+          {t("Load more")}
+        </Button>
       ) : null}
       <div className="social-x-toolbar">
         <TextField

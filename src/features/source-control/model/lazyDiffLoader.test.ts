@@ -157,6 +157,17 @@ describe("createLazyDiffLoader", () => {
     expect(snapshots.at(-1)?.get("f1")).toBe("f1:a:-");
   });
 
+  it("refresh during a first load reloads the body once that load finishes", async () => {
+    const { loader, started, finish } = setup({ concurrency: 1, eagerCount: 1 });
+    loader.setItems(items(1));
+    await settle();
+    expect(started).toEqual(["f0"]);
+    loader.setItems(items(1), { refresh: true });
+    await finish("f0");
+    await settle();
+    expect(started).toEqual(["f0", "f0"]);
+  });
+
   it("drops bodies of files that left the list and ignores their late results", async () => {
     const { loader, needed, finish, frame, snapshots } = setup({ concurrency: 4, eagerCount: 0 });
     needed.add("f0");

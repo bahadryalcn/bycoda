@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  flush: vi.fn<() => Promise<void>>(),
+  flush: vi.fn<(root?: string) => Promise<void>>(),
   invoke: vi.fn<(command: string, args?: unknown) => Promise<unknown>>(),
   hostRequest: vi.fn<(method: string, params?: unknown, fresh?: boolean) => Promise<unknown>>(),
 }));
@@ -11,7 +11,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,
 }));
 vi.mock("../../files/public/editorDraftFlush", () => ({
-  flushEditorDrafts: () => mocks.flush(),
+  flushEditorDrafts: (root?: string) => mocks.flush(root),
 }));
 vi.mock("../../connections/public/localHost", () => ({
   ensureLocalHostProject: async () => ({ id: "project" }),
@@ -44,6 +44,8 @@ describe("worktree removal hands pending editor text to the Host first", () => {
     await expect(reviewWorktreeRemoval("/repo", "/repo-wt")).rejects.toThrow(FLUSH_FAILED);
     expect(mocks.invoke).not.toHaveBeenCalled();
     expect(mocks.hostRequest).not.toHaveBeenCalled();
+    // Only files open in the removed worktree can stop it.
+    expect(mocks.flush.mock.calls).toEqual([["/repo-wt"], ["/repo-wt"], ["/repo-wt"]]);
   });
 
   it("flushes before the native orchestration removal runs", async () => {

@@ -165,8 +165,9 @@ DPAPI (CurrentUser), macOS Keychain or Linux Secret Service. There is no plainte
 fallback. A locked or missing key preserves existing credentials and fails the
 operation. Renewal runs for X, YouTube, TikTok, Snapchat, LinkedIn and Reddit with a valid refresh token,
 without changing scopes. Instagram Login exchanges its short-lived token for a
-long-lived token and renews it near expiry. Facebook has no refresh hook (see Open
-questions). Expired, revoked or scope-changed connections require reconnection.
+long-lived token and renews it near expiry. Facebook renews its Page token near expiry
+with `fb_exchange_token` and keeps it only while `/me` is still the connected Page (see
+Open questions). Expired, revoked or scope-changed connections require reconnection.
 
 #### X
 
@@ -1060,8 +1061,10 @@ They are not verified as fixed.
   confirmed removed in every path.
 - **Bot token storage (Telegram).** The token module is vault-first. The dispatcher still
   reads the host environment value.
-- **Token refresh coverage.** Facebook has no refresh hook, so its API tokens are not renewed
-  by the Host's due-refresh sweep. LinkedIn and Reddit refresh are scheduled.
+- **Token refresh coverage.** Facebook Page tokens are renewed by the Host's due-refresh
+  sweep through `fb_exchange_token`; it is not verified live that Meta returns a long-lived
+  Page token there, and a failed renewal asks the owner to reconnect. LinkedIn and Reddit
+  refresh are scheduled.
 - **Session-agent and AI program activation.** The autonomous program dispatch path is in
   source. End-to-end use with an autonomous account is not verified.
 

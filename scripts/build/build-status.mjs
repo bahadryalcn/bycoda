@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { normalizedWindowsBinaryHash } from "../release/windows-installer.mjs";
 import { parseBuildIdentity, readBuildIdentity, sourceIdentity } from "./build-info.mjs";
 
 const unknown = "source identity unknown";
@@ -60,20 +61,16 @@ async function installedComponent(hostDir, component) {
   )
     return { state, sourceIdentity: unknown, buildIdentity: null };
   try {
-    let bytes = await readFile(receipt.binaryPath);
-    if (receipt.binaryHashKind === "tauri-normalized-sha256") {
-      const marker = Buffer.from("__TAURI_BUNDLE_TYPE_VAR_");
-      const index = bytes.indexOf(marker);
-      if (index < 0 || bytes.indexOf(marker, index + 1) !== -1)
-        throw new Error("Unknown executable");
-      const offset = index + marker.length;
-      if (!["UNK", "NSS"].includes(bytes.subarray(offset, offset + 3).toString()))
-        throw new Error("Unknown bundle");
-      bytes = Buffer.from(bytes);
-      bytes.write("UNK", offset);
-    } else if (receipt.binaryHashKind !== "sha256") throw new Error("Unknown hash");
-    if (createHash("sha256").update(bytes).digest("hex") !== receipt.binaryHash)
-      throw new Error("Binary changed");
+    const bytes = await readFile(receipt.binaryPath);
+    let digest;
+    // The installer writes this kind after clearing the PE checksum and Authenticode signature,
+    // so a locally signed executable must be normalized the same way.
+    if (receipt.binaryHashKind === "tauri-normalized-sha256")
+      digest = normalizedWindowsBinaryHash(bytes);
+    else if (receipt.binaryHashKind === "sha256")
+      digest = createHash("sha256").update(bytes).digest("hex");
+    else throw new Error("Unknown hash");
+    if (digest !== receipt.binaryHash) throw new Error("Binary changed");
     return { state, sourceIdentity: "verified installed binary", buildIdentity: identity };
   } catch {
     return { state, sourceIdentity: unknown, buildIdentity: null };

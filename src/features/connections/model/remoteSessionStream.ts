@@ -1,4 +1,5 @@
 import type { Block } from "../../sessions";
+import { registerStreamingBlockUpdate } from "../../sessions/public/stableBlocks";
 import type { HostSession } from "./protocol";
 
 type Listener = () => void;
@@ -88,6 +89,7 @@ export class RemoteSessionStream {
   #frame: number | undefined;
   #pending: { next: HostSession; publish: (next: HostSession) => boolean } | undefined;
   #actionSnapshot: HostSession | undefined;
+  #projected: { project: TranscriptProjection; input: Block[]; output: Block[] } | undefined;
 
   constructor(initial: HostSession | undefined) {
     this.#current = this.#pane = this.#actionSnapshot = initial;
@@ -151,11 +153,33 @@ export class RemoteSessionStream {
     const live = next.session.blocks;
     if (previous?.length === live.length && live.every((block, index) => block === previous[index]))
       return;
-    this.#setTranscript(
-      changed.size
-        ? (blocks) => blocks.map((block) => changed.get(block) ?? block)
-        : unchangedTranscript,
-    );
+    this.#setTranscript(changed.size ? this.#streamedProjection(changed) : unchangedTranscript);
+  }
+
+  /**
+   * One output per input array, so a re-render without new text keeps its array, and a frame
+   * that changed one streamed block records the lineage the transcript's streaming caches read.
+   */
+  #streamedProjection(changed: Map<Block, Block>): TranscriptProjection {
+    const project: TranscriptProjection = (blocks) => {
+      const memo = this.#projected;
+      if (memo?.project === project && memo.input === blocks) return memo.output;
+      // The array the transcript received for this input on the previous frame.
+      const previous = memo?.input === blocks ? memo.output : blocks;
+      let output = blocks.map((block) => changed.get(block) ?? block);
+      let index = -1;
+      let differences = 0;
+      for (let at = 0; at < output.length && differences < 2; at++)
+        if (output[at] !== previous[at]) {
+          index = at;
+          differences++;
+        }
+      if (!differences) output = previous;
+      else if (differences === 1) registerStreamingBlockUpdate(previous, output, index, "text");
+      this.#projected = { project, input: blocks, output };
+      return output;
+    };
+    return project;
   }
 
   cancel() {

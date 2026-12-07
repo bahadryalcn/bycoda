@@ -499,3 +499,33 @@ it("clears a saved new-server draft so the next add form starts empty", async ()
   )!;
   expect((document.getElementById(host.htmlFor) as HTMLInputElement).value).toBe("");
 });
+it("shows the saved values when a server returns to an earlier name and endpoint", async () => {
+  vi.mocked(saveSshConnection).mockResolvedValue(legacy);
+  const hostField = () => {
+    const label = [...document.querySelectorAll("label")].find(
+      (labelElement) => labelElement.textContent?.replace("*", "").trim() === "Hostname",
+    )!;
+    return document.getElementById(label.htmlFor) as HTMLInputElement;
+  };
+  await act(async () =>
+    root.render(
+      createElement(SshServerEditor, { server: legacy, onClose: vi.fn(), onSaved: vi.fn() }),
+    ),
+  );
+  await input("Hostname", "moved.invalid");
+  await act(async () =>
+    document
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  expect(saveSshConnection).toHaveBeenCalledTimes(1);
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  // The record was edited back, so its name and endpoint equal the first state again.
+  await act(async () =>
+    root.render(
+      createElement(SshServerEditor, { server: legacy, onClose: vi.fn(), onSaved: vi.fn() }),
+    ),
+  );
+  expect(hostField().value).toBe("destination.invalid");
+});

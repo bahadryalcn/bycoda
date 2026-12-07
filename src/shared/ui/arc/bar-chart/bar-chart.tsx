@@ -26,6 +26,7 @@ import {
   type MotionValue,
   type Variants,
 } from "motion/react";
+import { useT } from "../../../i18n";
 import { motionTokens } from "../lib/motion-tokens";
 import { scaleFor } from "./scale";
 import styles from "./bar-chart.module.css";
@@ -558,6 +559,7 @@ export function BarChart({
   legend = true,
   onActiveChange,
 }: BarChartProps) {
+  const t = useT();
   const reduced = useReducedMotionSafe();
   const figure = useRef<HTMLElement>(null);
   const plot = useRef<HTMLDivElement>(null);
@@ -782,7 +784,7 @@ export function BarChart({
           .map((value, lane) => `${seriesName(lane) ?? lane + 1} ${formatValue(value)}${suffix}`)
           .join(", ")}`
       : `${reading.label}: ${formatValue(reading.value)}${suffix}`
-    : "No data";
+    : t("No data");
   const highest = data.reduce<BarChartDatum | null>(
     (best, item) => (!best || item.value > best.value ? item : best),
     null,
@@ -791,7 +793,20 @@ export function BarChart({
     (best, item) => (!best || item.value < best.value ? item : best),
     null,
   );
-  const summary = `${label}, ${period}. ${averageLabel} ${formatValue(average)}${suffix}.${highest ? ` Highest ${highest.label}, ${formatValue(highest.value)}${suffix}.` : ""}${lowest && lowest !== highest ? ` Lowest ${lowest.label}, ${formatValue(lowest.value)}${suffix}.` : ""}`;
+  const summary = [
+    `${label}, ${period}. ${averageLabel} ${formatValue(average)}${suffix}.`,
+    highest
+      ? t("Highest {p0}, {p1}.", {
+          p0: highest.label,
+          p1: `${formatValue(highest.value)}${suffix}`,
+        })
+      : "",
+    lowest && lowest !== highest
+      ? t("Lowest {p0}, {p1}.", { p0: lowest.label, p1: `${formatValue(lowest.value)}${suffix}` })
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const shown = inView || reduced;
   // Grouped bars compare series against each other, so no single average line crosses them.
   const averageLine = showAverage && (!groupedBars || stackedBars);

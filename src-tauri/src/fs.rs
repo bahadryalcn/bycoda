@@ -25,6 +25,8 @@ use cross_volume_move::move_path_outcome;
 use cross_volume_move::move_path_sync;
 mod project_index;
 mod text_admission;
+#[cfg(any(windows, test))]
+mod windows_junction;
 use crate::git_conflicts::{
     find_git_dir, git_unmerged_checked_for, git_unmerged_for, side_stage, stage_has_side,
     unmerged_message, unmerged_stages_for, GitConflictFile,
@@ -1389,15 +1391,24 @@ pub struct GitHistory {
 /// branch, or every branch, remote branch, and tag when `all` is set.
 /// Newest first, with parent SHAs for the graph. `skip` continues after that
 /// many commits of the same topological walk, so pages append without re-reading.
+/// `revision` walks from that one ref or commit instead, so its tip comes first.
 #[tauri::command]
 pub async fn git_history(
     cwd: String,
     limit: Option<u32>,
     all: Option<bool>,
     skip: Option<u32>,
+    revision: Option<String>,
 ) -> Result<GitHistory, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        git_history_scoped(&expand_home(&cwd), limit, skip, all.unwrap_or(false))
+        let root = expand_home(&cwd);
+        match revision {
+            Some(revision) => {
+                let tips = history_revision(&revision)?;
+                git_history_walk(&root, limit, skip, move |_| tips)
+            }
+            None => git_history_scoped(&root, limit, skip, all.unwrap_or(false)),
+        }
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1411,15 +1422,22 @@ pub async fn git_commit_files(cwd: String, sha: String) -> Result<Vec<GitChanged
         .map_err(|e| e.to_string())?
 }
 
-/// Parent vs commit contents for one path in a historical commit.
+/// Parent vs commit contents for one path in a historical commit. `relative` is relative to the
+/// project folder, or to the repository's top level with `repo_relative`.
 #[tauri::command]
 pub async fn git_commit_file_diff(
     cwd: String,
     sha: String,
     relative: String,
+    repo_relative: Option<bool>,
 ) -> Result<GitFileDiff, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        git_commit_file_diff_for(&expand_home(&cwd), &sha, &relative)
+        git_commit_file_diff_at(
+            &expand_home(&cwd),
+            &sha,
+            &relative,
+            repo_relative.unwrap_or(false),
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3340,14 +3358,19 @@ fn take_untracked_lines(root: &Path) -> UntrackedLines {
 }
 
 /// Keeps only the files this call saw, so the cache follows the untracked set.
-fn store_untracked_lines(root: &Path, seen: UntrackedLines) {
+fn store_untracked_lines(root: &Path, mut seen: UntrackedLines) {
     if seen.is_empty() {
         return;
     }
+    // Weigh what each entry holds, not 128 bytes per spare bucket: a map of ~29,000 files had
+    // 57,344 buckets, weighed over the limit and was never cached, so every refresh re-read
+    // every untracked file.
+    seen.shrink_to_fit();
+    let entry = std::mem::size_of::<(PathBuf, (u64, Option<SystemTime>, i64))>() + 1;
     let weight = seen
         .keys()
-        .fold(seen.capacity().saturating_mul(128), |total, path| {
-            total.saturating_add(path.capacity().saturating_mul(2))
+        .fold(seen.len().saturating_mul(entry), |total, path| {
+            total.saturating_add(path.capacity())
         });
     if let Ok(mut guard) = GIT_UNTRACKED_LINES_CACHE.lock() {
         guard.get_or_insert_with(GitStatusCache::new).insert(
@@ -3658,6 +3681,40 @@ fn git_history_scoped(
     skip: Option<u32>,
     all: bool,
 ) -> Result<GitHistory, String> {
+    git_history_walk(root, limit, skip, |root| {
+        if all {
+            // Not `--all`: that would pull in `refs/stash` and its index commits.
+            vec![
+                "HEAD".to_string(),
+                "--branches".to_string(),
+                "--remotes".to_string(),
+                "--tags".to_string(),
+            ]
+        } else {
+            git_history_tips(root)
+        }
+    })
+}
+
+/// One ref or commit to walk from, followed by `--` so it is never read as a path.
+fn history_revision(revision: &str) -> Result<Vec<String>, String> {
+    if revision.is_empty()
+        || revision.starts_with('-')
+        || revision
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err("Invalid revision".into());
+    }
+    Ok(vec![revision.to_string(), "--".to_string()])
+}
+
+fn git_history_walk(
+    root: &Path,
+    limit: Option<u32>,
+    skip: Option<u32>,
+    tips: impl FnOnce(&Path) -> Vec<String>,
+) -> Result<GitHistory, String> {
     if !git_is_work_tree(root) {
         return match git_checked(root, &["rev-parse", "--is-inside-work-tree"]) {
             Err(error) if error.to_lowercase().contains("not a git repository") => {
@@ -3673,17 +3730,7 @@ fn git_history_scoped(
     let count = n.to_string();
     let head = git_stdout(root, &["rev-parse", "HEAD"]);
     let remotes = git_remote_names(root);
-    let tips = if all {
-        // Not `--all`: that would pull in `refs/stash` and its index commits.
-        vec![
-            "HEAD".to_string(),
-            "--branches".to_string(),
-            "--remotes".to_string(),
-            "--tags".to_string(),
-        ]
-    } else {
-        git_history_tips(root)
-    };
+    let tips = tips(root);
     let mut args = vec![
         "log".to_string(),
         "--topo-order".to_string(),
@@ -3841,12 +3888,15 @@ fn git_commit_files_for(root: &Path, sha: &str) -> Result<Vec<GitChangedFile>, S
         Some(parent) => vec![parent, sha.as_str()],
         None => vec!["--root", sha.as_str()],
     };
+    // `--relative`: a project opened at a repository subfolder lists its own files, relative to
+    // it, like the Changes listing; diff-tree otherwise prints top-level paths.
     let diff = |mode: &str| {
         let mut args = vec![
             "diff-tree",
             "--no-commit-id",
             "-r",
             "--no-renames",
+            "--relative",
             mode,
             "-z",
         ];
@@ -3896,18 +3946,32 @@ fn git_commit_files_for(root: &Path, sha: &str) -> Result<Vec<GitChangedFile>, S
     Ok(out)
 }
 
+#[cfg(test)]
 fn git_commit_file_diff_for(root: &Path, sha: &str, relative: &str) -> Result<GitFileDiff, String> {
+    git_commit_file_diff_at(root, sha, relative, false)
+}
+
+/// `repo_relative`: `relative` is relative to the repository's top level (a CI annotation
+/// path) instead of the project folder, which may be a repository subfolder.
+fn git_commit_file_diff_at(
+    root: &Path,
+    sha: &str,
+    relative: &str,
+    repo_relative: bool,
+) -> Result<GitFileDiff, String> {
     let relative = resolve_repo_path(root, relative)?;
     if !git_is_work_tree(root) {
         return Err("Not a git repository".into());
     }
     let sha = git_peel_commit(root, sha)?;
     let parent = git_stdout(root, &["rev-parse", "--verify", &format!("{sha}^")]);
+    // `<rev>:./<path>` resolves from the project folder, `<rev>:<path>` from the top level.
+    let from = if repo_relative { "" } else { "./" };
     let original_side = match &parent {
-        Some(parent) => DiffSide::from_blob(root, &format!("{parent}:{relative}")),
+        Some(parent) => DiffSide::from_blob(root, &format!("{parent}:{from}{relative}")),
         None => DiffSide::missing(),
     };
-    let current_side = DiffSide::from_blob(root, &format!("{sha}:{relative}"));
+    let current_side = DiffSide::from_blob(root, &format!("{sha}:{from}{relative}"));
     let binary = original_side.binary || current_side.binary;
     let too_large = original_side.large || current_side.large;
     let status = if original_side.is_empty() && !current_side.is_empty() {
@@ -4167,6 +4231,13 @@ fn git_stage_contents_for(
             &hash,
             &relative,
         ])?;
+        // Git wrote the new index into the lock file; flush it before it replaces the index.
+        // Windows only flushes a handle opened for writing.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&lock_path)
+            .and_then(|written| written.sync_all())
+            .map_err(|e| e.to_string())?;
         std::fs::rename(&lock_path, &index_path).map_err(|e| e.to_string())
     })();
     if result.is_err() {
@@ -4292,6 +4363,11 @@ fn git_discard_selection_for(root: &Path, relatives: Option<&[String]>) -> Resul
     if relatives.is_some_and(|paths| paths.len() > 100_000) {
         return Err("Too many Git paths".into());
     }
+    if let Some(nested) = relatives.and_then(|paths| paths.iter().find(|p| p.ends_with('/'))) {
+        return Err(format!(
+            "{nested} is a separate repository; discard its changes there"
+        ));
+    }
     let selected = relatives
         .map(|paths| {
             paths
@@ -4307,7 +4383,10 @@ fn git_discard_selection_for(root: &Path, relatives: Option<&[String]>) -> Resul
         .files
         .into_iter()
         .filter(|file| {
+            // Git lists an untracked nested repository or in-tree worktree as one `dir/` record
+            // and never descends into it: Discard all leaves it alone.
             file.unstaged
+                && !file.relative.ends_with('/')
                 && selected
                     .as_ref()
                     .is_none_or(|paths| paths.contains(&file.relative))
@@ -4924,7 +5003,21 @@ query InboxPullRequestThread($owner: String!, $name: String!, $number: Int!) {
           id
           isResolved
           path
-          comments(first: 8) {
+          root: comments(first: 1) {
+            totalCount
+            nodes {
+              id
+              author { login }
+              body
+              createdAt
+              url
+              path
+              line
+              originalLine
+              isMinimized
+            }
+          }
+          comments(last: 8) {
             totalCount
             nodes {
               id
@@ -4984,6 +5077,8 @@ pub(crate) fn git_github_work_item_thread_for_token(
     } else {
         GITHUB_ISSUE_THREAD_QUERY
     };
+    // `-f` keeps owner and name strings: `-F` would turn a numeric repository such as `2048` into a
+    // JSON number, which GitHub rejects for a `String!` variable.
     let owner_field = format!("owner={owner}");
     let name_field = format!("name={name}");
     let number_field = format!("number={number}");
@@ -4992,9 +5087,9 @@ pub(crate) fn git_github_work_item_thread_for_token(
         "graphql",
         "-f",
         &format!("query={query}"),
-        "-F",
+        "-f",
         &owner_field,
-        "-F",
+        "-f",
         &name_field,
         "-F",
         &number_field,
@@ -5399,6 +5494,9 @@ struct GithubGraphqlReviewThread {
     is_resolved: bool,
     #[serde(default)]
     path: String,
+    /// The thread's first comment; `comments` holds its newest ones.
+    #[serde(default)]
+    root: GithubGraphqlNodes<GithubGraphqlComment>,
     #[serde(default)]
     comments: GithubGraphqlNodes<GithubGraphqlComment>,
 }
@@ -5475,12 +5573,10 @@ fn parse_github_work_item_thread(json: &str, kind: &str) -> Result<GitHubWorkIte
                 .filter_map(github_review_comment),
         );
         truncated |= github_nodes_truncated(&pull.review_threads);
-        comments.extend(
-            pull.review_threads
-                .nodes
-                .into_iter()
-                .filter_map(github_review_thread),
-        );
+        for mut thread in pull.review_threads.nodes {
+            truncated |= github_join_thread_root(&mut thread);
+            comments.extend(github_review_thread(thread));
+        }
     } else {
         let Some(issue) = repository.issue else {
             return Err(graphql_error.unwrap_or_else(|| "GitHub issue not found".into()));
@@ -5601,6 +5697,20 @@ fn github_review_comment(review: GithubGraphqlReview) -> Option<GitHubWorkItemCo
         thread_id: String::new(),
         replies: Vec::new(),
     })
+}
+
+/// Puts the thread's first comment before its newest ones (a short thread lists it in both) and
+/// reports whether replies between them were left out.
+fn github_join_thread_root(thread: &mut GithubGraphqlReviewThread) -> bool {
+    let newest = std::mem::take(&mut thread.comments.nodes);
+    let mut joined: Vec<GithubGraphqlComment> = std::mem::take(&mut thread.root.nodes);
+    for comment in newest {
+        if comment.id.is_empty() || !joined.iter().any(|seen| seen.id == comment.id) {
+            joined.push(comment);
+        }
+    }
+    thread.comments.nodes = joined;
+    github_nodes_truncated(&thread.comments)
 }
 
 fn github_review_thread(thread: GithubGraphqlReviewThread) -> Option<GitHubWorkItemComment> {
@@ -6603,8 +6713,26 @@ fn next_git_wait_poll(poll: Duration) -> Duration {
     (poll * 2).min(GIT_WAIT_POLL_MAX)
 }
 
+/// How long a command that runs commit hooks or waits for a signer may run: a slow pre-commit
+/// check or an open passphrase prompt must not be cut off like a read-only command.
+const GIT_HOOK_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
 fn git_is_network_command(args: &[&str]) -> bool {
     matches!(args.first().copied(), Some("push" | "pull" | "fetch"))
+}
+
+fn git_command_timeout(args: &[&str]) -> Duration {
+    if git_is_network_command(args) {
+        return GIT_NETWORK_TIMEOUT;
+    }
+    let mut command = args;
+    while let ["-c", _, rest @ ..] = command {
+        command = rest;
+    }
+    match command.first().copied() {
+        Some("commit" | "merge" | "rebase" | "cherry-pick" | "revert" | "am") => GIT_HOOK_TIMEOUT,
+        _ => GIT_LOCAL_TIMEOUT,
+    }
 }
 
 /// `Command::output` with a deadline: the child is killed when it passes.
@@ -6848,12 +6976,8 @@ fn git_checked_once(root: &Path, args: &[&str]) -> Result<(), String> {
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0");
     let _turn = GIT_SPAWN_GATE.enter();
-    let output = if git_is_network_command(args) {
-        output_with_timeout(&mut cmd, GIT_NETWORK_TIMEOUT)
-    } else {
-        output_with_timeout(&mut cmd, GIT_LOCAL_TIMEOUT)
-    }
-    .map_err(|e| e.to_string())?;
+    let output =
+        output_with_timeout(&mut cmd, git_command_timeout(args)).map_err(|e| e.to_string())?;
     if output.status.success() {
         return Ok(());
     }
@@ -8411,12 +8535,6 @@ fn skip_walk_dir_name(name: &str) -> bool {
     )
 }
 
-fn path_has_skipped_dir(relative: &str) -> bool {
-    relative
-        .split(std::path::is_separator)
-        .any(skip_walk_dir_name)
-}
-
 /// Directories the OS guards behind a consent prompt. macOS pops "would like to
 /// access data from other apps" the first time a process reads another app's
 /// container, and the grant is per-folder — so a walk that brushes past a few of
@@ -9536,6 +9654,15 @@ fn unique_name_in(dir: &Path, name: &str) -> String {
     }
 }
 
+/// Removes what a failed copy already wrote, so no half-filled folder stays in the tree.
+fn remove_partial_copy(dest: &Path) {
+    let _ = match std::fs::symlink_metadata(dest) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(dest),
+        Ok(_) => std::fs::remove_file(dest),
+        Err(_) => Ok(()),
+    };
+}
+
 fn copy_recursive(from: &Path, to: &Path) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(from).map_err(|e| format!("{}: {e}", from.display()))?;
     if meta.file_type().is_symlink() {
@@ -9547,7 +9674,17 @@ fn copy_recursive(from: &Path, to: &Path) -> Result<(), String> {
         {
             use std::os::windows::fs::MetadataExt;
             let result = if meta.file_attributes() & 0x10 != 0 {
-                std::os::windows::fs::symlink_dir(target, to)
+                // Directory symbolic links need a privilege most accounts lack, while the
+                // junctions pnpm and npm workspaces create do not: recreate the link as a
+                // junction when the privilege is missing (ERROR_PRIVILEGE_NOT_HELD). A relative
+                // target is relative to the link, which a junction cannot express.
+                std::os::windows::fs::symlink_dir(&target, to).or_else(|error| {
+                    if error.raw_os_error() == Some(1314) && target.is_absolute() {
+                        windows_junction::create(to, &target)
+                    } else {
+                        Err(error)
+                    }
+                })
             } else {
                 std::os::windows::fs::symlink_file(target, to)
             };
@@ -9708,7 +9845,10 @@ fn copy_path_checked(
     );
     let dest = dest_parent.join(&name);
     validate(&from, &dest)?;
-    copy_recursive(&from, &dest)?;
+    if let Err(error) = copy_recursive(&from, &dest) {
+        remove_partial_copy(&dest);
+        return Err(error);
+    }
     Ok(dest.to_string_lossy().into_owned())
 }
 
@@ -11719,6 +11859,36 @@ mod tests {
     }
 
     #[test]
+    fn git_commit_diff_lists_project_subfolder_paths_relative_to_it() {
+        let dir = tmp("git-commit-subfolder");
+        std::fs::create_dir_all(dir.0.join("app")).unwrap();
+        std::fs::create_dir_all(dir.0.join("other")).unwrap();
+        if !init_git_commit(&dir.0, &[("app/a.txt", "alpha\n"), ("other/o.txt", "o\n")]) {
+            return;
+        }
+        std::fs::write(dir.0.join("app/a.txt"), "beta\n").unwrap();
+        std::fs::write(dir.0.join("other/o.txt"), "changed\n").unwrap();
+        assert!(git(&dir.0, &["add", "."]));
+        assert!(git(&dir.0, &["commit", "-m", "update both"]));
+        let app = dir.0.join("app");
+        let history = git_history_for(&app, Some(1)).unwrap();
+        let sha = &history.commits[0].sha;
+        let files = git_commit_files_for(&app, sha).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].relative, "a.txt");
+        assert_eq!(files[0].path, path_to_js(&app.join("a.txt")));
+        let diff = git_commit_file_diff_for(&app, sha, "a.txt").unwrap();
+        assert_eq!(diff.original, "alpha\n");
+        assert_eq!(diff.current, "beta\n");
+        assert_eq!(diff.path, path_to_js(&app.join("a.txt")));
+        // A CI annotation names the file from the repository's top level.
+        let annotated = git_commit_file_diff_at(&app, sha, "app/a.txt", true).unwrap();
+        assert_eq!(annotated.current, "beta\n");
+        let elsewhere = git_commit_file_diff_at(&app, sha, "other/o.txt", true).unwrap();
+        assert_eq!(elsewhere.current, "changed\n");
+    }
+
+    #[test]
     fn git_commit_diff_rejects_bad_sha_and_path() {
         let dir = tmp("git-commit-bad");
         if !init_git_commit(&dir.0, &[("a.txt", "alpha\n")]) {
@@ -11845,6 +12015,30 @@ mod tests {
         );
         assert_eq!(git_run(&dir.0, &["show", ":a[1].txt"]).unwrap(), "staged\n");
         assert!(!dir.0.join("new.txt").exists());
+    }
+
+    #[test]
+    fn git_discard_all_leaves_an_untracked_nested_repository_alone() {
+        let dir = tmp("git-discard-nested");
+        if !init_git_commit(&dir.0, &[("a.txt", "base\n")]) {
+            return;
+        }
+        std::fs::write(dir.0.join("a.txt"), "draft\n").unwrap();
+        std::fs::write(dir.0.join("loose.txt"), "loose\n").unwrap();
+        let nested = dir.0.join("nested");
+        std::fs::create_dir(&nested).unwrap();
+        assert!(git_run(&nested, &["init", "-q"]).is_some());
+        std::fs::write(nested.join("inside.txt"), "inside\n").unwrap();
+        assert!(git_discard_selection_for(&dir.0, Some(&["nested/".into()]))
+            .unwrap_err()
+            .contains("separate repository"));
+        git_discard_all_for(&dir.0).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("a.txt")).unwrap(),
+            "base\n"
+        );
+        assert!(!dir.0.join("loose.txt").exists());
+        assert!(nested.join("inside.txt").exists());
     }
 
     #[test]
@@ -13089,6 +13283,53 @@ mod tests {
     }
 
     #[test]
+    fn parse_github_work_item_thread_keeps_a_long_review_thread_root_and_newest_replies() {
+        let comment = |id: &str| {
+            format!(
+                r#"{{"id": "{id}", "author": {{"login": "lin"}}, "body": "{id}", "createdAt": "2026-08-31T11:30:00Z", "isMinimized": false}}"#
+            )
+        };
+        let thread = |root: &str, newest: &[&str], total: usize| {
+            let newest = newest.iter().map(|id| comment(id)).collect::<Vec<_>>();
+            format!(
+                r#"{{"id": "PRRT_1", "isResolved": false, "path": "src/app.ts",
+                    "root": {{"totalCount": {total}, "nodes": [{}]}},
+                    "comments": {{"totalCount": {total}, "nodes": [{}]}}}}"#,
+                comment(root),
+                newest.join(",")
+            )
+        };
+        let pull = |thread: String| {
+            format!(
+                r#"{{"data": {{"repository": {{"pullRequest": {{
+                    "reviewThreads": {{"totalCount": 1, "nodes": [{thread}]}}}}}}}}}}"#
+            )
+        };
+        let long = parse_github_work_item_thread(
+            &pull(thread(
+                "C1",
+                &["C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12"],
+                12,
+            )),
+            "pr",
+        )
+        .unwrap();
+        assert!(long.truncated);
+        let replies = long.comments[0]
+            .replies
+            .iter()
+            .map(|reply| reply.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(long.comments[0].id, "C1");
+        assert_eq!(replies.first(), Some(&"C5"));
+        assert_eq!(replies.last(), Some(&"C12"));
+        let short =
+            parse_github_work_item_thread(&pull(thread("C1", &["C1", "C2"], 2)), "pr").unwrap();
+        assert!(!short.truncated);
+        assert_eq!(short.comments[0].replies.len(), 1);
+    }
+
+    #[test]
     fn parse_github_work_item_thread_reads_issue_comments() {
         let json = r#"{
             "data": {
@@ -14032,6 +14273,24 @@ mod tests {
     }
 
     #[test]
+    fn git_commands_that_run_hooks_get_the_long_deadline() {
+        assert_eq!(
+            git_command_timeout(&["commit", "-m", "x"]),
+            GIT_HOOK_TIMEOUT
+        );
+        assert_eq!(
+            git_command_timeout(&["-c", "core.editor=true", "rebase", "--continue"]),
+            GIT_HOOK_TIMEOUT
+        );
+        assert_eq!(
+            git_command_timeout(&["merge", "--no-edit", "main"]),
+            GIT_HOOK_TIMEOUT
+        );
+        assert_eq!(git_command_timeout(&["push"]), GIT_NETWORK_TIMEOUT);
+        assert_eq!(git_command_timeout(&["add", "--", "a"]), GIT_LOCAL_TIMEOUT);
+    }
+
+    #[test]
     fn output_with_timeout_does_not_wait_for_inherited_pipes_forever() {
         let (sender, receiver) = mpsc::channel();
         let started = Instant::now();
@@ -14393,6 +14652,27 @@ mod tests {
         assert!(current.commits.iter().all(|c| c.subject != "on side"));
         let all = git_history_scoped(&dir.0, None, None, true).unwrap();
         assert!(all.commits.iter().any(|c| c.subject == "on side"));
+    }
+
+    #[test]
+    fn git_history_from_a_revision_starts_at_its_tip() {
+        let dir = tmp("git-history-revision");
+        if !init_git_commit(&dir.0, &[("a.txt", "alpha\n")]) {
+            return;
+        }
+        assert!(git(&dir.0, &["checkout", "-b", "side"]));
+        commit_file(&dir.0, "b.txt", "beta\n", "on side");
+        assert!(git(&dir.0, &["checkout", "main"]));
+        commit_file(&dir.0, "c.txt", "gamma\n", "on main");
+
+        let tips = history_revision("refs/heads/side").unwrap();
+        let side = git_history_walk(&dir.0, Some(1), None, move |_| tips).unwrap();
+        assert_eq!(side.commits.len(), 1);
+        assert_eq!(side.commits[0].subject, "on side");
+        let missing = history_revision("refs/heads/gone").unwrap();
+        assert!(git_history_walk(&dir.0, Some(1), None, move |_| missing).is_err());
+        assert!(history_revision("--all").is_err());
+        assert!(history_revision("main extra").is_err());
     }
 
     #[test]
@@ -14986,6 +15266,16 @@ mod tests {
         );
         store_untracked_lines(&repo.0, oversized_untracked);
         assert!(take_untracked_lines(&repo.0).is_empty());
+        let many_untracked = (0..30_000)
+            .map(|index| {
+                let path = repo
+                    .0
+                    .join(format!("node_modules/package-{index}/lib/index.js"));
+                (path, (1, None, 1))
+            })
+            .collect::<UntrackedLines>();
+        store_untracked_lines(&repo.0, many_untracked);
+        assert_eq!(take_untracked_lines(&repo.0).len(), 30_000);
         forget_git_prefix(&repo.0);
         if let Ok(mut cache) = GIT_NUMSTAT_CACHE.lock() {
             if let Some(cache) = cache.as_mut() {

@@ -102,6 +102,25 @@ describe("socialClient request ids", () => {
     });
   });
 
+  it("reads every page of capture rules and sequences", async () => {
+    remoteRequest
+      .mockResolvedValueOnce({ items: [{ id: "a" }], next: "c1" })
+      .mockResolvedValueOnce({ items: [{ id: "system-commenters-capture" }] });
+    await expect(socialClient("m1").captureRules.list()).resolves.toEqual({
+      items: [{ id: "a" }, { id: "system-commenters-capture" }],
+    });
+    expect(remoteRequest.mock.calls.map((call) => (call[2] as { input: unknown }).input)).toEqual([
+      {},
+      { cursor: "c1" },
+    ]);
+    remoteRequest
+      .mockResolvedValueOnce({ items: [{ id: "s1" }], next: "c2" })
+      .mockResolvedValueOnce({ items: [{ id: "s2" }] });
+    await expect(socialClient("m1").sequences.list()).resolves.toEqual({
+      items: [{ id: "s1" }, { id: "s2" }],
+    });
+  });
+
   it("sends people.score as a write with a requestId", async () => {
     await socialClient("m1").people.score("p1", "req-6");
     expect(lastSocialPayload()).toEqual({

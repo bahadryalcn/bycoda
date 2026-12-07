@@ -30,6 +30,28 @@ def mac_app_update_paths(app, package_id):
     (archive / '.metadata_never_index').touch(exist_ok=True)
     return job / 'previous.bundle', job / 'staged.bundle'
 
+def prune_superseded_rollbacks(release, component, package_id, applications=None):
+    """Only the newest install keeps recovery data (database backups, the previous app
+    installation or bundle); older packages' copies are superseded and would otherwise
+    grow without bound and make reinstalling an earlier package look like an interrupted
+    update. Best effort: a failed prune never fails a finished install."""
+    name = 'rollback-' + component
+    if release.parent.name != 'runs' or not (release / name).is_dir():
+        return
+    for other in release.parent.iterdir():
+        target = other / name
+        if other == release or not target.is_dir() or (target / 'windows-recovery.json').exists():
+            continue
+        shutil.rmtree(target, ignore_errors=True)
+    if component == 'app' and os.name != 'nt':
+        archive = (applications or MAC_APPLICATIONS) / '.bycoda-update.noindex'
+        if archive.is_dir():
+            for job in archive.iterdir():
+                if job.is_dir() and job.name != package_id and (job / 'previous.bundle').is_dir():
+                    shutil.rmtree(job / 'previous.bundle', ignore_errors=True)
+                    with contextlib.suppress(OSError):
+                        job.rmdir()
+
 def desktop_db():
     return (pathlib.Path(os.environ['APPDATA']) / 'com.bycoda.desktop/bycoda.db'
             if os.name == 'nt' else pathlib.Path.home() / 'Library/Application Support/com.bycoda.desktop/bycoda.db')
@@ -69,6 +91,25 @@ def request_windows_app_quit(app, process_filter, seconds=20):
             return True
         seconds -= interval
     return False
+
+APP_INSTALL_COMPLETED = 'install-completed.json'
+
+def discard_completed_app_snapshot(rollback, mac_saved=None):
+    """A finished install keeps its recovery data until a later package supersedes it. If the
+    app is then replaced another way (the in-app updater, a release installer) and this package
+    is installed again, that data describes a completed install, not an interrupted one: drop it
+    so a fresh snapshot is taken. A failed rollback's recovery data is never touched."""
+    marker = rollback / APP_INSTALL_COMPLETED
+    if not marker.is_file() or (rollback / 'windows-recovery.json').exists():
+        return False
+    for stale in (rollback / 'installation', mac_saved):
+        if stale is not None and stale.exists():
+            shutil.rmtree(stale)
+    for stale in (rollback / 'windows-installation-hashes.json', rollback / 'desktop.db'):
+        stale.unlink(missing_ok=True)
+    # Last, so an interrupted cleanup is simply repeated by the next attempt.
+    marker.unlink()
+    return True
 
 def windows_app_snapshot(app, rollback, manifest):
     """Reuse only an intact previous installation, never overwrite recovery data."""
@@ -537,6 +578,7 @@ def app_install(release, manifest, report):
     wait_idle(active, report)
     rollback = release / 'rollback-app'
     rollback.mkdir(exist_ok=True)
+    discard_completed_app_snapshot(rollback, None if windows else mac_app_update_paths(app, manifest['id'])[0])
     if has_database:
         if (rollback / 'desktop.db').exists():
             verify_desktop_backup(rollback / 'desktop.db')
@@ -561,6 +603,9 @@ def app_install(release, manifest, report):
             ps(process_filter + ' | ForEach-Object { [void]$_.CloseMainWindow() }')
             time.sleep(5)
         if active() != 0:
+            # The app already exited; bring it back instead of leaving the owner without it.
+            if was_running:
+                ps(f'Start-Process -FilePath {app_q}')
             raise RuntimeError('A new turn started; app installation canceled')
         # Close-to-tray retains an idle process; only terminate the known app path.
         ps(process_filter + ' | Stop-Process -Force -PassThru | Wait-Process -Timeout 30')
@@ -600,6 +645,10 @@ def app_install(release, manifest, report):
         else:
             raise RuntimeError('App did not quit; installation canceled')
         if active() != 0:
+            # Reopen the app that just quit and drop the staged bundle so a retry is not refused.
+            shutil.rmtree(staged, ignore_errors=True)
+            if not first_install:
+                run(['open', '-a', str(app)])
             raise RuntimeError('A new turn started; app installation canceled')
         if not first_install:
             app.rename(saved)
@@ -620,7 +669,9 @@ def app_install(release, manifest, report):
             raise
         run(['open', '-a', str(app)])
     binary = app if windows else app / 'Contents/MacOS' / PRODUCT_IDENTITY['binaryName']
-    report('installed', version=manifest['version'], **installed_identity(manifest, binary))
+    identity = installed_identity(manifest, binary)
+    write_json(rollback / APP_INSTALL_COMPLETED, {'id': manifest.get('id'), 'version': manifest['version']})
+    report('installed', version=manifest['version'], **identity)
 
 SECRET_FLAG = re.compile(r'key|token|secret|password|-encodedcommand', re.IGNORECASE)
 SECRET_TEXT = re.compile(r'(Bearer\s+)\S+|("(?:secret|token|launchKey)"\s*:\s*)"[^"]*"|\b[a-f0-9]{32,}\b', re.IGNORECASE)
@@ -668,6 +719,10 @@ def main(launch_key=None):
         try:
             report('starting')
             (host_install if component == 'host' else app_install)(release, manifest, report)
+            try:
+                prune_superseded_rollbacks(release, component, manifest['id'])
+            except Exception as prune_error:
+                print('Could not prune superseded rollback data: ' + str(prune_error), file=sys.stderr)
         except Exception as error:
             if hasattr(error, 'cmd'):
                 log_command_failure(error)

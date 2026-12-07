@@ -34,6 +34,41 @@ export function ownerPromptLabel(t: typeof appT, label: string): string {
 }
 
 /**
+ * The consequence notice of an application operation approval comes from the native side as a
+ * fixed English sentence. The set the app sends is translated here; any other text passes through.
+ */
+export function ownerApprovalNotice(t: typeof appT, notice: string): string {
+  switch (notice) {
+    case "This publishes the listed local commits to the listed remote branch. It never forces, deletes or rewrites remote history; an uncertain result is never retried.":
+      return t(
+        "This publishes the listed local commits to the listed remote branch. It never forces, deletes or rewrites remote history; an uncertain result is never retried.",
+      );
+    case "This merges the listed source branch into the current branch (fast-forward or merge commit only). A conflict aborts the merge and restores the checkout.":
+      return t(
+        "This merges the listed source branch into the current branch (fast-forward or merge commit only). A conflict aborts the merge and restores the checkout.",
+      );
+    case "This sends the exact reviewed draft to an external recipient. Review the account, recipient, complete message and media above. Approval applies only to this operation; a queued job is not proof of delivery.":
+      return t(
+        "This sends the exact reviewed draft to an external recipient. Review the account, recipient, complete message and media above. Approval applies only to this operation; a queued job is not proof of delivery.",
+      );
+    case "This starts broadcasting the active OBS scene to the destination configured in OBS. It can disclose video and audio outside bycoda.":
+      return t(
+        "This starts broadcasting the active OBS scene to the destination configured in OBS. It can disclose video and audio outside bycoda.",
+      );
+    case "This starts a public broadcast of the listed OBS scene to every listed Social account at once. It can disclose video and audio outside bycoda. Approval applies to this operation only.":
+      return t(
+        "This starts a public broadcast of the listed OBS scene to every listed Social account at once. It can disclose video and audio outside bycoda. Approval applies to this operation only.",
+      );
+    case "This controls a Host pipe shell. Its launch directory is not a sandbox; accepted input may continue running after Room closes. Command completion is not observed.":
+      return t(
+        "This controls a Host pipe shell. Its launch directory is not a sandbox; accepted input may continue running after Room closes. Command completion is not observed.",
+      );
+    default:
+      return notice;
+  }
+}
+
+/**
  * Titles of owner prompts come from the native side as "bycoda — <what is asked>". The source
  * prefix is dropped (the row names the conversation or Room instead) and the fixed set the app
  * sends is translated; any other text passes through unchanged.

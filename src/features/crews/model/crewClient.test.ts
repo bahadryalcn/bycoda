@@ -197,6 +197,37 @@ it("refreshes partial Stop results after failure without sending Stop again", as
   fixture.data = undefined;
 });
 
+it("drops a deleted run that was loaded through Load older work", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  fixture.data = {
+    machine: { id: "m" },
+    project: { id: "p" },
+    runs: [{ id: "new", status: "finished", tasks: [] }],
+    historyNextCursor: "c1",
+  };
+  fixture.request.mockReset();
+  fixture.request.mockResolvedValueOnce({
+    runs: [{ id: "old", status: "finished", tasks: [] }],
+    historyNextCursor: undefined,
+  });
+  let hook!: ReturnType<typeof useProjectCrews>;
+  function Fixture() {
+    hook = useProjectCrews("C:/project");
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Fixture)));
+  await act(async () => hook.loadMoreHistory());
+  expect(hook.data?.runs.map((run) => run.id)).toEqual(["new", "old"]);
+  fixture.request.mockResolvedValueOnce({});
+  await act(async () => {
+    await hook.call("crews.deleteRun", { runId: "old", expectedUpdatedAt: 1 });
+  });
+  expect(hook.data?.runs.map((run) => run.id)).toEqual(["new"]);
+  await act(async () => root.unmount());
+  fixture.data = undefined;
+});
+
 it("keeps one crew data object across renders until the fetched result changes", async () => {
   // A new object on every render re-ran the sidebar's effects, whose connection report
   // re-rendered the sidebar again: React #185 on the Mac's remote project.

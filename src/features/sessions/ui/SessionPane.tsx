@@ -428,6 +428,7 @@ function sameRemoteFeatures(a: Props["remoteFeatures"], b: Props["remoteFeatures
     (!!a &&
       !!b &&
       a.attachments === b.attachments &&
+      a.questionAttachments === b.questionAttachments &&
       a.plan === b.plan &&
       a.draft === b.draft &&
       a.steer === b.steer &&

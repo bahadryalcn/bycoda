@@ -220,6 +220,17 @@ it("returns current-project canonical metadata and explicitly optimistic revisio
   expect(JSON.stringify(snapshot)).not.toContain("Secret group");
   expect(JSON.stringify(snapshot)).not.toContain("Private title");
 });
+it("evicts the oldest settled receipts instead of refusing patch 129", async () => {
+  const f = fixture();
+  for (let index = 0; index < 130; index++)
+    await f.patch({ kind: "projectName", name: `P${index}` });
+  expect(loadCustomTabGroupLabels()[projectKey("/alpha")]).toBe("P129");
+  const recent = await f.control(f.context, "organization.status", { operationId: "op-130" });
+  expect((recent as ProjectOrganizationStatus).state).toBe("applied");
+  expect(await f.control(f.context, "organization.status", { operationId: "op-1" })).toEqual({
+    state: "unknown",
+  });
+});
 it("reuses display labels and group assignment/names while preserving unrelated metadata", async () => {
   saveProjectGroups([{ id: "g", name: "Before", collapsed: true, customColor: "#123456" }]);
   const f = fixture();

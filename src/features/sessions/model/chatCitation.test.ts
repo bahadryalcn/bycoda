@@ -42,6 +42,13 @@ describe("chat citations", () => {
     );
   });
 
+  it("never cuts a citation label inside a surrogate pair", () => {
+    const text = `${"a".repeat(99)}🚀 deployed`;
+    const serialized = serializeChatCitation({ ...citation, text, sourceText: text, comment: "" });
+    expect(serialized.isWellFormed()).toBe(true);
+    expect(serialized.startsWith(`[${"a".repeat(99)}](`)).toBe(true);
+  });
+
   it("preserves bracket-heavy prose with and without a malformed citation marker", () => {
     const prose = "[".repeat(64_000);
     for (const text of [prose, `${prose}bycoda-citation:invalid`]) {

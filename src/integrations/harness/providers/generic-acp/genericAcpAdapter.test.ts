@@ -251,6 +251,24 @@ it("captures provider-authored plan text", async () => {
   expect(events).toContainEqual({ type: "plan", text: "# Plan\n\n1. Build" });
 });
 
+it("maps standard ACP thoughts and plan entries", async () => {
+  await sendGenericAcpTurn(input("build"));
+  mock.handlers.onNotification!("session/update", {
+    update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Hmm" } },
+  });
+  mock.handlers.onNotification!("session/update", {
+    update: {
+      sessionUpdate: "plan",
+      entries: [{ content: "Write tests", priority: "high", status: "in_progress" }],
+    },
+  });
+  expect(events).toContainEqual({ type: "reasoning.delta", text: "Hmm" });
+  expect(events).toContainEqual({
+    type: "tasks.updated",
+    items: [{ text: "Write tests", status: "in_progress" }],
+  });
+});
+
 it.each(["completed", "failed"])("keeps standard ACP tool result content (%s)", async (status) => {
   await sendGenericAcpTurn(input("build"));
   for (const update of [

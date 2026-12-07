@@ -838,7 +838,11 @@ export async function cancelCodexTurn(
       });
   }
   if (!ownsOperation(context, live.handle, live.operation)) return;
+  const turnOpen = !!live.turnDone;
   finishActiveTurn(live, [{ type: "message.completed" }, { type: "reasoning.completed" }]);
+  // A Stop after the turn already finished has no latch to settle: the pending
+  // end it would arm must not finish the next turn the moment it starts.
+  if (!turnOpen) live.turnEndPending = false;
 }
 
 export async function stopCodexSession(

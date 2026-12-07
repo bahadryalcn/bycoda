@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     sync::{
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering},
         mpsc, Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -542,6 +542,9 @@ struct Shared {
     control_bytes: Arc<AtomicUsize>,
     next_generation: Arc<AtomicU64>,
     last_state: Mutex<Option<NativeEvent>>,
+    /// Connection failures since the lane was last stably ready, as of the current
+    /// `retry-wait`.
+    retry_streak: AtomicU32,
     logged: Mutex<diagnostics::Logged>,
     permits: Arc<permits::Permits>,
     resume: Mutex<HashMap<demand::MemberId, ResumeProof>>,
@@ -738,10 +741,16 @@ impl Shared {
         event: &Value,
         token: &str,
         target: &Value,
+        isolated: bool,
     ) -> Result<bool, &'static str> {
         let consumers = self.consumers();
         if self.stop.load(Ordering::Acquire) || !consumers.contains_key(owner) {
             return Ok(false);
+        }
+        if isolated {
+            // A native per-member eviction suspends only the lagging member.
+            let logical = event["params"]["subscriptionId"].as_str().unwrap_or("");
+            return Ok(self.permits.suspend_member(owner, logical, token, target));
         }
         match self
             .permits
@@ -790,8 +799,10 @@ impl Shared {
     fn state(&self, generation: u64, phase: &str, category: Option<&str>) {
         self.report(generation, phase, category, None);
     }
-    /// `retry-wait`, with the delay before the next attempt for the log.
-    fn retry_wait(&self, generation: u64, category: &str, delay: Duration) {
+    /// `retry-wait`, with the delay before the next attempt for the log and the number of
+    /// failed attempts in a row for `route_retrying`.
+    fn retry_wait(&self, generation: u64, category: &str, delay: Duration, streak: u32) {
+        self.retry_streak.store(streak, Ordering::Release);
         self.report(generation, "retry-wait", Some(category), Some(delay));
     }
     fn report(
@@ -1014,6 +1025,7 @@ impl HostWsBroker {
             control_bytes: Arc::new(AtomicUsize::new(0)),
             next_generation: self.next_generation.clone(),
             last_state: Mutex::new(None),
+            retry_streak: AtomicU32::new(0),
             logged: Mutex::default(),
             permits: Arc::new(permits::Permits::new(&route.environment_id)),
             changed: Notify::new(),
@@ -1173,6 +1185,7 @@ impl HostWsBroker {
             Instant::now() + timeout,
             &AtomicBool::new(false),
             disclosure,
+            None,
         )
         .map(|resolved| PendingBulk { resolved })
         .map_err(|_| {
@@ -1513,6 +1526,27 @@ impl HostWsBroker {
             handle.shared.changed.notify_one();
             keep
         });
+    }
+
+    /// True while the route's lane keeps failing to connect: it waits to redial after at
+    /// least two failed attempts in a row. A request queued then waits out its whole
+    /// admission budget, so callers with an HTTP fallback use it instead of queueing behind
+    /// the backoff. The first quick redial after an ordinary drop is not reported: a request
+    /// queued then is served as soon as the lane is ready again.
+    pub fn route_retrying(&self, route: &NativeRoute) -> bool {
+        let connections = self
+            .connections
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        connections.get(&route.key).is_some_and(|handle| {
+            matches!(
+                handle.shared.last_state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .as_ref(),
+                Some(NativeEvent::State { phase, .. }) if phase == "retry-wait"
+            ) && handle.shared.retry_streak.load(Ordering::Acquire) >= 2
+        })
     }
 
     /// A successful owner-requested identity probe may retry a blocked lane.

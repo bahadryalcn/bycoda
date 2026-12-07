@@ -84,6 +84,16 @@ test("prepares only the CLI files, verifies them and detects tampering", async (
   assert.deepEqual(copy.manifest, helper.manifest);
   await writeFile(helper.binaryPath, "tampered");
   await assert.rejects(readCuaDriver({ ...scope, cacheRoot }), /changed/);
+  // Prepare replaces the damaged bundle instead of failing to rename onto it.
+  const repaired = await prepareCuaDriver(
+    { ...scope, cacheRoot },
+    {
+      download: async (_url, path) => writeFile(path, "archive"),
+      extract: fakeExtract(),
+    },
+  );
+  assert.ok((await readCuaDriver({ ...scope, cacheRoot }))?.binarySha256);
+  assert.equal(repaired.binarySha256, (await readCuaDriver({ ...scope, cacheRoot })).binarySha256);
 });
 
 test("rejects a release whose license differs from the pin", async (t) => {

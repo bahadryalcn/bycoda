@@ -126,8 +126,23 @@ export function inboxContext(input: FixtureInput = {}) {
         person.handles.some((h) => h.accountId === accountId && h.platformId === platformId),
       ),
     getPerson: async (id: string) => persons.find((person) => person.id === id),
-    listInteractions: async (personId: string) =>
-      interactions.filter((item) => item.personId === personId),
+    listTimelineInteractions: async (
+      personId: string,
+      accountIds: string[],
+      limit: number,
+      before?: { at: number; id?: string },
+    ) =>
+      interactions
+        .filter(
+          (item) =>
+            item.personId === personId &&
+            accountIds.includes(item.accountId) &&
+            (!before ||
+              item.at < before.at ||
+              (item.at === before.at && (before.id === undefined || item.id < before.id))),
+        )
+        .sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1))
+        .slice(0, limit),
   } as unknown as SocialAudienceStore;
 
   const ctx: SocialActionContext = {

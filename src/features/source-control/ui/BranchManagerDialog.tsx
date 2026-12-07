@@ -75,7 +75,7 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
     setBusy(true);
     setError(null);
     try {
-      await withGitOperation(cwd, "Updating branches…", work);
+      await withGitOperation(cwd, t("Updating branches…"), work);
       return true;
     } catch (err) {
       setError(presentRemoteError(err, { explicit: true }));

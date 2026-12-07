@@ -141,10 +141,16 @@ describe("character limits", () => {
 });
 
 describe("links and times", () => {
-  it("accepts http and https links and rejects other schemes and bare hosts", () => {
-    for (const link of ["https://example.com", "http://example.com/a?b=1"])
+  it("accepts only https links without credentials, as the Host does", () => {
+    for (const link of ["https://example.com", "https://example.com/a?b=1"])
       expect(draftProblems(input({ link }, [x]))).toEqual([]);
-    for (const link of ["ftp://example.com", "javascript:alert(1)", "example.com"])
+    for (const link of [
+      "http://example.com/a?b=1",
+      "https://user:pass@example.com",
+      "ftp://example.com",
+      "javascript:alert(1)",
+      "example.com",
+    ])
       expect(texts(draftProblems(input({ link }, [x])))).toEqual([
         "Enter a link that starts with https://.",
       ]);

@@ -6,9 +6,15 @@ import {
   DEFAULT_AGENT_DEFAULTS,
   parseAgentDefaults,
 } from "../src/features/tasks/model/hostSettings";
+import { acceptAgentDefaults } from "../src/features/settings/model/agentDefaultsStore";
 import type { HostStore } from "./store";
 import { AUTO_ARCHIVE_DRAFT_AUTHORITY } from "./settings-defaults/archive-capability";
 import { confirmedRunElapsed } from "./execution/run-duration";
+
+/** Provider adapters run in this process and read agent defaults from this snapshot. */
+function publishAgentDefaults(settings: HostSettings): void {
+  if (settings.agentDefaults) acceptAgentDefaults({ agentDefaults: settings.agentDefaults });
+}
 
 const MINUTE_MS = 60_000;
 /** How many days of usage are kept. */
@@ -78,6 +84,12 @@ export class HostLimits {
   }
 
   async settings(): Promise<HostSettings> {
+    const settings = await this.readSettings();
+    publishAgentDefaults(settings);
+    return settings;
+  }
+
+  private async readSettings(): Promise<HostSettings> {
     await this.ready;
 
     return await this.store.db.readScope(async () => {
@@ -125,6 +137,7 @@ export class HostLimits {
           "INSERT INTO host_settings VALUES ('settings', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         )
         .run(JSON.stringify(next));
+      publishAgentDefaults(next);
       return next;
     });
   }

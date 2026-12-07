@@ -33518,6 +33518,7 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "formatRepairPending": { "type": "boolean" },
               "freshnessUnknown": { "type": "boolean" },
               "invalidatedTaskFingerprint": { "type": "string" },
               "note": { "type": "string" },
@@ -33586,6 +33587,7 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
                 "note": { "type": "string" },
@@ -34108,6 +34110,7 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "formatRepairPending": { "type": "boolean" },
               "freshnessUnknown": { "type": "boolean" },
               "invalidatedTaskFingerprint": { "type": "string" },
               "note": { "type": "string" },
@@ -34176,6 +34179,7 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
                 "note": { "type": "string" },
@@ -34984,6 +34988,7 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "formatRepairPending": { "type": "boolean" },
               "freshnessUnknown": { "type": "boolean" },
               "invalidatedTaskFingerprint": { "type": "string" },
               "note": { "type": "string" },
@@ -35052,6 +35057,7 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
                 "note": { "type": "string" },
@@ -35602,6 +35608,7 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "formatRepairPending": { "type": "boolean" },
               "freshnessUnknown": { "type": "boolean" },
               "invalidatedTaskFingerprint": { "type": "string" },
               "note": { "type": "string" },
@@ -35670,6 +35677,7 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
                 "note": { "type": "string" },
@@ -36195,6 +36203,7 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
                 "note": { "type": "string" },
@@ -36263,6 +36272,7 @@
                     "minimum": 0,
                     "type": "integer"
                   },
+                  "formatRepairPending": { "type": "boolean" },
                   "freshnessUnknown": { "type": "boolean" },
                   "invalidatedTaskFingerprint": { "type": "string" },
                   "note": { "type": "string" },
@@ -36798,6 +36808,7 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "formatRepairPending": { "type": "boolean" },
               "freshnessUnknown": { "type": "boolean" },
               "invalidatedTaskFingerprint": { "type": "string" },
               "note": { "type": "string" },
@@ -36866,6 +36877,7 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
                 "note": { "type": "string" },
@@ -37412,6 +37424,7 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "formatRepairPending": { "type": "boolean" },
               "freshnessUnknown": { "type": "boolean" },
               "invalidatedTaskFingerprint": { "type": "string" },
               "note": { "type": "string" },
@@ -37480,6 +37493,7 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "formatRepairPending": { "type": "boolean" },
                 "freshnessUnknown": { "type": "boolean" },
                 "invalidatedTaskFingerprint": { "type": "string" },
                 "note": { "type": "string" },
@@ -58686,6 +58700,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "kind": { "const": "session", "type": "string" },
+                  "rewindKept": { "const": true, "type": "boolean" },
                   "sessionId": {
                     "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                     "type": "string"
@@ -91067,6 +91082,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "kind": { "const": "session", "type": "string" },
+                        "rewindKept": { "const": true, "type": "boolean" },
                         "sessionId": {
                           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                           "type": "string"
@@ -107529,5 +107545,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "6effc8d8f21969d697a2d95b1e753329f2c6cce8e39995863301f27db89998cd"
+  "schemaHash": "a94d6688b7e26236a0a6f024b9dfcad2e412bf045d7b7c8b5206c7030da30573"
 }

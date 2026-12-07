@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { quotaRetryAfterMs, type LimitsFetch } from "./limits-fetch";
 import {
   MONTHLY_MINUTES,
@@ -91,15 +91,34 @@ const goKey = (auth: unknown): string | null => {
   return typeof key === "string" && key.trim() ? key.trim() : null;
 };
 
-function configKey(config: unknown): string | null {
+const MAX_KEY_FILE_BYTES = 64 * 1024;
+const PLACEHOLDER = /\{(?:file|env):/;
+
+/** OpenCode's `{file:path}`: `~/` is the home folder, a relative path starts at the config's folder. */
+async function keyFile(ref: string, base: string): Promise<string | null> {
+  const path = ref.startsWith("~/") ? join(homedir(), ref.slice(2)) : resolve(base, ref);
+  const info = await stat(path).catch(() => null);
+  if (!info?.isFile() || info.size > MAX_KEY_FILE_BYTES) return null;
+  return (await readFile(path, "utf8").catch(() => null))?.trim() || null;
+}
+
+/** `base` resolves relative `{file:...}` paths: the config file's folder, or cwd for inline config. */
+async function configKey(config: unknown, base: string): Promise<string | null> {
   const providers = record(record(config)?.provider);
   for (const id of ["opencode-go", "opencode"]) {
-    const value = record(record(providers?.[id])?.options)?.apiKey;
-    if (typeof value !== "string" || !value.trim()) continue;
-    const ref = /^\{env:(.+)\}$/.exec(value.trim());
-    if (!ref) return value.trim();
-    const resolved = env(ref[1]);
-    if (resolved) return resolved;
+    const raw = record(record(providers?.[id])?.options)?.apiKey;
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    const value = raw.trim();
+    const envRef = /^\{env:(.+)\}$/.exec(value);
+    const fileRef = /^\{file:(.+)\}$/.exec(value);
+    const resolved = envRef
+      ? env(envRef[1])
+      : fileRef
+        ? await keyFile(fileRef[1].trim(), base)
+        : value;
+    // shortcut: only a whole-value placeholder is substituted; one embedded in other text, or a
+    // resolved value that is itself a placeholder, is skipped so the next source is tried.
+    if (resolved && !PLACEHOLDER.test(resolved)) return resolved;
   }
   return null;
 }
@@ -117,7 +136,7 @@ export async function readOpencodeGoKey(): Promise<string | null> {
     if (record(parsed)) return goKey(parsed);
   }
   const inline = env("OPENCODE_CONFIG_CONTENT");
-  const fromInline = inline ? configKey(parseJsonc(inline)) : null;
+  const fromInline = inline ? await configKey(parseJsonc(inline), process.cwd()) : null;
   if (fromInline) return fromInline;
   const home = homedir();
   const xdgConfig = env("XDG_CONFIG_HOME");
@@ -128,7 +147,7 @@ export async function readOpencodeGoKey(): Promise<string | null> {
     ),
   ];
   for (const path of configPaths) {
-    const key = path ? configKey(await readJsonc(path)) : null;
+    const key = path ? await configKey(await readJsonc(path), dirname(path)) : null;
     if (key) return key;
   }
   const dataDir =

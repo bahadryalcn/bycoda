@@ -55,6 +55,19 @@ it("ignores a timed-out request's late rejection after a newer Stop starts", asy
   expect(requests.failed.has("one")).toBe(true);
 });
 
+it("reports a Stop that rejects after its timeout gave the button back", async () => {
+  let reject!: (error: Error) => void;
+  const run = new Promise<void>((_resolve, fail) => {
+    reject = fail;
+  });
+  await act(async () => requests.request("one", () => run));
+  await act(async () => vi.advanceTimersByTime(STOPPING_TIMEOUT_MS));
+  expect(requests.stopping.has("one")).toBe(false);
+  expect(requests.failed.has("one")).toBe(false);
+  await act(async () => reject(new Error("The Host owner did not connect")));
+  expect(requests.failed.has("one")).toBe(true);
+});
+
 it("keeps an acknowledged Stop pending until the unconfirmed timeout expires", async () => {
   await act(async () => requests.request("one", async () => {}));
   expect(requests.stopping.has("one")).toBe(true);

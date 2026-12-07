@@ -78,6 +78,7 @@ function workspace(patch: Partial<Workspace> = {}): Workspace {
     retry,
     shellFor: () => shell,
     projectFor: () => undefined,
+    projectsFor: () => [],
     ...patch,
   };
 }

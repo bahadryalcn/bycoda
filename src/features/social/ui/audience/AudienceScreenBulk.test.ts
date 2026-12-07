@@ -60,6 +60,12 @@ function render(overrides: Record<string, unknown> = {}) {
     people: {
       ...clientMock().people,
       list: vi.fn(async () => ({ items: [ada, grace] })),
+      get: vi.fn(async (personId: string) => ({
+        person: [ada, grace].find((entry) => entry.id === personId) ?? person({ id: personId }),
+        interactions: [],
+        enrollments: [],
+        suppressed: false,
+      })),
     },
     ...overrides,
   });

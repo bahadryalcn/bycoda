@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { handleSessionsRpc } from "./rpc-sessions";
+import { ownerDeviceActivity } from "../desktop/desktop-voice-activity";
 
 type Gate = { promise: Promise<unknown>; resolve: (value: unknown) => void };
 
@@ -168,6 +169,36 @@ it("bounds optional push ownership lookup while answering the desktop heartbeat"
   hostPush.resolve([]);
   await done;
   expect(result).toMatchObject({ commands: [] });
+});
+
+it("records owner activity from a focused window so an unreadable computer reads present", async () => {
+  const refreshPresenceSoon = vi.fn();
+  const dependencies = {
+    desktop: { live: { beat: () => ({ commands: [] }) } },
+    pushNotifications: { desktopPresence: () => undefined, ownedEvents: async () => [] },
+    withinBeat: (work: () => Promise<unknown>) => work(),
+    providerInbox: { beat: async () => ({ jobs: [], acked: [] }) },
+    hostNotes: { revision: 0 },
+    sessionReminders: { revision: 0 },
+    sessionQueues: { changesSince: () => ({ seq: 0 }) },
+    remoteActivity: { since: () => ({ seq: 0, events: [] }) },
+    assistant: { refreshPresenceSoon },
+  };
+  // An unreadable computer (no presence reader) reads away until owner activity is recorded.
+  // Vitest isolates modules per file, so the recorded activity does not leak into other files.
+  const unreadable = { supported: false, locked: true };
+  expect(ownerDeviceActivity.apply(unreadable)).toEqual(unreadable);
+  await handleSessionsRpc(
+    dependencies as never,
+    {
+      input: { method: "sessions.desktopLive" },
+      params: { clientId: "linux1", userActive: true },
+      domainContext: {},
+      result: undefined,
+    } as never,
+  );
+  expect(refreshPresenceSoon).toHaveBeenCalledOnce();
+  expect(ownerDeviceActivity.apply(unreadable)).toMatchObject({ supported: true, locked: false });
 });
 
 it("rejects a sync push over the op limit before opening a store transaction", async () => {

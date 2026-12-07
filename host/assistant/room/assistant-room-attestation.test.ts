@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -7,6 +7,20 @@ import {
   verifyRoomAttestation,
   type RoomAttestation,
 } from "./assistant-room-attestation";
+it("retries loading the key after a transient read failure", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "room-proof-")),
+    path = join(directory, "key");
+  try {
+    // A directory at the key path makes the read fail with something other than "missing".
+    mkdirSync(path);
+    const signer = new RoomAttestationSigner(path, "origin", async (id) => ({ id }));
+    await expect(signer.publicKey()).rejects.toThrow();
+    rmSync(path, { recursive: true });
+    expect(await signer.publicKey()).toContain("BEGIN PUBLIC KEY");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 it("binds exact Hosts, real thread, scope, request, nonce and expiry across signer restart", async () => {
   const directory = mkdtempSync(join(tmpdir(), "room-proof-")),
     path = join(directory, "key");
