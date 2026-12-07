@@ -665,9 +665,10 @@ for (const { theme, width } of themeByWidth([800, 1280]))
       const draft = editor.getByRole("textbox", { name: "Account name", exact: true });
       await expect(draft).toBeFocused();
       await expect(draft).not.toHaveAttribute("aria-invalid", "true");
-      await expect(editor.getByRole("radio")).toHaveCount(2);
+      await expect(editor.getByRole("radio")).toHaveCount(3);
       await expect(editor.getByRole("radio", { name: "Personal" })).toBeChecked();
       await expect(editor.getByRole("radio", { name: "Work" })).not.toBeChecked();
+      await expect(editor.getByRole("radio", { name: "Shared" })).not.toBeChecked();
       await expect(editor.getByRole("button", { name: "Sign in and add" })).toBeDisabled();
       await draft.fill("Unsaved test account");
       await expect(editor.getByRole("button", { name: "Sign in and add" })).toBeEnabled();

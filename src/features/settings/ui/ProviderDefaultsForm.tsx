@@ -10,7 +10,7 @@ import { RUNTIME_MODE_ICONS } from "../../sessions/public/runtimeModeOptions";
 import { WandSparkles } from "../../../shared/ui/icons";
 import { missingProviderWideSettings, providerWideSetting } from "../model/providerWideSetting";
 import { Text } from "../../../shared/ui/Text";
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
@@ -159,13 +159,16 @@ export function ProviderDefaultsForm({
     getAllRateLimits,
     getAllRateLimits,
   );
-  // Re-verify any cached signed-out accounts when Defaults opens so an account signed in
-  // elsewhere does not keep showing a stale "Not signed in" label in the helper pickers.
+  // Re-verify each cached signed-out account once when Defaults opens so an account signed in
+  // elsewhere does not keep showing a stale "Not signed in" label without looping when still signed out.
   const signedOutSignature = [...signedOutAccountKeys(delegationUsage)].sort().join(",");
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- re-checks stale signed-out accounts against live auth when Defaults renders
+  const recheckedSignedOut = useRef<Set<string>>(new Set());
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- re-checks each stale signed-out account once against live auth when Defaults opens
   useEffect(() => {
     if (!signedOutSignature) return;
     for (const key of signedOutSignature.split(",")) {
+      if (recheckedSignedOut.current.has(key)) continue;
+      recheckedSignedOut.current.add(key);
       const [provider, account] = key.split(":");
       if (
         (provider === "claude" || provider === "codex" || provider === "grok") &&
