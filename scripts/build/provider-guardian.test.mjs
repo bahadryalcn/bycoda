@@ -350,7 +350,9 @@ function packageFailure(root, args) {
         cwd: root,
         encoding: "utf8",
         windowsHide: true,
-        timeout: 10_000,
+        // A hang guard, not a speed claim: on a loaded gate this Node child's start alone has
+        // passed ten seconds.
+        timeout: 60_000,
         env: {
           ...process.env,
           BYCODA_BUILD_MANIFEST: "",
