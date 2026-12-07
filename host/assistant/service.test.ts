@@ -417,15 +417,18 @@ describe("durable assistant ownership and supervision", () => {
       idempotencyKey: "doomed",
     });
     await vi.waitFor(() => expect(onError).toHaveBeenCalled());
-    const events = (await f.request({ op: "snapshot" })).snapshot!.activity ?? [];
-    expect(
-      events.some(
-        (event: { kind: string; jobId?: string; summary?: string }) =>
-          event.kind === "job.problem" &&
-          event.jobId === job!.id &&
-          event.summary?.includes("tick exploded"),
-      ),
-    ).toBe(true);
+    // The failure is reported before the job.problem activity is written, so wait for the activity.
+    await vi.waitFor(async () => {
+      const events = (await f.request({ op: "snapshot" })).snapshot!.activity ?? [];
+      expect(
+        events.some(
+          (event: { kind: string; jobId?: string; summary?: string }) =>
+            event.kind === "job.problem" &&
+            event.jobId === job!.id &&
+            event.summary?.includes("tick exploded"),
+        ),
+      ).toBe(true);
+    });
   });
   it("ticks without loading settled job history and still reconciles incomplete usage", async () => {
     const epicStatus = vi.fn(async (_id: string) => ({

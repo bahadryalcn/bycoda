@@ -81,7 +81,7 @@ it("runs compaction, search indexing and the attachment sweep on one queue witho
   const indexed = async () =>
     Number((await store.db.prepare("SELECT count(*) AS n FROM session_search_docs").get())?.n);
 
-  // Search progress as each compaction batch ends; and how long a request waits meanwhile.
+  // Search progress as each compaction batch ends; and what a request waits behind meanwhile.
   const seenByCompaction: number[] = [];
   let compactionDone = false;
   let indexingDone = false;
@@ -118,23 +118,29 @@ it("runs compaction, search indexing and the attachment sweep on one queue witho
   let sweepDone = false;
   const sweep = sweepPass().finally(() => (sweepDone = true));
 
-  const waits: number[] = [];
+  // The queue numbers its holders in the order they enter, so the holders that entered between
+  // a request joining the queue and that request entering are the steps it waited behind. That
+  // count does not depend on how fast the machine runs a step.
+  const holders = () => (store.db as unknown as { ownerSequence: number }).ownerSequence;
+  const holdersAtStart = holders();
+  const stepsAhead: number[] = [];
   /** Rows each conversation's index holds, as a request between steps sees them. */
   const building = new Set<number>();
   while (!compactionDone || !indexingDone || !sweepDone) {
-    const queued = performance.now();
+    const queuedAfter = holders();
     await store.transaction(async () => {
+      stepsAhead.push(holders() - queuedAfter - 1);
       await store.db
         .prepare("INSERT OR REPLACE INTO metadata (key, value) VALUES ('probe', ?)")
-        .run(String(queued));
+        .run(String(queuedAfter));
       for (const row of await store.db
         .prepare("SELECT count(*) AS n FROM session_search_rows GROUP BY session_id")
         .all())
         building.add(Number(row.n));
     });
-    waits.push(performance.now() - queued);
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
+  const backgroundSteps = holders() - holdersAtStart - stepsAhead.length;
   const run = await compaction;
   await indexing;
   await sweep;
@@ -155,8 +161,11 @@ it("runs compaction, search indexing and the attachment sweep on one queue witho
   expect(seenByCompaction.some((count) => count > 0 && count < SESSIONS)).toBe(true);
   // A request queued behind both was served between their steps, including in the middle of
   // one conversation's index: part written, not empty and not whole.
-  expect(waits.length).toBeGreaterThan(3);
-  expect(Math.max(...waits)).toBeLessThan(500);
+  // The work took the queue in hundreds of short steps, and no request waited behind more
+  // than the one step each of the three kinds of work can have in the queue at a time.
+  expect(stepsAhead.length).toBeGreaterThan(3);
+  expect(backgroundSteps).toBeGreaterThan(100);
+  expect(Math.max(...stepsAhead)).toBeLessThanOrEqual(3);
   const whole = new Set<number>(ids.map(blockCount));
   expect([...building].some((length) => length > 0 && !whole.has(length))).toBe(true);
 

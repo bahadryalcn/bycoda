@@ -343,6 +343,22 @@ while checkpoint work settles. Use `engine.waitForRun` with the accepted run
 ID before checking the settled status or transcript. Keep assertions about
 immediate command acceptance before releasing any held startup work.
 
+### Host tests that failed only on a loaded runner
+
+- **What happened:** Six Host tests failed on hosted runners and passed on a
+  rerun. One read a job's activity as soon as the error report arrived, before
+  the activity was written. One asserted that a database request waited less
+  than 500 ms. One seeded 399 rows with one durable commit each. Two gave real
+  work (a PowerShell process walk, a store commit) the default one-second or
+  eight-second budget. One parked a child process on a promise that nothing
+  referenced, so the parked call and its open file handle were collected and the
+  child ended before the test killed it.
+- **Rule:** Assert order or count, never an absolute duration. Seed bulk fixture
+  rows in one transaction. When a wait covers a real process or a durable
+  commit, give that wait its own deadline and say why next to it. A child that
+  must stay parked keeps its pending promise reachable, for example by holding
+  the resolver in a timer callback.
+
 ### Repeated full local runs
 
 - **Rule (owner):** Do not run the full local suites again and again. Run the

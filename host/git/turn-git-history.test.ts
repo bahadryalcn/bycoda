@@ -205,13 +205,17 @@ describe("managed turn Git history", () => {
       await write("new.txt", "untracked after\n");
       const after = await history.capture(workspace);
       const childFile = join(root, "restore-child.mjs");
+      // The child parks on a promise that never settles. The timer callback holds its
+      // resolver, so the parked restore and its open lock handle stay reachable: an
+      // unreachable one is collected, and Node ends the process when a collected file
+      // handle closes, which lets the parent recover the lock before the test kills it.
       await build({
         stdin: {
           contents: `import { GitTurnHistory } from ${JSON.stringify(resolve("host/git/turn-git-history.ts"))};
             const h = new GitTurnHistory({root:${JSON.stringify(join(root, "private"))},
               workspace:async()=>(${JSON.stringify(workspace)}),
               afterRestorePhase:async phase=>{if(phase===${JSON.stringify(phase)}) {
-                process.send({locked:true}); await new Promise(()=>{setInterval(()=>{},1000);});
+                process.send({locked:true}); await new Promise(resume=>{setInterval(()=>resume,1000);});
               }}});
             await h.restore(${JSON.stringify(workspace)},${JSON.stringify(before)},${JSON.stringify(after)},"killed-restore");
             process.send({unexpectedCompletion:true});`,
