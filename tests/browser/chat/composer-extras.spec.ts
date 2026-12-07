@@ -69,10 +69,10 @@ for (const [theme, width] of [
     await expect(notice).not.toContainText("The technical reason is in the details.");
     const trigger = notice.getByRole("button", { name: /^Details:/ });
     await trigger.press("Enter");
-    const details = page.getByRole("dialog", { name: /^Details:/ });
+    const details = notice.getByRole("region", { name: /^Details:/ });
     await expect(details.getByLabel("Error details")).toContainText("RPC_WS_DEADLINE");
     await expect(details.getByRole("button", { name: "Copy details" })).toBeInViewport();
-    // The popover opens below its Details trigger and never covers the notice copy.
+    // Inline details open directly below their Details trigger inside the notice card.
     const triggerBox = (await trigger.boundingBox())!;
     expect((await details.boundingBox())!.y).toBeGreaterThanOrEqual(
       triggerBox.y + triggerBox.height,

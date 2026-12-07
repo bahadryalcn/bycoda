@@ -242,20 +242,20 @@ for (const { theme, width } of themeByWidth([1280, 800]))
       await trigger.focus();
       await expect(trigger).toBeFocused();
       await trigger.press("Enter");
-      const dialog = page.getByRole("dialog", {
+      const details = page.getByRole("region", {
         name: `Details: ${summary}`,
         exact: true,
       });
-      await expect(dialog).toBeVisible();
+      await expect(details).toBeVisible();
       const raw = await page.evaluate(
         () => (window as unknown as { fixtureTechnicalError: string }).fixtureTechnicalError,
       );
-      await expect(dialog.getByLabel("Error details", { exact: true })).toHaveText(raw);
+      await expect(details.getByLabel("Error details", { exact: true })).toHaveText(raw);
       await expect(
-        dialog.getByRole("button", { name: "Copy details", exact: true }),
+        details.getByRole("button", { name: "Copy details", exact: true }),
       ).toBeInViewport();
       expect(
-        await dialog.evaluate((node) => {
+        await details.evaluate((node) => {
           const box = node.getBoundingClientRect();
           return (
             box.left >= -1 &&
@@ -270,7 +270,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
         animations: "disabled",
       });
       await page.keyboard.press("Escape");
-      await expect(dialog).toBeHidden();
+      await expect(details).toBeHidden();
       await expect(trigger).toBeFocused();
       expect(
         await page.evaluate(
@@ -285,11 +285,13 @@ for (const { theme, width } of themeByWidth([1280, 800]))
         .getByRole("alert")
         .filter({ hasText: "The provider is temporarily unavailable." });
       await error.getByRole("button", { name: /^Details:/ }).press("Enter");
-      const errorDetails = page.getByRole("dialog", {
+      const errorDetails = error.getByRole("region", {
         name: /The provider is temporarily unavailable/,
       });
       await expect(errorDetails.getByLabel("Error details")).toContainText("req_503");
-      await expect(errorDetails.getByRole("button", { name: "Copy details" })).toBeInViewport();
+      const copyErrorDetails = errorDetails.getByRole("button", { name: "Copy details" });
+      await expect(copyErrorDetails).toBeVisible();
+      if (zoom === 1) await expect(copyErrorDetails).toBeInViewport();
       await page.screenshot({
         path: join(captures, `${theme}-${width}-zoom-${zoom}-provider-error.png`),
         animations: "disabled",

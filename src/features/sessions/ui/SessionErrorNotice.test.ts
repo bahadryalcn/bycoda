@@ -30,7 +30,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("keeps protocol output behind an accessible native details button", async () => {
+it("expands protocol output inline under an accessible native details button", async () => {
   const raw =
     'HTTP 503 {"error":{"message":"Provider temporarily unavailable"},"request_id":"request_42"}';
   await act(async () => root.render(createElement(SessionErrorNotice, { text: raw })));
@@ -38,14 +38,29 @@ it("keeps protocol output behind an accessible native details button", async () 
     "Provider temporarily unavailable",
   );
   expect(host.textContent).not.toContain("HTTP 503");
-  const button = host.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+  const button = host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
   expect(button.tagName).toBe("BUTTON");
+  expect(button.getAttribute("aria-haspopup")).toBeNull();
   expect(button.getAttribute("aria-label")).toBe("Details: Provider temporarily unavailable");
   button.focus();
   expect(document.activeElement).toBe(button);
   await act(async () => button.click());
   expect(button.getAttribute("aria-expanded")).toBe("true");
-  expect(document.querySelector('[role="dialog"] pre')?.textContent).toBe(raw);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(host.querySelector('[role="region"] pre')?.textContent).toBe(raw);
+});
+
+it("shows a short multi-line plain error directly under the title without a Details toggle", async () => {
+  const raw =
+    "Claude Code exited unexpectedly (exit code 1):\n" +
+    "Usage credits need to be set up for your account. Run /model to review and enable.";
+  await act(async () => root.render(createElement(SessionErrorNotice, { text: raw })));
+  const alert = host.querySelector('[role="alert"]')!;
+  expect(alert.textContent).toContain("Claude Code exited unexpectedly (exit code 1)");
+  expect(alert.textContent).toContain(
+    "Usage credits need to be set up for your account. Run /model to review and enable.",
+  );
+  expect(host.querySelector("button")).toBeNull();
 });
 
 it("shows an unknown plain error exactly without generic replacement or hidden detail", async () => {
@@ -63,7 +78,7 @@ it("keeps long raw diagnostics complete while the summary stays short", async ()
   await act(async () => root.render(createElement(SessionErrorNotice, { text: raw })));
   expect(host.textContent).not.toContain("diagnostic");
   await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
-  expect(document.querySelector('[role="dialog"] pre')?.textContent).toBe(raw);
+  expect(host.querySelector('[role="region"] pre')?.textContent).toBe(raw);
 });
 
 it("shows a weekly limit as a quiet warning with everything inline and no Details", async () => {
@@ -84,7 +99,7 @@ it("keeps a long plain failure out of the transcript while preserving its full t
   expect(host.textContent).not.toContain(raw);
   expect(host.textContent).toContain("The provider could not complete this turn.");
   await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
-  expect(document.querySelector('[role="dialog"] pre')?.textContent).toBe(raw);
+  expect(host.querySelector('[role="region"] pre')?.textContent).toBe(raw);
 });
 
 it("attaches quota recovery to the matching failure and gives its reset one owner", async () => {

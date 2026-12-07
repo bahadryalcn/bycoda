@@ -1,6 +1,7 @@
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { useT } from "../i18n";
 import { Button } from "./Button";
+import { errorDetailsInlineContext } from "./ErrorDetails";
 import { RefreshCw, X } from "./icons";
 import { NoticeGlyph, noticeEnterClass, type NoticeTone } from "./Notice";
 import styles from "./Notice.module.css";
@@ -116,12 +117,14 @@ export function NoticeCard({
               {detail}
             </Text>
           ) : null}
-          {extra ? (
-            <Text as="div" size="caption" tone="inherit">
-              <div className={styles.extra}>{extra}</div>
-            </Text>
-          ) : null}
-          {children}
+          <errorDetailsInlineContext.Provider value={true}>
+            {extra ? (
+              <Text as="div" size="caption" tone="inherit">
+                <div className={styles.extra}>{extra}</div>
+              </Text>
+            ) : null}
+            {children}
+          </errorDetailsInlineContext.Provider>
         </div>
         {actions ? <div className={styles.actions}>{actions}</div> : null}
         {onDismiss ? (

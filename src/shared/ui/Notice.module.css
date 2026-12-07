@@ -66,7 +66,7 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: 0.375rem;
-    align-self: center;
+    align-self: start;
   }
   /* Retried work is a quiet, provisional note: dashed and transparent, never a filled card. */
   .retry .box {
