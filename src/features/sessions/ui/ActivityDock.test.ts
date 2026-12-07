@@ -147,7 +147,7 @@ describe("ActivityDock", () => {
     const toggle = container.querySelector<HTMLButtonElement>("[data-dock-toggle]")!;
     expect(container.querySelector('[data-dock-figure="agents"]')?.textContent).toBe("1");
     // The figures show no words; the list's one trigger reads them out and stays focusable.
-    expect(toggle.getAttribute("aria-label")).toContain("Background work, 1 agent running");
+    expect(toggle.getAttribute("aria-label")).toContain("Background work, 1 subagent running");
     expect(toggle.getAttribute("tabindex")).not.toBe("-1");
     expect(container.querySelectorAll("[aria-expanded]")).toHaveLength(1);
     const arrow = () => container.querySelector("[data-dock-toggle] svg");
@@ -387,7 +387,7 @@ describe("ActivityDock", () => {
     expect(container.querySelector("[data-dock-agent]")).toBeNull();
 
     const chip = container.querySelector<HTMLButtonElement>("button[data-dock-toggle]");
-    expect(chip?.getAttribute("aria-label")).toContain("1 agent running");
+    expect(chip?.getAttribute("aria-label")).toContain("1 subagent running");
     act(() => chip?.click());
 
     const row = container.querySelector<HTMLButtonElement>("[data-dock-agent='a1']");

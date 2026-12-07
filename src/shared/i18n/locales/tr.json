@@ -16006,5 +16006,11 @@
   "Source settings changed. Open to update.": "Kaynak ayarları değişti. Güncellemek için açın.",
   "Source settings removed. Open to remove.": "Kaynak ayarları kaldırıldı. Kaldırmak için açın.",
   "Multiple connections found in the same scope; using the first.": "Aynı kapsamda birden fazla bağlantı bulundu; ilki kullanılıyor.",
-  "Global account": "Genel hesap"
+  "Global account": "Genel hesap",
+  "{p0} subagent running": "{p0} alt ajan çalışıyor",
+  "{p0} subagents running": "{p0} alt ajan çalışıyor",
+  "{p0} command running": "{p0} komut çalışıyor",
+  "{p0} commands running": "{p0} komut çalışıyor",
+  "{p0} background task running": "{p0} arka plan görevi çalışıyor",
+  "{p0} background tasks running": "{p0} arka plan görevi çalışıyor"
 }

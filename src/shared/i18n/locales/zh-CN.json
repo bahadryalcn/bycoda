@@ -16006,5 +16006,11 @@
   "Source settings changed. Open to update.": "源配置已更改。打开以更新。",
   "Source settings removed. Open to remove.": "源配置已移除。打开以移除。",
   "Multiple connections found in the same scope; using the first.": "同一范围内发现多个连接；正在使用第一个。",
-  "Global account": "全局账户"
+  "Global account": "全局账户",
+  "{p0} subagent running": "{p0} 个子代理运行中",
+  "{p0} subagents running": "{p0} 个子代理运行中",
+  "{p0} command running": "{p0} 个命令运行中",
+  "{p0} commands running": "{p0} 个命令运行中",
+  "{p0} background task running": "{p0} 个后台任务运行中",
+  "{p0} background tasks running": "{p0} 个后台任务运行中"
 }

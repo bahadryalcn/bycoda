@@ -406,17 +406,33 @@ export type DockFigure = {
  */
 export function dockRunningFigures(dock: ActivityDock): DockFigure[] {
   const { agents, commands, tasks, waiting } = dock.runningByKind;
-  const running = (what: string) => t("{p0} running", { p0: what });
+  // Whole sentences per kind and number: a verb wrapped around a noun phrase agrees in English
+  // and reads wrong in most other languages.
   const figures: DockFigure[] = [
     {
       key: "agents",
       count: agents,
-      label: running(
-        agents === 1 ? t("{p0} agent", { p0: agents }) : t("{p0} agents", { p0: agents }),
-      ),
+      label:
+        agents === 1
+          ? t("{p0} subagent running", { p0: agents })
+          : t("{p0} subagents running", { p0: agents }),
     },
-    { key: "commands", count: commands, label: running(plural(commands, "command")) },
-    { key: "tasks", count: tasks, label: running(plural(tasks, "background task")) },
+    {
+      key: "commands",
+      count: commands,
+      label:
+        commands === 1
+          ? t("{p0} command running", { p0: commands })
+          : t("{p0} commands running", { p0: commands }),
+    },
+    {
+      key: "tasks",
+      count: tasks,
+      label:
+        tasks === 1
+          ? t("{p0} background task running", { p0: tasks })
+          : t("{p0} background tasks running", { p0: tasks }),
+    },
     { key: "waiting", count: waiting, label: t("{p0} waiting for you", { p0: waiting }) },
   ];
   return figures.filter((figure) => figure.count > 0);

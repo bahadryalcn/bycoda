@@ -206,7 +206,7 @@ for (const theme of ["light", "dark"])
       const toggle = dock.locator("button[data-dock-toggle]");
       // The header shows marks and numbers only; their wording lives in the trigger's name.
       await expect(toggle).toHaveAccessibleName(
-        /(^|\. )Background work, 1 agent running · 1 done · 1 failed · 1 stopped · 1 interrupted\./,
+        /(^|\. )Background work, 1 subagent running · 1 done · 1 failed · 1 stopped · 1 interrupted\./,
       );
       const header = dock.locator("[data-activity-status-row]");
       await expect(header).not.toContainText(/running|done|failed|stopped|interrupted|background/i);
@@ -242,7 +242,7 @@ for (const theme of ["light", "dark"])
         }, width === 390),
       ).toBe(true);
       await header.locator('[data-dock-figure="agents"]').hover();
-      await expect(page.getByRole("tooltip")).toHaveText("1 agent running");
+      await expect(page.getByRole("tooltip")).toHaveText("1 subagent running");
       await page.mouse.move(0, 0);
       await expect(dock.locator("[data-dock-stop-all]")).toBeVisible();
       await dock.screenshot({

@@ -370,7 +370,7 @@ for (const theme of ["light", "dark"] as const) {
     }
     await expect(transcript.getByText("Interrupted", { exact: true })).toBeVisible();
     await expect(
-      group.locator("details[aria-description]").filter({ hasText: "Demo seed yolunu doğrula" }),
+      group.locator("button[aria-description]").filter({ hasText: "Demo seed yolunu doğrula" }),
     ).toHaveAttribute("aria-description", /Running.*2 steps/);
     const progress = group.locator('[role="progressbar"][aria-label="Running"]');
     await expect

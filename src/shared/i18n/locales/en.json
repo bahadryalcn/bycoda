@@ -16006,5 +16006,11 @@
   "Source settings changed. Open to update.": "Source settings changed. Open to update.",
   "Source settings removed. Open to remove.": "Source settings removed. Open to remove.",
   "Multiple connections found in the same scope; using the first.": "Multiple connections found in the same scope; using the first.",
-  "Global account": "Global account"
+  "Global account": "Global account",
+  "{p0} subagent running": "{p0} subagent running",
+  "{p0} subagents running": "{p0} subagents running",
+  "{p0} command running": "{p0} command running",
+  "{p0} commands running": "{p0} commands running",
+  "{p0} background task running": "{p0} background task running",
+  "{p0} background tasks running": "{p0} background tasks running"
 }

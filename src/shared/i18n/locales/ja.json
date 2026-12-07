@@ -16006,5 +16006,11 @@
   "Source settings changed. Open to update.": "ソース設定が変更されました。開いて更新してください。",
   "Source settings removed. Open to remove.": "ソース設定が削除されました。開いて削除してください。",
   "Multiple connections found in the same scope; using the first.": "同じスコープ内に複数の接続が見つかりました。最初の接続を使用しています。",
-  "Global account": "グローバルアカウント"
+  "Global account": "グローバルアカウント",
+  "{p0} subagent running": "サブエージェント {p0} 件が実行中",
+  "{p0} subagents running": "サブエージェント {p0} 件が実行中",
+  "{p0} command running": "コマンド {p0} 件が実行中",
+  "{p0} commands running": "コマンド {p0} 件が実行中",
+  "{p0} background task running": "バックグラウンド タスク {p0} 件が実行中",
+  "{p0} background tasks running": "バックグラウンド タスク {p0} 件が実行中"
 }

@@ -16006,5 +16006,11 @@
   "Source settings changed. Open to update.": "La configuración de origen cambió. Ábrelo para actualizar.",
   "Source settings removed. Open to remove.": "Se eliminó la configuración de origen. Ábrelo para eliminar.",
   "Multiple connections found in the same scope; using the first.": "Se encontraron varias conexiones en el mismo ámbito; se usa la primera.",
-  "Global account": "Cuenta global"
+  "Global account": "Cuenta global",
+  "{p0} subagent running": "{p0} subagente en ejecución",
+  "{p0} subagents running": "{p0} subagentes en ejecución",
+  "{p0} command running": "{p0} comando en ejecución",
+  "{p0} commands running": "{p0} comandos en ejecución",
+  "{p0} background task running": "{p0} tarea en segundo plano en ejecución",
+  "{p0} background tasks running": "{p0} tareas en segundo plano en ejecución"
 }
