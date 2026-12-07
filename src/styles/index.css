@@ -4464,7 +4464,12 @@ html:not(.theme-light) .markdown-code-token {
 .zen-fold-item:is([data-fold-state="opening"], [data-fold-state="closing"]) > *,
 .zen-fold-item[data-fold-state="closed"] > * {
   min-height: 0;
-  overflow: hidden;
+  /*
+   * `clip`, not `hidden`: a hidden box can still be scrolled, and its rows reach past it by
+   * their hover wash. Focusing one of them while the fold animated scrolled the box sideways,
+   * and the whole reply jumped back when the animation let go.
+   */
+  overflow: clip;
 }
 
 @keyframes zen-fold-open {

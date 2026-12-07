@@ -714,29 +714,11 @@ test.describe("trigger", () => {
           })
           .toBe(true);
         const point = (await pointsFor())[name];
-        const probe = await summary.evaluate((node, { x, y }) => {
-          const hit = document.elementFromPoint(x, y);
-          const rect = (el: Element | null) => {
-            const r = el?.getBoundingClientRect();
-            return r ? [r.x, r.y, r.width, r.height].map((v) => Math.round(v * 10) / 10) : null;
-          };
-          return JSON.stringify({
-            point: [x, y],
-            summary: rect(node),
-            text: node.textContent?.slice(0, 30),
-            hit: hit ? `${hit.tagName}.${String((hit as HTMLElement).className).slice(0, 80)}` : null,
-            hitRect: rect(hit),
-            hitText: hit?.textContent?.slice(0, 30),
-            scroller: [...document.querySelectorAll("*")]
-              .filter((el) => el.scrollTop > 0)
-              .map((el) => Math.round(el.scrollTop)),
-          });
-        }, point);
         const hitsSummary = await summary.evaluate(
           (node, { x, y }) => node.contains(document.elementFromPoint(x, y)),
           point,
         );
-        expect(hitsSummary, `${name} point of row ${index} ${probe}`).toBe(true);
+        expect(hitsSummary, `${name} point of row ${index}`).toBe(true);
         // A file chip or action inside the row owns its own click; only bare row points toggle.
         const onAction = await summary.evaluate(
           (node, { x, y }) =>
