@@ -296,12 +296,12 @@ it("keeps active filters on an icon button and clears them through the menu", as
 });
 
 it.each([
-  ["indeterminate", "accent"],
-  ["done", "success"],
-  ["new", "secondary"],
+  ["indeterminate", "running", "accent"],
+  ["done", "done", "secondary"],
+  ["new", "idle", "secondary"],
 ])(
   "presents Jira status category %s without cramped uppercase metadata",
-  async (stateType, tone) => {
+  async (stateType, status, tone) => {
     const jira: InboxItem = {
       ...items("/work/project")[0],
       provider: "jira",
@@ -334,6 +334,7 @@ it.each([
     expect(row.textContent).toContain("PFDEV-1037");
     expect(metadata.textContent).toContain("Development in progress");
     expect(metadata.textContent).not.toContain("Issue PFDEV");
+    expect(metadata.getAttribute("data-status")).toBe(status);
     expect(metadata.getAttribute("data-tone")).toBe(tone);
     expect(row.textContent).toContain("Acme PF Dev Board");
     expect(row.getAttribute("aria-label")).toContain("merchant, uiux-test");

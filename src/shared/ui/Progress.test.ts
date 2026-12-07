@@ -108,12 +108,12 @@ describe("shared title and status renderers", () => {
     }
   });
 
-  it("caps primitive and adapter counts identically", () => {
+  it("caps primitive and adapter counts with the same neutral default", () => {
     for (const Control of [Badge, ArcBadge]) {
       const count = render(createElement(Control, { variant: "count" }, 154));
       expect(count.textContent).toBe("99+");
       expect(count.firstElementChild?.getAttribute("aria-label")).toBe("154");
-      expect(count.firstElementChild?.getAttribute("data-tone")).toBe("accent");
+      expect(count.firstElementChild?.getAttribute("data-tone")).toBe("neutral");
     }
   });
 
