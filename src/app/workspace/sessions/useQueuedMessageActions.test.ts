@@ -416,6 +416,7 @@ it.each([QueueNotReadyError, QueueDeferredError])(
   async (WaitError) => {
     // Another computer changed the queue, or the host was busy, while the head was
     // being claimed. Nothing was sent: that is a wait, not "you interrupted".
+    vi.useFakeTimers();
     const submit = vi
       .fn<Submit>()
       .mockRejectedValueOnce(new WaitError("The shared queue changed."))
@@ -454,7 +455,7 @@ it.each([QueueNotReadyError, QueueDeferredError])(
     try {
       await act(async () => root.render(createElement(Harness)));
       await act(async () => {
-        await new Promise((resolve) => window.setTimeout(resolve, 20));
+        await vi.advanceTimersByTimeAsync(20);
       });
       expect(submit).toHaveBeenCalledTimes(1);
       expect(getSessions()[0].queueStatus).toBe("active");
@@ -472,10 +473,10 @@ it.each([QueueNotReadyError, QueueDeferredError])(
         expect(enqueue).not.toHaveBeenCalled();
       }
       await act(async () => {
-        await new Promise((resolve) => window.setTimeout(resolve, 2_300));
+        await vi.advanceTimersByTimeAsync(2_300);
       });
       await act(async () => {
-        await new Promise((resolve) => window.setTimeout(resolve, 20));
+        await vi.advanceTimersByTimeAsync(20);
       });
       expect(submit).toHaveBeenCalledTimes(2);
       expect(getSessions()[0].queueStatus).toBe("active");
@@ -483,6 +484,7 @@ it.each([QueueNotReadyError, QueueDeferredError])(
       await act(async () => root.unmount());
       resetSessionsStore([]);
       vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   },
 );

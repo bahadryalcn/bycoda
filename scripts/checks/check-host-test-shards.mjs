@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createVitest } from "vitest/node";
-import { portableHostTests } from "./host-test-selection.mjs";
-import { verifyShardCoverage } from "./vitest-ci-sequencer.mjs";
+import { hostTestScopes, portableHostTests } from "./host-test-selection.mjs";
+import { colocatedFiles, verifyShardCoverage } from "./vitest-ci-sequencer.mjs";
 
 const count = Number(process.argv[2]);
 assert(Number.isSafeInteger(count) && count > 0, "Usage: node check-host-test-shards.mjs <count>");
@@ -12,7 +14,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const previousScope = process.env.BYCODA_HOST_TEST_SCOPE;
 const scopes = new Map();
 try {
-  for (const scope of ["all", "portable", "integration"]) {
+  for (const scope of hostTestScopes) {
     process.env.BYCODA_HOST_TEST_SCOPE = scope;
     const context = await createVitest("test", {
       root,
@@ -33,10 +35,36 @@ try {
         console.log("Host portable: no unchanged reviewed graphs; integration covers every file");
         continue;
       }
-      const shardCount = scope === "portable" ? 1 : count;
+      // The macOS subset runs as one pull-request shard, whatever this job's count.
+      const shardCount = scope === "portable" || scope === "macos" ? 1 : count;
       scopes.set(
         scope,
         await verifyShardCoverage(context, specifications, shardCount, `Host ${scope}`),
+      );
+      // Only a shard with a real browser test installs Chromium, so they share one.
+      const browserFiles = specifications
+        .map((specification) => specification.moduleId)
+        .filter((file) => readFileSync(file, "utf8").includes("@playwright/test"));
+      if (scope === "all") {
+        assert.deepEqual(
+          browserFiles.map((file) => relative(root, file).replaceAll("\\", "/")).toSorted(),
+          colocatedFiles.flat().toSorted(),
+          "Host tests that import @playwright/test must be listed in colocatedFiles",
+        );
+      }
+      const browserShards = [];
+      for (let index = 1; index <= shardCount; index++) {
+        context.config.shard = { index, count: shardCount };
+        const selected = await new context.config.sequence.sequencer(context).shard(specifications);
+        if (selected.some(({ moduleId }) => browserFiles.includes(moduleId)))
+          browserShards.push(index);
+      }
+      assert(
+        browserShards.length <= 1,
+        `Host ${scope}: browser tests span shards ${browserShards.join(", ")}`,
+      );
+      console.log(
+        `Host ${scope} browser tests: ${browserFiles.length} files on shard ${browserShards[0] ?? "none"}`,
       );
     } finally {
       await context.close();
@@ -56,8 +84,13 @@ try {
   }
   for (const file of integration) assert(all.has(file), `Unknown integration file: ${file}`);
   assert.equal(portable.size + integration.size, all.size, "Host scope partition omitted files");
+  // Pull requests run this subset on macOS; it may never select a file that the
+  // full macOS scope would not run after the merge.
+  const macos = scopes.get("macos");
+  for (const file of macos)
+    assert(integration.has(file), `macOS file outside integration: ${file}`);
   console.log(
-    `Host scopes: ${portable.size} portable once + ${integration.size} integration per OS = ${all.size} files; no omissions or overlap`,
+    `Host scopes: ${portable.size} portable once + ${integration.size} integration per OS = ${all.size} files; no omissions or overlap; ${macos.size} macOS-specific on pull requests`,
   );
 } finally {
   if (previousScope === undefined) delete process.env.BYCODA_HOST_TEST_SCOPE;

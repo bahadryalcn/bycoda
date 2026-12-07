@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { useTooltip } from "./Tooltip";
 import { inspectTooltipAnchor } from "./tooltipVisibility";
+import { passTimeouts } from "./testing/tooltipText.test-support";
 
 const roots: Root[] = [];
 
@@ -34,12 +35,11 @@ async function mount() {
   anchor.style.overflow = "hidden";
   Object.defineProperty(anchor, "clientWidth", { configurable: true, value: 100 });
   Object.defineProperty(anchor, "scrollWidth", { configurable: true, value: 200 });
-  // The overflow observer exists only while the tooltip is open: hover the anchor and wait out the open delay.
-  await act(async () => {
+  // The overflow observer exists only while the tooltip is open: hover the anchor past the open delay.
+  await passTimeouts(1000, () => {
     host
       .querySelector("#anchor")!
       .dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
-    await new Promise((resolve) => setTimeout(resolve, 1000));
   });
   onRender.mockClear();
   return { host, onRender };

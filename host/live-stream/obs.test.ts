@@ -109,17 +109,22 @@ afterEach(async () => {
 
 function create() {
   const store = new Map<string, string>([["live-stream-obs-websocket", "password"]]);
-  const obs = new LiveStreamObs({
-    get: async (key) => store.get(key),
-    set: async (key, value) => {
-      store.set(key, value);
+  /** Probe waits the code asked for; recorded instead of slept. */
+  const waits: number[] = [];
+  const obs = new LiveStreamObs(
+    {
+      get: async (key) => store.get(key),
+      set: async (key, value) => {
+        store.set(key, value);
+      },
+      delete: async (key) => {
+        store.delete(key);
+      },
     },
-    delete: async (key) => {
-      store.delete(key);
-    },
-  });
+    { delay: async (ms) => void waits.push(ms) },
+  );
   obs.configureView(true);
-  return { obs, store };
+  return { obs, store, waits };
 }
 
 const noop = async () => {};
@@ -241,11 +246,12 @@ it("stops both canvases and confirms each one", async () => {
 });
 
 it("waits for OBS to finish stopping before confirming the stop", async () => {
-  const { obs } = create();
+  const { obs, waits } = create();
   await obs.startSocial(plan("managed-key"), noop, noop);
   stopLag = 3;
   await expect(obs.stopSocial({ horizontal: true, vertical: false }, noop)).resolves.toBe(true);
   expect(streaming).toBe(false);
+  expect(waits).toEqual([250, 250]);
 });
 
 it("reports a missing Aitum plugin before anything is changed", async () => {
@@ -266,7 +272,7 @@ it("reports a missing Aitum plugin before anything is changed", async () => {
 });
 
 it("stops the main canvas again when the vertical output never comes up", async () => {
-  const { obs } = create();
+  const { obs, waits } = create();
   vertical.noOutput = true;
   await expect(
     obs.startSocial(
@@ -276,6 +282,7 @@ it("stops the main canvas again when the vertical output never comes up", async 
     ),
   ).rejects.toThrow("VERTICAL_CANVAS_UNAVAILABLE");
   expect(streaming).toBe(false);
+  expect(waits).toEqual(Array.from({ length: 12 }, () => 250));
 });
 
 it("rejects a vertical preflight while Aitum already streams", async () => {

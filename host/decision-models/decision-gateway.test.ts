@@ -288,8 +288,8 @@ describe("decide: answering and threshold", () => {
       const resolveEndpoint = vi.fn(() => new Promise<string | undefined>(() => undefined));
       const { gateway, fetcher } = build(config([stopped]), { resolveEndpoint });
       const started = Date.now();
-      const result = await gateway.decide(request({ timeoutMs: 1_000 }));
-      expect(Date.now() - started).toBeLessThan(2_000);
+      const result = await gateway.decide(request({ timeoutMs: 150 }));
+      expect(Date.now() - started).toBeLessThan(1_000);
       expect(resolveEndpoint).toHaveBeenCalledTimes(1);
       expect(fetcher).not.toHaveBeenCalled();
       expect(result.answers.screen).toEqual({ error: "unavailable" });
@@ -309,7 +309,7 @@ describe("decide: answering and threshold", () => {
           }),
       );
       const { gateway } = build(config([stopped]), { resolveEndpoint });
-      await gateway.decide(request({ timeoutMs: 1_000 }));
+      await gateway.decide(request({ timeoutMs: 150 }));
       // An unhandled rejection here would fail the test run.
       fail(new Error("start failed after the deadline"));
       await new Promise((resolve) => setTimeout(resolve, 0));

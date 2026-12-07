@@ -91,12 +91,13 @@ it("treats a path change without an explicit document identity as a different do
 });
 
 it("saves an already dirty buffer when autosave is enabled from settings", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const view = await render();
   act(() => view.dispatch({ changes: { from: 0, insert: "automatic " } }));
   expect(disk).toBe("original\r\n");
   await act(async () => {
     saveAutosave(true);
-    await new Promise((resolve) => setTimeout(resolve, FILE_EDITOR_AUTOSAVE_DELAY_MS + 100));
+    await vi.advanceTimersByTimeAsync(FILE_EDITOR_AUTOSAVE_DELAY_MS + 100);
   });
   expect(disk).toBe("automatic original\r\n");
   expect(onDirtyChange).toHaveBeenLastCalledWith("/repo/save.txt", false);
@@ -152,6 +153,8 @@ it.each(["original\r\n", "external\r\n"])(
 );
 
 it("keeps unsaved edits and blocks autosave over externally changed saved content", async () => {
+  // Faked before the edit, so the autosave timer that edit schedules is the one advanced below.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const view = await render();
   act(() => view.dispatch({ changes: { from: 0, insert: "saved " } }));
   await act(async () => saveButton().click());
@@ -160,9 +163,7 @@ it("keeps unsaved edits and blocks autosave over externally changed saved conten
   disk = "original\r\n";
   await act(async () => invalidateWatchedFiles(["/repo/save.txt"]));
   expect(view.state.doc.toString()).toBe("dirty saved original\n");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, FILE_EDITOR_AUTOSAVE_DELAY_MS + 100));
-  });
+  await act(async () => vi.advanceTimersByTimeAsync(FILE_EDITOR_AUTOSAVE_DELAY_MS + 100));
   expect(disk).toBe("original\r\n");
   expect(onDirtyChange).toHaveBeenLastCalledWith("/repo/save.txt", true);
 });

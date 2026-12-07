@@ -6,6 +6,7 @@ import { formatSessionTitle, type Session } from "../../features/sessions/model/
 import { saveHostSessionBinding } from "../../features/connections/model/sessionExecutionBinding";
 import { formatReminderTime } from "../../features/sessions/model/sessionReminders";
 import { HOVER_CARD_CLOSE_MS, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
+import { passTimeouts, tooltipText } from "../../shared/ui/testing/tooltipText.test-support";
 import { Sidebar } from "./Sidebar";
 import { setSessionDeletionStatus } from "../../features/sessions/model/sessionDeletionStatus";
 import { loadSessionFolders } from "../../features/sessions/model/sessionFolders";
@@ -91,19 +92,6 @@ function pickerRow(path: string, name?: string): HTMLButtonElement {
   return [
     ...document.querySelectorAll<HTMLButtonElement>('[aria-label="Project picker"] button'),
   ].find((button) => button.textContent?.trim().endsWith(shown))!;
-}
-
-/** Hovers a control until the shared tooltip opens and returns its text. */
-async function tooltipText(element: HTMLElement): Promise<string> {
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerover", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 520));
-  });
-  const text = document.querySelector('[role="tooltip"]')?.textContent ?? "";
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerout", { bubbles: true }));
-  });
-  return text;
 }
 
 it("updates the session badge when a question replaces an action approval", async () => {
@@ -1662,9 +1650,8 @@ describe("sidebar orchestration card", () => {
     const trigger = card().querySelector<HTMLButtonElement>("[data-orchestration-icon]")!;
 
     // The card is the shared HoverCard: it opens after its rest delay on pointer enter.
-    await act(async () => {
+    await passTimeouts(TOOLTIP_DELAY_MS + 100, () => {
       trigger.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, TOOLTIP_DELAY_MS + 100));
     });
 
     const tooltip = document.querySelector<HTMLElement>("[data-hover-card]")!;
@@ -1676,9 +1663,8 @@ describe("sidebar orchestration card", () => {
     expect(tooltip.textContent).toContain("Check types");
     expect(tooltip.textContent).toContain("Done");
 
-    await act(async () => {
+    await passTimeouts(HOVER_CARD_CLOSE_MS + 100, () => {
       trigger.dispatchEvent(new MouseEvent("pointerout", { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, HOVER_CARD_CLOSE_MS + 100));
     });
     expect(document.querySelector("[data-hover-card]")).toBeNull();
   });
@@ -1813,10 +1799,10 @@ describe("sidebar session GitHub links", () => {
     ]);
     act(() => render());
     const input = openLinkDialog();
+    // Faked before typing, so the search debounce that typing starts is the one advanced.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     typeTitle(input, "#27");
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 320));
-    });
+    await act(async () => vi.advanceTimersByTimeAsync(320));
     expect(searchWorkItemMentions).toHaveBeenCalledWith(
       props.sessions[0]!.cwd,
       ["github"],

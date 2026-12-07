@@ -27,6 +27,7 @@ afterEach(async () => {
 it.each([true, false])(
   "keeps navigation usable during a stalled Tasks import (transition: %s)",
   async (transition) => {
+    vi.useFakeTimers();
     let finish!: (module: { default: () => ReturnType<typeof createElement> }) => void;
     const Tasks = lazySurface<object>(
       () =>
@@ -68,9 +69,7 @@ it.each([true, false])(
     expect(container.querySelector<HTMLElement>("[data-workspace]")!.style.display).not.toBe(
       "none",
     );
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 550));
-    });
+    await act(async () => vi.advanceTimersByTimeAsync(550));
     // The route name sits in the header; the card says only that it is loading.
     expect(container.textContent).toContain("Loading…");
     expect(container.textContent).not.toContain("Whole workspace hidden");
@@ -119,6 +118,7 @@ it("explains a slow load and clears its timer when the page arrives", async () =
 
 it("localizes the route name in the loading header and copy", async () => {
   await setLanguagePreference("tr");
+  vi.useFakeTimers();
   try {
     const Tasks = lazySurface<object>(() => new Promise(() => {}), { suspense: false });
     await act(async () =>
@@ -130,9 +130,7 @@ it("localizes the route name in the loading header and copy", async () => {
         }),
       ),
     );
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 550));
-    });
+    await act(async () => vi.advanceTimersByTimeAsync(550));
     expect(container.querySelector("h1")!.textContent).toBe("İş");
     expect(container.textContent).toContain("Yükleniyor…");
     expect(container.textContent).not.toContain("Loading…");

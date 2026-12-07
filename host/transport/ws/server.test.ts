@@ -432,8 +432,11 @@ describe("WebSocket read admission and safe disclosure", () => {
           "native.services.conversation.desktop.take",
           "assistant.request",
         ],
+        // A short threshold keeps the test fast; the held take's own 10 s wait stays far above
+        // the dispatch time, so only the threshold rule can keep it out of the log.
+        limits: { slowRequestMs: 150 },
         dispatch: async (method) => {
-          await new Promise((resolve) => setTimeout(resolve, 5_300));
+          await new Promise((resolve) => setTimeout(resolve, 400));
           return method === "projects.list"
             ? []
             : method === "assistant.request"
@@ -464,7 +467,7 @@ describe("WebSocket read admission and safe disclosure", () => {
       expect(log).not.toMatch(/slow request method=native\.services\.conversation\.desktop\.take/);
       // The line ties the request's stages together under a Host-made id, without its content.
       expect(log).toMatch(
-        /slow request method=projects\.list ms=\d+ traceId=r[0-9a-z]+ transport=ws outcome=(sent|disconnected) totalMs=\d+ admissionMs=\d+ handlerMs=\d+ .*heldWaitMs=0 thresholdMs=5000/,
+        /slow request method=projects\.list ms=\d+ traceId=r[0-9a-z]+ transport=ws outcome=(sent|disconnected) totalMs=\d+ admissionMs=\d+ handlerMs=\d+ .*heldWaitMs=0 thresholdMs=150/,
       );
       expect(log).not.toMatch(/traceId=(slow|op|held)\b/);
     } finally {
@@ -477,7 +480,7 @@ describe("WebSocket read admission and safe disclosure", () => {
     try {
       const host = await fixture({
         methods: ["projects.list"],
-        limits: { defaultResponseTimeoutMs: 5_050 },
+        limits: { slowRequestMs: 150, defaultResponseTimeoutMs: 300 },
         dispatch: () => new Promise(() => undefined),
       });
       const client = await host.ready();

@@ -18,9 +18,8 @@ const DISCOVERY_TIMEOUT_MS = 45_000;
 // Pi can answer RPC before asynchronous extension providers register models.
 // Identical early responses are not a readiness signal: observe startup for at
 // least five seconds, then require a quiet second, within the overall deadline.
-const PI_STARTUP_WINDOW_MS = 5_000;
-const PI_CATALOG_QUIET_MS = 1_000;
-const PI_CATALOG_POLL_MS = 500;
+// Exported so a test that runs a real probe process can shorten the waits.
+export const piCatalogTiming = { startupWindowMs: 5_000, quietMs: 1_000, pollMs: 500 };
 
 const inflight = new Map<string, Promise<void>>();
 
@@ -125,14 +124,14 @@ async function discoverModels(flavor: PiFlavor, workingDirectory?: string) {
         for (const model of snapshot) models.set(model.id, model);
         if (
           flavor.id !== "pi" ||
-          (Date.now() - started >= PI_STARTUP_WINDOW_MS &&
-            Date.now() - lastChange >= PI_CATALOG_QUIET_MS)
+          (Date.now() - started >= piCatalogTiming.startupWindowMs &&
+            Date.now() - lastChange >= piCatalogTiming.quietMs)
         ) {
           break;
         }
         await new Promise<void>((resolve) => {
           wakePoll = resolve;
-          pollTimer = setTimeout(resolve, PI_CATALOG_POLL_MS);
+          pollTimer = setTimeout(resolve, piCatalogTiming.pollMs);
         });
       }
       return collectedModels();

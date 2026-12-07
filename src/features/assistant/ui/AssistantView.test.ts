@@ -89,6 +89,7 @@ import { AssistantView } from "./AssistantView";
 import * as privacyModel from "../model/assistantPrivacy";
 import { AssistantSetup } from "./AssistantSetup";
 import { flushAssistantDrafts } from "../model/assistantDraftFlush";
+import { passTimeouts } from "../../../shared/ui/testing/tooltipText.test-support";
 import {
   click,
   job,
@@ -1441,9 +1442,8 @@ it("refreshes summaries only explicitly and keeps a lost ACK nonce through retry
   const summary = [...container.querySelectorAll<HTMLElement>("[data-tooltip-owner]")].find(
     (element) => element.textContent === "Summary unavailable",
   )!;
-  await act(async () => {
+  await passTimeouts(500, () => {
     summary.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
-    await new Promise((resolve) => setTimeout(resolve, 500));
   });
   expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
     "Summary refresh could not be confirmed.",

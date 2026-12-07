@@ -18,6 +18,7 @@ import {
   type GitSessionRewindOptions,
   GitSessionRewindService,
 } from "./session-rewind";
+import { createGitRepository } from "../git/git-repository.test-support";
 import { durableWrite, GitTurnHistory, gitText, rewindRef, turnGit } from "../git/turn-git-history";
 
 const temporary: string[] = [];
@@ -49,15 +50,11 @@ async function fixture(linkedAncestor = false) {
   const cwd = join(root, "session");
   const sibling = join(root, "sibling");
   const data = join(root, "private");
-  await mkdir(main);
   await mkdir(data);
-  await turnGit(main, ["init", "-b", "main"]);
-  await turnGit(main, ["config", "core.autocrlf", "false"]);
-  await writeFile(join(main, ".gitignore"), "cache/\n");
-  await writeFile(join(main, "source.txt"), "base\n");
-  await writeFile(join(main, "stable.txt"), "stable\n");
-  await turnGit(main, ["add", "."]);
-  await turnGit(main, ["commit", "-m", "baseline"]);
+  createGitRepository(main, {
+    files: { ".gitignore": "cache/\n", "source.txt": "base\n", "stable.txt": "stable\n" },
+    message: "baseline",
+  });
   const base = await gitText(main, ["rev-parse", "HEAD"]);
   await turnGit(main, ["worktree", "add", "-b", "by/session", cwd]);
   await turnGit(main, ["worktree", "add", "-b", "by/sibling", sibling]);

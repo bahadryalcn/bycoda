@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve, relative, isAbsolute } from "node:path";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join, resolve, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const hostTestRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -44,11 +44,70 @@ export function portableHostTests(root = hostTestRoot, manifest = reviewed) {
   return portable.sort();
 }
 
+// A test names macOS behaviour itself, or directly imports a Host source that
+// branches on the platform. Both patterns are broad on purpose: a false match only
+// costs runtime. Following the whole import graph selects four files in five (the
+// store reaches everything), so only the test's own imports count.
+const macosTestMarker = /darwin|mac ?os|launchd|launchctl|keychain|fsevents|apfs|osascript/i;
+const darwinBranch = /["'`]darwin["'`]/;
+const relativeImport =
+  /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](\.{1,2}\/[^"']*|\.{1,2})["']/g;
+
+const sourceExtensions = [".ts", ".tsx", ".mts", ".mjs", ".js"];
+
+// Pull requests run only these files on macOS; Linux and Windows still run every
+// file there, and macOS runs the whole integration scope after the merge.
+export function macosHostTests(root = hostTestRoot) {
+  const host = join(root, "host");
+  // One directory listing answers every import lookup without a stat per candidate.
+  const files = new Set(
+    readdirSync(host, { recursive: true })
+      .filter((entry) => !/(^|[\\/])node_modules[\\/]/.test(entry))
+      .map((entry) => join(host, entry)),
+  );
+  const branches = new Map();
+  const branchesOnDarwin = (file) => {
+    if (!branches.has(file)) branches.set(file, darwinBranch.test(readFileSync(file, "utf8")));
+    return branches.get(file);
+  };
+  const imported = (test, specifier) => {
+    const base = resolve(dirname(test), specifier);
+    const stem = base.replace(/\.[cm]?js$/, "");
+    return [
+      ...(sourceExtensions.some((extension) => base.endsWith(extension)) ? [base] : []),
+      ...sourceExtensions.map((extension) => stem + extension),
+      ...sourceExtensions.map((extension) => join(base, `index${extension}`)),
+    ].find((candidate) => files.has(candidate));
+  };
+  return [...files]
+    .filter((file) => file.endsWith(".test.ts"))
+    .filter((test) => {
+      const text = readFileSync(test, "utf8");
+      if (macosTestMarker.test(text)) return true;
+      for (const [, specifier] of text.matchAll(relativeImport)) {
+        const source = imported(test, specifier);
+        if (source && branchesOnDarwin(source)) return true;
+      }
+      return false;
+    })
+    .map((test) => relative(root, test).replaceAll("\\", "/"))
+    .sort();
+}
+
+export const hostTestScopes = ["all", "portable", "integration", "macos"];
+
 export function hostTestSelection(scope = "all", root = hostTestRoot, manifest = reviewed) {
-  if (!["all", "portable", "integration"].includes(scope))
-    throw new Error(`Unknown BYCODA_HOST_TEST_SCOPE: ${scope}`);
+  if (!hostTestScopes.includes(scope)) throw new Error(`Unknown BYCODA_HOST_TEST_SCOPE: ${scope}`);
   if (scope === "all") return { include: ["host/**/*.test.ts"], exclude: [] };
   const portable = portableHostTests(root, manifest);
+  if (scope === "macos") {
+    // A subset of integration: reviewed portable graphs stay Linux-only.
+    const selected = macosHostTests(root).filter((file) => !portable.includes(file));
+    return {
+      include: selected.length ? selected : ["host/__no_macos_specific_tests__.test.ts"],
+      exclude: [],
+    };
+  }
   return scope === "portable"
     ? {
         include: portable.length ? portable : ["host/__no_reviewed_portable_tests__.test.ts"],

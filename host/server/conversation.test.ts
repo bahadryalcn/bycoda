@@ -399,8 +399,11 @@ it("takes a server check out of the relay at its time limit and after an answer"
   const context = await setup("claude");
   const signals: AbortSignal[] = [];
   let answer: () => Promise<unknown> = () => new Promise(() => {});
+  let reached!: () => void;
+  const asked = new Promise<void>((resolve) => (reached = resolve));
   const call = vi.fn((...args: unknown[]) => {
     signals.push(args[6] as AbortSignal);
+    reached();
     return answer();
   });
   createConversationRuntime({
@@ -414,7 +417,18 @@ it("takes a server check out of the relay at its time limit and after an answer"
       { id: context.id, cwd: "/shop" },
       new AbortController().signal,
     );
-  expect(await check()).toContain("could not be checked");
+  // The desktop is a mock, so only the check's own time limit runs on fake time.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const unanswered = check();
+    await asked;
+    await vi.advanceTimersByTimeAsync(1_499);
+    expect(signals[0]!.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await unanswered).toContain("could not be checked");
+  } finally {
+    vi.useRealTimers();
+  }
   expect(signals[0]!.aborted).toBe(true);
   answer = async () => ({ kind: "ssh" });
   expect(await check()).toContain("Saved server");

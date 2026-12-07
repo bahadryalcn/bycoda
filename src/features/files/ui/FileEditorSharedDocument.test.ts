@@ -24,6 +24,8 @@ const onDirtyChange = vi.fn();
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // Faked before the editors mount, so the autosave and reload timers they schedule are the ones advanced.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const storage = new Storage();
   storage.setItem("bycoda.autosave", "1");
   storage.setItem("bycoda.formatOnSave", "0");
@@ -50,6 +52,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 /** The file's own tab and a second tab on the same file, both mounted. */
@@ -78,9 +81,9 @@ async function renderBoth(path = PATH) {
 
 async function settle() {
   await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, FILE_EDITOR_AUTOSAVE_DELAY_MS + 150));
+    await vi.advanceTimersByTimeAsync(FILE_EDITOR_AUTOSAVE_DELAY_MS + 150);
     invalidateWatchedFiles([PATH]);
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await vi.advanceTimersByTimeAsync(150);
   });
 }
 

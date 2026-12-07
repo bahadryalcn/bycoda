@@ -118,6 +118,65 @@ test("the shared physical store crate selects its Host and Native dependents", (
   }
 });
 
+test("tooling selects only the jobs that run it; shared job inputs keep full coverage", () => {
+  for (const [file, expected] of [
+    ["scripts/build/boot-preload.test.mjs", ["scripts"]],
+    ["scripts/setup/windows-runner.test.mjs", ["scripts"]],
+    [".github/scripts/issue-labels.cjs", ["scripts"]],
+    [".github/workflows/preview.yml", ["scripts"]],
+    ["scripts/checks/lint-baseline.json", ["web", "scripts"]],
+    ["scripts/release/release-candidate.mjs", ["host", "scripts"]],
+    ["scripts/setup/bykit.mjs", ["host", "scripts"]],
+    ["scripts/setup/agent-desktop.d.mts", ["host", "scripts"]],
+    ["scripts/i18n/check-locales.mjs", ["web", "host", "scripts"]],
+    ["scripts/setup/install-linux-deps-debian.sh", ["native", "rpm", "scripts"]],
+    ["scripts/setup/install-linux-deps-fedora.sh", ["native", "rpm", "scripts"]],
+    ["scripts/build/build-info.mjs", ["web", "host", "browser", "scripts"]],
+    ["scripts/checks/check-local.mjs", ["web", "host", "browser", "scripts"]],
+    ["scripts/checks/test-remote-ssh.py", ["web", "host", "browser", "scripts"]],
+  ]) {
+    const result = classifyChanges([file]);
+    assert.equal(result.full, false, file);
+    assert.deepEqual(
+      gates.filter((gate) => result.gates[gate]),
+      gates.filter((gate) => expected.includes(gate)),
+      file,
+    );
+  }
+  for (const file of [
+    ".github/workflows/ci.yml",
+    ".github/actions/setup-deps/action.yml",
+    "scripts/checks/ci-changes.mjs",
+    "scripts/checks/ci-results.mjs",
+    "scripts/checks/browser-ci.mjs",
+    "scripts/checks/browser-test-support.mjs",
+    "scripts/checks/windows-runner-policy.mjs",
+    "scripts/checks/windows-runner-trust.mjs",
+    "scripts/checks/task-cache.mjs",
+    "scripts/setup/windows-runner.ps1",
+    "scripts/setup/git-hooks.mjs",
+    "scripts/update-local.txt",
+    "vendor/example/file.js",
+    ".cargo/config.toml",
+    "patches/example.patch",
+  ]) {
+    const result = classifyChanges([file]);
+    assert.equal(result.full, true, file);
+    assert(
+      gates.every((gate) => result.gates[gate]),
+      file,
+    );
+  }
+  // One full-coverage input in the change keeps every job, whatever accompanies it.
+  assert(
+    gates.every(
+      (gate) =>
+        classifyChanges(["scripts/setup/bykit.mjs", ".github/workflows/ci.yml"]).gates[gate],
+    ),
+  );
+  assert.equal(classifyChanges(["scripts/local-update/test_local_update.py"]).gates.python, true);
+});
+
 test("unknown, malformed or unavailable changes fail open; mobile stays independent", () => {
   for (const input of [
     null,

@@ -7,6 +7,7 @@ import { saveKeybindingOverride } from "../../settings/model/settings";
 import type { Block } from "../model/session";
 import { requestTranscriptJump } from "../model/transcriptJump";
 import { TranscriptFind } from "./TranscriptFind";
+import { tooltipText } from "../../../shared/ui/testing/tooltipText.test-support";
 
 function typeFind(container: HTMLElement, query: string) {
   const field = container.querySelector("input")!;
@@ -134,19 +135,6 @@ it("keeps one read across keystrokes and stops fetching when the conversation is
     vi.unstubAllGlobals();
   }
 });
-
-/** Hovers a control until the shared tooltip opens and returns its text (key caps included). */
-async function tooltipText(element: HTMLElement): Promise<string> {
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerover", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 520));
-  });
-  const text = document.querySelector('[role="tooltip"]')?.textContent ?? "";
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerout", { bubbles: true }));
-  });
-  return text;
-}
 
 it("keeps one keyboard binding across streamed renders and reads the latest navigation callback", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

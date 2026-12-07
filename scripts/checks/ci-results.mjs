@@ -1,15 +1,39 @@
 import assert from "node:assert/strict";
-import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { gates, repositoryRoot } from "./ci-changes.mjs";
 import { browserCiVariants, expectedCiSelection, validateBrowserReceipt } from "./browser-ci.mjs";
 
-const hostVariants = [
-  ...[1, 2, 3, 4].map((n) => `ubuntu-latest-${n}-of-4`),
-  ...[1, 2].map((n) => `macos-latest-${n}-of-2`),
-  ...[1, 2, 3, 4, 5, 6].map((n) => `windows-latest-${n}-of-6`),
-];
+// The one definition of the Host matrix: the workflow runs these rows and Check
+// expects exactly their evidence. Reviewed portable graphs run once inside Linux's
+// full scope. A pull request runs only the macOS-specific files on macOS, in one
+// shard; every other event keeps macOS on the whole integration scope.
+export function hostMatrix(eventName) {
+  const rows = (os, scope, count) =>
+    Array.from({ length: count }, (_, index) => ({
+      os,
+      scope,
+      shard: index + 1,
+      "shard-count": count,
+    }));
+  return [
+    ...rows("ubuntu-latest", "all", 4),
+    ...(eventName === "pull_request"
+      ? rows("macos-latest", "macos", 1)
+      : rows("macos-latest", "integration", 2)),
+    ...rows("windows-latest", "integration", 6),
+  ];
+}
+const hostVariantsFor = (eventName) =>
+  hostMatrix(eventName).map((row) => `${row.os}-${row.shard}-of-${row["shard-count"]}`);
 const webBootVariant = "linux-1-of-2";
 const requiresWebBoot = (job, variant) => job === "web" && variant === webBootVariant;
 const webBootReport = "temp/test-results/web-ci/boot.json";
@@ -23,7 +47,9 @@ export const jobs = {
   },
   host: {
     gate: "host",
-    variants: hostVariants,
+    // Every variant any event records; `variantsFor` names the set one event must produce.
+    variants: [...new Set(["pull_request", "push"].flatMap(hostVariantsFor))],
+    variantsFor: hostVariantsFor,
     requiredFiles: ["temp/test-results/host-ci/results.json"],
   },
   check: { gate: "native", variants: ["ubuntu-latest", "macos-latest", "windows-latest"] },
@@ -55,6 +81,8 @@ export const jobs = {
     requiredFiles: ["temp/test-results/browser-full/run.json"],
   },
 };
+export const expectedVariants = (contract, eventName) =>
+  contract.variantsFor?.(eventName) ?? contract.variants;
 const validResults = new Set(["success", "failure", "cancelled", "skipped"]);
 const exactKeys = (value, names) => {
   assert(value && typeof value === "object" && !Array.isArray(value), "Expected an object");
@@ -282,6 +310,9 @@ export function evaluateResults({
       continue;
     }
     const key = `${report.job}/${report.variant}`;
+    // A shard another event would run means the matrix and this policy disagree.
+    if (!expectedVariants(jobs[report.job], eventName).includes(report.variant))
+      errors.push(`Unexpected evidence for ${eventName}: ${key}`);
     const earlier = reports.get(key);
     if (earlier && earlier.runAttempt === report.runAttempt)
       errors.push(`Duplicate evidence: ${key}`);
@@ -310,7 +341,7 @@ export function evaluateResults({
       errors.push(`${name}: ${result ?? "missing"} (not an explicitly irrelevant skip)`);
       continue;
     }
-    for (const variant of contract.variants) {
+    for (const variant of expectedVariants(contract, eventName)) {
       const report = reports.get(`${name}/${variant}`);
       if (!report || report.result !== "success")
         errors.push(`Missing successful evidence: ${name}/${variant}`);
@@ -373,5 +404,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     });
     console.log(JSON.stringify(result, null, 2));
     if (!result.success) process.exitCode = 1;
-  } else throw new Error("Usage: ci-results.mjs record|check [options]");
+  } else if (command === "host-matrix") {
+    const matrix = JSON.stringify(hostMatrix(process.env.GITHUB_EVENT_NAME));
+    console.log(matrix);
+    if (process.env.GITHUB_OUTPUT)
+      appendFileSync(process.env.GITHUB_OUTPUT, `host_matrix=${matrix}\n`);
+  } else throw new Error("Usage: ci-results.mjs record|check|host-matrix [options]");
 }

@@ -1,6 +1,7 @@
 import { mapAsync } from "../async-collections";
 import type { WorkSubmission } from "../../src/shared/model/host-contracts/work";
 import { buildTaskStop } from "../../src/shared/model/host-contracts/task-stop";
+import { createGitRepository } from "../git/git-repository.test-support";
 import { writerWorkspaces } from "../workspaces/writer-workspaces.test-support";
 import type { TaskWorkspaceServices } from "../tasks/task-workspace-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +10,6 @@ if (process.platform === "win32") vi.setConfig({ testTimeout: 120000 });
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -210,16 +210,8 @@ async function setup() {
   const store = new HostStore(join(directory, "host.db"));
   const addProject = async (name: string) => {
     const cwd = join(directory, name);
-    mkdirSync(cwd);
     // These epics request isolated tasks, which require a real Git root.
-    git(cwd, "init", "-q");
-    git(cwd, "checkout", "-q", "-b", "main");
-    git(cwd, "config", "user.name", "Test");
-    git(cwd, "config", "user.email", "test@example.test");
-    git(cwd, "config", "core.autocrlf", "false");
-    writeFileSync(join(cwd, "file.txt"), "initial\n");
-    git(cwd, "add", "file.txt");
-    git(cwd, "commit", "-q", "-m", "initial");
+    createGitRepository(cwd);
     return await store.addProject(cwd, name);
   };
   const addRepo = addProject;

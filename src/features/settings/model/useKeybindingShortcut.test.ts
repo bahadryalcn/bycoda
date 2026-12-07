@@ -6,23 +6,11 @@ import { Button } from "../../../shared/ui/Button";
 import { MOD, SHIFT } from "../../../platform/tauri/platform";
 import { saveKeybindingOverride } from "./settings";
 import { useKeybindingShortcut } from "./useKeybindingShortcut";
+import { tooltipText } from "../../../shared/ui/testing/tooltipText.test-support";
 
 /** The modifier as its key cap reads in the tooltip (`Ctrl+` renders as the cap `Ctrl`). */
 const MOD_CAP = MOD.replace(/\+$/, "");
 const SHIFT_CAP = SHIFT.replace(/\+$/, "");
-
-/** Hovers a control until the shared tooltip opens and returns its text (key caps included). */
-async function tooltipText(element: HTMLElement): Promise<string> {
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerover", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 520));
-  });
-  const text = document.querySelector('[role="tooltip"]')?.textContent ?? "";
-  await act(async () => {
-    element.dispatchEvent(new Event("pointerout", { bubbles: true }));
-  });
-  return text;
-}
 
 function Action({ command, native }: { command: string; native: boolean }) {
   const shortcut = useKeybindingShortcut(command);

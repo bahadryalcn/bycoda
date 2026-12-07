@@ -90,6 +90,8 @@ export type DevServersOptions = {
   shellProfile?: ShellProfile | null;
   graceMs?: number;
   pollMs?: number;
+  /** How long a start keeps scanning for a late port conflict or its first endpoint. Default 750. */
+  startSettleMs?: number;
   cacheMs?: number;
   scanTimeoutMs?: number;
   maxConcurrent?: number;
@@ -1494,7 +1496,7 @@ export class DevServersService {
     }
     {
       // Catch bind races between the preflight scan and the command starting.
-      const settleUntil = Date.now() + 750;
+      const settleUntil = Date.now() + (this.options.startSettleMs ?? 750);
       for (;;) {
         const scan = await this.list(projects, true);
         const current = scan.servers.find((server) => server.id === record.server.id);

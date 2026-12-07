@@ -6,6 +6,7 @@ import { createHostModelRoutingService, hostModelRoutingService } from "../model
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { createGitRepository } from "../git/git-repository.test-support";
 import { writerWorkspaces } from "../workspaces/writer-workspaces.test-support";
 import { canonicalWorkspacePathSync } from "../workspaces/workspace-paths";
 import { tmpdir } from "node:os";
@@ -172,14 +173,7 @@ async function setup(start = at("2026-10-05T08:00:00"), linkedAncestor = false) 
   vi.spyOn(engine.checkpoints, "begin").mockResolvedValue();
   vi.spyOn(engine.checkpoints, "finish").mockResolvedValue();
   const clock = { now: start };
-  const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: directory, windowsHide: true, stdio: "pipe" });
-  git("init", "-q", "-b", "main");
-  git("config", "user.name", "Test");
-  git("config", "user.email", "test@example.test");
-  writeFileSync(join(directory, "file.txt"), "base");
-  git("add", "file.txt");
-  git("commit", "-q", "-m", "initial");
+  createGitRepository(directory);
   const workspaces = writerWorkspaces(directory, async (id) => (await store.project(id)).cwd);
   await workspaces.attachEngine(engine);
   const delivery = { review: vi.fn(), merge: vi.fn(), publish: vi.fn(), recover: vi.fn() };

@@ -64,6 +64,7 @@ const abandonedReadAllowance = 4;
 // Consecutive failed reads a stream absorbs before its consumers must resync.
 const maxQuietStreamFailures = 3;
 const streamRetryBaseMs = 500;
+const invalidationCoalesceMs = 250;
 const streamRetryMaxMs = 30_000;
 /** Data no retry can fix; consumers resync at once. */
 class StreamResyncRequired extends Error {}
@@ -139,6 +140,8 @@ export class HostSubscriptionHub {
   private readonly subscriptions = new Map<string, { stream: Stream; consumer: Consumer }>();
   private readonly limits;
   private readonly now: () => number;
+  private readonly retryBaseMs: number;
+  private readonly coalesceMs: number;
   private readonly eventCaptures = new WeakMap<Event, NormalizedJsonWire>();
   private bytes = 0;
   private reads = 0;
@@ -176,12 +179,18 @@ export class HostSubscriptionHub {
       >;
       maxConcurrentReads?: number;
       maxConcurrentReadsPerConnection?: number;
+      /** Test seam: the first retry delay and the invalidation coalescing window. */
+      timing?: { retryBaseMs?: number; coalesceMs?: number };
     },
   ) {
     this.limits = { ...WS_LIMITS, ...options.limits };
     this.now = options.now ?? Date.now;
+    this.retryBaseMs = options.timing?.retryBaseMs ?? streamRetryBaseMs;
+    this.coalesceMs = options.timing?.coalesceMs ?? invalidationCoalesceMs;
     for (const value of [
       ...Object.values(this.limits),
+      this.retryBaseMs,
+      this.coalesceMs,
       options.maxConcurrentReads ?? 8,
       options.maxConcurrentReadsPerConnection ?? 2,
     ])
@@ -570,7 +579,8 @@ export class HostSubscriptionHub {
           continue;
         }
         // Video waits on recorder bytes; ordinary invalidations coalesce for 250 ms.
-        stream.refreshAt = stream.target.kind === "deviceVideo" ? undefined : Date.now() + 250;
+        stream.refreshAt =
+          stream.target.kind === "deviceVideo" ? undefined : Date.now() + this.coalesceMs;
         this.reads++;
         this.connectionReads.set(
           owner.connectionId,
@@ -808,7 +818,7 @@ export class HostSubscriptionHub {
     stream.dirty = true;
     stream.failures++;
     stream.refreshAt =
-      Date.now() + Math.min(streamRetryMaxMs, streamRetryBaseMs * 2 ** (stream.failures - 1));
+      Date.now() + Math.min(streamRetryMaxMs, this.retryBaseMs * 2 ** (stream.failures - 1));
     if (!terminal && stream.failures < maxQuietStreamFailures) return;
     for (const consumer of stream.consumers.values()) {
       this.deliver(stream, consumer, this.event(stream, "resync-required"));

@@ -256,6 +256,7 @@ afterEach(async () => {
   mounts.clear();
   for (const job of jobs) job.resolve();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 async function mountEditor(): Promise<Mount> {
   const container = document.createElement("div");
@@ -310,13 +311,13 @@ it.each([false, true])(
       recordA = { ...recordA, payload: { ...recordA.payload, text: "original\n" } };
     lane = { ...lane, currentDraft: recordA };
     localStorage.setItem("bycoda.autosave", "1");
+    // Faked before the mount, so any autosave timer the recovered copy schedules is advanced below.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const mount = await mountEditor();
     expect(editor(mount).state.doc.toString()).toBe(recordA.payload.text);
     expect(mount.dirty).toHaveBeenLastCalledWith(path, true);
     expect(mount.container.textContent).toContain("Unsaved changes");
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, FILE_EDITOR_AUTOSAVE_DELAY_MS + 100));
-    });
+    await act(async () => vi.advanceTimersByTimeAsync(FILE_EDITOR_AUTOSAVE_DELAY_MS + 100));
     expect(writes()).toHaveLength(0);
     expect(reportSaved).not.toHaveBeenCalled();
     await act(async () => action(mount, "Save").click());

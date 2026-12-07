@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -348,9 +356,14 @@ describe("GitWatches on a real repository", () => {
         GIT_COMMITTER_EMAIL: "t@t",
       },
     });
-  const settle = (ms = 900) => new Promise((resolve) => setTimeout(resolve, ms));
+  // A short debounce, so the quiet window below still covers a file-system event
+  // that arrives up to 370 ms late.
+  const settleMs = 30;
+  const quietWindow = () => new Promise((resolve) => setTimeout(resolve, 400));
   const revs = (watches: GitWatches, cwd = repo) =>
     watches.etag(cwd).split(".").map(Number) as [number, number];
+  const bumped = (read: () => number, before: number) =>
+    vi.waitFor(() => expect(read()).toBeGreaterThan(before), { timeout: 5000, interval: 10 });
 
   beforeEach(() => {
     base = realpathSync(mkdtempSync(join(tmpdir(), "git-watch-real-")));
@@ -364,53 +377,53 @@ describe("GitWatches on a real repository", () => {
   afterEach(() => rmSync(base, { recursive: true, force: true }));
 
   it("bumps for writes and not for the app's own reads", async () => {
-    const watches = new GitWatches();
+    const watches = new GitWatches({ settleMs });
     try {
       expect((await watches.read(repo)).watching).toBe(true);
       // A stale stat cache: a read that refreshed it would rewrite the index
       // (`git diff` does even with GIT_OPTIONAL_LOCKS=0, so it is not used here).
-      await settle(1100);
+      // The file's time is moved away from the one the index recorded.
       writeFileSync(join(repo, "a.txt"), "two\n");
       writeFileSync(join(repo, "a.txt"), "one\n");
-      await settle();
+      const stale = new Date(Date.now() - 60_000);
+      utimesSync(join(repo, "a.txt"), stale, stale);
+      await quietWindow();
       const quiet = revs(watches);
       git("status");
       git("log", "--oneline");
       git("stash", "list");
       git("for-each-ref");
       git("branch", "--list");
-      await settle();
+      await quietWindow();
       expect(revs(watches)).toEqual(quiet);
 
       const [index, refs] = quiet;
       writeFileSync(join(repo, "b.txt"), "b\n");
       git("add", "b.txt");
-      await settle();
-      expect(revs(watches)[0]).toBeGreaterThan(index);
+      await bumped(() => revs(watches)[0], index);
+      await quietWindow();
       expect(revs(watches)[1]).toBe(refs);
 
       git("commit", "-q", "-m", "second");
-      await settle();
-      expect(revs(watches)[1]).toBeGreaterThan(refs);
+      await bumped(() => revs(watches)[1], refs);
     } finally {
       watches.close();
     }
   });
 
   it("sees a new branch and watches a linked worktree", async () => {
-    const watches = new GitWatches();
+    const watches = new GitWatches({ settleMs });
     try {
       await watches.read(repo);
       const before = revs(watches);
       git("branch", "feature");
-      await settle();
-      expect(revs(watches)[1]).toBeGreaterThan(before[1]);
+      await bumped(() => revs(watches)[1], before[1]);
       const tree = join(base, "tree");
       git("worktree", "add", "-q", tree);
       expect((await watches.read(tree)).watching).toBe(true);
-      await settle();
+      await quietWindow();
       const mid = revs(watches, tree);
-      await settle();
+      await quietWindow();
       expect(revs(watches, tree)).toEqual(mid);
     } finally {
       watches.close();

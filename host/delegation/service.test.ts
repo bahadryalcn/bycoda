@@ -204,6 +204,8 @@ function setup(
     advisor?: DelegateModelRef;
     providers?: ("claude" | "codex")[];
     worktreeCwd?: string;
+    /** Length of one agents.wait second; the throttle tests pass a longer one. */
+    waitSecondMs?: number;
   } = {},
 ) {
   host = new FakeHost();
@@ -223,6 +225,7 @@ function setup(
     models: async () => catalog,
     providers: options.providers ?? ["claude", "codex"],
     authStatus: async () => "signedIn",
+    waitSecondMs: options.waitSecondMs ?? 50,
   };
   delegation = new ConversationDelegation(deps);
   return delegation;
@@ -247,7 +250,7 @@ const consult = (requestId: string, question = "Is this safe?") =>
   call("agents.consult", { requestId, question });
 
 it("does not re-read a waiting child while nothing changes", async () => {
-  setup({ subagents: [codexSix] });
+  setup({ subagents: [codexSix], waitSecondMs: 100 });
   const started = await delegate("idle-wait");
   host.runIdReads = 0;
   const result = await call("agents.wait", { runId: started.runId, timeoutSeconds: 2 });
@@ -257,7 +260,8 @@ it("does not re-read a waiting child while nothing changes", async () => {
 });
 
 it("sleeps until the next read is allowed while a busy store keeps changing", async () => {
-  setup({ subagents: [codexSix] });
+  // A wait second is 200 ms here: three of them time out, with one read allowed per second.
+  setup({ subagents: [codexSix], waitSecondMs: 200 });
   const started = await delegate("busy-wait");
   host.runIdReads = 0;
   const waits = vi.spyOn(host.changes, "wait");
@@ -270,15 +274,16 @@ it("sleeps until the next read is allowed while a busy store keeps changing", as
   } finally {
     clearInterval(busy);
   }
-  expect(Date.now() - begun).toBeGreaterThanOrEqual(2900);
-  // One read per allowed recheck (about one a second), never one per change (about 600).
+  expect(Date.now() - begun).toBeGreaterThanOrEqual(580);
+  // One read per allowed recheck (about one a wait second), never one per change (about 120).
   expect(host.runIdReads).toBeLessThanOrEqual(6);
   // A known change is waited out with one sleep until the next allowed read, not woken again.
   expect(waits.mock.calls.length).toBeLessThanOrEqual(8);
 });
 
 it("resolves a waiting run on the child's committed change, not at the timeout", async () => {
-  setup({ subagents: [codexSix] });
+  // A wait second is 300 ms here: the timeout is 3000 ms, the bound below is three wait seconds.
+  setup({ subagents: [codexSix], waitSecondMs: 300 });
   const started = await delegate("change-wait");
   const sessionId = String(started.sessionId);
   host.runIdReads = 0;
@@ -286,7 +291,7 @@ it("resolves a waiting run on the child's committed change, not at the timeout",
   const begun = Date.now();
   const result = await call("agents.wait", { runId: started.runId, timeoutSeconds: 10 });
   expect(result).toMatchObject({ status: "succeeded" });
-  expect(Date.now() - begun).toBeLessThan(3000);
+  expect(Date.now() - begun).toBeLessThan(900);
   expect(host.runIdReads).toBeLessThanOrEqual(3);
 });
 
