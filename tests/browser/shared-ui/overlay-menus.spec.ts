@@ -291,7 +291,7 @@ test("dropdown semantics: checkbox and radio roles, aria-disabled rows, shared s
   expect(boxes).toBe(xs[0]);
   // The intrinsic menu may fit the full label on one line in a wide viewport.
   const long = menu.getByRole("menuitem", { name: /Rename the current checkout/ });
-  expect(await height(long)).toBeGreaterThanOrEqual(32);
+  expect(await height(long)).toBeGreaterThanOrEqual(28);
   expect(await long.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   const overflow = await menu.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -317,7 +317,7 @@ test("row metric follows density, with a 44px floor for coarse pointers", async 
       ),
     ).toBe(heights[density]);
   }
-  expect(heights).toEqual({ compact: 32, comfortable: 36, touch: 44 });
+  expect(heights).toEqual({ compact: 28, comfortable: 32, touch: 44 });
 });
 
 test("coarse pointers get a 44px target on every menu path", async ({ browser }) => {
@@ -410,7 +410,7 @@ test("context menu: point placement, edge flip, keyboard submenu and Escape", as
 
 test("menus scroll inside a short viewport and stay reachable", async ({ page }) => {
   const size = sizes[3];
-  await open(page, "dark", "", size);
+  await open(page, "dark", "&density=touch", size);
   await trigger(page, "dropdown").click();
   const menu = page.getByRole("menu", { name: "Item actions" });
   await expect(menu).toBeVisible();

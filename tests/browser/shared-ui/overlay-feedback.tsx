@@ -44,6 +44,12 @@ Object.defineProperty(navigator, "clipboard", {
     },
   },
 });
+// The shared copy helper falls back to a hidden textarea and `execCommand("copy")` when the
+// clipboard API rejects, and that fallback works in a real browser. A failing clipboard has to
+// refuse both routes, or the copy succeeds and no failure is ever shown.
+const execCommand = document.execCommand.bind(document);
+document.execCommand = (command, ...rest) =>
+  command === "copy" && window.__clipboard.mode === "fail" ? false : execCommand(command, ...rest);
 
 const FULL_DIAGNOSTIC = `HEAD-MARKER ${"Error: could not resolve module graph for /src/features/example.tsx\n".repeat(
   260,
