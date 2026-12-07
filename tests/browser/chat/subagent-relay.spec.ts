@@ -137,7 +137,7 @@ for (const theme of ["light", "dark"])
     });
 
 for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
+  for (const width of [390, 800, 1280])
     test(`dock header counts running work by kind ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
@@ -221,10 +221,10 @@ for (const theme of ["light", "dark"])
         await expect(figure).toHaveText("1");
         await expect(figure).toHaveAttribute("data-tone", tone);
       }
-      // What runs sits with the state on the left; how the rest ended sits by the controls. A
-      // phone-width dock moves that whole cluster to a second row, still ending at the edge.
+      // What runs sits with the state on the left; how the rest ended sits by the controls, on
+      // one row at every width, ending at the edge.
       expect(
-        await header.evaluate((row, narrow) => {
+        await header.evaluate((row) => {
           const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
           const frame = row.firstElementChild!.getBoundingClientRect();
           const running = box('[data-dock-figures="running"]');
@@ -237,9 +237,10 @@ for (const theme of ["light", "dark"])
             stop.right <= toggle.left &&
             frame.right - toggle.right < 16 &&
             Math.abs(outcomes.top + outcomes.height / 2 - (stop.top + stop.height / 2)) < 2 &&
-            (narrow ? outcomes.top >= running.bottom : running.right <= outcomes.left)
+            Math.abs(running.top + running.height / 2 - (stop.top + stop.height / 2)) < 2 &&
+            running.right <= outcomes.left
           );
-        }, width === 390),
+        }),
       ).toBe(true);
       await header.locator('[data-dock-figure="agents"]').hover();
       await expect(page.getByRole("tooltip")).toHaveText("1 subagent running");
@@ -260,6 +261,16 @@ for (const theme of ["light", "dark"])
       const stopAll = dock.locator("[data-dock-stop-all]");
       await stopAll.click();
       await expect(stopAll).toContainText("Confirm stop");
+      // The confirmation's words do not push the controls onto a second row.
+      expect(
+        await header.evaluate((row) => {
+          const mid = (selector: string) => {
+            const box = row.querySelector(selector)!.getBoundingClientRect();
+            return box.top + box.height / 2;
+          };
+          return Math.abs(mid("[data-dock-figures]") - mid("[data-dock-stop-all]")) < 2;
+        }),
+      ).toBe(true);
       await page.mouse.move(0, 0);
       await dock.screenshot({
         animations: "disabled",

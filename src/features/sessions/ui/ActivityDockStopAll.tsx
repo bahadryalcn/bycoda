@@ -62,7 +62,8 @@ export function DockStopAll({
       {/* The name of a focused button can change without being read out. */}
       <LiveText className="sr-only" text={armed ? control.confirmLabel : ""} />
       <Button
-        data-dock-stop-all=""
+        // A phone-width header gives the worded button the room of the outcome figures.
+        data-dock-stop-all={resting ? "" : "worded"}
         className="shrink-0"
         // At rest it is quiet dock chrome; only the armed confirmation and a failed stop take a tone.
         variant={armed || failed ? "secondary" : "ghost"}

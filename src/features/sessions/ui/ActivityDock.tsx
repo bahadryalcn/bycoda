@@ -313,6 +313,7 @@ function DockBody({
                 : "secondary"
           }
           truncate
+          data-dock-label=""
         >
           {label}
         </Text>

@@ -342,6 +342,36 @@
     overflow-wrap: anywhere;
     text-overflow: clip;
   }
+  /* A phone-width dock keeps its state, figures and controls on one row: the marks move closer
+     together, and the figures stand for the word they already say (the working mark with what
+     runs, the waiting figure with "Needs your input"). The live region still reads the word. */
+  [data-activity-status-row] > div {
+    column-gap: 0.25rem;
+  }
+  .activity-dock-summary {
+    gap: 0.375rem;
+  }
+  [data-dock-figures] {
+    gap: 0.375rem;
+  }
+  [data-dock-figure] {
+    gap: 0.125rem;
+  }
+  [data-dock-controls] {
+    column-gap: 0.125rem;
+  }
+  [data-activity-dock="working"]
+    .activity-dock-summary:has([data-dock-figures])
+    > [data-dock-label],
+  .activity-dock-summary:has([data-dock-figure="waiting"]) > [data-dock-label] {
+    display: none;
+  }
+  /* While Stop all asks or reports in words, those words take the room of the outcome figures;
+     the list below still says how each one ended. */
+  [data-dock-controls]:has([data-dock-stop-all="worded"])
+    > :is([data-dock-figures], [data-orientation]) {
+    display: none;
+  }
   /* The walker claims no width here, so it cannot push the controls to a second row. It uses the
      free space and, when that is shorter than its path, walks behind the controls. */
   [data-activity-status-row] {
