@@ -114,7 +114,7 @@ export function GroupFetchPopover({
                 {basename(path)}
               </Text>
               <Text
-                size="micro"
+                size="caption"
                 tone={
                   result?.status === "failed"
                     ? "danger"

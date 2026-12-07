@@ -237,8 +237,10 @@ The machine icon beside the name shows the owning machine and data freshness on 
 or keyboard focus. Click it to refresh conversations. Loading and connection failures
 keep their existing feedback; a healthy remote project has no success checkmark.
 
-The workspace footer uses one compact spacing rhythm for conversation tools,
-terminal, navigation, sound, view refresh and fullscreen.
+The window has no permanent bottom bar. Conversation tools and the terminal sit at the
+right of the title bar; view refresh, sound and fullscreen are in the **More** menu
+beside them. A bar appears at the bottom only for a pending prompt, and a session opened
+in its own window keeps these controls in its footer.
 Click a provider's quota summary to open its usage panel. Where the panel lists
 accounts, browsing them leaves the conversation's selected account in place.
 **Refresh usage** reloads the displayed provider and account. **Refresh current
@@ -969,7 +971,7 @@ delivery. Turning those off cancels affected queued banners; resuming does not r
 them. Locking a project before delivery removes its project and conversation text,
 including when several banners are combined.
 
-Use **Sounds** in the bottom-right workspace controls to toggle application sounds,
+Use **Sounds** in the title bar's **More** menu to toggle application sounds,
 including notification cues. The icon shows when sounds are muted. This shares
 the saved **Settings > Notifications > Sounds** preference; desktop banners and
 request popups keep their own settings. If saving fails, the previous state stays

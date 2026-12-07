@@ -143,7 +143,7 @@ export function EffortScale({
         }))}
         onValueChange={onValueChange}
       />
-      <Text as="div" size="micro" tone="secondary" className={styles.ends} aria-hidden>
+      <Text as="div" size="caption" tone="secondary" className={styles.ends} aria-hidden>
         <span>{t("Faster")}</span>
         <span>{t("Deeper")}</span>
       </Text>

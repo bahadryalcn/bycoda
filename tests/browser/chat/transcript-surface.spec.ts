@@ -845,11 +845,14 @@ test.describe("surface modes", () => {
     test.describe(`a new chat from a reply (${theme}, ${width} px)`, () => {
       test.use({ viewport: { width, height: 800 } });
       test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
-      const action = (page: Page) =>
-        page
-          .locator("[data-transcript-turn]")
-          .filter({ hasText: "The shop has filters now." })
-          .getByRole("button", { name: "Branch from here" });
+      const reply = (page: Page) =>
+        page.locator("[data-transcript-turn]").filter({ hasText: "The shop has filters now." });
+      const action = (page: Page) => reply(page).getByRole("button", { name: "Branch from here" });
+      // An earlier reply's actions appear only while it is hovered, so point at it first.
+      const clickAction = async (page: Page) => {
+        await reply(page).locator("[data-transcript-reply]").hover();
+        await action(page).click();
+      };
       const origin = (page: Page) =>
         page.getByRole("button", { name: "Branched from Shop search" });
       const requests = (page: Page) =>
@@ -881,7 +884,7 @@ test.describe("surface modes", () => {
       ])
         test(`says when the files can differ: ${place}`, async ({ page }) => {
           await open(page, { theme, scene: "branch", place });
-          await action(page).click();
+          await clickAction(page);
           await expectBranch(page);
           await expect(page.locator("[data-branch-origin]").getByText(note)).toBeVisible();
           const overflow = await page.evaluate(
@@ -895,17 +898,17 @@ test.describe("surface modes", () => {
 
       test("shows progress and sends one request for two clicks", async ({ page }) => {
         await open(page, { theme, scene: "branch", result: "wait" });
-        await action(page).click();
+        await clickAction(page);
         await expect(
           page.locator("[data-toast-item]").filter({ hasText: "Creating a new chat…" }),
         ).toBeVisible();
-        await action(page).click();
+        await clickAction(page);
         expect(await requests(page)).toEqual(["branch-1"]);
       });
 
       test("says why a refused request failed, and Retry sends a new one", async ({ page }) => {
         await open(page, { theme, scene: "branch", result: "fail" });
-        await action(page).click();
+        await clickAction(page);
         const notice = page
           .locator("[data-toast-item]")
           .filter({ hasText: "The new chat could not be created." });
@@ -917,7 +920,7 @@ test.describe("surface modes", () => {
 
       test("Retry repeats a request that may have run", async ({ page }) => {
         await open(page, { theme, scene: "branch", result: "uncertain" });
-        await action(page).click();
+        await clickAction(page);
         await page.getByRole("button", { name: "Retry" }).click();
         await expectBranch(page);
         expect(await requests(page)).toEqual(["branch-1", "branch-1"]);

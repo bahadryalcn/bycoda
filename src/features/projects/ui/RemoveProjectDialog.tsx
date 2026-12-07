@@ -82,7 +82,13 @@ export function RemoveProjectDialog({
           ]
         : undefined,
     details: (
-      <Text as="div" size="micro" tone="muted" leading="tight" className="max-h-40 overflow-y-auto">
+      <Text
+        as="div"
+        size="caption"
+        tone="muted"
+        leading="tight"
+        className="max-h-40 overflow-y-auto"
+      >
         {(paths ?? [path]).map((entry) => (
           <p key={entry} className="break-all">
             {prettyCwd(entry)}

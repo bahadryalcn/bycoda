@@ -122,7 +122,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     const agent = page.getByRole("button", { name: "Agent details: Interrupted worker" });
     await agent.click();
     const expanded = page.locator("[data-orchestration-agent]").filter({ has: agent });
-    await expect(expanded).toHaveAttribute("data-surface-variant", "selection");
+    await expect(expanded).toHaveAttribute("data-surface-variant", "selected");
     await expect(expanded.locator(":scope > div").last()).toHaveCSS("padding-inline-start", "24px");
     const heights: number[] = [];
     for (const density of ["compact", "comfortable", "touch"]) {

@@ -60,7 +60,7 @@ export function McpServerPicker({
           trailing:
             server.availability === "available" ? undefined : (
               <Text
-                size="micro"
+                size="caption"
                 tone={server.availability === "authentication" ? "warning" : "secondary"}
                 truncate
                 className="max-w-32"

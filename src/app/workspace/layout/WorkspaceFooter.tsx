@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { useStableHandlers } from "../../../shared/hooks/useStableHandlers";
 import type { ComponentProps } from "react";
 import type { SettingsSectionId } from "../../../features/settings/model/settings";
@@ -9,8 +9,11 @@ import { SessionProjectIcon } from "../../../features/projects/ui/useSessionProj
 import { LocalHostVersionPrompt } from "../../../features/connections/public/LocalHostDownNotice";
 import { runUpdateFlow } from "../../model/updater";
 import { HiddenDictationIndicator } from "../../../features/voice/ui/HiddenDictationIndicator";
-import { UsageFooter } from "../../shell/UsageFooter";
+import { TerminalControls, UsageFooter } from "../../shell/UsageFooter";
 import { WorkspaceControls } from "../../shell/WorkspaceControls";
+import { useTitleBarControlsSlot } from "../../shell/TitleBarActionsSlot";
+import { useSidebarUsageHost } from "../../shell/SidebarUsageSlot";
+import { Portal } from "../../../shared/ui/Portal";
 import { useT } from "../../../shared/i18n";
 import { requestBackgroundTarget } from "../input/backgroundTargets";
 import type { SettingsAnchor } from "../../../features/settings/ui/SettingsView";
@@ -86,85 +89,129 @@ function WorkspaceFooterComponent({
 }: WorkspaceFooterProps) {
   // Subscribes to locale changes so the memoized footer re-renders with the new strings.
   const t = useT();
-  return (
-    <div
-      data-workspace-footer
-      {...surfaceAttributes(
-        { frame: "pane", edge: "top" },
-        "@container/footer flex h-8 min-w-0 shrink-0 items-center gap-1 px-1.5",
-      )}
+  // With a title bar that spans the window, the controls live at its trailing edge and usage
+  // beside the navigation, so the band below is on screen only for a prompt or a reminder.
+  const controlsSlot = useTitleBarControlsSlot();
+  const usageHost = useSidebarUsageHost();
+  const [bellFallback, setBellFallback] = useState<HTMLSpanElement | null>(null);
+  // These views show no conversation: usage and the terminal controls leave with it.
+  const overlayView =
+    searchViewOpen ||
+    inboxViewOpen ||
+    notesViewOpen ||
+    serversViewOpen ||
+    automationsViewOpen ||
+    settingsOpen;
+  const terminalAvailable =
+    Boolean(currentProjectDock) || remoteTerminalAvailable || canOpenTerminalIn(projectCwd);
+  const usageProps = {
+    providers: usageProviders,
+    session: usageSession,
+    onSelectAccount: onSelectProviderAccount,
+    onManageAccounts: () => openSettings("providers", "provider-accounts"),
+  } satisfies Partial<UsageFooterProps>;
+  const terminalProps = {
+    terminals: runningTerminals,
+    terminalOpen: runningTerminalOpen,
+    onToggleTerminal: onToggleRunningTerminal,
+    onNewTerminal:
+      remoteTerminalAvailable || canOpenTerminalIn(projectCwd) ? onNewTerminal : undefined,
+    onShowTerminal: terminalAvailable ? onShowProjectTerminal : undefined,
+    terminalUnavailableReason: terminalAvailable
+      ? undefined
+      : t(
+          "The terminal panel is available for local folders. Open this project on its machine to use it.",
+        ),
+    projectTerminalActive: !!currentProjectDock && currentProjectDock.pane.files.length > 0,
+    projectTerminalVisible: dockVisible,
+    tools: conversationTools ? { ...conversationTools, onOpenFile } : undefined,
+  } satisfies ComponentProps<typeof TerminalControls>;
+  const controls = (
+    <WorkspaceControls
+      canRefresh={
+        inboxViewOpen ||
+        (settingsOpen
+          ? settingsSection === "providers" || settingsSection === "usage"
+          : !searchViewOpen && !notesViewOpen && !serversViewOpen && !automationsViewOpen)
+      }
+    />
+  );
+  const prompts = (
+    <>
+      <LocalHostVersionPrompt onUpdateApp={updateApp} />
+      <HiddenDictationIndicator onOpenSession={onOpenApprovalSession} />
+    </>
+  );
+  const devBadge = import.meta.env.DEV ? (
+    <Badge
+      data-dev-mode-indicator=""
+      size="sm"
+      tone="info"
+      appearance="subtle"
+      role="img"
+      aria-label={t("Development build")}
     >
-      <ApprovalToasts
-        triggerTarget={notificationTriggerTarget}
-        notices={pendingNotifications}
-        popupNotices={hiddenApprovalToasts}
-        onFocusSession={onOpenApprovalSession}
-        onOpenHistorySession={onOpenApprovalSession}
-        onOpenBackground={requestBackgroundTarget}
-        onOpenSettings={() => openSettings("notifications", "notifications")}
-        onApproval={onApproval}
-        projectIcon={SessionProjectIcon}
-      />
-      {searchViewOpen ||
-      inboxViewOpen ||
-      notesViewOpen ||
-      serversViewOpen ||
-      automationsViewOpen ||
-      settingsOpen ? null : (
-        <UsageFooter
-          embedded
-          providers={usageProviders}
-          session={usageSession}
-          onSelectAccount={onSelectProviderAccount}
-          onManageAccounts={() => openSettings("providers", "provider-accounts")}
-          terminals={runningTerminals}
-          terminalOpen={runningTerminalOpen}
-          onToggleTerminal={onToggleRunningTerminal}
-          onNewTerminal={
-            remoteTerminalAvailable || canOpenTerminalIn(projectCwd) ? onNewTerminal : undefined
-          }
-          onShowTerminal={
-            currentProjectDock || remoteTerminalAvailable || canOpenTerminalIn(projectCwd)
-              ? onShowProjectTerminal
-              : undefined
-          }
-          terminalUnavailableReason={
-            currentProjectDock || remoteTerminalAvailable || canOpenTerminalIn(projectCwd)
-              ? undefined
-              : t(
-                  "The terminal panel is available for local folders. Open this project on its machine to use it.",
-                )
-          }
-          projectTerminalActive={!!currentProjectDock && currentProjectDock.pane.files.length > 0}
-          projectTerminalVisible={dockVisible}
-          tools={conversationTools ? { ...conversationTools, onOpenFile } : undefined}
+      <FlaskConical className="icon-sm" strokeWidth={1.75} aria-hidden />
+    </Badge>
+  ) : null;
+  return (
+    <>
+      <div
+        data-workspace-footer
+        {...surfaceAttributes(
+          { frame: "pane", edge: "top" },
+          `@container/footer flex h-8 min-w-0 shrink-0 items-center gap-1 px-1.5${
+            controlsSlot ? " justify-end empty:hidden" : ""
+          }`,
+        )}
+      >
+        <ApprovalToasts
+          // Without a sidebar the bell joins the title bar controls; the slot itself bridges
+          // the commit before its place there exists, so the band never flashes for it.
+          triggerTarget={notificationTriggerTarget ?? bellFallback ?? controlsSlot}
+          notices={pendingNotifications}
+          popupNotices={hiddenApprovalToasts}
+          onFocusSession={onOpenApprovalSession}
+          onOpenHistorySession={onOpenApprovalSession}
+          onOpenBackground={requestBackgroundTarget}
+          onOpenSettings={() => openSettings("notifications", "notifications")}
+          onApproval={onApproval}
+          projectIcon={SessionProjectIcon}
         />
-      )}
-      <WorkspaceControls
-        canRefresh={
-          inboxViewOpen ||
-          (settingsOpen
-            ? settingsSection === "providers" || settingsSection === "usage"
-            : !searchViewOpen && !notesViewOpen && !serversViewOpen && !automationsViewOpen)
-        }
-      />
-      <div className="flex shrink-0 items-center gap-1">
-        <LocalHostVersionPrompt onUpdateApp={updateApp} />
-        <HiddenDictationIndicator onOpenSession={onOpenApprovalSession} />
-        {import.meta.env.DEV ? (
-          <Badge
-            data-dev-mode-indicator=""
-            size="sm"
-            tone="info"
-            appearance="subtle"
-            role="img"
-            aria-label={t("Development build")}
-          >
-            <FlaskConical className="icon-sm" strokeWidth={1.75} aria-hidden />
-          </Badge>
-        ) : null}
+        {controlsSlot ? (
+          prompts
+        ) : (
+          <>
+            {overlayView ? null : <UsageFooter embedded {...usageProps} {...terminalProps} />}
+            {controls}
+            <div className="flex shrink-0 items-center gap-1">
+              {prompts}
+              {devBadge}
+            </div>
+          </>
+        )}
       </div>
-    </div>
+      {controlsSlot ? (
+        <Portal target={controlsSlot}>
+          {notificationTriggerTarget ? null : (
+            <span ref={setBellFallback} className="inline-flex empty:hidden" />
+          )}
+          {overlayView ? null : (
+            <>
+              {usageHost ? null : <UsageFooter embedded single {...usageProps} />}
+              <TerminalControls {...terminalProps} />
+            </>
+          )}
+          {controls}
+          {devBadge}
+        </Portal>
+      ) : null}
+      {controlsSlot && usageHost && !overlayView ? (
+        <Portal target={usageHost.element}>
+          <UsageFooter embedded single={usageHost.single} {...usageProps} />
+        </Portal>
+      ) : null}
+    </>
   );
 }
 

@@ -1696,7 +1696,7 @@ export function FileEditor({
           leading={
             <UiText
               as="div"
-              size="micro"
+              size="caption"
               tone="muted"
               className="flex min-w-0 flex-1 items-center gap-2"
             >
@@ -1776,7 +1776,7 @@ export function FileEditor({
         <>
           <UiText
             as="header"
-            size="micro"
+            size="caption"
             tone="muted"
             {...surfaceAttributes(
               { frame: "pane", edge: "bottom" },

@@ -113,7 +113,7 @@ test("shell counts stay compact and follow custom accents in both rail presentat
           const recoveryCount = owner.locator("[data-count-badge]");
           await expect(recoveryCount).toHaveText(count > 99 ? "99+" : String(count));
           await expect(recoveryCount).toHaveCSS("height", "14px");
-          await expect(recoveryCount).toHaveCSS("font-size", "11px");
+          await expect(recoveryCount).toHaveCSS("font-size", "12px");
           await expect(recoveryCount).toHaveAttribute("data-count-badge-tone", "accent");
           const accent = await recoveryCount.evaluate((element) => {
             const probe = document.createElement("span");
@@ -148,9 +148,16 @@ test("shell counts stay compact and follow custom accents in both rail presentat
           }
           const neutral = page.getByTestId("neutral-count");
           expect((await neutral.boundingBox())!.height).toBeLessThanOrEqual(18);
-          expect(await neutral.evaluate((element) => getComputedStyle(element).color)).toBe(
-            await working.evaluate((element) => getComputedStyle(element).color),
-          );
+          const neutralInk = await neutral.evaluate((element) => {
+            const probe = document.createElement("span");
+            probe.style.color = "var(--ui-tone-neutral-fg)";
+            element.append(probe);
+            const color = getComputedStyle(probe).color;
+            probe.remove();
+            return color;
+          });
+          await expect(neutral).toHaveCSS("color", neutralInk);
+          await expect(working).not.toHaveCSS("color", neutralInk);
           expect(
             await page
               .getByTestId("info-label")

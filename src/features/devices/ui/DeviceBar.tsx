@@ -1,9 +1,9 @@
-import { surfaceAttributes } from "../../../shared/ui/Surface";
 import type { ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n/technical";
 import { Button } from "../../../shared/ui/Button";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { RefreshCw } from "../../../shared/ui/icons";
+import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { kindLabel, platformLabel, platformVersionLabel, stateLabel } from "../model/deviceLabels";
 import type { DeviceSummary } from "../types";
@@ -42,11 +42,26 @@ export function DeviceBar({
   useLocale();
   const device = devices.find((item) => item.id === selected);
   return (
-    <div
-      {...surfaceAttributes(
-        { frame: "pane", edge: "block-end", variant: "workspace-panel" },
-        "device-panel-bar",
-      )}
+    <PaneHeader
+      className="device-panel-bar"
+      actions={
+        <>
+          <Button
+            variant="ghost"
+            iconOnly
+            label={t("Refresh devices")}
+            loading={refreshing}
+            disabled={refreshDisabled}
+            disabledReason={
+              refreshDisabled ? t("Wait for the current device operation to finish") : undefined
+            }
+            onClick={onRefresh}
+          >
+            <RefreshCw className="icon-sm" aria-hidden />
+          </Button>
+          {children}
+        </>
+      }
     >
       {devices.length ? (
         <div className="device-panel-choice">
@@ -83,26 +98,9 @@ export function DeviceBar({
           size="caption"
           tone="secondary"
           leading="relaxed"
-          className="device-panel-bar-text"
           text={loading ? t("Loading devices…") : discoveryFailed ? t("Unknown") : t("No devices")}
         />
       )}
-      <span className="device-panel-bar-actions">
-        <Button
-          variant="ghost"
-          iconOnly
-          label={t("Refresh devices")}
-          loading={refreshing}
-          disabled={refreshDisabled}
-          disabledReason={
-            refreshDisabled ? t("Wait for the current device operation to finish") : undefined
-          }
-          onClick={onRefresh}
-        >
-          <RefreshCw className="icon-sm" aria-hidden />
-        </Button>
-        {children}
-      </span>
-    </div>
+    </PaneHeader>
   );
 }

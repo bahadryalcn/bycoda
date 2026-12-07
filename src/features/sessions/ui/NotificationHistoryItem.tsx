@@ -223,7 +223,7 @@ export function HistoryItem({
         {!(expanded && count > 1) ? (
           <Text
             as="span"
-            size="micro"
+            size="caption"
             tone="muted"
             weight="regular"
             className="notification-history-time"

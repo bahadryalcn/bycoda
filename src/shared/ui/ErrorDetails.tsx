@@ -1,4 +1,12 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useT } from "../i18n";
 import { truncateGraphemes } from "../lib/text/truncate";
 import { Button } from "./Button";
@@ -6,14 +14,18 @@ import { CopyButton } from "./CopyButton";
 import { ChevronDown } from "./icons";
 import { OutputBlock } from "./OutputBlock";
 import { Popover } from "./Popover";
+import { Portal } from "./Portal";
 import { Text } from "./Text";
 
+/** NoticeCard provides a full-width footer host so ErrorDetails expands cleanly across the card. */
+export const errorDetailsInlineContext = createContext<HTMLElement | null>(null);
+
 /**
- * "Details" link that opens a dialog Popover with the complete technical error text (selectable,
- * scrollable, copyable) and optional recovery `actions`. The hosting banner, toolbar or row keeps
- * its height: raw command or transport output never lands in the layout.
+ * "Details" link that reveals the complete technical error text (selectable, scrollable, copyable)
+ * and optional recovery `actions`. Inside a NoticeCard it expands inline directly underneath the
+ * notice; in tight toolbars, banners or rows it opens a dialog Popover so the host keeps its height.
  * @group feedback
- * @use The raw error text behind a short, plain failure message in an Alert, banner or row. InlineError renders it for you through `details`.
+ * @use The raw error text behind a short, plain failure message in an Alert, NoticeCard, banner or row. InlineError renders it for you through `details`.
  * @avoid Failed pane or route: FailureState (it owns its details). Help that is not an error: InfoPopover. An error short enough for its line: show it directly.
  *
  * ```tsx
@@ -44,67 +56,150 @@ export function ErrorDetails({
   className?: string;
 }) {
   const t = useT();
+  const inlineHost = useContext(errorDetailsInlineContext);
+  const inline = inlineHost !== null;
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
+  const inlineRegion = useRef<HTMLDivElement>(null);
   const contentId = useId();
   const text = label ?? t("Details");
   const name = title ? `${text}: ${title}` : text;
   const close = () => setOpen(false);
+  const dismissInline = () => {
+    close();
+    anchor.current?.focus();
+  };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the expanded inline region scrolled into view and closes it on Escape
+  useEffect(() => {
+    if (!inline || !open) return;
+    const node = inlineRegion.current;
+    if (!node) return;
+    node.scrollIntoView?.({ block: "nearest" });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setOpen(false);
+      anchor.current?.focus();
+    };
+    node.addEventListener("keydown", onKeyDown);
+    return () => node.removeEventListener("keydown", onKeyDown);
+  }, [inline, open]);
+  const popoverBody = (
+    <>
+      <div className="flex items-center justify-between gap-[var(--space-2)]">
+        <Text size="secondary" tone="primary" weight="medium" truncate className="min-w-0">
+          {t("Technical details")}
+        </Text>
+        <CopyButton
+          type="button"
+          iconOnly
+          size="sm"
+          className="shrink-0"
+          label={t("Copy details")}
+          resetKeys={[detail]}
+          text={detail}
+        />
+      </div>
+      {children}
+      <OutputBlock aria-label={t("Error details")} frame="filled" className="shrink-0">
+        {detail}
+      </OutputBlock>
+      {actions ? (
+        <div className="flex flex-wrap items-center gap-[var(--space-2)]">{actions(close)}</div>
+      ) : null}
+    </>
+  );
   return (
     <>
       <Button
         ref={anchor}
         type="button"
-        variant="link"
-        layout="text"
+        variant={inline ? "ghost" : "link"}
+        size={inline ? "sm" : undefined}
+        layout={inline ? undefined : "text"}
         className={className}
         aria-label={name}
         aria-expanded={open}
-        aria-haspopup="dialog"
+        aria-haspopup={inline ? undefined : "dialog"}
         aria-controls={open ? contentId : undefined}
+        onKeyDown={
+          inline && open
+            ? (event) => {
+                if (event.key === "Escape") {
+                  event.stopPropagation();
+                  dismissInline();
+                }
+              }
+            : undefined
+        }
         onClick={() => setOpen((current) => !current)}
       >
         {text}
-        <ChevronDown className="ms-0.5 inline size-3 align-middle" aria-hidden="true" />
+        <ChevronDown
+          className={
+            open
+              ? "ms-0.5 inline size-3 rotate-180 align-middle transition-transform"
+              : "ms-0.5 inline size-3 align-middle transition-transform"
+          }
+          aria-hidden="true"
+        />
       </Button>
       {open ? (
-        <Popover
-          id={contentId}
-          anchor={anchor}
-          width={width}
-          maxHeight={320}
-          align="end"
-          kind="dialog"
-          aria-label={name}
-          tabIndex={-1}
-          flow="scroll"
-          solid
-          onDismiss={close}
-          variant="panel"
-          className="flex flex-col gap-[var(--space-2)]"
-        >
-          <div className="flex items-center justify-between gap-[var(--space-2)]">
-            <Text size="secondary" tone="primary" weight="medium" truncate className="min-w-0">
-              {t("Technical details")}
-            </Text>
-            <CopyButton
-              type="button"
-              iconOnly
-              size="sm"
-              className="shrink-0"
-              label={t("Copy details")}
-              resetKeys={[detail]}
-              text={detail}
-            />
-          </div>
-          {children}
-          <OutputBlock aria-label={t("Error details")} frame="filled" className="shrink-0">
-            {detail}
-          </OutputBlock>
-          {actions ? (
-            <div className="flex flex-wrap items-center gap-[var(--space-2)]">{actions(close)}</div>
-          ) : null}
-        </Popover>
+        inlineHost ? (
+          <Portal target={inlineHost}>
+            <div
+              ref={inlineRegion}
+              id={contentId}
+              role="region"
+              aria-label={name}
+              className="mt-1.5 flex min-w-0 flex-col gap-[var(--space-2)] border-t border-[var(--ui-card-border)] pt-2"
+            >
+              {children}
+              <div className="flex min-w-0 items-start gap-[var(--space-2)]">
+                <OutputBlock
+                  aria-label={t("Error details")}
+                  frame="none"
+                  scroll
+                  className="max-h-56 min-w-0 flex-1"
+                >
+                  {detail}
+                </OutputBlock>
+                <CopyButton
+                  type="button"
+                  iconOnly
+                  size="sm"
+                  className="shrink-0"
+                  label={t("Copy details")}
+                  resetKeys={[detail]}
+                  text={detail}
+                />
+              </div>
+              {actions ? (
+                <div className="flex flex-wrap items-center gap-[var(--space-2)]">
+                  {actions(close)}
+                </div>
+              ) : null}
+            </div>
+          </Portal>
+        ) : (
+          <Popover
+            id={contentId}
+            anchor={anchor}
+            width={width}
+            maxHeight={320}
+            align="start"
+            kind="dialog"
+            aria-label={name}
+            tabIndex={-1}
+            flow="scroll"
+            solid
+            onDismiss={close}
+            variant="panel"
+            className="flex flex-col gap-[var(--space-2)]"
+          >
+            {popoverBody}
+          </Popover>
+        )
       ) : null}
     </>
   );

@@ -95,7 +95,7 @@ function messageItem(
         >
           <Text
             as="span"
-            size="micro"
+            size="caption"
             tone="secondary"
             truncate
             {...surfaceAttributes(
@@ -111,7 +111,7 @@ function messageItem(
         <Text
           key="others"
           as="span"
-          size="micro"
+          size="caption"
           tone="secondary"
           className="max-w-full wrap-anywhere"
         >

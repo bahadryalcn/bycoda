@@ -202,7 +202,7 @@
   place-items: center;
   inline-size: 100%;
   aspect-ratio: 2.8;
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
   /* The crew scene is always drawn on a dark stage, whatever the app theme. */
   background: var(--ui-crew-stage-surface);
   color: var(--ui-crew-stage-ink);

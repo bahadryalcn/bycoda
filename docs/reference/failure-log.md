@@ -65,6 +65,13 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## CI
 
+### Staged lint timed out on the sidebar
+
+- **What happened:** A broad UI change spent minutes reading indexed blobs on Windows.
+  Then the staged lint subprocess hit its 30-second limit on the sidebar.
+- **Rule:** Read staged blobs in bounded Git batches. Set lint's execution limit
+  independently from formatting so a large file can finish on a busy machine.
+
 ### The UI folder alone is insufficient for CI selection
 
 - **What happened:** A selector fixture found `.tsx` files in the Host's
@@ -487,7 +494,7 @@ Polling with the same fake clock can time out before real checkpoint I/O finishe
 - **What happened:** The desktop's lifecycle status probe, about once a second,
   counted running sessions in `sessions`. Its status columns sit after the full
   snapshot, so every probe read every snapshot's overflow pages: one reader thread
-  at 10–20% of a core while nobody used the app. A session-search index of one long
+  at 10â€“20% of a core while nobody used the app. A session-search index of one long
   conversation also held the writer queue for 2.5 s after start.
 - **Rule:** Frequent or periodic reads use `session_state` (or another narrow table)
   and an index, never columns of `sessions` beside its snapshot. One queued writer

@@ -86,7 +86,7 @@
 
 .details {
   border: 1px solid var(--color-stroke);
-  border-radius: var(--radius-control);
+  border-radius: var(--ui-radius-control);
   background: var(--ui-surface-muted);
   font-size: var(--ui-font-caption);
 }

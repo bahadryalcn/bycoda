@@ -156,7 +156,7 @@ function LargeTextFileView({ path, onRetry }: { path: string; onRetry: () => voi
     <div className="flex h-full min-h-0 flex-col">
       <Text
         as="div"
-        size="micro"
+        size="caption"
         tone="muted"
         {...surfaceAttributes(
           { frame: "pane", edge: "bottom" },

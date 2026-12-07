@@ -21,7 +21,7 @@ export function CrewMentionMeta({ target }: { target: CrewMentionTarget }) {
   const t = useT();
   if (target.kind === "member") {
     return (
-      <Code size="micro" tone="secondary">
+      <Code size="caption" tone="secondary">
         @{CREWS_MENTION_SCOPE}
         {target.token}
       </Code>

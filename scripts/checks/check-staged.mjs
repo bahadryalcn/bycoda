@@ -13,40 +13,65 @@ const code = /\.[cm]?[jt]sx?$/;
 const localeInput =
   /^(?:src\/shared\/i18n\/locales\/.*\.json|src\/.*\.tsx?|src-tauri\/src\/menu\.rs)$/;
 export function stagedBlobs(root = defaultRoot) {
-  const git = (...args) =>
-    execFileSync("git", args, { cwd: root, windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
-  const paths = git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z")
+  const git = (args, input) =>
+    execFileSync("git", args, { cwd: root, input, windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
+  const paths = git(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"])
     .toString("utf8")
     .split("\0")
-    .filter(Boolean);
-  return (
-    paths
-      // pnpm owns the generated lockfile and validates it with frozen install;
-      // `pnpm check:host-contracts` owns the generated host-contracts manifest (over 2 MB).
-      .filter(
-        (file) =>
-          supported.test(file) &&
-          !file.startsWith("vendor/") &&
-          file !== "pnpm-lock.yaml" &&
-          !file.startsWith("src/shared/model/host-contracts/generated/"),
+    // Generated files have their own verification commands.
+    .filter(
+      (file) =>
+        supported.test(file) &&
+        !file.startsWith("vendor/") &&
+        file !== "pnpm-lock.yaml" &&
+        !file.startsWith("src/shared/model/host-contracts/generated/"),
+    );
+  if (!paths.length) return [];
+  const entries = new Map();
+  for (const entry of git(["ls-files", "--stage", "-z"]).toString("utf8").split("\0")) {
+    if (!entry) continue;
+    const tab = entry.indexOf("\t");
+    const file = entry.slice(tab + 1);
+    const match = /^100(?:644|755) ([a-f0-9]{40}) 0$/.exec(entry.slice(0, tab));
+    entries.set(file, entries.has(file) ? undefined : match?.[1]);
+  }
+  const objects = paths.map((file) => {
+    if (isAbsolute(file) || file.split(/[\\/]/).includes(".."))
+      throw new Error("Invalid staged path");
+    const hash = entries.get(file);
+    if (!hash) throw new Error(`Only regular resolved staged files can be checked: ${file}`);
+    return { file, hash };
+  });
+  const files = [];
+  // Bound each response below maxBuffer for accepted blobs, even when the commit is large.
+  for (let index = 0; index < objects.length; index += 12) {
+    const batch = objects.slice(index, index + 12);
+    const output = git(["cat-file", "--batch"], batch.map(({ hash }) => hash).join("\n") + "\n");
+    let offset = 0;
+    for (const { file, hash } of batch) {
+      const lineEnd = output.indexOf(10, offset);
+      const [object, type, rawSize] = output.toString("ascii", offset, lineEnd).split(" ");
+      const size = Number(rawSize);
+      const end = lineEnd + 1 + size;
+      if (
+        lineEnd < 0 ||
+        object !== hash ||
+        type !== "blob" ||
+        !Number.isSafeInteger(size) ||
+        size < 0 ||
+        output[end] !== 10
       )
-      .map((file) => {
-        if (isAbsolute(file) || file.split(/[\\/]/).includes(".."))
-          throw new Error("Invalid staged path");
-        const entry = git("ls-files", "--stage", "-z", "--", file)
-          .toString("utf8")
-          .split("\0")
-          .filter(Boolean);
-        if (entry.length !== 1) throw new Error(`Unmerged/ambiguous staged file: ${file}`);
-        const match = /^100(?:644|755) ([a-f0-9]{40}) 0\t/.exec(entry[0]);
-        if (!match) throw new Error(`Only regular resolved files can be checked: ${file}`);
-        const bytes = git("cat-file", "blob", match[1]);
-        if (bytes.includes(0) || bytes.length > 2 * 1024 * 1024)
-          throw new Error(`Binary/oversized staged source needs separate review: ${file}`);
-        return { file, text: bytes.toString("utf8") };
-      })
-  );
+        throw new Error(`Could not read staged blob: ${file}`);
+      const bytes = output.subarray(lineEnd + 1, end);
+      if (bytes.includes(0) || size > 2 * 1024 * 1024)
+        throw new Error(`Binary/oversized staged source needs separate review: ${file}`);
+      files.push({ file, text: bytes.toString("utf8") });
+      offset = end + 1;
+    }
+  }
+  return files;
 }
+
 /** Error diagnostics per rule from `oxlint --format json`; undefined when the output is not JSON. */
 export function lintErrors(output) {
   let parsed;
@@ -139,7 +164,7 @@ export function checkStaged({ root = defaultRoot, runTool, checkDrift = checkUiD
             input,
             encoding: "utf8",
             windowsHide: true,
-            timeout: 30_000,
+            timeout: name === "oxfmt" ? 30_000 : 120_000,
             maxBuffer: 4 * 1024 * 1024,
           },
         );

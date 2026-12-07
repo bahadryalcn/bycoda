@@ -1,16 +1,10 @@
 import type { ComponentPropsWithRef, CSSProperties, Ref } from "react";
 import styles from "./Text.module.css";
 
-/** Body type sizes; `inherit` keeps the size of the surrounding text. */
-export type TextSize =
-  | "caption"
-  | "micro"
-  | "secondary"
-  | "body"
-  | "title"
-  | "heading"
-  | "glyph"
-  | "inherit";
+/**
+ * Body type sizes; `inherit` keeps the size of the surrounding text.
+ */
+export type TextSize = "caption" | "secondary" | "body" | "title" | "heading" | "glyph" | "inherit";
 
 /** Ink roles; `inherit` keeps the colour of the surrounding text. */
 export type TextTone =
@@ -106,8 +100,8 @@ export type TextProps = Omit<ComponentPropsWithRef<"span">, "ref"> & {
   /** Maximum visible lines; unset removes the clamp. Full text remains in the DOM. */
   lines?: number;
   /**
+   * Chrome text has two steps, `caption` and `secondary`; `body` is reading text.
    * - `caption`: 12px. Default.
-   * - `micro`: 11px, for dense rows, meta lines and badges of text.
    * - `secondary`: 13px.
    * - `body`: 14px, for prose.
    * - `title`: 16px and `heading`: 20px, for a value that is displayed large (a figure, a

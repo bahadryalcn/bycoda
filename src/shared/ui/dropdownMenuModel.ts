@@ -75,8 +75,6 @@ export interface DropdownMenuProps {
   width?: number | "content";
   gap?: number;
   maxHeight?: number;
-  /** Compact for long lists of labels, comfortable for rows with multiple lines of content. */
-  density?: "compact" | "comfortable";
   /** Uses the same frosted surface as anchored detail popovers. */
   frosted?: boolean;
   /**

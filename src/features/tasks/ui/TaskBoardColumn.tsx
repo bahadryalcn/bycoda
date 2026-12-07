@@ -105,7 +105,7 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
       [from]?.focus();
   }, [size]);
   const frame = surfaceAttributes(
-    { variant: "card", frame: "card", radius: "card" },
+    { radius: "card" },
     "bycoda-task-column flex min-h-0 min-w-0 flex-col",
   );
   return (

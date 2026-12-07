@@ -82,7 +82,7 @@ export function SessionRecoveryControl({
         motion="none"
         iconOnly
         label={`${label} (${count})`}
-        badge={count > 0 ? <CountBadge count={count} /> : undefined}
+        badge={count > 0 ? <CountBadge count={count} tone="accent" /> : undefined}
         iconSize="md"
         aria-haspopup="dialog"
         aria-expanded={canClear || problem ? showOptions : undefined}

@@ -106,7 +106,7 @@ function FileMatches({
             {group.name}
           </Text>
           {group.directory ? (
-            <Text as="div" wrap="anywhere" size="micro" tone="muted">
+            <Text as="div" wrap="anywhere" size="caption" tone="muted">
               {group.directory}
             </Text>
           ) : null}
@@ -130,7 +130,7 @@ function FileMatches({
               <Text
                 role="img"
                 aria-label={t("Line {p0}", { p0: match.line })}
-                size="micro"
+                size="caption"
                 tone="muted"
                 className="w-7 shrink-0 pt-0 text-end font-mono tabular-nums"
               >
@@ -138,7 +138,7 @@ function FileMatches({
               </Text>
               <Text
                 as="span"
-                size="micro"
+                size="caption"
                 tone="primary"
                 leading="relaxed"
                 truncate

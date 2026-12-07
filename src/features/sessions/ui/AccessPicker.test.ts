@@ -158,19 +158,24 @@ describe("AccessPicker unavailable modes", () => {
   });
 });
 
-describe("AccessPicker compact trigger", () => {
+describe("AccessPicker toolbar trigger", () => {
   function trigger(value: RuntimeMode) {
     act(() =>
-      root.render(createElement(AccessPicker, { value, iconOnly: true, onChange: () => {} })),
+      root.render(createElement(AccessPicker, { value, toolbar: true, onChange: () => {} })),
     );
     return container.querySelector<HTMLButtonElement>("[data-access-picker-trigger]")!;
   }
 
-  it("stays icon-only and names the current mode for every value", () => {
+  it("names the current mode for every value and shows the name only off the default", () => {
     for (const mode of RUNTIME_MODES) {
       const button = trigger(mode);
+      const label = runtimeModeCopy(t, mode).label;
       expect(button.hasAttribute("data-access-picker-compact")).toBe(true);
-      expect(button.getAttribute("aria-label")).toBe(runtimeModeCopy(t, mode).label);
+      expect(button.getAttribute("aria-label")).toBe(label);
+      expect(button.textContent).toBe(mode === "supervised" ? "" : label);
+      expect(button.getAttribute("data-button-tone")).toBe(
+        mode === "full-access" ? "warning" : "neutral",
+      );
     }
   });
 });

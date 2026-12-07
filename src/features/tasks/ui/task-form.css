@@ -142,12 +142,6 @@
   min-inline-size: 0;
   padding: var(--ui-space-2) var(--ui-space-3);
 }
-.task-form-limit-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ui-space-2);
-}
 
 /* Cap the description while leaving space for the other controls. */
 [data-task-prompt] textarea {

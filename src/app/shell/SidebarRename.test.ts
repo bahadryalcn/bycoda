@@ -280,6 +280,7 @@ afterEach(() => {
   unregisterConfirmHost?.();
   act(() => root.unmount());
   container.remove();
+  saveSessionListDisplay(DEFAULT_SESSION_LIST_DISPLAY);
   localStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -636,7 +637,14 @@ describe("sidebar session bulk actions", () => {
   it("toggles rows with plain clicks in selection mode and leaves it on Escape", () => {
     act(() => render());
     expect(bar()).toBeNull();
-    act(() => container.querySelector<HTMLElement>('[aria-label="Select sessions"]')!.click());
+    act(() =>
+      container.querySelector<HTMLElement>('[data-session-tools] [aria-label="View"]')!.click(),
+    );
+    act(() =>
+      [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
+        .find((item) => item.textContent?.includes("Select sessions"))!
+        .click(),
+    );
     expect(container.querySelectorAll("[data-session-checkbox]")).toHaveLength(3);
     clickCard("session-2");
     clickCard("session-3");
@@ -1011,6 +1019,8 @@ describe("sidebar session IDs", () => {
 
 describe("sidebar session rename", () => {
   it("edits the title inside its existing project and status row", () => {
+    // The branch line belongs to the two-line row; the default row is one line.
+    saveSessionListDisplay({ ...DEFAULT_SESSION_LIST_DISPLAY, density: "standard" });
     props.sessions = [{ ...props.sessions[0], branch: "fix/title" }];
     act(render);
     const row = card();
@@ -1602,6 +1612,7 @@ describe("sidebar orchestration card", () => {
     ];
     props.activeSessionId = "another-session";
     props.busySessionIds = new Set();
+    saveSessionListDisplay({ ...DEFAULT_SESSION_LIST_DISPLAY, density: "standard" });
     act(() => render());
 
     expect(card().style.paddingTop).toBe("var(--space-2)");

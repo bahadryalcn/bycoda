@@ -81,7 +81,7 @@
   min-inline-size: 1.25rem;
   padding-inline-start: 4px;
   color: var(--ui-text-secondary);
-  font-size: var(--ui-font-micro);
+  font-size: var(--ui-font-caption);
   font-variant-numeric: tabular-nums;
 }
 

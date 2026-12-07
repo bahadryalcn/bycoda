@@ -828,7 +828,7 @@ export function MessageQueue({
                   </OverflowTooltip>
                   {steering(message) ? (
                     <Text
-                      size="micro"
+                      size="caption"
                       tone="secondary"
                       className="flex min-w-0 items-center gap-1"
                       data-queue-steering={message.id}
@@ -839,7 +839,7 @@ export function MessageQueue({
                   ) : null}
                   {rowNote?.id === message.id ? (
                     <Text
-                      size="micro"
+                      size="caption"
                       tone="secondary"
                       className="block [overflow-wrap:anywhere]"
                       data-queue-feedback={message.id}
@@ -859,7 +859,7 @@ export function MessageQueue({
                   ) : null}
                   {target && targetLabel ? (
                     <Text
-                      size="micro"
+                      size="caption"
                       tone="secondary"
                       className="flex min-w-0 items-center gap-1"
                       data-queue-target

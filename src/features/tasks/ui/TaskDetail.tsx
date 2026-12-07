@@ -5,7 +5,7 @@ import { Code } from "../../../shared/ui/Code";
 import { Heading } from "../../../shared/ui/Heading";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { Badge } from "../../../shared/ui/Badge";
-import { StatusDot } from "../../../shared/ui/StatusDot";
+import { StatusText } from "../../../shared/ui/StatusText";
 import { BadgeList } from "../../../shared/ui/BadgeList";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { OverlayParent, useOverlay } from "../../../shared/ui/overlay";
@@ -20,6 +20,7 @@ import {
   MetaLine,
   TaskOutcomeSummary,
   TaskOwnerNotices,
+  statusTextTone,
   taskDisplayStatus,
 } from "./TaskStatusLine";
 import { TaskStatusReason } from "./TaskStatusReason";
@@ -178,17 +179,9 @@ export function TaskDetail({
           )}
         >
           {actions.pending ? <Spinner size="xs" delay label={t("Loading…")} /> : null}
-          <Badge
-            data-task-status={status.kind}
-            tone={status.tone}
-            icon={
-              status.tone === "accent" ? (
-                <StatusDot tone="accent" label={status.label} />
-              ) : undefined
-            }
-          >
+          <StatusText tone={statusTextTone(status)} data-task-status={status.kind}>
             {status.label}
-          </Badge>
+          </StatusText>
           {task.source === "steward" ? (
             <Badge data-task-suggested tone="info">
               {t("Suggested")}
@@ -445,14 +438,14 @@ export function TaskDetail({
               ) : null}
               {task.verifyCommand ? (
                 <DetailRow label={t("Check command")}>
-                  <Code size="micro">{task.verifyCommand}</Code>
+                  <Code size="caption">{task.verifyCommand}</Code>
                 </DetailRow>
               ) : null}
             </DescriptionList>
             {task.diffStat ? (
               <OutputBlock
                 aria-label={t("Diff stat")}
-                size="micro"
+                size="caption"
                 tone="secondary"
                 frame="none"
                 scroll

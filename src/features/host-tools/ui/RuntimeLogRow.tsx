@@ -156,7 +156,7 @@ export const RuntimeLogRow = memo(function RuntimeLogRow({
             </Text>
             <Text
               as="p"
-              size="micro"
+              size="caption"
               tone="primary"
               leading="normal"
               truncate
@@ -169,13 +169,13 @@ export const RuntimeLogRow = memo(function RuntimeLogRow({
       >
         {expanded ? (
           <Text
-            size="micro"
+            size="caption"
             tone="inherit"
             leading="inherit"
             as="div"
             className="runtime-log-detail-body"
           >
-            <OutputBlock size="micro" tone="inherit" className="runtime-log-full-message">
+            <OutputBlock size="caption" tone="inherit" className="runtime-log-full-message">
               {entry.message}
             </OutputBlock>
             {entry.location ? (
@@ -213,14 +213,14 @@ export const RuntimeLogRow = memo(function RuntimeLogRow({
             {entry.stack ? (
               <div>
                 <SectionLabel as="h4">{t("Stack trace")}</SectionLabel>
-                <OutputBlock size="micro" tone="inherit">
+                <OutputBlock size="caption" tone="inherit">
                   {entry.stack}
                 </OutputBlock>
               </div>
             ) : null}
             {group.entries.length > 1 ? (
               <Text
-                size="micro"
+                size="caption"
                 tone="inherit"
                 leading="normal"
                 as="p"

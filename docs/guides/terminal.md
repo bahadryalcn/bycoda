@@ -2,7 +2,7 @@
 
 ## Open a remote project terminal
 
-Use **Terminal** in the project's footer to open an interactive shell in the
+Use **Terminal** at the right of the title bar to open an interactive shell in the
 selected checkout on the project's machine. The dock supports new terminals and
 splits. A machine with a saved SSH connection opens the shell over SSH and uses
 the paired machine's SSH host key; Windows starts PowerShell, macOS and Linux

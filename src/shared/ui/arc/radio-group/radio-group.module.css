@@ -36,7 +36,7 @@
   z-index: 1;
   box-sizing: border-box;
   border: 1px solid var(--ui-tone-neutral-border);
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
   background: var(--ui-surface-selected);
   opacity: 0;
   pointer-events: none;
@@ -49,7 +49,7 @@
   min-inline-size: 0;
   min-block-size: var(--ui-control-height-compact);
   border: 1px solid var(--ui-tone-neutral-border);
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
   padding: var(--space-3);
   cursor: pointer;
   background: var(--ui-surface);

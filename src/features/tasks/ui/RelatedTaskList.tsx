@@ -1,21 +1,12 @@
 import { useFormat } from "../../../shared/i18n";
 import { CollectionRow } from "../../../shared/ui/CollectionRow";
-import { StatusText, type StatusTextTone } from "../../../shared/ui/StatusText";
+import { StatusText } from "../../../shared/ui/StatusText";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { resolveModel } from "../../sessions/public/models";
 import type { BoardTask } from "../model/taskClient";
-import { taskStatusLine, type TaskStatusLine } from "../model/taskStatusLine";
-
-/** Maps the task status line to the five shared status roles. */
-function statusTextTone(status: TaskStatusLine): StatusTextTone {
-  if (status.kind === "running" || status.kind === "verifying" || status.kind === "correcting")
-    return "running";
-  if (status.tone === "danger") return "failed";
-  if (status.tone === "warning") return "needs-you";
-  if (status.tone === "success") return "done";
-  return "idle";
-}
+import { taskStatusLine } from "../model/taskStatusLine";
+import { statusTextTone } from "./TaskStatusLine";
 
 /**
  * The tasks that belong to one piece of work (an epic's plan, a crew's assignments): work, model,

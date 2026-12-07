@@ -223,6 +223,28 @@ describe("chat citations", () => {
     });
   });
 
+  it("round-trips multi-line file citations with a compact range label", () => {
+    const rangeCitation = {
+      version: 1 as const,
+      id: "range-1",
+      file: {
+        path: "src/BycodaComposerEditorModule.kt",
+        line: 22,
+        endLine: 24,
+        kind: "context" as const,
+      },
+      text: 'Prop("theme") { }',
+      comment: "",
+    };
+    const serialized = serializeChatCitation(rangeCitation);
+    expect(serialized.startsWith("[BycodaComposerEditorModule.kt L22-24](bycoda-citation:")).toBe(
+      true,
+    );
+    expect(extractChatCitations(`Check [quote1]\n\n${serialized}`).citations).toEqual([
+      rangeCitation,
+    ]);
+  });
+
   it("gives providers literal quoted text, comment and stable source identity", () => {
     const output = projectChatCitationsForProvider(withChatCitations("Improve this", [citation]));
     expect(output).toContain("Improve this");

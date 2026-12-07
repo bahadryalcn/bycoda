@@ -6,7 +6,7 @@
   max-inline-size: 100%;
   block-size: 0.75em;
   vertical-align: baseline;
-  border-radius: var(--radius-control);
+  border-radius: var(--ui-radius-control);
 }
 
 /* Waiting inside the shared loading delay: keep the box, show and announce nothing. */
@@ -28,11 +28,11 @@
   inline-size: var(--skeleton-bar-width, 100%);
   max-inline-size: 100%;
   block-size: var(--skeleton-bar-height, 0.75rem);
-  border-radius: var(--radius-control);
+  border-radius: var(--ui-radius-control);
 }
 .bar[data-shape="square"] {
   inline-size: var(--skeleton-bar-width, var(--skeleton-bar-height, 0.75rem));
-  border-radius: calc(var(--radius-control) * 0.75);
+  border-radius: calc(var(--ui-radius-control) * 0.75);
 }
 .bar[data-shape="pill"] {
   border-radius: var(--radius-pill);

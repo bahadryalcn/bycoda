@@ -259,7 +259,7 @@ export function MachineRow({
               busy={busy || revoking}
             />
             {machine.ssh?.port ? (
-              <Text as="div" size="micro" tone="muted" className="mt-1">
+              <Text as="div" size="caption" tone="muted" className="mt-1">
                 {t("SSH port")} <Code tone="primary">{machine.ssh.port}</Code>
               </Text>
             ) : null}

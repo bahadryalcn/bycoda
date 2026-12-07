@@ -104,7 +104,7 @@ export function SubagentCardFace({
         {/* No account number on the small mark: the account label is already in the detail line. */}
         <SubagentMarks className={styles.cardMark} harness={harness} model={model} />
         {detail ? (
-          <Text size="micro" tone="muted" truncate className="min-w-0">
+          <Text size="caption" tone="muted" truncate className="min-w-0">
             {detail}
           </Text>
         ) : null}

@@ -2440,7 +2440,7 @@ function DevicePanelSurface({
           )}
           {surface === "output" && (
             <OutputBlock
-              size="micro"
+              size="caption"
               tone="primary"
               leading="inherit"
               className="device-panel-output"

@@ -41,7 +41,7 @@ button.bar {
   padding: 0;
   border: 0;
   background: none;
-  border-radius: var(--ui-control-radius) var(--ui-control-radius) 0 0;
+  border-radius: var(--ui-radius-control) var(--ui-radius-control) 0 0;
 }
 .fill {
   display: block;

@@ -52,7 +52,8 @@ export const ruleScopes = {
   "disabled-without-reason": "TSX in src/app and src/features (excluding tests)",
   "row-text-badge": "TSX in src/app and src/features (excluding tests)",
   "physical-direction-utility": "TSX in src/features (excluding tests)",
-  "arbitrary-ui-token-override": "TSX in src/app and src/features (excluding tests)",
+  "arbitrary-ui-token-override":
+    "TSX in src/app and src/features; deprecated aliases also in CSS there and in TS/TSX outside src/shared/ui (excluding tests)",
   "aria-label-without-role": "TSX in src/app and src/features (excluding tests)",
   "duplicate-feedback-channel": viewScope,
   "button-manual-pending": "TSX in src/app and src/features (excluding tests)",
@@ -86,7 +87,7 @@ export const rules = {
   "physical-direction-utility":
     "physical left or right utility in feature UI (use logical start/end utilities)",
   "arbitrary-ui-token-override":
-    "a className overrides a shared --ui-* token (use the shared variant or define a semantic role)",
+    'a className overrides a shared --ui-* token (use the shared variant or define a semantic role), or code uses a deprecated alias (--ui-font-micro, text-ui-micro and Text size="micro" -> caption: --ui-font-caption, text-ui-caption, size="caption"; --ui-control-radius, --control-radius and --radius-control outside src/shared/ui/arc -> --ui-radius-control)',
   "aria-label-without-role":
     "aria-label on a div without a semantic role (use a named semantic element or associate the label with its intended control)",
   "duplicate-feedback-channel":
@@ -583,7 +584,6 @@ export function collectDefinitions(sources, tailwindTheme = "", catalog = []) {
     nonArc.add(match[1]);
   }
   for (const [file, text] of sources) {
-    if (file === "src/shared/ui/arc/foundation.css") continue; // not imported by the app
     if (file.endsWith(".css")) {
       for (const declaration of cssDeclarations(text)) {
         if (!declaration.property.startsWith("--")) continue;
@@ -653,6 +653,9 @@ const hoverBackground = new RegExp(
   String.raw`(?<![\w\-:])(?:${variantChars}+:)*hover:bg-[\w\-[(]`,
   "g",
 );
+// Deprecated aliases that must not gain new uses: micro type and the three radius-control spellings.
+const deprecatedAlias =
+  /(?<![\w-])(?:--ui-font-micro|text-ui-micro|--ui-control-radius|--control-radius|--radius-control)(?![\w-])|\bsize=(?:["']micro["']|\{\s*["']micro["']\s*\})/g;
 const sizingRules = new Set(["radius-size", "arbitrary-spacing", "spacing-step"]);
 
 const translatableProps =
@@ -786,6 +789,12 @@ export function scanFile(file, text, definitions) {
     }
   }
   if (!isCss) scanViewGuards(file, text, add);
+  if (scope === "app" || (scope === "imports" && !file.startsWith("src/shared/ui/")))
+    for (const match of source.matchAll(deprecatedAlias)) {
+      // An Arc-rooted file legitimately reads Arc's own --radius-control.
+      if (match[0] === "--radius-control" && /["'`\s]bycoda-arc(?=["'`\s])/.test(source)) continue;
+      add("arbitrary-ui-token-override", match.index);
+    }
   if (scope === "imports") {
     for (const match of source.matchAll(/(?:from\s*|import\s*\(?\s*)["']lucide-react["']/g))
       add("lucide-import", match.index);

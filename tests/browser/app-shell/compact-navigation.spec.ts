@@ -265,6 +265,79 @@ test("application menu keeps navigation in reach and groups secondary actions", 
   await expect(menu.getByRole("menuitem", { name: /^Notes/ })).toHaveText("Notes");
 });
 
+test("the window has no status band: controls join the title bar and usage the navigation", async ({
+  page,
+}) => {
+  // The fixture's own inert bridge answers the window controls; cached usage stays as seeded.
+  await page.addInitScript(() => {
+    localStorage.clear();
+    localStorage.setItem("bycoda.language", "en");
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const base = "/tests/browser/app-shell/compact-navigation.html?statusBand=limit&titleBar";
+  const band = page.locator("[data-workspace-footer]");
+  const controls = page.locator("[data-titlebar-controls]");
+  const chips = (scope: Locator) => scope.getByRole("button", { name: /usage details/ });
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  for (const width of [1280, 800]) {
+    await page.setViewportSize({ width, height: 800 });
+
+    // Compact rail with the session pane: percentages in the pane, toned at 80 and 90 percent.
+    await page.goto(base);
+    await expect(controls.locator('[data-usage-guide="terminal-toggle"]')).toBeVisible();
+    await expect(band).toBeHidden();
+    await expect(
+      controls.getByRole("button", { name: "Conversation tools", exact: true }),
+    ).toBeVisible();
+    await expect(controls.locator('[data-workspace-control="refresh"]')).toBeHidden();
+    await expect(chips(controls)).toHaveCount(0);
+    const pane = page.locator('[data-sidebar-usage="pane"]');
+    await expect(chips(pane)).toHaveCount(2);
+    await expect(pane.locator('[data-compact][data-tone="warning"]')).toBeVisible();
+    await expect(pane.locator('[data-compact][data-tone="danger"]')).toBeVisible();
+    await controls.locator('[data-workspace-control="more"]').click();
+    const menu = page.getByRole("menu", { name: "Workspace controls", exact: true });
+    for (const name of ["Refresh current view", "Sounds", "Full screen"])
+      await expect(menu.locator(`[role^="menuitem"][aria-label="${name}"]`)).toBeVisible();
+    await page.keyboard.press("Escape");
+    expect(await fits()).toBe(true);
+
+    // Compact rail alone: one button, for the provider at its limit, opening its details.
+    await page.goto(`${base}&closed`);
+    const rail = page.locator('[data-sidebar-usage="rail"]');
+    await expect(chips(rail)).toHaveCount(1);
+    await expect(rail.locator('[data-usage-attention="danger"]')).toBeVisible();
+    await expect(chips(controls)).toHaveCount(0);
+    await chips(rail).click();
+    await expect(page.getByRole("dialog", { name: "Codex usage details" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Wide sidebar: one mark per provider in the account footer.
+    await page.goto(`${base}&hiddenRail`);
+    const footer = page.locator('[data-sidebar-usage="footer"]');
+    await expect(chips(footer)).toHaveCount(2);
+    await expect(footer.locator('[data-usage-attention="warning"]')).toBeVisible();
+    await expect(footer.locator('[data-usage-attention="danger"]')).toBeVisible();
+
+    // Expanded rail: its footer fits one mark, and keeps the provider at its limit.
+    await page.goto(`${base}&expandedRail`);
+    await expect(chips(footer)).toHaveCount(1);
+    await expect(footer.locator('[data-usage-attention="danger"]')).toBeVisible();
+
+    // No navigation on screen: the bell and usage join the title bar controls.
+    await page.goto(`${base}&hiddenRail&closed`);
+    await expect(page.locator("[data-sidebar-usage]")).toHaveCount(0);
+    await expect(
+      controls.getByRole("button", { name: "Notifications", exact: true }),
+    ).toBeVisible();
+    await expect(chips(controls)).toHaveCount(1);
+    await expect(controls.locator('[data-usage-attention="danger"]')).toBeVisible();
+    await expect(controls.locator('[data-usage-guide="terminal-toggle"]')).toBeVisible();
+    await expect(band).toBeHidden();
+    expect(await fits()).toBe(true);
+  }
+});
+
 async function installNavigationFixture(page: Page) {
   await page.addInitScript(() => {
     localStorage.clear();
@@ -648,9 +721,10 @@ test("session scrollbar preserves geometry and follows pointer or keyboard inter
   page,
 }) => {
   await installNavigationFixture(page);
-  await page.setViewportSize({ width: 1280, height: 500 });
+  // One-line rows are short: the window must be shorter than the nine rows to scroll.
+  await page.setViewportSize({ width: 1280, height: 320 });
   for (const interaction of ["idle", "hover", "focus"] as const) {
-    await page.mouse.move(1200, 450);
+    await page.mouse.move(1200, 300);
     await page.goto("/tests/browser/app-shell/compact-navigation.html");
     const rail = page.locator("[data-session-list-panel]").first();
     await expect(rail).toBeVisible();
@@ -1425,9 +1499,7 @@ test("rail polish aligns sections and swaps row actions without losing identity"
       await expect(primary).toHaveCSS("padding-inline-start", "4px");
       await expect(primary).toHaveCSS("padding-inline-end", "0px");
       const groupIcon = page
-        .locator(
-          '[data-project-group="product"] > [data-group-row] button[data-icon-target="compact"]',
-        )
+        .locator('[data-project-group="product"] > [data-group-row] button[data-button-size="xs"]')
         .first();
       await expect(groupIcon).toHaveCSS("width", "24px");
       const rail = page.locator('[data-side-pane="rail"]').first();

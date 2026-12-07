@@ -134,20 +134,20 @@ export function GroupGitPopover({
                   {basename(path)}
                 </Text>
                 {!local ? (
-                  <Text size="micro" tone="muted" className="shrink-0">
+                  <Text size="caption" tone="muted" className="shrink-0">
                     {t("remote")}
                   </Text>
                 ) : !detail || detail.state === "loading" ? (
-                  <Text size="micro" tone="muted" className="shrink-0">
+                  <Text size="caption" tone="muted" className="shrink-0">
                     …
                   </Text>
                 ) : detail.state === "error" ? (
-                  <Text size="micro" tone="danger" className="shrink-0">
+                  <Text size="caption" tone="danger" className="shrink-0">
                     {t("no git info")}
                   </Text>
                 ) : (
                   <Text
-                    size="micro"
+                    size="caption"
                     tone="muted"
                     className="flex min-w-0 flex-wrap items-center gap-2 tabular-nums"
                   >
@@ -177,8 +177,8 @@ export function GroupGitPopover({
                 )}
               </Button>
               {detail?.state === "error" ? (
-                <Disclosure summary={t("Details")} size="sm" textSize="micro" className="px-2.5">
-                  <Text size="micro" tone="danger" wrap="anywhere">
+                <Disclosure summary={t("Details")} size="sm" textSize="caption" className="px-2.5">
+                  <Text size="caption" tone="danger" wrap="anywhere">
                     {detail.message}
                   </Text>
                 </Disclosure>

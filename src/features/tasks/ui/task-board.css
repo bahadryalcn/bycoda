@@ -1,5 +1,5 @@
-/* Board lanes and cards. Lanes are quiet fills on the canvas; cards are thin frames
-   that step up only on hover, selection and drag. */
+/* Board lanes and cards. Lanes sit on the canvas without a frame; cards step up only on
+   hover, selection and drag. */
 .task-board-columns {
   display: flex;
   gap: var(--ui-space-2);

@@ -449,7 +449,7 @@ function RepairCard({
       >
         <Text
           as="div"
-          size="micro"
+          size="caption"
           tone="secondary"
           {...surfaceAttributes({ frame: "pane", edge: "top" }, "space-y-2 py-2.5")}
         >

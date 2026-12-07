@@ -72,7 +72,7 @@ export function FolderRow({
   const accent = folderAccent(folder.colorIndex, folder.customColor);
   const actionCount = (onNewSession ? 1 : 0) + (onOpenMenu ? 1 : 0);
   const trailing = (
-    <Text size="micro" tone="muted" className="flex items-center gap-1.5 tabular-nums">
+    <Text size="secondary" tone="muted" className="flex items-center gap-1.5 tabular-nums">
       {busy ? (
         <span role="img" aria-label={t("Working")}>
           <TerminalSpinner />

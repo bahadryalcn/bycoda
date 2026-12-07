@@ -44,7 +44,7 @@ export type TranscriptCards = (typeof TRANSCRIPT_CARDS)[number];
 /** "hover" reveals the message actions on hover or focus; the latest turn always shows them. */
 export const TRANSCRIPT_ACTIONS = APPEARANCE_CHOICES.transcriptActions;
 export type TranscriptActions = (typeof TRANSCRIPT_ACTIONS)[number];
-/** "colored" tints file references by kind; "plain" keeps their icon on a neutral ground. */
+/** "plain" draws file references in the link tone; "colored" tints their ink by kind. */
 export const FILE_REF_STYLES = APPEARANCE_CHOICES.fileRefStyle;
 export type FileRefStyle = (typeof FILE_REF_STYLES)[number];
 /** Stored field of each kind's tone: `fileToneCode`, `fileToneDocs`, ... */
@@ -74,7 +74,7 @@ export function fileRefHueVars(
 }
 export const APPEARANCE_DEFAULTS = {
   ...FILE_TONE_DEFAULTS,
-  transcriptFileRefs: "colored" as FileRefStyle,
+  transcriptFileRefs: "plain" as FileRefStyle,
   interfaceFont: "System",
   codeFont: "System",
   codeSize: 13,
@@ -98,7 +98,7 @@ export const APPEARANCE_DEFAULTS = {
   transcriptBodyInk: 92,
   transcriptChromeInk: 61,
   transcriptCards: "inset",
-  transcriptActions: "always",
+  transcriptActions: "hover",
   messageColor: "theme",
   wordWrap: false,
   wheelZoom: true,
@@ -253,8 +253,8 @@ export function normalizeAppearancePreferences(
     transcriptBodyInk: inRange("transcriptBodyInk", value.transcriptBodyInk, 92),
     transcriptChromeInk: inRange("transcriptChromeInk", value.transcriptChromeInk, 61),
     transcriptCards: oneOf(TRANSCRIPT_CARDS, value.transcriptCards, "inset"),
-    transcriptActions: oneOf(TRANSCRIPT_ACTIONS, value.transcriptActions, "always"),
-    transcriptFileRefs: oneOf(FILE_REF_STYLES, value.transcriptFileRefs, "colored"),
+    transcriptActions: oneOf(TRANSCRIPT_ACTIONS, value.transcriptActions, "hover"),
+    transcriptFileRefs: oneOf(FILE_REF_STYLES, value.transcriptFileRefs, "plain"),
     ...(Object.fromEntries(
       FILE_REF_KINDS.map((kind) => {
         const field = FILE_TONE_FIELDS[kind];

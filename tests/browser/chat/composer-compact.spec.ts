@@ -211,8 +211,10 @@ for (const light of [false, true]) {
 
     await page.setViewportSize({ width: 800, height: 800 });
     await composer.evaluate((element) => (element.style.maxInlineSize = "22rem"));
-    await expect(directAccess).toBeHidden();
-    for (const control of [add, steer]) {
+    // A mode other than the default stays in sight beside the model, as its icon alone.
+    await expect(directAccess).toBeVisible();
+    await expect(directAccess.getByText("Full access")).toBeHidden();
+    for (const control of [directAccess, add, steer]) {
       const modelBox = (await model.boundingBox())!;
       const controlBox = (await control.boundingBox())!;
       expect(
@@ -231,6 +233,7 @@ for (const light of [false, true]) {
     await panelAccess.click();
     await accessOptions.getByRole("option", { name: /Supervised/ }).click();
     await expect(panelAccess).toHaveAccessibleName("Supervised");
+    await expect(directAccess).toBeHidden();
     await expect(
       panel.locator("[data-model-setting-help]").locator("[data-access-picker-trigger]"),
     ).toHaveCount(0);
@@ -1664,7 +1667,7 @@ for (const { theme, width } of PANE_MATRIX)
   });
 
 // Composer contract: at 800 px the machine, checkout and branch chips show readable labels, and the
-// access shield is icon-only for every mode. Chips are the buttons of the workspace controls.
+// access shield names its mode only off the default. Chips are the buttons of the workspace controls.
 for (const { theme, width } of PANE_MATRIX.filter((entry) => entry.width === 800))
   test(`composer workspace chips show readable labels at 800px ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
@@ -1703,7 +1706,7 @@ for (const { theme, width } of PANE_MATRIX.filter((entry) => entry.width === 800
     }
   });
 
-test("the access shield stays icon-only for every mode", async ({ page }) => {
+test("the access shield shows its name only off the default mode", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 800 });
   await page.goto(url());
   const trigger = page.locator("[data-access-picker-trigger]");
@@ -1716,7 +1719,9 @@ test("the access shield stays icon-only for every mode", async ({ page }) => {
     }));
   const check = async (mode: string) => {
     const state = await iconOnly();
-    expect(state.text, `access shield (${mode}) shows no text`).toBe("");
+    expect(state.text, `access shield (${mode}) shows its name only off the default mode`).toBe(
+      state.name === "Supervised" ? "" : state.name,
+    );
     expect(state.glyphs, `access shield (${mode}) shows its icon`).toBeGreaterThan(0);
     expect(state.name.length, `access shield (${mode}) keeps an accessible name`).toBeGreaterThan(
       0,

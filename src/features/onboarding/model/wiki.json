@@ -223,7 +223,7 @@
                 "The desktop terminal dock uses a local shell. Saved SSH server tabs are a separate way to open a remote shell. Verify the machine and folder before running commands."
               ],
               "steps": [
-                "Open a local project and choose Terminal from the bottom bar or command palette.",
+                "Open a local project and choose Terminal from the title bar or command palette.",
                 "Open a tab for a separate process. Inspect or copy output before closing a tab running work.",
                 "For SSH, configure a saved server and open its terminal tab."
               ]

@@ -97,7 +97,7 @@
     position: relative;
     inline-size: 100%;
     block-size: var(--ui-control-height-compact);
-    border-radius: var(--ui-control-radius);
+    border-radius: var(--ui-radius-control);
     color: var(--color-content);
     font-size: var(--ui-font-caption);
     font-variant-numeric: tabular-nums;
@@ -146,7 +146,7 @@
     position: relative;
     block-size: calc(var(--ui-control-height-compact) * var(--picker-rail-rows, 5));
     border: 1px solid var(--ui-field-border);
-    border-radius: var(--ui-control-radius);
+    border-radius: var(--ui-radius-control);
     background: var(--ui-surface);
     /* Half the rail above and below, so the first and last option can centre. */
     padding-block: calc(var(--ui-control-height-compact) * (var(--picker-rail-rows, 5) - 1) / 2);
@@ -158,7 +158,7 @@
     color: var(--color-content);
     font-size: var(--ui-font-caption);
     font-variant-numeric: tabular-nums;
-    border-radius: var(--ui-control-radius);
+    border-radius: var(--ui-radius-control);
   }
   .footer {
     justify-content: flex-end;

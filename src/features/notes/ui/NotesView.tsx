@@ -1555,7 +1555,7 @@ function NoteCard({
             value={date.timestamp}
             format="relative"
             relativeStyle="narrow"
-            size="micro"
+            size="caption"
             tone="muted"
             leading="inherit"
           />
@@ -2280,7 +2280,7 @@ function NoteEditor({
                 disabled={recovering || (saving && saveAction !== "retry")}
                 disabledReason={recovering ? t("Saving recovery copy…") : t("Saving…")}
                 onClick={() => void saveFromAction("retry")}
-                textDecoration="rest-underline"
+                underline="rest"
                 className="shrink-0"
               >
                 {t("Retry")}

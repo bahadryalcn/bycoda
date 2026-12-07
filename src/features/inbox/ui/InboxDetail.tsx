@@ -484,7 +484,7 @@ export function InboxDetail({
                 {!panel && relatedSessions.length > 0 ? (
                   <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
                     <Text
-                      size="micro"
+                      size="caption"
                       tone="secondary"
                       className="me-0.5 inline-flex shrink-0 items-center gap-1"
                     >

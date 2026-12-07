@@ -169,7 +169,7 @@ export function InboxPrChangesGlance({
               additions={diff.additions}
               deletions={diff.deletions}
               showZero
-              size="micro"
+              size="caption"
               weight="medium"
             />
           </>
@@ -228,7 +228,7 @@ export function InboxPrChangesGlance({
                   <DiffStat
                     additions={file.additions}
                     deletions={file.deletions}
-                    size="micro"
+                    size="caption"
                     weight="medium"
                     className="w-20 shrink-0 justify-end"
                   />

@@ -162,4 +162,4 @@ existing debt. Regenerate the catalog after changing component JSDoc.
 
 ## UI rounds
 
-Start from DESIGN.md "Review checklist" and `decisions.md`; route each finding to a token, shared component default, shared composition, drift rule or a local fix, in that order. End the round by promoting each recurring finding one level up (or recording why not) and writing any reversed rule into DESIGN.md and `decisions.md` in the same change; round folders under `temp/local/` hold evidence only.
+Start from DESIGN.md "Review checklist" and `decisions.md`; route each finding to a shared component default, token, shared composition or a local layout fix, in that order. Change a default once instead of auditing and patching screens one by one. A round adds no net shared vocabulary (DESIGN.md "Admission gate", `pnpm check:ui-vocabulary`) and is accepted on rendered archetype screenshots in both themes, not on rule or finding counts. Write any reversed rule into DESIGN.md and `decisions.md` in the same change; round folders under `temp/local/` hold evidence only.

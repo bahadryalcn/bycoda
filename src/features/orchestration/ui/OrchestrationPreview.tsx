@@ -294,7 +294,7 @@ export function OrchestrationPreview({ block, busy }: { block: Block; busy?: boo
             {planning ? t("Planning assignments…") : proposal.title}
           </Text>
           {!!proposal.tasks.length && (
-            <Text as="div" size="micro" tone="secondary" leading="tight" className="mt-1">
+            <Text as="div" size="caption" tone="secondary" leading="tight" className="mt-1">
               {proposal.tasks.length === 1
                 ? t("{p0} task", { p0: 1 })
                 : t("{p0} tasks", { p0: proposal.tasks.length })}
@@ -405,7 +405,7 @@ export function OrchestrationPreview({ block, busy }: { block: Block; busy?: boo
                       />
                     ) : (
                       <Text
-                        size="micro"
+                        size="caption"
                         tone="secondary"
                         className="flex min-w-0 flex-wrap items-start gap-1.5"
                       >
@@ -421,7 +421,7 @@ export function OrchestrationPreview({ block, busy }: { block: Block; busy?: boo
                 {open && (
                   <Text
                     as="div"
-                    size="micro"
+                    size="caption"
                     tone="secondary"
                     className="space-y-2.5 px-3 pb-3 ps-8"
                   >
@@ -450,7 +450,7 @@ export function OrchestrationPreview({ block, busy }: { block: Block; busy?: boo
                     )}
                     {!!task.dependsOn.length && (
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <Text size="micro" tone="muted" truncate className="min-w-0">
+                        <Text size="caption" tone="muted" truncate className="min-w-0">
                           {t("{p0}: {p1}", {
                             p0: t("After"),
                             p1: task.dependsOn
@@ -501,7 +501,7 @@ export function OrchestrationPreview({ block, busy }: { block: Block; busy?: boo
       {!planning && (
         <Text
           as="div"
-          size="micro"
+          size="caption"
           tone="secondary"
           {...surfaceAttributes(
             { frame: "pane", edge: "top" },

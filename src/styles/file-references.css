@@ -1,9 +1,12 @@
 /* File references in replies: a workspace file or folder named in prose, as a link or as inline
-   code. One chip, tinted by the kind of file. Each kind reads a hue from --file-ref-hue-<kind>;
-   the defaults below are the theme tones, and Settings > Chat > File references overrides them
-   on the root (applyAppearancePreferences) or on the preview stage, always as a fixed tone list,
-   never a free colour. The tinted ground comes from the hue and the ink is the hue pulled toward
-   the content colour, so both follow the light and dark themes. "Plain" drops the hue. */
+   code. At rest it is text in the link tone beside its file-type icon (a link keeps the prose
+   face, inline code its own monospace): no border, no
+   fill, no padding, so a paragraph of paths stays a paragraph and the line height never changes.
+   Hover underlines the name. "Colored" (Settings > Chat > File references) tints the ink by the
+   kind of file: each kind reads a hue from --file-ref-hue-<kind>; the defaults below are the
+   theme tones, and the setting overrides them on the root (applyAppearancePreferences) or on the
+   preview stage, always as a fixed tone list, never a free colour. The ink is the hue pulled
+   toward the content colour, so it follows the light and dark themes. */
 :root {
   --file-ref-hue-code: var(--color-info);
   --file-ref-hue-markup: var(--color-warning);
@@ -13,45 +16,37 @@
   --file-ref-hue-archive: var(--color-content);
   --file-ref-hue-folder: var(--color-accent);
   --file-ref-hue-other: var(--color-content);
-  --file-ref-ground-strength: var(--ui-tone-subtle-strength);
   --file-ref-ink-share: 62%;
 }
 @media (prefers-contrast: more) {
   :root {
-    --file-ref-ground-strength: calc(var(--ui-tone-subtle-strength) + 10%);
     --file-ref-ink-share: 55%;
   }
 }
 
 :is(a, code, span).file-ref {
   --file-ref-hue: var(--color-content);
+  --file-ref-ink: var(--link-color);
+  display: inline-flex;
+  /* The label's text sets the reference's baseline so it sits on the line with the words around
+     it; the icon centres itself and stays out of baseline alignment (see .file-ref-icon). */
+  align-items: baseline;
+  gap: var(--space-1);
+  max-inline-size: 100%;
+  vertical-align: baseline;
+  padding: 0;
+  border-radius: var(--ui-radius-control);
+  background: transparent;
+  color: var(--file-ref-ink);
+  text-decoration: none;
+  transition: color var(--ui-motion-fast, 120ms) ease;
+}
+:is(html, [data-transcript-preview])[data-file-refs="colored"] :is(a, code, span).file-ref {
   --file-ref-ink: color-mix(
     in oklab,
     var(--file-ref-hue) var(--file-ref-ink-share),
     var(--color-content)
   );
-  --file-ref-ground: color-mix(
-    in oklab,
-    var(--file-ref-hue) var(--file-ref-ground-strength),
-    transparent
-  );
-  display: inline-flex;
-  /* The label's text sets the chip's baseline so it sits on the line with the words around it;
-     the icon centres itself and stays out of baseline alignment (see .file-ref-icon). */
-  align-items: baseline;
-  gap: var(--space-1);
-  max-inline-size: 100%;
-  vertical-align: baseline;
-  padding-block: 0.0625rem;
-  padding-inline: var(--space-1);
-  border-radius: var(--ui-radius-control);
-  background: var(--file-ref-ground);
-  color: var(--file-ref-ink);
-  text-decoration: none;
-  box-decoration-break: clone;
-  transition:
-    background-color var(--ui-motion-fast, 120ms) ease,
-    color var(--ui-motion-fast, 120ms) ease;
 }
 :is(a, code, span).file-ref[data-file-kind="code"] {
   --file-ref-hue: var(--file-ref-hue-code);
@@ -77,38 +72,20 @@
 :is(a, code, span).file-ref[data-file-kind="other"] {
   --file-ref-hue: var(--file-ref-hue-other);
 }
-/* Plain: every kind keeps its icon but shares the neutral ground and ink. */
-:is(html, [data-transcript-preview])[data-file-refs="plain"] :is(a, code, span).file-ref {
-  --file-ref-hue: var(--color-content);
-}
-
 :is(a, code, span).file-ref:is(a, [role="link"]) {
   cursor: pointer;
 }
-:is(a, code, span).file-ref:is(a, [role="link"]):hover {
-  --file-ref-ground: color-mix(
-    in oklab,
-    var(--file-ref-hue) calc(var(--file-ref-ground-strength) + 8%),
-    transparent
-  );
-  --file-ref-ink: color-mix(in oklab, var(--file-ref-hue) 45%, var(--color-content));
+:is(a, code, span).file-ref:is(a, [role="link"]):hover
+  .file-ref-label:not([data-file-reference-missing] *) {
+  text-decoration-line: underline;
 }
 :is(a, code, span).file-ref:is(a, [role="link"]):focus-visible {
   outline: var(--ui-focus-width) solid var(--ui-focus-ring-color);
   outline-offset: var(--ui-focus-offset);
 }
-:is(a, code, span).file-ref:is(a, [role="link"]):active {
-  --file-ref-ground: color-mix(
-    in oklab,
-    var(--file-ref-hue) calc(var(--file-ref-ground-strength) + 14%),
-    transparent
-  );
-}
 @media (forced-colors: active) {
   :is(a, code, span).file-ref {
-    background: transparent;
     color: LinkText;
-    border: 1px solid;
   }
 }
 
@@ -139,7 +116,7 @@
   background: var(--file-ref-swatch);
 }
 /* A link written around inline code (`[`name.pdf`](path)`) is one reference: the code inside drops
-   its own neutral chip so the reference's tinted ground and ink show through. */
+   its own neutral chip so the reference's ink shows through. */
 a.file-ref code[data-variant] {
   padding: 0;
   background: transparent;

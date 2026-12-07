@@ -114,7 +114,6 @@ export function DropdownMenu({
   width = size ? popupSizeMinWidth(size) : 228,
   gap,
   maxHeight,
-  density,
   frosted,
   closeOnSelect,
   search,
@@ -158,7 +157,6 @@ export function DropdownMenu({
   return (
     <MenuSurface
       {...dataAttributes}
-      data-menu-density={density}
       depth={0}
       controller={controller}
       closed={closed}

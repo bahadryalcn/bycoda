@@ -556,7 +556,7 @@ export function GitGraphWorkspace({
                 <span
                   aria-hidden
                   {...surfaceAttributes(
-                    { radius: "pill", variant: "accent-marker" },
+                    { radius: "pill", tone: "accent", toneFill: "solid" },
                     "absolute inset-y-1 start-0 w-0.5",
                   )}
                 />

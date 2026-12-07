@@ -189,7 +189,7 @@ function ManagedSessionRow({
               </Text>
               {model && (
                 <span
-                  {...textAttributes({ size: "micro", leading: "inherit" }, sessionStyles.model)}
+                  {...textAttributes({ size: "caption", leading: "inherit" }, sessionStyles.model)}
                   data-session-model
                 >
                   <HarnessIcon harness={model.harness} size="xs" />
@@ -219,7 +219,7 @@ function ManagedSessionRow({
           </>
         )}
         {current && (
-          <Text size="micro" tone="secondary" className={sessionStyles.muted}>
+          <Text size="caption" tone="secondary" className={sessionStyles.muted}>
             {t("Last activity")} <Timestamp value={current.updatedAt} />
           </Text>
         )}
@@ -272,14 +272,14 @@ function ManagedSessionRow({
               }
             />
             {percent === null && (
-              <Text size="micro" tone="secondary" className={sessionStyles.muted}>
+              <Text size="caption" tone="secondary" className={sessionStyles.muted}>
                 {used === undefined
                   ? t("Context usage unavailable")
                   : t("{p0} tokens · Context window unknown", { p0: formatTokens(used) })}
               </Text>
             )}
             {percent !== null && current && (
-              <Text size="micro" tone="secondary" className={sessionStyles.muted}>
+              <Text size="caption" tone="secondary" className={sessionStyles.muted}>
                 {reason}
               </Text>
             )}

@@ -83,7 +83,7 @@ export function guideMissingHelp(need: GuideNeed, context: GuideContext): GuideM
       label: t("Open Explorer"),
     },
     terminal: {
-      reason: t("The terminal button is in the bottom bar and needs a folder on this computer."),
+      reason: t("The terminal needs a folder on this computer."),
       action: "terminal",
       label: t("Open the terminal"),
     },
@@ -347,7 +347,7 @@ export function guideTopics(): GuideTopic[] {
         {
           id: "terminal.open",
           title: t("Open the dock"),
-          text: t("Open the dock from the terminal button in the bottom bar or with the shortcut."),
+          text: t("Open the dock with the terminal button in the title bar or with the shortcut."),
           show: { targets: ["terminal-toggle"], need: "terminal" },
           done: "terminal-opened",
           shortcuts: [{ command: "Terminal: Toggle Dock", label: t("Toggle terminal") }],
@@ -501,7 +501,6 @@ export function guideTopics(): GuideTopic[] {
       ],
       tips: [
         t("When a check fails, an agent can repair it from the item."),
-        t("The pull request button in the bottom bar shows only pull requests."),
         t("Inbox notifications can be set per project."),
       ],
       shortcuts: [{ command: "App: Open Inbox", label: t("Open inbox") }],
@@ -593,7 +592,7 @@ export function guideTopics(): GuideTopic[] {
         {
           id: "settings.usage",
           title: t("Watch your usage"),
-          text: t("The bottom bar shows the remaining usage of each provider account."),
+          text: t("The sidebar shows the remaining usage of each provider account."),
         },
       ],
       tips: [

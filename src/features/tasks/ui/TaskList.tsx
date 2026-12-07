@@ -6,7 +6,6 @@ import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { StatusDot } from "../../../shared/ui/StatusDot";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text, type TextTone } from "../../../shared/ui/Text";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
@@ -205,7 +204,6 @@ export function TaskList({
         >
           {selection ? (
             <Checkbox
-              className="task-row-select"
               label={<span className="sr-only">{t("Select task: {p0}", { p0: task.title })}</span>}
               disabled={disabled}
               disabledReason={disabled ? t("Wait for the current operation to finish") : undefined}
@@ -229,7 +227,7 @@ export function TaskList({
               )}
             </span>
             <span className="task-row-text">
-              <Text as="span" size="secondary" weight="medium" truncate>
+              <Text as="span" size="secondary" tone="primary" truncate>
                 {task.title}
               </Text>
               <Text as="span" size="caption" tone="muted" truncate>
@@ -273,14 +271,11 @@ export function TaskList({
           return (
             <>
               {section ? (
-                <SectionLabel
-                  as="h3"
-                  {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "task-list-heading")}
-                  count={section.count}
-                  data-task-group={section.group}
-                >
-                  {taskGroupLabel(section.group)}
-                </SectionLabel>
+                <div className="task-list-heading">
+                  <SectionLabel as="h3" count={section.count} data-task-group={section.group}>
+                    {taskGroupLabel(section.group)}
+                  </SectionLabel>
+                </div>
               ) : null}
               {item.kind === "task"
                 ? renderTask(item.task, item.depth)

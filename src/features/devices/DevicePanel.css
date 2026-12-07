@@ -12,18 +12,8 @@
   overflow: hidden;
   container-type: inline-size;
 }
-/* One slim header (device picker, refresh); the screen owns the rest of the pane and its
+/* One PaneHeader row (device picker, refresh); the screen owns the rest of the pane and its
    controls float on a vertical rail beside it. */
-.device-panel-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  flex: none;
-  gap: 4px 8px;
-  padding: 4px 8px;
-  min-block-size: 2.5rem;
-  min-inline-size: 0;
-}
 .device-panel-choice {
   flex: 0 1 18rem;
   min-inline-size: 0;
@@ -32,16 +22,6 @@
 .device-panel-choice > div {
   inline-size: 100%;
   min-inline-size: 0;
-}
-.device-panel-bar-text {
-  flex: 1;
-  margin: 0;
-}
-.device-panel-bar-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-inline-start: auto;
 }
 /* Platform glyph: muted while the device is off, success tone while it runs. */
 .device-platform-icon {
@@ -246,7 +226,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
   gap: 10px;
-  padding: 8px 12px;
+  padding-block: 6px;
 }
 .device-panel-setup-fact {
   overflow-wrap: anywhere;
@@ -274,16 +254,11 @@
 .device-panel-state p {
   margin: 0;
 }
-.device-panel-state-icon {
-  inline-size: 28px;
-  block-size: 28px;
-  margin-block-end: 4px;
-  opacity: 0.7;
-}
 .device-panel-state-actions,
 .device-panel-waiting-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
   gap: 8px;
   margin-block-start: 8px;
@@ -305,24 +280,14 @@
 .device-panel-device-list {
   display: grid;
   inline-size: 100%;
-  overflow: hidden;
-}
-.device-panel-waiting > .device-panel-device-row {
-  inline-size: 100%;
+  text-align: start;
 }
 .device-panel-device-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
+  inline-size: 100%;
   text-align: start;
-}
-.device-panel-device-tile {
-  display: grid;
-  place-items: center;
-  flex: none;
-  inline-size: 32px;
-  block-size: 32px;
 }
 .device-panel-device-text {
   display: flex;

@@ -7,8 +7,8 @@ import styles from "./Avatar.module.css";
 export type AvatarSize = "xs" | "sm" | "md" | "lg" | "portrait";
 
 const TEXT_SIZE: Record<AvatarSize, TextSize> = {
-  xs: "micro",
-  sm: "micro",
+  xs: "caption",
+  sm: "caption",
   md: "caption",
   lg: "secondary",
   portrait: "title",

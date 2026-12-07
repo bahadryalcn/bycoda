@@ -86,7 +86,8 @@ import type {
   DesktopIndicatorPort,
   DesktopIndicatorView,
 } from "../../../src/features/host-tools/desktopControlIndicator";
-import { SessionFiltersMenu } from "../../../src/features/sessions/ui/SessionFiltersMenu";
+import { useSessionFilterItems } from "../../../src/features/sessions/ui/SessionFiltersMenu";
+import { DropdownMenu } from "../../../src/shared/ui/DropdownMenu";
 import {
   DEFAULT_SESSION_SIDEBAR_FILTERS,
   filterAssistantManagedSessions,
@@ -807,6 +808,11 @@ function AssistantRoomFixture() {
 function ManagedSessionFilterFixture() {
   const [filters, setFilters] = useState(DEFAULT_SESSION_SIDEBAR_FILTERS);
   const [open, setOpen] = useState(false);
+  const filterMenu = useSessionFilterItems({
+    harnesses: ["claude"],
+    filters,
+    onChange: setFilters,
+  });
   const rows: SessionSummary[] = [
     {
       id: "managed",
@@ -847,12 +853,11 @@ function ManagedSessionFilterFixture() {
         ))}
       </ul>
       {open && (
-        <SessionFiltersMenu
-          x={32}
-          y={96}
-          harnesses={["claude"]}
-          filters={filters}
-          onChange={setFilters}
+        <DropdownMenu
+          anchor={{ x: 32, y: 96 }}
+          label="Filter sessions"
+          items={filterMenu.items}
+          onPick={filterMenu.pick}
           onClose={() => setOpen(false)}
         />
       )}

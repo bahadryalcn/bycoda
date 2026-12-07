@@ -7,11 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.51]
+
 ### Changed
 
+- Session lists, chat controls, Tasks, Inbox, and Devices share quieter controls, clearer spacing, and consistent status indicators.
+- Terminal and conversation tools sit in the title bar, and provider usage is available in the sidebar.
 - The Host bundles Bykit 0.4.6.
 - The Host bundles Bykit 0.4.5.
-- The Host bundles Bykit 0.4.2.
 
 ## [0.7.50]
 

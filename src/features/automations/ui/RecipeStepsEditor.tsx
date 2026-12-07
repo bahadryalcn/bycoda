@@ -113,7 +113,7 @@ function RecipeStepRow({
   return (
     <Surface variant="card" padding="sm" className="grid min-w-0 gap-2">
       <div className="flex min-w-0 items-center gap-2">
-        <Text size="micro" tone="muted" className="w-5 shrink-0 text-center tabular-nums">
+        <Text size="caption" tone="muted" className="w-5 shrink-0 text-center tabular-nums">
           {index + 1}
         </Text>
         <TextField

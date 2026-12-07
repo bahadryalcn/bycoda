@@ -381,7 +381,7 @@ export function ChatSearchResults({
                       >
                         <Marked text={hit.snippet} ranges={hit.ranges} />
                       </Text>
-                      <Text size="micro" tone="muted" className="shrink-0">
+                      <Text size="caption" tone="muted" className="shrink-0">
                         {roleLabel(hit.role)}
                       </Text>
                     </ListRow>

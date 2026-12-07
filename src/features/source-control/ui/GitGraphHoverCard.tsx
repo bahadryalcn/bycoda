@@ -45,7 +45,7 @@ export function GitGraphHoverCard({
         {formatAbsoluteTime(commit.timestamp)} ({formatRelativeTime(commit.timestamp, Date.now())})
       </Text>
       <div className="flex items-center gap-1.5">
-        <Code size="micro" tone="secondary">
+        <Code size="caption" tone="secondary">
           {commit.shortSha}
         </Code>
         <CopyButton
@@ -68,7 +68,7 @@ export function GitGraphHoverCard({
       {commit.parents.length > 0 ? (
         <Text as="p" size="inherit" tone="secondary">
           {commit.parents.length > 1 ? t("Parents") : t("Parent")}{" "}
-          <Code size="micro">{commit.parents.map((parent) => shortSha(parent)).join(", ")}</Code>
+          <Code size="caption">{commit.parents.map((parent) => shortSha(parent)).join(", ")}</Code>
         </Text>
       ) : null}
     </Text>

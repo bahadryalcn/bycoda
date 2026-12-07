@@ -3,6 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { UsageFooter as QueryComponent } from "./UsageFooter";
+import { idleRateLimits } from "../../features/providers/model/rateLimits";
+import { setCachedRateLimits } from "../../features/providers/model/rateLimitsCache";
 
 vi.mock("../../features/settings/public/useKeybindingShortcut", () => ({
   useKeybindingShortcut: (command: string) => (command === "Terminal: New" ? "Alt+Shift+T" : null),
@@ -95,6 +97,48 @@ describe("UsageFooter terminal control", () => {
     );
     expect(markup).toContain('aria-pressed="false"');
     expect(markup).not.toContain("bg-selection");
+  });
+});
+
+describe("UsageFooter provider strip", () => {
+  const seed = (provider: "claude" | "codex", weekly: number) =>
+    setCachedRateLimits(provider, "default", {
+      ...idleRateLimits(provider),
+      status: "ok",
+      updatedAt: 1,
+      session: { usedPercent: 10, windowMinutes: 300, resetsAt: null },
+      weekly: { usedPercent: weekly, windowMinutes: 10080, resetsAt: null },
+    });
+
+  it("stands for every provider with the fullest one where a single control fits", () => {
+    seed("claude", 84);
+    seed("codex", 93);
+    const markup = renderToStaticMarkup(
+      createElement(UsageFooter, { providers: ["claude", "codex"], single: true }),
+    );
+    // One button, for the provider at its limit, carrying the limit mark.
+    expect(markup.match(/<button/g)).toHaveLength(1);
+    expect(markup).toContain('data-usage-attention="danger"');
+    expect(markup).not.toContain('data-usage-attention="warning"');
+  });
+
+  it("keeps the fullest provider on screen when the strip is too narrow for all", () => {
+    seed("claude", 84);
+    seed("codex", 93);
+    const markup = renderToStaticMarkup(
+      createElement(UsageFooter, { providers: ["claude", "codex"] }),
+    );
+    expect(markup.match(/usage details/g)).toHaveLength(2);
+    // Only the other provider's wrapper may hide; the limit one never does.
+    const hiding = markup.match(/<span class="contents[^"]*"/g) ?? [];
+    expect(hiding).toHaveLength(2);
+    expect(hiding.filter((wrapper) => wrapper.includes("/usage:hidden"))).toHaveLength(1);
+    expect(markup.indexOf("/usage:hidden")).toBeLessThan(
+      markup.indexOf('data-usage-attention="warning"'),
+    );
+    expect(markup.indexOf('<span class="contents"')).toBeLessThan(
+      markup.indexOf('data-usage-attention="danger"'),
+    );
   });
 });
 

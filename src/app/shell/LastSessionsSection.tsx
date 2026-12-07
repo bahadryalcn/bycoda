@@ -7,7 +7,7 @@ import { AssistantManagedBadge } from "../../features/sessions/ui/AssistantManag
 import { DropdownMenu } from "../../shared/ui/DropdownMenu";
 import { Button } from "../../shared/ui/Button";
 import { ContinuousList } from "../../shared/ui/ContinuousList";
-import { ActionHost } from "../../shared/ui/ActionHost";
+import { ActionHost, InlineTextAction } from "../../shared/ui/ActionHost";
 import { useMinuteNow } from "../../shared/hooks/useMinuteNow";
 import { useLocale, useT } from "../../shared/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -262,8 +262,8 @@ function CountPicker({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button
-        variant="ghost"
+      <InlineTextAction
+        reveal="interaction"
         motion="none"
         ref={anchor}
         type="button"
@@ -273,11 +273,10 @@ function CountPicker({
         aria-haspopup="menu"
         expanded={open}
         onClick={() => setOpen((value) => !value)}
-        size="sm"
         className="shrink-0 tabular-nums"
       >
-        {count === 50 ? t("All") : count}
-      </Button>
+        {count === 50 ? t("All") : String(count)}
+      </InlineTextAction>
       {open ? (
         <DropdownMenu
           anchor={anchor}
@@ -447,7 +446,7 @@ function SessionRow({
           </Tooltip>
         ) : null}
         {time ? (
-          <Text size="micro" tone="secondary" className="shrink-0 tabular-nums">
+          <Text tone="secondary" className="shrink-0 tabular-nums">
             {time}
           </Text>
         ) : null}

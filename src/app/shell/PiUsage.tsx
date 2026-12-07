@@ -8,7 +8,15 @@ import {
 } from "../../features/providers/model/useRateLimitQuery";
 import { UsageProviderChip } from "./UsageProviderChip";
 
-export function PiUsage({ model, now }: { model?: string; now: number }) {
+export function PiUsage({
+  model,
+  now,
+  iconOnly,
+}: {
+  model?: string;
+  now: number;
+  iconOnly?: boolean;
+}) {
   const t = useT();
   const provider = piUsageProvider(model);
   if (!provider) {
@@ -26,15 +34,24 @@ export function PiUsage({ model, now }: { model?: string; now: number }) {
       </Tooltip>
     );
   }
-  return <PiProviderUsage key={provider} provider={provider} now={now} />;
+  return <PiProviderUsage key={provider} provider={provider} now={now} iconOnly={iconOnly} />;
 }
 
-function PiProviderUsage({ provider, now }: { provider: PiUsageProvider; now: number }) {
+function PiProviderUsage({
+  provider,
+  now,
+  iconOnly,
+}: {
+  provider: PiUsageProvider;
+  now: number;
+  iconOnly?: boolean;
+}) {
   const source = `pi-${provider}` as const;
   const limits = useRateLimitQuery(source, "default", true);
   return (
     <UsageProviderChip
       limits={limits}
+      iconOnly={iconOnly}
       now={now}
       onRefresh={async () => {
         await loadRateLimitsForQuery(source, "default", true);

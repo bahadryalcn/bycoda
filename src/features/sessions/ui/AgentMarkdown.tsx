@@ -663,7 +663,7 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
     const code = (
       <Code
         {...props}
-        // A file reference brings its own tinted chip; other inline code keeps the neutral one.
+        // A file reference renders as plain link-toned text; other inline code keeps the neutral chip.
         variant={fileChip ? "plain" : "chip"}
         // A file chip is a link control and keeps its caption size; plain inline code follows the text.
         size={fileChip ? "caption" : undefined}

@@ -41,6 +41,10 @@ fall. Suppress one line only, always with a reason.
   - Definitions: `scripts/checks/check-ui-drift.mjs (rules)`
   - Baseline: `scripts/checks/ui-drift-baseline.json`
   - Suppress: `// ui-drift-ignore: <rule> -- <reason>`
+- **ui-vocabulary**: `pnpm check:ui-vocabulary`
+  - Definitions: `scripts/checks/check-ui-vocabulary.mjs (counters)`
+  - Baseline: `scripts/checks/ui-vocabulary-baseline.json`
+  - Suppress: `none; a counter is a total, a rise needs an entry in baseline-approvals.json`
 - **ast-grep (Rust)**: `pnpm check:invariants`
   - Definitions: `scripts/checks/invariants/rules/*.yml`
   - Baseline: `scripts/checks/invariants-baseline.json`
@@ -203,8 +207,8 @@ fall. Suppress one line only, always with a reason.
   - role= passed to \<Alert> (Alert sets alert/status from its tone)
 - `arbitrary-spacing` (`CSS and TSX in src/app and src/features (excluding tests)`)
   - arbitrary fixed spacing or inset in a utility (use the spacing scale or a semantic --ui-space-* token)
-- `arbitrary-ui-token-override` (`TSX in src/app and src/features (excluding tests)`)
-  - a className overrides a shared --ui-* token (use the shared variant or define a semantic role)
+- `arbitrary-ui-token-override` (`TSX in src/app and src/features; deprecated aliases also in CSS there and in TS/TSX outside src/shared/ui (excluding tests)`)
+  - a className overrides a shared --ui-* token (use the shared variant or define a semantic role), or code uses a deprecated alias (--ui-font-micro, text-ui-micro and Text size="micro" -> caption: --ui-font-caption, text-ui-caption, size="caption"; --ui-control-radius, --control-radius and --radius-control outside src/shared/ui/arc -> --ui-radius-control)
 - `arc-var-outside-arc` (`src/app, src/features, shared stylesheets`)
   - Arc-only variable (.bycoda-arc block in arc.css) used outside an Arc root
 - `aria-label-without-role` (`TSX in src/app and src/features (excluding tests)`)
@@ -347,6 +351,25 @@ fall. Suppress one line only, always with a reason.
   - English sentence as raw JSX text (wrap user-visible copy in t())
 - `untranslated-prop` (`src/app, src/features, shared stylesheets`)
   - English sentence as a literal label/placeholder/tooltip/aria-label prop (wrap in t())
+
+### ui-vocabulary
+
+- `feature-css-lines` (`src/features, src/app (CSS)`)
+  - Lines of CSS in src/features and src/app. Feature CSS places things; shared components decide how they look.
+- `font-size-roles` (`src/styles (CSS)`)
+  - Distinct font-size roles (--ui-font-*, --text-*) defined in src/styles. Chrome uses two steps and reading text one.
+- `radius-roles` (`src/styles (CSS)`)
+  - Distinct radius roles (custom properties named *radius*) defined in src/styles.
+- `shared-components` (`src/shared/ui (TSX, excluding arc/ and tests)`)
+  - Exported components in src/shared/ui outside arc/. A new one needs three call sites in two features and an equal deletion (DESIGN.md, Admission gate).
+- `shared-components-arc` (`src/shared/ui/arc (TSX, excluding tests)`)
+  - Exported components in src/shared/ui/arc, counted apart from the rest.
+- `shared-props` (`src/shared/ui (TS/TSX, excluding arc/ and tests)`)
+  - Props declared by `*Props` types in src/shared/ui outside arc/ (union arms count each name once). Prefer deleting a prop over adding one.
+- `shared-props-arc` (`src/shared/ui/arc (TS/TSX, excluding tests)`)
+  - Props declared by `*Props` types in src/shared/ui/arc.
+- `style-tokens` (`src/styles (CSS)`)
+  - Distinct custom properties defined in src/styles (--ui-*, --radius-*, colour roles). One token per purpose.
 
 ### ast-grep (Rust)
 

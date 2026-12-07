@@ -120,7 +120,7 @@ export function NotificationMuteControl({ projectIds, onChanged, compact = false
           ariaLabel={t("Mute notifications")}
           width={MENU_WIDTH}
           header={
-            <Text as="p" size="micro" tone="secondary" className="px-2 py-1.5">
+            <Text as="p" size="caption" tone="secondary" className="px-2 py-1.5">
               {t("Mute all notifications for")}
             </Text>
           }

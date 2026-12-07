@@ -9,11 +9,14 @@ import { useT } from "../../shared/i18n";
 import { Button } from "../../shared/ui/Button";
 import { Settings } from "../../shared/ui/icons";
 import { SidebarUpdateFooter } from "./SidebarUpdate";
+import { SidebarUsageSlot } from "./SidebarUsageSlot";
 import styles from "./SidebarAccountFooter.module.css";
 
 /**
  * Voice first, repository/update actions next, then Settings and account at the edge.
  * `compact` preserves the same order vertically within the existing narrow rail.
+ * `notificationTriggerRef` marks the footer that is on screen: it hosts the bell and provider
+ * usage (percentages where the row has room, one icon button in the compact rail).
  */
 export function SidebarAccountFooter({
   compact = false,
@@ -68,6 +71,9 @@ export function SidebarAccountFooter({
   );
   return (
     <div data-sidebar-account-footer={compact ? "compact" : ""} className={styles.footer}>
+      {notificationTriggerRef ? (
+        <SidebarUsageSlot place={compact ? "rail" : "footer"} className={styles.usage} />
+      ) : null}
       <div className={styles.actions}>
         <VoiceLauncherSlot compact={compact} />
         <div className={styles.status}>

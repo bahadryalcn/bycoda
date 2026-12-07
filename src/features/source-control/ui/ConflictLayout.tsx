@@ -675,7 +675,7 @@ class SourceChoiceWidget extends WidgetType {
     const root = document.createElement("div");
     applyTextRoles(
       root,
-      { size: "micro", tone: "secondary" },
+      { size: "caption", tone: "secondary" },
       "conflict-inline-actions conflict-source-actions",
     );
     const button = document.createElement("button");

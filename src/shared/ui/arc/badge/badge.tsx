@@ -59,10 +59,7 @@ export function Badge({
   ...props
 }: BadgeProps) {
   const max = requestedMax === undefined && variant === "count" ? BADGE_COUNT_MAX : requestedMax;
-  const tone =
-    variant === "count" && requestedTone !== "warning" && requestedTone !== "danger"
-      ? "accent"
-      : requestedTone;
+  const tone = requestedTone;
   const reduce = useReducedMotion();
   const text =
     typeof children === "number" && variant === "count" && max !== undefined && children > max

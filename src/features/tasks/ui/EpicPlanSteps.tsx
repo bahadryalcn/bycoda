@@ -29,7 +29,7 @@ export function EpicPlanSteps({ epic }: { epic: BoardEpic }) {
           <Tooltip key={task.key} label={task.prompt} asChild>
             <li key={task.key} className="epic-plan-step">
               <Text
-                size="micro"
+                size="caption"
                 tone="muted"
                 leading="normal"
                 aria-hidden
@@ -41,11 +41,16 @@ export function EpicPlanSteps({ epic }: { epic: BoardEpic }) {
                 <Text tone="primary" size="inherit" leading="inherit" className="epic-plan-title">
                   {task.title}
                 </Text>
-                <Text size="micro" tone="secondary" leading="inherit" className="epic-plan-meta">
+                <Text size="caption" tone="secondary" leading="inherit" className="epic-plan-meta">
                   {t("in {p0}", { p0: projectOf(task.projectId, task.project) })}
                 </Text>
                 {task.dependsOn.length ? (
-                  <Text size="micro" tone="secondary" leading="inherit" className="epic-plan-meta">
+                  <Text
+                    size="caption"
+                    tone="secondary"
+                    leading="inherit"
+                    className="epic-plan-meta"
+                  >
                     <span className="shrink-0">{t("After")}</span>
                     <Text size="inherit" tone="inherit" truncate className="min-w-0">
                       {task.dependsOn.map((key) => titleOf(key)).join(", ")}

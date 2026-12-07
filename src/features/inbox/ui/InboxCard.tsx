@@ -2,12 +2,11 @@ import { memo, useEffect, useRef, useState } from "react";
 import { projectName } from "../../../shared/lib/paths";
 import { t, useLocale } from "../../../shared/i18n";
 import { ActionHost } from "../../../shared/ui/ActionHost";
-import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
 import { BadgeList } from "../../../shared/ui/BadgeList";
 import { Button } from "../../../shared/ui/Button";
 import { useHoverCard } from "../../../shared/ui/HoverCard";
 import { StatusDot } from "../../../shared/ui/StatusDot";
-import { StatusText, type StatusTextTone } from "../../../shared/ui/StatusText";
+import { StatusText } from "../../../shared/ui/StatusText";
 import { Text } from "../../../shared/ui/Text";
 import { MessageMultiple } from "../../../shared/ui/icons";
 import {
@@ -20,7 +19,7 @@ import { prefetchInboxItem } from "../model/inboxPrefetch";
 import { useInboxItemUnseen } from "../model/inboxSeen";
 import { InboxCardPreview } from "./InboxCardPreview";
 import { InboxRelativeTime, hasInboxRelativeTime } from "./InboxRelativeTime";
-import { inboxLabelItems, inboxStatusMark } from "./InboxPresentation";
+import { inboxLabelItems, inboxStatusMark, statusTextTone } from "./InboxPresentation";
 
 export const InboxCard = memo(function InboxCard({
   item,
@@ -184,7 +183,7 @@ export const InboxCard = memo(function InboxCard({
               {item.title}
             </Text>
             {hasTime ? (
-              <Text as="span" size="micro" tone="secondary" className="shrink-0 tabular-nums">
+              <Text as="span" size="caption" tone="secondary" className="shrink-0 tabular-nums">
                 <InboxRelativeTime at={item.updatedAt} />
               </Text>
             ) : null}
@@ -192,7 +191,7 @@ export const InboxCard = memo(function InboxCard({
           </span>
           <Text
             as="span"
-            size="micro"
+            size="caption"
             tone="secondary"
             className="flex min-w-0 items-center gap-1.5"
           >
@@ -200,14 +199,15 @@ export const InboxCard = memo(function InboxCard({
               {secondary}
             </Text>
             {relatedSessionCount > 0 ? (
-              <Badge
-                variant="count"
-                size="xs"
-                icon={<MessageMultiple className="icon-xs" strokeWidth={1.75} />}
-                className="shrink-0"
+              <Text
+                as="span"
+                size="inherit"
+                tone="inherit"
+                className="flex shrink-0 items-center gap-1 tabular-nums"
               >
+                <MessageMultiple className="icon-xs" strokeWidth={1.75} />
                 {relatedSessionCount}
-              </Badge>
+              </Text>
             ) : null}
             {statusMark}
           </Text>
@@ -225,11 +225,3 @@ export const InboxCard = memo(function InboxCard({
     </div>
   );
 });
-
-function statusTextTone(tone: BadgeTone): StatusTextTone {
-  if (tone === "success") return "done";
-  if (tone === "danger") return "failed";
-  if (tone === "info") return "running";
-  if (tone === "warning") return "needs-you";
-  return "idle";
-}

@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { formatDate, t, useLocale } from "../../../shared/i18n";
 import { ActionHost } from "../../../shared/ui/ActionHost";
@@ -173,21 +174,21 @@ function AutomationCard({
             {automation.name}
           </Text>
           <span className="automation-list-row-context">
-            <Text as="span" size="caption" tone="secondary" truncate>
-              {context}
+            <Text as="span" size="caption" tone="secondary">
+              {[
+                context,
+                `${schedule}${triggers.length > 1 ? ` +${triggers.length - 1}` : ""}`,
+                timing,
+              ]
+                .filter(Boolean)
+                .map((part, index) => (
+                  <Fragment key={index}>
+                    {index > 0 ? " · " : null}
+                    <span className="automation-list-row-part">{part}</span>
+                  </Fragment>
+                ))}
             </Text>
-            <span className="automation-list-row-timing">
-              <Text as="span" size="caption" tone="secondary" wrap="anywhere">
-                {schedule}
-                {triggers.length > 1 ? ` +${triggers.length - 1}` : null}
-              </Text>
-              {activity}
-              {timing ? (
-                <Text as="span" size="caption" tone="primary" wrap="anywhere">
-                  {timing}
-                </Text>
-              ) : null}
-            </span>
+            {activity}
           </span>
         </span>
       </Button>

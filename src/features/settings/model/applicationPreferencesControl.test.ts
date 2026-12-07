@@ -12,7 +12,7 @@ describe("transcript file reference preferences", () => {
 
   it("reads the style and every kind's tone from application.transcript", () => {
     expect(applicationPreferencesSnapshot().transcript).toMatchObject({
-      fileRefs: "colored",
+      fileRefs: "plain",
       fileToneCode: "info",
       fileToneFolder: "accent",
     });
@@ -20,11 +20,14 @@ describe("transcript file reference preferences", () => {
 
   it("patches the style and a tone, keeping the other fields", async () => {
     await applyApplicationPreference(
-      { kind: "transcript", value: { fileRefs: "plain", fileToneDocs: "danger", cards: "solid" } },
+      {
+        kind: "transcript",
+        value: { fileRefs: "colored", fileToneDocs: "danger", cards: "solid" },
+      },
       valid,
     );
     expect(applicationPreferencesSnapshot().transcript).toMatchObject({
-      fileRefs: "plain",
+      fileRefs: "colored",
       fileToneDocs: "danger",
       fileToneCode: "info",
       cards: "solid",

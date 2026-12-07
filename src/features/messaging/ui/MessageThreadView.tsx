@@ -187,7 +187,7 @@ export function MessageThreadView({
             </Heading>
           </Tooltip>
           <Tooltip label={thread.participants.join(", ")} when="overflow" asChild>
-            <Text as="p" size="micro" tone="secondary" truncate>
+            <Text as="p" size="caption" tone="secondary" truncate>
               {thread.participants.length > 0
                 ? t("{p0} · {p1}", { p0: thread.participants.join(", "), p1: accountLine })
                 : accountLine}

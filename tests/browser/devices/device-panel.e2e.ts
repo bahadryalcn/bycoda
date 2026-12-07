@@ -93,7 +93,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     const platforms = page.locator(".device-panel-setup-platforms > li");
     await expect(platforms).toHaveCount(2);
     expect(await platforms.nth(1).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe(
-      "1px",
+      "0px",
     );
     await page.screenshot({ path: testInfo.outputPath("setup.png"), animations: "disabled" });
     await page.keyboard.press("Escape");
@@ -101,7 +101,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     const boot = page.getByRole("button", { name: /^Start (emulator|simulator)$/ });
     await expect(boot).toBeVisible();
     const row = page.locator(".device-panel-waiting > .device-panel-device-row");
-    expect(await row.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
+    expect(await row.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
     await page.screenshot({ path: testInfo.outputPath("waiting.png"), animations: "disabled" });
     await boot.click();
     await expect(

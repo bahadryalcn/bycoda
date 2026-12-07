@@ -2145,7 +2145,13 @@ it("shows new review notes and saves read/fixed states while opening the source 
     }),
   ]);
   await render(openReview);
-  expect(card("Ship the report").querySelector('[aria-label="1 new review note"]')).not.toBeNull();
+  // Unread notes need the owner, so the count keeps the accent tone (counts are neutral by default).
+  expect(
+    card("Ship the report")
+      .querySelector('[aria-label="1 new review note"]')
+      ?.closest("[data-tone]")
+      ?.getAttribute("data-tone"),
+  ).toBe("accent");
   expect(container.querySelector('[role="tab"][data-tab-value="backlog"]')?.textContent).toContain(
     "1",
   );

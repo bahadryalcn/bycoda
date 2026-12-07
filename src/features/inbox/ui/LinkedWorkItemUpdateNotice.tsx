@@ -165,7 +165,7 @@ export function LinkedWorkItemUpdateNotice({
           </span>
         </Button>
         {card.entries.length === 0 ? (
-          <Text as="p" size="micro" tone="secondary">
+          <Text as="p" size="caption" tone="secondary">
             {card.status === "error"
               ? t("Updated on GitHub · details unavailable")
               : t("Metadata or status changed")}
@@ -198,7 +198,7 @@ export function LinkedWorkItemUpdateNotice({
                   <ActivityIcon entry={entry} />
                 </Text>
                 <span className="min-w-0 flex-1">
-                  <Text size="micro" tone="inherit" className="flex min-w-0 items-center gap-1.5">
+                  <Text size="caption" tone="inherit" className="flex min-w-0 items-center gap-1.5">
                     <Text size="inherit" tone="secondary" weight="medium">
                       {entryKindLabel(entry)}
                     </Text>
@@ -229,7 +229,7 @@ export function LinkedWorkItemUpdateNotice({
 
         {terminalState ? (
           <div {...surfaceAttributes({ frame: "pane", edge: "top" }, "pt-2")}>
-            <Text as="div" size="micro" tone="inherit" className="flex items-center gap-2">
+            <Text as="div" size="caption" tone="inherit" className="flex items-center gap-2">
               <Badge
                 tone={terminalState === "pr_merged" ? "accent" : "success"}
                 size="xs"
@@ -283,7 +283,7 @@ export function LinkedWorkItemUpdateNotice({
 
         <Text
           as="div"
-          size="micro"
+          size="caption"
           tone="inherit"
           {...surfaceAttributes(
             { frame: "pane", edge: "top" },

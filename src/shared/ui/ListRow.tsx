@@ -11,7 +11,7 @@ export const listRowSlotClassName = {
 };
 
 export type ListRowProps = ComponentPropsWithRef<"button"> & {
-  /** `sm` dense 28 (default: options, results, tree-like lists); `md` menu 32. */
+  /** `sm` is the small height (default: menus, options, results, tree-like lists); `md` is the taller opt-in. */
   size?: "sm" | "md";
   /** Committed selection fill. Option and tree rows still pass `aria-selected` themselves. */
   selected?: boolean;
@@ -26,7 +26,7 @@ export type ListRowProps = ComponentPropsWithRef<"button"> & {
 };
 
 /**
- * The one row skin for a single-action list row: 28px dense or 32px menu height, row radius, secondary text, 16px leading
+ * The one row skin for a single-action list row: small height by default (menus use it too) with a taller `md` opt-in, row radius, secondary text, 16px leading
  * icon, trailing slot, hover / keyboard-active / selected / pressed fills and danger text. Menu items, select and picker
  * options and tree rows use the same recipe; this component is the plain button form of it. It owns no focus, selection or
  * typeahead; the list controller passes `role`, `aria-selected`, `id` and handlers.

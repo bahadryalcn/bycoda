@@ -90,7 +90,7 @@ export function ProviderAccountMenu({
         ) : null}
         <Text
           as="span"
-          size={variant === "pill" ? "micro" : "inherit"}
+          size={variant === "pill" ? "caption" : "inherit"}
           tone="inherit"
           truncate={variant === "pill"}
           className={variant === "pill" ? "min-w-0" : undefined}

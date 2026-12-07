@@ -33,9 +33,9 @@ it("keeps default roles absent and applies explicit roles to control text", () =
   ).toContain('data-tone="secondary"');
   expect(
     renderToStaticMarkup(
-      createElement(WorkingIndicator, { text: { size: "micro" }, children: "Working" }),
+      createElement(WorkingIndicator, { text: { size: "caption" }, children: "Working" }),
     ),
-  ).toContain('data-size="micro"');
+  ).toContain('data-size="caption"');
   for (const truncate of ["end", "middle"] as const) {
     expect(
       renderToStaticMarkup(createElement(TabLabel, { truncate, tone: "muted", children: "Label" })),

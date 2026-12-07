@@ -282,7 +282,7 @@ export function EpicCard({
           summary={
             <span className="task-row-text">
               <span className="epic-card-title-row">
-                <Text as="span" size="secondary" weight="medium" truncate>
+                <Text as="span" size="secondary" tone="primary" truncate>
                   {epic.title}
                 </Text>
                 {epic.status === "running" || epic.status === "done" ? null : (

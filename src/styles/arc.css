@@ -50,8 +50,8 @@ html[data-input-modality="keyboard"]:root {
     color-mix(in oklab, var(--ui-tone-danger-fg) 26%, transparent);
 }
 
-/* Arc roles are scoped to control roots. The upstream arc/foundation.css is a token
-   reference that is not imported, so its theme and focus rules never apply here. */
+/* Arc roles are scoped to control roots; Arc's upstream foundation reset is never imported,
+   so its theme and focus rules never apply here. */
 .bycoda-arc {
   --background: var(--color-background-base);
   --foreground: var(--color-content);

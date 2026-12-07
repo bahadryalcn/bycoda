@@ -43,7 +43,7 @@ import {
 } from "react";
 import { basename } from "../../platform/tauri/fs";
 import { ToolNavigationContext } from "./ToolNavigation";
-import { TitleBarActionsSlot } from "./TitleBarActionsSlot";
+import { TitleBarActionsSlot, TitleBarControlsSlot } from "./TitleBarActionsSlot";
 import { looksLikeProject } from "../../features/projects/model/recents";
 import type { HarnessId } from "../../features/sessions/model/session";
 import { CwdPicker } from "../../features/projects/ui/CwdPicker";
@@ -1168,8 +1168,10 @@ function TitleBarComponent({
     (projectless && railClosed && Boolean(onOpenInbox || onOpenNotes || onOpenSettings)) ||
     (!sessionSidebarOpen && !projectless);
   const showLayoutControl = Boolean(layout);
+  // The bar that spans the window is on screen in every view, so it hosts the window-wide
+  // controls. A detached window's bar hides with its workspace; its footer keeps them.
   const trailingControls =
-    showCurrentProject || showTrailingActions || showLayoutControl || !IS_MAC ? (
+    showCurrentProject || showTrailingActions || showLayoutControl || spansWindow || !IS_MAC ? (
       <div className="flex h-full shrink-0 items-stretch">
         {showLayoutControl ? (
           <div ref={layoutAnchorRef} className="flex items-center pl-1 pr-1" data-layout-control>
@@ -1230,6 +1232,7 @@ function TitleBarComponent({
             ) : null}
           </div>
         ) : null}
+        {spansWindow ? <TitleBarControlsSlot /> : null}
         {!IS_MAC && !detached ? <WindowControls /> : null}
       </div>
     ) : null;

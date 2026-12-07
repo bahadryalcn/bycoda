@@ -26,7 +26,7 @@
   max-inline-size: 100%;
   overflow: auto;
   padding: 8px 12px;
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
   color: var(--color-content);
   background: var(--ui-surface);
 }

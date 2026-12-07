@@ -82,7 +82,7 @@ export function NotesList({
                     value={note.updatedAt}
                     format="relative"
                     relativeStyle="narrow"
-                    size="micro"
+                    size="caption"
                     tone="muted"
                     leading="inherit"
                   />

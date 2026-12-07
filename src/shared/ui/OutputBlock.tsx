@@ -4,10 +4,10 @@ import { textAttributes, type TextLeading, type TextTone } from "./Text";
 
 export type OutputBlockProps = ComponentPropsWithRef<"pre"> & {
   /**
-   * Type size: `caption` 12px (default), `micro` 11px for dense detail, `secondary` 13px, `body`
+   * Type size: `caption` 12px (default), `secondary` 13px, `body`
    * 14px, `inherit` the surrounding size.
    */
-  size?: "micro" | "caption" | "secondary" | "body" | "inherit";
+  size?: "caption" | "secondary" | "body" | "inherit";
   /** Ink: `secondary` (default), `primary`, a status tone for a failure, `inherit`. */
   tone?: TextTone;
   /** `mono` (default) for commands and logs; `sans` for a message that only keeps its line breaks. */

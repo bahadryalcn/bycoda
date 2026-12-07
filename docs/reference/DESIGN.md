@@ -98,10 +98,14 @@ backgrounds. Pair status color with a label or meaningful icon.
 ## Typography
 
 Use the shared interface and code font roles and retain the user's font and
-scale preferences. Distinguish headings, primary content and metadata through
-the existing shared scale and restrained weight. Keep changing numbers tabular.
-Do not shrink required labels or content to make a toolbar fit, or import
-marketing typography into the workbench.
+scale preferences. Type has two steps. Chrome (rows, toolbars, labels, chips,
+metadata) uses the secondary role (13 px) and the caption role (12 px); reading
+text (messages, documents, form prose) uses the body role (14 px). Title and
+heading roles mark the one page or dialog heading. There are two weights, regular
+and medium. Show hierarchy through position, the muted text role and state, not
+through a third size or weight. Keep changing numbers tabular. Do not shrink
+required labels or content to make a toolbar fit, or import marketing typography
+into the workbench.
 
 ## Layout
 
@@ -213,7 +217,9 @@ Keep controls, panels and floating surfaces in their existing shared shape
 families. Choose an intentional shared variant rather than restyling the same
 control independently on each screen. Icon-only actions retain a full usable
 target and an accessible name. Use a tooltip for a shortcut, reason or detail.
-Use the Button chip variant for compact selectors that show an icon and a readable value.
+Use the Button chip variant for compact selectors that show an icon and a readable value;
+at rest it is icon and text on the canvas, and it gains a fill only while open or
+set to a non-default value.
 
 ### Messages, hints and variants
 
@@ -252,6 +258,38 @@ same roles and parts; a second recipe for the same job is a defect. Native OS di
 are kept only for boot and updater fatal errors, file pickers and menus that a popover
 cannot fit.
 
+- **Quiet default.** A resting row, chip, toolbar item or button is text on the
+  canvas. A border, fill, colour, badge, icon tint or second line is earned by state:
+  working, needs input, error, selected, or a non-default safety mode. Those states
+  never lose their emphasis to make a screen quieter.
+- **Two steps of everything.** Two text sizes for chrome and one for reading (see
+  Typography), two weights, three button looks (primary, outline, ghost) and one row
+  height per list. Other Button variants place an action in a structure (item, tab,
+  link); they are not additional looks.
+- **One name per job.** One component, one prop and one token serve one purpose. A
+  second component, prop or token for a job that already has one is a defect; merge
+  them rather than choosing between them per screen.
+
+The quiet look comes from the shared component's default. Feature code places
+components; it does not restyle them. When a look is wrong on many screens, change
+the component default once instead of auditing screens one by one.
+
+### Admission gate
+
+The shared vocabulary may only shrink. `pnpm check:ui-vocabulary` counts shared
+components, their props, style tokens, font-size and radius roles and feature CSS
+lines, and fails when a total rises above its baseline.
+
+- A new shared component, variant, prop or token is admitted only when the same
+  change shows three call sites in two features and deletes something of equal
+  weight (a component, variant, prop or token).
+- A look one feature needs stays in that feature as layout: placement, gap and
+  order, built from shared components and roles. It does not become a shared variant.
+- Judge a UI round by rendered screenshots of the screen archetypes in both themes,
+  not by rule or finding counts. A lower count with a worse screen is a regression.
+- Fix a recurring look by changing the shared default; do not run screen-by-screen
+  audit waves that patch each consumer.
+
 ### Choose the interaction for the task
 
 Decide whether the user is executing a command, setting a value, switching a view
@@ -267,8 +305,8 @@ commands. SegmentedControl switches to Select when labels exceed the available
 width and returns to segments once there is at least 8 px of spare space.
 Compact equal-column controls keep their compact layout.
 
-Reuse the shared platform adapters, extend an existing owner for a reusable gap,
-and add a shared component only for a concrete unmet need. Keep domain data,
+Reuse the shared platform adapters and existing owners; a new shared component,
+variant or prop passes the admission gate above. Keep domain data,
 validation, permissions and operation state in their feature owners. Desktop
 Arc source is an implementation resource, not a second application theme.
 
@@ -298,6 +336,9 @@ composer owner for text entry.
 
 Provenance: feature-shared-ui decisions.
 
+- A badge, tone or tint reports a state; it never decorates a resting row. Static
+  facts (kind, origin, model, a default setting) are plain text or an icon with a
+  label, not a badge.
 - Counts beside text use frameless `Badge variant="count"` at the surrounding
   caption height.
 - Counts on icons use `CountBadge` in the icon-only `Button` badge slot. The
@@ -445,7 +486,7 @@ and in browser suites by `expectCompositorMotion`.
 
 Review redundancy, hierarchy, containment, density, consistency, states, copy, visual finish and accessibility. Check that status appears once (one owner per message), one primary action leads each action group, controls retain keyboard access, and color never carries meaning alone. Keep optional help behind an info control; required errors and recovery remain visible. Check each pane at 320 px. Fix repeated defects at the shared token or component default before local workarounds.
 
-Classify unreadable information, lost state or broken primary controls as S1; visible consistency and usability defects as S2; polish as S3. Route fixes through theme tokens, shared components, shared compositions, and drift checks before feature-local changes. A UI round ends by promoting recurring findings into the appropriate shared contract or check, or documenting why promotion is unnecessary.
+Classify unreadable information, lost state or broken primary controls as S1; visible consistency and usability defects as S2; polish as S3. Route fixes through shared component defaults, theme tokens, shared compositions, and drift checks before feature-local changes. A UI round ends by moving recurring findings into the shared component default, and it is accepted on rendered archetype screenshots, not on finding counts.
 
 For visual acceptance, capture affected archetypes in light and dark at 1280 and 800 pixels. Exercise empty, single, populated, loading and error states where applicable, with long names, Turkish, RTL and emoji. Inspect hover, selection and keyboard focus on their actual hosts; fixture evidence is separate from installed-app acceptance.
 

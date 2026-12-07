@@ -1109,7 +1109,7 @@ function QueueEditContent({
           {loadingAttachments > 0 ? <LoadingText delay={false}>{t("Loading…")}</LoadingText> : null}
 
           {draft.attachments.some((file) => file.missing) ? (
-            <Text as="p" size="micro" tone="warning">
+            <Text as="p" size="caption" tone="warning">
               {t("Missing files are dropped from the message when you save.")}
             </Text>
           ) : null}

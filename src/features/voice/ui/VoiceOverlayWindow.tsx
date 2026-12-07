@@ -421,7 +421,7 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
             </OverflowTooltip>
             {compact && (
               <OverflowTooltip label={summary}>
-                <Text size="micro" tone="secondary" leading="inherit" truncate aria-hidden="true">
+                <Text size="caption" tone="secondary" leading="inherit" truncate aria-hidden="true">
                   {summary}
                 </Text>
               </OverflowTooltip>

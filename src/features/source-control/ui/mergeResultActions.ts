@@ -93,7 +93,7 @@ class RegionActions extends WidgetType {
     const root = document.createElement("div");
     applyTextRoles(
       root,
-      { size: "micro", tone: this.active ? "primary" : "secondary" },
+      { size: "caption", tone: this.active ? "primary" : "secondary" },
       "conflict-inline-actions",
     );
     root.dataset.mergeWidget = String(region.id);

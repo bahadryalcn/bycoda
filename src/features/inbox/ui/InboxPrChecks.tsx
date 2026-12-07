@@ -285,7 +285,7 @@ function PrCheckRow({
           </Text>
           {workflow ? (
             <Text
-              size="micro"
+              size="caption"
               tone="secondary"
               truncate
               className="min-w-0 shrink-[2] @max-[560px]/checks:hidden"
@@ -312,7 +312,7 @@ function PrCheckRow({
     </>
   );
   const className =
-    "flex w-full min-w-0 max-w-lg flex-1 items-center gap-2.5 rounded-(--ui-control-radius) text-start";
+    "flex w-full min-w-0 max-w-lg flex-1 items-center gap-2.5 rounded-(--ui-radius-control) text-start";
   const statusCell = (
     <span className="min-w-14 shrink-0 text-start whitespace-nowrap">
       {repairItem ? (
@@ -458,7 +458,7 @@ function PrCheckRow({
           ) : null}
           {details.log ? (
             <Disclosure size="sm" className="mt-3" summary={t("View logs")}>
-              <OutputBlock size="micro" tone="inherit" className="mt-2 max-h-72 overflow-auto">
+              <OutputBlock size="caption" tone="inherit" className="mt-2 max-h-72 overflow-auto">
                 {details.log}
               </OutputBlock>
             </Disclosure>
@@ -491,7 +491,7 @@ function PrCheckRow({
       }}
       ref={rowRef}
       tabIndex={-1}
-      className="min-w-0 rounded-(--ui-control-radius)"
+      className="min-w-0 rounded-(--ui-radius-control)"
     >
       {expandable ? (
         <Disclosure

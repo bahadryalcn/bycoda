@@ -34,7 +34,7 @@ export type CodeProps = CodeAppearance &
  * @avoid Several lines of output or a log: OutputBlock. Highlighted source: the code viewer. A keyboard shortcut: ShortcutKbd. A path that must fit a row: MiddleTruncate.
  * @example
  * <Code>{flag}</Code>
- * <Code variant="chip" size="micro" tone="secondary">{command}</Code>
+ * <Code variant="chip" size="caption" tone="secondary">{command}</Code>
  * <Code variant="block" tone="primary">{url}</Code>
  * <Code as="button" onClick={copyValue}>{value}</Code>
  */

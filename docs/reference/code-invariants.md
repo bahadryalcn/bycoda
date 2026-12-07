@@ -27,6 +27,7 @@ K rules exist, which helper to use, and which invariants have no static check ye
 | `pnpm check:invariants -- --report`                                        | Totals per rule and folder, no gate                                                                                                                        |
 | `pnpm check:invariants -- --ratchet`                                       | Lower baseline buckets after a cleanup (never raises)                                                                                                      |
 | `pnpm check:ui-drift`                                                      | UI component-usage rules (regex over `src/app`, `src/features`, shared stylesheets)                                                                        |
+| `pnpm check:ui-vocabulary`                                                 | Size of the shared UI vocabulary (components, props, tokens, type and radius roles) and feature CSS lines; ratchet, `--report` lists totals                |
 | `pnpm exec vp lint --quiet <path>`                                         | Raw TypeScript findings with the rule message, no baseline                                                                                                 |
 | `pnpm exec ast-grep scan -c scripts/checks/invariants/sgconfig.yml <path>` | Raw Rust findings with the rule message, no baseline                                                                                                       |
 

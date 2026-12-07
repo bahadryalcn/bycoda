@@ -107,10 +107,10 @@ it("renders a decorative compact dot without adding a status name", async () => 
   }
 });
 
-it("defaults counters to accent while preserving explicit attention tones", async () => {
+it("defaults counters to neutral while preserving explicit attention tones", async () => {
   const counter = await render(createElement(Badge, { variant: "count" }, 128));
   try {
-    expect(counter.container.firstElementChild?.className).toContain("accent");
+    expect(counter.container.firstElementChild?.className).toContain("neutral");
     expect(counter.container.textContent).toBe("99+");
     expect(counter.container.firstElementChild?.getAttribute("aria-label")).toBe("128");
   } finally {

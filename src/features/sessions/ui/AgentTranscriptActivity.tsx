@@ -652,7 +652,7 @@ function ActivityStatusRow({ block }: { block: Block }) {
             </WorkingIndicator>
           </span>
         </OverflowTooltip>
-        <span className="shrink-0 text-ui-micro text-(--transcript-ink-chrome) tabular-nums">
+        <span className="shrink-0 text-ui-caption text-(--transcript-ink-chrome) tabular-nums">
           {elapsed}
         </span>
       </div>
@@ -668,7 +668,7 @@ function ActivityStatusRow({ block }: { block: Block }) {
         </span>
       </OverflowTooltip>
       {elapsed ? (
-        <span className="shrink-0 text-ui-micro text-(--transcript-ink-chrome) tabular-nums">
+        <span className="shrink-0 text-ui-caption text-(--transcript-ink-chrome) tabular-nums">
           {elapsed}
         </span>
       ) : null}
@@ -698,7 +698,7 @@ function ActivityInterjectionRow({ block }: { block: Block }) {
         <span
           {...surfaceAttributes(
             { tone: INTERJECTION_TONE[meta.severity ?? "nit"], radius: "pill" },
-            `ms-1.5 px-2 py-px text-ui-micro ${chrome.severityClass}`,
+            `ms-1.5 px-2 py-px text-ui-caption ${chrome.severityClass}`,
           )}
         >
           {chrome.severityText}
@@ -1011,11 +1011,11 @@ function ActivityToolRow({
           <DiffStat
             additions={editCounts.additions}
             deletions={editCounts.deletions}
-            size="micro"
+            size="caption"
             className="shrink-0"
           />
         ) : (
-          <span className="shrink-0 text-ui-micro text-(--transcript-ink-faint)">
+          <span className="shrink-0 text-ui-caption text-(--transcript-ink-faint)">
             {t("Changes")}
           </span>
         )
@@ -1216,7 +1216,7 @@ function ToolCallStatusIcon({
   // A call cut short on purpose settles as accepted, so mark it instead of reading as done.
   if (stopped && state !== "rejected") {
     return (
-      <span className="shrink-0 font-sans text-ui-micro text-(--transcript-ink-chrome)">
+      <span className="shrink-0 font-sans text-ui-caption text-(--transcript-ink-chrome)">
         {t("Stopped")}
       </span>
     );
@@ -1729,7 +1729,7 @@ export function InterjectionDivider({
             <span
               {...surfaceAttributes(
                 { tone: INTERJECTION_TONE[meta.severity ?? "nit"], radius: "pill" },
-                `px-2 py-px text-ui-micro ${severityClass}`,
+                `px-2 py-px text-ui-caption ${severityClass}`,
               )}
             >
               {severityText}

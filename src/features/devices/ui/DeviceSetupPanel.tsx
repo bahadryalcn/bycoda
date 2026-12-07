@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Alert } from "../../../shared/ui/Alert";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Text } from "../../../shared/ui/Text";
@@ -97,15 +96,9 @@ export function DeviceSetupPanel({
           <RefreshCw className="icon-sm" aria-hidden />
         </Button>
       </div>
-      <ul
-        {...surfaceAttributes(
-          { frame: "card", edge: "all", radius: "card" },
-          "device-panel-setup-platforms",
-        )}
-      >
+      <ul className="device-panel-setup-platforms">
         {status.platforms.map((item) => (
           <Text
-            {...surfaceAttributes({ separator: "pane-block" })}
             as="li"
             size="caption"
             tone="inherit"

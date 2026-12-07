@@ -197,6 +197,7 @@ import {
   subscribeHarnessStopping,
 } from "../../../integrations/harness/core/registry";
 import {
+  DEFAULT_RUNTIME_MODE,
   HARNESS_TITLE,
   harnessSupportsAttachments,
   planUnavailableReason,
@@ -4029,7 +4030,7 @@ export const Composer = memo(function Composer({
         remote={remote}
       />
       {parentClosed ? (
-        <p role="status" className="px-3 text-ui-micro text-(--ui-text-secondary)">
+        <p role="status" className="px-3 text-ui-caption text-(--ui-text-secondary)">
           {t("Preparing session checkpoint. Your draft is kept.")}
         </p>
       ) : null}
@@ -4656,11 +4657,16 @@ export const Composer = memo(function Composer({
                     onClose={onPickerClose}
                   />
                 ) : null}
-                {!hideIdentityControls && !settingsInModelPicker && !compact && harness !== "fx" ? (
+                {/* A narrow composer keeps access in the model panel; a mode other than the
+                    default stays in sight here as well. */}
+                {!hideIdentityControls &&
+                (!settingsInModelPicker || runtimeMode !== DEFAULT_RUNTIME_MODE) &&
+                !compact &&
+                harness !== "fx" ? (
                   <AccessPicker
                     value={runtimeMode}
                     busy={busy}
-                    iconOnly
+                    toolbar
                     unavailable={unavailableRuntimeModes(harness)}
                     onChange={onPickerAccessChange}
                     onClose={() => ref.current?.focus()}

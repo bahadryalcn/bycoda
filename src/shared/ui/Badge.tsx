@@ -44,7 +44,8 @@ export type BadgeProps = Omit<ArcBadgeProps, "size" | "tone"> & {
 export { BADGE_COUNT_MAX };
 
 /**
- * Small pill for a short label, status or count with tone, appearance and optional icon. Sizes `xs` (inline metadata in triggers, rows, tabs), `sm`, `md`. `variant="count"` caps at 99+ and keeps the real number as the accessible name.
+ * Small label with tone and optional icon, borderless with a faint fill by default (`appearance="outline"` adds the toned border for the rare tag that needs it). Sizes `xs` (inline metadata in triggers, rows, tabs), `sm`, `md`. `variant="count"` is a plain tabular number in the neutral tone (set `tone` warning/danger/accent only for a state that needs the user); it caps at 99+ and keeps the real number as the accessible name.
+ * Rule: count = number, status = dot + text (StatusText), badge = attention or a short tag.
  * `shape="icon"` is a 28px circular well for an icon, with the same semantic tones; name it
  * for assistive technology or hide it when adjacent text already carries the meaning.
  * `onRemove` + `removeLabel` render the one removable chip (also the TagInput chip).
@@ -62,6 +63,7 @@ export function Badge({
   shape,
   max,
   variant,
+  appearance = "subtle",
   tone,
   identityColor,
   truncate = false,
@@ -71,12 +73,7 @@ export function Badge({
   children,
   ...props
 }: BadgeProps) {
-  const badgeTone =
-    variant === "count" && tone !== "warning" && tone !== "danger"
-      ? "accent"
-      : tone === "skill"
-        ? "neutral"
-        : (tone ?? "neutral");
+  const badgeTone = tone === "skill" ? "neutral" : (tone ?? "neutral");
   const body =
     truncate &&
     variant !== "count" &&
@@ -90,6 +87,7 @@ export function Badge({
     <ArcBadge
       {...props}
       variant={variant}
+      appearance={appearance}
       tone={badgeTone}
       size={size === "xs" ? "sm" : size}
       max={max ?? (variant === "count" ? BADGE_COUNT_MAX : undefined)}

@@ -214,7 +214,7 @@ export const ChangeRow = memo(function ChangeRow({
         <Text
           role="gridcell"
           data-action-yield=""
-          size="micro"
+          size="caption"
           tone="primary"
           weight="medium"
           className={`flex shrink-0 items-center justify-end gap-1.5 tabular-nums ${

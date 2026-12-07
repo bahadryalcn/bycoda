@@ -1,4 +1,4 @@
-import { Text } from "@codemirror/state";
+import { EditorState, Text } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { Chunk } from "@codemirror/merge";
 import {
@@ -6,7 +6,9 @@ import {
   revertChunkText,
   stageChunkText,
   deletedLineTexts,
+  diffCommentBoxPlacement,
   diffLineStatsFromState,
+  editorLineComments,
   overviewTicks,
   stateWithGitDoc,
   stateWithGitOriginal,
@@ -200,5 +202,20 @@ describe("stateWithGitOriginal", () => {
       additions: 0,
       deletions: 0,
     });
+  });
+
+  it("places inline comments on ordinary file lines without a git diff", () => {
+    const state = EditorState.create({
+      doc: "first\nsecond\nthird",
+      extensions: [editorLineComments(() => {})],
+    });
+    expect(
+      diffCommentBoxPlacement(state, {
+        kind: "context",
+        oldNumber: 2,
+        newNumber: 2,
+        text: "second",
+      }),
+    ).toEqual({ pos: state.doc.line(2).to, side: 1 });
   });
 });

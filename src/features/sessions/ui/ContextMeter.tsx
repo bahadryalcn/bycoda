@@ -31,7 +31,9 @@ function ringTone(ratio: number): "danger" | "warning" | "neutral" {
 }
 
 /**
- * Context ring with a central speed bolt; completed response metrics live in its panel.
+ * Context ring; completed response metrics live in its panel. At rest it is a bare small
+ * ring. A turn in progress adds the pulsing speed bolt, and a window past the warning ratio
+ * adds its percentage in the meter's tone.
  *
  * Keep the ring available while usage or capacity is unknown. The panel shows
  * whichever readings the harness has reported.
@@ -106,6 +108,7 @@ export function ContextMeter({
   ].join(". ");
   const panelOpen = hover.open || open;
   const percent = ratio === null ? t("Unknown") : `${Math.round(ratio * 100)}%`;
+  const signal = <ContextSignal ratio={ratio} working={working} tps={speed?.tps} />;
 
   // Built only while a panel shows: the meter re-renders with the composer.
   const renderPanel = () => (
@@ -223,8 +226,15 @@ export function ContextMeter({
         variant="ghost"
         size="sm"
         motion="none"
-        iconOnly
-        label={t("Context usage")}
+        // A filling window earns its number and tone; below that, and in a composer too
+        // narrow for the number, the ring stands alone.
+        {...(ratio !== null && ratio * 100 >= WARNING_PERCENT
+          ? {
+              startIcon: signal,
+              tone: ringTone(ratio),
+              children: <span className="@max-[24rem]/chat-composer:hidden">{percent}</span>,
+            }
+          : { iconOnly: true as const, label: t("Context usage"), children: signal })}
         className="context-meter-summary"
         type="button"
         // The hover/focus card already previews the full panel; a hint would cover it twice.
@@ -234,9 +244,7 @@ export function ContextMeter({
         aria-expanded={panelOpen}
         selected={open}
         onClick={() => (open ? closeActions() : setOpen(true))}
-      >
-        <ContextSignal ratio={ratio} working={working} tps={speed?.tps} />
-      </Button>
+      />
       {open ? (
         <Popover
           anchor={root}
@@ -281,7 +289,7 @@ function ContextSignal({
     <span className="context-signal-frame" data-working={working ? "true" : undefined}>
       <Meter
         variant="ring"
-        size="md"
+        size={working ? "md" : "sm"}
         label={label}
         aria-hidden={label ? undefined : true}
         value={ratio === null ? null : ratio * 100}
@@ -291,37 +299,39 @@ function ContextSignal({
         data-working={working ? "true" : undefined}
         data-speed-fill={fill}
       />
-      <span className="context-speed-pulse">
-        <svg
-          {...textAttributes({ tone: "neutral" }, "context-speed-bolt")}
-          width={24}
-          height={24}
-          viewBox="0 0 24 24"
-          fill="none"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <defs>
-            <clipPath id={clipId}>
-              <rect x="8" y={17.2 - 10.4 * fill} width="8" height={10.4 * fill} />
-            </clipPath>
-          </defs>
-          <path
-            d="M13.5 6.8 8.5 12.5h3.3l-1.3 4.7 5-6.3h-3.2z"
-            stroke="currentColor"
-            strokeWidth="0.7"
-            strokeLinejoin="round"
-            {...textAttributes({ tone: "disabled" }, "context-speed-outline")}
-          />
-          {fill > 0 ? (
+      {working ? (
+        <span className="context-speed-pulse">
+          <svg
+            {...textAttributes({ tone: "neutral" }, "context-speed-bolt")}
+            width={24}
+            height={24}
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <defs>
+              <clipPath id={clipId}>
+                <rect x="8" y={17.2 - 10.4 * fill} width="8" height={10.4 * fill} />
+              </clipPath>
+            </defs>
             <path
               d="M13.5 6.8 8.5 12.5h3.3l-1.3 4.7 5-6.3h-3.2z"
-              fill="currentColor"
-              clipPath={`url(#${clipId})`}
+              stroke="currentColor"
+              strokeWidth="0.7"
+              strokeLinejoin="round"
+              {...textAttributes({ tone: "disabled" }, "context-speed-outline")}
             />
-          ) : null}
-        </svg>
-      </span>
+            {fill > 0 ? (
+              <path
+                d="M13.5 6.8 8.5 12.5h3.3l-1.3 4.7 5-6.3h-3.2z"
+                fill="currentColor"
+                clipPath={`url(#${clipId})`}
+              />
+            ) : null}
+          </svg>
+        </span>
+      ) : null}
     </span>
   );
 }

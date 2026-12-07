@@ -255,7 +255,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     const split = header.getByRole("group", { name: "New session", exact: true });
     const create = split.getByRole("button", { name: "New session", exact: true });
     const choose = split.getByRole("button", { name: "Choose project", exact: true });
-    const more = header.getByRole("button", { name: "More actions", exact: true });
+    const more = header.getByRole("button", { name: "View", exact: true });
     await expect(title).toBeVisible();
     await expect(choose).toBeVisible();
     await expect(more.locator("svg")).toHaveCount(1);
@@ -276,7 +276,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     });
 
     await more.click();
-    const menu = page.getByRole("menu", { name: "More actions", exact: true });
+    const menu = page.getByRole("menu", { name: "View", exact: true });
     await expect(menu.getByRole("menuitem", { name: "Search sessions" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Choose project" })).toHaveCount(0);
     await page.keyboard.press("Escape");
@@ -317,8 +317,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       page.getByRole("menuitemcheckbox", { name: "Select sessions", exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole("menuitemcheckbox", { name: "Filter sessions", exact: true }),
+      page.getByRole("menuitem", { name: "Filter sessions", exact: true }),
     ).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Layout", exact: true })).toBeVisible();
     await page.getByRole("menu").screenshot({
       path: path.join(directory, `${light ? "light" : "dark"}-${width}-menu.png`),
     });
@@ -331,16 +332,15 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.getByRole("menuitemcheckbox", { name: "Select sessions", exact: true }).click();
     await expect(pane.getByRole("toolbar", { name: "Selected sessions" })).toBeVisible();
     await header.getByRole("button", { name: "More actions", exact: true }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Filter sessions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Filter sessions", exact: true }).click();
     await expect(page.getByRole("menu", { name: "Filter sessions", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await header.getByRole("button", { name: "New session", exact: true }).click();
     await expect(page.getByLabel("Created sessions", { exact: true })).toHaveText("1");
     await pane.evaluate((element) => element.style.setProperty("width", "520px", "important"));
     await expect(header.getByRole("button", { name: "More actions", exact: true })).toBeHidden();
-    await expect(
-      header.getByRole("button", { name: "Filter sessions", exact: true }),
-    ).toBeVisible();
+    await expect(header.getByRole("button", { name: "View", exact: true })).toBeVisible();
   });
 }
 for (const { theme, width } of themeByWidth([1280, 800])) {
@@ -1131,11 +1131,17 @@ test("All sessions applies the time filter to pinned and settled conversations",
   // All sessions opens across all time by default, so older pinned and settled conversations appear immediately.
   await expect(panel.locator('[data-session-card="old-pin"]')).toBeVisible();
   await expect(panel.getByText("Settled", { exact: true })).toBeVisible();
-  const filter = page.getByRole("button", { name: "Filter sessions", exact: true });
+  const filter = {
+    click: async () => {
+      await page.getByRole("button", { name: "View", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Filter sessions", exact: true }).click();
+    },
+  };
   await filter.click();
   const menu = page.getByRole("menu", { name: "Filter sessions", exact: true });
   await expect(menu.getByRole("menuitemradio", { name: "All time" })).toBeChecked();
   await menu.getByRole("menuitemradio", { name: "Last 7 days" }).click();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(panel.getByText("Pinned", { exact: true })).toHaveCount(0);
   await expect(panel.getByText("Settled", { exact: true })).toHaveCount(0);
@@ -1609,7 +1615,7 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     );
     const list = page.locator("[data-session-list]");
     const rows = list.locator("[data-session-card]");
-    const menu = page.getByRole("menu", { name: "View", exact: true });
+    const menu = page.getByRole("menu", { name: "Layout", exact: true });
     const project = menu.getByRole("menuitemradio", { name: "Project", exact: true });
     const state = menu.getByRole("menuitemradio", { name: "Status", exact: true });
     const screenshot = (mode: string) =>
@@ -1621,14 +1627,10 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     // All sessions opens ungrouped and newest first.
     await expect(rows.first()).toHaveAttribute("data-session-card", "row-multi");
     const openTool = async (name: string) => {
-      const button = page.getByRole("button", { name, exact: true });
-      if (await button.isVisible()) await button.click();
-      else {
-        await page.getByRole("button", { name: "More actions", exact: true }).click();
-        await page
-          .getByRole(name === "View" ? "menuitem" : "menuitemcheckbox", { name, exact: true })
-          .click();
-      }
+      const view = page.getByRole("button", { name: "View", exact: true });
+      if (await view.isVisible()) await view.click();
+      else await page.getByRole("button", { name: "More actions", exact: true }).click();
+      await page.getByRole("menuitem", { name, exact: true }).click();
     };
     const heading = page.getByRole("heading", { name: "All sessions", exact: true });
     await openTool("Filter sessions");
@@ -1637,7 +1639,7 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     await expect(filters.getByRole("menuitemradio", { name: "All time" })).toBeChecked();
     await screenshot("filters");
     await heading.click();
-    await openTool("View");
+    await openTool("Layout");
     // Inbox (no grouping) is the default; switching to Project folds each project under its header.
     await expect(menu.getByRole("menuitemradio", { name: "No grouping" })).toBeChecked();
     await project.click();

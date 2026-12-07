@@ -118,7 +118,7 @@ export function AdditionalDirsDialog({ project, name, onClose }: Props) {
                         </Text>
                         {/* The full path only tells same-named folders apart; otherwise it is a hover. */}
                         {sharedNames.has(basename(path).toLocaleLowerCase()) ? (
-                          <Text wrap="anywhere" size="micro" tone="muted">
+                          <Text wrap="anywhere" size="caption" tone="muted">
                             {path}
                           </Text>
                         ) : null}

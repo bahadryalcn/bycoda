@@ -22,6 +22,9 @@ import { setComposerDraft } from "../../../src/features/sessions/model/draftCach
 import { savePinnedProjects } from "../../../src/features/projects/model/recents";
 import { setLinkedGroupStatus } from "../../../src/features/projects/model/linkedWorkspace";
 import type { LiveAgent } from "../../../src/features/sessions/model/liveAgents";
+import { WorkspaceFooter } from "../../../src/app/workspace/layout/WorkspaceFooter";
+import type { ProviderRateLimits } from "../../../src/features/providers/model/rateLimits";
+import { setCachedRateLimits } from "../../../src/features/providers/model/rateLimitsCache";
 import "./compact-navigation.css";
 
 // Browser-local fixture only. Actions record selections; no Host, filesystem or provider writes.
@@ -136,6 +139,44 @@ const notificationCount = Number(new URLSearchParams(location.search).get("notif
 const lastSessionsHeader = new URLSearchParams(location.search).has("lastSessionsHeader");
 const projectHeader = new URLSearchParams(location.search).has("projectHeader");
 const titleBar = new URLSearchParams(location.search).has("titleBar");
+// ?statusBand mounts the workspace footer: its tenants land in the title bar and beside the
+// navigation. ?statusBand=limit puts one provider at a warning and one at its limit.
+const statusBand = new URLSearchParams(location.search).get("statusBand");
+if (statusBand != null) {
+  // The window controls read native window state. A spec installs its own bridge first; a
+  // plain capture of this mode gets one that answers nothing.
+  if (!("__TAURI_INTERNALS__" in window))
+    Object.assign(window, {
+      __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
+      __TAURI_INTERNALS__: {
+        metadata: { currentWebview: { label: "fixture" }, currentWindow: { label: "fixture" } },
+        transformCallback: () => 1,
+        unregisterCallback: () => {},
+        invoke: async (command: string) => {
+          throw new Error(`Unmocked fixture command: ${command}`);
+        },
+      },
+    });
+  const now = Date.now();
+  const used =
+    statusBand === "limit"
+      ? { claude: [58, 84], codex: [24, 93] }
+      : { claude: [58, 19], codex: [24, 39] };
+  for (const provider of ["claude", "codex"] as const) {
+    const limits: ProviderRateLimits = {
+      provider,
+      session: { usedPercent: used[provider][0], windowMinutes: 300, resetsAt: now + 3_600_000 },
+      weekly: { usedPercent: used[provider][1], windowMinutes: 10080, resetsAt: now + 86_400_000 },
+      monthly: null,
+      resetCredits: null,
+      updatedAt: now,
+      error: null,
+      status: "ok",
+    };
+    client.setQueryData(["rate-limits", provider, "default"], limits);
+    setCachedRateLimits(provider, "default", limits);
+  }
+}
 
 const WINDOW_FRAME = "flex h-dvh min-w-0 overflow-hidden bg-background-base text-content";
 
@@ -245,7 +286,9 @@ function Fixture() {
           cwd={cwd}
           open={sidebarOpen}
           projectRailOpen={expandedRail}
-          notificationTriggerRef={notificationFixture ? setNotificationTarget : undefined}
+          notificationTriggerRef={
+            notificationFixture || statusBand != null ? setNotificationTarget : undefined
+          }
           compactProjectRail={
             compactProjectRail && !new URLSearchParams(location.search).has("standalonePicker")
           }
@@ -387,6 +430,36 @@ function Fixture() {
           <output aria-label="Selected action" className="sr-only">
             {selected}
           </output>
+          {statusBand != null ? (
+            <WorkspaceFooter
+              notificationTriggerTarget={notificationTarget}
+              searchViewOpen={false}
+              inboxViewOpen={view === "inbox"}
+              notesViewOpen={false}
+              automationsViewOpen={false}
+              settingsOpen={false}
+              settingsSection="general"
+              openSettings={() => setSelected("Settings")}
+              projectCwd={cwd}
+              usageProviders={["claude", "codex"]}
+              usageSession={undefined}
+              onSelectProviderAccount={undefined}
+              runningTerminals={[]}
+              runningTerminalOpen={false}
+              onToggleRunningTerminal={undefined}
+              onNewTerminal={() => setSelected("New Terminal")}
+              onShowProjectTerminal={() => setSelected("Terminal")}
+              remoteTerminalAvailable
+              currentProjectDock={undefined}
+              dockVisible={false}
+              conversationTools={{ cwd, sessionId: history[0].id, title: history[0].title }}
+              onOpenFile={async () => {}}
+              pendingNotifications={[]}
+              hiddenApprovalToasts={[]}
+              onOpenApprovalSession={setSelected}
+              onApproval={async () => {}}
+            />
+          ) : null}
         </main>
         {searchOpen && (
           <SearchView

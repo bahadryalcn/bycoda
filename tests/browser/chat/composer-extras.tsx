@@ -409,7 +409,11 @@ function Fixture() {
   const compactReading = new URLSearchParams(location.search).get("compact-context");
   const [contextSession, setContextSession] = useState<ReturnType<typeof newSession>>(() => ({
     ...newSession("claude", fixtureCwd),
-    context: { used: 64000, window: 128000 },
+    // `context-used=105000` shows the meter past its warning ratio.
+    context: {
+      used: Number(new URLSearchParams(location.search).get("context-used")) || 64000,
+      window: 128000,
+    },
   }));
   const composer = (
     <>

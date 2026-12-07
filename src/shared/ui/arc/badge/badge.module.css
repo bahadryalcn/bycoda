@@ -109,7 +109,7 @@
 }
 /* Counts follow caption height; their shared tone stays quiet and borderless. */
 .count {
-  font-size: var(--ui-font-micro);
+  font-size: var(--ui-font-caption);
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -120,7 +120,7 @@
   padding: 0;
   line-height: var(--ui-leading-caption);
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 500;
 }
 .count.sm {
   min-inline-size: 1ch;

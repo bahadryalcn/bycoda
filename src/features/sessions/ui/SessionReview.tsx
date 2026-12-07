@@ -428,7 +428,7 @@ function SessionReviewContent({
               additions={totals.additions}
               deletions={totals.deletions}
               showZero
-              size="micro"
+              size="caption"
               weight="medium"
               className="flex shrink-0 font-sans"
             />
@@ -585,7 +585,7 @@ function DiffCounts({ file }: { file: CheckpointFile }) {
   if (!file.exact) {
     return (
       <Text
-        size="micro"
+        size="caption"
         tone="warning"
         weight="medium"
         className="inline-flex shrink-0 items-center gap-1"
@@ -600,7 +600,7 @@ function DiffCounts({ file }: { file: CheckpointFile }) {
       additions={file.additions}
       deletions={file.deletions}
       showZero
-      size="micro"
+      size="caption"
       weight="medium"
       className="flex shrink-0 font-sans"
     />

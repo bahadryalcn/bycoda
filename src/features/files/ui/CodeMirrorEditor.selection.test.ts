@@ -67,14 +67,23 @@ async function shortcut() {
   return event;
 }
 
-it("adds the current selection as a plain file reference with Ctrl+L", async () => {
+function expectValueRangeCitation(detail: { text: string; mode: string }) {
+  expect(detail.mode).toBe("plain");
+  expect(detail.text.startsWith("[value.ts L1-2](bycoda-citation:")).toBe(true);
+  const match = detail.text.match(/\(bycoda-citation:([^)]+)\)$/);
+  expect(match).not.toBeNull();
+  expect(JSON.parse(decodeURIComponent(match![1]))).toMatchObject({
+    file: { path: "src/value.ts", line: 1, endLine: 2, kind: "context" },
+    text: "first\nsecond\n",
+    comment: "",
+  });
+}
+
+it("adds the current selection as a file citation with Ctrl+L", async () => {
   act(() => view.dispatch({ selection: { anchor: 0, head: 13 } }));
   expect((await shortcut()).defaultPrevented).toBe(true);
   expect(added).toHaveBeenCalledTimes(1);
-  expect(added.mock.calls[0][0].detail).toEqual({
-    text: "@src/value.ts (lines 1-2)",
-    mode: "plain",
-  });
+  expectValueRangeCitation(added.mock.calls[0][0].detail);
   expect(view.state.doc.toString()).toBe("first\nsecond\nthird");
 });
 
@@ -97,9 +106,6 @@ it("shows the action after measurement and adds the same reference on click", as
   const button = toolbar!.querySelector("button")!;
   expect(button.textContent).toContain("CtrlL");
   await act(async () => button.click());
-  expect(added.mock.calls[0][0].detail).toEqual({
-    text: "@src/value.ts (lines 1-2)",
-    mode: "plain",
-  });
+  expectValueRangeCitation(added.mock.calls[0][0].detail);
   expect(document.querySelector('[role="toolbar"]')).toBeNull();
 });

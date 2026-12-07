@@ -130,7 +130,7 @@ export function localPlan({
   if (
     files.some(
       (file) =>
-        /^(?:scripts\/checks\/(?:invariants\/rules\/|oxlint-plugin\/|check-ui-drift\.mjs|rule-index\.mjs|lint-config\.mjs)|vite\.config\.ts$)/.test(
+        /^(?:scripts\/checks\/(?:invariants\/rules\/|oxlint-plugin\/|check-ui-drift\.mjs|check-ui-vocabulary\.mjs|rule-index\.mjs|lint-config\.mjs)|vite\.config\.ts$)/.test(
           file,
         ) || file === "docs/reference/rules.md",
     )

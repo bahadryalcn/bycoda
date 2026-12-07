@@ -60,7 +60,7 @@ export function ProfileSwitch({
   description?: string;
   hintClassName?: string;
   /** Size of the one-line description: `micro` for a dense note, `caption` by default. */
-  hintSize?: "micro" | "caption";
+  hintSize?: "caption" | "caption";
   info?: ReactNode;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;

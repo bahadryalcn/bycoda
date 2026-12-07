@@ -311,6 +311,7 @@ test("flags token drift but keeps defined, inline-set and Arc-rooted variables",
     '// className="text-[13px]" in a comment is ignored',
   ].join("\n");
   assert.deepEqual(rulesOf("src/features/demo/A.tsx", tsx).sort(), [
+    "arbitrary-ui-token-override",
     "arc-var-outside-arc",
     "icon-size-class",
     "icon-stroke-width",
@@ -1391,6 +1392,41 @@ test("feature class literals reject physical direction and local token overrides
     findings("src/app/demo/View.tsx", '<div className="ml-2" data-example="[--ui-ink:red]" />'),
     [],
   );
+});
+
+test("deprecated micro type and radius aliases are reported in product code only", () => {
+  const found = (file, source) =>
+    rulesOf(file, source).filter((rule) => rule === "arbitrary-ui-token-override");
+  const feature = "src/features/demo/View.tsx";
+  for (const source of [
+    '<div className="text-ui-micro" />',
+    '<Text size="micro">x</Text>',
+    "<Text size={'micro'}>x</Text>",
+    '<div style={{ "--x": "var(--ui-font-micro)" }} />',
+    '<div className="rounded-(--ui-control-radius)" />',
+    '<div className="rounded-(--control-radius)" />',
+    '<div className="rounded-(--radius-control)" />',
+  ])
+    assert.deepEqual(found(feature, source), ["arbitrary-ui-token-override"], source);
+  assert.deepEqual(
+    found(
+      "src/features/demo/view.css",
+      ".a { font-size: var(--ui-font-micro); border-radius: var(--radius-control); }",
+    ),
+    ["arbitrary-ui-token-override", "arbitrary-ui-token-override"],
+  );
+  assert.deepEqual(
+    found(
+      feature,
+      '<div className="text-ui-caption rounded-(--ui-radius-control)"><Text size="caption" /></div>',
+    ),
+    [],
+  );
+  assert.deepEqual(
+    found("src/shared/ui/arc/demo.css", ".a { border-radius: var(--radius-control); }"),
+    [],
+  );
+  assert.deepEqual(found("src/shared/ui/Text.tsx", '<Text size="micro" />'), []);
 });
 
 test("native title covers shared TreeRow aliases and preserves semantic titles", () => {

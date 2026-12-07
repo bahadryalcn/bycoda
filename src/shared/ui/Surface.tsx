@@ -16,15 +16,8 @@ export type SurfaceVariant =
   | "selected"
   | "danger"
   | "floating"
-  /** Static neutral-hover ground for a transcript bubble. */
-  | "neutral-hover"
-  /** Foreground-strength info fill for a compact activity count. */
-  | "info-foreground"
   /** Attachment-kind ink mixed at 14% for a file or image tile. */
   | "attachment"
-  /** Existing accent dot and low-contrast selection counter grounds. */
-  | "accent-marker"
-  | "selection"
   /** QR code ground contrasting with a solid surface. */
   | "on-solid"
   /** User-selected identity swatch; caller supplies --surface-user-color. */
@@ -73,7 +66,7 @@ export type SurfaceAppearance = {
   /** Inset document selection outline, driven by the existing aria-selected state. */
   selectionRing?: "document";
   /** Visible inset outline for keyboard-focusable scroll regions. */
-  focusRing?: "inset" | "preview-inset" | "outer";
+  focusRing?: "inset";
   /** Settings rows use their group hairlines and corners. */
   layout?: "settings-group" | "settings-group-flat" | "settings-rows" | "settings-account-list";
   /** One hairline after each direct child except the last; no outer frame or layout.
@@ -86,7 +79,7 @@ export type SurfaceAppearance = {
   variant?: SurfaceVariant;
   /** Opt-in frame: none removes border space; other roles retain a 1px boundary.
    * Hairlines are two roles: `pane` for edges between panes, rows and lists, `card` around a whole card.
-   * `transparent` reserves border space without painting a boundary; `danger` frames an error summary, `warning` a caution or limit summary (pair with `tone="warning"` for the fill, which tone alone does not frame).
+   * `transparent` reserves border space without painting a boundary; `danger` frames an error summary.
    * `focus` marks a detaching surface; `muted` frames a hollow progress marker. */
   frame?:
     | "none"
@@ -97,7 +90,6 @@ export type SurfaceAppearance = {
     | "neutral-marker"
     | "transparent"
     | "danger"
-    | "warning"
     | "accent"
     | "focus"
     | "muted";
@@ -119,29 +111,21 @@ export type SurfaceAppearance = {
     | "responsive-end"
     | "inline-end"
     | "block"
-    | "inline"
     | "top"
     | "bottom"
     | "left"
     | "right";
-  /** Frame line style. Unset preserves the existing solid frame. */
-  borderStyle?: "solid" | "dashed";
+  /** Frame line style. Unset keeps the solid frame. */
+  borderStyle?: "dashed";
   /** Explicit shape: none 0, xs 2px, sm 4px, row 6px, well 16px (an icon well), circle 50% (a round well or dot);
-   * `right-control` rounds physical right corners; `dock-top` rounds the upper edge of a dock;
    * control/card/panel/popup/pill use existing radius roles. Unset preserves the existing radius. */
   radius?:
     | "none"
-    | "dock-top"
     | "field"
     | "xs"
     | "sm"
     | "row"
     | "well"
-    | "right-control"
-    | "chat-start"
-    | "chat-end"
-    | "chat-control-start"
-    | "chat-control-end"
     | "preview"
     | "circle"
     | "control"
@@ -153,9 +137,8 @@ export type SurfaceAppearance = {
    *  panel. Background only: the frame stays as the other props set it. Use the same tone the
    *  caller already derives for its text; a state fill passes `undefined` when the state is off. */
   tone?: SurfaceTone;
-  /** Strength of `tone`: `subtle` (default) the tinted ground, `solid` the full tone for a dot,
-   *  avatar or marker. Unset with a tone keeps the subtle fill. */
-  toneFill?: "subtle" | "solid";
+  /** `solid` paints the full tone for a dot, avatar, count or marker; unset keeps the subtle fill. */
+  toneFill?: "solid";
   /** Floating shadow (`--ui-elevation-floating`) for a static panel that sits above content and
    *  is not a popup owner. Popups, menus and tooltips keep their Popover or Modal owner. */
   /** `sticky-mask` covers the 4px base-canvas seam above a sticky settings section. */
@@ -166,17 +149,10 @@ export type SurfaceAppearance = {
    *  back to the opaque composer surface. */
   material?: "glass";
   /** One-pixel inset ring (`box-shadow: inset`) in a semantic edge colour: `stroke` the neutral
-   *  divider colour, `accent` the interaction ink, `tone-accent`/`tone-neutral` their tone borders. It is a
+   *  divider colour, `tone-accent`/`tone-neutral` their tone borders. It is a
    *  box-shadow, so it adds no border width; it replaces `ring-1 ring-inset ring-*` classes.
-   *  `pane-outer` draws outside instead; `base-outer` is a 2px base cutout around an account dot. */
-  ring?:
-    | "pane"
-    | "accent"
-    | "tone-accent"
-    | "tone-neutral"
-    | "pane-outer"
-    | "base-outer"
-    | "panel-outer";
+   *  `pane-outer` draws outside instead; `panel-outer` is a 2px panel-coloured cutout. */
+  ring?: "pane" | "tone-accent" | "tone-neutral" | "pane-outer" | "panel-outer";
 };
 
 /** The semantic tones with a subtle fill token (`--ui-tone-<tone>-subtle`). */

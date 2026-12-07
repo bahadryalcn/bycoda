@@ -267,7 +267,7 @@ export function useSidebarTabs({
                 <Badge
                   variant="count"
                   size="sm"
-                  tone="accent"
+                  tone="neutral"
                   appearance="subtle"
                   max={999}
                   data-workspace-tab-file-count=""
@@ -333,7 +333,7 @@ function SidebarDiffStat({ additions, deletions }: { additions: number; deletion
       <DiffStat
         additions={additions}
         deletions={deletions}
-        size="micro"
+        size="caption"
         weight="medium"
         className="font-sans"
       />

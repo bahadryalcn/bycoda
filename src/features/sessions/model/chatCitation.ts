@@ -24,7 +24,12 @@ export type ChatCitation = CitationContent & {
 };
 
 export type FileCommentCitation = CitationContent & {
-  file: { path: string; line: number | null; kind: "add" | "del" | "context" };
+  file: {
+    path: string;
+    line: number | null;
+    endLine?: number | null;
+    kind: "add" | "del" | "context";
+  };
   terminal?: never;
 };
 
@@ -67,9 +72,10 @@ function terminalCommandLabel(command: string): string {
   return rest.length && !line.endsWith("…") ? `${line} …` : line;
 }
 
-export function fileCommentLabel({ path, line }: FileCommentCitation["file"]): string {
+export function fileCommentLabel({ path, line, endLine }: FileCommentCitation["file"]): string {
   const name = path.split(/[/\\]/).pop() || path;
-  return line === null ? name : `${name} L${line}`;
+  if (line === null) return name;
+  return endLine != null && endLine > line ? `${name} L${line}-${endLine}` : `${name} L${line}`;
 }
 
 /** Compact display only; the saved quote and comment remain literal and complete. */
@@ -130,15 +136,36 @@ function citationValue(value: unknown): ComposerCitation | null {
     return terminal && { ...content, terminal };
   }
   if (c.file && typeof c.file === "object") {
-    const { path, line, kind } = c.file as Record<string, unknown>;
+    const { path, line, endLine, kind } = c.file as Record<string, unknown>;
+    const validLine =
+      line === null || (typeof line === "number" && Number.isSafeInteger(line) && line > 0);
+    const validEndLine =
+      endLine === undefined ||
+      endLine === null ||
+      (typeof line === "number" &&
+        typeof endLine === "number" &&
+        Number.isSafeInteger(endLine) &&
+        endLine >= line);
     if (
       typeof path === "string" &&
       path.length > 0 &&
       path.length <= MAX_TEXT &&
-      (line === null || (typeof line === "number" && Number.isSafeInteger(line) && line > 0)) &&
+      validLine &&
+      validEndLine &&
       (kind === "add" || kind === "del" || kind === "context")
-    )
-      return { ...content, file: { path, line, kind } };
+    ) {
+      return {
+        ...content,
+        file: {
+          path,
+          line: line as number | null,
+          ...(typeof endLine === "number" && typeof line === "number" && endLine > line
+            ? { endLine }
+            : {}),
+          kind,
+        },
+      };
+    }
     return null;
   }
   if (

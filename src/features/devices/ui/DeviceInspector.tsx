@@ -107,7 +107,7 @@ export function DeviceInspector({
                 <span className="device-panel-node-label">
                   {value.label || value.role || value.id}
                   <Text
-                    size="micro"
+                    size="caption"
                     tone="secondary"
                     leading="inherit"
                     className="device-panel-node-role"
@@ -174,7 +174,7 @@ export function DeviceInspector({
       {inspection?.raw && (
         <Disclosure size="sm" summary={t("Raw accessibility output")}>
           <OutputBlock
-            size="micro"
+            size="caption"
             tone="primary"
             leading="inherit"
             className="device-panel-output"

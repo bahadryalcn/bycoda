@@ -79,7 +79,7 @@ export function AutomationRuns({
             ))}
           </ul>
           {runs.length >= RUN_HISTORY_LIMIT ? (
-            <Text as="div" size="micro" tone="muted" className="px-4 py-2">
+            <Text as="div" size="caption" tone="muted" className="px-4 py-2">
               {t("Showing the latest {p0} runs. Older runs may not be shown.", {
                 p0: RUN_HISTORY_LIMIT,
               })}

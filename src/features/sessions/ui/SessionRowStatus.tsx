@@ -1,8 +1,7 @@
 import { actionContentAttributes } from "../../../shared/ui/ActionHost";
-import { Text } from "../../../shared/ui/Text";
+import { Text, type TextTone } from "../../../shared/ui/Text";
 import type { ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
-import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Check, CircleAlert, Pause, PenLine } from "../../../shared/ui/icons";
 import type { SessionTurnStatus } from "../model/sessionIssue";
@@ -54,7 +53,7 @@ export function sessionRowStatusKind(input: SessionRowStatusInput): SessionRowSt
   return "idle";
 }
 
-const TONES: Record<SessionRowStatusKind, BadgeTone> = {
+const TONES: Record<SessionRowStatusKind, TextTone> = {
   failed: "danger",
   retrying: "warning",
   stopped: "neutral",
@@ -88,115 +87,57 @@ export function SessionRowStatus({
   const t = useT();
   if (kind === "idle") {
     return (
-      <Text size="micro" tone="secondary" className="shrink-0 tabular-nums">
+      <Text tone="secondary" className="shrink-0 tabular-nums">
         {time}
       </Text>
     );
   }
+  // A status is toned text on the row, never a filled chip: the tone alone carries the state.
+  const layout = "inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums";
   if (kind === "working" || kind === "waiting") {
     return (
-      <Badge
-        size="sm"
+      <Text
         tone={TONES[kind]}
-        appearance="subtle"
         data-session-working-badge
         data-session-waiting-badge={kind === "waiting" ? "" : undefined}
-        className="shrink-0 whitespace-nowrap tabular-nums"
+        className={layout}
       >
         <SessionWorkingStatus startedAt={startedAt} wait={wait ?? undefined} labelled />
-      </Badge>
+      </Text>
     );
   }
-  const alert = <CircleAlert className="icon-xs" strokeWidth={1.75} />;
-  const issueLabels = {
+  const labels: Record<Exclude<SessionRowStatusKind, "working" | "waiting" | "idle">, string> = {
     failed: t("Failed"),
     retrying: t("Retrying"),
     stopped: t("Stopped"),
     "usage-limited": t("Limit reached"),
+    interrupted: t("Interrupted"),
+    input: needsInputLabel,
+    opening: t("Opening…"),
+    done: t("Done"),
+    draft: t("Draft"),
   };
   return (
-    <Badge
-      size="sm"
-      tone={TONES[kind]}
-      appearance="subtle"
-      className="shrink-0 whitespace-nowrap tabular-nums"
-    >
-      {kind === "failed" ||
-      kind === "retrying" ||
-      kind === "stopped" ||
-      kind === "usage-limited" ? (
-        <>
-          {kind === "stopped" ? <Pause className="icon-xs" aria-hidden /> : alert}
-          <span
-            {...actionContentAttributes(
-              { phase: "rest", hide: "screen-reader" },
-              "session-row-status-label",
-            )}
-          >
-            {issueLabels[kind]}
-          </span>
-        </>
-      ) : kind === "interrupted" ? (
-        <>
-          {alert}
-          <span
-            {...actionContentAttributes(
-              { phase: "rest", hide: "screen-reader" },
-              "session-row-status-label",
-            )}
-          >
-            {t("Interrupted")}
-          </span>
-        </>
-      ) : kind === "input" ? (
-        <>
-          {alert}
-          <span
-            {...actionContentAttributes(
-              { phase: "rest", hide: "screen-reader" },
-              "session-row-status-label",
-            )}
-          >
-            {needsInputLabel}
-          </span>
-        </>
+    <Text tone={TONES[kind]} className={layout}>
+      {kind === "stopped" ? (
+        <Pause className="icon-xs" aria-hidden />
       ) : kind === "opening" ? (
-        <>
-          <Spinner size="xs" className="shrink-0" />
-          <span
-            {...actionContentAttributes(
-              { phase: "rest", hide: "screen-reader" },
-              "session-row-status-label",
-            )}
-          >
-            {t("Opening…")}
-          </span>
-        </>
+        <Spinner size="xs" className="shrink-0" />
       ) : kind === "done" ? (
-        <>
-          <Check className="icon-xs" strokeWidth={2} />
-          <span
-            {...actionContentAttributes(
-              { phase: "rest", hide: "screen-reader" },
-              "session-row-status-label",
-            )}
-          >
-            {t("Done")}
-          </span>
-        </>
+        <Check className="icon-xs" strokeWidth={2} />
+      ) : kind === "draft" ? (
+        <PenLine className="icon-xs" strokeWidth={1.75} />
       ) : (
-        <>
-          <PenLine className="icon-xs" strokeWidth={1.75} />
-          <span
-            {...actionContentAttributes(
-              { phase: "rest", hide: "screen-reader" },
-              "session-row-status-label",
-            )}
-          >
-            {t("Draft")}
-          </span>
-        </>
+        <CircleAlert className="icon-xs" strokeWidth={1.75} />
       )}
-    </Badge>
+      <span
+        {...actionContentAttributes(
+          { phase: "rest", hide: "screen-reader" },
+          "session-row-status-label",
+        )}
+      >
+        {labels[kind]}
+      </span>
+    </Text>
   );
 }

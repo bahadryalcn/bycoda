@@ -1,9 +1,12 @@
 import {
+  peakUsedPercent,
   updatedLabel,
+  usageAttentionTone,
   usageErrorMessage,
   usageWindows,
   type UsageWindowEntry,
 } from "./usageProviderLabels";
+import { StatusDot } from "../../shared/ui/StatusDot";
 import { UsageWindowStat } from "./UsageWindowStat";
 import { UsageRefreshButton } from "./UsageRefreshButton";
 import { UnknownUsageBar } from "./UnknownUsageBar";
@@ -84,6 +87,8 @@ import { usageRenewalPending } from "../../features/providers/model/accountUsage
 type UsageProviderChipProps = {
   limits: ProviderRateLimits;
   usageOnly?: boolean;
+  /** One control wide (a rail or the title bar): the provider icon, marked only at a warning. */
+  iconOnly?: boolean;
   now: number;
   presentation?: { harness: HarnessId; label: string; sourceLabel?: string };
   accounts?: ProviderAccount[];
@@ -98,7 +103,7 @@ type UsageProviderChipProps = {
   refreshing?: boolean;
 };
 export function UsageProviderChip(props: UsageProviderChipProps) {
-  const { limits, now, accounts = [], accountId, presentation } = props;
+  const { limits, now, accounts = [], accountId, presentation, iconOnly = false } = props;
   const t = useT();
   const format = useFormat();
   const showRemaining = useShowRemainingUsage();
@@ -121,6 +126,8 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
   const iconHarness = presentation?.harness ?? limits.provider;
   const activeAccount = accounts.find((account) => account.id === accountId);
   const dismiss = useDismissPopover(setOpen, trigger);
+  // Without room for the percentages the icon alone carries a warning or limit.
+  const attention = disconnected ? "warning" : usageAttentionTone(peakUsedPercent(limits));
   return (
     <>
       <Button
@@ -142,28 +149,40 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
         onClick={() => setOpen((value) => !value)}
       >
         <HarnessIcon harness={iconHarness} className="icon-sm shrink-0" />
-        {accounts.length > 1 && activeAccount ? (
-          <span className="inline-flex min-w-0 items-center gap-1 @max-[40rem]/usage:hidden">
-            <AccountColorDot account={activeAccount} className="size-1.5" />
-            <Text size="inherit" tone="secondary" truncate className="max-w-24">
-              {activeAccount.label}
-            </Text>
+        {attention ? (
+          <span
+            data-usage-attention={attention}
+            className={iconOnly ? "inline-flex" : "hidden @max-[13rem]/usage:inline-flex"}
+          >
+            <StatusDot tone={attention} appearance="solid" />
           </span>
         ) : null}
-        {loading ? (
-          <UnknownUsageBar label={t("Loading usage…")} loading />
-        ) : disconnected ? (
-          <Text size="inherit" tone="secondary">
-            {t("not connected")}
-          </Text>
-        ) : windows.length === 0 ? (
-          <UnknownUsageBar label={t("Usage unavailable")} detail={errorNote || undefined} />
-        ) : (
-          <span className="flex min-w-0 items-center gap-1 tabular-nums @max-[25rem]/usage:hidden">
-            {windows.map((entry) => (
-              <UsageWindowStat key={entry.key} window={entry.window} now={now} />
-            ))}
-          </span>
+        {iconOnly ? null : (
+          <>
+            {accounts.length > 1 && activeAccount ? (
+              <span className="inline-flex min-w-0 items-center gap-1 @max-[40rem]/usage:hidden">
+                <AccountColorDot account={activeAccount} className="size-1.5" />
+                <Text size="inherit" tone="secondary" truncate className="max-w-24">
+                  {activeAccount.label}
+                </Text>
+              </span>
+            ) : null}
+            {loading ? (
+              <UnknownUsageBar label={t("Loading usage…")} loading />
+            ) : disconnected ? (
+              <Text size="inherit" tone="secondary" className="@max-[13rem]/usage:hidden">
+                {t("not connected")}
+              </Text>
+            ) : windows.length === 0 ? (
+              <UnknownUsageBar label={t("Usage unavailable")} detail={errorNote || undefined} />
+            ) : (
+              <span className="flex min-w-0 items-center gap-2 tabular-nums @max-[13rem]/usage:hidden">
+                {windows.map((entry) => (
+                  <UsageWindowStat key={entry.key} window={entry.window} now={now} />
+                ))}
+              </span>
+            )}
+          </>
         )}
       </Button>
       {open ? (
@@ -636,7 +655,7 @@ function ProviderAccountPicker({
             <Text
               as="div"
               key={account.id}
-              size="micro"
+              size="caption"
               tone={selected ? "primary" : "secondary"}
               {...chipSurface}
               {...motionAttributes(
@@ -750,7 +769,12 @@ function SwitchSuggestion({
           {exhausted ? t("Out of usage") : t("Running low")}
           {t(" · switch to")}
         </Text>
-        <Text as="p" size="micro" tone="inherit" className="mt-0.5 flex min-w-0 items-center gap-2">
+        <Text
+          as="p"
+          size="caption"
+          tone="inherit"
+          className="mt-0.5 flex min-w-0 items-center gap-2"
+        >
           <AccountColorDot account={account} />
           <Text size="inherit" tone="inherit" weight="medium" truncate className="min-w-0">
             {account.label}
@@ -845,10 +869,10 @@ function UsageWindowCard({
   return (
     <section className="px-1">
       <div className="flex items-baseline justify-between gap-3">
-        <SectionLabel as="h3" size="micro">
+        <SectionLabel as="h3" size="caption">
           {title}
         </SectionLabel>
-        <Text size="micro" tone="secondary">
+        <Text size="caption" tone="secondary">
           {formatUsagePercentWith(shown, format)} {showRemaining ? t("remaining") : t("used")}
         </Text>
       </div>
@@ -952,11 +976,11 @@ function BankedResets({
       <div className="flex min-w-0 items-center gap-1.5 px-1">
         <SectionLabel
           as="h3"
-          size="micro"
+          size="caption"
           icon={
             <span
               {...surfaceAttributes(
-                { variant: "accent-marker" },
+                { tone: "accent", toneFill: "solid" },
                 "block icon-sm mask-[url(/quota-reset.png)] mask-contain mask-center mask-no-repeat",
               )}
               aria-hidden

@@ -475,6 +475,62 @@
       "from": 0,
       "to": 710,
       "reason": "New or widened rule (audit2): require literal messages at app translator call sites."
+    },
+    {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "shared-components",
+      "from": 0,
+      "to": 405,
+      "reason": "Initial shared UI vocabulary budget. Future increases require separate approval."
+    },
+    {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "shared-components-arc",
+      "from": 0,
+      "to": 60,
+      "reason": "Initial shared UI vocabulary budget. Future increases require separate approval."
+    },
+    {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "shared-props",
+      "from": 0,
+      "to": 969,
+      "reason": "Initial shared UI vocabulary budget. Future increases require separate approval."
+    },
+    {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "shared-props-arc",
+      "from": 0,
+      "to": 534,
+      "reason": "Initial shared UI vocabulary budget. Future increases require separate approval."
+    },
+    {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "style-tokens",
+      "from": 0,
+      "to": 1277,
+      "reason": "Initial shared UI vocabulary budget. Future increases require separate approval."
+    },
+    {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "font-size-roles",
+      "from": 0,
+      "to": 21,
+      "reason": "Initial shared UI vocabulary budget. Future increases require separate approval."
+    },
+    {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "radius-roles",
+      "from": 0,
+      "to": 16,
+      "reason": "Initial shared UI vocabulary budget. Future increases require separate approval."
+    },
+    {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "feature-css-lines",
+      "from": 0,
+      "to": 19141,
+      "reason": "Initial shared UI vocabulary budget. Future increases require separate approval."
     }
   ]
 }

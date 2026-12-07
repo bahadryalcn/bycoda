@@ -74,7 +74,7 @@ const MessageThreadRow = memo(function MessageThreadRow({
             {title}
           </Text>
           {time ? (
-            <Text size="micro" tone="secondary" className="shrink-0 tabular-nums">
+            <Text size="caption" tone="secondary" className="shrink-0 tabular-nums">
               {time}
             </Text>
           ) : null}
@@ -85,7 +85,7 @@ const MessageThreadRow = memo(function MessageThreadRow({
             as="span"
             lines={2}
             expandable={false}
-            size="micro"
+            size="caption"
             tone="secondary"
             dir="auto"
             className="min-w-0 wrap-anywhere"
@@ -94,7 +94,7 @@ const MessageThreadRow = memo(function MessageThreadRow({
           </ClampText>
         ) : null}
         {source ? (
-          <Text size="micro" tone="secondary" truncate className="min-w-0">
+          <Text size="caption" tone="secondary" truncate className="min-w-0">
             {source}
           </Text>
         ) : null}

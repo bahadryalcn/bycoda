@@ -40,7 +40,7 @@ export function ControlLayoutFixture() {
         data-layout-case="reconnect"
         variant="item"
         padding={{ start: "xs", end: "none" }}
-        reserveEndAction="inline"
+        reserveEndAction="control"
       >
         Project with reconnect
       </Button>
@@ -50,13 +50,7 @@ export function ControlLayoutFixture() {
       <Button data-layout-case="tab-open" variant="tab">
         Tab without close action
       </Button>
-      <Button
-        data-layout-case="icon"
-        iconOnly
-        iconTarget="compact"
-        label="Expand group"
-        motion="none"
-      >
+      <Button data-layout-case="icon" iconOnly size="xs" label="Expand group" motion="none">
         +
       </Button>
       <Button
@@ -101,7 +95,7 @@ export function ControlLayoutFixture() {
       <Button
         data-layout-case="touch"
         iconOnly
-        iconTarget="compact"
+        size="xs"
         touchTarget="control"
         label="Touch target"
         motion="none"

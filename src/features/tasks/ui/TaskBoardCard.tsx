@@ -176,7 +176,7 @@ function TaskCardBody({
       ) : null}
       <Text
         as="p"
-        size="micro"
+        size="caption"
         tone="muted"
         leading="inherit"
         className="task-card-footer flex min-w-0 items-center gap-1"
@@ -200,6 +200,7 @@ function TaskCardBody({
         {unread ? (
           <Badge
             variant="count"
+            tone="accent"
             label={
               unread === 1
                 ? t("{p0} new review note", { p0: unread })

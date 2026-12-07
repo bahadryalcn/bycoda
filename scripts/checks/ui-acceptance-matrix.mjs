@@ -26,13 +26,13 @@ export const schemes = ["dark", "light"];
 /** [name, fixture route under tests/browser, archetype from DESIGN.md "Screen archetypes"]. */
 export const archetypes = [
   ["sessions-transcript", "chat/transcript.html?chat-layout", "list and detail"],
-  ["sessions-composer", "chat/composer-compact.html", "panel with toolbar"],
+  ["sessions-composer", "chat/composer-extras.html?chat-layout", "panel with toolbar"],
   ["shell-sidebar", "app-shell/compact-navigation.html?railPolish&expandedRail", "collection"],
   ["settings-general", "settings/settings.html?section=general", "settings"],
   ["settings-appearance", "settings/settings.html?section=appearance", "settings"],
   ["settings-providers", "settings/settings.html?section=providers", "settings"],
   ["inbox", "inbox/jira-board.html?inbox", "collection"],
-  ["tasks", "tasks/tasks.html", "list and detail"],
+  ["tasks", "tasks/tasks.html?boardControls&tasksUx&sprints", "list and detail"],
   ["notes", "notes/notes.html", "list and detail"],
   ["automations", "automations/automations.html", "collection"],
   ["servers", "terminal/servers.html", "collection"],

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Button } from "./Button";
 import { ErrorDetails } from "./ErrorDetails";
 import { InlineError } from "./InlineError";
+import { NoticeCard } from "./NoticeCard";
 
 let root: Root;
 let host: HTMLDivElement;
@@ -158,4 +159,36 @@ it("keeps the icon-only copy control in the header row beside the title", async 
   expect(header.textContent).toContain("Technical details");
   expect(header.className).not.toContain("flex-wrap");
   expect(copy.textContent?.trim()).toBe("");
+});
+
+it("expands inline underneath inside NoticeCard instead of opening a floating dialog", async () => {
+  await act(async () =>
+    root.render(
+      createElement(NoticeCard, {
+        kind: "error",
+        title: "Provider failed",
+        extra: createElement(ErrorDetails, {
+          title: "Provider failed",
+          detail: "exit code 1\nfull technical trace",
+        }),
+      }),
+    ),
+  );
+  const button = trigger();
+  expect(button.getAttribute("aria-haspopup")).toBeNull();
+  expect(button.getAttribute("aria-expanded")).toBe("false");
+  expect(host.querySelector('[role="region"]')).toBeNull();
+
+  await act(async () => button.click());
+  expect(dialog()).toBeNull();
+  const region = host.querySelector<HTMLElement>('[role="region"]');
+  expect(region?.getAttribute("aria-label")).toBe("Details: Provider failed");
+  expect(region?.querySelector("pre")?.textContent).toBe("exit code 1\nfull technical trace");
+  expect(button.getAttribute("aria-controls")).toBe(region?.id);
+
+  await act(async () => {
+    region?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(host.querySelector('[role="region"]')).toBeNull();
+  expect(document.activeElement).toBe(button);
 });

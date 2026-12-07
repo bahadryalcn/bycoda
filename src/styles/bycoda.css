@@ -78,7 +78,7 @@
 }
 .bycoda-project-rail button,
 .bycoda-sidebar button {
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
 }
 .bycoda-sidebar [data-session-list] {
   padding: 5px;
@@ -370,7 +370,7 @@ html.theme-light .project-sigil {
   display: inline-flex;
   flex: none;
   margin-inline-start: 0.25em;
-  font-size: var(--ui-font-micro);
+  font-size: var(--ui-font-caption);
   font-variant-numeric: tabular-nums;
   color: var(--ui-text-secondary);
 }

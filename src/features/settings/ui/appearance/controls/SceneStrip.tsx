@@ -106,7 +106,7 @@ export function SceneStrip({
                     />
                   ) : null}
                 </span>
-                <span className="w-full line-clamp-2 whitespace-normal px-0.5 text-ui-micro leading-4">
+                <span className="w-full line-clamp-2 whitespace-normal px-0.5 text-ui-caption leading-4">
                   {name}
                 </span>
               </>

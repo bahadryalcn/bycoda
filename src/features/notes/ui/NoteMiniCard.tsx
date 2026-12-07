@@ -52,7 +52,7 @@ export function NoteMiniCard({ card, onDismiss, embedded = false }: Props) {
           {card.title || t("Untitled")}
         </Text>
         <Text
-          size="micro"
+          size="caption"
           tone="secondary"
           className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5"
         >

@@ -187,7 +187,13 @@ it("does not override virtual folder and pinned header positioning", async () =>
 
 it("keeps select-all state while the large session window stays bounded", async () => {
   await render();
-  const select = container.querySelector<HTMLButtonElement>('[aria-label="Select sessions"]')!;
+  const view = container.querySelector<HTMLButtonElement>(
+    '[data-session-tools] [aria-label="View"]',
+  )!;
+  await act(async () => view.click());
+  const select = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find(
+    (item) => item.textContent?.includes("Select sessions"),
+  )!;
   await act(async () => select.click());
   const selectAll = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
     (button) => button.textContent === "Select all",

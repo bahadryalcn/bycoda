@@ -456,7 +456,7 @@ export function SessionImportDialog({ onClose, onImported, initialContext }: Pro
             >
               <Text
                 as="div"
-                size="micro"
+                size="caption"
                 tone="secondary"
                 {...surfaceAttributes(
                   { frame: "pane", edge: "bottom" },
@@ -532,7 +532,7 @@ export function SessionImportDialog({ onClose, onImported, initialContext }: Pro
                 />
                 {groupProjects ? (
                   <>
-                    <Text size="micro" tone="muted" className="shrink-0">
+                    <Text size="caption" tone="muted" className="shrink-0">
                       {groupPreview.length === 0
                         ? t("No groups")
                         : importCount(t, groupPreview.length, "group")}

@@ -31,7 +31,7 @@ export function HandoffFileCount({ files, className }: { files?: number; classNa
   const t = useT();
   if (files == null || files <= 0) return null;
   return (
-    <Text as="div" size="micro" tone="secondary" className={className}>
+    <Text as="div" size="caption" tone="secondary" className={className}>
       {files === 1 ? t("{p0} file", { p0: files }) : t("{p0} files", { p0: files })}
     </Text>
   );

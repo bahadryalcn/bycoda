@@ -50,10 +50,13 @@ export function SessionSubagentsMenu({
     return {
       kind: "item",
       id: agent.blockId,
-      label: [agent.name, agent.model, status, elapsed].filter(Boolean).join(", "),
+      label: [agent.name, status, elapsed].filter(Boolean).join(", "),
       icon: <AgentStatusDot status={agent.status} />,
+      // The description announces the model and enables the shared two-line inset.
+      // The custom content adds the provider icon to that line.
+      description: agent.model || undefined,
       content: (
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex min-w-0 flex-1 flex-col">
           <Text size="inherit" weight="medium" truncate>
             {agent.name}
           </Text>
@@ -116,7 +119,6 @@ export function SessionSubagentsMenu({
           side="top"
           align="end"
           size="lg"
-          density="comfortable"
           items={items}
           onPick={(id) => {
             const agent = agents.find((candidate) => candidate.blockId === id);

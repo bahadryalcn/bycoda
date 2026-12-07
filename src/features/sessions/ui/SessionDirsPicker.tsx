@@ -288,7 +288,7 @@ export function SessionDirsPicker({
   const rowText = (path: string) => ({
     title: name(path),
     description: (
-      <Text size="micro" tone="inherit">
+      <Text size="caption" tone="inherit">
         {shown(path)}
       </Text>
     ),

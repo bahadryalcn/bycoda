@@ -1,6 +1,7 @@
-import type { ComponentPropsWithoutRef, ReactNode } from "react";
+import { useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 import { useT } from "../i18n";
 import { Button } from "./Button";
+import { errorDetailsInlineContext } from "./ErrorDetails";
 import { RefreshCw, X } from "./icons";
 import { NoticeGlyph, noticeEnterClass, type NoticeTone } from "./Notice";
 import styles from "./Notice.module.css";
@@ -78,6 +79,7 @@ export function NoticeCard({
   ...props
 }: NoticeCardProps) {
   const t = useT();
+  const [detailsHost, setDetailsHost] = useState<HTMLDivElement | null>(null);
   const mode = live ?? (kind === "error" ? "assertive" : "polite");
   return (
     <section
@@ -107,23 +109,25 @@ export function NoticeCard({
             )
           }
         />
-        <div className={styles.body}>
-          <Text as="strong" size="secondary" tone="neutral" weight="medium" className="block">
-            {title}
-          </Text>
-          {detail ? (
-            <Text as="div" size="caption" tone="secondary" className="tabular-nums">
-              {detail}
+        <errorDetailsInlineContext.Provider value={detailsHost}>
+          <div className={styles.body}>
+            <Text as="strong" size="secondary" tone="neutral" weight="medium" className="block">
+              {title}
             </Text>
-          ) : null}
-          {extra ? (
-            <Text as="div" size="caption" tone="inherit">
-              <div className={styles.extra}>{extra}</div>
-            </Text>
-          ) : null}
-          {children}
-        </div>
-        {actions ? <div className={styles.actions}>{actions}</div> : null}
+            {detail ? (
+              <Text as="div" size="caption" tone="secondary" className="tabular-nums">
+                {detail}
+              </Text>
+            ) : null}
+            {extra ? (
+              <Text as="div" size="caption" tone="inherit">
+                <div className={styles.extra}>{extra}</div>
+              </Text>
+            ) : null}
+            {children}
+          </div>
+          {actions ? <div className={styles.actions}>{actions}</div> : null}
+        </errorDetailsInlineContext.Provider>
         {onDismiss ? (
           <Button
             type="button"
@@ -140,6 +144,7 @@ export function NoticeCard({
             <X className="icon-md" aria-hidden="true" />
           </Button>
         ) : null}
+        <div ref={setDetailsHost} className={styles.details} />
       </div>
     </section>
   );

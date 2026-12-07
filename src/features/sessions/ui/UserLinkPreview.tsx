@@ -140,7 +140,7 @@ function WorkItemLinkChip({
       }}
     >
       <Text
-        size={compact ? "caption" : "micro"}
+        size={compact ? "caption" : "caption"}
         tone={target.kind === "pr" ? "accent" : "neutral"}
         weight="medium"
         {...surfaceAttributes(
@@ -247,7 +247,7 @@ function GenericLinkPreview({ link, cwd }: { link: UserLink; cwd?: string }) {
       >
         <Text
           as="span"
-          size="micro"
+          size="caption"
           weight="medium"
           className="inline-flex icon-md shrink-0 items-center justify-center overflow-hidden uppercase"
         >
@@ -432,7 +432,7 @@ function GithubWorkItemCard({
 
   return (
     <div className="min-w-0 text-start">
-      <Text as="div" size="micro" tone="inherit" className="flex min-w-0 items-center gap-2">
+      <Text as="div" size="caption" tone="inherit" className="flex min-w-0 items-center gap-2">
         <InboxProviderMark provider="github" className="icon-md shrink-0" />
         <Text size="inherit" tone="secondary" weight="medium" truncate className="min-w-0 flex-1">
           {parsed.repo}
@@ -453,7 +453,7 @@ function GithubWorkItemCard({
             {item.title}
           </Heading>
           {summary ? (
-            <ClampText as="p" lines={3} expandable={false} size="micro" className="mt-1.5">
+            <ClampText as="p" lines={3} expandable={false} size="caption" className="mt-1.5">
               {summary}
             </ClampText>
           ) : null}
@@ -466,7 +466,7 @@ function GithubWorkItemCard({
             {parsed.kind === "pr" ? t("Pull request") : t("Issue")} #{parsed.number}
           </Heading>
           {summary ? (
-            <ClampText as="p" lines={3} expandable={false} size="micro" className="mt-1.5">
+            <ClampText as="p" lines={3} expandable={false} size="caption" className="mt-1.5">
               {summary}
             </ClampText>
           ) : null}

@@ -24,7 +24,8 @@ describe("CountBadge", () => {
   });
 
   it("applies the requested tone and stays decorative", () => {
-    expect(render(1)?.getAttribute("data-count-badge-tone")).toBe("accent");
+    expect(render(1)?.getAttribute("data-count-badge-tone")).toBe("neutral");
+    expect(render(1, "accent")?.getAttribute("data-count-badge-tone")).toBe("accent");
     expect(render(1, "warning")?.getAttribute("data-count-badge-tone")).toBe("warning");
     expect(render(1, "danger")?.getAttribute("data-count-badge-tone")).toBe("danger");
     expect(render(120)?.getAttribute("aria-hidden")).toBe("true");

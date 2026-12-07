@@ -19,16 +19,9 @@
 }
 /* Adjacent rows keep one shared hairline, including mixed semantic/interactive owners. */
 .surface[data-surface-focus-ring="inset"]:focus-visible,
-.appearance[data-surface-focus-ring="inset"]:focus-visible,
-.surface[data-surface-focus-ring="preview-inset"]:focus-visible,
-.appearance[data-surface-focus-ring="preview-inset"]:focus-visible {
+.appearance[data-surface-focus-ring="inset"]:focus-visible {
   outline: var(--ui-focus-width) solid var(--ui-focus-ring-color);
   outline-offset: var(--ui-focus-offset);
-}
-.surface[data-surface-focus-ring="outer"]:focus-visible,
-.appearance[data-surface-focus-ring="outer"]:focus-visible {
-  outline: var(--ui-focus-width) solid var(--ui-focus-ring-color);
-  outline-offset: 2px;
 }
 .surface[data-surface-selection-ring="document"][aria-selected="true"],
 .appearance[data-surface-selection-ring="document"][aria-selected="true"] {
@@ -164,10 +157,6 @@
 .appearance[data-surface-frame="danger"] {
   border: 1px solid var(--ui-tone-danger-border);
 }
-.surface[data-surface-frame="warning"],
-.appearance[data-surface-frame="warning"] {
-  border: 1px solid var(--ui-tone-warning-border);
-}
 .surface[data-surface-frame="accent"],
 .appearance[data-surface-frame="accent"] {
   border: 1px solid var(--ui-tone-accent-border);
@@ -278,15 +267,6 @@ button.appearance[data-surface-frame="card"] {
   border-width: 0;
   border-block-width: 1px;
 }
-.surface[data-surface-frame]:not([data-surface-frame="none"])[data-surface-edge="inline"],
-.appearance[data-surface-frame]:not([data-surface-frame="none"])[data-surface-edge="inline"] {
-  border-width: 0;
-  border-inline-width: 1px;
-}
-.surface[data-surface-border-style="solid"],
-.appearance[data-surface-border-style="solid"] {
-  border-style: solid;
-}
 .surface[data-surface-frame]:not([data-surface-frame="none"])[data-surface-edge="responsive-start"],
 .appearance[data-surface-frame]:not(
     [data-surface-frame="none"]
@@ -321,7 +301,7 @@ button.appearance[data-surface-frame="card"] {
 }
 .surface[data-surface-radius="control"],
 .appearance[data-surface-radius="control"] {
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--ui-radius-control);
 }
 .surface[data-surface-radius="card"],
 .appearance[data-surface-radius="card"] {
@@ -345,11 +325,7 @@ button.appearance[data-surface-frame="card"] {
 }
 .surface[data-surface-radius="field"],
 .appearance[data-surface-radius="field"] {
-  border-radius: var(--radius-control);
-}
-.surface[data-surface-radius="dock-top"],
-.appearance[data-surface-radius="dock-top"] {
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  border-radius: var(--ui-radius-control);
 }
 /* Tone fills and rings come last so they win over the variant ground they sit on. */
 .surface[data-surface-tone="neutral"],
@@ -416,10 +392,6 @@ button.appearance[data-surface-frame="card"] {
 .appearance[data-surface-ring="pane"] {
   box-shadow: inset 0 0 0 1px var(--ui-pane-border);
 }
-.surface[data-surface-ring="accent"],
-.appearance[data-surface-ring="accent"] {
-  box-shadow: inset 0 0 0 1px var(--ui-border-accent);
-}
 .surface[data-surface-ring="tone-accent"],
 .appearance[data-surface-ring="tone-accent"] {
   box-shadow: inset 0 0 0 1px var(--ui-tone-accent-border);
@@ -437,15 +409,7 @@ button.appearance[data-surface-frame="card"] {
   background: color-mix(in srgb, var(--surface-user-color) 24%, transparent);
 }
 
-/* Static state grounds and a detaching frame use existing semantic tokens. */
-.surface[data-variant="neutral-hover"],
-.appearance[data-surface-variant="neutral-hover"] {
-  background: var(--ui-tone-neutral-hover);
-}
-.surface[data-variant="info-foreground"],
-.appearance[data-surface-variant="info-foreground"] {
-  background: var(--ui-tone-info-fg);
-}
+/* A detaching frame uses the existing focus colour. */
 .surface[data-surface-frame="focus"],
 .appearance[data-surface-frame="focus"] {
   border: 1px solid var(--ui-focus-ring-color);
@@ -473,11 +437,6 @@ button.appearance[data-surface-frame="card"] {
   );
 }
 
-.surface[data-surface-radius="right-control"],
-.appearance[data-surface-radius="right-control"] {
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
-}
-
 .surface[data-variant="attachment"],
 .appearance[data-surface-variant="attachment"] {
   background: color-mix(
@@ -485,18 +444,6 @@ button.appearance[data-surface-frame="card"] {
     var(--ui-attachment-ink, var(--ui-tone-accent-fg)) 14%,
     transparent
   );
-}
-.surface[data-variant="accent-marker"],
-.appearance[data-surface-variant="accent-marker"] {
-  background: var(--color-accent);
-}
-.surface[data-variant="selection"],
-.appearance[data-surface-variant="selection"] {
-  background: var(--color-selection);
-}
-.surface[data-surface-ring="base-outer"],
-.appearance[data-surface-ring="base-outer"] {
-  box-shadow: 0 0 0 2px var(--color-background-base);
 }
 
 .surface[data-surface-variant="on-solid"],
@@ -508,31 +455,9 @@ button.appearance[data-surface-frame="card"] {
   background: var(--surface-user-color);
 }
 
-.surface[data-surface-radius="chat-start"],
-.appearance[data-surface-radius="chat-start"] {
-  border-radius: var(--ui-radius-card);
-  border-end-start-radius: var(--radius-control);
-}
-.surface[data-surface-radius="chat-end"],
-.appearance[data-surface-radius="chat-end"] {
-  border-radius: var(--ui-radius-card);
-  border-end-end-radius: var(--radius-control);
-}
-
 .surface[data-surface-radius="preview"],
 .appearance[data-surface-radius="preview"] {
   border-radius: var(--ui-preview-card-radius);
-}
-
-.surface[data-surface-radius="chat-control-start"],
-.appearance[data-surface-radius="chat-control-start"] {
-  border-radius: var(--ui-radius-card);
-  border-end-start-radius: var(--ui-radius-control);
-}
-.surface[data-surface-radius="chat-control-end"],
-.appearance[data-surface-radius="chat-control-end"] {
-  border-radius: var(--ui-radius-card);
-  border-end-end-radius: var(--ui-radius-control);
 }
 
 :is(.surface, .appearance)[data-surface-layout="settings-group"]

@@ -111,7 +111,7 @@ export function InlineVideo({
           <span className={styles.fill} />
           <span className={styles.knob} />
         </ScrubBar>
-        <Text size="micro" tone="inherit" className={`${styles.vtime} opacity-90`}>
+        <Text size="caption" tone="inherit" className={`${styles.vtime} opacity-90`}>
           {time}
         </Text>
         <Button

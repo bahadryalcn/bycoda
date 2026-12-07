@@ -288,4 +288,23 @@ it("animates only the HTML pulse box around the bolt SVG, and only while working
   expect(container.querySelector(".context-signal-frame")!.hasAttribute("data-working")).toBe(
     false,
   );
+  // At rest the ring is bare and small.
+  expect(container.querySelector(".context-speed-pulse")).toBeNull();
+  expect(container.querySelector(".context-signal")!.getAttribute("data-size")).toBe("sm");
+});
+
+it("shows the percentage in the meter's tone only from the warning ratio", async () => {
+  const trigger = () => container.querySelector("button")!;
+  for (const [used, text, tone] of [
+    [74, "", "neutral"],
+    [75, "75%", "warning"],
+    [90, "90%", "danger"],
+  ] as const) {
+    await act(async () =>
+      root.render(createElement(ContextMeter, { usage: { used, window: 100 } })),
+    );
+    expect(trigger().textContent).toBe(text);
+    expect(trigger().getAttribute("data-button-tone")).toBe(tone);
+    expect(trigger().getAttribute("aria-label")).toContain(`Context usage: ${used}%`);
+  }
 });

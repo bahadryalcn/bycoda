@@ -168,7 +168,7 @@ export function SwitchBranchDialog({
           <div className="flex min-w-0 flex-col gap-1">
             <Text
               as="div"
-              size="micro"
+              size="caption"
               tone="muted"
               leading="tight"
               className="max-h-32 overflow-y-auto"

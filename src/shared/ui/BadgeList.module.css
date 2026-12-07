@@ -47,7 +47,7 @@
   block-size: 1rem;
   min-block-size: 1rem;
   padding-inline: 0.25rem;
-  font-size: var(--ui-font-micro);
+  font-size: var(--ui-font-caption);
 }
 /* Natural widths of every badge. In flow with no height, so the list keeps the width of its full
    row (a flex or grid parent shrinks it, hiding badges never shrinks it) and adds no overflow. */
