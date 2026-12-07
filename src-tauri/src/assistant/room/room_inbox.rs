@@ -53,11 +53,16 @@ fn visible_paths(scope: &Value) -> Vec<&str> {
     paths
 }
 
-fn discovery_project<'a>(scope: &Value, record: &'a Value) -> Result<&'a str, String> {
-    let cwd = field(record, "projectPath", 4096)?;
-    if !visible_paths(scope).contains(&cwd) {
+fn ensure_visible_project(scope: &Value, cwd: &str) -> Result<(), String> {
+    if !super::privacy_scope_capture::visible_projects_include(scope, cwd) {
         return Err("Room Inbox project unavailable or private".into());
     }
+    Ok(())
+}
+
+fn discovery_project<'a>(scope: &Value, record: &'a Value) -> Result<&'a str, String> {
+    let cwd = field(record, "projectPath", 4096)?;
+    ensure_visible_project(scope, cwd)?;
     Ok(cwd)
 }
 
@@ -229,8 +234,8 @@ pub(super) fn execute(
     let scope = crate::control::privacy_scope_admission_pinned(app, &window, &owner)?;
     let projection = crate::privacy_projection::scope_projection_metadata(app, &owner, &scope)?;
     let paths = visible_paths(&scope);
-    if !global && !paths.contains(&cwd) {
-        return Err("Room Inbox project unavailable or private".into());
+    if !global {
+        ensure_visible_project(&scope, cwd)?;
     }
     let check = || -> Result<(), String> {
         taken.check()?;
@@ -1252,5 +1257,37 @@ mod tests {
         assert!(discovery_project(&visible, &item).is_err());
         let forged = json!({"requestId":"r","provider":"github","operation":{"action":"details","cwd":"/hidden","item":item}});
         assert!(parse_operation(&forged, "").is_err());
+    }
+
+    #[test]
+    fn room_inbox_visible_project_matches_windows_path_identity() {
+        let scope = json!({
+            "visibleProjects": [{"cwd": "C:/Users/me/repo"}]
+        });
+        assert!(ensure_visible_project(&scope, r"C:\Users\me\repo").is_ok());
+        assert!(ensure_visible_project(&scope, r"c:\users\me\repo\").is_ok());
+        assert_eq!(
+            ensure_visible_project(&scope, r"C:\Users\me\secret").unwrap_err(),
+            "Room Inbox project unavailable or private"
+        );
+        assert_eq!(
+            ensure_visible_project(&scope, "").unwrap_err(),
+            "Room Inbox project unavailable or private"
+        );
+        let record = json!({"projectPath": r"C:\Users\me\repo"});
+        assert_eq!(
+            discovery_project(&scope, &record).unwrap(),
+            r"C:\Users\me\repo"
+        );
+        let mixed = json!({"projectPath": r"c:\users\me\repo\"});
+        assert_eq!(
+            discovery_project(&scope, &mixed).unwrap(),
+            r"c:\users\me\repo\"
+        );
+        let secret = json!({"projectPath": r"C:\Users\me\secret"});
+        assert_eq!(
+            discovery_project(&scope, &secret).unwrap_err(),
+            "Room Inbox project unavailable or private"
+        );
     }
 }

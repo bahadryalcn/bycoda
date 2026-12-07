@@ -107,15 +107,7 @@ pub(super) fn call(
     let permit = crate::conversation_tools_bridge::privacy_scope_capture::begin_effect()?;
     let scope = crate::control::privacy_scope_admission_pinned(app, &webview, &issuer)?;
     crate::privacy_projection::scope_projection_metadata(app, &issuer, &scope)?;
-    let visible = scope["visibleProjects"]
-        .as_array()
-        .ok_or("Invalid notification project scope")?;
-    if paths
-        .iter()
-        .any(|path| !visible.iter().any(|v| v["cwd"].as_str() == Some(*path)))
-    {
-        return Err("Notification project is unavailable or private".into());
-    }
+    ensure_visible_projects(&scope, &paths)?;
     check()?;
     if action == "assistant.notification.deliver" {
         let allowed = channel.project("assistant.notification.authorize", json!({"input":{"threadId":thread,"notificationId":notification,"operationHash":operation_hash}}), |v| Ok(v.as_object().is_some_and(|o| o.len()==1 && o.get("authorized")==Some(&Value::Bool(true)))))?;
@@ -225,13 +217,65 @@ pub(super) fn call(
     Ok(json!({"operationJson":operation_json,"proof":proof}))
 }
 
+fn ensure_visible_projects(scope: &Value, paths: &[&str]) -> Result<(), String> {
+    if !scope["visibleProjects"].is_array() {
+        return Err("Invalid notification project scope".into());
+    }
+    if paths.is_empty()
+        || paths.iter().any(|path| {
+            !crate::conversation_tools_bridge::privacy_scope_capture::visible_projects_include(
+                scope, path,
+            )
+        })
+    {
+        return Err("Notification project is unavailable or private".into());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::event_for_kind;
+    use super::{ensure_visible_projects, event_for_kind};
+    use serde_json::json;
 
     #[test]
     fn room_kinds_map_to_local_event_switches() {
         assert_eq!(event_for_kind("task.done"), "finished");
         assert_eq!(event_for_kind("task.needsInput"), "input");
+    }
+
+    #[test]
+    fn notification_visible_projects_match_windows_path_identity() {
+        let scope = json!({
+            "visibleProjects": [{"cwd": "C:/Users/me/repo"}]
+        });
+        assert!(ensure_visible_projects(&scope, &[r"C:\Users\me\repo"]).is_ok());
+        assert!(ensure_visible_projects(&scope, &[r"c:\users\me\repo\"]).is_ok());
+        assert_eq!(
+            ensure_visible_projects(&scope, &[r"C:\Users\me\secret"]).unwrap_err(),
+            "Notification project is unavailable or private"
+        );
+        assert_eq!(
+            ensure_visible_projects(&scope, &[r"C:\Users\me\repo", r"C:\Users\me\secret"])
+                .unwrap_err(),
+            "Notification project is unavailable or private"
+        );
+        assert_eq!(
+            ensure_visible_projects(&scope, &[""]).unwrap_err(),
+            "Notification project is unavailable or private"
+        );
+        assert_eq!(
+            ensure_visible_projects(&scope, &[]).unwrap_err(),
+            "Notification project is unavailable or private"
+        );
+        assert_eq!(
+            ensure_visible_projects(&json!({"visibleProjects": [{"cwd": "/"}]}), &[""])
+                .unwrap_err(),
+            "Notification project is unavailable or private"
+        );
+        assert_eq!(
+            ensure_visible_projects(&json!({}), &[r"C:\Users\me\repo"]).unwrap_err(),
+            "Invalid notification project scope"
+        );
     }
 }
