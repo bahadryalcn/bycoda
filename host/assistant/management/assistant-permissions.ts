@@ -111,6 +111,30 @@ export function roomOperationReadOnly(call: { family: string; action: string }):
   );
 }
 
+/** True when a thrown error proves no physical effect was entered. */
+export function isPreEffectError(error: unknown): boolean {
+  return !!error && typeof error === "object" && "preEffect" in error && error.preEffect === true;
+}
+
+export function preEffectError(message: string): Error & { preEffect: true } {
+  return Object.assign(new Error(message), { preEffect: true as const });
+}
+
+export function markPreEffect(error: unknown): unknown {
+  if (isPreEffectError(error)) return error;
+  if (error && typeof error === "object") {
+    try {
+      return Object.assign(error, { preEffect: true as const });
+    } catch {
+      return Object.assign(
+        new Error(error instanceof Error ? error.message : String(error), { cause: error }),
+        { preEffect: true as const },
+      );
+    }
+  }
+  return preEffectError(String(error));
+}
+
 /** Native consent, critical exclusions and tool-specific approval never come from this mirror. */
 export function assistantRoomMutationAllowed(profile: Policy, call: RoomManagementCall): boolean {
   if (roomOperationReadOnly(call)) return true;

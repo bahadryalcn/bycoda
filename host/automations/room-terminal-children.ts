@@ -4,6 +4,7 @@ import type { HostStore } from "../store";
 import type { ServerBindings } from "../server/bindings";
 import type { RoomManagementCall } from "../assistant/management/assistant-management-turn";
 import { RoomToolRetiredError } from "./room-command-lifetime";
+import { isPreEffectError, preEffectError } from "../assistant/management/assistant-permissions";
 type Terminal = { id: string; projectId: string; createdAt: number; cwd: string };
 type Intent = {
   requestId: string;
@@ -47,7 +48,7 @@ export class RoomAutomationTerminalChildren {
     effect: () => Promise<T>,
   ): Promise<T> {
     if (!parent.workId || !parent.occurrence || !call.projectId)
-      throw new Error("Room terminal original Work and project are required.");
+      throw preEffectError("Room terminal original Work and project are required.");
     if (call.action === "terminals.write") {
       const owned = (await this.intents()).find(
         (intent) =>
@@ -59,7 +60,9 @@ export class RoomAutomationTerminalChildren {
           !intent.closed,
       );
       if (!owned || owned.runtime !== this.runtime || !owned.owner || !(await this.active(owned)))
-        throw new Error("Room may write only its original occurrence's proven terminal process.");
+        throw preEffectError(
+          "Room may write only its original occurrence's proven terminal process.",
+        );
       const current = this.terminals()
         .list(call.projectId, owned.owner)
         .terminals.find((terminal) => terminal.id === owned.terminal!.id);
@@ -68,8 +71,8 @@ export class RoomAutomationTerminalChildren {
         current.createdAt !== owned.terminal!.createdAt ||
         current.cwd !== owned.terminal!.cwd
       )
-        throw new Error("Room terminal physical identity changed.");
-      if (!(await authorized())) throw new Error("Room terminal parent was stopped.");
+        throw preEffectError("Room terminal physical identity changed.");
+      if (!(await authorized())) throw preEffectError("Room terminal parent was stopped.");
       const accepted = await this.store.db
         .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
         .run(
@@ -110,7 +113,7 @@ export class RoomAutomationTerminalChildren {
     };
     await this.store.transaction(async () => {
       if (!(await authorized()) || !(await this.active(intent)))
-        throw new Error("Room terminal parent was stopped.");
+        throw preEffectError("Room terminal parent was stopped.");
       const saved = await this.store.db
         .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
         .run(`room-terminal-child:${intent.requestId}`, JSON.stringify(intent));
@@ -129,11 +132,17 @@ export class RoomAutomationTerminalChildren {
         },
         async () => {
           if (!(await authorized()) || !(await this.active(intent)))
-            throw new Error("Room terminal parent was stopped before creation.");
+            throw preEffectError("Room terminal parent was stopped before creation.");
           return effect();
         },
       );
     } catch (error) {
+      if (isPreEffectError(error) && !intent.terminal) {
+        await this.store.db
+          .prepare("DELETE FROM metadata WHERE key=?")
+          .run(`room-terminal-child:${intent.requestId}`);
+        throw error;
+      }
       if (!(await this.active(intent))) {
         await this.stopIntent(intent);
         if (intent.closed)

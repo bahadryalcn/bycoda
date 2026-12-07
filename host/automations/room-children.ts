@@ -15,6 +15,7 @@ import { RoomAutomationSshChildren } from "./room-ssh-children";
 import { threadComposeRecordId } from "../conversation/conversation-thread-work-tools";
 import { workKind } from "../work/compose";
 import type { WorkDraft } from "../../src/shared/model/host-contracts/work-draft";
+import { isPreEffectError, preEffectError } from "../assistant/management/assistant-permissions";
 
 type Child = {
   requestId: string;
@@ -210,24 +211,26 @@ export class RoomAutomationChildren {
     signal?: AbortSignal,
   ): Promise<T> {
     if (call.action === "servers.ssh.execute") {
-      if (!signal) throw new Error("Room SSH Stop signal is unavailable.");
+      if (!signal) throw preEffectError("Room SSH Stop signal is unavailable.");
       return this.ssh.withChild(call, parent, signal, authorized, effect);
     }
     if (["terminals.create", "terminals.write"].includes(call.action))
       return this.terminals.withChild(call, parent, authorized, effect);
     if (call.action === "commands.run") {
-      if (!signal) throw new Error("Room command Stop signal is unavailable.");
+      if (!signal) throw preEffectError("Room command Stop signal is unavailable.");
       return this.commands.withChild(call, parent, signal, authorized, effect);
     }
     if (call.action === "sessions.submit")
       return this.sessions.withChild(call, parent, authorized, effect);
     if (!actions.has(call.action)) return effect();
     if (!parent.workId || !parent.occurrence || !call.projectId)
-      throw new Error("Room child requires its original Work occurrence and explicit project.");
+      throw preEffectError(
+        "Room child requires its original Work occurrence and explicit project.",
+      );
     const composed = call.action === "work.compose";
     const draft = call.input.draft as Partial<WorkDraft> | undefined;
     if (composed && (!draft || typeof draft !== "object" || !draft.when))
-      throw new Error("work.compose needs a draft.");
+      throw preEffectError("work.compose needs a draft.");
     const kind: Child["kind"] = composed
       ? workKind(draft as WorkDraft)
       : call.action.startsWith("tasks.") || call.action.startsWith("crews.")
@@ -254,7 +257,7 @@ export class RoomAutomationChildren {
         .get(String(call.input.runId ?? ""), call.projectId);
       const run = row ? (JSON.parse(String(row.payload)) as { sourceTaskId?: string }) : undefined;
       if (!run?.sourceTaskId)
-        throw new Error("Room Crew continuation requires its canonical source Task.");
+        throw preEffectError("Room Crew continuation requires its canonical source Task.");
       id = run.sourceTaskId;
     }
     if (created && call.action !== "crews.start" && !composed) call.input[field] = id;
@@ -269,9 +272,10 @@ export class RoomAutomationChildren {
           "Room child already has an original operation; inspect it instead of replaying.",
         );
       if (!(await authorized()))
-        throw new Error("Room automation was stopped before child intent.");
+        throw preEffectError("Room automation was stopped before child intent.");
       const current = await this.readEntity(kind, id);
-      if (created ? !!current : !current) throw new Error("Room child target identity changed.");
+      if (created ? !!current : !current)
+        throw preEffectError("Room child target identity changed.");
       const currentTaskGeneration =
         current && kind === "task" ? await this.generation(id) : undefined;
       const linked =
@@ -292,20 +296,20 @@ export class RoomAutomationChildren {
         crewContinuations.has(call.action) &&
         (!linked || current?.crewExecutionId !== call.input.runId)
       )
-        throw new Error("Room cannot continue another occurrence's Crew.");
+        throw preEffectError("Room cannot continue another occurrence's Crew.");
       if (
         current &&
         kind === "task" &&
         !linked &&
         !["todo", "blocked", "review", "done"].includes(String(current.status))
       )
-        throw new Error("Room cannot take over an already queued or running task.");
+        throw preEffectError("Room cannot take over an already queued or running task.");
       if (
         current &&
         kind === "goal" &&
         ["planning", "running", "reviewing"].includes(String(current.status))
       )
-        throw new Error("Room cannot take over an active epic.");
+        throw preEffectError("Room cannot take over an active epic.");
       if (current && kind === "automation") {
         const owned = (await this.rows()).some(
           (item) =>
@@ -316,7 +320,7 @@ export class RoomAutomationChildren {
             item.occurrence === parent.occurrence,
         );
         if (!owned)
-          throw new Error(
+          throw preEffectError(
             "Room may resume only an automation created by this original occurrence; runNow retains one run instead.",
           );
       }
@@ -351,12 +355,24 @@ export class RoomAutomationChildren {
     try {
       result = await this.context.run({ requestId: child.requestId, authorized }, async () => {
         if (!(await this.active(child)) || !(await authorized()))
-          throw new Error("Room automation was stopped before child dispatch.");
+          throw preEffectError("Room automation was stopped before child dispatch.");
         return effect();
       });
     } catch (error) {
       dispatchFailed = true;
       dispatchError = error;
+    }
+    if (dispatchFailed && isPreEffectError(dispatchError)) {
+      const row = await this.store.db.prepare("SELECT value FROM metadata WHERE key=?").get(key);
+      const latest = row ? (JSON.parse(String(row.value)) as Child) : undefined;
+      if (
+        latest?.state === "pending" &&
+        !latest.runIds.length &&
+        !(await this.completedResult(latest))
+      ) {
+        await this.store.db.prepare("DELETE FROM metadata WHERE key=?").run(key);
+        throw dispatchError;
+      }
     }
     try {
       // Native may have committed before a lost reply. Bind only exact persisted identity, never retry dispatch.
