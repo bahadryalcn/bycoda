@@ -345,9 +345,9 @@ comparing bounding boxes.
   only after a Host read resolves before it looks the control up. Do not fix
   these races with sleeps or longer timeouts.
 
-Host startup rejection and Stop tests can exceed the default polling window
-while checkpoint work settles. Use `engine.waitForRun` with the accepted run
-ID before checking the settled status or transcript. Keep assertions about
+Host startup rejection, Stop and real provider process tests can exceed their
+polling windows while the turn settles. Use `engine.waitForRun` with the accepted
+run ID before checking the settled status or transcript. Keep assertions about
 immediate command acceptance before releasing any held startup work.
 In queue lease tests, wait for the accepted run to settle before moving the
 fake clock and wait for the fixture's next provider start after advancing it.

@@ -337,30 +337,15 @@ describe("existing providers over headless process I/O", () => {
         runtimeMode: "supervised",
       });
       for (let turn = 0; turn < 2; turn++) {
-        await engine.command({
+        const { runId } = await engine.command({
           type: "send",
           commandId: `${harness}-send-${turn}`,
           sessionId,
           text: "hello",
         });
-        await vi
-          .waitFor(async () => expect((await store.session(sessionId)).status).toBe("idle"), {
-            timeout: SETTLE_TIMEOUT_MS,
-          })
-          .catch((error) => {
-            console.info(
-              "fixture-pi-command-types",
-              JSON.stringify(
-                readFileSync(join(directory, "calls.log"), "utf8")
-                  .trim()
-                  .split("\n")
-                  .map((line) => JSON.parse(line).piType)
-                  .filter(Boolean),
-              ),
-            );
-            throw error;
-          });
-        const state = (await store.session(sessionId)).session;
+        await engine.waitForRun(sessionId, runId);
+        const { status, session: state } = await store.session(sessionId);
+        expect(status).toBe("idle");
         expect(state.blocks.filter((block) => block.role === "assistant")).toHaveLength(turn + 1);
         expect(state.blocks.at(-1)?.text).toContain("Headless Pi completed");
         expect(state.providerSessionId).toBe("fixture_pi");
