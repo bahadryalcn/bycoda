@@ -420,16 +420,54 @@ impl Inner {
         self.workers.retain(|id, _| !ids.contains(id));
         self.scratch.retain(|id, _| !ids.contains(id));
         self.active.retain(|id, _| !ids.contains(id));
-        self.pending.retain(|_, pending| {
+        let mut dropped = Vec::new();
+        self.pending.retain(|id, pending| {
             if pending.window != label {
                 return true;
             }
+            dropped.push(id.clone());
             let _ = pending
                 .reply
                 .send(json!({"ok":false,"error":"bycoda window closed"}));
             false
         });
+        for id in dropped {
+            workspace_effect_receipts::mark_unknown(&id);
+            crate::conversation_tools_bridge::privacy_scope_capture::settle_effect(&id);
+        }
         ids
+    }
+    fn retire_issuer(&mut self, issuer: &Arc<WindowIssuer>) {
+        // Close admission, but retain outstanding writes until their real completion.
+        // Process ownership stays in HarnessHost; reload is not retirement proof.
+        self.turn_writes.close_issuer(issuer);
+        self.active
+            .retain(|_, turn| !Arc::ptr_eq(&turn.issuer, issuer));
+        self.assistant_sources
+            .retain(|_, source| !Arc::ptr_eq(&source.issuer, issuer));
+        let mut dropped = Vec::new();
+        self.pending.retain(|id, pending| {
+            let matches_window = pending
+                .window_issuer
+                .as_ref()
+                .is_some_and(|entry| Arc::ptr_eq(entry, issuer));
+            let matches_assistant = pending
+                .assistant_source
+                .as_ref()
+                .is_some_and(|(_, _, entry)| Arc::ptr_eq(entry, issuer));
+            if !matches_window && !matches_assistant {
+                return true;
+            }
+            dropped.push(id.clone());
+            let _ = pending
+                .reply
+                .send(json!({"ok":false,"error":"bycoda window reloaded"}));
+            false
+        });
+        for id in dropped {
+            workspace_effect_receipts::mark_unknown(&id);
+            crate::conversation_tools_bridge::privacy_scope_capture::settle_effect(&id);
+        }
     }
 }
 pub struct ControlHost {
@@ -1146,6 +1184,7 @@ pub(crate) fn assistant_ui_request_pinned(
         || matches!(action, "ui.tools.open" | "ui.tools.status")
         || (action == "inbox.room.scope" && target_cwd.is_some());
     let mut emitted = false;
+    let mut recv_error: Option<mpsc::RecvTimeoutError> = None;
     let result = (|| {
         check_authority()?;
         check_window(false)?;
@@ -1176,6 +1215,15 @@ pub(crate) fn assistant_ui_request_pinned(
                     &input,
                 )?;
             }
+            // Hold host lock while retaining so close_window / retire_issuer cannot
+            // drop `pending` before `retain_effect` parks the permit.
+            let host = state
+                .inner
+                .lock()
+                .map_err(|_| "Control service unavailable")?;
+            if !host.pending.contains_key(&id) || !window_issuer.is_live() {
+                return Err("Assistant Room source changed".into());
+            }
             crate::conversation_tools_bridge::privacy_scope_capture::retain_effect(&id, permit)?;
         }
         app.emit_to(window.as_str(), "bycoda-control-request", json!({
@@ -1183,9 +1231,13 @@ pub(crate) fn assistant_ui_request_pinned(
             "action":action, "input":input, "projectId": project_id, "targetProjectCwd": target_cwd,
         })).map_err(|_| "Assistant Room window unavailable")?;
         emitted = true;
-        let value = rx
-            .recv_timeout(Duration::from_secs(15))
-            .map_err(|_| "Assistant Room request timed out")?;
+        let value = match rx.recv_timeout(Duration::from_secs(15)) {
+            Ok(value) => value,
+            Err(error) => {
+                recv_error = Some(error);
+                return Err("Assistant Room request timed out".into());
+            }
+        };
         check_authority()?;
         check_window(true)?;
         if value["ok"] != true {
@@ -1215,10 +1267,34 @@ pub(crate) fn assistant_ui_request_pinned(
             host.pending.remove(&id);
         }
         if qualified {
+            workspace_effect_receipts::mark_unknown(&id);
             crate::conversation_tools_bridge::privacy_scope_capture::settle_effect(&id);
         }
+    } else if let Some(error) = recv_error {
+        settle_abandoned_pending(
+            &state.inner,
+            &id,
+            matches!(error, mpsc::RecvTimeoutError::Disconnected),
+        );
     }
     result
+}
+
+/// Settle a qualified pending request whose reply never arrived (timed out while still
+/// pending, or whose reply sender was dropped without `control_reply` settling it).
+fn settle_abandoned_pending(inner: &Mutex<Inner>, id: &str, disconnected: bool) -> bool {
+    let removed = inner
+        .lock()
+        .ok()
+        .and_then(|mut host| host.pending.remove(id))
+        .is_some();
+    if removed || disconnected {
+        workspace_effect_receipts::mark_unknown(id);
+        crate::conversation_tools_bridge::privacy_scope_capture::settle_effect(id);
+        true
+    } else {
+        false
+    }
 }
 
 /// Retain the exact native owner until its UI operation settles. The worker
@@ -1252,6 +1328,7 @@ pub(crate) fn start_workspace_owner(
         return Err("Target project is unavailable or private".into());
     }
     let id = uuid::Uuid::new_v4().to_string();
+    let deadline = clock_millis()?.saturating_add(120_000);
     let (tx, _rx) = mpsc::channel();
     let state = app.state::<ControlHost>();
     {
@@ -1293,7 +1370,7 @@ pub(crate) fn start_workspace_owner(
                 authority: Some(DesktopAuthority {
                     relay_id: id.clone(),
                     action: action.into(),
-                    deadline: clock_millis()?.saturating_add(120_000),
+                    deadline,
                     issuer: issuer.clone(),
                     workspace_owner: Some((thread.into(), request.clone(), operation_hash.into())),
                     workspace_admitted: false,
@@ -1301,7 +1378,12 @@ pub(crate) fn start_workspace_owner(
                 effect_started: false,
             },
         );
-        workspace_effect_receipts::accept_owner(&id)?;
+        if let Err(error) = workspace_effect_receipts::accept_owner(&id) {
+            host.pending.remove(&id);
+            workspace_effect_receipts::mark_unknown(&id);
+            crate::conversation_tools_bridge::privacy_scope_capture::settle_effect(&id);
+            return Err(error);
+        }
     }
     let worker_app = app.clone();
     let worker_id = id.clone();
@@ -2043,12 +2125,7 @@ pub(crate) fn page_reloaded(app: &AppHandle, issuer: &Arc<WindowIssuer>) {
         return;
     };
     let mut inner = host.inner.lock().unwrap_or_else(|error| error.into_inner());
-    // Close admission, but retain outstanding writes until their real completion.
-    // Process ownership stays in HarnessHost; reload is not retirement proof.
-    inner.turn_writes.close_issuer(issuer);
-    inner
-        .active
-        .retain(|_, turn| !Arc::ptr_eq(&turn.issuer, issuer));
+    inner.retire_issuer(issuer);
 }
 
 pub fn window_closed(app: &AppHandle, label: &str) {
@@ -2076,6 +2153,7 @@ pub async fn control_reply(
     host: State<'_, ControlHost>,
     id: String,
     response: Value,
+    no_effect: Option<bool>,
 ) -> Result<(), String> {
     let replying_issuer = receipts::capture(&window)?;
     let pending = {
@@ -2094,7 +2172,8 @@ pub async fn control_reply(
     };
     if let Some(pending) = pending {
         // Errors can represent an uncertain physical effect. Keep its privacy
-        // permit held until an explicit owner recovery establishes settlement.
+        // permit held unless preflight failed before effect admission or the
+        // owner explicitly confirmed no side effect occurred.
         let action = pending
             .authority
             .as_ref()
@@ -2131,12 +2210,13 @@ pub async fn control_reply(
             })
             .await;
         }
-        if workspace_effect_settled(
+        if should_settle_control_reply(
             read_only,
             guarded_effect,
             pending.effect_started,
             response["ok"] == true,
             receipt_saved,
+            no_effect.unwrap_or(false),
         ) {
             crate::conversation_tools_bridge::privacy_scope_capture::settle_effect(&id);
         }
@@ -2148,6 +2228,18 @@ pub async fn control_reply(
         let _ = pending.reply.send(reply);
     }
     Ok(())
+}
+
+fn should_settle_control_reply(
+    read_only: bool,
+    guarded_effect: bool,
+    effect_started: bool,
+    ok: bool,
+    receipt_saved: bool,
+    no_effect: bool,
+) -> bool {
+    workspace_effect_settled(read_only, guarded_effect, effect_started, ok, receipt_saved)
+        || (!ok && no_effect)
 }
 
 fn workspace_effect_settled(
@@ -2284,6 +2376,13 @@ fn authorize_desktop_effect_with(
     Ok(true)
 }
 
+fn should_mark_effect_started(action: &str, allowed: bool, preflight: bool) -> bool {
+    allowed
+        && !preflight
+        && (action.starts_with("workspace.")
+            || matches!(action, "organization.patch" | "ui.tools.open"))
+}
+
 /// Live pre-effect check. The original upstream ID is retained only in native memory.
 #[tauri::command(async)]
 pub fn control_desktop_authorize_effect(
@@ -2292,6 +2391,7 @@ pub fn control_desktop_authorize_effect(
     host: State<'_, ControlHost>,
     id: String,
     action: String,
+    preflight: Option<bool>,
 ) -> Result<bool, String> {
     if matches!(
         action.as_str(),
@@ -2351,10 +2451,7 @@ pub fn control_desktop_authorize_effect(
                 .map_err(|_| "Desktop effect authorization is unavailable".to_string())
         },
     )?;
-    if allowed
-        && (action.starts_with("workspace.")
-            || matches!(action.as_str(), "organization.patch" | "ui.tools.open"))
-    {
+    if should_mark_effect_started(&action, allowed, preflight.unwrap_or(false)) {
         let mut inner = host
             .inner
             .lock()
@@ -3558,5 +3655,199 @@ mod tests {
         assert!(paths_overlap("/repo", "/repo/src"));
         assert!(paths_overlap("/repo/src", "/repo"));
         assert!(!paths_overlap("/repo", "/repo2"));
+    }
+
+    #[test]
+    fn closing_a_window_settles_parked_room_privacy_permits() {
+        use crate::conversation_tools_bridge::privacy_scope_capture as gate;
+        let _serial = gate::test_lock();
+        let mut inner = Inner::default();
+        let closing_id = format!("close-permit-{}", uuid::Uuid::new_v4());
+        let open_id = format!("open-permit-{}", uuid::Uuid::new_v4());
+        gate::retain_effect(&closing_id, gate::begin_effect().unwrap()).unwrap();
+        gate::retain_effect(&open_id, gate::begin_effect().unwrap()).unwrap();
+        let (closing_tx, closing_rx) = mpsc::channel();
+        inner.pending.insert(
+            closing_id.clone(),
+            Pending {
+                window: "closing".into(),
+                reply: closing_tx,
+                authority: None,
+                assistant_source: None,
+                conversation_source: None,
+                window_issuer: None,
+                effect_started: true,
+            },
+        );
+        let (open_tx, open_rx) = mpsc::channel();
+        inner.pending.insert(
+            open_id.clone(),
+            Pending {
+                window: "open".into(),
+                reply: open_tx,
+                authority: None,
+                assistant_source: None,
+                conversation_source: None,
+                window_issuer: None,
+                effect_started: false,
+            },
+        );
+
+        inner.close_window("closing");
+        assert!(!inner.pending.contains_key(&closing_id));
+        assert_eq!(
+            closing_rx.try_recv().unwrap()["error"],
+            "bycoda window closed"
+        );
+        assert!(inner.pending.contains_key(&open_id));
+        assert!(open_rx.try_recv().is_err());
+
+        // Closing the remaining window releases the last permit so begin_write succeeds immediately.
+        inner.close_window("open");
+        assert_eq!(open_rx.try_recv().unwrap()["error"], "bycoda window closed");
+        gate::begin_write().unwrap();
+        gate::end_write();
+    }
+
+    #[test]
+    fn retiring_an_issuer_settles_parked_room_privacy_permits() {
+        use crate::conversation_tools_bridge::privacy_scope_capture as gate;
+        let _serial = gate::test_lock();
+        let mut inner = Inner::default();
+        let reloaded = Arc::new(WindowIssuer::default());
+        let other = Arc::new(WindowIssuer::default());
+        let reloaded_id = format!("reload-permit-{}", uuid::Uuid::new_v4());
+        let other_id = format!("other-permit-{}", uuid::Uuid::new_v4());
+        gate::retain_effect(&reloaded_id, gate::begin_effect().unwrap()).unwrap();
+        gate::retain_effect(&other_id, gate::begin_effect().unwrap()).unwrap();
+
+        inner.assistant_sources.insert(
+            "reloaded".into(),
+            AssistantWindow {
+                window: "main".into(),
+                environment: "host".into(),
+                thread: "thread".into(),
+                seen: std::time::Instant::now(),
+                issuer: reloaded.clone(),
+                sequence: 1,
+                active: true,
+                role: AssistantSourceRole::Interactive,
+            },
+        );
+        let (reloaded_tx, reloaded_rx) = mpsc::channel();
+        inner.pending.insert(
+            reloaded_id.clone(),
+            Pending {
+                window: "main".into(),
+                reply: reloaded_tx,
+                authority: None,
+                assistant_source: Some(("thread".into(), "host".into(), reloaded.clone())),
+                conversation_source: None,
+                window_issuer: Some(reloaded.clone()),
+                effect_started: true,
+            },
+        );
+        let (other_tx, other_rx) = mpsc::channel();
+        inner.pending.insert(
+            other_id.clone(),
+            Pending {
+                window: "other".into(),
+                reply: other_tx,
+                authority: None,
+                assistant_source: Some(("thread".into(), "host".into(), other.clone())),
+                conversation_source: None,
+                window_issuer: Some(other.clone()),
+                effect_started: false,
+            },
+        );
+
+        inner.retire_issuer(&reloaded);
+        assert!(inner.assistant_sources.is_empty());
+        assert!(!inner.pending.contains_key(&reloaded_id));
+        assert_eq!(
+            reloaded_rx.try_recv().unwrap()["error"],
+            "bycoda window reloaded"
+        );
+        assert!(inner.pending.contains_key(&other_id));
+        assert!(other_rx.try_recv().is_err());
+
+        inner.retire_issuer(&other);
+        assert_eq!(
+            other_rx.try_recv().unwrap()["error"],
+            "bycoda window reloaded"
+        );
+        gate::begin_write().unwrap();
+        gate::end_write();
+    }
+
+    #[test]
+    fn abandoned_pending_request_settles_parked_permit_on_timeout_and_disconnect() {
+        use crate::conversation_tools_bridge::privacy_scope_capture as gate;
+        let _serial = gate::test_lock();
+        let inner = Mutex::new(Inner::default());
+
+        // Timeout while still pending removes the pending entry and settles its permit.
+        let timed_out_id = format!("timeout-permit-{}", uuid::Uuid::new_v4());
+        gate::retain_effect(&timed_out_id, gate::begin_effect().unwrap()).unwrap();
+        let (tx, _rx) = mpsc::channel();
+        inner.lock().unwrap().pending.insert(
+            timed_out_id.clone(),
+            Pending {
+                window: "main".into(),
+                reply: tx,
+                authority: None,
+                assistant_source: None,
+                conversation_source: None,
+                window_issuer: None,
+                effect_started: false,
+            },
+        );
+        assert!(settle_abandoned_pending(&inner, &timed_out_id, false));
+        assert!(!inner.lock().unwrap().pending.contains_key(&timed_out_id));
+        gate::begin_write().unwrap();
+        gate::end_write();
+
+        // Timeout when control_reply already took ownership does not settle prematurely,
+        // whereas a disconnected reply channel settles even after the pending entry is gone.
+        let taken_id = format!("taken-permit-{}", uuid::Uuid::new_v4());
+        gate::retain_effect(&taken_id, gate::begin_effect().unwrap()).unwrap();
+        assert!(!settle_abandoned_pending(&inner, &taken_id, false));
+        assert!(settle_abandoned_pending(&inner, &taken_id, true));
+        gate::begin_write().unwrap();
+        gate::end_write();
+    }
+
+    #[test]
+    fn preflight_authorization_and_definitive_no_effect_refusals_do_not_hold_permits() {
+        assert!(!should_mark_effect_started(
+            "workspace.sessions.submit",
+            true,
+            true
+        ));
+        assert!(!should_mark_effect_started("ui.tools.open", true, true));
+        assert!(should_mark_effect_started(
+            "workspace.sessions.submit",
+            true,
+            false
+        ));
+        assert!(should_mark_effect_started("ui.tools.open", true, false));
+        assert!(!should_mark_effect_started(
+            "workspace.sessions.submit",
+            false,
+            false
+        ));
+
+        // Uncertain post-effect failure stays held when no_effect is false.
+        assert!(!should_settle_control_reply(
+            false, true, true, false, false, false
+        ));
+        // Verified no-effect refusal settles even if effect_started was set.
+        assert!(should_settle_control_reply(
+            false, true, true, false, false, true
+        ));
+        // An ok: true response with unsaved receipt never settles even if no_effect is passed.
+        assert!(!should_settle_control_reply(
+            false, true, true, true, false, true
+        ));
     }
 }

@@ -23,7 +23,7 @@ export const isSubmittedRoomCreate = (action: string, input: Record<string, unkn
 export async function createRoomSession(
   input: Record<string, unknown>,
   target: { projectCwd: string; valid: () => boolean } | undefined,
-  authorize: () => Promise<boolean>,
+  authorize: (preflight?: boolean) => Promise<boolean>,
   workspace: ReturnType<typeof createVoiceWorkspaceActions>,
   operationId: string,
   open: (sessionId: string) => Promise<boolean>,

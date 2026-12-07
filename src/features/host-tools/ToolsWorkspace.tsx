@@ -542,6 +542,7 @@ export function ToolsWorkspace({
         mountedPanes.current.delete(id);
       }
   }, [panes]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- registers this mounted workspace as the active tools UI control handler
   useEffect(
     () =>
       registerToolsUiControl(async (requestedContext, action, input) => {
@@ -586,12 +587,23 @@ export function ToolsWorkspace({
           if (!existing || existing.id !== pane.id) roomMounted.current = undefined;
           roomPaneRef.current = pane;
           setRoomPane(pane);
+          const clearRoomPane = () => {
+            if (roomPaneRef.current?.id === pane.id) {
+              roomPaneRef.current = undefined;
+              roomMounted.current = undefined;
+              setRoomPane(undefined);
+            }
+          };
           const startedAt = monotonicNow();
           while (elapsedSince(startedAt) < 10000) {
             await new Promise<void>((resolve) => setTimeout(resolve, 25));
-            if (!requestedContext.valid()) throw new Error("Room browser source changed.");
+            if (!requestedContext.valid()) {
+              clearRoomPane();
+              throw new Error("Room browser source changed.");
+            }
             if (roomMounted.current === pane.id) return snapshot();
           }
+          clearRoomPane();
           throw new Error("Room browser panel did not finish rendering.");
         }
         const context =

@@ -454,15 +454,20 @@ pub fn control_privacy_projection_begin(
     })?;
     if created {
         if let Some(id) = workspace_request_id.as_deref() {
-            issuer.with_live(|| {
-                crate::control::validate_workspace_privacy_upgrade(&app, &window, &issuer, id)
+            open_transition_gate(&PENDING_TRANSITION, || {
+                issuer.with_live(|| {
+                    crate::control::validate_workspace_privacy_upgrade(&app, &window, &issuer, id)
+                })?;
+                crate::conversation_tools_bridge::privacy_scope_capture::begin_write_for_effect(id)
             })?;
-            crate::conversation_tools_bridge::privacy_scope_capture::begin_write_for_effect(id)?;
             issuer.with_live(|| {
                 crate::control::validate_workspace_privacy_upgrade(&app, &window, &issuer, id)
             })?;
         } else {
-            crate::conversation_tools_bridge::privacy_scope_capture::begin_write()?;
+            open_transition_gate(
+                &PENDING_TRANSITION,
+                crate::conversation_tools_bridge::privacy_scope_capture::begin_write,
+            )?;
         }
     }
     let channel = crate::remote::NativeServiceChannel::connect(&app)?;
@@ -577,7 +582,10 @@ pub fn control_privacy_projection_transition(
         }
     };
     if new_gate {
-        crate::conversation_tools_bridge::privacy_scope_capture::begin_write()?;
+        open_transition_gate(
+            &PENDING_TRANSITION,
+            crate::conversation_tools_bridge::privacy_scope_capture::begin_write,
+        )?;
     }
     let channel = crate::remote::NativeServiceChannel::connect(&app)?;
     let epoch = channel.project(
@@ -815,6 +823,19 @@ pub fn control_privacy_projection_transition(
     Ok(projection)
 }
 
+fn open_transition_gate(
+    pending_slot: &Mutex<Option<PendingTransition>>,
+    open: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if let Err(error) = open() {
+        if let Ok(mut pending) = pending_slot.lock() {
+            *pending = None;
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn settle_transition() -> Result<(), String> {
     *PENDING_TRANSITION
         .lock()
@@ -833,6 +854,22 @@ fn room_admission_unenrolled(error: &str) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn failed_gate_drain_clears_pending_transition_so_later_writes_proceed() {
+        let issuer = Arc::new(crate::control::receipts::WindowIssuer::default());
+        let slot = Mutex::new(Some(PendingTransition::new(&issuer, "op-1")));
+        let error = open_transition_gate(&slot, || {
+            Err("Timed out waiting for an active Room action to finish".into())
+        })
+        .unwrap_err();
+        assert!(error.contains("Timed out"));
+        assert!(slot.lock().unwrap().is_none());
+
+        *slot.lock().unwrap() = Some(PendingTransition::new(&issuer, "op-2"));
+        open_transition_gate(&slot, || Ok(())).unwrap();
+        assert_eq!(slot.lock().unwrap().as_ref().unwrap().operation_id, "op-2");
+    }
 
     #[test]
     fn only_the_unenrolled_refusal_skips_room_reopen() {
