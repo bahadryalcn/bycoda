@@ -410,10 +410,10 @@ export function UsageFooter({
         }
       : null,
   ];
-  const providerEntries: UsageProviderEntry[] = [];
-  for (const entry of candidateEntries) {
-    if (entry !== null) providerEntries.push(entry);
-  }
+  // oxlint-disable-next-line react-hooks-js/refs -- Entries carry event callbacks for provider chips; no ref is read during render.
+  const providerEntries = candidateEntries.filter(
+    (entry): entry is UsageProviderEntry => entry !== null,
+  );
 
   const unifiedPopover = embedded || single;
   const rotating = embedded && !single && providerEntries.length > 1;
