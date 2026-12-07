@@ -172,7 +172,11 @@ async function seedNotes(host: Fixture, cwd = host.directory, prefix = "note") {
     tags: Array.from({ length: 20 }, (_, i) => `${i}-${"tag".repeat(15)}`),
     sourceCwd: cwd,
   };
-  for (let i = 1; i < 400; i++) await notes.save({ ...note, id: `${prefix}-${i}` }, 0);
+  // One durable commit for the filler rows: a commit per note is 399 disk syncs,
+  // which alone outlasts the test timeout on a slow runner.
+  await host.store.transaction(async () => {
+    for (let i = 1; i < 400; i++) await notes.save({ ...note, id: `${prefix}-${i}` }, 0);
+  }, "critical");
   // Saved last, so the newest-first list keeps it on the first page.
   const first = await notes.save({ ...note, id: `${prefix}-0` }, 0);
   return { notes, first };

@@ -18,6 +18,9 @@ import { SideThreads } from "./side-threads";
 const uuid = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 const THREAD = uuid(1);
 const allow = async () => {};
+// A run starts and ends with real database commits, and every read of its state queues behind
+// them. One commit can take seconds on a loaded runner, far past the default 1 s.
+const STORE_WAIT = { timeout: 15_000, interval: 20 };
 
 type RunInput = {
   prompt: string;
@@ -95,9 +98,9 @@ async function setupSide(overrides: Partial<Session> = {}, deadlineMs?: number) 
     return SideThreadsReadResultSchema.parse(result);
   };
   const thread = async (from = side) => (await read(from)).threads[0];
-  const started = (count: number) => vi.waitFor(() => expect(runs).toHaveLength(count));
+  const started = (count: number) => vi.waitFor(() => expect(runs).toHaveLength(count), STORE_WAIT);
   const status = (value: string, from = side) =>
-    vi.waitFor(async () => expect((await thread(from))?.status).toBe(value));
+    vi.waitFor(async () => expect((await thread(from))?.status).toBe(value), STORE_WAIT);
   return { store, id, save, side, create, ask, read, thread, run, runs, started, status };
 }
 
@@ -118,8 +121,9 @@ describe("side questions on the Host", () => {
     expect(input.prompt).not.toContain("Working on sorting.");
 
     input.onEvent({ type: "message.delta", text: "Because" } as HarnessEvent);
-    await vi.waitFor(async () =>
-      expect((await t.thread())?.pendingBlocks?.[0]).toMatchObject({ text: "Because" }),
+    await vi.waitFor(
+      async () => expect((await t.thread())?.pendingBlocks?.[0]).toMatchObject({ text: "Because" }),
+      STORE_WAIT,
     );
     t.runs[0]!.resolve("Because of the shop.");
     await t.status("ready");
