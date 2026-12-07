@@ -161,6 +161,7 @@ export async function handleNativeRpc(
     case "native.services.runtimeLogs.access.issue":
 
     case "native.services.runtimeLogs.terminals.append":
+    case "native.services.runtimeLogs.terminals.demand":
 
     case "native.services.conversation.bridge.describe":
 

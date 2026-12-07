@@ -613,6 +613,54 @@ describe("Host HTTP/WS read composition", () => {
     ).toEqual({ deleted: true });
     expect(send).not.toHaveBeenCalled();
   });
+  it("advertises work.compose.v1 in WS hello and composes work over both WS and HTTP", async () => {
+    const host = await setup();
+    const socket = await host.connect();
+    const hello = await host.rpc(socket, "connection.hello", {
+      environmentId: host.store.environmentId,
+      clientId: "fixture-work-compose",
+      clientKind: "desktop",
+      supportedWireVersions: [2],
+      supportedSchemaVersions: [1],
+    });
+    expect(hello.result.capabilities).toContain("work.compose.v1");
+    expect(hello.result.methods).toContain("work.compose");
+
+    const draft = (requestId: string, request: string) => ({
+      requestId,
+      request,
+      shape: "task" as const,
+      when: { kind: "later" as const },
+      projectIds: [host.project.id],
+      origin: { kind: "board" as const },
+      execution: {
+        harness: "codex" as const,
+        model: "codex:test",
+        modelSettings: {},
+        runtimeMode: "auto" as const,
+      },
+    });
+
+    const wsReply = await host.rpc(socket, "work.compose", {
+      draft: draft("work-compose-ws-1", "Create work over WebSocket"),
+    });
+    expect(wsReply.error).toBeUndefined();
+    expect(wsReply.result).toMatchObject({ kind: "task" });
+
+    const httpDraft = draft("work-compose-http-1", "Create work over HTTP");
+    const httpReply = await host.http("work.compose", { draft: httpDraft });
+    expect(httpReply).toMatchObject({ kind: "task" });
+    expect(httpReply.id).not.toBe(wsReply.result.id);
+    // Replaying the same requestId over HTTP returns the same created record idempotently.
+    expect(await host.http("work.compose", { draft: httpDraft })).toEqual(httpReply);
+
+    const listed = (await host.http("tasks.list", { projectId: host.project.id })) as {
+      id: string;
+    }[];
+    expect(listed.map((item) => item.id)).toEqual(
+      expect.arrayContaining([wsReply.result.id, httpReply.id]),
+    );
+  });
   it("uses the shared Git owner for WS staging and returns the same validated index through HTTP", async () => {
     const host = await setup();
     await exec("git", ["init", "--quiet"], { cwd: host.project.cwd });
