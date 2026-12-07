@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 /** The Markdown file toolbar owns save status independently of preview announcements. */
 const saveStatus = (page: Page) => page.locator(".markdown-view-actions").getByRole("status");
@@ -178,42 +179,41 @@ test("native draft fixture retains actual source edits and retries storage witho
     .toBe(1);
 });
 
-for (const width of [1280, 800]) {
-  for (const light of [false, true]) {
-    test(`native draft initialization preserves disk and restores dirty text ${width} ${light ? "light" : "dark"}`, async ({
-      page,
-    }, info) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/files/file-save.html?native-draft&restore-draft${light ? "&light" : ""}`,
-      );
-      await expect(page.getByRole("button", { name: "Restore draft", exact: true })).toBeVisible();
-      await expect(page.getByLabel("Disk writes")).toHaveText("0");
-      await page.screenshot({
-        path: info.outputPath(`draft-choice-${width}-${light ? "light" : "dark"}.png`),
-      });
-      await page.getByRole("button", { name: "Restore draft", exact: true }).click();
-      await expect(page.locator(".cm-content:visible")).toContainText("Saved recovery text");
-      await expect(saveStatus(page)).toContainText("Unsaved changes");
-      await expect(
-        page.getByRole("tab", { name: /^notes\.md(?: Unsaved changes)?$/ }),
-      ).toHaveAttribute("aria-description", /Unsaved changes/);
-      await expect(page.getByLabel("Disk writes")).toHaveText("0");
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      await page.screenshot({
-        path: info.outputPath(`draft-restored-${width}-${light ? "light" : "dark"}.png`),
-      });
-      // Observe a full autosave window: recovery requires a reviewed manual save.
-      await page.waitForTimeout(1100);
-      await expect(page.getByLabel("Disk writes")).toHaveText("0");
-      await page.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(page.getByLabel("Disk writes")).toContainText("1: # Recovered notes");
-      await expect(saveStatus(page)).toHaveText("Saved");
+for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
+  const light = theme === "light";
+  test(`native draft initialization preserves disk and restores dirty text ${width} ${light ? "light" : "dark"}`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/files/file-save.html?native-draft&restore-draft${light ? "&light" : ""}`,
+    );
+    await expect(page.getByRole("button", { name: "Restore draft", exact: true })).toBeVisible();
+    await expect(page.getByLabel("Disk writes")).toHaveText("0");
+    await page.screenshot({
+      path: info.outputPath(`draft-choice-${width}-${light ? "light" : "dark"}.png`),
     });
-  }
+    await page.getByRole("button", { name: "Restore draft", exact: true }).click();
+    await expect(page.locator(".cm-content:visible")).toContainText("Saved recovery text");
+    await expect(saveStatus(page)).toContainText("Unsaved changes");
+    await expect(
+      page.getByRole("tab", { name: /^notes\.md(?: Unsaved changes)?$/ }),
+    ).toHaveAttribute("aria-description", /Unsaved changes/);
+    await expect(page.getByLabel("Disk writes")).toHaveText("0");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({
+      path: info.outputPath(`draft-restored-${width}-${light ? "light" : "dark"}.png`),
+    });
+    // Observe a full autosave window: recovery requires a reviewed manual save.
+    await page.waitForTimeout(1100);
+    await expect(page.getByLabel("Disk writes")).toHaveText("0");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByLabel("Disk writes")).toContainText("1: # Recovered notes");
+    await expect(saveStatus(page)).toHaveText("Saved");
+  });
 }
 
 test("same-name file tabs keep independent drafts and expose their full path from the keyboard", async ({

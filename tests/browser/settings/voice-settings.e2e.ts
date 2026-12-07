@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page, type Locator } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const captures = join(process.cwd(), "temp/verification/2026-10-24-voice-setup");
 const recoveryCaptures = join(process.cwd(), "temp/verification/voice-setup-recovery");
@@ -53,13 +54,8 @@ async function assertVoiceRows(region: Locator) {
 const setupStatus = (group: Locator, text: string) =>
   group.locator('[data-setting-id="voice-setup"]').getByText(text, { exact: true });
 
-for (const [theme, width] of [
-  ["light", 1280],
-  ["dark", 1280],
-  ["light", 800],
-  ["dark", 800],
-  ["dark", 560],
-] as const) {
+// Starts dark so 560, the width that only ever ran dark, keeps its theme.
+for (const { theme, width } of themeByWidth([1280, 800, 560], "dark")) {
   test(`voice settings compact geometry and shared assistant route ${theme} ${width}`, async ({
     page,
   }) => {
@@ -252,27 +248,25 @@ test("dictation opens its own settings page and keeps the assistant enabled", as
   await expect(page.getByRole("switch", { name: "Voice assistant", exact: true })).toBeChecked();
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`dictation settings geometry ${theme} ${width}`, async ({ page }) => {
-      await openVoice(page, "ready", theme, width);
-      await page.getByRole("tab", { name: "Dictation", exact: true }).click();
-      const region = page.locator(".settings-topics").filter({
-        has: page.locator('[data-setting-id="dictation-enabled"]'),
-      });
-      await expect(region.getByRole("switch", { name: "Dictation", exact: true })).toBeChecked();
-      await expect(setupStatus(region, "Ready")).toBeVisible();
-      await assertVoiceRows(region);
-      const output = join(process.cwd(), "temp/verification/voice-settings");
-      await mkdir(output, { recursive: true });
-      await page.mouse.move(0, 0);
-      await page.screenshot({ path: join(output, `${theme}-${width}-dictation.png`) });
-      await region.getByRole("switch", { name: "Clean up text with Codex" }).check();
-      await region.locator('[data-setting-id="dictation-dictionary"]').scrollIntoViewIfNeeded();
-      await assertVoiceRows(region);
-      await page.screenshot({ path: join(output, `${theme}-${width}-dictation-text.png`) });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`dictation settings geometry ${theme} ${width}`, async ({ page }) => {
+    await openVoice(page, "ready", theme, width);
+    await page.getByRole("tab", { name: "Dictation", exact: true }).click();
+    const region = page.locator(".settings-topics").filter({
+      has: page.locator('[data-setting-id="dictation-enabled"]'),
     });
-  }
+    await expect(region.getByRole("switch", { name: "Dictation", exact: true })).toBeChecked();
+    await expect(setupStatus(region, "Ready")).toBeVisible();
+    await assertVoiceRows(region);
+    const output = join(process.cwd(), "temp/verification/voice-settings");
+    await mkdir(output, { recursive: true });
+    await page.mouse.move(0, 0);
+    await page.screenshot({ path: join(output, `${theme}-${width}-dictation.png`) });
+    await region.getByRole("switch", { name: "Clean up text with Codex" }).check();
+    await region.locator('[data-setting-id="dictation-dictionary"]').scrollIntoViewIfNeeded();
+    await assertVoiceRows(region);
+    await page.screenshot({ path: join(output, `${theme}-${width}-dictation-text.png`) });
+  });
 }
 
 test("settings search takes wake up to voice activation", async ({ page }) => {
@@ -299,110 +293,99 @@ test("settings search for wake phrases explains that voice must be on", async ({
   await expect(region.locator('[data-setting-id="voice-wake-phrase"]')).toHaveCount(0);
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [390, 800, 1280]) {
-    test(`voice setup keeps install and find actions visible: ${theme} ${width}`, async ({
-      page,
-    }, testInfo) => {
-      const group = await openVoice(page, "missing", theme, width);
-      await expect(setupStatus(group, "Setup needed")).toHaveCount(0);
-      await expect(group.getByRole("button", { name: "Install", exact: true })).toBeVisible();
-      // Locate files is one visible action, not a one-item menu.
-      const locate = group.getByRole("button", { name: "Locate files", exact: true });
-      await expect(locate).toBeVisible();
-      await expect(
-        group.getByRole("button", { name: "More voice setup actions", exact: true }),
-      ).toHaveCount(0);
-      await expect(group).not.toContainText("faster-whisper");
-      await expect(group).not.toContainText("pip install");
-      await expect(group).not.toContainText("Missing:");
-      // Existing-file paths live in the Locate dialog; the setup group itself has no text fields.
-      await expect(
-        group.getByRole("group", { name: "Setup", exact: true }).getByRole("textbox"),
-      ).toHaveCount(0);
-      await group.scrollIntoViewIfNeeded();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      await mkdir(recoveryCaptures, { recursive: true });
-      const status = page
-        .locator(".settings-group")
-        .filter({ has: page.locator('[data-setting-id="voice-companion"]') });
-      await status.screenshot({
-        path: join(recoveryCaptures, `voice-missing-${theme}-${width}.png`),
-      });
-      await locate.click();
-      const dialog = page.getByRole("dialog", { name: "Locate voice files", exact: true });
-      await expect(dialog.getByRole("textbox", { name: "Python", exact: true })).toBeVisible();
-      await expect(dialog.getByRole("button", { name: "Automatic detection" })).toHaveCount(0);
-      await dialog.screenshot({
-        path: join(recoveryCaptures, `voice-locate-${theme}-${width}.png`),
-      });
-      await page.keyboard.press("Escape");
-      const bounds = await status.boundingBox();
-      await testInfo.attach("setup-bounds", {
-        body: JSON.stringify({ theme, width, height: bounds!.height }),
-        contentType: "application/json",
-      });
-      // Core controls stay visible; optional processing and visual controls unfold below.
-      expect(bounds!.height).toBeLessThan(width < 600 ? 1040 : 680);
-      const saved = await page.evaluate(() => localStorage.getItem("bycoda.voice"));
-      await expect(group.getByRole("button", { name: /^Wait before replying:/ })).toBeVisible();
-      await expect(group.getByRole("switch", { name: "Memory", exact: true })).toBeVisible();
-      const visualStyle =
-        width === 390
-          ? group.getByRole("button", { name: /^Visual style:/ })
-          : group.getByRole("radiogroup", { name: "Visual style", exact: true });
-      await expect(visualStyle).toBeVisible();
-      await expect(
-        group.getByRole("radiogroup", { name: "Processing", exact: true }),
-      ).toBeVisible();
-      // Settings owns an inner scroller: viewport captures at both ends show every row.
-      await page.screenshot({ path: testInfo.outputPath(`voice-top-${theme}-${width}.png`) });
-      await visualStyle.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: testInfo.outputPath(`voice-bottom-${theme}-${width}.png`) });
-      expect(await page.evaluate(() => localStorage.getItem("bycoda.voice"))).toBe(saved);
-      expect(
-        await page.evaluate(() => sessionStorage.getItem("fixture-voice-install-request")),
-      ).toBeNull();
+for (const { theme, width } of themeByWidth([390, 800, 1280])) {
+  test(`voice setup keeps install and find actions visible: ${theme} ${width}`, async ({
+    page,
+  }, testInfo) => {
+    const group = await openVoice(page, "missing", theme, width);
+    await expect(setupStatus(group, "Setup needed")).toHaveCount(0);
+    await expect(group.getByRole("button", { name: "Install", exact: true })).toBeVisible();
+    // Locate files is one visible action, not a one-item menu.
+    const locate = group.getByRole("button", { name: "Locate files", exact: true });
+    await expect(locate).toBeVisible();
+    await expect(
+      group.getByRole("button", { name: "More voice setup actions", exact: true }),
+    ).toHaveCount(0);
+    await expect(group).not.toContainText("faster-whisper");
+    await expect(group).not.toContainText("pip install");
+    await expect(group).not.toContainText("Missing:");
+    // Existing-file paths live in the Locate dialog; the setup group itself has no text fields.
+    await expect(
+      group.getByRole("group", { name: "Setup", exact: true }).getByRole("textbox"),
+    ).toHaveCount(0);
+    await group.scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await mkdir(recoveryCaptures, { recursive: true });
+    const status = page
+      .locator(".settings-group")
+      .filter({ has: page.locator('[data-setting-id="voice-companion"]') });
+    await status.screenshot({
+      path: join(recoveryCaptures, `voice-missing-${theme}-${width}.png`),
     });
-  }
+    await locate.click();
+    const dialog = page.getByRole("dialog", { name: "Locate voice files", exact: true });
+    await expect(dialog.getByRole("textbox", { name: "Python", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Automatic detection" })).toHaveCount(0);
+    await dialog.screenshot({
+      path: join(recoveryCaptures, `voice-locate-${theme}-${width}.png`),
+    });
+    await page.keyboard.press("Escape");
+    const bounds = await status.boundingBox();
+    await testInfo.attach("setup-bounds", {
+      body: JSON.stringify({ theme, width, height: bounds!.height }),
+      contentType: "application/json",
+    });
+    // Core controls stay visible; optional processing and visual controls unfold below.
+    expect(bounds!.height).toBeLessThan(width < 600 ? 1040 : 680);
+    const saved = await page.evaluate(() => localStorage.getItem("bycoda.voice"));
+    await expect(group.getByRole("button", { name: /^Wait before replying:/ })).toBeVisible();
+    await expect(group.getByRole("switch", { name: "Memory", exact: true })).toBeVisible();
+    const visualStyle =
+      width === 390
+        ? group.getByRole("button", { name: /^Visual style:/ })
+        : group.getByRole("radiogroup", { name: "Visual style", exact: true });
+    await expect(visualStyle).toBeVisible();
+    await expect(group.getByRole("radiogroup", { name: "Processing", exact: true })).toBeVisible();
+    // Settings owns an inner scroller: viewport captures at both ends show every row.
+    await page.screenshot({ path: testInfo.outputPath(`voice-top-${theme}-${width}.png`) });
+    await visualStyle.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`voice-bottom-${theme}-${width}.png`) });
+    expect(await page.evaluate(() => localStorage.getItem("bycoda.voice"))).toBe(saved);
+    expect(
+      await page.evaluate(() => sessionStorage.getItem("fixture-voice-install-request")),
+    ).toBeNull();
+  });
 }
 
-for (const [theme, width] of [
-  ["light", 1280],
-  ["dark", 800],
-] as const)
-  test(`memory routes to the Assistant and its device switch stays saved: ${theme} ${width}`, async ({
-    page,
-  }) => {
-    await page.addInitScript(() => {
-      (window as any).assistantNavigation = [];
-      window.addEventListener("bycoda:open-assistant", (event) =>
-        (window as any).assistantNavigation.push((event as CustomEvent).detail),
-      );
-    });
-    const region = await openVoice(page, "ready", theme, width);
-    const row = region.locator('[data-setting-id="voice-memory"]');
-    await row.getByRole("button", { name: /^\d+ notes?$/ }).click();
-    expect((await page.evaluate(() => (window as any).assistantNavigation)).at(-1)).toEqual({
-      tab: "memory",
-    });
-    // Notes are managed in the Assistant; Voice settings opens no memory dialog of its own.
-    await expect(page.getByRole("dialog", { name: "Companion memory", exact: true })).toHaveCount(
-      0,
+// Routing and persistence only: neither the theme nor the width changes what this asserts.
+test("memory routes to the Assistant and its device switch stays saved", async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as any).assistantNavigation = [];
+    window.addEventListener("bycoda:open-assistant", (event) =>
+      (window as any).assistantNavigation.push((event as CustomEvent).detail),
     );
-    await row.getByRole("switch", { name: "Memory", exact: true }).click();
-    expect(
-      await page.evaluate(() => JSON.parse(localStorage.getItem("bycoda.voice.memory")!).enabled),
-    ).toBe(false);
-    await page.reload();
-    await expect(
-      page
-        .locator('[data-setting-id="voice-memory"]')
-        .getByRole("switch", { name: "Memory", exact: true }),
-    ).not.toBeChecked();
   });
+  const region = await openVoice(page, "ready", "light");
+  const row = region.locator('[data-setting-id="voice-memory"]');
+  await row.getByRole("button", { name: /^\d+ notes?$/ }).click();
+  expect((await page.evaluate(() => (window as any).assistantNavigation)).at(-1)).toEqual({
+    tab: "memory",
+  });
+  // Notes are managed in the Assistant; Voice settings opens no memory dialog of its own.
+  await expect(page.getByRole("dialog", { name: "Companion memory", exact: true })).toHaveCount(0);
+  await row.getByRole("switch", { name: "Memory", exact: true }).click();
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.getItem("bycoda.voice.memory")!).enabled),
+  ).toBe(false);
+  await page.reload();
+  await expect(
+    page
+      .locator('[data-setting-id="voice-memory"]')
+      .getByRole("switch", { name: "Memory", exact: true }),
+  ).not.toBeChecked();
+});
 
 test("voice install finishes in place using a simulated job", async ({ page }) => {
   const group = await openVoice(page, "missing");
@@ -501,31 +484,30 @@ test("Turkish voice setup keeps the same simple actions at a narrow width", asyn
   await group.screenshot({ path: join(captures, "voice-missing-dark-390-tr.png") });
 });
 
-for (const theme of ["light", "dark"]) {
-  test(`voice processing choice and GPU upgrade offer: ${theme}`, async ({ page }) => {
-    const group = await openVoice(page, "cpu-only", theme);
-    await expect(setupStatus(group, "Ready")).toBeVisible();
-    // The default Natural voice (Supertonic) runs on the CPU: no GPU offer.
-    await expect(
-      group.getByRole("button", { name: "Install GPU support", exact: true }),
-    ).toHaveCount(0);
-    await group.getByRole("button", { name: /^Reply voice:/ }).click();
-    await page.getByRole("option", { name: "High quality (VoxCPM2)", exact: true }).click();
-    await expect(setupStatus(group, "Ready")).toBeVisible();
-    await expect(group.getByText("NVIDIA GeForce RTX 4070", { exact: false })).toBeVisible();
-    await expect(
-      group.getByRole("button", { name: "Install GPU support", exact: true }),
-    ).toBeVisible();
-    await group.scrollIntoViewIfNeeded();
-    const gpuCaptures = join(process.cwd(), "temp/verification/2026-10-31-voice-gpu");
-    await mkdir(gpuCaptures, { recursive: true });
-    await group.screenshot({ path: join(gpuCaptures, `voice-gpu-offer-${theme}-1280.png`) });
-    await group.getByRole("radio", { name: "CPU", exact: true }).click();
-    await expect(
-      group.getByRole("button", { name: "Install GPU support", exact: true }),
-    ).toHaveCount(0);
-    expect(
-      await page.evaluate(() => JSON.parse(localStorage.getItem("bycoda.voice")!).device),
-    ).toBe("cpu");
-  });
-}
+// Fixture state and saved settings only: the theme changes nothing this asserts.
+test("voice processing choice and GPU upgrade offer", async ({ page }) => {
+  const group = await openVoice(page, "cpu-only", "light");
+  await expect(setupStatus(group, "Ready")).toBeVisible();
+  // The default Natural voice (Supertonic) runs on the CPU: no GPU offer.
+  await expect(group.getByRole("button", { name: "Install GPU support", exact: true })).toHaveCount(
+    0,
+  );
+  await group.getByRole("button", { name: /^Reply voice:/ }).click();
+  await page.getByRole("option", { name: "High quality (VoxCPM2)", exact: true }).click();
+  await expect(setupStatus(group, "Ready")).toBeVisible();
+  await expect(group.getByText("NVIDIA GeForce RTX 4070", { exact: false })).toBeVisible();
+  await expect(
+    group.getByRole("button", { name: "Install GPU support", exact: true }),
+  ).toBeVisible();
+  await group.scrollIntoViewIfNeeded();
+  const gpuCaptures = join(process.cwd(), "temp/verification/2026-10-31-voice-gpu");
+  await mkdir(gpuCaptures, { recursive: true });
+  await group.screenshot({ path: join(gpuCaptures, "voice-gpu-offer-light-1280.png") });
+  await group.getByRole("radio", { name: "CPU", exact: true }).click();
+  await expect(group.getByRole("button", { name: "Install GPU support", exact: true })).toHaveCount(
+    0,
+  );
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("bycoda.voice")!).device)).toBe(
+    "cpu",
+  );
+});

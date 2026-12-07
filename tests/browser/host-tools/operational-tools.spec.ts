@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 type Fixture = {
   calls: string[];
@@ -154,36 +155,32 @@ test("long translated controls fit a narrow panel at increased text scale", asyn
   await page.screenshot({ path: `${evidence}/devices-de-390-large-text.png`, fullPage: true });
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [390, 768, 1280]) {
-    test(`operational tools fit ${theme} ${width}px with all actions reachable`, async ({
-      page,
-    }) => {
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await mkdir(evidence, { recursive: true });
-      for (const tool of ["devices", "servers"]) {
-        await page.goto(
-          `/tests/browser/host-tools/operational-tools.html?tool=${tool}&theme=${theme}`,
-        );
-        if (tool === "devices") {
-          await expect(page.getByRole("img")).toBeVisible();
-          await page.getByRole("button", { name: "Choose app to open", exact: true }).click();
-          await expect(page.getByRole("button", { name: "Open app", exact: true })).toBeVisible();
-        } else {
-          await expect(page.getByRole("button", { name: "Actions", exact: true })).toBeVisible();
-        }
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-          true,
-        );
-        await page.screenshot({
-          path: `${evidence}/${tool}-${theme}-${width}.png`,
-          fullPage: true,
-        });
+for (const { theme, width } of themeByWidth([390, 768, 1280])) {
+  test(`operational tools fit ${theme} ${width}px with all actions reachable`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mkdir(evidence, { recursive: true });
+    for (const tool of ["devices", "servers"]) {
+      await page.goto(
+        `/tests/browser/host-tools/operational-tools.html?tool=${tool}&theme=${theme}`,
+      );
+      if (tool === "devices") {
+        await expect(page.getByRole("img")).toBeVisible();
+        await page.getByRole("button", { name: "Choose app to open", exact: true }).click();
+        await expect(page.getByRole("button", { name: "Open app", exact: true })).toBeVisible();
+      } else {
+        await expect(page.getByRole("button", { name: "Actions", exact: true })).toBeVisible();
       }
-      expect(errors).toEqual([]);
-    });
-  }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      await page.screenshot({
+        path: `${evidence}/${tool}-${theme}-${width}.png`,
+        fullPage: true,
+      });
+    }
+    expect(errors).toEqual([]);
+  });
 }

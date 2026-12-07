@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 // A create or edit form sits beside its footer (Cancel, Add) inside one dialog, so the dialog
 // holding the form is the scope that reaches both the fields and the footer actions.
@@ -31,633 +32,610 @@ async function openFilter(page: Page) {
     .getByRole("button", { name: "Filter", exact: true })
     .click();
 }
-for (const width of [1280, 800])
-  for (const theme of ["light", "dark"]) {
-    test(`tasks redesign states ${width} ${theme}`, async ({ page }) => {
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`tasks redesign states ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      "/tests/browser/tasks/tasks.html?boardControls&tasksUx&sprints&slowOperation=tasks.delete",
+    );
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await page.getByRole("tab", { name: "Sprints", exact: true }).click();
+    await openFilter(page);
+    await page.getByRole("button", { name: /^Project:/ }).click();
+    await page.getByRole("option", { name: "All projects", exact: true }).click();
+    const captures = "temp/verification/tasks-actions-20261114";
+    await mkdir(captures, { recursive: true });
+    const capture = async (state: string) => {
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      ).toBe(true);
+      await page.screenshot({
+        path: `${captures}/${width}-${theme}-${state}.png`,
+        animations: "disabled",
+      });
+    };
+    await openFilter(page);
+    await page.getByRole("button", { name: /^Project:/ }).click();
+    await page.getByRole("combobox").fill("no-matching-project");
+    await expect(page.getByRole("option", { name: "All projects", exact: true })).toBeVisible();
+    await capture("project-filter");
+    await page.getByRole("option", { name: "All projects", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "New sprint", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New work", exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-task-column="todo"]')).toBeHidden();
+    await capture("sprints-empty");
+    await page.getByRole("button", { name: "New sprint", exact: true }).click();
+    const sprint = page.getByRole("dialog", { name: "New sprint", exact: true });
+    await sprint.getByLabel("Name", { exact: true }).fill("Release confidence");
+    await expect(sprint.getByLabel("Sprint capacity (points)", { exact: true })).toBeHidden();
+    await capture("sprint-form");
+    await sprint
+      .locator("summary")
+      .filter({ hasText: /^Capacity · optional$/ })
+      .click();
+    await sprint.getByLabel("Sprint capacity (points)", { exact: true }).fill("13");
+    await capture("sprint-capacity");
+    await sprint.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole("tab", { name: "Work items", exact: true }).click();
+    await openFilter(page);
+    await page.getByRole("button", { name: /^Project:/ }).click();
+    await page.getByRole("option", { name: /^local-project / }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("radio", { name: "List view", exact: true }).check();
+    await expect(
+      page.getByRole("button", { name: "Repair standalone packaging", exact: true }),
+    ).toBeVisible();
+    await expect(page.locator(".task-list-description")).toHaveCount(0);
+    await capture("list");
+    await page.getByRole("radio", { name: "Board view", exact: true }).check();
+    await expect(page.locator("[data-task-description]")).toHaveCount(0);
+    await capture("board");
+    const card = page.getByRole("article", { name: "Repair standalone packaging", exact: true });
+    // Click the title: the card's center can land on the status button, which opens the stop reason.
+    await card.getByRole("heading", { name: "Repair standalone packaging", exact: true }).click();
+    const detail = page.getByRole("complementary", { name: "Task details", exact: true });
+    await expect(detail).toContainText("Responsibilities");
+    await expect(detail.locator("summary").filter({ hasText: /^Error details$/ })).toBeVisible();
+    const errorDetails = detail
+      .locator("summary")
+      .filter({ hasText: /^Error details$/ })
+      .locator("..");
+    await expect(errorDetails).not.toHaveAttribute("open", "");
+    await capture("detail");
+    await errorDetails.locator("summary").click();
+    await expect(errorDetails).toHaveAttribute("open", "");
+    await capture("error-details");
+    await errorDetails.locator("summary").click();
+    const estimate = detail.getByRole("button", { name: /^Points:/ });
+    await choose(page, estimate, "3");
+    await expect(estimate).toHaveAccessibleName("Points: 3");
+    await expect(detail.getByRole("button", { name: "Save planning", exact: true })).toHaveCount(0);
+    await capture("detail-planning");
+    await detail.getByRole("button", { name: "Edit title and description", exact: true }).click();
+    await expect(detail.getByLabel("Description", { exact: true })).toHaveValue(/Responsibilities/);
+    await capture("inline-edit");
+    await detail.getByRole("button", { name: "Cancel", exact: true }).click();
+    await detail.getByRole("button", { name: "Close details", exact: true }).click();
+    await card.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    const editForm = page.getByRole("dialog", { name: "Edit task", exact: true });
+    await expect(editForm.getByLabel("Description", { exact: true })).toHaveValue(
+      /Responsibilities/,
+    );
+    await capture("task-edit");
+    await editForm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole("button", { name: "More actions", exact: true }).first().click();
+    await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Select all results", exact: true }).check();
+    const bulk = page.getByRole("region", { name: "Selected task actions", exact: true });
+    await expect(bulk.getByRole("button", { name: /^Start\b/ })).toBeEnabled();
+    await expect(bulk.getByRole("button", { name: /^Retry\b/ })).toBeEnabled();
+    await expect(bulk.getByRole("button", { name: /^Stop\b/ })).toBeDisabled();
+    await expect(bulk.getByRole("button", { name: /^Delete\b/ })).toBeEnabled();
+    await capture("bulk-eligibility");
+    await bulk.getByRole("button", { name: /^Delete\b/ }).click();
+    const confirm = page.getByRole("dialog", { name: "Delete selected tasks", exact: true });
+    await expect(confirm).toContainText("5 are eligible");
+    await capture("delete-confirm");
+    await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+    expect(
+      await page.evaluate(
+        () =>
+          (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.filter(
+            (call) => call.args.method === "tasks.delete",
+          ).length,
+      ),
+    ).toBe(0);
+    await bulk.getByRole("button", { name: "Finish selection", exact: true }).click();
+    await page.getByRole("button", { name: "New work", exact: true }).click();
+    const form = page.getByRole("dialog", { name: "New work", exact: true });
+    await form.getByLabel("Task title", { exact: true }).fill("Verify release packaging");
+    await form
+      .getByLabel("Description", { exact: true })
+      .fill(
+        "Keep the existing build pipelines.\nVerify the standalone package.\nPreserve active work and report checks.",
+      );
+    await capture("task-form");
+    await form.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole("tab", { name: "Sprints", exact: true }).click();
+    await page.getByRole("button", { name: "New sprint", exact: true }).click();
+    const createSprint = page.getByRole("dialog", { name: "New sprint", exact: true });
+    await createSprint.getByLabel("Name", { exact: true }).fill("Release confidence");
+    await createSprint.getByRole("button", { name: "Create sprint", exact: true }).click();
+    await expect(createSprint).toBeHidden();
+    await expect(
+      page.getByRole("heading", { name: "No tasks in this sprint", exact: true }),
+    ).toBeVisible();
+    await capture("sprint-selected-empty");
+    await page.getByRole("button", { name: "Browse tasks", exact: true }).click();
+    await page.getByRole("button", { name: "More actions", exact: true }).first().click();
+    await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Select all results", exact: true }).check();
+    const planning = page.getByRole("region", { name: "Planning", exact: true });
+    await planning.getByRole("button", { name: /^Sprint:/ }).click();
+    await page.getByRole("option", { name: "Release confidence", exact: true }).click();
+    await planning.getByRole("button", { name: "Apply to 5 tasks", exact: true }).click();
+    await expect(planning).toContainText("Updated 5 of 5 tasks");
+    await bulk.getByRole("button", { name: "Finish selection", exact: true }).click();
+    await page.getByRole("tab", { name: "Sprints", exact: true }).click();
+    await capture("sprint-list");
+    await page.getByRole("button", { name: /^Release confidence\b/ }).click();
+    await expect(
+      page.getByRole("article", { name: "Repair standalone packaging", exact: true }),
+    ).toBeVisible();
+    await capture("sprint-selected");
+    await page.getByRole("button", { name: "More actions", exact: true }).first().click();
+    await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
+    await page.getByRole("checkbox", { name: "Select all results", exact: true }).check();
+    await bulk.getByRole("button", { name: /^Delete\b/ }).click();
+    await page
+      .getByRole("dialog", { name: "Delete selected tasks", exact: true })
+      .getByRole("button", { name: "Delete", exact: true })
+      .click();
+    await expect(bulk.getByRole("button", { name: /^Delete\b/ })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    await capture("delete-pending");
+    await page.evaluate(() =>
+      (window as unknown as { taskFixtureReleaseRemote: () => void }).taskFixtureReleaseRemote(),
+    );
+    await expect(bulk).toContainText("5 succeeded, 0 skipped, 0 failed");
+  });
+}
+const fixture = "/tests/browser/tasks/tasks.html";
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`shared server sprints ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.clock.install();
+    await page.goto(`${fixture}?sprints&sharedServers`);
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const captures = "temp/verification/tasks-shared-20261114";
+    await mkdir(captures, { recursive: true });
+    const capture = async (state: string) => {
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+      ).toBe(true);
+      await page.screenshot({
+        path: `${captures}/${width}-${theme}-${state}.png`,
+        animations: "disabled",
+      });
+    };
+    await openFilter(page);
+    await expect(
+      page.getByRole("button", { name: "Project: All projects", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Server: All servers", exact: true }),
+    ).toBeVisible();
+    await capture("tasks-all-servers");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Running · 1", exact: true })).toBeVisible();
+    await page.getByRole("tab", { name: "Sprints", exact: true }).click();
+    await expect(page.getByRole("button", { name: /^Desktop sprint\b/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Mac sprint\b/ })).toBeVisible();
+    await capture("sprint-catalog");
+    await openFilter(page);
+    await page.getByRole("button", { name: "Server: All servers", exact: true }).click();
+    await page.getByRole("option", { name: "Demo MacBook", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: /^Desktop sprint\b/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Mac sprint\b/ })).toBeVisible();
+    await capture("sprint-server-filter");
+    await openFilter(page);
+    const filters = page.getByRole("dialog", { name: "Filter", exact: true });
+    await filters.getByRole("button", { name: /^Status:/ }).click();
+    await page.getByRole("option", { name: "Done", exact: true }).click();
+    await expect(
+      filters.getByRole("button", { name: "Server: Demo MacBook", exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Reset filters", exact: true }).click();
+    await openFilter(page);
+    await expect(
+      filters.getByRole("button", { name: "Server: All servers", exact: true }),
+    ).toBeVisible();
+    await choose(page, filters.getByRole("button", { name: /^Server:/ }), "Demo MacBook");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Mac sprint\b/ }).click();
+    await expect(page.getByRole("heading", { name: "Mac sprint", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "MacBook checkout", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Start sprint", exact: true }).click();
+    await expect(page.locator('[data-sprint-state="active"]')).toBeVisible();
+    expect(
+      await page.evaluate(() =>
+        (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.some(
+          (call) =>
+            call.args.method === "sprints.start" && call.args.machineId === "machine-remote",
+        ),
+      ),
+    ).toBe(true);
+    await capture("remote-sprint");
+    await expect(page.getByRole("button", { name: /^Running ·/ })).toHaveCount(0);
+    const sprints = page.getByRole("region", { name: "Sprints", exact: true });
+    await sprints.getByRole("button", { name: "New sprint", exact: true }).click();
+    const form = page.getByRole("dialog", { name: "New sprint", exact: true });
+    await form.getByLabel("Name", { exact: true }).fill("Shared rollout");
+    await form.getByRole("button", { name: /^Projects:/ }).click();
+    const desktopProject = page.getByRole("option", {
+      name: /local-project.*Renamed development PC/,
+    });
+    const macProject = page.getByRole("option", { name: /remote-project.*Demo MacBook/ });
+    await desktopProject.click();
+    await macProject.click();
+    await expect(desktopProject).toHaveAttribute("aria-selected", "true");
+    await expect(macProject).toHaveAttribute("aria-selected", "true");
+    await capture("sprint-project-servers");
+    await page.keyboard.press("Escape");
+    await form
+      .locator("summary")
+      .filter({ hasText: /^Capacity · optional$/ })
+      .click();
+    await expect(form).toContainText("Points are not hours and do not limit running tasks.");
+    await capture("sprint-estimates");
+    await form.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole("button", { name: "All sprints", exact: true }).click();
+    await openFilter(page);
+    await choose(page, page.getByRole("button", { name: /^Server:/ }), "All servers");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "New sprint", exact: true }).click();
+    const saveOn = page.getByRole("dialog", { name: "New sprint", exact: true });
+    await choose(page, saveOn.getByRole("button", { name: /^Save on:/ }), "Renamed development PC");
+    await saveOn.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(page.getByRole("button", { name: /^Desktop sprint\b/ })).toBeVisible();
+    await page.evaluate(() =>
+      (
+        window as unknown as { taskFixtureDisconnectSprintServer: () => void }
+      ).taskFixtureDisconnectSprintServer(),
+    );
+    await page.clock.fastForward(16_000);
+    // Sprints are grouped by state; the state badge heads the group, not each row.
+    const activeSprints = page.getByRole("region", { name: "Active", exact: true });
+    await expect(activeSprints.locator('[data-sprint-state="active"]')).toBeVisible();
+    const offlineSprint = activeSprints.getByRole("button", { name: /^Mac sprint\b/ });
+    await expect(offlineSprint).toBeDisabled();
+    await expect(page.getByRole("button", { name: /^Desktop sprint\b/ })).toBeEnabled();
+    await expect(page.getByText(/Fixture sprint server offline/)).toBeVisible();
+    await capture("sprint-server-offline");
+  });
+}
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`task action recovery ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `${fixture}?boardControls&tasksUx&tasksActions&taskDeleteError&epicDeleteError`,
+    );
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const capture = async (state: string) => {
+      await page.screenshot({
+        path: `temp/verification/tasks-actions-20261114/${width}-${theme}-${state}.png`,
+        animations: "disabled",
+      });
+    };
+    await openFilter(page);
+    await page.getByRole("button", { name: /^Project:/ }).click();
+    const allProjects = page.getByRole("option", { name: "All projects", exact: true });
+    await page.getByRole("listbox").evaluate((list) => {
+      list.scrollTop = list.scrollHeight;
+    });
+    await expect(allProjects).toBeInViewport();
+    await capture("projects-scrolled");
+    await allProjects.click();
+    await page.keyboard.press("Escape");
+    // The list shows an epic as a parent row; the board keeps its full card.
+    await page.getByRole("radio", { name: "Board view", exact: true }).check();
+    await openEpics(page);
+    const epic = page.getByRole("article", { name: "Mobile workspace refresh", exact: true });
+    await expect(epic).toBeVisible();
+    const details = epic.locator("summary", { hasText: "Details" });
+    await expect(details).toHaveAttribute("aria-expanded", "false");
+    await expect(epic.getByText("Final epic acceptance", { exact: true })).toBeHidden();
+    await capture("epic-collapsed");
+    await details.click();
+    await expect(epic.getByText("Run usage", { exact: true })).toBeVisible();
+    await capture("epic-details");
+    await epic.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    const epicConfirm = page.getByRole("dialog", { name: "Delete epic", exact: true });
+    await epicConfirm.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(epicConfirm).toContainText("Stop this epic’s running tasks before deleting it.");
+    await expect(epic).toBeVisible();
+    await capture("epic-delete-error");
+    await epicConfirm.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(epicConfirm).toBeHidden();
+    await expect(epic).toHaveCount(0);
+    await page.getByRole("radio", { name: "Board view", exact: true }).check();
+    const task = page.getByRole("article", { name: "Repair standalone packaging", exact: true });
+    await task.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    const taskConfirm = page.getByRole("dialog", { name: "Delete task", exact: true });
+    await taskConfirm.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(taskConfirm).toContainText("The machine disconnected during deletion.");
+    await expect(task).toBeVisible();
+    await capture("task-delete-error");
+    await taskConfirm.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(taskConfirm).toBeHidden();
+    await expect(task).toHaveCount(0);
+  });
+}
+for (const { theme, width } of themeByWidth([1280, 800]))
+  for (const zoom of [1, 2]) {
+    test(`workbench critical labels stay readable ${width} ${theme} zoom ${zoom}`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        "/tests/browser/tasks/tasks.html?boardControls&tasksUx&sprints&slowOperation=tasks.delete",
-      );
+      await page.goto(`${fixture}?uiCoherence&data=worst&rtl`);
       await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
+        ({ light, scale }) => {
+          document.documentElement.classList.toggle("theme-light", light);
+          document.documentElement.style.zoom = String(scale);
+        },
+        { light: theme === "light", scale: zoom },
       );
-      await page.getByRole("tab", { name: "Sprints", exact: true }).click();
-      await openFilter(page);
-      await page.getByRole("button", { name: /^Project:/ }).click();
-      await page.getByRole("option", { name: "All projects", exact: true }).click();
-      const captures = "temp/verification/tasks-actions-20261114";
-      await mkdir(captures, { recursive: true });
-      const capture = async (state: string) => {
-        expect(
-          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-        ).toBe(true);
-        await page.screenshot({
-          path: `${captures}/${width}-${theme}-${state}.png`,
-          animations: "disabled",
-        });
-      };
-      await openFilter(page);
-      await page.getByRole("button", { name: /^Project:/ }).click();
-      await page.getByRole("combobox").fill("no-matching-project");
-      await expect(page.getByRole("option", { name: "All projects", exact: true })).toBeVisible();
-      await capture("project-filter");
-      await page.getByRole("option", { name: "All projects", exact: true }).click();
-      await page.keyboard.press("Escape");
-      await expect(page.getByRole("button", { name: "New sprint", exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "New work", exact: true })).toHaveCount(0);
-      await expect(page.locator('[data-task-column="todo"]')).toBeHidden();
-      await capture("sprints-empty");
-      await page.getByRole("button", { name: "New sprint", exact: true }).click();
-      const sprint = page.getByRole("dialog", { name: "New sprint", exact: true });
-      await sprint.getByLabel("Name", { exact: true }).fill("Release confidence");
-      await expect(sprint.getByLabel("Sprint capacity (points)", { exact: true })).toBeHidden();
-      await capture("sprint-form");
-      await sprint
-        .locator("summary")
-        .filter({ hasText: /^Capacity · optional$/ })
-        .click();
-      await sprint.getByLabel("Sprint capacity (points)", { exact: true }).fill("13");
-      await capture("sprint-capacity");
-      await sprint.getByRole("button", { name: "Cancel", exact: true }).click();
-      await page.getByRole("tab", { name: "Work items", exact: true }).click();
-      await openFilter(page);
-      await page.getByRole("button", { name: /^Project:/ }).click();
-      await page.getByRole("option", { name: /^local-project / }).click();
-      await page.keyboard.press("Escape");
-      await page.getByRole("radio", { name: "List view", exact: true }).check();
-      await expect(
-        page.getByRole("button", { name: "Repair standalone packaging", exact: true }),
-      ).toBeVisible();
-      await expect(page.locator(".task-list-description")).toHaveCount(0);
-      await capture("list");
-      await page.getByRole("radio", { name: "Board view", exact: true }).check();
-      await expect(page.locator("[data-task-description]")).toHaveCount(0);
-      await capture("board");
-      const card = page.getByRole("article", { name: "Repair standalone packaging", exact: true });
-      // Click the title: the card's center can land on the status button, which opens the stop reason.
-      await card.getByRole("heading", { name: "Repair standalone packaging", exact: true }).click();
-      const detail = page.getByRole("complementary", { name: "Task details", exact: true });
-      await expect(detail).toContainText("Responsibilities");
-      await expect(detail.locator("summary").filter({ hasText: /^Error details$/ })).toBeVisible();
-      const errorDetails = detail
-        .locator("summary")
-        .filter({ hasText: /^Error details$/ })
-        .locator("..");
-      await expect(errorDetails).not.toHaveAttribute("open", "");
-      await capture("detail");
-      await errorDetails.locator("summary").click();
-      await expect(errorDetails).toHaveAttribute("open", "");
-      await capture("error-details");
-      await errorDetails.locator("summary").click();
-      const estimate = detail.getByRole("button", { name: /^Points:/ });
-      await choose(page, estimate, "3");
-      await expect(estimate).toHaveAccessibleName("Points: 3");
-      await expect(detail.getByRole("button", { name: "Save planning", exact: true })).toHaveCount(
-        0,
+      const label = page.getByText(
+        "Araştırma ortamındaki ajanların günlük çalışma süresi üst sınırı",
+        { exact: true },
       );
-      await capture("detail-planning");
-      await detail.getByRole("button", { name: "Edit title and description", exact: true }).click();
-      await expect(detail.getByLabel("Description", { exact: true })).toHaveValue(
-        /Responsibilities/,
+      await expect(label).toBeVisible();
+      const configure = page.getByRole("button", { name: "Configure", exact: true });
+      const actionBounds = await configure.boundingBox();
+      expect(actionBounds?.x).toBeGreaterThanOrEqual(0);
+      await expect(page.getByRole("region", { name: "Addresses", exact: true })).toBeVisible();
+      await mkdir("temp/verification/2026-11-13-ui-coherence/workbench", { recursive: true });
+      await page.screenshot({
+        path: `temp/verification/2026-11-13-ui-coherence/workbench/${process.env.BYCODA_UI_BEFORE ? "before" : "after"}-${width}-${theme}-${zoom}.png`,
+        fullPage: true,
+      });
+      expect(
+        await label.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+      ).toBe(true);
+      const status = page.locator(".epic-card-meta").getByText("Offline", { exact: true });
+      await expect(status).toBeVisible();
+      expect(
+        await status.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+      ).toBe(true);
+      const endpoint = page.getByText(
+        "research-development-workstation.northwind-industries-holdings.example.com",
+        { exact: true },
       );
-      await capture("inline-edit");
-      await detail.getByRole("button", { name: "Cancel", exact: true }).click();
-      await detail.getByRole("button", { name: "Close details", exact: true }).click();
-      await card.getByRole("button", { name: "More actions", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Edit", exact: true }).click();
-      const editForm = page.getByRole("dialog", { name: "Edit task", exact: true });
-      await expect(editForm.getByLabel("Description", { exact: true })).toHaveValue(
-        /Responsibilities/,
+      await expect(endpoint).toBeVisible();
+      expect(await endpoint.evaluate((element) => getComputedStyle(element).wordBreak)).not.toBe(
+        "break-all",
       );
-      await capture("task-edit");
-      await editForm.getByRole("button", { name: "Cancel", exact: true }).click();
-      await page.getByRole("button", { name: "More actions", exact: true }).first().click();
-      await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
-      await page.getByRole("checkbox", { name: "Select all results", exact: true }).check();
-      const bulk = page.getByRole("region", { name: "Selected task actions", exact: true });
-      await expect(bulk.getByRole("button", { name: /^Start\b/ })).toBeEnabled();
-      await expect(bulk.getByRole("button", { name: /^Retry\b/ })).toBeEnabled();
-      await expect(bulk.getByRole("button", { name: /^Stop\b/ })).toBeDisabled();
-      await expect(bulk.getByRole("button", { name: /^Delete\b/ })).toBeEnabled();
-      await capture("bulk-eligibility");
-      await bulk.getByRole("button", { name: /^Delete\b/ }).click();
-      const confirm = page.getByRole("dialog", { name: "Delete selected tasks", exact: true });
-      await expect(confirm).toContainText("5 are eligible");
-      await capture("delete-confirm");
-      await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
       expect(
         await page.evaluate(
-          () =>
-            (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.filter(
-              (call) => call.args.method === "tasks.delete",
-            ).length,
-        ),
-      ).toBe(0);
-      await bulk.getByRole("button", { name: "Finish selection", exact: true }).click();
-      await page.getByRole("button", { name: "New work", exact: true }).click();
-      const form = page.getByRole("dialog", { name: "New work", exact: true });
-      await form.getByLabel("Task title", { exact: true }).fill("Verify release packaging");
-      await form
-        .getByLabel("Description", { exact: true })
-        .fill(
-          "Keep the existing build pipelines.\nVerify the standalone package.\nPreserve active work and report checks.",
-        );
-      await capture("task-form");
-      await form.getByRole("button", { name: "Cancel", exact: true }).click();
-      await page.getByRole("tab", { name: "Sprints", exact: true }).click();
-      await page.getByRole("button", { name: "New sprint", exact: true }).click();
-      const createSprint = page.getByRole("dialog", { name: "New sprint", exact: true });
-      await createSprint.getByLabel("Name", { exact: true }).fill("Release confidence");
-      await createSprint.getByRole("button", { name: "Create sprint", exact: true }).click();
-      await expect(createSprint).toBeHidden();
-      await expect(
-        page.getByRole("heading", { name: "No tasks in this sprint", exact: true }),
-      ).toBeVisible();
-      await capture("sprint-selected-empty");
-      await page.getByRole("button", { name: "Browse tasks", exact: true }).click();
-      await page.getByRole("button", { name: "More actions", exact: true }).first().click();
-      await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
-      await page.getByRole("checkbox", { name: "Select all results", exact: true }).check();
-      const planning = page.getByRole("region", { name: "Planning", exact: true });
-      await planning.getByRole("button", { name: /^Sprint:/ }).click();
-      await page.getByRole("option", { name: "Release confidence", exact: true }).click();
-      await planning.getByRole("button", { name: "Apply to 5 tasks", exact: true }).click();
-      await expect(planning).toContainText("Updated 5 of 5 tasks");
-      await bulk.getByRole("button", { name: "Finish selection", exact: true }).click();
-      await page.getByRole("tab", { name: "Sprints", exact: true }).click();
-      await capture("sprint-list");
-      await page.getByRole("button", { name: /^Release confidence\b/ }).click();
-      await expect(
-        page.getByRole("article", { name: "Repair standalone packaging", exact: true }),
-      ).toBeVisible();
-      await capture("sprint-selected");
-      await page.getByRole("button", { name: "More actions", exact: true }).first().click();
-      await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
-      await page.getByRole("checkbox", { name: "Select all results", exact: true }).check();
-      await bulk.getByRole("button", { name: /^Delete\b/ }).click();
-      await page
-        .getByRole("dialog", { name: "Delete selected tasks", exact: true })
-        .getByRole("button", { name: "Delete", exact: true })
-        .click();
-      await expect(bulk.getByRole("button", { name: /^Delete\b/ })).toHaveAttribute(
-        "aria-busy",
-        "true",
-      );
-      await capture("delete-pending");
-      await page.evaluate(() =>
-        (window as unknown as { taskFixtureReleaseRemote: () => void }).taskFixtureReleaseRemote(),
-      );
-      await expect(bulk).toContainText("5 succeeded, 0 skipped, 0 failed");
-    });
-  }
-const fixture = "/tests/browser/tasks/tasks.html";
-for (const width of [1280, 800])
-  for (const theme of ["light", "dark"]) {
-    test(`shared server sprints ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.clock.install();
-      await page.goto(`${fixture}?sprints&sharedServers`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const captures = "temp/verification/tasks-shared-20261114";
-      await mkdir(captures, { recursive: true });
-      const capture = async (state: string) => {
-        expect(
-          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
-        ).toBe(true);
-        await page.screenshot({
-          path: `${captures}/${width}-${theme}-${state}.png`,
-          animations: "disabled",
-        });
-      };
-      await openFilter(page);
-      await expect(
-        page.getByRole("button", { name: "Project: All projects", exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Server: All servers", exact: true }),
-      ).toBeVisible();
-      await capture("tasks-all-servers");
-      await page.keyboard.press("Escape");
-      await expect(page.getByRole("button", { name: "Running · 1", exact: true })).toBeVisible();
-      await page.getByRole("tab", { name: "Sprints", exact: true }).click();
-      await expect(page.getByRole("button", { name: /^Desktop sprint\b/ })).toBeVisible();
-      await expect(page.getByRole("button", { name: /^Mac sprint\b/ })).toBeVisible();
-      await capture("sprint-catalog");
-      await openFilter(page);
-      await page.getByRole("button", { name: "Server: All servers", exact: true }).click();
-      await page.getByRole("option", { name: "Demo MacBook", exact: true }).click();
-      await page.keyboard.press("Escape");
-      await expect(page.getByRole("button", { name: /^Desktop sprint\b/ })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: /^Mac sprint\b/ })).toBeVisible();
-      await capture("sprint-server-filter");
-      await openFilter(page);
-      const filters = page.getByRole("dialog", { name: "Filter", exact: true });
-      await filters.getByRole("button", { name: /^Status:/ }).click();
-      await page.getByRole("option", { name: "Done", exact: true }).click();
-      await expect(
-        filters.getByRole("button", { name: "Server: Demo MacBook", exact: true }),
-      ).toBeVisible();
-      await page.getByRole("button", { name: "Reset filters", exact: true }).click();
-      await openFilter(page);
-      await expect(
-        filters.getByRole("button", { name: "Server: All servers", exact: true }),
-      ).toBeVisible();
-      await choose(page, filters.getByRole("button", { name: /^Server:/ }), "Demo MacBook");
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: /^Mac sprint\b/ }).click();
-      await expect(page.getByRole("heading", { name: "Mac sprint", exact: true })).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "MacBook checkout", exact: true }),
-      ).toBeVisible();
-      await page.getByRole("button", { name: "Start sprint", exact: true }).click();
-      await expect(page.locator('[data-sprint-state="active"]')).toBeVisible();
-      expect(
-        await page.evaluate(() =>
-          (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.some(
-            (call) =>
-              call.args.method === "sprints.start" && call.args.machineId === "machine-remote",
-          ),
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
         ),
       ).toBe(true);
-      await capture("remote-sprint");
-      await expect(page.getByRole("button", { name: /^Running ·/ })).toHaveCount(0);
-      const sprints = page.getByRole("region", { name: "Sprints", exact: true });
-      await sprints.getByRole("button", { name: "New sprint", exact: true }).click();
-      const form = page.getByRole("dialog", { name: "New sprint", exact: true });
-      await form.getByLabel("Name", { exact: true }).fill("Shared rollout");
-      await form.getByRole("button", { name: /^Projects:/ }).click();
-      const desktopProject = page.getByRole("option", {
-        name: /local-project.*Renamed development PC/,
+      await page.getByRole("radio", { name: "Demo data", exact: true }).click();
+      await expect(page.getByText("Daily agent time", { exact: true })).toBeVisible();
+      await expect(page.locator(".epic-card-meta")).not.toContainText("Offline");
+    });
+  }
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`stalled worker stays running with a diagnostic ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openTasks(page, `${fixture}?stalled`);
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await mkdir("temp/verification/assistant-assistant-stalls", { recursive: true });
+    const card = page.getByRole("article", { name: "Inspect delayed worker", exact: true });
+    await expect(card.getByText("Running · no recent output", { exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-board.png`,
+    });
+    await page.getByRole("radio", { name: "List view", exact: true }).click();
+    await expect(page.getByText("Running · no recent output", { exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-list.png`,
+    });
+    await page.getByRole("button", { name: "Inspect delayed worker", exact: true }).click();
+    const details = page.getByRole("complementary", { name: "Task details", exact: true });
+    await expect(details.locator("[data-task-status-line=stalled]")).toContainText(
+      "The task is still running.",
+    );
+    await expect(details.getByText("Running · no recent output", { exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-detail.png`,
+    });
+    await openTasks(page, `${fixture}?stalled&cleared`);
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await expect(page.getByText("Running · no recent output", { exact: true })).toHaveCount(0);
+    await page.screenshot({
+      path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-cleared.png`,
+    });
+  });
+}
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`suspended merge preferences require review in forms at ${width}px ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openTasks(page, `${fixture}?boardControls&renewedApprovalSettings&suspendedForms`);
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await mkdir("temp/verification/s5", { recursive: true });
+    for (const kind of ["task", "goal"] as const) {
+      await openCreate(page, kind);
+      const form = formDialog(page, `New ${kind === "goal" ? "plan" : "task"}`);
+      await openOptions(form);
+      await expect(form.getByText("Merge automatically", { exact: true })).toHaveCount(0);
+      await page.screenshot({
+        path: `temp/verification/s5/${kind}-suspended-merge-${width}-${theme}.png`,
+        animations: "disabled",
       });
-      const macProject = page.getByRole("option", { name: /remote-project.*Demo MacBook/ });
-      await desktopProject.click();
-      await macProject.click();
-      await expect(desktopProject).toHaveAttribute("aria-selected", "true");
-      await expect(macProject).toHaveAttribute("aria-selected", "true");
-      await capture("sprint-project-servers");
-      await page.keyboard.press("Escape");
-      await form
-        .locator("summary")
-        .filter({ hasText: /^Capacity · optional$/ })
-        .click();
-      await expect(form).toContainText("Points are not hours and do not limit running tasks.");
-      await capture("sprint-estimates");
       await form.getByRole("button", { name: "Cancel", exact: true }).click();
-      await page.getByRole("button", { name: "All sprints", exact: true }).click();
-      await openFilter(page);
-      await choose(page, page.getByRole("button", { name: /^Server:/ }), "All servers");
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "New sprint", exact: true }).click();
-      const saveOn = page.getByRole("dialog", { name: "New sprint", exact: true });
-      await choose(
-        page,
-        saveOn.getByRole("button", { name: /^Save on:/ }),
-        "Renamed development PC",
-      );
-      await saveOn.getByRole("button", { name: "Cancel", exact: true }).click();
-      await expect(page.getByRole("button", { name: /^Desktop sprint\b/ })).toBeVisible();
-      await page.evaluate(() =>
-        (
-          window as unknown as { taskFixtureDisconnectSprintServer: () => void }
-        ).taskFixtureDisconnectSprintServer(),
-      );
-      await page.clock.fastForward(16_000);
-      // Sprints are grouped by state; the state badge heads the group, not each row.
-      const activeSprints = page.getByRole("region", { name: "Active", exact: true });
-      await expect(activeSprints.locator('[data-sprint-state="active"]')).toBeVisible();
-      const offlineSprint = activeSprints.getByRole("button", { name: /^Mac sprint\b/ });
-      await expect(offlineSprint).toBeDisabled();
-      await expect(page.getByRole("button", { name: /^Desktop sprint\b/ })).toBeEnabled();
-      await expect(page.getByText(/Fixture sprint server offline/)).toBeVisible();
-      await capture("sprint-server-offline");
-    });
-  }
-for (const width of [1280, 800])
-  for (const theme of ["light", "dark"]) {
-    test(`task action recovery ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `${fixture}?boardControls&tasksUx&tasksActions&taskDeleteError&epicDeleteError`,
-      );
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const capture = async (state: string) => {
-        await page.screenshot({
-          path: `temp/verification/tasks-actions-20261114/${width}-${theme}-${state}.png`,
-          animations: "disabled",
-        });
-      };
-      await openFilter(page);
-      await page.getByRole("button", { name: /^Project:/ }).click();
-      const allProjects = page.getByRole("option", { name: "All projects", exact: true });
-      await page.getByRole("listbox").evaluate((list) => {
-        list.scrollTop = list.scrollHeight;
-      });
-      await expect(allProjects).toBeInViewport();
-      await capture("projects-scrolled");
-      await allProjects.click();
-      await page.keyboard.press("Escape");
-      // The list shows an epic as a parent row; the board keeps its full card.
-      await page.getByRole("radio", { name: "Board view", exact: true }).check();
-      await openEpics(page);
-      const epic = page.getByRole("article", { name: "Mobile workspace refresh", exact: true });
-      await expect(epic).toBeVisible();
-      const details = epic.locator("summary", { hasText: "Details" });
-      await expect(details).toHaveAttribute("aria-expanded", "false");
-      await expect(epic.getByText("Final epic acceptance", { exact: true })).toBeHidden();
-      await capture("epic-collapsed");
-      await details.click();
-      await expect(epic.getByText("Run usage", { exact: true })).toBeVisible();
-      await capture("epic-details");
-      await epic.getByRole("button", { name: "More actions", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
-      const epicConfirm = page.getByRole("dialog", { name: "Delete epic", exact: true });
-      await epicConfirm.getByRole("button", { name: "Delete", exact: true }).click();
-      await expect(epicConfirm).toContainText("Stop this epic’s running tasks before deleting it.");
-      await expect(epic).toBeVisible();
-      await capture("epic-delete-error");
-      await epicConfirm.getByRole("button", { name: "Delete", exact: true }).click();
-      await expect(epicConfirm).toBeHidden();
-      await expect(epic).toHaveCount(0);
-      await page.getByRole("radio", { name: "Board view", exact: true }).check();
-      const task = page.getByRole("article", { name: "Repair standalone packaging", exact: true });
-      await task.getByRole("button", { name: "More actions", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
-      const taskConfirm = page.getByRole("dialog", { name: "Delete task", exact: true });
-      await taskConfirm.getByRole("button", { name: "Delete", exact: true }).click();
-      await expect(taskConfirm).toContainText("The machine disconnected during deletion.");
-      await expect(task).toBeVisible();
-      await capture("task-delete-error");
-      await taskConfirm.getByRole("button", { name: "Delete", exact: true }).click();
-      await expect(taskConfirm).toBeHidden();
-      await expect(task).toHaveCount(0);
-    });
-  }
-for (const width of [1280, 800])
-  for (const theme of ["light", "dark"])
-    for (const zoom of [1, 2]) {
-      test(`workbench critical labels stay readable ${width} ${theme} zoom ${zoom}`, async ({
-        page,
-      }) => {
-        await page.setViewportSize({ width, height: 900 });
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.goto(`${fixture}?uiCoherence&data=worst&rtl`);
-        await page.evaluate(
-          ({ light, scale }) => {
-            document.documentElement.classList.toggle("theme-light", light);
-            document.documentElement.style.zoom = String(scale);
-          },
-          { light: theme === "light", scale: zoom },
-        );
-        const label = page.getByText(
-          "Araştırma ortamındaki ajanların günlük çalışma süresi üst sınırı",
-          { exact: true },
-        );
-        await expect(label).toBeVisible();
-        const configure = page.getByRole("button", { name: "Configure", exact: true });
-        const actionBounds = await configure.boundingBox();
-        expect(actionBounds?.x).toBeGreaterThanOrEqual(0);
-        await expect(page.getByRole("region", { name: "Addresses", exact: true })).toBeVisible();
-        await mkdir("temp/verification/2026-11-13-ui-coherence/workbench", { recursive: true });
-        await page.screenshot({
-          path: `temp/verification/2026-11-13-ui-coherence/workbench/${process.env.BYCODA_UI_BEFORE ? "before" : "after"}-${width}-${theme}-${zoom}.png`,
-          fullPage: true,
-        });
-        expect(
-          await label.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
-        ).toBe(true);
-        const status = page.locator(".epic-card-meta").getByText("Offline", { exact: true });
-        await expect(status).toBeVisible();
-        expect(
-          await status.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
-        ).toBe(true);
-        const endpoint = page.getByText(
-          "research-development-workstation.northwind-industries-holdings.example.com",
-          { exact: true },
-        );
-        await expect(endpoint).toBeVisible();
-        expect(await endpoint.evaluate((element) => getComputedStyle(element).wordBreak)).not.toBe(
-          "break-all",
-        );
-        expect(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
-          ),
-        ).toBe(true);
-        await page.getByRole("radio", { name: "Demo data", exact: true }).click();
-        await expect(page.getByText("Daily agent time", { exact: true })).toBeVisible();
-        await expect(page.locator(".epic-card-meta")).not.toContainText("Offline");
-      });
     }
-for (const width of [1280, 800])
-  for (const theme of ["light", "dark"]) {
-    test(`stalled worker stays running with a diagnostic ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await openTasks(page, `${fixture}?stalled`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await mkdir("temp/verification/assistant-assistant-stalls", { recursive: true });
-      const card = page.getByRole("article", { name: "Inspect delayed worker", exact: true });
-      await expect(card.getByText("Running · no recent output", { exact: true })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-board.png`,
-      });
-      await page.getByRole("radio", { name: "List view", exact: true }).click();
-      await expect(page.getByText("Running · no recent output", { exact: true })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-list.png`,
-      });
-      await page.getByRole("button", { name: "Inspect delayed worker", exact: true }).click();
-      const details = page.getByRole("complementary", { name: "Task details", exact: true });
-      await expect(details.locator("[data-task-status-line=stalled]")).toContainText(
-        "The task is still running.",
-      );
-      await expect(details.getByText("Running · no recent output", { exact: true })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-detail.png`,
-      });
-      await openTasks(page, `${fixture}?stalled&cleared`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await expect(page.getByText("Running · no recent output", { exact: true })).toHaveCount(0);
-      await page.screenshot({
-        path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-cleared.png`,
-      });
+    await openEpics(page);
+    await openEpicSettings(page);
+    const settings = formDialog(page, "Edit epic settings");
+    await openOptions(settings);
+    await expect(settings.getByText("Merge automatically", { exact: true })).toHaveCount(0);
+    await settings.getByRole("button", { name: "About epic settings" }).click();
+    await expect(page.getByText(/Delivery requires approval/)).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/s5/epic-settings-suspended-merge-${width}-${theme}.png`,
+      animations: "disabled",
     });
-  }
-for (const width of [1280, 800])
-  for (const theme of ["light", "dark"]) {
-    test(`suspended merge preferences require review in forms at ${width}px ${theme}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 1000 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await openTasks(page, `${fixture}?boardControls&renewedApprovalSettings&suspendedForms`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await mkdir("temp/verification/s5", { recursive: true });
-      for (const kind of ["task", "goal"] as const) {
-        await openCreate(page, kind);
-        const form = formDialog(page, `New ${kind === "goal" ? "plan" : "task"}`);
-        await openOptions(form);
-        await expect(form.getByText("Merge automatically", { exact: true })).toHaveCount(0);
-        await page.screenshot({
-          path: `temp/verification/s5/${kind}-suspended-merge-${width}-${theme}.png`,
-          animations: "disabled",
-        });
-        await form.getByRole("button", { name: "Cancel", exact: true }).click();
-      }
-      await openEpics(page);
-      await openEpicSettings(page);
-      const settings = formDialog(page, "Edit epic settings");
-      await openOptions(settings);
-      await expect(settings.getByText("Merge automatically", { exact: true })).toHaveCount(0);
-      await settings.getByRole("button", { name: "About epic settings" }).click();
-      await expect(page.getByText(/Delivery requires approval/)).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/s5/epic-settings-suspended-merge-${width}-${theme}.png`,
-        animations: "disabled",
-      });
-      await page.keyboard.press("Escape");
-      await settings.getByRole("button", { name: "Cancel", exact: true }).click();
-      await page.getByRole("tab", { name: "Automations", exact: true }).click();
-      await page.getByRole("button", { name: "Add steward", exact: true }).click();
-      const steward = formDialog(page, "New steward");
-      await openOptions(steward);
-      await expect(steward.getByText("Merge automatically", { exact: true })).toHaveCount(0);
-      await page.screenshot({
-        path: `temp/verification/s5/steward-suspended-merge-${width}-${theme}.png`,
-        animations: "disabled",
-      });
+    await page.keyboard.press("Escape");
+    await settings.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole("tab", { name: "Automations", exact: true }).click();
+    await page.getByRole("button", { name: "Add steward", exact: true }).click();
+    const steward = formDialog(page, "New steward");
+    await openOptions(steward);
+    await expect(steward.getByText("Merge automatically", { exact: true })).toHaveCount(0);
+    await page.screenshot({
+      path: `temp/verification/s5/steward-suspended-merge-${width}-${theme}.png`,
+      animations: "disabled",
     });
-  }
-for (const width of [1280, 800])
-  for (const theme of ["light", "dark"]) {
-    test(`managed task list keeps completion and delivery visible at ${width}px ${theme}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await openTasks(page, `${fixture}?managedDelivery`);
-      await page.getByRole("radio", { name: "List view", exact: true }).click();
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const list = page.getByRole("list", { name: "Tasks", exact: true });
-      await expect(list).toContainText("Implementation finished · Not delivered");
-      await expect(list).toContainText("renew approval");
-      await mkdir("temp/verification/s5", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/s5/tasks-list-delivery-${width}-${theme}.png`,
-        animations: "disabled",
-      });
-      await list
-        .getByRole("button", { name: "Finished implementation awaiting delivery", exact: true })
-        .focus();
-      await page.keyboard.press("Enter");
-      const detail = page.getByRole("complementary", { name: "Task details", exact: true });
-      await openDetailDisclosure(detail);
-      await expect(detail.getByText("Not delivered", { exact: true })).toBeVisible();
+  });
+}
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`managed task list keeps completion and delivery visible at ${width}px ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openTasks(page, `${fixture}?managedDelivery`);
+    await page.getByRole("radio", { name: "List view", exact: true }).click();
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const list = page.getByRole("list", { name: "Tasks", exact: true });
+    await expect(list).toContainText("Implementation finished · Not delivered");
+    await expect(list).toContainText("renew approval");
+    await mkdir("temp/verification/s5", { recursive: true });
+    await page.screenshot({
+      path: `temp/verification/s5/tasks-list-delivery-${width}-${theme}.png`,
+      animations: "disabled",
     });
-  }
-for (const width of [1280, 800])
-  for (const theme of ["light", "dark"]) {
-    test(`managed tasks separate completion and approval at ${width}px ${theme}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await openTasks(page, `${fixture}?managedDelivery`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const task = page.getByRole("article", {
-        name: "Finished implementation awaiting delivery",
-        exact: true,
-      });
-      // Exceptional state leads the card; completion and delivery details live in the detail panel.
-      await expect(task).toContainText(
-        "Automatic merge is suspended. Review changes to renew approval.",
-      );
-      await expect(task.getByRole("button", { name: "Review changes", exact: true })).toBeVisible();
-      await mkdir("temp/verification/i2a", { recursive: true });
-      await task.scrollIntoViewIfNeeded();
-      await page.screenshot({
-        path: `temp/verification/i2a/tasks-delivery-${width}-${theme}.png`,
-        animations: "disabled",
-      });
-      await task.click();
-      const details = page.getByRole("complementary", { name: "Task details", exact: true });
-      await openDetailDisclosure(details);
-      await expect(details.getByText("Completion", { exact: true })).toBeVisible();
-      await expect(details.getByText("Not delivered", { exact: true })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/i2a/task-detail-delivery-${width}-${theme}.png`,
-        animations: "disabled",
-      });
-      await details.getByRole("button", { name: "More actions", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Mark finished", exact: true }).click();
-      const calls = () =>
-        page.evaluate(
-          () => (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls,
-        );
-      await expect
-        .poll(async () => (await calls()).some((call) => call.args.method === "workspaces.finish"))
-        .toBe(true);
-      expect((await calls()).some((call) => call.args.method === "tasks.move")).toBe(false);
+    await list
+      .getByRole("button", { name: "Finished implementation awaiting delivery", exact: true })
+      .focus();
+    await page.keyboard.press("Enter");
+    const detail = page.getByRole("complementary", { name: "Task details", exact: true });
+    await openDetailDisclosure(detail);
+    await expect(detail.getByText("Not delivered", { exact: true })).toBeVisible();
+  });
+}
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`managed tasks separate completion and approval at ${width}px ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openTasks(page, `${fixture}?managedDelivery`);
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const task = page.getByRole("article", {
+      name: "Finished implementation awaiting delivery",
+      exact: true,
     });
-  }
-for (const width of [800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`task operations visual acceptance ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await openTasks(page, `${fixture}?boardControls&visualSteward`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const captures = "temp/verification/work-management/stewards";
-      await mkdir(captures, { recursive: true });
-      await page.getByRole("tab", { name: "Automations", exact: true }).click();
-      const stewards = page.getByRole("region", { name: "Stewards", exact: true });
-      await expect(stewards.getByRole("article")).toBeVisible();
-      await expect(
-        stewards.getByRole("button", { name: "Suggestions", exact: true }),
-      ).toBeVisible();
-      await page.screenshot({
-        path: `${captures}/${theme}-${width}-stewards.png`,
-        animations: "disabled",
-      });
-      // The count chips belong to Work items.
-      await page.getByRole("tab", { name: "Work items", exact: true }).click();
-      const counts = page.getByRole("region", { name: "Task counts", exact: true });
-      await expect(counts).toBeVisible();
-      await counts.getByRole("button", { name: /^Agent time today ·/ }).click();
-      const breakdown = page.getByRole("dialog", { name: "Agent time today", exact: true });
-      await expect(breakdown).toBeVisible();
-      await page.screenshot({
-        path: `${captures}/${theme}-${width}-counts.png`,
-        animations: "disabled",
-      });
+    // Exceptional state leads the card; completion and delivery details live in the detail panel.
+    await expect(task).toContainText(
+      "Automatic merge is suspended. Review changes to renew approval.",
+    );
+    await expect(task.getByRole("button", { name: "Review changes", exact: true })).toBeVisible();
+    await mkdir("temp/verification/i2a", { recursive: true });
+    await task.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: `temp/verification/i2a/tasks-delivery-${width}-${theme}.png`,
+      animations: "disabled",
     });
-  }
+    await task.click();
+    const details = page.getByRole("complementary", { name: "Task details", exact: true });
+    await openDetailDisclosure(details);
+    await expect(details.getByText("Completion", { exact: true })).toBeVisible();
+    await expect(details.getByText("Not delivered", { exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/i2a/task-detail-delivery-${width}-${theme}.png`,
+      animations: "disabled",
+    });
+    await details.getByRole("button", { name: "More actions", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Mark finished", exact: true }).click();
+    const calls = () =>
+      page.evaluate(() => (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls);
+    await expect
+      .poll(async () => (await calls()).some((call) => call.args.method === "workspaces.finish"))
+      .toBe(true);
+    expect((await calls()).some((call) => call.args.method === "tasks.move")).toBe(false);
+  });
+}
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`task operations visual acceptance ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openTasks(page, `${fixture}?boardControls&visualSteward`);
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const captures = "temp/verification/work-management/stewards";
+    await mkdir(captures, { recursive: true });
+    await page.getByRole("tab", { name: "Automations", exact: true }).click();
+    const stewards = page.getByRole("region", { name: "Stewards", exact: true });
+    await expect(stewards.getByRole("article")).toBeVisible();
+    await expect(stewards.getByRole("button", { name: "Suggestions", exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `${captures}/${theme}-${width}-stewards.png`,
+      animations: "disabled",
+    });
+    // The count chips belong to Work items.
+    await page.getByRole("tab", { name: "Work items", exact: true }).click();
+    const counts = page.getByRole("region", { name: "Task counts", exact: true });
+    await expect(counts).toBeVisible();
+    await counts.getByRole("button", { name: /^Agent time today ·/ }).click();
+    const breakdown = page.getByRole("dialog", { name: "Agent time today", exact: true });
+    await expect(breakdown).toBeVisible();
+    await page.screenshot({
+      path: `${captures}/${theme}-${width}-counts.png`,
+      animations: "disabled",
+    });
+  });
+}
 /** Choose all projects and Board view for cases that exercise the board across projects. */
 async function openTasks(page: Page, url: string) {
   await page.goto(url);
@@ -1115,86 +1093,77 @@ for (const state of ["finalPending", "finalFailure"] as const) {
   }
 }
 
-for (const width of [390, 1440]) {
-  for (const theme of ["light", "dark"] as const) {
-    test(`acceptance evidence stays inspectable at ${width}px in ${theme} theme`, async ({
-      page,
-    }, testInfo) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
-      await openTasks(page, `${fixture}?boardControls&acceptanceEvidence`);
+for (const { theme, width } of themeByWidth([390, 1440])) {
+  test(`acceptance evidence stays inspectable at ${width}px in ${theme} theme`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await openTasks(page, `${fixture}?boardControls&acceptanceEvidence`);
+    await page.evaluate(
+      (selected) => document.documentElement.classList.toggle("theme-light", selected === "light"),
+      theme,
+    );
+    // Click the title: the card's centre can land on its status button, which opens the
+    // failure dialog instead of the detail panel when the text wraps differently.
+    await page
+      .getByRole("article", { name: "Completed task", exact: true })
+      .getByRole("heading", { name: "Completed task", exact: true })
+      .click();
+    const details = page.getByRole("complementary", { name: "Task details", exact: true });
+    await expect(details).toBeVisible();
+    const summary = details.locator("summary").filter({ hasText: "Acceptance evidence" });
+    await expect(summary).toContainText("1/2 verified");
+    await expect(summary).toContainText("1 unresolved");
+    const evidence = summary.locator("..");
+    await expect(evidence).not.toHaveAttribute("open", "");
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    await expect(evidence).toHaveAttribute("open", "");
+    await expect(summary).toBeFocused();
+    await expect(evidence.locator('[data-acceptance-verdict="verified"]')).toHaveCount(1);
+    await expect(evidence.locator('[data-acceptance-verdict="unresolved"]')).toHaveCount(1);
+    await expect(evidence).toContainText("Physical-device acceptance has not been performed.");
+    const help = evidence.getByRole("button", { name: "Help", exact: true });
+    await help.click();
+    await expect(page.getByRole("dialog", { name: "Help", exact: true })).toContainText(
+      "Recorded reviewer evidence. Files may have changed since this review.",
+    );
+    await help.click();
+    await expect(evidence.locator("time")).toHaveAttribute("datetime", "2026-10-24T09:30:00.000Z");
+    await expect(
+      evidence.getByRole("button", { name: "Open review session", exact: true }),
+    ).toBeVisible();
+    await expect(evidence).toContainText("javascript:window.acceptanceEvidenceExecuted=true");
+    await expect(evidence).toContainText('<img src="invalid"');
+    await expect(evidence.locator("a, script, img")).toHaveCount(0);
+    expect(
       await page.evaluate(
-        (selected) =>
-          document.documentElement.classList.toggle("theme-light", selected === "light"),
-        theme,
-      );
-      // Click the title: the card's centre can land on its status button, which opens the
-      // failure dialog instead of the detail panel when the text wraps differently.
-      await page
-        .getByRole("article", { name: "Completed task", exact: true })
-        .getByRole("heading", { name: "Completed task", exact: true })
-        .click();
-      const details = page.getByRole("complementary", { name: "Task details", exact: true });
-      await expect(details).toBeVisible();
-      const summary = details.locator("summary").filter({ hasText: "Acceptance evidence" });
-      await expect(summary).toContainText("1/2 verified");
-      await expect(summary).toContainText("1 unresolved");
-      const evidence = summary.locator("..");
-      await expect(evidence).not.toHaveAttribute("open", "");
-      await summary.focus();
-      await page.keyboard.press("Enter");
-      await expect(evidence).toHaveAttribute("open", "");
-      await expect(summary).toBeFocused();
-      await expect(evidence.locator('[data-acceptance-verdict="verified"]')).toHaveCount(1);
-      await expect(evidence.locator('[data-acceptance-verdict="unresolved"]')).toHaveCount(1);
-      await expect(evidence).toContainText("Physical-device acceptance has not been performed.");
-      const help = evidence.getByRole("button", { name: "Help", exact: true });
-      await help.click();
-      await expect(page.getByRole("dialog", { name: "Help", exact: true })).toContainText(
-        "Recorded reviewer evidence. Files may have changed since this review.",
-      );
-      await help.click();
-      await expect(evidence.locator("time")).toHaveAttribute(
-        "datetime",
-        "2026-10-24T09:30:00.000Z",
-      );
-      await expect(
-        evidence.getByRole("button", { name: "Open review session", exact: true }),
-      ).toBeVisible();
-      await expect(evidence).toContainText("javascript:window.acceptanceEvidenceExecuted=true");
-      await expect(evidence).toContainText('<img src="invalid"');
-      await expect(evidence.locator("a, script, img")).toHaveCount(0);
-      expect(
-        await page.evaluate(
-          () =>
-            (window as unknown as { acceptanceEvidenceExecuted?: boolean })
-              .acceptanceEvidenceExecuted,
-        ),
-      ).toBeUndefined();
-      expect(await evidence.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-      expect(await details.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-      ).toBe(true);
-      const bounds = await details.boundingBox();
-      expect(bounds!.x).toBeGreaterThanOrEqual(0);
-      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
-      const captures = resolve("temp/verification/2026-10-24-task-evidence");
-      await mkdir(captures, { recursive: true });
-      await evidence.locator('[data-acceptance-verdict="unresolved"]').scrollIntoViewIfNeeded();
-      await page.screenshot({
-        path: resolve(
-          captures,
-          `acceptance-evidence-${testInfo.project.name}-${width}-${theme}.png`,
-        ),
-        animations: "disabled",
-      });
-      await summary.focus();
-      await page.keyboard.press("Space");
-      await expect(evidence).not.toHaveAttribute("open", "");
-      await expect(summary).toBeFocused();
+        () =>
+          (window as unknown as { acceptanceEvidenceExecuted?: boolean })
+            .acceptanceEvidenceExecuted,
+      ),
+    ).toBeUndefined();
+    expect(await evidence.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    expect(await details.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    const bounds = await details.boundingBox();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+    const captures = resolve("temp/verification/2026-10-24-task-evidence");
+    await mkdir(captures, { recursive: true });
+    await evidence.locator('[data-acceptance-verdict="unresolved"]').scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: resolve(captures, `acceptance-evidence-${testInfo.project.name}-${width}-${theme}.png`),
+      animations: "disabled",
     });
-  }
+    await summary.focus();
+    await page.keyboard.press("Space");
+    await expect(evidence).not.toHaveAttribute("open", "");
+    await expect(summary).toBeFocused();
+  });
 }
 
 test("bulk cleanup uses one confirmation, preserves code and retries only failed deletions", async ({
@@ -1277,57 +1246,55 @@ test("compact epic filters retain scope, reset and keyboard menu focus", async (
   await expect(deliveryMenu).toBeFocused();
 });
 
-for (const width of [390, 768, 1440]) {
-  for (const theme of ["light", "dark"]) {
-    test(`existing epic settings at ${width}px in ${theme} theme`, async ({ page }, testInfo) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await openTasks(page, `${fixture}?boardControls&renewedApprovalSettings`);
-      await page.evaluate(
-        (theme) => document.documentElement.classList.toggle("theme-light", theme === "light"),
-        theme,
-      );
-      const edit = await openEpicSettings(page);
-      const form = formDialog(page, "Edit epic settings");
-      await expect(form).toBeVisible();
-      const about = form.getByRole("button", { name: "About epic settings" });
-      await about.click();
-      await expect(page.getByText(/Applies to existing unfinished tasks/)).toBeVisible();
-      // Toggle it closed instead of Escape: an Escape that beats the popover's key handler also
-      // closes the dialog underneath, which is not what this test is about.
-      await about.click();
-      await expect(page.getByText(/Applies to existing unfinished tasks/)).toBeHidden();
-      await openOptions(form);
-      await form
-        .getByRole("spinbutton", { name: "Concurrent tasks in this epic", exact: true })
-        .fill("3");
-      await choose(page, form.getByRole("button", { name: /^Time limit:/ }), "30 minutes");
-      const bounds = await form.boundingBox();
-      expect(bounds!.x).toBeGreaterThanOrEqual(0);
-      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
-      await page.screenshot({
-        path: testInfo.outputPath("epic-settings.png"),
-        animations: "disabled",
-      });
-      await form.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(form).toHaveCount(0);
-      const changes = await page.evaluate(() =>
-        (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.filter(
-          (call) => call.args.method === "epics.update",
-        ),
-      );
-      expect(changes).toHaveLength(1);
-      expect(changes[0].args).toMatchObject({
-        machineId: "machine-local",
-        params: {
-          epicId: "controls-epic",
-          expectedUpdatedAt: 1,
-          settings: { autoMerge: true, maxRunningTasks: 3, maxRunMinutes: 30 },
-        },
-      });
-      await expect(edit).toBeFocused();
+for (const { theme, width } of themeByWidth([390, 768, 1440])) {
+  test(`existing epic settings at ${width}px in ${theme} theme`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openTasks(page, `${fixture}?boardControls&renewedApprovalSettings`);
+    await page.evaluate(
+      (theme) => document.documentElement.classList.toggle("theme-light", theme === "light"),
+      theme,
+    );
+    const edit = await openEpicSettings(page);
+    const form = formDialog(page, "Edit epic settings");
+    await expect(form).toBeVisible();
+    const about = form.getByRole("button", { name: "About epic settings" });
+    await about.click();
+    await expect(page.getByText(/Applies to existing unfinished tasks/)).toBeVisible();
+    // Toggle it closed instead of Escape: an Escape that beats the popover's key handler also
+    // closes the dialog underneath, which is not what this test is about.
+    await about.click();
+    await expect(page.getByText(/Applies to existing unfinished tasks/)).toBeHidden();
+    await openOptions(form);
+    await form
+      .getByRole("spinbutton", { name: "Concurrent tasks in this epic", exact: true })
+      .fill("3");
+    await choose(page, form.getByRole("button", { name: /^Time limit:/ }), "30 minutes");
+    const bounds = await form.boundingBox();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+    await page.screenshot({
+      path: testInfo.outputPath("epic-settings.png"),
+      animations: "disabled",
     });
-  }
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(form).toHaveCount(0);
+    const changes = await page.evaluate(() =>
+      (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.filter(
+        (call) => call.args.method === "epics.update",
+      ),
+    );
+    expect(changes).toHaveLength(1);
+    expect(changes[0].args).toMatchObject({
+      machineId: "machine-local",
+      params: {
+        epicId: "controls-epic",
+        expectedUpdatedAt: 1,
+        settings: { autoMerge: true, maxRunningTasks: 3, maxRunMinutes: 30 },
+      },
+    });
+    await expect(edit).toBeFocused();
+  });
 }
 
 test("execution mode is selectable in task and epic dialogs", async ({ page }, testInfo) => {
@@ -2012,50 +1979,48 @@ test("task worker, running reviewer and retained attempts navigate to their own 
   }
 });
 
-for (const width of [390, 768, 1440]) {
-  for (const theme of ["light", "dark"]) {
-    test(`redesigned task board previews and secondary actions at ${width}px ${theme}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await openTasks(page, `${fixture}?boardControls&uiFilters`);
-      await page.evaluate(
-        (theme) => document.documentElement.classList.toggle("theme-light", theme === "light"),
-        theme,
-      );
-      const complete = page.getByRole("article", { name: "Completed task", exact: true });
-      await complete.scrollIntoViewIfNeeded();
-      const actions = complete.getByRole("button", { name: "More actions", exact: true });
-      await actions.click();
-      await expect(page.getByRole("menuitem", { name: "Delete", exact: true })).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(actions).toBeFocused();
-      await complete.locator("button[data-task-status-line]").click();
-      const error = page.getByRole("dialog", { name: "Task details", exact: true });
-      await expect(error).toContainText("The project has uncommitted changes.");
-      await page.keyboard.press("Escape");
-      await taskMenuAction(page, complete, "Open worker session");
-      const sheet = page.getByRole("dialog", { name: "Preview completed-worker", exact: true });
-      await expect(sheet).toContainText("Task transcript preview on its original host.");
-      await expect(
-        sheet.getByRole("button", { name: "Open in Sessions", exact: true }),
-      ).toBeVisible();
-      expect(await page.evaluate(() => (window as any).taskFixtureOpenedSessions)).toEqual([]);
-      const box = (await sheet.boundingBox())!;
-      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
-      await page.screenshot({
-        animations: "disabled",
-        path: resolve("temp/verification/2026-10-18-tasks-redesign", `sheet-${width}-${theme}.png`),
-      });
-      await page.keyboard.press("Escape");
-      await expect(actions).toBeFocused();
-      await page.screenshot({
-        animations: "disabled",
-        path: resolve("temp/verification/2026-10-18-tasks-redesign", `board-${width}-${theme}.png`),
-      });
+for (const { theme, width } of themeByWidth([390, 768, 1440])) {
+  test(`redesigned task board previews and secondary actions at ${width}px ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openTasks(page, `${fixture}?boardControls&uiFilters`);
+    await page.evaluate(
+      (theme) => document.documentElement.classList.toggle("theme-light", theme === "light"),
+      theme,
+    );
+    const complete = page.getByRole("article", { name: "Completed task", exact: true });
+    await complete.scrollIntoViewIfNeeded();
+    const actions = complete.getByRole("button", { name: "More actions", exact: true });
+    await actions.click();
+    await expect(page.getByRole("menuitem", { name: "Delete", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(actions).toBeFocused();
+    await complete.locator("button[data-task-status-line]").click();
+    const error = page.getByRole("dialog", { name: "Task details", exact: true });
+    await expect(error).toContainText("The project has uncommitted changes.");
+    await page.keyboard.press("Escape");
+    await taskMenuAction(page, complete, "Open worker session");
+    const sheet = page.getByRole("dialog", { name: "Preview completed-worker", exact: true });
+    await expect(sheet).toContainText("Task transcript preview on its original host.");
+    await expect(
+      sheet.getByRole("button", { name: "Open in Sessions", exact: true }),
+    ).toBeVisible();
+    expect(await page.evaluate(() => (window as any).taskFixtureOpenedSessions)).toEqual([]);
+    const box = (await sheet.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+    await page.screenshot({
+      animations: "disabled",
+      path: resolve("temp/verification/2026-10-18-tasks-redesign", `sheet-${width}-${theme}.png`),
     });
-  }
+    await page.keyboard.press("Escape");
+    await expect(actions).toBeFocused();
+    await page.screenshot({
+      animations: "disabled",
+      path: resolve("temp/verification/2026-10-18-tasks-redesign", `board-${width}-${theme}.png`),
+    });
+  });
 }
 
 test("compact task form keeps advanced choices and long instructions manageable", async ({
@@ -2094,213 +2059,207 @@ test("compact task form keeps advanced choices and long instructions manageable"
   await expect(workspace.getByRole("button", { name: /^Base branch:/ })).toContainText("main");
 });
 
-for (const width of [1280, 800]) {
-  for (const theme of ["light", "dark"]) {
-    test(`inherited execution mode fits task and epic forms at ${width}px ${theme}`, async ({
-      page,
-    }, testInfo) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 1000 });
-      await mkdir("temp/verification/d1", { recursive: true });
-      for (const kind of ["task", "goal"] as const) {
-        const form = await start(page, kind);
-        await page.evaluate(
-          (light) => document.documentElement.classList.toggle("theme-light", light),
-          theme === "light",
-        );
-        // Tasks and plans share the composer's working-copy chip.
-        const settings = await openWorkspace(page, form);
-        const mode = settings.getByRole("button", {
-          name: "Execution mode: Automatic",
-          exact: true,
-        });
-        await expect(mode).toBeVisible();
-        await mode.scrollIntoViewIfNeeded();
-        const bounds = (await mode.boundingBox())!;
-        expect(bounds.x).toBeGreaterThanOrEqual(0);
-        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`inherited execution mode fits task and epic forms at ${width}px ${theme}`, async ({
+    page,
+  }, testInfo) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 1000 });
+    await mkdir("temp/verification/d1", { recursive: true });
+    for (const kind of ["task", "goal"] as const) {
+      const form = await start(page, kind);
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      // Tasks and plans share the composer's working-copy chip.
+      const settings = await openWorkspace(page, form);
+      const mode = settings.getByRole("button", {
+        name: "Execution mode: Automatic",
+        exact: true,
+      });
+      await expect(mode).toBeVisible();
+      await mode.scrollIntoViewIfNeeded();
+      const bounds = (await mode.boundingBox())!;
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+      await page.screenshot({
+        path: `temp/verification/d1/${kind}-execution-${theme}-${width}-${testInfo.project.name}.png`,
+        animations: "disabled",
+      });
+      if (kind === "task") {
+        await page.keyboard.press("Escape");
+        await openOptions(form);
+        const rows = form
+          .locator(".task-form-rows")
+          .filter({ has: page.getByRole("textbox", { name: "Check command", exact: true }) });
+        await rows.scrollIntoViewIfNeeded();
+        await expect(rows).toBeVisible();
+        await expect(rows.locator(":scope > *").first()).toHaveCSS("border-bottom-width", "1px");
+        await expect(rows.locator(":scope > *").last()).toHaveCSS("border-bottom-width", "0px");
         await page.screenshot({
-          path: `temp/verification/d1/${kind}-execution-${theme}-${width}-${testInfo.project.name}.png`,
-          animations: "disabled",
+          path: `temp/verification/task-surfaces/agent-settings-${theme}-${width}.png`,
         });
-        if (kind === "task") {
-          await page.keyboard.press("Escape");
-          await openOptions(form);
-          const rows = form
-            .locator(".task-form-rows")
-            .filter({ has: page.getByRole("textbox", { name: "Check command", exact: true }) });
-          await rows.scrollIntoViewIfNeeded();
-          await expect(rows).toBeVisible();
-          await expect(rows.locator(":scope > *").first()).toHaveCSS("border-bottom-width", "1px");
-          await expect(rows.locator(":scope > *").last()).toHaveCSS("border-bottom-width", "0px");
-          await page.screenshot({
-            path: `temp/verification/task-surfaces/agent-settings-${theme}-${width}.png`,
-          });
-        }
       }
-    });
-  }
+    }
+  });
 }
 
-for (const width of [800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`epic and empty visual states ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await openTasks(page, `${fixture}?boardControls`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await mkdir("temp/verification/task-epic-empty-visual", { recursive: true });
-      await openEpics(page);
-      await page.screenshot({
-        path: `temp/verification/task-epic-empty-visual/${theme}-${width}-epic.png`,
-        animations: "disabled",
-      });
-      await page.getByRole("searchbox", { name: "Search tasks" }).fill("fixture-no-such-task-3927");
-      await expect(page.getByText("No tasks match your search or filters.")).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/task-epic-empty-visual/${theme}-${width}-empty.png`,
-        animations: "disabled",
-      });
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`epic and empty visual states ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openTasks(page, `${fixture}?boardControls`);
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await mkdir("temp/verification/task-epic-empty-visual", { recursive: true });
+    await openEpics(page);
+    await page.screenshot({
+      path: `temp/verification/task-epic-empty-visual/${theme}-${width}-epic.png`,
+      animations: "disabled",
     });
-  }
+    await page.getByRole("searchbox", { name: "Search tasks" }).fill("fixture-no-such-task-3927");
+    await expect(page.getByText("No tasks match your search or filters.")).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/task-epic-empty-visual/${theme}-${width}-empty.png`,
+      animations: "disabled",
+    });
+  });
+}
 
-for (const width of [800, 1280]) {
-  for (const theme of ["light", "dark"]) {
-    test(`shared task drag cues and detail frame ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 1000 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await openTasks(page, `${fixture}?boardControls`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const queued = page.locator('[data-task-column="queued"]');
-      const first = queued.getByRole("article", { name: "First queued task", exact: true });
-      const second = queued.getByRole("article", { name: "Second queued task", exact: true });
-      await expect(first).toBeVisible();
-      await expect(first).toHaveCSS("border-top-left-radius", "6px");
-      const firstRow = first.locator("..");
-      const secondRow = second.locator("..");
-      await expect(secondRow).toHaveCSS("cursor", "grab");
-      await page.mouse.move(width - 3, 3);
-      await expect(second.locator(".task-drag-grip")).toHaveCSS("opacity", "0");
-      await second.hover();
-      await expect(second.locator(".task-drag-grip")).toHaveCSS("opacity", "1");
-      const transfer = await page.evaluateHandle(() => new DataTransfer());
-      await secondRow.dispatchEvent("dragstart", { dataTransfer: transfer });
-      await queued.dispatchEvent("dragover", { dataTransfer: transfer });
-      await firstRow.dispatchEvent("dragover", { dataTransfer: transfer });
-      await expect(queued).toHaveCSS("outline-style", "solid");
-      const selectedFill = await queued.evaluate((node) => {
-        const probe = document.createElement("span");
-        probe.style.background = "var(--ui-surface-selected)";
-        node.append(probe);
-        const value = getComputedStyle(probe).backgroundColor;
-        probe.remove();
-        return value;
-      });
-      await expect(queued).toHaveCSS("background-color", selectedFill);
-      await expect(second).toHaveCSS("outline-style", "dashed");
-      expect(await firstRow.evaluate((node) => getComputedStyle(node, "::before").height)).toBe(
-        "3px",
-      );
-      await mkdir("temp/verification/task-surfaces", { recursive: true });
-      await page.screenshot({ path: `temp/verification/task-surfaces/drag-${theme}-${width}.png` });
-      await firstRow.dispatchEvent("drop", { dataTransfer: transfer });
-      await secondRow.dispatchEvent("dragend", { dataTransfer: transfer });
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.filter(
-                (call) => call.args.method === "tasks.reorder",
-              ).length,
-          ),
-        )
-        .toBe(1);
-      await expect(queued).toHaveCSS("outline-style", "none");
-      await first.click();
-      const detail = page.getByRole("complementary", { name: "Task details", exact: true });
-      await expect(detail).toBeVisible();
-      await expect(detail).toHaveCSS("border-inline-start-width", "1px");
-      await page.screenshot({
-        path: `temp/verification/task-surfaces/detail-wide-${theme}-${width}.png`,
-      });
-      const identity = await detail.getAttribute("aria-label");
-      const area = page.locator('[class*="@container/task-area"]');
-      await area.evaluate((node: HTMLElement) => {
-        node.style.flex = "0 0 600px";
-        node.style.width = "600px";
-      });
-      await expect(detail).toHaveCSS("border-inline-start-width", "0px");
-      await expect(detail).toHaveCSS("border-block-start-width", "0px");
-      expect(await detail.getAttribute("aria-label")).toBe(identity);
-      expect((await detail.boundingBox())!.width).toBe(600);
-      await page.screenshot({
-        path: `temp/verification/task-surfaces/detail-stacked-${theme}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`shared task drag cues and detail frame ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openTasks(page, `${fixture}?boardControls`);
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const queued = page.locator('[data-task-column="queued"]');
+    const first = queued.getByRole("article", { name: "First queued task", exact: true });
+    const second = queued.getByRole("article", { name: "Second queued task", exact: true });
+    await expect(first).toBeVisible();
+    await expect(first).toHaveCSS("border-top-left-radius", "6px");
+    const firstRow = first.locator("..");
+    const secondRow = second.locator("..");
+    await expect(secondRow).toHaveCSS("cursor", "grab");
+    await page.mouse.move(width - 3, 3);
+    await expect(second.locator(".task-drag-grip")).toHaveCSS("opacity", "0");
+    await second.hover();
+    await expect(second.locator(".task-drag-grip")).toHaveCSS("opacity", "1");
+    const transfer = await page.evaluateHandle(() => new DataTransfer());
+    await secondRow.dispatchEvent("dragstart", { dataTransfer: transfer });
+    await queued.dispatchEvent("dragover", { dataTransfer: transfer });
+    await firstRow.dispatchEvent("dragover", { dataTransfer: transfer });
+    await expect(queued).toHaveCSS("outline-style", "solid");
+    const selectedFill = await queued.evaluate((node) => {
+      const probe = document.createElement("span");
+      probe.style.background = "var(--ui-surface-selected)";
+      node.append(probe);
+      const value = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return value;
     });
-  }
+    await expect(queued).toHaveCSS("background-color", selectedFill);
+    await expect(second).toHaveCSS("outline-style", "dashed");
+    expect(await firstRow.evaluate((node) => getComputedStyle(node, "::before").height)).toBe(
+      "3px",
+    );
+    await mkdir("temp/verification/task-surfaces", { recursive: true });
+    await page.screenshot({ path: `temp/verification/task-surfaces/drag-${theme}-${width}.png` });
+    await firstRow.dispatchEvent("drop", { dataTransfer: transfer });
+    await secondRow.dispatchEvent("dragend", { dataTransfer: transfer });
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.filter(
+              (call) => call.args.method === "tasks.reorder",
+            ).length,
+        ),
+      )
+      .toBe(1);
+    await expect(queued).toHaveCSS("outline-style", "none");
+    await first.click();
+    const detail = page.getByRole("complementary", { name: "Task details", exact: true });
+    await expect(detail).toBeVisible();
+    await expect(detail).toHaveCSS("border-inline-start-width", "1px");
+    await page.screenshot({
+      path: `temp/verification/task-surfaces/detail-wide-${theme}-${width}.png`,
+    });
+    const identity = await detail.getAttribute("aria-label");
+    const area = page.locator('[class*="@container/task-area"]');
+    await area.evaluate((node: HTMLElement) => {
+      node.style.flex = "0 0 600px";
+      node.style.width = "600px";
+    });
+    await expect(detail).toHaveCSS("border-inline-start-width", "0px");
+    await expect(detail).toHaveCSS("border-block-start-width", "0px");
+    expect(await detail.getAttribute("aria-label")).toBe(identity);
+    expect((await detail.boundingBox())!.width).toBe(600);
+    await page.screenshot({
+      path: `temp/verification/task-surfaces/detail-stacked-${theme}-${width}.png`,
+    });
+  });
 }
 
 // Work hub Faz 2: one board. Epics are parent rows, sprint work stays listed with its label,
 // and a sprint intent the Host could not apply shows on its row with a retry.
-for (const width of [1280, 800])
-  for (const theme of ["light", "dark"]) {
-    test(`single work board ${width} ${theme}`, async ({ page }) => {
-      const out = "temp/verification/work-hub-plan/2";
-      await mkdir(out, { recursive: true });
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const listAllProjects = async (query: string) => {
-        await page.goto(`${fixture}?${query}&theme=${theme}`);
-        await openFilter(page);
-        await page.getByRole("button", { name: /^Project:/ }).click();
-        await page.getByRole("option", { name: "All projects", exact: true }).click();
-        await page.keyboard.press("Escape");
-        const listView = page.getByRole("radio", { name: "List view", exact: true });
-        if (await listView.count()) await listView.check();
-      };
-      // Sprint work stays on Work items with its label; No sprint is the former backlog.
-      await listAllProjects("sprintSeed&intentFailure");
-      const sprinted = page.getByRole("button", { name: "Settings migration", exact: true });
-      await expect(sprinted).toBeVisible();
-      await expect(
-        page.getByText("Couldn't add to sprint: The sprint is closed", { exact: true }),
-      ).toBeVisible();
-      await page.screenshot({
-        path: `${out}/${theme}-${width}-sprints.png`,
-        animations: "disabled",
-      });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`single work board ${width} ${theme}`, async ({ page }) => {
+    const out = "temp/verification/work-hub-plan/2";
+    await mkdir(out, { recursive: true });
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const listAllProjects = async (query: string) => {
+      await page.goto(`${fixture}?${query}&theme=${theme}`);
       await openFilter(page);
-      await page.getByRole("button", { name: /^Sprint:/ }).click();
-      await page.getByRole("option", { name: "No sprint", exact: true }).click();
+      await page.getByRole("button", { name: /^Project:/ }).click();
+      await page.getByRole("option", { name: "All projects", exact: true }).click();
       await page.keyboard.press("Escape");
-      await expect(sprinted).toHaveCount(0);
-      await page.screenshot({
-        path: `${out}/${theme}-${width}-no-sprint.png`,
-        animations: "disabled",
-      });
-      // An epic is a parent row; open, its tasks are indented rows.
-      await listAllProjects("boardControls&uiFilters&epicTasks");
-      const epic = page.locator(".epic-row").first();
-      await expect(epic).toBeVisible();
-      await expect(epic).toContainText("Epic");
-      const details = epic.locator("details").first();
-      if (!(await details.evaluate((node) => (node as HTMLDetailsElement).open)))
-        await details.locator("summary").first().click();
-      await expect(
-        page.locator('.task-list-item[data-depth="1"]', { hasText: "Epic planned task" }),
-      ).toBeVisible();
-      await page.screenshot({ path: `${out}/${theme}-${width}-epic.png`, animations: "disabled" });
-      await page.getByRole("radio", { name: "Board view", exact: true }).check();
-      await expect(page.locator("[data-epic-card]").first()).toBeVisible();
-      await page.screenshot({ path: `${out}/${theme}-${width}-board.png`, animations: "disabled" });
-      await page.getByRole("searchbox", { name: "Search tasks" }).fill("fixture-no-such-task-3927");
-      await expect(page.getByText("No tasks match your search or filters.")).toBeVisible();
-      await page.screenshot({ path: `${out}/${theme}-${width}-empty.png`, animations: "disabled" });
+      const listView = page.getByRole("radio", { name: "List view", exact: true });
+      if (await listView.count()) await listView.check();
+    };
+    // Sprint work stays on Work items with its label; No sprint is the former backlog.
+    await listAllProjects("sprintSeed&intentFailure");
+    const sprinted = page.getByRole("button", { name: "Settings migration", exact: true });
+    await expect(sprinted).toBeVisible();
+    await expect(
+      page.getByText("Couldn't add to sprint: The sprint is closed", { exact: true }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: `${out}/${theme}-${width}-sprints.png`,
+      animations: "disabled",
     });
-  }
+    await openFilter(page);
+    await page.getByRole("button", { name: /^Sprint:/ }).click();
+    await page.getByRole("option", { name: "No sprint", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(sprinted).toHaveCount(0);
+    await page.screenshot({
+      path: `${out}/${theme}-${width}-no-sprint.png`,
+      animations: "disabled",
+    });
+    // An epic is a parent row; open, its tasks are indented rows.
+    await listAllProjects("boardControls&uiFilters&epicTasks");
+    const epic = page.locator(".epic-row").first();
+    await expect(epic).toBeVisible();
+    await expect(epic).toContainText("Epic");
+    const details = epic.locator("details").first();
+    if (!(await details.evaluate((node) => (node as HTMLDetailsElement).open)))
+      await details.locator("summary").first().click();
+    await expect(
+      page.locator('.task-list-item[data-depth="1"]', { hasText: "Epic planned task" }),
+    ).toBeVisible();
+    await page.screenshot({ path: `${out}/${theme}-${width}-epic.png`, animations: "disabled" });
+    await page.getByRole("radio", { name: "Board view", exact: true }).check();
+    await expect(page.locator("[data-epic-card]").first()).toBeVisible();
+    await page.screenshot({ path: `${out}/${theme}-${width}-board.png`, animations: "disabled" });
+    await page.getByRole("searchbox", { name: "Search tasks" }).fill("fixture-no-such-task-3927");
+    await expect(page.getByText("No tasks match your search or filters.")).toBeVisible();
+    await page.screenshot({ path: `${out}/${theme}-${width}-empty.png`, animations: "disabled" });
+  });
+}

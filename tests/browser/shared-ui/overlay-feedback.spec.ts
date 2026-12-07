@@ -6,6 +6,7 @@ import {
   expectFailureShownOnce,
   expectLayoutContracts,
   openPane,
+  themeByWidth,
   watchAnnouncements,
 } from "../support/uiLayoutAssertions";
 
@@ -21,91 +22,89 @@ const URL = "/tests/browser/shared-ui/overlay-feedback.html";
 const prefix = process.env.FEEDBACK_CAPTURE;
 const outDir = "temp/verification/2026-10-28-session5-overlays/feedback";
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`dismiss stays beside wrapped copy ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await open(page, `?view=dismiss-layout&theme=${theme}`);
-      const rows = page
-        .getByTestId("dismiss-layout")
-        .getByRole("status")
-        .or(page.getByTestId("dismiss-layout").getByRole("alert"));
-      await page.screenshot({
-        path: `temp/verification/remote-alert-layout/${process.env.ALERT_LAYOUT_CAPTURE ?? "after"}-${theme}-${width}.png`,
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`dismiss stays beside wrapped copy ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, `?view=dismiss-layout&theme=${theme}`);
+    const rows = page
+      .getByTestId("dismiss-layout")
+      .getByRole("status")
+      .or(page.getByTestId("dismiss-layout").getByRole("alert"));
+    await page.screenshot({
+      path: `temp/verification/remote-alert-layout/${process.env.ALERT_LAYOUT_CAPTURE ?? "after"}-${theme}-${width}.png`,
+    });
+    for (const row of await rows.all()) {
+      const dismiss = row.getByRole("button", { name: "Dismiss", exact: true });
+      const geometry = await dismiss.evaluate((button) => {
+        const bounds = button.getBoundingClientRect();
+        const region = button.closest('[role="status"], [role="alert"]')!;
+        const glyph = region.querySelector("svg")!.getBoundingClientRect();
+        const box = region.getBoundingClientRect();
+        return {
+          top: bounds.top,
+          right: bounds.right,
+          glyphTop: glyph.top,
+          rowRight: box.right,
+          overflow: region.scrollWidth > region.clientWidth,
+        };
       });
-      for (const row of await rows.all()) {
-        const dismiss = row.getByRole("button", { name: "Dismiss", exact: true });
-        const geometry = await dismiss.evaluate((button) => {
-          const bounds = button.getBoundingClientRect();
-          const region = button.closest('[role="status"], [role="alert"]')!;
-          const glyph = region.querySelector("svg")!.getBoundingClientRect();
-          const box = region.getBoundingClientRect();
-          return {
-            top: bounds.top,
-            right: bounds.right,
-            glyphTop: glyph.top,
-            rowRight: box.right,
-            overflow: region.scrollWidth > region.clientWidth,
-          };
-        });
-        expect(Math.abs(geometry.top - geometry.glyphTop)).toBeLessThan(16);
-        expect(geometry.right).toBeLessThanOrEqual(geometry.rowRight + 1);
-        expect(geometry.overflow).toBe(false);
-      }
-      await rows
-        .filter({ hasText: "Retry" })
-        .getByRole("button", { name: "Retry", exact: true })
-        .click();
-      expect(await counter(page, "retry-layout")).toBe(1);
-      await rows.first().getByRole("button", { name: "Dismiss", exact: true }).click();
-      await expect.poll(() => counter(page, "dismiss-info")).toBe(1);
-    });
+      expect(Math.abs(geometry.top - geometry.glyphTop)).toBeLessThan(16);
+      expect(geometry.right).toBeLessThanOrEqual(geometry.rowRight + 1);
+      expect(geometry.overflow).toBe(false);
+    }
+    await rows
+      .filter({ hasText: "Retry" })
+      .getByRole("button", { name: "Retry", exact: true })
+      .click();
+    expect(await counter(page, "retry-layout")).toBe(1);
+    await rows.first().getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect.poll(() => counter(page, "dismiss-info")).toBe(1);
+  });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`visual family matrix ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const folder = "temp/verification/shared-family-matrix";
-      await open(page, `?theme=${theme}`);
-      for (const state of ["loading", "empty", "failure", "progress"]) {
-        const section = page.locator(`[data-section="${state}"]`);
-        await expect(section).toBeVisible();
-        await section.screenshot({ path: `${folder}/${state}-${theme}-${width}.png` });
-      }
-      const records = page.getByTestId("skeleton-content");
-      await expect(records).not.toBeVisible();
-      await page.getByRole("button", { name: "Toggle loading", exact: true }).click();
-      await expect(records).toBeVisible();
-      await page.goto(`/tests/browser/shared-ui/overlay-popups.html?theme=${theme}`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      for (const state of ["modal-md", "sheet"]) {
-        await page.getByTestId(`open-${state}`).click();
-        await expect(page.getByRole("dialog")).toBeVisible();
-        await page.screenshot({ path: `${folder}/${state}-${theme}-${width}.png` });
-        await page.keyboard.press("Escape");
-        await expect(page.getByRole("dialog")).toHaveCount(0);
-      }
-      await page.goto(`/tests/browser/shared-ui/overlay-menus.html?theme=${theme}`);
-      await page.locator('[data-trigger="dropdown"]').click();
-      await expect(page.getByRole("menu", { name: "Item actions" })).toBeVisible();
-      await page.getByRole("menuitem", { name: "Copy path", exact: true }).hover();
-      await page.screenshot({ path: `${folder}/menu-dropdown-${theme}-${width}.png` });
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`visual family matrix ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const folder = "temp/verification/shared-family-matrix";
+    await open(page, `?theme=${theme}`);
+    for (const state of ["loading", "empty", "failure", "progress"]) {
+      const section = page.locator(`[data-section="${state}"]`);
+      await expect(section).toBeVisible();
+      await section.screenshot({ path: `${folder}/${state}-${theme}-${width}.png` });
+    }
+    const records = page.getByTestId("skeleton-content");
+    await expect(records).not.toBeVisible();
+    await page.getByRole("button", { name: "Toggle loading", exact: true }).click();
+    await expect(records).toBeVisible();
+    await page.goto(`/tests/browser/shared-ui/overlay-popups.html?theme=${theme}`);
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    for (const state of ["modal-md", "sheet"]) {
+      await page.getByTestId(`open-${state}`).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.screenshot({ path: `${folder}/${state}-${theme}-${width}.png` });
       await page.keyboard.press("Escape");
-      await page.locator('[data-trigger="ctx-center"]').click();
-      const menu = page.getByRole("menu", { name: "Point actions" });
-      await expect(menu).toBeVisible();
-      await menu.getByRole("menuitem", { name: "Open with", exact: true }).hover();
-      await expect(page.getByRole("menu", { name: "Open with", exact: true })).toBeVisible();
-      await page.screenshot({ path: `${folder}/menu-context-${theme}-${width}.png` });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-    });
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+    await page.goto(`/tests/browser/shared-ui/overlay-menus.html?theme=${theme}`);
+    await page.locator('[data-trigger="dropdown"]').click();
+    await expect(page.getByRole("menu", { name: "Item actions" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Copy path", exact: true }).hover();
+    await page.screenshot({ path: `${folder}/menu-dropdown-${theme}-${width}.png` });
+    await page.keyboard.press("Escape");
+    await page.locator('[data-trigger="ctx-center"]').click();
+    const menu = page.getByRole("menu", { name: "Point actions" });
+    await expect(menu).toBeVisible();
+    await menu.getByRole("menuitem", { name: "Open with", exact: true }).hover();
+    await expect(page.getByRole("menu", { name: "Open with", exact: true })).toBeVisible();
+    await page.screenshot({ path: `${folder}/menu-context-${theme}-${width}.png` });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
 
 async function open(page: Page, query = "") {
   await page.goto(`${URL}${query}`);
@@ -115,41 +114,39 @@ async function open(page: Page, query = "") {
 const counter = (page: Page, name: string) =>
   page.evaluate((key) => window.__counters[key] ?? 0, name);
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800, 320]) {
-    test(`consent toast footer ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await open(page, `?theme=${theme}`);
-      await page.getByRole("button", { name: "Show consent toast", exact: true }).click();
-      const card = page.locator("[data-toast-stack] [data-toast-tone]");
-      await expect(card).toBeVisible();
-      await page.waitForTimeout(500);
-      if (process.env.TOAST_CAPTURE) {
-        await card.screenshot({
-          path: `temp/verification/2026-11-12-toast-footer/${process.env.TOAST_CAPTURE}-${theme}-${width}.png`,
-        });
-      }
-      const buttons = card.getByRole("button").filter({ hasNot: page.locator("svg") });
-      const boxes = await buttons.evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const { x, y, width, height } = node.getBoundingClientRect();
-          return { x, y, width, height };
-        }),
-      );
-      expect(boxes).toHaveLength(3);
-      if (width >= 800) expect(new Set(boxes.map((box) => box.y)).size).toBe(1);
-      const bounds = (await card.boundingBox())!;
-      for (const box of boxes) {
-        expect(box.x).toBeGreaterThanOrEqual(bounds.x);
-        expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width);
-        expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height);
-      }
-      await card.getByRole("button", { name: "Gönderme", exact: true }).click();
-      expect(await counter(page, "Gönderme")).toBe(1);
-      await card.getByRole("button", { name: "Dismiss notice" }).click();
-      await expect(card).toHaveCount(0);
-    });
-  }
+for (const { theme, width } of themeByWidth([1280, 800, 320])) {
+  test(`consent toast footer ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, `?theme=${theme}`);
+    await page.getByRole("button", { name: "Show consent toast", exact: true }).click();
+    const card = page.locator("[data-toast-stack] [data-toast-tone]");
+    await expect(card).toBeVisible();
+    await page.waitForTimeout(500);
+    if (process.env.TOAST_CAPTURE) {
+      await card.screenshot({
+        path: `temp/verification/2026-11-12-toast-footer/${process.env.TOAST_CAPTURE}-${theme}-${width}.png`,
+      });
+    }
+    const buttons = card.getByRole("button").filter({ hasNot: page.locator("svg") });
+    const boxes = await buttons.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const { x, y, width, height } = node.getBoundingClientRect();
+        return { x, y, width, height };
+      }),
+    );
+    expect(boxes).toHaveLength(3);
+    if (width >= 800) expect(new Set(boxes.map((box) => box.y)).size).toBe(1);
+    const bounds = (await card.boundingBox())!;
+    for (const box of boxes) {
+      expect(box.x).toBeGreaterThanOrEqual(bounds.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(bounds.y + bounds.height);
+    }
+    await card.getByRole("button", { name: "Gönderme", exact: true }).click();
+    expect(await counter(page, "Gönderme")).toBe(1);
+    await card.getByRole("button", { name: "Dismiss notice" }).click();
+    await expect(card).toHaveCount(0);
+  });
 }
 
 test.describe("evidence captures", () => {

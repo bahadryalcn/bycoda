@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const providers = ["github", "jira", "gitlab", "azuredevops", "linear"];
 
@@ -28,7 +29,8 @@ test.describe("Inbox audit", () => {
     ]);
   });
 
-  for (const theme of ["light", "dark"]) {
+  // Neither theme nor width changes what this asserts, so it runs once.
+  for (const theme of ["light"]) {
     test(`GitHub skips a missing checkout in ${theme}`, async ({ page }) => {
       await page.goto(
         `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&missingCheckout&theme=${theme}`,
@@ -58,93 +60,93 @@ test.describe("Inbox audit", () => {
     });
   }
 
-  for (const theme of ["light", "dark"])
-    for (const width of [800, 1280]) {
-      test(`GitHub filter count is visible ${theme} ${width}`, async ({ page }) => {
-        await page.addInitScript(() => {
-          localStorage.setItem("bycoda.inboxFilters", JSON.stringify({ assignedToMe: true }));
-        });
-        await page.setViewportSize({ width, height: 900 });
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.goto(
-          `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&theme=${theme}`,
-        );
-        const filter = page.getByRole("button", {
-          name: "Filter inbox (1)",
-          exact: true,
-        });
-        await expect(filter.locator("[data-count-badge]")).toHaveText("1");
-        await page.screenshot({
-          path: `${process.env.BYCODA_BADGE_CAPTURE_DIR ?? "temp/verification/inbox-filter-count"}/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-inbox-${theme}-${width}.png`,
-        });
+  // Neither theme nor width changes what this asserts, so it runs once.
+  for (const { theme, width } of [{ theme: "light", width: 1280 }])
+    test(`GitHub filter count is visible ${theme} ${width}`, async ({ page }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem("bycoda.inboxFilters", JSON.stringify({ assignedToMe: true }));
       });
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&theme=${theme}`,
+      );
+      const filter = page.getByRole("button", {
+        name: "Filter inbox (1)",
+        exact: true,
+      });
+      await expect(filter.locator("[data-count-badge]")).toHaveText("1");
+      await page.screenshot({
+        path: `${process.env.BYCODA_BADGE_CAPTURE_DIR ?? "temp/verification/inbox-filter-count"}/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-inbox-${theme}-${width}.png`,
+      });
+    });
 
-      test(`GitHub split lists ${theme} ${width}`, async ({ page }) => {
-        await page.setViewportSize({ width, height: 800 });
-        await page.goto(
-          `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&theme=${theme}`,
-        );
-        const issues = page.getByRole("button", { name: "GitHub: Issues", exact: true });
-        const pulls = page.getByRole("button", { name: "GitHub: Pull requests", exact: true });
-        const issueRow = page.getByRole("button", { name: /issue #42: Keep payment form drafts/ });
-        const prRow = page.getByRole("button", {
-          name: /pull request #58: Preserve payment drafts/,
-        });
-        const detail = page.locator(".inbox-detail-pane");
-        const output = `temp/verification/github-inbox-layout/${theme}-${width}`;
+  for (const { theme, width } of themeByWidth([800, 1280]))
+    test(`GitHub split lists ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(
+        `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&theme=${theme}`,
+      );
+      const issues = page.getByRole("button", { name: "GitHub: Issues", exact: true });
+      const pulls = page.getByRole("button", { name: "GitHub: Pull requests", exact: true });
+      const issueRow = page.getByRole("button", { name: /issue #42: Keep payment form drafts/ });
+      const prRow = page.getByRole("button", {
+        name: /pull request #58: Preserve payment drafts/,
+      });
+      const detail = page.locator(".inbox-detail-pane");
+      const output = `temp/verification/github-inbox-layout/${theme}-${width}`;
 
-        await expect(issues).toBeVisible();
-        await expect(issueRow).toBeVisible();
-        await expect(prRow).toHaveCount(0);
-        await expect(detail.getByRole("heading", { name: "Payment validation" })).toBeVisible();
-        await page.screenshot({ path: `${output}-issues.png`, animations: "disabled" });
+      await expect(issues).toBeVisible();
+      await expect(issueRow).toBeVisible();
+      await expect(prRow).toHaveCount(0);
+      await expect(detail.getByRole("heading", { name: "Payment validation" })).toBeVisible();
+      await page.screenshot({ path: `${output}-issues.png`, animations: "disabled" });
 
-        await issues.focus();
-        await page.keyboard.press("ArrowDown");
-        await page.keyboard.press("ArrowDown");
-        await page.keyboard.press("Enter");
-        await expect(pulls).toBeVisible();
-        await expect(prRow).toBeVisible();
-        await expect(issueRow).toHaveCount(0);
-        const layout = page.getByRole("button", { name: "List view", exact: true });
-        await layout.click();
-        await page.getByRole("menuitemradio", { name: "Comfortable", exact: true }).click();
-        const rowLabel = page
-          .getByRole("list", { name: "Pull requests", exact: true })
-          .getByRole("list", { name: "Labels", exact: true })
-          .first()
-          .getByText("payment-validation", { exact: true });
-        await expect(rowLabel).toBeVisible();
-        await expect(detail.getByRole("tab", { name: "Code", exact: true })).toBeVisible();
-        await page.mouse.move(550, 20);
-        await page.screenshot({ path: `${output}-pull-requests.png`, animations: "disabled" });
+      await issues.focus();
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      await expect(pulls).toBeVisible();
+      await expect(prRow).toBeVisible();
+      await expect(issueRow).toHaveCount(0);
+      const layout = page.getByRole("button", { name: "List view", exact: true });
+      await layout.click();
+      await page.getByRole("menuitemradio", { name: "Comfortable", exact: true }).click();
+      const rowLabel = page
+        .getByRole("list", { name: "Pull requests", exact: true })
+        .getByRole("list", { name: "Labels", exact: true })
+        .first()
+        .getByText("payment-validation", { exact: true });
+      await expect(rowLabel).toBeVisible();
+      await expect(detail.getByRole("tab", { name: "Code", exact: true })).toBeVisible();
+      await page.mouse.move(550, 20);
+      await page.screenshot({ path: `${output}-pull-requests.png`, animations: "disabled" });
 
-        await layout.click();
-        await page.getByRole("menuitemcheckbox", { name: "Side by side", exact: true }).click();
-        await expect(detail).toBeHidden();
-        await expect(prRow).toBeVisible();
-        await page.mouse.move(550, 20);
-        await page.screenshot({ path: `${output}-full-list.png`, animations: "disabled" });
-        const back = page.getByRole("button", { name: "Back", exact: true });
+      await layout.click();
+      await page.getByRole("menuitemcheckbox", { name: "Side by side", exact: true }).click();
+      await expect(detail).toBeHidden();
+      await expect(prRow).toBeVisible();
+      await page.mouse.move(550, 20);
+      await page.screenshot({ path: `${output}-full-list.png`, animations: "disabled" });
+      const back = page.getByRole("button", { name: "Back", exact: true });
+      await prRow.click();
+      await expect(detail).toBeVisible();
+      await expect(pulls).toBeHidden();
+      await back.click();
+      await expect(prRow).toHaveAttribute("aria-current", "true");
+      await layout.click();
+      await page.getByRole("menuitemcheckbox", { name: "Side by side", exact: true }).click();
+      await expect(detail).toBeVisible();
+
+      if (width === 800) {
+        await page.setViewportSize({ width: 640, height: 800 });
         await prRow.click();
-        await expect(detail).toBeVisible();
         await expect(pulls).toBeHidden();
         await back.click();
+        await expect(pulls).toBeVisible();
         await expect(prRow).toHaveAttribute("aria-current", "true");
-        await layout.click();
-        await page.getByRole("menuitemcheckbox", { name: "Side by side", exact: true }).click();
-        await expect(detail).toBeVisible();
-
-        if (width === 800) {
-          await page.setViewportSize({ width: 640, height: 800 });
-          await prRow.click();
-          await expect(pulls).toBeHidden();
-          await back.click();
-          await expect(pulls).toBeVisible();
-          await expect(prRow).toHaveAttribute("aria-current", "true");
-        }
-      });
-    }
+      }
+    });
 
   test("pending provider keeps loading while another provider has items", async ({ page }) => {
     await page.goto("/tests/browser/inbox/jira-board.html?inbox&pendingProvider=gitlab");
@@ -186,212 +188,201 @@ test.describe("Inbox audit", () => {
     });
   }
 
-  for (const theme of ["light", "dark"])
-    for (const width of [800, 1280]) {
-      test(`scope and connection menu ${theme} ${width}`, async ({ page }) => {
+  for (const { theme, width } of themeByWidth([800, 1280])) {
+    test(`scope and connection menu ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(
+        "/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=scope",
+      );
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      await page.getByRole("checkbox", { name: /Merchant portal/ }).check();
+      expect(
+        await page.evaluate(() =>
+          (window as unknown as { inboxAuditSelectedIds: () => string[] }).inboxAuditSelectedIds(),
+        ),
+      ).toEqual(["one", "unavailable-project", "two"]);
+      await page.getByRole("textbox", { name: "Search projects" }).fill("Payment");
+      await page.getByRole("checkbox", { name: "Select all shown", exact: true }).uncheck();
+      expect(
+        await page.evaluate(() =>
+          (window as unknown as { inboxAuditSelectedIds: () => string[] }).inboxAuditSelectedIds(),
+        ),
+      ).toEqual(["unavailable-project", "two"]);
+      await page.getByRole("textbox", { name: "Search projects" }).fill("");
+      await page.screenshot({
+        path: `temp/verification/inbox-complete-audit/scope-${theme}-${width}.png`,
+        fullPage: true,
+      });
+      await page.getByRole("button", { name: "Connect an inbox source", exact: true }).click();
+      await expect(page.getByRole("menuitem", { name: "GitLab", exact: true })).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/inbox-complete-audit/connections-${theme}-${width}.png`,
+        fullPage: true,
+      });
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("menu")).toHaveCount(0);
+    });
+
+    test(`attachment retry and keyboard ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(
+        "/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=media",
+      );
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      await page.getByRole("button", { name: "Audit image", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/inbox-complete-audit/media-error-${theme}-${width}.png`,
+        fullPage: true,
+      });
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      await expect(
+        page.getByRole("img", { name: "Audit image", exact: true }).last(),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.getByRole("button", { name: "Audit file", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Open in browser", exact: true }),
+      ).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/inbox-complete-audit/media-file-${theme}-${width}.png`,
+        fullPage: true,
+      });
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await page.getByRole("button", { name: "Audit PDF", exact: true }).click();
+      const pdfDialog = page.getByRole("dialog", { name: "Audit PDF", exact: true });
+      await expect(pdfDialog).toBeVisible();
+      await expect(pdfDialog.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+      await expect(pdfDialog.getByText("Couldn’t read this PDF", { exact: true })).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/inbox-complete-audit/media-pdf-${theme}-${width}.png`,
+        fullPage: true,
+      });
+    });
+
+    for (const provider of providers) {
+      test(`${provider} issue and comment ${theme} ${width}`, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });
-        await page.goto(
-          "/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=scope",
-        );
+        await page.goto(`/tests/browser/inbox/jira-board.html?auditProvider=${provider}`);
         await page.evaluate(
           (light) => document.documentElement.classList.toggle("theme-light", light),
           theme === "light",
         );
-        await page.getByRole("checkbox", { name: /Merchant portal/ }).check();
-        expect(
-          await page.evaluate(() =>
-            (
-              window as unknown as { inboxAuditSelectedIds: () => string[] }
-            ).inboxAuditSelectedIds(),
-          ),
-        ).toEqual(["one", "unavailable-project", "two"]);
-        await page.getByRole("textbox", { name: "Search projects" }).fill("Payment");
-        await page.getByRole("checkbox", { name: "Select all shown", exact: true }).uncheck();
-        expect(
-          await page.evaluate(() =>
-            (
-              window as unknown as { inboxAuditSelectedIds: () => string[] }
-            ).inboxAuditSelectedIds(),
-          ),
-        ).toEqual(["unavailable-project", "two"]);
-        await page.getByRole("textbox", { name: "Search projects" }).fill("");
+        await expect(page.getByRole("heading", { name: /Keep payment form drafts/ })).toBeVisible();
         await page.screenshot({
-          path: `temp/verification/inbox-complete-audit/scope-${theme}-${width}.png`,
+          path: `temp/verification/inbox-complete-audit/${provider}-issue-summary-${theme}-${width}.png`,
           fullPage: true,
         });
-        await page.getByRole("button", { name: "Connect an inbox source", exact: true }).click();
-        await expect(page.getByRole("menuitem", { name: "GitLab", exact: true })).toBeVisible();
-        await page.screenshot({
-          path: `temp/verification/inbox-complete-audit/connections-${theme}-${width}.png`,
-          fullPage: true,
-        });
-        await page.keyboard.press("Escape");
-        await expect(page.getByRole("menu")).toHaveCount(0);
-      });
-
-      test(`attachment retry and keyboard ${theme} ${width}`, async ({ page }) => {
-        await page.setViewportSize({ width, height: 800 });
-        await page.goto(
-          "/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=media",
-        );
-        await page.evaluate(
-          (light) => document.documentElement.classList.toggle("theme-light", light),
-          theme === "light",
-        );
-        await page.getByRole("button", { name: "Audit image", exact: true }).click();
-        await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
-        await page.screenshot({
-          path: `temp/verification/inbox-complete-audit/media-error-${theme}-${width}.png`,
-          fullPage: true,
-        });
-        await page.getByRole("button", { name: "Retry", exact: true }).click();
-        await expect(
-          page.getByRole("img", { name: "Audit image", exact: true }).last(),
-        ).toBeVisible();
-        await page.keyboard.press("Escape");
-        await expect(page.getByRole("dialog")).toHaveCount(0);
-        await page.getByRole("button", { name: "Audit file", exact: true }).click();
-        await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
-        await expect(
-          page.getByRole("button", { name: "Open in browser", exact: true }),
-        ).toBeVisible();
-        await page.screenshot({
-          path: `temp/verification/inbox-complete-audit/media-file-${theme}-${width}.png`,
-          fullPage: true,
-        });
-        await page.keyboard.press("Escape");
-        await expect(page.getByRole("dialog")).toHaveCount(0);
-        await page.getByRole("button", { name: "Audit PDF", exact: true }).click();
-        const pdfDialog = page.getByRole("dialog", { name: "Audit PDF", exact: true });
-        await expect(pdfDialog).toBeVisible();
-        await expect(pdfDialog.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
-        await expect(pdfDialog.getByText("Couldn’t read this PDF", { exact: true })).toBeVisible();
-        await page.screenshot({
-          path: `temp/verification/inbox-complete-audit/media-pdf-${theme}-${width}.png`,
-          fullPage: true,
-        });
-      });
-
-      for (const provider of providers) {
-        test(`${provider} issue and comment ${theme} ${width}`, async ({ page }) => {
-          await page.setViewportSize({ width, height: 800 });
-          await page.goto(`/tests/browser/inbox/jira-board.html?auditProvider=${provider}`);
-          await page.evaluate(
-            (light) => document.documentElement.classList.toggle("theme-light", light),
-            theme === "light",
+        const form = page.locator("form");
+        const source = form.getByRole("textbox", { name: "Comment", exact: true });
+        if (provider === "github") {
+          const mode = form.getByRole("button", { name: "Markdown", exact: true });
+          await expect(mode).toHaveAttribute("aria-pressed", "false");
+          await expect(source).toHaveCSS("font-family", /sans-serif/);
+          await source.fill("Preserve this draft");
+          await source.press("ControlOrMeta+a");
+          await form.getByRole("button", { name: "Bold", exact: true }).click();
+          await expect(source).toHaveText("Preserve this draft");
+          await expect(source.locator('[data-draft-markdown="strong"]')).toBeVisible();
+          await source.press("End");
+          await page.keyboard.insertText(
+            "\n\n- A list item\n- [A link](https://example.com) and `code`",
           );
-          await expect(
-            page.getByRole("heading", { name: /Keep payment form drafts/ }),
-          ).toBeVisible();
-          await page.screenshot({
-            path: `temp/verification/inbox-complete-audit/${provider}-issue-summary-${theme}-${width}.png`,
-            fullPage: true,
-          });
-          const form = page.locator("form");
-          const source = form.getByRole("textbox", { name: "Comment", exact: true });
-          if (provider === "github") {
-            const mode = form.getByRole("button", { name: "Markdown", exact: true });
-            await expect(mode).toHaveAttribute("aria-pressed", "false");
-            await expect(source).toHaveCSS("font-family", /sans-serif/);
-            await source.fill("Preserve this draft");
-            await source.press("ControlOrMeta+a");
-            await form.getByRole("button", { name: "Bold", exact: true }).click();
-            await expect(source).toHaveText("Preserve this draft");
-            await expect(source.locator('[data-draft-markdown="strong"]')).toBeVisible();
-            await source.press("End");
-            await page.keyboard.insertText(
-              "\n\n- A list item\n- [A link](https://example.com) and `code`",
-            );
-            await expect(source).toContainText("• A list item");
-            await expect(source.locator('[data-draft-markdown="link"]')).toHaveText("A link");
-            await expect(source.locator('[data-draft-markdown="code"]')).toHaveText("code");
-            await form.scrollIntoViewIfNeeded();
-            await form.screenshot({
-              path: `temp/verification/inbox-github-comment/formatted-${theme}-${width}.png`,
-            });
-            await mode.click();
-            await expect(mode).toHaveAttribute("aria-pressed", "true");
-            await expect(source).toHaveCSS("font-family", /monospace/);
-            await expect(source).toContainText("**Preserve this draft**");
-            await expect(source).toContainText("[A link](https://example.com) and `code`");
-            await form.screenshot({
-              path: `temp/verification/inbox-github-comment/markdown-${theme}-${width}.png`,
-            });
-            await mode.click();
-            await expect(source).toBeFocused();
-            await expect(source).toContainText("Preserve this draft");
-            await expect(source).not.toContainText("**");
-            await source.press("ControlOrMeta+z");
-            await expect(source).toHaveText("Preserve this draft");
-            await expect(source.locator('[data-draft-markdown="strong"]')).toBeVisible();
-            return;
-          }
-          await source.fill(
-            "**Preserve this draft**\n\n- Verify preview\n- Keep the original text",
-          );
-          // One writing surface by default; the preview is one toggle away once there is text.
-          const toggle = form.getByRole("button", { name: "Preview", exact: true });
-          const preview = form.getByRole("region", { name: "Preview", exact: true });
-          await expect(preview).toHaveCount(0);
-          await expect(toggle).toHaveAttribute("aria-pressed", "false");
-          await toggle.click();
-          await expect(toggle).toHaveAttribute("aria-pressed", "true");
-          await expect(preview.getByText("Preserve this draft", { exact: true })).toBeVisible();
-          await expect(preview.locator("li")).toHaveCount(2);
+          await expect(source).toContainText("• A list item");
+          await expect(source.locator('[data-draft-markdown="link"]')).toHaveText("A link");
+          await expect(source.locator('[data-draft-markdown="code"]')).toHaveText("code");
           await form.scrollIntoViewIfNeeded();
+          await form.screenshot({
+            path: `temp/verification/inbox-github-comment/formatted-${theme}-${width}.png`,
+          });
+          await mode.click();
+          await expect(mode).toHaveAttribute("aria-pressed", "true");
+          await expect(source).toHaveCSS("font-family", /monospace/);
+          await expect(source).toContainText("**Preserve this draft**");
+          await expect(source).toContainText("[A link](https://example.com) and `code`");
+          await form.screenshot({
+            path: `temp/verification/inbox-github-comment/markdown-${theme}-${width}.png`,
+          });
+          await mode.click();
+          await expect(source).toBeFocused();
+          await expect(source).toContainText("Preserve this draft");
+          await expect(source).not.toContainText("**");
+          await source.press("ControlOrMeta+z");
+          await expect(source).toHaveText("Preserve this draft");
+          await expect(source.locator('[data-draft-markdown="strong"]')).toBeVisible();
+          return;
+        }
+        await source.fill("**Preserve this draft**\n\n- Verify preview\n- Keep the original text");
+        // One writing surface by default; the preview is one toggle away once there is text.
+        const toggle = form.getByRole("button", { name: "Preview", exact: true });
+        const preview = form.getByRole("region", { name: "Preview", exact: true });
+        await expect(preview).toHaveCount(0);
+        await expect(toggle).toHaveAttribute("aria-pressed", "false");
+        await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-pressed", "true");
+        await expect(preview.getByText("Preserve this draft", { exact: true })).toBeVisible();
+        await expect(preview.locator("li")).toHaveCount(2);
+        await form.scrollIntoViewIfNeeded();
+        await page.screenshot({
+          path: `temp/verification/inbox-complete-audit/${provider}-issue-split-${theme}-${width}.png`,
+          fullPage: true,
+        });
+        await expect(source).toBeHidden();
+        await toggle.click();
+        await expect(preview).toHaveCount(0);
+        await expect(source).toBeVisible();
+        // Every provider shares the Markdown editor, a contenteditable rather than a textarea,
+        // so the draft is read back from its text, not from an input value.
+        await expect(source).toContainText("**Preserve this draft**");
+        await expect(source).toContainText("Keep the original text");
+        const writes = await page.evaluate(() =>
+          (
+            window as unknown as { jiraFixtureCalls: { command: string }[] }
+          ).jiraFixtureCalls.filter(({ command }) => /(?:_comment|_pr_action)$/.test(command)),
+        );
+        expect(writes).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        );
+      });
+    }
+
+    for (const provider of ["github", "gitlab", "azuredevops"]) {
+      test(`${provider} pull request tabs ${theme} ${width}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(
+          `/tests/browser/inbox/jira-board.html?auditProvider=${provider}&auditKind=pr`,
+        );
+        await page.evaluate(
+          (light) => document.documentElement.classList.toggle("theme-light", light),
+          theme === "light",
+        );
+        await expect(page.getByRole("heading", { name: /Keep payment form drafts/ })).toBeVisible();
+        for (const tab of ["Summary", "Code", "Checks"]) {
+          await page.getByRole("tab", { name: new RegExp(`^${tab}`) }).click();
+          if (tab === "Code") await expect(page.locator("[data-inbox-code]")).toBeVisible();
+          if (tab === "Checks")
+            await expect(page.getByText("Unit tests", { exact: true })).toBeVisible();
           await page.screenshot({
-            path: `temp/verification/inbox-complete-audit/${provider}-issue-split-${theme}-${width}.png`,
+            path: `temp/verification/inbox-complete-audit/${provider}-pr-${tab.toLowerCase()}-${theme}-${width}.png`,
             fullPage: true,
           });
-          await expect(source).toBeHidden();
-          await toggle.click();
-          await expect(preview).toHaveCount(0);
-          await expect(source).toBeVisible();
-          // Every provider shares the Markdown editor, a contenteditable rather than a textarea,
-          // so the draft is read back from its text, not from an input value.
-          await expect(source).toContainText("**Preserve this draft**");
-          await expect(source).toContainText("Keep the original text");
-          const writes = await page.evaluate(() =>
-            (
-              window as unknown as { jiraFixtureCalls: { command: string }[] }
-            ).jiraFixtureCalls.filter(({ command }) => /(?:_comment|_pr_action)$/.test(command)),
-          );
-          expect(writes).toEqual([]);
           expect(
             await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
           ).toBe(true);
-        });
-      }
-
-      for (const provider of ["github", "gitlab", "azuredevops"]) {
-        test(`${provider} pull request tabs ${theme} ${width}`, async ({ page }) => {
-          await page.setViewportSize({ width, height: 800 });
-          await page.goto(
-            `/tests/browser/inbox/jira-board.html?auditProvider=${provider}&auditKind=pr`,
-          );
-          await page.evaluate(
-            (light) => document.documentElement.classList.toggle("theme-light", light),
-            theme === "light",
-          );
-          await expect(
-            page.getByRole("heading", { name: /Keep payment form drafts/ }),
-          ).toBeVisible();
-          for (const tab of ["Summary", "Code", "Checks"]) {
-            await page.getByRole("tab", { name: new RegExp(`^${tab}`) }).click();
-            if (tab === "Code") await expect(page.locator("[data-inbox-code]")).toBeVisible();
-            if (tab === "Checks")
-              await expect(page.getByText("Unit tests", { exact: true })).toBeVisible();
-            await page.screenshot({
-              path: `temp/verification/inbox-complete-audit/${provider}-pr-${tab.toLowerCase()}-${theme}-${width}.png`,
-              fullPage: true,
-            });
-            expect(
-              await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-            ).toBe(true);
-          }
-        });
-      }
+        }
+      });
     }
+  }
 
   for (const state of ["empty", "error", "loading"]) {
     test(`issue ${state} state`, async ({ page }) => {

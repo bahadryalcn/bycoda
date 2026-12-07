@@ -132,7 +132,7 @@ the owning config rather than combining all product features into one fixture.
 node scripts/checks/browser-tests.mjs --plan
 node scripts/checks/browser-tests.mjs --suite settings --list
 node scripts/checks/browser-tests.mjs --suite composer --project webkit
-node scripts/checks/browser-tests.mjs --suite tasks-rewind --project chromium
+node scripts/checks/browser-tests.mjs --suite merge-conflicts-workspace --project chromium
 node scripts/checks/browser-tests.mjs --suite smoke --project chromium -- --grep "keyboard button hints"
 node scripts/checks/browser-tests.mjs --include-variants --project chromium --shard 1/8
 node scripts/checks/browser-tests.mjs --include-variants --project webkit --shard 1/4
@@ -142,22 +142,29 @@ node scripts/checks/browser-test-inventory.mjs --check
 `--plan` reads only the manifest. `--list` performs actual Playwright test discovery
 but starts no fixture server or browser. `all` selects each default owner once;
 `smoke` is an alias for `arc-controls`. Use a comma-separated or repeated `--suite`
-to choose several owners. Explicit variants preserve rewind checks against the
-chat-artifact, tasks and merge-editor fixtures. The composer browser projects
+to choose several owners. The explicit variant
+`merge-conflicts-workspace` runs the workspace conflict check against the
+merge-editor fixture. The composer browser projects
 preserve the former sessions-composer browser coverage without a duplicate default
 Chromium run. Root `playwright test` is the shared transcript entry; use the
 manifest runner for the complete collection.
 
 Legacy configs may intentionally select the same file in another fixture. Running
 every legacy config manually is not the canonical full suite. New files need one
-default owner in the manifest; browser/theme/viewport repetitions inside the spec
-remain deliberate coverage. Tests are not deleted to make an inventory pass.
+default owner in the manifest. Tests are not deleted to make an inventory pass.
+
+Theme and width are independent: a theme changes tokens, a width changes layout. A
+spec that covers both loops over `themeByWidth(widths)` from
+`tests/browser/support/uiLayoutAssertions.ts`, which runs each width once and
+alternates the theme across the widths, so every width and both themes still run.
+Use the full theme-by-width combination only where a body asserts something that
+exists in one combination alone, and say so in a comment.
 
 ### Layout and message contracts
 
 `tests/browser/support/uiLayoutAssertions.ts` holds the shared runtime contracts for UI
-surfaces. `openPane` puts a surface in a real 320 px pane inside an 800 or 1280 px window in
-both themes. `expectLayoutContracts` then checks, with geometry measured after fonts and
+surfaces. `openPane` puts a surface in a real 320 px pane inside an 800 or 1280 px window;
+`PANE_MATRIX` pairs each window width with one theme. `expectLayoutContracts` then checks, with geometry measured after fonts and
 animation frames settle: no overflow, no clipped actionable content, no overlapping unrelated
 actions (with a hit test), and spacing (8 px between independent controls, 4 px glyph to label,
 0 px in a joined group). `expectFailureShownOnce`, `watchAnnouncements` and
@@ -182,15 +189,13 @@ discovery; inspect that delta rather than silently refreshing the baseline.
 ## Required smoke and full CI collection
 
 Pull requests require the classified Chromium smoke. Main pushes and manual CI
-runs execute the full collection instead: six Chromium and four WebKit partitions,
-with all ten full-browser VMs allowed to run together. A push classifies its diff
+runs execute the full collection instead: eight Chromium and four WebKit partitions,
+with all twelve full-browser VMs allowed to run together. A push classifies its diff
 against the branch tip before the push, so a push that touches no browser input
 skips the collection; a manual run, a new branch or a force push keeps every gate. Both named projects retain
 their existing per-feature setup. Each suite/project pair belongs to one
-partition; full CI deliberately includes all three alternate-fixture variants.
-The 2026-11-01 discovery snapshot has 2009 default browser cases and 2115
-suite/browser cases when the 106 deliberate alternate-fixture cases are included.
-This is a coverage count, not a promise about duration.
+partition; full CI deliberately includes the alternate-fixture variant
+`merge-conflicts-workspace`.
 
 The Settings collection has six default groups sharing its existing fixture:
 `settings`, `settings-navigation`, `settings-workspace`, `settings-library`,
@@ -199,7 +204,8 @@ alias selecting the complete collection. Forwarded file/grep filters skip groups
 with no matching cases without launching a server; if nothing matches, the runner
 fails. This filtered local result cannot satisfy full CI evidence.
 
-`tests/browser/ci-weights.json` holds advisory expanded discovery counts. Greedy
+`tests/browser/ci-weights.json` holds advisory list-only discovery counts and
+measured suite durations per browser project. Greedy
 scheduling prefers measured `durationMs` when supplied, otherwise case counts
 times `fallbackMsPerCase` (1000 by default). Stale weights can affect
 balance but cannot remove a suite or test. Every run still performs actual

@@ -1,351 +1,332 @@
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
-for (const theme of ["dark", "light"]) {
-  for (const width of [800, 1280]) {
-    test(`skill group checklist ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=skills&skills=1&skillGroupSources=1&theme=${theme}&lang=en`,
-      );
-      await page.getByRole("radio", { name: "Groups", exact: true }).click();
-      await page.getByRole("button", { name: "New", exact: true }).click();
-      await page.getByRole("menuitem", { name: "New group", exact: true }).click();
-      await page.getByRole("textbox", { name: "Group name" }).fill("Skills and agent setup");
-      await page.getByRole("button", { name: "Save", exact: true }).click();
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`skill group checklist ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=skills&skills=1&skillGroupSources=1&theme=${theme}&lang=en`,
+    );
+    await page.getByRole("radio", { name: "Groups", exact: true }).click();
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("menuitem", { name: "New group", exact: true }).click();
+    await page.getByRole("textbox", { name: "Group name" }).fill("Skills and agent setup");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
 
-      const editor = page.getByRole("region", { name: "Edit Skills and agent setup" });
-      await expect(editor.getByRole("checkbox")).toHaveCount(6);
-      const dir = "temp/verification/2026-12-03-ui-batch/W-E10";
-      mkdirSync(dir, { recursive: true });
-      await editor.screenshot({ path: `${dir}/after-${theme}-${width}.png` });
+    const editor = page.getByRole("region", { name: "Edit Skills and agent setup" });
+    await expect(editor.getByRole("checkbox")).toHaveCount(6);
+    const dir = "temp/verification/2026-12-03-ui-batch/W-E10";
+    mkdirSync(dir, { recursive: true });
+    await editor.screenshot({ path: `${dir}/after-${theme}-${width}.png` });
 
-      const codexSkill = editor.getByRole("checkbox", {
-        name: "skill-creator, Codex",
+    const codexSkill = editor.getByRole("checkbox", {
+      name: "skill-creator, Codex",
+      exact: true,
+    });
+    const claudeSkill = editor.getByRole("checkbox", {
+      name: "skill-creator, Claude Code",
+      exact: true,
+    });
+    // Same name and source in two scopes: the scope tells them apart.
+    await expect(
+      editor.getByRole("checkbox", {
+        name: "find-skills, .agents/skills · All projects",
         exact: true,
-      });
-      const claudeSkill = editor.getByRole("checkbox", {
-        name: "skill-creator, Claude Code",
+      }),
+    ).toBeVisible();
+    await expect(
+      editor.getByRole("checkbox", {
+        name: "find-skills, .agents/skills · Project",
         exact: true,
-      });
-      // Same name and source in two scopes: the scope tells them apart.
-      await expect(
-        editor.getByRole("checkbox", {
-          name: "find-skills, .agents/skills · All projects",
-          exact: true,
-        }),
-      ).toBeVisible();
-      await expect(
-        editor.getByRole("checkbox", {
-          name: "find-skills, .agents/skills · Project",
-          exact: true,
-        }),
-      ).toBeVisible();
-      await expect(
-        editor.getByRole("checkbox", { name: "find-skills, Claude Code", exact: true }),
-      ).toBeVisible();
-      await expect(codexSkill).toHaveAccessibleDescription(/Create or refine a Codex skill/);
-      const codexRow = editor.getByRole("listitem").filter({
-        has: page.getByRole("checkbox", { name: "skill-creator, Codex", exact: true }),
-      });
-      const sourceIcon = codexRow.locator("img");
-      await expect(sourceIcon).toBeVisible();
-      await sourceIcon.hover();
-      await expect(page.getByRole("tooltip")).toHaveText("Codex");
-      await codexRow.getByText(/^Create or refine a Codex skill/).hover();
-      await expect(page.getByRole("tooltip")).toContainText("across different workspaces.");
-
-      await codexSkill.focus();
-      await page.keyboard.press("Space");
-      await expect(codexSkill).toBeChecked();
-      await expect(claudeSkill).toBeChecked();
-      await editor.getByRole("radio", { name: "In group", exact: true }).click();
-      await expect(editor.getByRole("listitem")).toHaveCount(2);
-      await editor.getByRole("searchbox").fill("Codex");
-      await expect(editor.getByRole("listitem")).toHaveCount(1);
-      await editor.getByRole("checkbox", { name: "Select all 1 shown" }).click();
-      await expect(codexSkill).not.toBeChecked();
+      }),
+    ).toBeVisible();
+    await expect(
+      editor.getByRole("checkbox", { name: "find-skills, Claude Code", exact: true }),
+    ).toBeVisible();
+    await expect(codexSkill).toHaveAccessibleDescription(/Create or refine a Codex skill/);
+    const codexRow = editor.getByRole("listitem").filter({
+      has: page.getByRole("checkbox", { name: "skill-creator, Codex", exact: true }),
     });
-  }
+    const sourceIcon = codexRow.locator("img");
+    await expect(sourceIcon).toBeVisible();
+    await sourceIcon.hover();
+    await expect(page.getByRole("tooltip")).toHaveText("Codex");
+    await codexRow.getByText(/^Create or refine a Codex skill/).hover();
+    await expect(page.getByRole("tooltip")).toContainText("across different workspaces.");
+
+    await codexSkill.focus();
+    await page.keyboard.press("Space");
+    await expect(codexSkill).toBeChecked();
+    await expect(claudeSkill).toBeChecked();
+    await editor.getByRole("radio", { name: "In group", exact: true }).click();
+    await expect(editor.getByRole("listitem")).toHaveCount(2);
+    await editor.getByRole("searchbox").fill("Codex");
+    await expect(editor.getByRole("listitem")).toHaveCount(1);
+    await editor.getByRole("checkbox", { name: "Select all 1 shown" }).click();
+    await expect(codexSkill).not.toBeChecked();
+  });
 }
 
-for (const theme of ["dark", "light"]) {
-  for (const width of [390, 800, 1280]) {
-    test(`skill grouping toolbar ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=skills&skills=1&theme=${theme}&lang=en`,
-      );
-      // Grouping tools belong to the Groups view; creating a group is a New menu action.
-      await page.getByRole("radio", { name: "Groups", exact: true }).click();
-      const grouping = page.getByRole("button", { name: "Group with AI", exact: true });
-      const settings = page.getByRole("button", { name: "Manage models", exact: true });
-      await expect(grouping).toBeVisible();
-      await expect(settings).toBeVisible();
-      await expect(page.getByText(/Model set in Settings/)).toHaveCount(0);
-      const boxes = await Promise.all([grouping, settings].map((button) => button.boundingBox()));
-      // One row: the controls differ in height, so compare their vertical centres. Linux font
-      // metrics shift a centre by up to half a pixel more than Windows.
-      const centres = boxes.map((box) => box!.y + box!.height / 2);
-      expect(Math.abs(centres[0] - centres[1])).toBeLessThanOrEqual(4);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      mkdirSync("temp/verification/2026-11-13-skill-grouping", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/2026-11-13-skill-grouping/toolbar-${theme}-${width}.png`,
-      });
-      // This SettingsView fixture has no workspace navigation owner. Verify its
-      // public navigation request without pretending to exercise the app shell.
-      await page.evaluate(() => {
-        window.addEventListener(
-          "bycoda:open-models-settings",
-          (event) => {
-            document.documentElement.dataset.requestedModelsTab = (
-              event as CustomEvent<string>
-            ).detail;
-          },
-          { once: true },
-        );
-      });
-      await settings.click();
-      await expect(page.locator("html")).toHaveAttribute("data-requested-models-tab", "roles");
+for (const { theme, width } of themeByWidth([390, 800, 1280])) {
+  test(`skill grouping toolbar ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=skills&skills=1&theme=${theme}&lang=en`,
+    );
+    // Grouping tools belong to the Groups view; creating a group is a New menu action.
+    await page.getByRole("radio", { name: "Groups", exact: true }).click();
+    const grouping = page.getByRole("button", { name: "Group with AI", exact: true });
+    const settings = page.getByRole("button", { name: "Manage models", exact: true });
+    await expect(grouping).toBeVisible();
+    await expect(settings).toBeVisible();
+    await expect(page.getByText(/Model set in Settings/)).toHaveCount(0);
+    const boxes = await Promise.all([grouping, settings].map((button) => button.boundingBox()));
+    // One row: the controls differ in height, so compare their vertical centres. Linux font
+    // metrics shift a centre by up to half a pixel more than Windows.
+    const centres = boxes.map((box) => box!.y + box!.height / 2);
+    expect(Math.abs(centres[0] - centres[1])).toBeLessThanOrEqual(4);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    mkdirSync("temp/verification/2026-11-13-skill-grouping", { recursive: true });
+    await page.screenshot({
+      path: `temp/verification/2026-11-13-skill-grouping/toolbar-${theme}-${width}.png`,
     });
-  }
+    // This SettingsView fixture has no workspace navigation owner. Verify its
+    // public navigation request without pretending to exercise the app shell.
+    await page.evaluate(() => {
+      window.addEventListener(
+        "bycoda:open-models-settings",
+        (event) => {
+          document.documentElement.dataset.requestedModelsTab = (
+            event as CustomEvent<string>
+          ).detail;
+        },
+        { once: true },
+      );
+    });
+    await settings.click();
+    await expect(page.locator("html")).toHaveAttribute("data-requested-models-tab", "roles");
+  });
 }
 
-for (const theme of ["dark", "light"]) {
-  for (const width of [800, 1280]) {
-    test(`skill folder search reveal ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=general&skills=1&theme=${theme}&lang=en`,
-      );
-      const reveal = async () => {
-        await page.getByRole("button", { name: "Search settings", exact: true }).click();
-        await page
-          .getByRole("combobox", { name: "Search settings", exact: true })
-          .fill("Skill folders");
-        await page.getByRole("option").first().click();
-      };
-      await reveal();
-      const folders = page.locator('[role="dialog"] [data-setting-id="skill-folders"]');
-      await expect(folders).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/component-families/skill-search-${theme}-${width}.png`,
-      });
-      await page.keyboard.press("Escape");
-      await expect(folders).toHaveCount(0);
-      await reveal();
-      await expect(folders).toBeVisible();
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`skill folder search reveal ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=general&skills=1&theme=${theme}&lang=en`,
+    );
+    const reveal = async () => {
+      await page.getByRole("button", { name: "Search settings", exact: true }).click();
+      await page
+        .getByRole("combobox", { name: "Search settings", exact: true })
+        .fill("Skill folders");
+      await page.getByRole("option").first().click();
+    };
+    await reveal();
+    const folders = page.locator('[role="dialog"] [data-setting-id="skill-folders"]');
+    await expect(folders).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/component-families/skill-search-${theme}-${width}.png`,
     });
-  }
+    await page.keyboard.press("Escape");
+    await expect(folders).toHaveCount(0);
+    await reveal();
+    await expect(folders).toBeVisible();
+  });
 }
 
-for (const theme of ["dark", "light"]) {
-  for (const width of [390, 768, 1024, 1440]) {
-    test(`skills workspace ${theme} ${width}`, async ({ page }) => {
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=skills&skills=1&theme=${theme}`,
-      );
-      await page.getByRole("button", { name: "arc", exact: true }).click();
-      // The preview opens read-only; the Edit mode exposes the instructions editor.
-      await page.getByRole("radio", { name: "Edit", exact: true }).click();
-      const editor = page.getByRole("textbox", { name: "Skill instructions", exact: true });
-      await expect(editor).toBeVisible();
-      await editor.fill("---\nname: arc\n---\n\n# Edited instructions\n");
-      // A draft shows as an enabled Save beside Discard changes.
-      await expect(
-        page.getByRole("button", { name: "Discard changes", exact: true }),
-      ).toBeVisible();
-      await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
-      await page.getByRole("button", { name: "Save", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeDisabled();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      const panel = page.getByRole("complementary", { name: "Skill preview" });
-      const bounds = await panel.boundingBox();
-      expect(bounds!.height).toBeGreaterThan(600);
-      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(901);
-      if (width === 1440) {
-        await expect(
-          page.getByRole("textbox", { name: "Filter skills", exact: true }),
-        ).toBeVisible();
-        const list = await page.getByRole("region", { name: "Skills", exact: true }).boundingBox();
-        expect(bounds!.width).toBeGreaterThan(list!.width);
-        const actions = page.getByRole("button", { name: "Actions for arc", exact: true });
-        await actions.click();
-        const menu = page.getByRole("menu", { name: "Actions for arc", exact: true });
-        await expect(menu).toBeVisible();
-        await expect(menu).toBeFocused();
-        const firstItem = menu.getByRole("menuitem", {
-          name: "New group with this skill…",
-          exact: true,
-        });
-        await expect(menu).toHaveAttribute(
-          "aria-activedescendant",
-          (await firstItem.getAttribute("id"))!,
-        );
-        await page.keyboard.press("End");
-        await expect(menu).toHaveAttribute(
-          "aria-activedescendant",
-          (await menu.getByRole("menuitem", { name: "Delete", exact: true }).getAttribute("id"))!,
-        );
-        await page.keyboard.press("Escape");
-        await expect(menu).toBeHidden();
-        await expect(actions).toBeFocused();
-        await expect(panel).toBeVisible();
-      }
-      mkdirSync("temp/verification/skills-workspace", { recursive: true });
-      await page.screenshot({ path: `temp/verification/skills-workspace/${theme}-${width}.png` });
-      await page.getByRole("button", { name: /^(Close skill preview|Back)$/ }).click();
+for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
+  test(`skills workspace ${theme} ${width}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/settings/settings.html?section=skills&skills=1&theme=${theme}`);
+    await page.getByRole("button", { name: "arc", exact: true }).click();
+    // The preview opens read-only; the Edit mode exposes the instructions editor.
+    await page.getByRole("radio", { name: "Edit", exact: true }).click();
+    const editor = page.getByRole("textbox", { name: "Skill instructions", exact: true });
+    await expect(editor).toBeVisible();
+    await editor.fill("---\nname: arc\n---\n\n# Edited instructions\n");
+    // A draft shows as an enabled Save beside Discard changes.
+    await expect(page.getByRole("button", { name: "Discard changes", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeDisabled();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    const panel = page.getByRole("complementary", { name: "Skill preview" });
+    const bounds = await panel.boundingBox();
+    expect(bounds!.height).toBeGreaterThan(600);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(901);
+    if (width === 1440) {
       await expect(page.getByRole("textbox", { name: "Filter skills", exact: true })).toBeVisible();
-      expect(errors).toEqual([]);
-    });
-  }
+      const list = await page.getByRole("region", { name: "Skills", exact: true }).boundingBox();
+      expect(bounds!.width).toBeGreaterThan(list!.width);
+      const actions = page.getByRole("button", { name: "Actions for arc", exact: true });
+      await actions.click();
+      const menu = page.getByRole("menu", { name: "Actions for arc", exact: true });
+      await expect(menu).toBeVisible();
+      await expect(menu).toBeFocused();
+      const firstItem = menu.getByRole("menuitem", {
+        name: "New group with this skill…",
+        exact: true,
+      });
+      await expect(menu).toHaveAttribute(
+        "aria-activedescendant",
+        (await firstItem.getAttribute("id"))!,
+      );
+      await page.keyboard.press("End");
+      await expect(menu).toHaveAttribute(
+        "aria-activedescendant",
+        (await menu.getByRole("menuitem", { name: "Delete", exact: true }).getAttribute("id"))!,
+      );
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeHidden();
+      await expect(actions).toBeFocused();
+      await expect(panel).toBeVisible();
+    }
+    mkdirSync("temp/verification/skills-workspace", { recursive: true });
+    await page.screenshot({ path: `temp/verification/skills-workspace/${theme}-${width}.png` });
+    await page.getByRole("button", { name: /^(Close skill preview|Back)$/ }).click();
+    await expect(page.getByRole("textbox", { name: "Filter skills", exact: true })).toBeVisible();
+    expect(errors).toEqual([]);
+  });
 }
 
 // Production skill editor, memory-only filesystem/Host fixture ports.
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`skill save feedback ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=skills&skills=1&theme=${theme}`,
-      );
-      await page.getByRole("button", { name: "arc", exact: true }).click();
-      await page.getByRole("radio", { name: "Edit", exact: true }).click();
-      const editor = page.getByRole("textbox", { name: "Skill instructions", exact: true });
-      await expect(editor).toBeVisible();
-      await editor.fill("---\nname: arc\n---\n\n# Updated instructions\n");
-      await page.getByRole("button", { name: "Save", exact: true }).click();
-      const saved = page.getByRole("button", { name: "Saved", exact: true });
-      await expect(saved).toBeVisible();
-      await expect(saved).toBeDisabled();
-      await expect(page.getByText("Skill saved.", { exact: true })).toHaveCount(0);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      mkdirSync("temp/verification/action-feedback", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/action-feedback/skills-saved-${theme}-${width}.png`,
-      });
-      await editor.fill("---\nname: arc\n---\n\n# Further edit\n");
-      await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
-      await expect(saved).toHaveCount(0);
+for (const { theme, width } of themeByWidth([1280, 800]))
+  test(`skill save feedback ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/settings/settings.html?section=skills&skills=1&theme=${theme}`);
+    await page.getByRole("button", { name: "arc", exact: true }).click();
+    await page.getByRole("radio", { name: "Edit", exact: true }).click();
+    const editor = page.getByRole("textbox", { name: "Skill instructions", exact: true });
+    await expect(editor).toBeVisible();
+    await editor.fill("---\nname: arc\n---\n\n# Updated instructions\n");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    const saved = page.getByRole("button", { name: "Saved", exact: true });
+    await expect(saved).toBeVisible();
+    await expect(saved).toBeDisabled();
+    await expect(page.getByText("Skill saved.", { exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    mkdirSync("temp/verification/action-feedback", { recursive: true });
+    await page.screenshot({
+      path: `temp/verification/action-feedback/skills-saved-${theme}-${width}.png`,
     });
+    await editor.fill("---\nname: arc\n---\n\n# Further edit\n");
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+    await expect(saved).toHaveCount(0);
+  });
 
-for (const theme of ["dark", "light"]) {
-  for (const width of [800, 1280]) {
-    test(`skills library across machines ${theme} ${width}`, async ({ page }) => {
-      const errors: string[] = [];
-      page.on("pageerror", (error) => errors.push(error.message));
-      await page.setViewportSize({ width, height: 860 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=skills&skills=1&machines=1&theme=${theme}`,
-      );
-      const dir = "temp/verification/skills-redesign";
-      mkdirSync(dir, { recursive: true });
-      await expect(page.getByRole("button", { name: "remote-notes", exact: true })).toBeVisible();
-      await expect(page.getByRole("img", { name: "On tailm", exact: true }).first()).toBeVisible();
-      await expect(page.getByText("Permission", { exact: true })).toHaveCount(0);
-      await page.screenshot({ path: `${dir}/list-${theme}-${width}.png` });
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`skills library across machines ${theme} ${width}`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize({ width, height: 860 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=skills&skills=1&machines=1&theme=${theme}`,
+    );
+    const dir = "temp/verification/skills-redesign";
+    mkdirSync(dir, { recursive: true });
+    await expect(page.getByRole("button", { name: "remote-notes", exact: true })).toBeVisible();
+    await expect(page.getByRole("img", { name: "On tailm", exact: true }).first()).toBeVisible();
+    await expect(page.getByText("Permission", { exact: true })).toHaveCount(0);
+    await page.screenshot({ path: `${dir}/list-${theme}-${width}.png` });
 
-      await expect(
-        page.getByRole("button", { name: "Copy skill-2 to tailm", exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Copy arc to tailm", exact: true }),
-      ).toHaveCount(0);
-      await page.getByRole("button", { name: "skill-2, Off", exact: true }).click();
-      await page.getByRole("tab", { name: "Machines", exact: true }).click();
-      const machines = page.getByRole("list", { name: "Machines", exact: true });
-      await expect(machines).toContainText("Not installed");
-      await page.screenshot({ path: `${dir}/machines-${theme}-${width}.png` });
-      await page.getByRole("button", { name: /^(Close skill preview|Back)$/ }).click();
+    await expect(
+      page.getByRole("button", { name: "Copy skill-2 to tailm", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy arc to tailm", exact: true })).toHaveCount(
+      0,
+    );
+    await page.getByRole("button", { name: "skill-2, Off", exact: true }).click();
+    await page.getByRole("tab", { name: "Machines", exact: true }).click();
+    const machines = page.getByRole("list", { name: "Machines", exact: true });
+    await expect(machines).toContainText("Not installed");
+    await page.screenshot({ path: `${dir}/machines-${theme}-${width}.png` });
+    await page.getByRole("button", { name: /^(Close skill preview|Back)$/ }).click();
 
-      await page.getByRole("button", { name: "New", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Discover skills", exact: true }).click();
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await page.screenshot({ path: `${dir}/discover-${theme}-${width}.png` });
-      await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Discover skills", exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.screenshot({ path: `${dir}/discover-${theme}-${width}.png` });
+    await page.keyboard.press("Escape");
 
-      await page.getByRole("button", { name: "New", exact: true }).click();
-      await page.getByRole("menuitem", { name: "New skill", exact: true }).click();
-      await expect(page.getByRole("textbox", { name: "Skill name" })).toHaveValue("");
-      await page.screenshot({ path: `${dir}/new-skill-${theme}-${width}.png` });
-      await page.keyboard.press("Escape");
-      expect(errors).toEqual([]);
-    });
-  }
+    await page.getByRole("button", { name: "New", exact: true }).click();
+    await page.getByRole("menuitem", { name: "New skill", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Skill name" })).toHaveValue("");
+    await page.screenshot({ path: `${dir}/new-skill-${theme}-${width}.png` });
+    await page.keyboard.press("Escape");
+    expect(errors).toEqual([]);
+  });
 }
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800]) {
-    test(`shared collection presentation ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 860 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const dir = "temp/verification/component-inventory-skills";
-      mkdirSync(dir, { recursive: true });
-      for (const section of ["terminal", "notifications"]) {
-        await page.goto(
-          `/tests/browser/settings/settings.html?section=${section}&${section}=1&theme=${theme}`,
-        );
-        const collection = page.locator(".settings-collection").first();
-        // The terminal host list sits flat inside its settings Group; the project
-        // notification collection is its own card.
-        if (section === "terminal")
-          await expect(collection).not.toHaveAttribute("data-surface-variant");
-        else await expect(collection).toHaveAttribute("data-surface-variant", "card");
-        const row = collection.locator("[data-action-host]").first();
-        await expect(row).toBeVisible();
-        await row.scrollIntoViewIfNeeded();
-        await row.hover();
-        expect(await row.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain(
-          "linear-gradient",
-        );
-        const button = row.getByRole("button").first();
-        await button.focus();
-        await expect(button).toBeFocused();
-        await page.screenshot({ path: `${dir}/${section}-${theme}-${width}.png` });
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-          true,
-        );
-      }
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`shared collection presentation ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const dir = "temp/verification/component-inventory-skills";
+    mkdirSync(dir, { recursive: true });
+    for (const section of ["terminal", "notifications"]) {
       await page.goto(
-        `/tests/browser/settings/settings.html?section=skills&skills=1&machines=1&theme=${theme}`,
+        `/tests/browser/settings/settings.html?section=${section}&${section}=1&theme=${theme}`,
       );
-      const skill = page.getByRole("button", { name: "remote-notes", exact: true });
-      const row = skill.locator("xpath=ancestor::*[@data-action-host][1]");
-      await expect(row).toHaveCount(1);
-      await skill.focus();
-      await page.keyboard.press("Tab");
-      await page.keyboard.press("Shift+Tab");
-      await expect(skill).toBeFocused();
-      // Keyboard focus is shown as the row highlight (same cue as hover), not an outline.
+      const collection = page.locator(".settings-collection").first();
+      // The terminal host list sits flat inside its settings Group; the project
+      // notification collection is its own card.
+      if (section === "terminal")
+        await expect(collection).not.toHaveAttribute("data-surface-variant");
+      else await expect(collection).toHaveAttribute("data-surface-variant", "card");
+      const row = collection.locator("[data-action-host]").first();
+      await expect(row).toBeVisible();
+      await row.scrollIntoViewIfNeeded();
+      await row.hover();
       expect(await row.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain(
         "linear-gradient",
       );
-      const action = row.getByRole("button", { name: "Actions for remote-notes", exact: true });
-      await expect(action).toHaveCSS("opacity", "1");
-      await row.hover();
-      await page.screenshot({ path: `${dir}/skill-row-${theme}-${width}.png` });
-      await skill.click();
-      // At 800px the preview replaces the visible library; its retained row remains selected.
-      await expect(
-        page.locator('[data-action-host][data-selected="true"]').filter({
-          has: page.locator('button[aria-label="remote-notes"]'),
-        }),
-      ).toHaveCount(1);
-    });
-  }
+      const button = row.getByRole("button").first();
+      await button.focus();
+      await expect(button).toBeFocused();
+      await page.screenshot({ path: `${dir}/${section}-${theme}-${width}.png` });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+    }
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=skills&skills=1&machines=1&theme=${theme}`,
+    );
+    const skill = page.getByRole("button", { name: "remote-notes", exact: true });
+    const row = skill.locator("xpath=ancestor::*[@data-action-host][1]");
+    await expect(row).toHaveCount(1);
+    await skill.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(skill).toBeFocused();
+    // Keyboard focus is shown as the row highlight (same cue as hover), not an outline.
+    expect(await row.evaluate((el) => getComputedStyle(el).backgroundImage)).toContain(
+      "linear-gradient",
+    );
+    const action = row.getByRole("button", { name: "Actions for remote-notes", exact: true });
+    await expect(action).toHaveCSS("opacity", "1");
+    await row.hover();
+    await page.screenshot({ path: `${dir}/skill-row-${theme}-${width}.png` });
+    await skill.click();
+    // At 800px the preview replaces the visible library; its retained row remains selected.
+    await expect(
+      page.locator('[data-action-host][data-selected="true"]').filter({
+        has: page.locator('button[aria-label="remote-notes"]'),
+      }),
+    ).toHaveCount(1);
+  });
+}

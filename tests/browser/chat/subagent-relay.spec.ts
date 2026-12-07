@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 for (const theme of ["light", "dark"])
   for (const width of [800, 1280])
@@ -677,105 +678,100 @@ for (const theme of ["light", "dark"])
       }
     });
 
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`subagent audit display ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 1100 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/chat/subagent-relay.html?audit&theme=${theme}`);
-      // Queue: results waiting for the main agent are not owner messages; the activity dock
-      // shows those runs, so the queue lists nothing while it drains normally.
-      await expect(page.getByText(/subagent results? waiting/)).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Remove queued message" })).toHaveCount(0);
-      // Claude Code's built-in advisor: one step that opens its advice in the side panel.
-      const advisor = page.locator("[data-advisor-row]").filter({ hasText: "Fable 5.2" });
-      await expect(advisor).toContainText("Consulted Fable 5.2");
-      await expect(advisor.locator('[data-advisor-status="done"]')).toBeVisible();
-      await expect(advisor).not.toContainText("Failed");
-      await expect(advisor.locator("img")).toBeVisible();
-      // The advice is not under the row; it opens in the panel.
-      await expect(
-        page.getByText("Re-run the failed migration check", { exact: false }),
-      ).toHaveCount(0);
-      // The row's icon sits on the prose edge, like the activity steps around it.
-      const iconLeft = await advisor
-        .locator("img")
-        .evaluate((node) => Math.round(node.getBoundingClientRect().left));
-      const proseLeft = await page
-        .getByText("Two of three suites are in", { exact: false })
-        .evaluate((node) => Math.round(node.getBoundingClientRect().left));
-      expect(Math.abs(iconLeft - proseLeft)).toBeLessThanOrEqual(1);
-      await advisor.screenshot({
-        path: `temp/verification/advisor/completed-row-${theme}-${width}.png`,
-      });
-      // An advisor consulted on another provider reads the same, and opens its own run.
-      const delegatedAdvisor = page
-        .locator("[data-advisor-row]")
-        .filter({ hasNotText: "Fable 5.2" });
-      await expect(delegatedAdvisor).toHaveCount(1);
-      await expect(delegatedAdvisor).toContainText("Consulted");
-      await expect(delegatedAdvisor.locator("[data-advisor-open]")).toBeVisible();
-      const delegatedIconLeft = await delegatedAdvisor
-        .locator("img")
-        .evaluate((node) => Math.round(node.getBoundingClientRect().left));
-      const cardsLeft = await page
-        .locator("[data-subagent-cards]")
-        .evaluate((node) => Math.round(node.getBoundingClientRect().left));
-      expect(Math.abs(delegatedIconLeft - cardsLeft)).toBeLessThanOrEqual(1);
-      // The reply owns the gutter: the cards span the prose column, no narrower.
-      expect(Math.abs(cardsLeft - proseLeft)).toBeLessThanOrEqual(1);
-      await expect(page.locator("[data-subagent-card]")).toHaveCount(3);
-      await advisor.locator("[data-advisor-open]").click();
-      const panel = page.getByRole("dialog", { name: "Advisor: Fable 5.2" });
-      await expect(
-        panel.getByText("Re-run the failed migration check", { exact: false }),
-      ).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/advisor/panel-${theme}-${width}.png`,
-      });
-      await panel.getByRole("button", { name: "Close agent panel" }).click();
-      await expect(panel).toHaveCount(0);
-      // The dock lists both advisors beside the runs, without counting them.
-      const turnDock = page.getByRole("region", { name: "Turn activity" });
-      await turnDock.locator("button[data-dock-toggle]").click();
-      await expect(turnDock.locator('[data-dock-agent-kind="advisor"]')).toHaveCount(1);
-      await expect(turnDock.locator("[data-subagent-advisor]")).toHaveCount(2);
-      await turnDock.screenshot({
-        path: `temp/verification/advisor/dock-${theme}-${width}.png`,
-      });
-      await turnDock.locator("button[data-dock-toggle]").click();
-      // Transcript: a completion folds into its card; a notice without a card stays a disclosure.
-      const benchmark = page.locator('button[aria-label$="Benchmark review\'s work"]');
-      await expect(async () => {
-        if ((await benchmark.getAttribute("aria-expanded")) !== "true") await benchmark.click();
-        await expect(page.getByText("Result received by the main agent")).toHaveCount(1, {
-          timeout: 500,
-        });
-      }).toPass();
-      const orphan = page.getByText("Result from Archived explorer");
-      await expect(orphan).toBeVisible();
-      await orphan.click();
-      await expect(page.getByText("No card remains for this run.")).toBeVisible();
-      await expect(page.getByText("Subagent completion:")).toHaveCount(0);
-      // Failed child: error text and Retry.
-      await expect(
-        page.getByText("Provider rejected the request: context length exceeded."),
-      ).toBeVisible();
-      await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(1);
-      // Round badge on the running second round.
-      await expect(page.getByText("Round 2").first()).toBeVisible();
-      // The call that failed before any child existed is a failed card without Retry.
-      await expect(
-        page.getByText("Model grok:grok-4.6 is unavailable for subagents."),
-      ).toBeVisible();
-      // The dock counts the carded children and lists no row of its own.
-      await expect(
-        page.getByRole("region", { name: "Turn activity" }).locator('[data-dock-figure="agents"]'),
-      ).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/subagent-audit/audit-${theme}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([1280, 800]))
+  test(`subagent audit display ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1100 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/chat/subagent-relay.html?audit&theme=${theme}`);
+    // Queue: results waiting for the main agent are not owner messages; the activity dock
+    // shows those runs, so the queue lists nothing while it drains normally.
+    await expect(page.getByText(/subagent results? waiting/)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Remove queued message" })).toHaveCount(0);
+    // Claude Code's built-in advisor: one step that opens its advice in the side panel.
+    const advisor = page.locator("[data-advisor-row]").filter({ hasText: "Fable 5.2" });
+    await expect(advisor).toContainText("Consulted Fable 5.2");
+    await expect(advisor.locator('[data-advisor-status="done"]')).toBeVisible();
+    await expect(advisor).not.toContainText("Failed");
+    await expect(advisor.locator("img")).toBeVisible();
+    // The advice is not under the row; it opens in the panel.
+    await expect(page.getByText("Re-run the failed migration check", { exact: false })).toHaveCount(
+      0,
+    );
+    // The row's icon sits on the prose edge, like the activity steps around it.
+    const iconLeft = await advisor
+      .locator("img")
+      .evaluate((node) => Math.round(node.getBoundingClientRect().left));
+    const proseLeft = await page
+      .getByText("Two of three suites are in", { exact: false })
+      .evaluate((node) => Math.round(node.getBoundingClientRect().left));
+    expect(Math.abs(iconLeft - proseLeft)).toBeLessThanOrEqual(1);
+    await advisor.screenshot({
+      path: `temp/verification/advisor/completed-row-${theme}-${width}.png`,
     });
+    // An advisor consulted on another provider reads the same, and opens its own run.
+    const delegatedAdvisor = page.locator("[data-advisor-row]").filter({ hasNotText: "Fable 5.2" });
+    await expect(delegatedAdvisor).toHaveCount(1);
+    await expect(delegatedAdvisor).toContainText("Consulted");
+    await expect(delegatedAdvisor.locator("[data-advisor-open]")).toBeVisible();
+    const delegatedIconLeft = await delegatedAdvisor
+      .locator("img")
+      .evaluate((node) => Math.round(node.getBoundingClientRect().left));
+    const cardsLeft = await page
+      .locator("[data-subagent-cards]")
+      .evaluate((node) => Math.round(node.getBoundingClientRect().left));
+    expect(Math.abs(delegatedIconLeft - cardsLeft)).toBeLessThanOrEqual(1);
+    // The reply owns the gutter: the cards span the prose column, no narrower.
+    expect(Math.abs(cardsLeft - proseLeft)).toBeLessThanOrEqual(1);
+    await expect(page.locator("[data-subagent-card]")).toHaveCount(3);
+    await advisor.locator("[data-advisor-open]").click();
+    const panel = page.getByRole("dialog", { name: "Advisor: Fable 5.2" });
+    await expect(
+      panel.getByText("Re-run the failed migration check", { exact: false }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/advisor/panel-${theme}-${width}.png`,
+    });
+    await panel.getByRole("button", { name: "Close agent panel" }).click();
+    await expect(panel).toHaveCount(0);
+    // The dock lists both advisors beside the runs, without counting them.
+    const turnDock = page.getByRole("region", { name: "Turn activity" });
+    await turnDock.locator("button[data-dock-toggle]").click();
+    await expect(turnDock.locator('[data-dock-agent-kind="advisor"]')).toHaveCount(1);
+    await expect(turnDock.locator("[data-subagent-advisor]")).toHaveCount(2);
+    await turnDock.screenshot({
+      path: `temp/verification/advisor/dock-${theme}-${width}.png`,
+    });
+    await turnDock.locator("button[data-dock-toggle]").click();
+    // Transcript: a completion folds into its card, which opens the run and never expands
+    // inline; a notice without a card stays a disclosure.
+    const benchmark = page
+      .locator("[data-subagent-card]")
+      .getByRole("button", { name: "Open Benchmark review in its own panel" });
+    await expect(benchmark).toHaveCount(1);
+    await expect(benchmark).not.toHaveAttribute("aria-expanded");
+    await expect(page.getByText("Result from Benchmark review")).toHaveCount(0);
+    const orphan = page.getByText("Result from Archived explorer");
+    await expect(orphan).toBeVisible();
+    await orphan.click();
+    await expect(page.getByText("No card remains for this run.")).toBeVisible();
+    await expect(page.getByText("Subagent completion:")).toHaveCount(0);
+    // Failed child: error text and Retry.
+    await expect(
+      page.getByText("Provider rejected the request: context length exceeded."),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(1);
+    // Round badge on the running second round.
+    await expect(page.getByText("Round 2").first()).toBeVisible();
+    // The call that failed before any child existed is a failed card without Retry.
+    await expect(page.getByText("Model grok:grok-4.6 is unavailable for subagents.")).toBeVisible();
+    // The dock counts the carded children and lists no row of its own.
+    await expect(
+      page.getByRole("region", { name: "Turn activity" }).locator('[data-dock-figure="agents"]'),
+    ).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/subagent-audit/audit-${theme}-${width}.png`,
+    });
+  });
 
 for (const theme of ["light", "dark"])
   for (const width of [800, 1280])

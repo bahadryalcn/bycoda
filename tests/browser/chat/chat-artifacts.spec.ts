@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { scrollToAsReader } from "../support/readerScroll";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 /** Wait for opening and closing motion; a running spinner never finishes, so it is left out. */
 const settled = (page: Page) =>
@@ -13,335 +14,328 @@ const settled = (page: Page) =>
       ),
   );
 
-for (const theme of ["light", "dark"])
-  for (const width of [320, 800, 1280])
-    test(`code terminal action and result ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/tests/browser/chat/transcript.html?code-terminal");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const play = page.getByRole("button", { name: "Run in terminal", exact: true });
-      await expect(play).toHaveCount(1);
-      await expect(play).toBeVisible();
-      const copy = page.getByRole("button", { name: "Copy code", exact: true }).first();
-      const playBox = await play.boundingBox();
-      const copyBox = await copy.boundingBox();
-      expect(playBox!.x + playBox!.width).toBeLessThan(copyBox!.x);
-      await page.screenshot({
-        path: `temp/verification/code-terminal-1114/${theme}-${width}-action.png`,
-      });
-      await play.click();
-      const dialog = page.getByRole("dialog", { name: "Run in terminal" });
-      await expect(dialog).toBeVisible();
-      await expect(dialog.getByText("Running command", { exact: true })).toBeVisible();
-      await page.waitForFunction(
-        () =>
-          (window as unknown as { codeTerminalLaunches: unknown[] }).codeTerminalLaunches.length ===
-          1,
-      );
-      await dialog.getByRole("checkbox", { name: "Add result to chat when finished" }).check();
-      await settled(page);
-      await page.screenshot({
-        path: `temp/verification/code-terminal-1114/${theme}-${width}-running.png`,
-      });
-      await page.evaluate(() =>
-        (window as unknown as { finishCodeTerminal(): Promise<void> }).finishCodeTerminal(),
-      );
-      await expect(dialog.getByText("Command exited with code 7", { exact: true })).toBeVisible();
-      await expect(
-        dialog.getByText("Result added to chat. Review and send when ready.", { exact: true }),
-      ).toBeVisible();
-      await expect(dialog.getByText("Terminal closed · Exit code: 7")).toBeVisible();
-      await settled(page);
-      await page.screenshot({
-        path: `temp/verification/code-terminal-1114/${theme}-${width}-result.png`,
-      });
-      await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
-      await expect(page.getByRole("textbox", { name: "Chat draft" })).toHaveValue(
-        "Keep my existing draft. [quote1] ",
-      );
-      for (const [name, kind] of [
-        [/Write-Output.*exit 7/, "draft"],
-        [/pnpm test.*exit 1/, "sent"],
-      ] as const) {
-        const block = page.getByRole("button", { name }).last();
-        await expect(block).toBeVisible();
-        await settled(page);
-        await page.screenshot({
-          path: `temp/verification/code-terminal-1114/${theme}-${width}-${kind}-block.png`,
-        });
-        await block.click();
-        const details = page.getByRole("dialog", { name: "Terminal result" });
-        await expect(
-          details.getByRole("button", { name: "Copy output", exact: true }),
-        ).toBeVisible();
-        await settled(page);
-        await page.screenshot({
-          path: `temp/verification/code-terminal-1114/${theme}-${width}-${kind}-details.png`,
-        });
-        await page.keyboard.press("Escape");
-        await expect(details).toBeHidden();
-        await expect(block).toBeFocused();
-      }
-      // A long command gives way; the exit stays inside its pill at every width.
-      const sent = page.getByRole("button", { name: /pnpm test.*exit 1/ });
-      await expect(sent).toHaveCount(2);
-      for (const pill of await sent.all()) {
-        const pillBox = (await pill.boundingBox())!;
-        const exitBox = (await pill.getByText("exit 1", { exact: true }).boundingBox())!;
-        expect(exitBox.x + exitBox.width).toBeLessThanOrEqual(pillBox.x + pillBox.width);
-        expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(width);
-      }
-      const inline = sent.first();
-      await inline.scrollIntoViewIfNeeded();
-      await settled(page);
-      await page.screenshot({
-        path: `temp/verification/code-terminal-1114/${theme}-${width}-sent-inline.png`,
-      });
-      expect(
-        await page.evaluate(
-          () =>
-            (window as unknown as { codeTerminalLaunches: unknown[] }).codeTerminalLaunches.length,
-        ),
-      ).toBe(1);
+for (const { theme, width } of themeByWidth([320, 800, 1280]))
+  test(`code terminal action and result ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/tests/browser/chat/transcript.html?code-terminal");
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const play = page.getByRole("button", { name: "Run in terminal", exact: true });
+    await expect(play).toHaveCount(1);
+    await expect(play).toBeVisible();
+    const copy = page.getByRole("button", { name: "Copy code", exact: true }).first();
+    const playBox = await play.boundingBox();
+    const copyBox = await copy.boundingBox();
+    expect(playBox!.x + playBox!.width).toBeLessThan(copyBox!.x);
+    await page.screenshot({
+      path: `temp/verification/code-terminal-1114/${theme}-${width}-action.png`,
     });
-
-for (const theme of ["light", "dark"])
-  for (const width of [320, 800, 1280])
-    test(`code terminal stop ${theme} ${width}`, async ({ page }) => {
-      const shot = (name: string) =>
-        page.screenshot({
-          path: `temp/verification/code-terminal-1114/${theme}-${width}-stop-${name}.png`,
-        });
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/tests/browser/chat/transcript.html?code-terminal");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await page.getByRole("button", { name: "Run in terminal", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Run in terminal" });
-      await page.waitForFunction(
-        () =>
-          (window as unknown as { codeTerminalLaunches: unknown[] }).codeTerminalLaunches.length ===
-          1,
-      );
-      await dialog.getByRole("checkbox", { name: "Add result to chat when finished" }).uncheck();
-      await settled(page);
-      await shot("running");
-      await dialog.getByRole("button", { name: "Stop", exact: true }).click();
-      const add = dialog.getByRole("button", { name: "Add result to chat", exact: true });
-      await expect(add).toBeVisible();
-      await expect(dialog.getByText("Command status unknown", { exact: true })).toBeVisible();
-      await settled(page);
-      await shot("stopped");
-      await add.click();
-      await expect(add).toHaveCount(0);
-      await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
-      await expect(page.getByRole("textbox", { name: "Chat draft" })).toHaveValue(
-        "Keep my existing draft. [quote1] ",
-      );
+    await play.click();
+    const dialog = page.getByRole("dialog", { name: "Run in terminal" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("Running command", { exact: true })).toBeVisible();
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { codeTerminalLaunches: unknown[] }).codeTerminalLaunches.length ===
+        1,
+    );
+    await dialog.getByRole("checkbox", { name: "Add result to chat when finished" }).check();
+    await settled(page);
+    await page.screenshot({
+      path: `temp/verification/code-terminal-1114/${theme}-${width}-running.png`,
     });
-
-for (const theme of ["light", "dark"])
-  for (const width of [320, 800, 1280])
-    test(`terminal result states ${theme} ${width}`, async ({ page }) => {
-      const shot = (name: string) =>
-        page.screenshot({
-          path: `temp/verification/code-terminal-1114/${theme}-${width}-states-${name}.png`,
-        });
-      await page.addInitScript(() => {
-        Object.defineProperty(navigator, "clipboard", {
-          value: {
-            writeText: async (text: string) =>
-              void ((window as unknown as { copiedText: string }).copiedText = text),
-          },
-        });
+    await page.evaluate(() =>
+      (window as unknown as { finishCodeTerminal(): Promise<void> }).finishCodeTerminal(),
+    );
+    await expect(dialog.getByText("Command exited with code 7", { exact: true })).toBeVisible();
+    await expect(
+      dialog.getByText("Result added to chat. Review and send when ready.", { exact: true }),
+    ).toBeVisible();
+    await expect(dialog.getByText("Terminal closed · Exit code: 7")).toBeVisible();
+    await settled(page);
+    await page.screenshot({
+      path: `temp/verification/code-terminal-1114/${theme}-${width}-result.png`,
+    });
+    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+    await expect(page.getByRole("textbox", { name: "Chat draft" })).toHaveValue(
+      "Keep my existing draft. [quote1] ",
+    );
+    for (const [name, kind] of [
+      [/Write-Output.*exit 7/, "draft"],
+      [/pnpm test.*exit 1/, "sent"],
+    ] as const) {
+      const block = page.getByRole("button", { name }).last();
+      await expect(block).toBeVisible();
+      await settled(page);
+      await page.screenshot({
+        path: `temp/verification/code-terminal-1114/${theme}-${width}-${kind}-block.png`,
       });
-      const copied = () =>
-        page.evaluate(() => (window as unknown as { copiedText: string }).copiedText);
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/tests/browser/chat/transcript.html?code-terminal=states");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
+      await block.click();
       const details = page.getByRole("dialog", { name: "Terminal result" });
-      for (const [name, command, exit, folder] of [
-        ["passed", "pnpm lint", "0", "C:/fixture/project"],
-        ["stopped", "pnpm watch", "130", "C:/fixture/project"],
-        ["unknown", "pnpm build", "Unknown", "Unknown"],
-      ]) {
-        const pill = page.getByRole("button", { name: new RegExp(command) });
-        await expect(pill.getByText(command, { exact: true })).toHaveCSS(
-          "text-decoration-line",
-          "underline",
-        );
-        await pill.click();
-        for (const [term, value] of [
-          ["Exit code", exit],
-          ["Folder", folder],
-        ])
-          await expect(
-            details.locator("dt", { hasText: term }).locator("xpath=following-sibling::dd"),
-          ).toHaveText(value);
-        await details.getByRole("button", { name: "Copy command", exact: true }).click();
-        await expect.poll(copied).toBe(command);
-        await expect(details.getByRole("button", { name: "Copy output", exact: true })).toHaveCount(
-          name === "unknown" ? 0 : 1,
-        );
-        await settled(page);
-        await shot(name);
-        await page.keyboard.press("Escape");
-        await expect(details).toBeHidden();
-      }
-
-      // The real draft editor: the chip looks clickable and opens by mouse and keyboard.
-      const chip = page.locator('[data-inline-reference="terminal"]');
-      await expect(chip).toHaveAccessibleName(/^Open pnpm test/);
-      await page.mouse.move(0, 0);
+      await expect(details.getByRole("button", { name: "Copy output", exact: true })).toBeVisible();
       await settled(page);
-      await shot("draft");
-      await chip.click();
-      await expect(details).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/code-terminal-1114/${theme}-${width}-${kind}-details.png`,
+      });
       await page.keyboard.press("Escape");
       await expect(details).toBeHidden();
-      await chip.focus();
-      await page.keyboard.press("Enter");
-      await expect(details).toBeVisible();
+      await expect(block).toBeFocused();
+    }
+    // A long command gives way; the exit stays inside its pill at every width.
+    const sent = page.getByRole("button", { name: /pnpm test.*exit 1/ });
+    await expect(sent).toHaveCount(2);
+    for (const pill of await sent.all()) {
+      const pillBox = (await pill.boundingBox())!;
+      const exitBox = (await pill.getByText("exit 1", { exact: true }).boundingBox())!;
+      expect(exitBox.x + exitBox.width).toBeLessThanOrEqual(pillBox.x + pillBox.width);
+      expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(width);
+    }
+    const inline = sent.first();
+    await inline.scrollIntoViewIfNeeded();
+    await settled(page);
+    await page.screenshot({
+      path: `temp/verification/code-terminal-1114/${theme}-${width}-sent-inline.png`,
+    });
+    expect(
+      await page.evaluate(
+        () =>
+          (window as unknown as { codeTerminalLaunches: unknown[] }).codeTerminalLaunches.length,
+      ),
+    ).toBe(1);
+  });
+
+for (const { theme, width } of themeByWidth([320, 800, 1280]))
+  test(`code terminal stop ${theme} ${width}`, async ({ page }) => {
+    const shot = (name: string) =>
+      page.screenshot({
+        path: `temp/verification/code-terminal-1114/${theme}-${width}-stop-${name}.png`,
+      });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/tests/browser/chat/transcript.html?code-terminal");
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await page.getByRole("button", { name: "Run in terminal", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Run in terminal" });
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { codeTerminalLaunches: unknown[] }).codeTerminalLaunches.length ===
+        1,
+    );
+    await dialog.getByRole("checkbox", { name: "Add result to chat when finished" }).uncheck();
+    await settled(page);
+    await shot("running");
+    await dialog.getByRole("button", { name: "Stop", exact: true }).click();
+    const add = dialog.getByRole("button", { name: "Add result to chat", exact: true });
+    await expect(add).toBeVisible();
+    await expect(dialog.getByText("Command status unknown", { exact: true })).toBeVisible();
+    await settled(page);
+    await shot("stopped");
+    await add.click();
+    await expect(add).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+    await expect(page.getByRole("textbox", { name: "Chat draft" })).toHaveValue(
+      "Keep my existing draft. [quote1] ",
+    );
+  });
+
+for (const { theme, width } of themeByWidth([320, 800, 1280]))
+  test(`terminal result states ${theme} ${width}`, async ({ page }) => {
+    const shot = (name: string) =>
+      page.screenshot({
+        path: `temp/verification/code-terminal-1114/${theme}-${width}-states-${name}.png`,
+      });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (text: string) =>
+            void ((window as unknown as { copiedText: string }).copiedText = text),
+        },
+      });
+    });
+    const copied = () =>
+      page.evaluate(() => (window as unknown as { copiedText: string }).copiedText);
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/tests/browser/chat/transcript.html?code-terminal=states");
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const details = page.getByRole("dialog", { name: "Terminal result" });
+    for (const [name, command, exit, folder] of [
+      ["passed", "pnpm lint", "0", "C:/fixture/project"],
+      ["stopped", "pnpm watch", "130", "C:/fixture/project"],
+      ["unknown", "pnpm build", "Unknown", "Unknown"],
+    ]) {
+      const pill = page.getByRole("button", { name: new RegExp(command) });
+      await expect(pill.getByText(command, { exact: true })).toHaveCSS(
+        "text-decoration-line",
+        "underline",
+      );
+      await pill.click();
+      for (const [term, value] of [
+        ["Exit code", exit],
+        ["Folder", folder],
+      ])
+        await expect(
+          details.locator("dt", { hasText: term }).locator("xpath=following-sibling::dd"),
+        ).toHaveText(value);
+      await details.getByRole("button", { name: "Copy command", exact: true }).click();
+      await expect.poll(copied).toBe(command);
+      await expect(details.getByRole("button", { name: "Copy output", exact: true })).toHaveCount(
+        name === "unknown" ? 0 : 1,
+      );
       await settled(page);
-      await shot("draft-details");
+      await shot(name);
       await page.keyboard.press("Escape");
       await expect(details).toBeHidden();
+    }
 
-      // Sent from the composer, then copied: the command's name, never a marker.
-      await page.locator(".cm-content").focus();
-      await page.keyboard.press("Enter");
-      await expect(chip).toHaveCount(0);
-      await expect(page.getByRole("button", { name: /pnpm test.*exit 1/ })).toBeVisible();
-      await page.getByRole("button", { name: "Copy message", exact: true }).last().focus();
-      await page.keyboard.press("Enter");
-      await expect.poll(copied).toMatch(/^Why does pnpm test.* fail\?$/);
-      // The hidden, emptied field keeps its first text as an HTML default; nothing shows or reads it.
-      const marker = page.getByText(/\[quote\d+\]|bycoda-citation:/);
-      await expect(marker.filter({ visible: true })).toHaveCount(0);
-      for (const field of await marker.all()) await expect(field).toHaveValue("");
-      await settled(page);
-      await shot("sent");
-      expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        ),
-      ).toBeLessThanOrEqual(0);
-    });
+    // The real draft editor: the chip looks clickable and opens by mouse and keyboard.
+    const chip = page.locator('[data-inline-reference="terminal"]');
+    await expect(chip).toHaveAccessibleName(/^Open pnpm test/);
+    await page.mouse.move(0, 0);
+    await settled(page);
+    await shot("draft");
+    await chip.click();
+    await expect(details).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(details).toBeHidden();
+    await chip.focus();
+    await page.keyboard.press("Enter");
+    await expect(details).toBeVisible();
+    await settled(page);
+    await shot("draft-details");
+    await page.keyboard.press("Escape");
+    await expect(details).toBeHidden();
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`tool wrap selected indicator ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/tests/browser/chat/transcript.html?artifacts", {
-        waitUntil: "domcontentloaded",
-      });
+    // Sent from the composer, then copied: the command's name, never a marker.
+    await page.locator(".cm-content").focus();
+    await page.keyboard.press("Enter");
+    await expect(chip).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /pnpm test.*exit 1/ })).toBeVisible();
+    await page.getByRole("button", { name: "Copy message", exact: true }).last().focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(copied).toMatch(/^Why does pnpm test.* fail\?$/);
+    // The hidden, emptied field keeps its first text as an HTML default; nothing shows or reads it.
+    const marker = page.getByText(/\[quote\d+\]|bycoda-citation:/);
+    await expect(marker.filter({ visible: true })).toHaveCount(0);
+    for (const field of await marker.all()) await expect(field).toHaveValue("");
+    await settled(page);
+    await shot("sent");
+    expect(
       await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      // Running work stays folded behind its header until the reader opens it.
-      await page.locator('summary[aria-label^="Show the steps for"]').first().click();
-      await page.locator('summary[aria-label^="Show output for"]').click();
-      const wrap = page.getByRole("button", { name: "Wrap lines" });
-      await expect(wrap).toBeVisible();
-      if ((await wrap.getAttribute("aria-pressed")) !== "true") await wrap.click();
-      await expect(wrap).toHaveAttribute("aria-pressed", "true");
-      await expect(wrap).toHaveAttribute("data-selection-indicator", "dot");
-      await page.mouse.move(0, 0);
-      for (const state of ["rest", "hover", "focus"] as const) {
-        if (state === "hover") await wrap.hover();
-        if (state === "focus") {
-          await page.keyboard.press("Tab");
-          await wrap.focus();
-        }
-        const actual = await wrap.evaluate((element) => {
-          const s = getComputedStyle(element);
-          const dot = getComputedStyle(element, "::after");
-          const probe = document.createElement("span");
-          probe.style.background = "var(--ui-tone-accent-fg)";
-          element.appendChild(probe);
-          const accent = getComputedStyle(probe).backgroundColor;
-          probe.remove();
-          return {
-            background: s.backgroundColor,
-            border: s.borderTopColor,
-            dot: dot.backgroundColor,
-            dotWidth: dot.width,
-            dotHeight: dot.height,
-            accent,
-          };
-        });
-        expect(["rgba(0, 0, 0, 0)", "oklab(0 0 0 / 0)"]).toContain(actual.background);
-        expect(["rgba(0, 0, 0, 0)", "oklab(0 0 0 / 0)"]).toContain(actual.border);
-        expect(actual.dot).toBe(actual.accent);
-        expect(actual.dotWidth).toBe("4px");
-        expect(actual.dotHeight).toBe("4px");
-        await page.screenshot({
-          animations: "disabled",
-          path: `temp/verification/feature-controls/tool-wrap-${state}-${theme}-${width}.png`,
-        });
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+  });
+
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`tool wrap selected indicator ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/tests/browser/chat/transcript.html?artifacts", {
+      waitUntil: "domcontentloaded",
+    });
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    // Running work stays folded behind its header until the reader opens it.
+    await page.locator('summary[aria-label^="Show the steps for"]').first().click();
+    await page.locator('summary[aria-label^="Show output for"]').click();
+    const wrap = page.getByRole("button", { name: "Wrap lines" });
+    await expect(wrap).toBeVisible();
+    if ((await wrap.getAttribute("aria-pressed")) !== "true") await wrap.click();
+    await expect(wrap).toHaveAttribute("aria-pressed", "true");
+    await expect(wrap).toHaveAttribute("data-selection-indicator", "dot");
+    await page.mouse.move(0, 0);
+    for (const state of ["rest", "hover", "focus"] as const) {
+      if (state === "hover") await wrap.hover();
+      if (state === "focus") {
+        await page.keyboard.press("Tab");
+        await wrap.focus();
       }
-    });
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`tool output keyboard focus ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/tests/browser/chat/transcript.html?artifacts", {
-        waitUntil: "domcontentloaded",
+      const actual = await wrap.evaluate((element) => {
+        const s = getComputedStyle(element);
+        const dot = getComputedStyle(element, "::after");
+        const probe = document.createElement("span");
+        probe.style.background = "var(--ui-tone-accent-fg)";
+        element.appendChild(probe);
+        const accent = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return {
+          background: s.backgroundColor,
+          border: s.borderTopColor,
+          dot: dot.backgroundColor,
+          dotWidth: dot.width,
+          dotHeight: dot.height,
+          accent,
+        };
       });
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      // Running work stays folded behind its header until the reader opens it.
-      await page.locator('summary[aria-label^="Show the steps for"]').first().click();
-      await page.locator('summary[aria-label^="Show output for"]').click();
-      const output = page.locator("[data-tool-inspection] pre[tabindex='0']").last();
-      await expect(output).toContainText("output-marker");
-      await page.keyboard.press("Tab");
-      await output.focus();
-      // Focus styles can transition in; poll until the settled computed outline matches the token.
-      // Late highlighting can replace the output, so each poll focuses the current element.
-      const readOutline = () =>
-        output.evaluate((node) => {
-          if (document.activeElement !== node) (node as HTMLElement).focus();
-          const s = getComputedStyle(node);
-          const probe = document.createElement("span");
-          probe.style.outline = "1px solid var(--ui-focus-ring-color)";
-          node.appendChild(probe);
-          const expected = getComputedStyle(probe).outlineColor;
-          probe.remove();
-          return {
-            width: s.outlineWidth,
-            offset: s.outlineOffset,
-            color: s.outlineColor,
-            expected,
-          };
-        });
-      await expect
-        .poll(async () => {
-          const outline = await readOutline();
-          return {
-            ...outline,
-            expected: outline.color === outline.expected ? "match" : outline.expected,
-          };
-        })
-        .toEqual({ width: "1px", offset: "-1px", color: expect.anything(), expected: "match" });
+      expect(["rgba(0, 0, 0, 0)", "oklab(0 0 0 / 0)"]).toContain(actual.background);
+      expect(["rgba(0, 0, 0, 0)", "oklab(0 0 0 / 0)"]).toContain(actual.border);
+      expect(actual.dot).toBe(actual.accent);
+      expect(actual.dotWidth).toBe("4px");
+      expect(actual.dotHeight).toBe("4px");
       await page.screenshot({
         animations: "disabled",
-        path: `temp/verification/feature-controls/tool-output-focus-${theme}-${width}.png`,
+        path: `temp/verification/feature-controls/tool-wrap-${state}-${theme}-${width}.png`,
       });
+    }
+  });
+
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`tool output keyboard focus ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/tests/browser/chat/transcript.html?artifacts", {
+      waitUntil: "domcontentloaded",
     });
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    // Running work stays folded behind its header until the reader opens it.
+    await page.locator('summary[aria-label^="Show the steps for"]').first().click();
+    await page.locator('summary[aria-label^="Show output for"]').click();
+    const output = page.locator("[data-tool-inspection] pre[tabindex='0']").last();
+    await expect(output).toContainText("output-marker");
+    await page.keyboard.press("Tab");
+    await output.focus();
+    // Focus styles can transition in; poll until the settled computed outline matches the token.
+    // Late highlighting can replace the output, so each poll focuses the current element.
+    const readOutline = () =>
+      output.evaluate((node) => {
+        if (document.activeElement !== node) (node as HTMLElement).focus();
+        const s = getComputedStyle(node);
+        const probe = document.createElement("span");
+        probe.style.outline = "1px solid var(--ui-focus-ring-color)";
+        node.appendChild(probe);
+        const expected = getComputedStyle(probe).outlineColor;
+        probe.remove();
+        return {
+          width: s.outlineWidth,
+          offset: s.outlineOffset,
+          color: s.outlineColor,
+          expected,
+        };
+      });
+    await expect
+      .poll(async () => {
+        const outline = await readOutline();
+        return {
+          ...outline,
+          expected: outline.color === outline.expected ? "match" : outline.expected,
+        };
+      })
+      .toEqual({ width: "1px", offset: "-1px", color: expect.anything(), expected: "match" });
+    await page.screenshot({
+      animations: "disabled",
+      path: `temp/verification/feature-controls/tool-output-focus-${theme}-${width}.png`,
+    });
+  });
 
 test("composer activity scrolls back to its first running row", async ({ page }, info) => {
   await page.goto(

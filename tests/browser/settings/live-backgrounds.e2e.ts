@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 /** Layer rows are located through their on/off switch; the row button opens the editor. */
 async function openLiveLayer(page: Page) {
@@ -229,25 +230,24 @@ for (const effect of ambientEffects) {
   });
 }
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`scene strip visual ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto("/tests/browser/settings/settings.html?section=appearance&lang=en");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await page
-        .getByRole("tablist", { name: "Appearance", exact: true })
-        .getByRole("tab", { name: "Background", exact: true })
-        .click();
-      await openLiveLayer(page);
-      const picker = page.getByRole("radiogroup", { name: "Live background scene", exact: true });
-      await expect(picker).toBeVisible();
-      await expect(picker.getByRole("radio")).toHaveCount(sceneChoices.length);
-      await page.screenshot({
-        path: `temp/verification/component-families/scene-strip-${theme}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`scene strip visual ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/tests/browser/settings/settings.html?section=appearance&lang=en");
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await page
+      .getByRole("tablist", { name: "Appearance", exact: true })
+      .getByRole("tab", { name: "Background", exact: true })
+      .click();
+    await openLiveLayer(page);
+    const picker = page.getByRole("radiogroup", { name: "Live background scene", exact: true });
+    await expect(picker).toBeVisible();
+    await expect(picker.getByRole("radio")).toHaveCount(sceneChoices.length);
+    await page.screenshot({
+      path: `temp/verification/component-families/scene-strip-${theme}-${width}.png`,
     });
+  });

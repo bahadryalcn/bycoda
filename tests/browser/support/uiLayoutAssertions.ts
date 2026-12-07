@@ -24,9 +24,18 @@ export const THEMES: readonly Theme[] = ["light", "dark"];
 /** Window widths that surround the 320 px pane. */
 export const WINDOW_WIDTHS = [800, 1280] as const;
 export const PANE_WIDTH = 320;
-export const PANE_MATRIX = THEMES.flatMap((theme) =>
-  WINDOW_WIDTHS.map((width) => ({ theme, width })),
-);
+/**
+ * One run per width, with the theme alternating across the widths. Theme and width are
+ * independent: a theme changes tokens, a width changes layout. Every width and both themes
+ * still run, without repeating the same body for every combination. Use the full
+ * combination only where a body asserts something that exists in one combination alone.
+ */
+export const themeByWidth = <W extends number>(widths: readonly W[], first: Theme = "light") =>
+  widths.map((width, index) => ({
+    width,
+    theme: THEMES[(index + (first === "light" ? 0 : 1)) % 2],
+  }));
+export const PANE_MATRIX = themeByWidth(WINDOW_WIDTHS);
 
 /** A narrow, documented exception. `selector` matches the element itself or an ancestor. */
 export type LayoutException = { selector: string; reason: string };

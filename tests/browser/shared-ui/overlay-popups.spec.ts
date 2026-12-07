@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectLayoutContracts } from "../support/uiLayoutAssertions";
+import { expectLayoutContracts, themeByWidth } from "../support/uiLayoutAssertions";
 
 // Fixture evidence for the shared popup stack (Popover, Modal, ConfirmDialog,
 // tooltip). Memory-only page: no Host, clipboard, account or preference action.
@@ -13,6 +13,11 @@ const SIZES = [
   [1280, 800],
   [800, 600],
 ] as const;
+// Each window size once, the theme alternating: a theme changes tokens, a size changes layout.
+const MATRIX = themeByWidth(SIZES.map(([width]) => width)).map((entry, index) => ({
+  ...entry,
+  height: SIZES[index][1],
+}));
 
 // Headless Chromium hides scrollbars by default; the shared thin rail must be visible
 // both for the evidence and for the scrollbar-press assertion.
@@ -53,40 +58,38 @@ const inDialog = (page: Page) =>
   page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'));
 
 test.describe("captures", () => {
-  for (const theme of THEMES) {
-    for (const [width, height] of SIZES) {
-      const size = String(width);
-      test(`surfaces ${theme} ${size}`, async ({ page }) => {
-        await setup(page, theme, width, height);
-        for (const scene of [
-          "modal-sm",
-          "modal-md",
-          "modal-lg",
-          "sheet",
-          "confirm-plain",
-          "confirm-pending",
-        ]) {
-          await page.getByTestId(`open-${scene}`).click();
-          if (scene === "confirm-pending") {
-            await page.getByRole("button", { name: "Delete" }).click();
-          }
-          await shot(page, scene, theme, size);
-          if (scene === "confirm-pending") await page.evaluate(() => window.__resolveConfirm?.());
-          else await page.keyboard.press("Escape");
-          await expect(page.getByRole("dialog")).toHaveCount(0);
+  for (const { theme, width, height } of MATRIX) {
+    const size = String(width);
+    test(`surfaces ${theme} ${size}`, async ({ page }) => {
+      await setup(page, theme, width, height);
+      for (const scene of [
+        "modal-sm",
+        "modal-md",
+        "modal-lg",
+        "sheet",
+        "confirm-plain",
+        "confirm-pending",
+      ]) {
+        await page.getByTestId(`open-${scene}`).click();
+        if (scene === "confirm-pending") {
+          await page.getByRole("button", { name: "Delete" }).click();
         }
-        for (const mode of ["clip", "scroll", "intrinsic"]) {
-          await page.getByTestId(`popover-${mode}`).click();
-          await shot(page, `popover-${mode}`, theme, size);
-          await page.keyboard.press("Escape");
-        }
-        await page.getByTestId("tooltip-icon").focus();
-        await page.keyboard.press("Tab");
-        await page.keyboard.press("Shift+Tab");
-        await expect(page.getByRole("tooltip")).toBeVisible();
-        await shot(page, "tooltip", theme, size);
-      });
-    }
+        await shot(page, scene, theme, size);
+        if (scene === "confirm-pending") await page.evaluate(() => window.__resolveConfirm?.());
+        else await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      }
+      for (const mode of ["clip", "scroll", "intrinsic"]) {
+        await page.getByTestId(`popover-${mode}`).click();
+        await shot(page, `popover-${mode}`, theme, size);
+        await page.keyboard.press("Escape");
+      }
+      await page.getByTestId("tooltip-icon").focus();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
+      await expect(page.getByRole("tooltip")).toBeVisible();
+      await shot(page, "tooltip", theme, size);
+    });
   }
 
   test("narrow and short viewports", async ({ page }) => {
@@ -413,76 +416,75 @@ test.describe("confirm dialog", () => {
 });
 
 test.describe("nested overlays", () => {
-  for (const theme of THEMES)
-    for (const [width, height] of SIZES) {
-      test(`acceptance plate and nested modal ${theme} ${width}`, async ({ page }) => {
-        await setup(page, theme, width, height);
-        const group = page.getByRole("group", { name: "Acceptance tools" });
-        for (const name of ["Files", "Settings"]) {
-          const button = group.getByRole("button", { name: `${name}, Unseen items` });
-          await button.click();
-          const plate = button.locator("[data-button-group-selection]");
-          await expect(plate).toBeVisible();
-          await expect
-            .poll(async () => {
-              const control = (await button.boundingBox())!;
-              const selected = (await plate.boundingBox())!;
-              return Math.abs(selected.width - (control.width - 4));
-            })
-            .toBeLessThan(1);
-          // Selection's static wrapper must not unanchor the sibling notification dot.
-          expect(
-            await button.locator("span.relative").evaluate((el) => getComputedStyle(el).position),
-          ).toBe("relative");
-        }
-        await shot(page, "plate-acceptance", theme, String(width));
-        await page.getByTestId("open-nested").click();
-        await page.getByTestId("nested-trigger").click();
-        await expect(page.getByRole("dialog", { name: "Branches" })).toBeFocused();
-        await shot(page, "popover-nested-acceptance", theme, String(width));
-        await page.keyboard.press("Escape");
-        await expect(page.getByTestId("nested-trigger")).toBeFocused();
-        await page.keyboard.press("Escape");
-        const opener = page.getByTestId("open-modal-pair");
-        await opener.focus();
-        await page.keyboard.press("Enter");
-        const child = page.getByRole("dialog", { name: "Child dialog", exact: true });
-        const parent = page.getByRole("dialog", { name: "Parent dialog", exact: true });
-        await expect(child).toBeVisible();
-        await expect(child.getByRole("button", { name: "Child action" })).toBeFocused();
-        // Both mount in one commit. Child's backdrop must paint above the parent.
+  for (const { theme, width, height } of MATRIX) {
+    test(`acceptance plate and nested modal ${theme} ${width}`, async ({ page }) => {
+      await setup(page, theme, width, height);
+      const group = page.getByRole("group", { name: "Acceptance tools" });
+      for (const name of ["Files", "Settings"]) {
+        const button = group.getByRole("button", { name: `${name}, Unseen items` });
+        await button.click();
+        const plate = button.locator("[data-button-group-selection]");
+        await expect(plate).toBeVisible();
+        await expect
+          .poll(async () => {
+            const control = (await button.boundingBox())!;
+            const selected = (await plate.boundingBox())!;
+            return Math.abs(selected.width - (control.width - 4));
+          })
+          .toBeLessThan(1);
+        // Selection's static wrapper must not unanchor the sibling notification dot.
         expect(
-          await child.evaluate((el) => {
-            const layers = Array.from(document.querySelectorAll("body > [data-modal-layer]"));
-            return layers.at(-1) === el.closest("[data-modal-layer]");
-          }),
-        ).toBe(true);
-        expect(
-          await child.evaluate((el) => {
-            const backdrop = el.closest("[data-modal-layer]")!.querySelector(".modal-backdrop")!;
-            return getComputedStyle(backdrop).backdropFilter;
-          }),
-        ).toContain("blur(4px)");
-        for (let index = 0; index < 6; index++) {
-          await page.keyboard.press("Tab");
-          expect(await child.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-        }
-        await shot(page, "modal-pair-acceptance", theme, String(width));
-        await page.keyboard.press("Escape");
-        await expect(child).toHaveCount(0);
-        await expect(parent).toBeVisible();
-        expect(await parent.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-        const reopen = page.getByTestId("reopen-child");
-        await reopen.focus();
-        await page.keyboard.press("Enter");
-        await expect(child).toBeVisible();
-        await page.keyboard.press("Escape");
-        await expect(reopen).toBeFocused();
-        await page.keyboard.press("Escape");
-        await expect(parent).toHaveCount(0);
-        await expect(opener).toBeFocused();
-      });
-    }
+          await button.locator("span.relative").evaluate((el) => getComputedStyle(el).position),
+        ).toBe("relative");
+      }
+      await shot(page, "plate-acceptance", theme, String(width));
+      await page.getByTestId("open-nested").click();
+      await page.getByTestId("nested-trigger").click();
+      await expect(page.getByRole("dialog", { name: "Branches" })).toBeFocused();
+      await shot(page, "popover-nested-acceptance", theme, String(width));
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("nested-trigger")).toBeFocused();
+      await page.keyboard.press("Escape");
+      const opener = page.getByTestId("open-modal-pair");
+      await opener.focus();
+      await page.keyboard.press("Enter");
+      const child = page.getByRole("dialog", { name: "Child dialog", exact: true });
+      const parent = page.getByRole("dialog", { name: "Parent dialog", exact: true });
+      await expect(child).toBeVisible();
+      await expect(child.getByRole("button", { name: "Child action" })).toBeFocused();
+      // Both mount in one commit. Child's backdrop must paint above the parent.
+      expect(
+        await child.evaluate((el) => {
+          const layers = Array.from(document.querySelectorAll("body > [data-modal-layer]"));
+          return layers.at(-1) === el.closest("[data-modal-layer]");
+        }),
+      ).toBe(true);
+      expect(
+        await child.evaluate((el) => {
+          const backdrop = el.closest("[data-modal-layer]")!.querySelector(".modal-backdrop")!;
+          return getComputedStyle(backdrop).backdropFilter;
+        }),
+      ).toContain("blur(4px)");
+      for (let index = 0; index < 6; index++) {
+        await page.keyboard.press("Tab");
+        expect(await child.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+      }
+      await shot(page, "modal-pair-acceptance", theme, String(width));
+      await page.keyboard.press("Escape");
+      await expect(child).toHaveCount(0);
+      await expect(parent).toBeVisible();
+      expect(await parent.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+      const reopen = page.getByTestId("reopen-child");
+      await reopen.focus();
+      await page.keyboard.press("Enter");
+      await expect(child).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(reopen).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(parent).toHaveCount(0);
+      await expect(opener).toBeFocused();
+    });
+  }
 
   test("Escape closes only the top layer and focus returns down the chain", async ({ page }) => {
     await setup(page, "dark");
@@ -591,42 +593,41 @@ test.describe("native popup host routing (fixture-provided host element)", () =>
 // content, footer actions and controls inside the frame, reachable and unclipped, in both themes at
 // both window sizes, including after the window shrinks while the overlay is open.
 test.describe("overlay frame layout contracts", () => {
-  for (const theme of THEMES)
-    for (const [width, height] of SIZES)
-      for (const scene of ["modal-sm", "modal-md", "modal-lg", "sheet"]) {
-        test(`${scene} keeps its layout contracts ${theme} ${width}`, async ({ page }) => {
-          await setup(page, theme, width, height);
-          await page.getByTestId(`open-${scene}`).click();
-          const dialog = page.getByRole("dialog");
-          await expect(dialog).toBeVisible();
-          const surface = `overlay-popups ${scene} (${theme} ${width}x${height})`;
-          await expectLayoutContracts(page, {
-            surface,
-            root: '[role="dialog"]',
-            // The modal body is a scroll host by design; only its parts may scroll, not the frame.
-            allow: {},
-          });
-          // The frame itself stays inside the window, measured after its entrance settles.
-          await dialog.evaluate((element) =>
-            Promise.all(
-              element.getAnimations({ subtree: true }).map((animation) => animation.finished),
-            ),
-          );
-          const box = (await dialog.boundingBox())!;
-          expect(box.x, `${surface} left edge`).toBeGreaterThanOrEqual(-1);
-          expect(box.y, `${surface} top edge`).toBeGreaterThanOrEqual(-1);
-          expect(box.x + box.width, `${surface} right edge`).toBeLessThanOrEqual(width + 1);
-          expect(box.y + box.height, `${surface} bottom edge`).toBeLessThanOrEqual(height + 1);
-          // Shrinking the window with the overlay open must not break the contracts.
-          await page.setViewportSize({ width: 800, height: 480 });
-          await expectLayoutContracts(page, {
-            surface: `${surface} after shrink`,
-            root: '[role="dialog"]',
-          });
-          // The last footer action stays reachable by keyboard.
-          const lastAction = dialog.locator("button:visible").last();
-          await lastAction.scrollIntoViewIfNeeded();
-          await expect(lastAction).toBeInViewport();
+  for (const { theme, width, height } of MATRIX)
+    for (const scene of ["modal-sm", "modal-md", "modal-lg", "sheet"]) {
+      test(`${scene} keeps its layout contracts ${theme} ${width}`, async ({ page }) => {
+        await setup(page, theme, width, height);
+        await page.getByTestId(`open-${scene}`).click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        const surface = `overlay-popups ${scene} (${theme} ${width}x${height})`;
+        await expectLayoutContracts(page, {
+          surface,
+          root: '[role="dialog"]',
+          // The modal body is a scroll host by design; only its parts may scroll, not the frame.
+          allow: {},
         });
-      }
+        // The frame itself stays inside the window, measured after its entrance settles.
+        await dialog.evaluate((element) =>
+          Promise.all(
+            element.getAnimations({ subtree: true }).map((animation) => animation.finished),
+          ),
+        );
+        const box = (await dialog.boundingBox())!;
+        expect(box.x, `${surface} left edge`).toBeGreaterThanOrEqual(-1);
+        expect(box.y, `${surface} top edge`).toBeGreaterThanOrEqual(-1);
+        expect(box.x + box.width, `${surface} right edge`).toBeLessThanOrEqual(width + 1);
+        expect(box.y + box.height, `${surface} bottom edge`).toBeLessThanOrEqual(height + 1);
+        // Shrinking the window with the overlay open must not break the contracts.
+        await page.setViewportSize({ width: 800, height: 480 });
+        await expectLayoutContracts(page, {
+          surface: `${surface} after shrink`,
+          root: '[role="dialog"]',
+        });
+        // The last footer action stays reachable by keyboard.
+        const lastAction = dialog.locator("button:visible").last();
+        await lastAction.scrollIntoViewIfNeeded();
+        await expect(lastAction).toBeInViewport();
+      });
+    }
 });

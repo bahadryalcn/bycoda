@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { dropAnnouncer, dropBadge, dropMarks, fileDrag, files } from "../support/external-drop";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 test("Quick Composer keeps pasted attachments and references in undo and redo", async ({
   page,
@@ -32,74 +33,73 @@ test("Quick Composer keeps pasted attachments and references in undo and redo", 
   await expect(prompt).toHaveValue(withImage + "https://example.com/guide ");
 });
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
-    test(`long plain paste in Quick Composer at ${width}px in ${theme}`, async ({
-      page,
-      context,
-      browserName,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/quick-composer/quick-composer.html?pasted-text&theme=${theme}`,
-      );
-      const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
-      const text = "Pasted content with a newline.\n".repeat(3900);
-      if (browserName === "chromium") {
-        await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-        await page.evaluate((value) => navigator.clipboard.writeText(value), text);
-        await prompt.press("ControlOrMeta+v");
-      } else {
-        await prompt.evaluate((element, value) => {
-          const clipboardData = new DataTransfer();
-          clipboardData.setData("text/plain", value);
-          element.dispatchEvent(
-            new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }),
-          );
-        }, text);
-      }
-      await expect(page.getByText("Pasted text", { exact: true })).toBeVisible();
-      await expect(prompt).toHaveValue("");
-      await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
-      await page.screenshot({
-        path: `temp/verification/pasted-text-direct/quick-${theme}-${width}.png`,
-      });
+// The paste asserts neither colour nor layout, so it runs once.
+for (const { theme, width } of themeByWidth([1280])) {
+  test(`long plain paste in Quick Composer at ${width}px in ${theme}`, async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/quick-composer/quick-composer.html?pasted-text&theme=${theme}`);
+    const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+    const text = "Pasted content with a newline.\n".repeat(3900);
+    if (browserName === "chromium") {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.evaluate((value) => navigator.clipboard.writeText(value), text);
+      await prompt.press("ControlOrMeta+v");
+    } else {
+      await prompt.evaluate((element, value) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", value);
+        element.dispatchEvent(
+          new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }),
+        );
+      }, text);
+    }
+    await expect(page.getByText("Pasted text", { exact: true })).toBeVisible();
+    await expect(prompt).toHaveValue("");
+    await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+    await page.screenshot({
+      path: `temp/verification/pasted-text-direct/quick-${theme}-${width}.png`,
     });
+  });
+}
 
-    test(`Windows quick composer start and open ${theme} ${width}`, async ({ page }, info) => {
-      await page.addInitScript(() => {
-        Object.defineProperty(navigator, "platform", { get: () => "Win32" });
-      });
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/quick-composer/quick-composer.html?theme=${theme}`);
-      const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
-      await prompt.fill("Start this Windows session and keep its model choice");
-      await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
-      // The shortcut is the Start button's tooltip, not a permanent label.
-      await page.getByRole("button", { name: "Start", exact: true }).hover();
-      await expect(page.getByRole("tooltip")).toContainText("Ctrl+↵");
-      await page.screenshot({
-        path: info.outputPath(`windows-quick-${theme}-${width}.png`),
-        animations: "disabled",
-      });
-      await prompt.press("Control+Enter");
-      await expect(prompt).toHaveValue("");
-      const requests = await page.evaluate(() =>
-        (window as any).quickFixtureCalls.filter(
-          (call: any) => call.command === "quick_composer_submit_intent",
-        ),
-      );
-      expect(requests).toHaveLength(1);
-      expect(requests[0].args.submission.request).toMatchObject({
-        prompt: "Start this Windows session and keep its model choice",
-        harness: "codex",
-        model: "fixture-0",
-        reveal: true,
-      });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`Windows quick composer start and open ${theme} ${width}`, async ({ page }, info) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "platform", { get: () => "Win32" });
     });
-  }
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/quick-composer/quick-composer.html?theme=${theme}`);
+    const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+    await prompt.fill("Start this Windows session and keep its model choice");
+    await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+    // The shortcut is the Start button's tooltip, not a permanent label.
+    await page.getByRole("button", { name: "Start", exact: true }).hover();
+    await expect(page.getByRole("tooltip")).toContainText("Ctrl+↵");
+    await page.screenshot({
+      path: info.outputPath(`windows-quick-${theme}-${width}.png`),
+      animations: "disabled",
+    });
+    await prompt.press("Control+Enter");
+    await expect(prompt).toHaveValue("");
+    const requests = await page.evaluate(() =>
+      (window as any).quickFixtureCalls.filter(
+        (call: any) => call.command === "quick_composer_submit_intent",
+      ),
+    );
+    expect(requests).toHaveLength(1);
+    expect(requests[0].args.submission.request).toMatchObject({
+      prompt: "Start this Windows session and keep its model choice",
+      harness: "codex",
+      model: "fixture-0",
+      reveal: true,
+    });
+  });
 }
 
 for (const [theme, width] of [
@@ -169,34 +169,32 @@ for (const [theme, width] of [
   });
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`quick composer inherits current checkout by default ${theme} ${width}`, async ({
-      page,
-    }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/quick-composer/quick-composer.html?theme=${theme}`);
-      await page
-        .getByRole("textbox", { name: "Prompt", exact: true })
-        .fill("Preserve the current checkout draft");
-      await expect(
-        page.getByRole("button", { name: "Workspace Current checkout", exact: true }),
-      ).toBeVisible();
-      await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
-      expect(
-        await page.evaluate(() =>
-          (window as any).quickFixtureCalls.some(
-            (call: any) => call.args?.method === "projects.workspacePolicy.get",
-          ),
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`quick composer inherits current checkout by default ${theme} ${width}`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/quick-composer/quick-composer.html?theme=${theme}`);
+    await page
+      .getByRole("textbox", { name: "Prompt", exact: true })
+      .fill("Preserve the current checkout draft");
+    await expect(
+      page.getByRole("button", { name: "Workspace Current checkout", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+    expect(
+      await page.evaluate(() =>
+        (window as any).quickFixtureCalls.some(
+          (call: any) => call.args?.method === "projects.workspacePolicy.get",
         ),
-      ).toBe(false);
-      await page.screenshot({
-        path: info.outputPath(`quick-current-${theme}-${width}.png`),
-        animations: "disabled",
-      });
+      ),
+    ).toBe(false);
+    await page.screenshot({
+      path: info.outputPath(`quick-current-${theme}-${width}.png`),
+      animations: "disabled",
     });
-  }
+  });
 }
 
 test("quick composer displays inherited worktree policy and an explicit current choice overrides it", async ({
@@ -258,73 +256,72 @@ test("quick composer keeps an explicit worktree blocked on a legacy Host and pre
   await expect(prompt).toHaveValue("Keep this failed worktree draft");
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`native intent pending, newer draft and unknown status retry ${theme} ${width}`, async ({
-      page,
-    }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/quick-composer/quick-composer.html?theme=${theme}`);
-      const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
-      const count = (command: string) =>
-        page.evaluate(
-          (name) =>
-            (window as any).quickFixtureCalls.filter((call: any) => call.command === name).length,
-          command,
-        );
-      await page.evaluate(() => {
-        (window as any).quickFixture.hold = true;
-      });
-      await prompt.fill("Original accepted prompt");
-      await page.getByRole("button", { name: "Start", exact: true }).click();
-      await expect.poll(() => count("quick_composer_submit_intent")).toBe(1);
-      await prompt.fill("Newer unsent prompt kept through the old acknowledgment");
-      await page.screenshot({
-        path: info.outputPath(`quick-pending-${theme}-${width}.png`),
-        animations: "disabled",
-      });
-      await page.evaluate(() => {
-        (window as any).quickFixture.hold = false;
-        (window as any).quickFixture.finish();
-      });
-      await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
-      await expect(prompt).toHaveValue("Newer unsent prompt kept through the old acknowledgment");
-      expect(
-        await page.evaluate(
-          () =>
-            (window as any).quickFixtureCalls.find(
-              (call: any) => call.command === "quick_composer_submit_intent",
-            ).args.submission.request.prompt,
-        ),
-      ).toBe("Original accepted prompt");
-      await page.screenshot({
-        path: info.outputPath(`quick-newer-${theme}-${width}.png`),
-        animations: "disabled",
-      });
-      await page.evaluate(() => {
-        (window as any).quickFixture.fail = true;
-      });
-      await page.getByRole("button", { name: "Start", exact: true }).click();
-      await expect(page.getByRole("alert")).toBeVisible();
-      await expect(prompt).toHaveValue("Newer unsent prompt kept through the old acknowledgment");
-      await page.screenshot({
-        path: info.outputPath(`quick-unknown-${theme}-${width}.png`),
-        animations: "disabled",
-      });
-      await page.evaluate(() => {
-        (window as any).quickFixture.fail = false;
-      });
-      await page.getByRole("button", { name: "Start", exact: true }).click();
-      await expect(prompt).toHaveValue("");
-      expect(await count("quick_composer_submit_status")).toBe(1);
-      expect(await count("quick_composer_submit_intent")).toBe(2);
-      expect(await count("quick_composer_submit")).toBe(0);
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`native intent pending, newer draft and unknown status retry ${theme} ${width}`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/quick-composer/quick-composer.html?theme=${theme}`);
+    const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+    const count = (command: string) =>
+      page.evaluate(
+        (name) =>
+          (window as any).quickFixtureCalls.filter((call: any) => call.command === name).length,
+        command,
+      );
+    await page.evaluate(() => {
+      (window as any).quickFixture.hold = true;
     });
-  }
+    await prompt.fill("Original accepted prompt");
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await expect.poll(() => count("quick_composer_submit_intent")).toBe(1);
+    await prompt.fill("Newer unsent prompt kept through the old acknowledgment");
+    await page.screenshot({
+      path: info.outputPath(`quick-pending-${theme}-${width}.png`),
+      animations: "disabled",
+    });
+    await page.evaluate(() => {
+      (window as any).quickFixture.hold = false;
+      (window as any).quickFixture.finish();
+    });
+    await expect(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+    await expect(prompt).toHaveValue("Newer unsent prompt kept through the old acknowledgment");
+    expect(
+      await page.evaluate(
+        () =>
+          (window as any).quickFixtureCalls.find(
+            (call: any) => call.command === "quick_composer_submit_intent",
+          ).args.submission.request.prompt,
+      ),
+    ).toBe("Original accepted prompt");
+    await page.screenshot({
+      path: info.outputPath(`quick-newer-${theme}-${width}.png`),
+      animations: "disabled",
+    });
+    await page.evaluate(() => {
+      (window as any).quickFixture.fail = true;
+    });
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(prompt).toHaveValue("Newer unsent prompt kept through the old acknowledgment");
+    await page.screenshot({
+      path: info.outputPath(`quick-unknown-${theme}-${width}.png`),
+      animations: "disabled",
+    });
+    await page.evaluate(() => {
+      (window as any).quickFixture.fail = false;
+    });
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(prompt).toHaveValue("");
+    expect(await count("quick_composer_submit_status")).toBe(1);
+    expect(await count("quick_composer_submit_intent")).toBe(2);
+    expect(await count("quick_composer_submit")).toBe(0);
+  });
 }
 
-for (const theme of ["light", "dark"] as const) {
+// The drop marks and badge are the same in both themes, so one theme runs.
+for (const theme of ["light"] as const) {
   test(`external drop: the quick composer frame carries one mark and one badge ${theme}`, async ({
     page,
   }) => {
@@ -381,30 +378,30 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`quick picker roots preserve IME and draft ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/quick-composer/quick-composer.html?theme=${theme}`);
-      const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
-      await prompt.fill("/");
-      const commands = page.getByRole("listbox", { name: "Commands", exact: true });
-      await expect(commands.getByRole("option").first()).toBeVisible();
-      await prompt.dispatchEvent("keydown", { key: "Enter", isComposing: true });
-      await expect(prompt).toHaveValue("/");
-      await expect(commands).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/picker-roots/quick-commands-${theme}-${width}.png`,
-      });
-      await prompt.fill("Exact retained quick draft");
-      await page.getByRole("button", { name: "alpha", exact: true }).click();
-      const projects = page.getByRole("listbox", { name: "Projects", exact: true });
-      await expect(projects.getByRole("option").first()).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/picker-roots/quick-projects-${theme}-${width}.png`,
-      });
-      await page.keyboard.press("Escape");
-      await expect(prompt).toBeFocused();
-      await expect(prompt).toHaveValue("Exact retained quick draft");
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`quick picker roots preserve IME and draft ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/quick-composer/quick-composer.html?theme=${theme}`);
+    const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+    await prompt.fill("/");
+    const commands = page.getByRole("listbox", { name: "Commands", exact: true });
+    await expect(commands.getByRole("option").first()).toBeVisible();
+    await prompt.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await expect(prompt).toHaveValue("/");
+    await expect(commands).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/picker-roots/quick-commands-${theme}-${width}.png`,
     });
+    await prompt.fill("Exact retained quick draft");
+    await page.getByRole("button", { name: "alpha", exact: true }).click();
+    const projects = page.getByRole("listbox", { name: "Projects", exact: true });
+    await expect(projects.getByRole("option").first()).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/picker-roots/quick-projects-${theme}-${width}.png`,
+    });
+    await page.keyboard.press("Escape");
+    await expect(prompt).toBeFocused();
+    await expect(prompt).toHaveValue("Exact retained quick draft");
+  });
+}

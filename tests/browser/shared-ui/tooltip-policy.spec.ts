@@ -1,6 +1,11 @@
 import { expect, test, type Page, type Locator } from "@playwright/test";
 import { join } from "node:path";
-import { PANE_MATRIX, expectLayoutContracts, openPane } from "../support/uiLayoutAssertions";
+import {
+  PANE_MATRIX,
+  expectLayoutContracts,
+  openPane,
+  themeByWidth,
+} from "../support/uiLayoutAssertions";
 
 const captures = join(process.cwd(), "temp/verification/2026-11-11-tooltip-fix");
 async function reset(page: Page) {
@@ -172,90 +177,87 @@ test("touch does not create hover hints", async ({ browser }) => {
   await context.close();
 });
 
-for (const width of [1280, 800])
-  for (const theme of ["light", "dark"]) {
-    test(`visual and reduced-motion matrix ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 1000 });
-      await page.evaluate(
-        (theme) => document.documentElement.classList.toggle("theme-light", theme === "light"),
-        theme,
-      );
-      for (const reducedMotion of ["reduce", "no-preference"] as const) {
-        await page.emulateMedia({ reducedMotion });
-        await absent(page, page.getByTestId("visible"));
-        await absent(page, page.getByTestId("middle-short"));
-        await absent(
-          page,
-          page.getByRole("button", { name: "Copy expanded fixture", exact: true }),
-        );
-        await expect(page.locator("main [title]")).toHaveCount(0);
-        if (reducedMotion === "reduce") {
-          await reset(page);
-          await page.screenshot({
-            path: join(captures, `families-${theme}-${width}.png`),
-            fullPage: true,
-          });
-        }
-        await hint(page, page.getByTestId("multiline"), "A very long readable");
-        const bounds = (await page.getByRole("tooltip").boundingBox())!;
-        expect(bounds.x).toBeGreaterThanOrEqual(0);
-        expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
-        if (reducedMotion === "reduce")
-          await page.screenshot({
-            path: join(captures, `hint-${theme}-${width}.png`),
-            fullPage: true,
-          });
-        await hint(
-          page,
-          page.getByRole("button", { name: "Automations", exact: true }),
-          /Ctrl.*Shift.*U/,
-        );
-        await expect(page.getByRole("tooltip")).not.toContainText("Automations");
-        if (reducedMotion === "reduce")
-          await page.screenshot({
-            path: join(captures, `project-actions-${theme}-${width}.png`),
-            fullPage: true,
-          });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`visual and reduced-motion matrix ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.evaluate(
+      (theme) => document.documentElement.classList.toggle("theme-light", theme === "light"),
+      theme,
+    );
+    for (const reducedMotion of ["reduce", "no-preference"] as const) {
+      await page.emulateMedia({ reducedMotion });
+      await absent(page, page.getByTestId("visible"));
+      await absent(page, page.getByTestId("middle-short"));
+      await absent(page, page.getByRole("button", { name: "Copy expanded fixture", exact: true }));
+      await expect(page.locator("main [title]")).toHaveCount(0);
+      if (reducedMotion === "reduce") {
+        await reset(page);
+        await page.screenshot({
+          path: join(captures, `families-${theme}-${width}.png`),
+          fullPage: true,
+        });
       }
-    });
-  }
+      await hint(page, page.getByTestId("multiline"), "A very long readable");
+      const bounds = (await page.getByRole("tooltip").boundingBox())!;
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+      if (reducedMotion === "reduce")
+        await page.screenshot({
+          path: join(captures, `hint-${theme}-${width}.png`),
+          fullPage: true,
+        });
+      await hint(
+        page,
+        page.getByRole("button", { name: "Automations", exact: true }),
+        /Ctrl.*Shift.*U/,
+      );
+      await expect(page.getByRole("tooltip")).not.toContainText("Automations");
+      if (reducedMotion === "reduce")
+        await page.screenshot({
+          path: join(captures, `project-actions-${theme}-${width}.png`),
+          fullPage: true,
+        });
+    }
+  });
+}
 
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`activity row density ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/shared-ui/tooltip-policy.html");
-      await page.evaluate(
-        (theme) => document.documentElement.classList.toggle("theme-light", theme),
-        light,
-      );
-      await page.locator('summary[aria-label^="Show the steps for"]').click();
-      const row = page
-        .locator('[data-variant="step"] > summary[aria-label^="Show output for"]')
-        .first();
-      await expect(row).toBeVisible();
-      const heights: number[] = [];
-      for (const density of ["compact", "comfortable", "touch"]) {
-        await page.evaluate((value) => {
-          document.documentElement.dataset.controlDensity = value;
-        }, density);
-        const measured = await row.evaluate((node) => ({
-          height: node.getBoundingClientRect().height,
-          minimum: parseFloat(getComputedStyle(node).minBlockSize),
-          scroll: node.scrollHeight,
-          client: node.clientHeight,
-        }));
-        expect(measured.height).toBeGreaterThanOrEqual(measured.minimum);
-        expect(measured.scroll).toBeLessThanOrEqual(measured.client + 1);
-        heights.push(measured.height);
-      }
-      expect(heights[0]).toBeGreaterThanOrEqual(24);
-      expect(heights[1]).toBeGreaterThanOrEqual(heights[0]!);
-      expect(heights[2]).toBeGreaterThanOrEqual(heights[1]!);
-      await row.screenshot({
-        path: `temp/verification/feature-controls/activity-${light ? "light" : "dark"}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  const light = theme === "light";
+  test(`activity row density ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tests/browser/shared-ui/tooltip-policy.html");
+    await page.evaluate(
+      (theme) => document.documentElement.classList.toggle("theme-light", theme),
+      light,
+    );
+    await page.locator('summary[aria-label^="Show the steps for"]').click();
+    const row = page
+      .locator('[data-variant="step"] > summary[aria-label^="Show output for"]')
+      .first();
+    await expect(row).toBeVisible();
+    const heights: number[] = [];
+    for (const density of ["compact", "comfortable", "touch"]) {
+      await page.evaluate((value) => {
+        document.documentElement.dataset.controlDensity = value;
+      }, density);
+      const measured = await row.evaluate((node) => ({
+        height: node.getBoundingClientRect().height,
+        minimum: parseFloat(getComputedStyle(node).minBlockSize),
+        scroll: node.scrollHeight,
+        client: node.clientHeight,
+      }));
+      expect(measured.height).toBeGreaterThanOrEqual(measured.minimum);
+      expect(measured.scroll).toBeLessThanOrEqual(measured.client + 1);
+      heights.push(measured.height);
+    }
+    expect(heights[0]).toBeGreaterThanOrEqual(24);
+    expect(heights[1]).toBeGreaterThanOrEqual(heights[0]!);
+    expect(heights[2]).toBeGreaterThanOrEqual(heights[1]!);
+    await row.screenshot({
+      path: `temp/verification/feature-controls/activity-${light ? "light" : "dark"}-${width}.png`,
     });
+  });
+}
 
 // Runtime layout contracts for the hint-bearing controls inside a real 320 px pane. The policy
 // grid collapses to one column there, so each family is measured at the pane's own width.

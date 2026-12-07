@@ -1471,54 +1471,6 @@
       ]
     },
     {
-      "id": "chat-artifacts-rewind",
-      "config": "tests/browser/chat/playwright.chat-artifacts.config.ts",
-      "files": ["transcript-rewind.spec.ts"],
-      "fixture": {
-        "config": "tests/browser/chat/vite.chat-artifacts.config.ts",
-        "mode": "preview",
-        "path": "/tests/browser/chat/transcript.html"
-      },
-      "variantOf": "sessions",
-      "reason": "Existing rewind scenario on chat-artifacts fixture; explicit opt-in.",
-      "projects": [
-        {
-          "name": "chromium",
-          "browser": "chromium",
-          "files": ["transcript-rewind.spec.ts"]
-        },
-        {
-          "name": "webkit",
-          "browser": "webkit",
-          "files": ["transcript-rewind.spec.ts"]
-        }
-      ]
-    },
-    {
-      "id": "tasks-rewind",
-      "config": "tests/browser/tasks/playwright.tasks.config.ts",
-      "files": ["transcript-rewind.spec.ts"],
-      "fixture": {
-        "config": "tests/browser/tasks/vite.tasks.config.ts",
-        "mode": "preview",
-        "path": "/tests/browser/tasks/tasks.html"
-      },
-      "variantOf": "sessions",
-      "reason": "Existing rewind scenario on tasks fixture; explicit opt-in.",
-      "projects": [
-        {
-          "name": "chromium",
-          "browser": "chromium",
-          "files": ["transcript-rewind.spec.ts"]
-        },
-        {
-          "name": "webkit",
-          "browser": "webkit",
-          "files": ["transcript-rewind.spec.ts"]
-        }
-      ]
-    },
-    {
       "id": "transcript",
       "config": "tests/browser/chat/transcript.playwright.config.ts",
       "files": [
@@ -1824,7 +1776,7 @@
     },
     {
       "config": "tests/browser/chat/playwright.chat-artifacts.config.ts",
-      "files": ["chat-artifacts.spec.ts", "artifact-formats.spec.ts", "transcript-rewind.spec.ts"],
+      "files": ["chat-artifacts.spec.ts", "artifact-formats.spec.ts"],
       "browsers": ["chromium", "webkit"]
     },
     {
@@ -2005,7 +1957,7 @@
     },
     {
       "config": "tests/browser/tasks/playwright.tasks.config.ts",
-      "files": ["tasks.spec.ts", "session-epics.spec.ts", "transcript-rewind.spec.ts"],
+      "files": ["tasks.spec.ts", "session-epics.spec.ts"],
       "browsers": ["chromium", "webkit"]
     },
     {

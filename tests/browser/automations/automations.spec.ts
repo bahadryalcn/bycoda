@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const PAGE = "/tests/browser/automations/automations.html";
 const SHOTS = "temp/verification/ui-hardening/simplify/automations";
@@ -17,152 +18,147 @@ const setTheme = (page: Page, light: boolean) =>
 const fitsWidth = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
-for (const width of [390, 800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`work automations show project scheduling at ${width}px in ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 780 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`${PAGE}?workScope`);
-      await setTheme(page, theme === "light");
+for (const { theme, width } of themeByWidth([390, 800, 1280])) {
+  test(`work automations show project scheduling at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${PAGE}?workScope`);
+    await setTheme(page, theme === "light");
 
-      const projectReview = page.getByRole("button", { name: "Open Project review" });
-      const scan = page.getByRole("button", { name: "Open Review code health" });
-      const briefing = page.getByRole("button", { name: "Open Daily briefing" });
-      await expect(projectReview).toBeVisible();
-      await expect(scan).toHaveAccessibleDescription(/Project scan/);
-      await expect(scan.getByText(/^Project scan · Daily at /)).toBeVisible();
-      await expect(scan.getByText(/^Next: /)).toBeVisible();
-      await expect(briefing.getByText("Pending", { exact: true })).toBeVisible();
-      await expect(briefing.getByText(/^Next: /)).toBeVisible();
-      await expect(page.getByText("New automation", { exact: true })).toBeVisible();
-      const scanTitle = scan.getByText("Review code health", { exact: true });
-      expect(await scanTitle.evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(
-        true,
-      );
-      await expect.poll(() => fitsWidth(page)).toBe(true);
+    const projectReview = page.getByRole("button", { name: "Open Project review" });
+    const scan = page.getByRole("button", { name: "Open Review code health" });
+    const briefing = page.getByRole("button", { name: "Open Daily briefing" });
+    await expect(projectReview).toBeVisible();
+    await expect(scan).toHaveAccessibleDescription(/Project scan/);
+    await expect(scan.getByText(/^Project scan · Daily at /)).toBeVisible();
+    await expect(scan.getByText(/^Next: /)).toBeVisible();
+    await expect(briefing.getByText("Pending", { exact: true })).toBeVisible();
+    await expect(briefing.getByText(/^Next: /)).toBeVisible();
+    await expect(page.getByText("New automation", { exact: true })).toBeVisible();
+    const scanTitle = scan.getByText("Review code health", { exact: true });
+    expect(await scanTitle.evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true);
+    await expect.poll(() => fitsWidth(page)).toBe(true);
+    await page.screenshot({
+      path: `temp/verification/work-design/automations/${theme}-${width}.png`,
+      animations: "disabled",
+    });
+
+    await page.getByRole("button", { name: "Filter automations" }).click();
+    await page.getByRole("button", { name: /^Project:/ }).click();
+    await page.getByRole("option", { name: "project", exact: true }).click();
+    await expect(projectReview).toBeVisible();
+    await expect(briefing).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Reset filters", exact: true }).click();
+    await expect(briefing).toBeVisible();
+
+    if (width === 390) {
+      await projectReview.click();
+      await expect(projectReview).toBeHidden();
+      await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Project review" })).toBeVisible();
+      await expect(page.getByText("Next run", { exact: true })).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/work-design/automations/${theme}-${width}.png`,
+        path: `temp/verification/work-design/automations/${theme}-${width}-detail.png`,
         animations: "disabled",
       });
-
-      await page.getByRole("button", { name: "Filter automations" }).click();
-      await page.getByRole("button", { name: /^Project:/ }).click();
-      await page.getByRole("option", { name: "project", exact: true }).click();
+      await page.getByRole("button", { name: /Show automation list/ }).click();
       await expect(projectReview).toBeVisible();
-      await expect(briefing).toHaveCount(0);
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "Reset filters", exact: true }).click();
-      await expect(briefing).toBeVisible();
+    }
+  });
+}
 
-      if (width === 390) {
-        await projectReview.click();
-        await expect(projectReview).toBeHidden();
-        await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
-        await expect(page.getByRole("heading", { name: "Project review" })).toBeVisible();
-        await expect(page.getByText("Next run", { exact: true })).toBeVisible();
-        await page.screenshot({
-          path: `temp/verification/work-design/automations/${theme}-${width}-detail.png`,
-          animations: "disabled",
-        });
-        await page.getByRole("button", { name: /Show automation list/ }).click();
-        await expect(projectReview).toBeVisible();
-      }
-    });
-  }
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`automation working copy is a chip with a Worktree choice in ${theme} at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${PAGE}?hostWork`);
+    await setTheme(page, theme === "light");
+    await page.getByRole("button", { name: "Open Project review", exact: true }).click();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit repeat", exact: true });
+    // The working copy is one chip in the target row; its popover holds the Worktree choice.
+    const chip = dialog.getByRole("button", { name: /^Workspace / });
+    await expect(chip).toBeVisible();
+    await chip.click();
+    await page.getByRole("button", { name: /^Execution mode:/ }).click();
+    await page.getByRole("option", { name: "Separate worktree", exact: true }).click();
+    await expect(
+      dialog.getByRole("button", { name: /^Workspace Separate worktree/ }),
+    ).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/working-copy-${theme}-${width}.png` });
+    expect(await fitsWidth(page)).toBe(true);
+  });
+}
 
-for (const width of [800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`automation working copy is a chip with a Worktree choice in ${theme} at ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`${PAGE}?hostWork`);
-      await setTheme(page, theme === "light");
-      await page.getByRole("button", { name: "Open Project review", exact: true }).click();
-      await page.getByRole("button", { name: "Edit", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Edit repeat", exact: true });
-      // The working copy is one chip in the target row; its popover holds the Worktree choice.
-      const chip = dialog.getByRole("button", { name: /^Workspace / });
-      await expect(chip).toBeVisible();
-      await chip.click();
-      await page.getByRole("button", { name: /^Execution mode:/ }).click();
-      await page.getByRole("option", { name: "Separate worktree", exact: true }).click();
-      await expect(
-        dialog.getByRole("button", { name: /^Workspace Separate worktree/ }),
-      ).toBeVisible();
-      await page.screenshot({ path: `${SHOTS}/working-copy-${theme}-${width}.png` });
-      expect(await fitsWidth(page)).toBe(true);
-    });
-  }
-
-for (const width of [800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`automation redesigned surfaces and proposal ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 720 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await mkdir(SHOTS, { recursive: true });
-      const capture = async (surface: string) => {
-        await expect.poll(() => fitsWidth(page)).toBe(true);
-        await page.screenshot({
-          path: `${SHOTS}/${surface}-${theme}-${width}.png`,
-          animations: "disabled",
-        });
-      };
-      const visit = async (search = "") => {
-        await page.goto(`${PAGE}${search}`);
-        await setTheme(page, theme === "light");
-      };
-      await visit("?many");
-      await expect(page.getByRole("button", { name: "Open Extra review 1" })).toBeVisible();
-      await capture("list");
-      await visit("?empty");
-      await expect(page.getByText("No automations yet", { exact: true }).first()).toBeVisible();
-      await capture("empty-first-use");
-      await page.getByRole("button", { name: "New automation", exact: true }).click();
-      await expect(page.getByRole("textbox", { name: "Automation name" })).toBeVisible();
-      await capture("editor-new");
-      await page
-        .locator("summary")
-        .filter({ hasText: /^More options/ })
-        .click();
-      await page.getByRole("button", { name: /^Runs per day:/ }).scrollIntoViewIfNeeded();
-      await capture("editor-more-options");
-      await page.getByRole("button", { name: /^Add trigger/ }).click();
-      await expect(page.getByRole("combobox", { name: "Search triggers" })).toBeVisible();
-      await capture("trigger-list");
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: /^Template/ }).click();
-      await expect(page.getByRole("combobox", { name: "Search templates" })).toBeVisible();
-      await capture("template-menu");
-      await page.keyboard.press("Escape");
-      await visit("?runs=mixed");
-      await page.getByRole("button", { name: "Open Daily review", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Recent runs" })).toBeVisible();
-      await page.getByRole("heading", { name: "Recent runs" }).scrollIntoViewIfNeeded();
-      await capture("saved-recent-runs");
-      await page.getByRole("button", { name: "AI assistant", exact: true }).click();
-      await capture("assistant");
-      await page.keyboard.press("Escape");
-      await page.goto(`${PAGE}?hostWork&proposal`);
-      await setTheme(page, theme === "light");
-      const proposal = page.getByRole("dialog", {
-        name: "Automation",
-        exact: true,
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`automation redesigned surfaces and proposal ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mkdir(SHOTS, { recursive: true });
+    const capture = async (surface: string) => {
+      await expect.poll(() => fitsWidth(page)).toBe(true);
+      await page.screenshot({
+        path: `${SHOTS}/${surface}-${theme}-${width}.png`,
+        animations: "disabled",
       });
-      // The proposal is a read-only confirmation: its instructions are a definition, not a field.
-      await expect(
-        proposal
-          .getByRole("definition")
-          .filter({ hasText: "Review fixture activity and report findings" }),
-      ).toBeVisible();
-      await capture("proposal");
-      await proposal.getByRole("button", { name: "Cancel", exact: true }).click();
-      await expect(proposal).toBeHidden();
-      const calls = await fixtureCalls(page);
-      expect(calls.some(({ args }) => args.method === "automations.save")).toBe(false);
+    };
+    const visit = async (search = "") => {
+      await page.goto(`${PAGE}${search}`);
+      await setTheme(page, theme === "light");
+    };
+    await visit("?many");
+    await expect(page.getByRole("button", { name: "Open Extra review 1" })).toBeVisible();
+    await capture("list");
+    await visit("?empty");
+    await expect(page.getByText("No automations yet", { exact: true }).first()).toBeVisible();
+    await capture("empty-first-use");
+    await page.getByRole("button", { name: "New automation", exact: true }).click();
+    await expect(page.getByRole("textbox", { name: "Automation name" })).toBeVisible();
+    await capture("editor-new");
+    await page
+      .locator("summary")
+      .filter({ hasText: /^More options/ })
+      .click();
+    await page.getByRole("button", { name: /^Runs per day:/ }).scrollIntoViewIfNeeded();
+    await capture("editor-more-options");
+    await page.getByRole("button", { name: /^Add trigger/ }).click();
+    await expect(page.getByRole("combobox", { name: "Search triggers" })).toBeVisible();
+    await capture("trigger-list");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^Template/ }).click();
+    await expect(page.getByRole("combobox", { name: "Search templates" })).toBeVisible();
+    await capture("template-menu");
+    await page.keyboard.press("Escape");
+    await visit("?runs=mixed");
+    await page.getByRole("button", { name: "Open Daily review", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Recent runs" })).toBeVisible();
+    await page.getByRole("heading", { name: "Recent runs" }).scrollIntoViewIfNeeded();
+    await capture("saved-recent-runs");
+    await page.getByRole("button", { name: "AI assistant", exact: true }).click();
+    await capture("assistant");
+    await page.keyboard.press("Escape");
+    await page.goto(`${PAGE}?hostWork&proposal`);
+    await setTheme(page, theme === "light");
+    const proposal = page.getByRole("dialog", {
+      name: "Automation",
+      exact: true,
     });
-  }
+    // The proposal is a read-only confirmation: its instructions are a definition, not a field.
+    await expect(
+      proposal
+        .getByRole("definition")
+        .filter({ hasText: "Review fixture activity and report findings" }),
+    ).toBeVisible();
+    await capture("proposal");
+    await proposal.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(proposal).toBeHidden();
+    const calls = await fixtureCalls(page);
+    expect(calls.some(({ args }) => args.method === "automations.save")).toBe(false);
+  });
+}
 
 const savedAutomation = async (page: Page) =>
   (await fixtureCalls(page))
@@ -608,138 +604,134 @@ test("a background draft holds exactly one time trigger or Host event", async ({
   await expect(add).toBeVisible();
 });
 
-for (const width of [800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`automation visual caller states ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`${PAGE}?host=offline`);
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`automation visual caller states ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${PAGE}?host=offline`);
+    await setTheme(page, theme === "light");
+    await expect(page.getByText(/tailm.*reachable right now/)).toBeVisible();
+    await mkdir("temp/verification/automations-devices-visual", {
+      recursive: true,
+    });
+    await page.screenshot({
+      path: `temp/verification/automations-devices-visual/${theme}-${width}-automations-offline.png`,
+      animations: "disabled",
+    });
+    await page.getByRole("button", { name: "New automation", exact: true }).click();
+    await page.getByRole("button", { name: "AI assistant", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "AI assistant", exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/automations-devices-visual/${theme}-${width}-automation-assistant.png`,
+      animations: "disabled",
+    });
+  });
+}
+
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`automation recent runs feedback visual ${width} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const state of ["slow", "error"]) {
+      await page.goto(`${PAGE}?runs=${state}`);
       await setTheme(page, theme === "light");
-      await expect(page.getByText(/tailm.*reachable right now/)).toBeVisible();
-      await mkdir("temp/verification/automations-devices-visual", {
-        recursive: true,
-      });
+      await page.getByRole("button", { name: "Open Daily review", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Recent runs" })).toBeVisible();
+      const message =
+        state === "slow"
+          ? page.getByRole("status").filter({ hasText: "Loading…" })
+          : page.getByRole("alert").filter({ hasText: "Could not load recent runs." });
+      await expect(message).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/automations-devices-visual/${theme}-${width}-automations-offline.png`,
+        path: `temp/verification/automations-devices-visual/${theme}-${width}-history-${state}.png`,
         animations: "disabled",
       });
-      await page.getByRole("button", { name: "New automation", exact: true }).click();
-      await page.getByRole("button", { name: "AI assistant", exact: true }).click();
-      await expect(page.getByRole("dialog", { name: "AI assistant", exact: true })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/automations-devices-visual/${theme}-${width}-automation-assistant.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const width of [800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`automation recent runs feedback visual ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      for (const state of ["slow", "error"]) {
-        await page.goto(`${PAGE}?runs=${state}`);
-        await setTheme(page, theme === "light");
-        await page.getByRole("button", { name: "Open Daily review", exact: true }).click();
-        await expect(page.getByRole("heading", { name: "Recent runs" })).toBeVisible();
-        const message =
-          state === "slow"
-            ? page.getByRole("status").filter({ hasText: "Loading…" })
-            : page.getByRole("alert").filter({ hasText: "Could not load recent runs." });
-        await expect(message).toBeVisible();
-        await page.screenshot({
-          path: `temp/verification/automations-devices-visual/${theme}-${width}-history-${state}.png`,
-          animations: "disabled",
-        });
-        if (state === "error") {
-          // The Host's reason sits behind the failure's Details control.
-          await message.getByRole("button", { name: /^Details/ }).click();
-          await expect(
-            page.getByText("Fixture: run history is unavailable right now"),
-          ).toBeVisible();
-        }
+      if (state === "error") {
+        // The Host's reason sits behind the failure's Details control.
+        await message.getByRole("button", { name: /^Details/ }).click();
+        await expect(page.getByText("Fixture: run history is unavailable right now")).toBeVisible();
       }
-    });
-  }
+    }
+  });
+}
 
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`trigger row density ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`${PAGE}?triggerDensity`);
-      await page.evaluate(
-        (theme) => document.documentElement.classList.toggle("theme-light", theme),
-        light,
-      );
-      const row = page.locator('[data-control-min-height="large"]');
-      await expect(row).toBeVisible();
-      const heights: number[] = [];
-      for (const density of ["compact", "comfortable", "touch"]) {
-        await page.evaluate((value) => {
-          document.documentElement.dataset.controlDensity = value;
-        }, density);
-        const measured = await row.evaluate((node) => ({
-          height: node.getBoundingClientRect().height,
-          minimum: parseFloat(getComputedStyle(node).minBlockSize),
-          scroll: node.scrollHeight,
-          client: node.clientHeight,
-        }));
-        expect(measured.height).toBeGreaterThanOrEqual(measured.minimum);
-        expect(measured.scroll).toBeLessThanOrEqual(measured.client + 1);
-        heights.push(measured.height);
-      }
-      expect(heights[0]).toBeGreaterThanOrEqual(40);
-      expect(heights[1]).toBeGreaterThanOrEqual(heights[0]!);
-      expect(heights[2]).toBeGreaterThanOrEqual(heights[1]!);
-      await page.screenshot({
-        path: `temp/verification/feature-controls/trigger-${light ? "light" : "dark"}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  const light = theme === "light";
+  test(`trigger row density ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${PAGE}?triggerDensity`);
+    await page.evaluate(
+      (theme) => document.documentElement.classList.toggle("theme-light", theme),
+      light,
+    );
+    const row = page.locator('[data-control-min-height="large"]');
+    await expect(row).toBeVisible();
+    const heights: number[] = [];
+    for (const density of ["compact", "comfortable", "touch"]) {
+      await page.evaluate((value) => {
+        document.documentElement.dataset.controlDensity = value;
+      }, density);
+      const measured = await row.evaluate((node) => ({
+        height: node.getBoundingClientRect().height,
+        minimum: parseFloat(getComputedStyle(node).minBlockSize),
+        scroll: node.scrollHeight,
+        client: node.clientHeight,
+      }));
+      expect(measured.height).toBeGreaterThanOrEqual(measured.minimum);
+      expect(measured.scroll).toBeLessThanOrEqual(measured.client + 1);
+      heights.push(measured.height);
+    }
+    expect(heights[0]).toBeGreaterThanOrEqual(40);
+    expect(heights[1]).toBeGreaterThanOrEqual(heights[0]!);
+    expect(heights[2]).toBeGreaterThanOrEqual(heights[1]!);
+    await page.screenshot({
+      path: `temp/verification/feature-controls/trigger-${light ? "light" : "dark"}-${width}.png`,
     });
+  });
+}
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`automation surface geometry ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await mkdir("temp/verification/automation-terminal", { recursive: true });
-      await page.goto(PAGE);
-      await setTheme(page, theme === "light");
-      const card = page.getByRole("button", {
-        name: "Open Daily review",
-        exact: true,
-      });
-      await expect(card).toBeVisible();
-      // The enable switch follows the row button and stays outside its hit area.
-      const toggle = page.getByRole("switch", { name: "Pause Daily review" });
-      await expect(toggle).toBeVisible();
-      const toggleBox = (await toggle.boundingBox())!;
-      const cardBox = (await card.boundingBox())!;
-      expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(toggleBox.x + 0.5);
-      const list = page.locator(".automation-list");
-      await expect(list).toHaveCSS("border-inline-end-width", "1px");
-      await page.screenshot({
-        path: `temp/verification/automation-terminal/automation-${theme}-${width}-single.png`,
-      });
-      // First use: one New automation action that does not move or resize on hover.
-      await page.goto(`${PAGE}?empty`);
-      await setTheme(page, theme === "light");
-      const start = page.getByRole("button", {
-        name: "New automation",
-        exact: true,
-      });
-      await expect(start).toBeVisible();
-      const before = await start.boundingBox();
-      await start.hover();
-      expect(await start.boundingBox()).toEqual(before);
-      await page.screenshot({
-        path: `temp/verification/automation-terminal/automation-${theme}-${width}-start-hover.png`,
-      });
-      await page.goto(PAGE);
-      await setTheme(page, theme === "light");
-      await page.setViewportSize({ width: 600, height: 900 });
-      await expect(page.locator(".automation-list")).toBeVisible();
-      await expect(page.locator(".automation-list")).toHaveCSS("border-inline-end-width", "0px");
-      await expect(page.locator(".automation-list")).toHaveCSS("border-block-end-width", "0px");
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`automation surface geometry ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await mkdir("temp/verification/automation-terminal", { recursive: true });
+    await page.goto(PAGE);
+    await setTheme(page, theme === "light");
+    const card = page.getByRole("button", {
+      name: "Open Daily review",
+      exact: true,
     });
-  }
+    await expect(card).toBeVisible();
+    // The enable switch follows the row button and stays outside its hit area.
+    const toggle = page.getByRole("switch", { name: "Pause Daily review" });
+    await expect(toggle).toBeVisible();
+    const toggleBox = (await toggle.boundingBox())!;
+    const cardBox = (await card.boundingBox())!;
+    expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(toggleBox.x + 0.5);
+    const list = page.locator(".automation-list");
+    await expect(list).toHaveCSS("border-inline-end-width", "1px");
+    await page.screenshot({
+      path: `temp/verification/automation-terminal/automation-${theme}-${width}-single.png`,
+    });
+    // First use: one New automation action that does not move or resize on hover.
+    await page.goto(`${PAGE}?empty`);
+    await setTheme(page, theme === "light");
+    const start = page.getByRole("button", {
+      name: "New automation",
+      exact: true,
+    });
+    await expect(start).toBeVisible();
+    const before = await start.boundingBox();
+    await start.hover();
+    expect(await start.boundingBox()).toEqual(before);
+    await page.screenshot({
+      path: `temp/verification/automation-terminal/automation-${theme}-${width}-start-hover.png`,
+    });
+    await page.goto(PAGE);
+    await setTheme(page, theme === "light");
+    await page.setViewportSize({ width: 600, height: 900 });
+    await expect(page.locator(".automation-list")).toBeVisible();
+    await expect(page.locator(".automation-list")).toHaveCSS("border-inline-end-width", "0px");
+    await expect(page.locator(".automation-list")).toHaveCSS("border-block-end-width", "0px");
+  });
+}

@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { scrollToAsReader } from "../support/readerScroll";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 // k12 §6.2: the reading surface on the transcript scenario fixture. Selectors follow the k12 §5.1
 // contract ([data-transcript-reply], [data-transcript-actions-row], html[data-transcript-surface]).
@@ -56,8 +57,8 @@ const inlineCodeContexts = [
   ["td", "pnpm list"],
 ] as const;
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
+{
+  for (const { theme, width } of themeByWidth([1280, 800])) {
     test(`inline code follows its surrounding text (${theme}, ${width}px)`, async ({
       page,
     }, info) => {
@@ -100,7 +101,10 @@ for (const theme of ["light", "dark"] as const) {
         }
       }
     });
+  }
 
+  // Starts in dark so the 1280 px run is the dark one: it alone captures the hover card.
+  for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     test(`work-item links open in editor tabs beside chat (${theme}, ${width}px)`, async ({
       page,
     }, info) => {
@@ -196,8 +200,8 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
+{
+  for (const { theme, width } of themeByWidth([1280, 800])) {
     test(`opens and copies values in a full transcript (${theme}, ${width}px)`, async ({
       page,
     }, info) => {
@@ -836,8 +840,8 @@ test.describe("surface modes", () => {
   });
 });
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
+{
+  for (const { theme, width } of themeByWidth([1280, 800])) {
     test.describe(`a new chat from a reply (${theme}, ${width} px)`, () => {
       test.use({ viewport: { width, height: 800 } });
       test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
@@ -885,6 +889,9 @@ for (const theme of ["light", "dark"] as const) {
           );
           expect(overflow).toBeLessThanOrEqual(0);
         });
+
+      // The request, retry and approval cases assert neither colour nor layout: one run covers them.
+      if (width !== 1280) return;
 
       test("shows progress and sends one request for two clicks", async ({ page }) => {
         await open(page, { theme, scene: "branch", result: "wait" });

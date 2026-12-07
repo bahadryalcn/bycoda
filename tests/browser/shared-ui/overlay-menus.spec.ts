@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const OUT = "temp/verification/2026-10-28-session5-overlays/menus";
 // MENUS_PREFIX=baseline- records pre-change captures; the default records the redesigned ones.
@@ -54,85 +55,87 @@ async function expectInside(page: Page, box: Locator, size: Size) {
 
 // Every capture below renders production components with memory-only props; nothing here is a
 // native Tauri window, installed build or production data.
-for (const theme of themes) {
-  for (const size of sizes) {
-    test(`captures menus ${theme} ${size.name}`, async ({ page }) => {
-      await open(page, theme, "", size);
-      await shot(page, "static-rows", theme, size.name);
+// One run per size with the theme alternating: the body asserts no colour.
+const sizeThemes = themeByWidth(sizes.map((size) => size.width));
+for (const [index, size] of sizes.entries()) {
+  const { theme } = sizeThemes[index];
+  test(`captures menus ${theme} ${size.name}`, async ({ page }) => {
+    await open(page, theme, "", size);
+    await shot(page, "static-rows", theme, size.name);
 
-      await trigger(page, "dropdown").click();
-      await expect(page.getByRole("menu", { name: "Item actions" })).toBeVisible();
-      await page.getByRole("menuitem", { name: "Copy path" }).hover();
-      await shot(page, "dropdown-hover", theme, size.name);
-      await page.getByRole("menuitem", { name: "Delete" }).hover();
-      await shot(page, "dropdown-danger-hover", theme, size.name);
-      await page.keyboard.press("Escape");
+    await trigger(page, "dropdown").click();
+    await expect(page.getByRole("menu", { name: "Item actions" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Copy path" }).hover();
+    await shot(page, "dropdown-hover", theme, size.name);
+    await page.getByRole("menuitem", { name: "Delete" }).hover();
+    await shot(page, "dropdown-danger-hover", theme, size.name);
+    await page.keyboard.press("Escape");
 
-      await trigger(page, "dropdown").focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByRole("menu", { name: "Item actions" })).toBeVisible();
-      await page.keyboard.press("ArrowDown");
-      await shot(page, "dropdown-keyboard", theme, size.name);
-      await page.keyboard.press("Escape");
+    await trigger(page, "dropdown").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("menu", { name: "Item actions" })).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await shot(page, "dropdown-keyboard", theme, size.name);
+    await page.keyboard.press("Escape");
 
-      await trigger(page, "described").click();
-      await expect(page.getByRole("menu", { name: "Session modes" })).toBeVisible();
-      await shot(page, "dropdown-described", theme, size.name);
-      await page.keyboard.press("Escape");
+    await trigger(page, "described").click();
+    await expect(page.getByRole("menu", { name: "Session modes" })).toBeVisible();
+    await shot(page, "dropdown-described", theme, size.name);
+    await page.keyboard.press("Escape");
 
-      await trigger(page, "ctx-center").click();
-      const ctx = page.getByRole("menu", { name: "Point actions" });
-      await expect(ctx).toBeVisible();
-      await page.keyboard.press("ArrowDown");
-      await shot(page, "context-keyboard", theme, size.name);
-      await ctx.getByRole("menuitem", { name: "Open with" }).hover();
-      await expect(page.getByRole("menu", { name: "Open with" })).toBeVisible();
-      await shot(page, "context-submenu", theme, size.name);
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("Escape");
+    await trigger(page, "ctx-center").click();
+    const ctx = page.getByRole("menu", { name: "Point actions" });
+    await expect(ctx).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await shot(page, "context-keyboard", theme, size.name);
+    await ctx.getByRole("menuitem", { name: "Open with" }).hover();
+    await expect(page.getByRole("menu", { name: "Open with" })).toBeVisible();
+    await shot(page, "context-submenu", theme, size.name);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
 
-      await trigger(page, "ctx-right").click();
-      const edge = page.getByRole("menu", { name: "Edge actions" });
-      await expect(edge).toBeVisible();
-      await edge.getByRole("menuitem", { name: "Open with" }).hover();
-      await shot(page, "context-edge-submenu", theme, size.name);
-      await page.keyboard.press("Escape");
-      await page.keyboard.press("Escape");
+    await trigger(page, "ctx-right").click();
+    const edge = page.getByRole("menu", { name: "Edge actions" });
+    await expect(edge).toBeVisible();
+    await edge.getByRole("menuitem", { name: "Open with" }).hover();
+    await shot(page, "context-edge-submenu", theme, size.name);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
 
-      await trigger(page, "ctx-bottom").click();
-      await expect(page.getByRole("menu", { name: "Bottom actions" })).toBeVisible();
-      await shot(page, "context-bottom", theme, size.name);
-      await page.keyboard.press("Escape");
+    await trigger(page, "ctx-bottom").click();
+    await expect(page.getByRole("menu", { name: "Bottom actions" })).toBeVisible();
+    await shot(page, "context-bottom", theme, size.name);
+    await page.keyboard.press("Escape");
 
-      await trigger(page, "ctx-anchor").click();
-      await expect(page.getByRole("menu", { name: "Anchored actions" })).toBeVisible();
-      await shot(page, "context-anchored", theme, size.name);
-      await page.keyboard.press("Escape");
+    await trigger(page, "ctx-anchor").click();
+    await expect(page.getByRole("menu", { name: "Anchored actions" })).toBeVisible();
+    await shot(page, "context-anchored", theme, size.name);
+    await page.keyboard.press("Escape");
 
-      await trigger(page, "native-host").click();
-      await expect(page.getByRole("menu", { name: "Native host actions" })).toBeVisible();
-      await shot(page, "native-host", theme, size.name);
-      await page.keyboard.press("Escape");
+    await trigger(page, "native-host").click();
+    await expect(page.getByRole("menu", { name: "Native host actions" })).toBeVisible();
+    await shot(page, "native-host", theme, size.name);
+    await page.keyboard.press("Escape");
 
-      await page.getByRole("button", { name: "Project group menu" }).click();
-      await expect(page.getByRole("menu", { name: "Project group actions" })).toBeVisible();
-      await shot(page, "project-group", theme, size.name);
-      await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Project group menu" }).click();
+    await expect(page.getByRole("menu", { name: "Project group actions" })).toBeVisible();
+    await shot(page, "project-group", theme, size.name);
+    await page.keyboard.press("Escape");
 
-      await page.getByText("Click or right-click target").click();
-      await expect(page.getByRole("menu", { name: "Arc context menu" })).toBeVisible();
-      await page.keyboard.press("ArrowDown");
-      await shot(page, "arc-context", theme, size.name);
-      await page.keyboard.press("Escape");
+    await page.getByText("Click or right-click target").click();
+    await expect(page.getByRole("menu", { name: "Arc context menu" })).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await shot(page, "arc-context", theme, size.name);
+    await page.keyboard.press("Escape");
 
-      await page.getByRole("button", { name: "About menus" }).click();
-      await expect(page.getByRole("dialog", { name: "About menus" })).toBeVisible();
-      await shot(page, "info-popover", theme, size.name);
-    });
-  }
+    await page.getByRole("button", { name: "About menus" }).click();
+    await expect(page.getByRole("dialog", { name: "About menus" })).toBeVisible();
+    await shot(page, "info-popover", theme, size.name);
+  });
 }
 
-for (const theme of themes) {
+// The body asserts no colour: one theme.
+for (const theme of ["light"]) {
   test(`captures density, touch and reduced motion ${theme}`, async ({ page }) => {
     for (const density of ["comfortable", "touch"]) {
       await open(page, theme, `&density=${density}`);

@@ -1,13 +1,9 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 const captures = join(process.cwd(), "temp/verification/voice-visual-styles");
-const workViewports = [
-  ["dark", 1280],
-  ["light", 800],
-  ["light", 1280],
-  ["dark", 800],
-] as const;
+const workViewports = themeByWidth([1280, 800], "dark");
 
 test("presented session form creates the edited draft in the selected project", async ({
   page,
@@ -33,7 +29,7 @@ test("presented session form creates the edited draft in the selected project", 
 });
 type FixtureVoice = typeof import("./voice-visual-styles-mocks").fixtureVoice;
 
-for (const [theme, width] of workViewports)
+for (const { theme, width } of workViewports)
   test(`voice caption stays centered after exiting fullscreen ${theme} ${width}`, async ({
     page,
   }) => {
@@ -82,7 +78,7 @@ for (const [theme, width] of workViewports)
     await assertCentered("restored");
   });
 
-for (const [theme, width] of workViewports)
+for (const { theme, width } of workViewports)
   test(`voice target aligns with the companion title ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&navigation`);
@@ -164,7 +160,7 @@ test("voice opens the explicitly requested project in the real session drawer", 
   expect(await initial?.evaluate((element) => element.isConnected)).toBe(true);
 });
 
-for (const [theme, width] of workViewports) {
+for (const { theme, width } of workViewports) {
   test(`voice Usage tool draws provider and model totals ${theme} ${width}`, async ({ page }) => {
     const directory = join(process.cwd(), "temp/verification/assistant-voice-routing/usage");
     await mkdir(directory, { recursive: true });
@@ -229,7 +225,7 @@ for (const [theme, width] of workViewports) {
   });
 }
 
-for (const [theme, width] of workViewports) {
+for (const { theme, width } of workViewports) {
   test(`windowed voice chat shares the call design ${theme} ${width}`, async ({ page }) => {
     const directory = join(captures, "windowed-chat");
     await mkdir(directory, { recursive: true });
@@ -263,7 +259,7 @@ for (const [theme, width] of workViewports) {
   });
 }
 
-for (const [theme, width] of workViewports) {
+for (const { theme, width } of workViewports) {
   test(`voice changes the view without reconnecting ${theme} ${width}`, async ({ page }) => {
     const directory = join(captures, "view-modes");
     await mkdir(directory, { recursive: true });
@@ -303,7 +299,7 @@ for (const [theme, width] of workViewports) {
   });
 }
 
-for (const [theme, width] of workViewports) {
+for (const { theme, width } of workViewports) {
   test(`fullscreen call keeps controls and shows the conversation and live results on demand ${theme} ${width}`, async ({
     page,
   }) => {
@@ -393,7 +389,7 @@ for (const [theme, width] of workViewports) {
     await expect(resultHeading).toBeVisible();
   });
 }
-for (const [theme, width] of workViewports) {
+for (const { theme, width } of workViewports) {
   test(`fullscreen voice centers the caption and Room notice ${theme} ${width}`, async ({
     page,
   }) => {
@@ -471,7 +467,7 @@ test("fullscreen voice questions stay accessible with the conversation open on a
   await expect(chat.getByText("Your project choice has been recorded.")).toBeVisible();
 });
 
-for (const [theme, width] of workViewports)
+for (const { theme, width } of workViewports)
   test(`call particles and light follow voice ${theme} ${width}`, async ({ page }) => {
     await mkdir(captures, { recursive: true });
     await page.setViewportSize({ width, height: 900 });
@@ -541,7 +537,7 @@ for (const [theme, width] of workViewports)
     await panel.getByRole("button", { name: "Disconnect voice", exact: true }).click();
     await check("off", true);
   });
-for (const [theme, width] of workViewports)
+for (const { theme, width } of workViewports)
   test(`short voice panel keeps its target reachable ${theme} ${width}`, async ({ page }) => {
     await mkdir(captures, { recursive: true });
     await page.addInitScript(() => {
@@ -579,295 +575,284 @@ for (const [theme, width] of workViewports)
     await expect(globalScope).toBeChecked();
   });
 
-for (const theme of ["light", "dark"])
-  for (const [width, height] of [
-    [800, 286],
-    [1280, 720],
-  ])
-    test(`call stage fits saved panel ${theme} ${width}`, async ({ page }) => {
-      await mkdir(captures, { recursive: true });
-      await page.addInitScript((height) => {
-        localStorage.setItem("bycoda:voice-size", JSON.stringify({ width: 450, height }));
-      }, height);
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&state=connecting`,
-      );
-      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
-      const panel = page.locator("section[data-voice-state]");
-      const stage = panel.locator('[data-layout="stage"]');
-      const orb = stage.locator('canvas[data-call-art="orb"]');
-      await expect(panel).toHaveAttribute("data-sized", "");
-      const assertStage = async (action: string) => {
-        const button = panel.getByRole("button", { name: action, exact: true });
-        await expect(button).toBeVisible();
-        await expect(stage).toBeInViewport({ ratio: 0.99 });
-        await expect(orb).toBeInViewport({ ratio: 0.99 });
-        expect((await orb.boundingBox())!.width).toBeGreaterThanOrEqual(height < 300 ? 84 : 220);
-        const stageBounds = (await stage.boundingBox())!;
-        const buttonBounds = (await button.boundingBox())!;
-        expect(buttonBounds.y - (stageBounds.y + stageBounds.height)).toBeLessThan(40);
-        await panel.screenshot({ path: join(captures, `${theme}-${width}-stage-${action}.png`) });
-      };
-      await assertStage("Start voice");
-      await panel.getByRole("button", { name: "Start voice", exact: true }).click();
-      await expect(panel).toHaveAttribute("data-voice-state", "connecting");
-      await assertStage("Cancel");
-      await panel.getByRole("button", { name: "Cancel", exact: true }).click();
-      await assertStage("Start voice");
-      if (height < 300) {
-        await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
-        await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
-        await panel.getByRole("button", { name: "Start voice", exact: true }).click();
-        await expect(panel).toHaveAttribute("data-voice-state", "listening");
-        await expect(stage).toBeInViewport({ ratio: 0.99 });
-        await expect(
-          panel.getByRole("button", { name: "Disconnect voice", exact: true }),
-        ).toBeInViewport({ ratio: 0.99 });
-        await panel.screenshot({ path: join(captures, `${theme}-${width}-stage-live-short.png`) });
-      }
-    });
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`bounded voice motion on high-refresh display ${theme} ${width}`, async ({
-      browser,
-      baseURL,
-    }) => {
-      const output = join(process.cwd(), "temp/verification/2026-11-13-voice-motion");
-      await mkdir(output, { recursive: true });
-      const context = await browser.newContext({
-        viewport: { width, height: 900 },
-        reducedMotion: "no-preference",
-        recordVideo: { dir: output },
-      });
-      const page = await context.newPage();
-      const base = new URL("/tests/browser/voice/", baseURL).href;
-      const moving = async (selector: string) => {
-        const node = page.locator(selector).first();
-        await expect(node).toBeVisible();
-        const before = await node.evaluate((el) => el.outerHTML);
-        await expect.poll(() => node.evaluate((el) => el.outerHTML)).not.toBe(before);
-      };
-      try {
-        await page.goto(`${base}voice-visual-styles.html?theme=${theme}&high-refresh`);
-        await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
-        await page.getByRole("button", { name: "Start voice", exact: true }).click();
-        await expect(page.locator("html")).toHaveAttribute("data-decorative-motion", "off");
-        const orb = page.locator('canvas[data-call-art="orb"]');
-        const frame = () => orb.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
-        const before = await frame();
-        await expect.poll(frame).not.toBe(before);
-        await page.screenshot({ path: join(output, `${theme}-${width}-listening.png`) });
-        for (const visual of ["mark", "wave", "dots", "orb"]) {
-          await page.goto(
-            `${base}voice-visual-styles.html?theme=${theme}&high-refresh&working-probe&visual=${visual}`,
-          );
-          await moving("[data-visual] svg");
-          await expect(page.locator("[data-visual]")).toHaveAttribute("data-hearing", "false");
-          await page.emulateMedia({ reducedMotion: "reduce" });
-          await expect(page.locator("[data-visual]")).toHaveAttribute("data-animating", "false");
-          const still = await page.locator("[data-visual] svg").innerHTML();
-          await page.evaluate(
-            () =>
-              new Promise<void>((resolve) =>
-                requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-              ),
-          );
-          expect(await page.locator("[data-visual] svg").innerHTML()).toBe(still);
-          await page.emulateMedia({ reducedMotion: "no-preference" });
-        }
-        await page.goto(`${base}voice-overlay.html?theme=${theme}&compact=0&high-refresh`);
-        // The expanded floating window draws the call stage, whose orb is a canvas.
-        const floating = page.locator('canvas[data-call-art="orb"]');
-        const floatingFrame = () =>
-          floating.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
-        const first = await floatingFrame();
-        await expect.poll(floatingFrame).not.toBe(first);
-      } finally {
-        await context.close();
-        await page.video()?.saveAs(join(output, `${theme}-${width}-motion.webm`));
-      }
-    });
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800])
-    test(`explicit turn ending is discoverable without reconnecting ${theme} ${width}`, async ({
-      page,
-    }) => {
-      const output = join(process.cwd(), "temp/verification/voice-turn-menu-2026-11-03/legacy");
-      await mkdir(output, { recursive: true });
-      const menuOutput = join(
-        process.cwd(),
-        "temp/verification/voice-turn-menu-2026-11-03/captures",
-      );
-      await mkdir(menuOutput, { recursive: true });
-      await page.setViewportSize({ width, height: 900 });
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  const height = width === 800 ? 286 : 720;
+  test(`call stage fits saved panel ${theme} ${width}`, async ({ page }) => {
+    await mkdir(captures, { recursive: true });
+    await page.addInitScript((height) => {
+      localStorage.setItem("bycoda:voice-size", JSON.stringify({ width: 450, height }));
+    }, height);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&state=connecting`,
+    );
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
+    const panel = page.locator("section[data-voice-state]");
+    const stage = panel.locator('[data-layout="stage"]');
+    const orb = stage.locator('canvas[data-call-art="orb"]');
+    await expect(panel).toHaveAttribute("data-sized", "");
+    const assertStage = async (action: string) => {
+      const button = panel.getByRole("button", { name: action, exact: true });
+      await expect(button).toBeVisible();
+      await expect(stage).toBeInViewport({ ratio: 0.99 });
+      await expect(orb).toBeInViewport({ ratio: 0.99 });
+      expect((await orb.boundingBox())!.width).toBeGreaterThanOrEqual(height < 300 ? 84 : 220);
+      const stageBounds = (await stage.boundingBox())!;
+      const buttonBounds = (await button.boundingBox())!;
+      expect(buttonBounds.y - (stageBounds.y + stageBounds.height)).toBeLessThan(40);
+      await panel.screenshot({ path: join(captures, `${theme}-${width}-stage-${action}.png`) });
+    };
+    await assertStage("Start voice");
+    await panel.getByRole("button", { name: "Start voice", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-voice-state", "connecting");
+    await assertStage("Cancel");
+    await panel.getByRole("button", { name: "Cancel", exact: true }).click();
+    await assertStage("Start voice");
+    if (height < 300) {
       await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
       await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
-      const panel = page.locator("section[data-voice-state]");
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect(panel).toHaveAttribute("data-voice-state", "listening");
-      await panel.screenshot({ path: join(output, `${theme}-${width}-full-automatic.png`) });
-      await panel.getByRole("button", { name: "Reply when I pause", exact: true }).click();
+      await expect(stage).toBeInViewport({ ratio: 0.99 });
       await expect(
-        page.getByRole("menuitemradio", { name: "Reply when I pause", exact: true }),
-      ).toBeChecked();
-      await page
-        .getByRole("menuitemradio", { name: "I'll finish when ready", exact: true })
-        .click();
-      await expect(panel.getByRole("button", { name: "Finish turn", exact: true })).toBeVisible();
-      const selected = await page.evaluate(() => ({
-        settings: JSON.parse(localStorage.getItem("bycoda.voice")!),
-        runtime: (window as any).fixtureVoice,
-      }));
-      expect(selected.settings).toMatchObject({ manualTurnEnd: true, manualTurnEndRevision: 1 });
-      expect(selected.runtime.connects).toBe(1);
-      expect(selected.runtime.finishes).toBe(0);
-      expect(selected.runtime.submits).toBe(0);
-      expect(selected.runtime.turnPolicies.at(-1)).toMatchObject({ manualTurnEnd: true });
-      await panel.screenshot({ path: join(output, `${theme}-${width}-full-manual.png`) });
-      // Expanded, the turn mode button is named after the current mode.
-      await panel.getByRole("button", { name: "I'll finish when ready", exact: true }).click();
-      await expect(
-        page.getByRole("menuitemradio", { name: "I'll finish when ready", exact: true }),
-      ).toBeChecked();
-      await expect(
-        page.getByRole("menuitemradio", { name: "Reply when I pause", exact: true }),
-      ).not.toBeChecked();
-      await page.screenshot({
-        path: join(output, `${theme}-${width}-policy-menu.png`),
-        animations: "disabled",
-      });
-      await page.screenshot({
-        path: join(menuOutput, `${theme}-${width}-in-app-expanded-manual-menu.png`),
-        animations: "disabled",
-      });
-      await page.getByRole("menuitemradio", { name: "Reply when I pause", exact: true }).click();
-      await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
-      // The compact pill's More menu holds Mute speaker and, in manual mode, Finish turn; the
-      // turn-ending choice itself lives on the expanded dock.
-      const more = panel.getByRole("button", { name: "More voice options", exact: true });
-      await expect(more).toBeVisible();
-      await panel.screenshot({ path: join(output, `${theme}-${width}-compact-automatic.png`) });
-      await more.click();
-      await expect(page.getByRole("menuitemradio")).toHaveCount(0);
-      await expect(
-        page.getByRole("menuitemcheckbox", { name: "Mute speaker", exact: true }),
-      ).toBeVisible();
-      await expect(page.getByRole("menuitem", { name: "Finish turn", exact: true })).toHaveCount(0);
-      await page.screenshot({
-        path: join(menuOutput, `${theme}-${width}-in-app-compact-auto-menu.png`),
-        animations: "disabled",
-      });
-      await page.keyboard.press("Escape");
-      await panel.getByRole("button", { name: "Expand voice companion", exact: true }).click();
-      await panel.getByRole("button", { name: "Reply when I pause", exact: true }).click();
-      await page
-        .getByRole("menuitemradio", { name: "I'll finish when ready", exact: true })
-        .click();
-      await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
-      await more.click();
-      await expect(page.getByRole("menuitemradio")).toHaveCount(0);
-      await page.screenshot({
-        path: join(menuOutput, `${theme}-${width}-in-app-compact-manual-menu.png`),
-        animations: "disabled",
-      });
-      await page.getByRole("menuitem", { name: "Finish turn", exact: true }).click();
-      expect(await page.evaluate(() => (window as any).fixtureVoice.finishes)).toBe(1);
-      expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-      await panel.screenshot({ path: join(output, `${theme}-${width}-compact-manual.png`) });
-      await page.goto(`/tests/browser/voice/voice-overlay.html?theme=${theme}&compact=0`);
-      await page
-        .locator("#root")
-        .evaluate((node) => ((node as HTMLElement).style.maxWidth = "380px"));
-      const floating = page.locator("main[aria-label]");
-      await floating.getByRole("button", { name: "Reply when I pause", exact: true }).click();
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              (window as any).fixtureOverlay
-                .nativeMenu()
-                ?.items.find((item: any) => item.id === "automatic")?.checked,
-          ),
-        )
-        .toBe(true);
-      await page.evaluate(() => (window as any).fixtureOverlay.pickNativeMenu("manual"));
-      expect(
-        await page.evaluate(() =>
-          (window as any).fixtureOverlay.calls.some(
-            (call: any) => call.args?.payload === "manualTurnEnd",
-          ),
-        ),
-      ).toBe(true);
-      await page.evaluate(() => (window as any).fixtureOverlay.emit({ manualTurnEnd: true }));
-      await floating.getByRole("button", { name: "Finish turn", exact: true }).click();
-      expect(
-        await page.evaluate(() =>
-          (window as any).fixtureOverlay.calls.some(
-            (call: any) => call.args?.payload === "finishTurn",
-          ),
-        ),
-      ).toBe(true);
-      await floating.screenshot({ path: join(output, `${theme}-${width}-floating-manual.png`) });
-      await floating.getByRole("button", { name: "Compact voice companion", exact: true }).click();
-      // Apply the component's actual native fit request to this synthetic document.
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              (window as any).fixtureOverlay.calls
-                .filter((call: any) => call.cmd === "voice_overlay_fit")
-                .at(-1)?.args.height,
-          ),
-        )
-        .toBe(56);
-      const fit = await page.evaluate(
-        () =>
-          (window as any).fixtureOverlay.calls
-            .filter((call: any) => call.cmd === "voice_overlay_fit")
-            .at(-1).args,
-      );
-      await page.setViewportSize({ width: fit.width, height: fit.height });
-      await page.evaluate(() => (window as any).fixtureOverlay.emit({ manualTurnEnd: false }));
-      await floating.screenshot({
-        path: join(output, `${theme}-${width}-floating-compact-automatic.png`),
-      });
-      const moreFloating = floating.getByRole("button", {
-        name: "More voice options",
-        exact: true,
-      });
-      await moreFloating.click();
-      // The compact overflow has actions only: no turn-ending choice, and no Finish in automatic mode.
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            (window as any).fixtureOverlay.nativeMenu()?.items.map((item: any) => item.id),
-          ),
-        )
-        .toEqual(["expand", "return"]);
-      await page.evaluate(() => (window as any).fixtureOverlay.pickNativeMenu("return"));
-      await page.evaluate(() => (window as any).fixtureOverlay.emit({ manualTurnEnd: true }));
-      await moreFloating.click();
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              (window as any).fixtureOverlay
-                .nativeMenu()
-                ?.items.find((item: any) => item.id === "finish")?.label,
-          ),
-        )
-        .toBe("Finish turn");
-      expect(await floating.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-      await floating.screenshot({ path: join(output, `${theme}-${width}-floating-compact.png`) });
-      await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}`);
-      // Settings shows the same saved choice in the one "Wait before replying" select.
-      const turn = page.getByRole("button", { name: /^Wait before replying:/ });
-      await turn.scrollIntoViewIfNeeded();
-      await expect(turn).toContainText("I end my turn");
-      await page.screenshot({ path: join(output, `${theme}-${width}-settings-manual.png`) });
-      expect(await page.evaluate(() => (window as any).fixtureVoice.connects)).toBe(0);
+        panel.getByRole("button", { name: "Disconnect voice", exact: true }),
+      ).toBeInViewport({ ratio: 0.99 });
+      await panel.screenshot({ path: join(captures, `${theme}-${width}-stage-live-short.png`) });
+    }
+  });
+}
+for (const { theme, width } of themeByWidth([1280, 800]))
+  test(`bounded voice motion on high-refresh display ${theme} ${width}`, async ({
+    browser,
+    baseURL,
+  }) => {
+    const output = join(process.cwd(), "temp/verification/2026-11-13-voice-motion");
+    await mkdir(output, { recursive: true });
+    const context = await browser.newContext({
+      viewport: { width, height: 900 },
+      reducedMotion: "no-preference",
+      recordVideo: { dir: output },
     });
+    const page = await context.newPage();
+    const base = new URL("/tests/browser/voice/", baseURL).href;
+    const moving = async (selector: string) => {
+      const node = page.locator(selector).first();
+      await expect(node).toBeVisible();
+      const before = await node.evaluate((el) => el.outerHTML);
+      await expect.poll(() => node.evaluate((el) => el.outerHTML)).not.toBe(before);
+    };
+    try {
+      await page.goto(`${base}voice-visual-styles.html?theme=${theme}&high-refresh`);
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
+      await page.getByRole("button", { name: "Start voice", exact: true }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-decorative-motion", "off");
+      const orb = page.locator('canvas[data-call-art="orb"]');
+      const frame = () => orb.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+      const before = await frame();
+      await expect.poll(frame).not.toBe(before);
+      await page.screenshot({ path: join(output, `${theme}-${width}-listening.png`) });
+      for (const visual of ["mark", "wave", "dots", "orb"]) {
+        await page.goto(
+          `${base}voice-visual-styles.html?theme=${theme}&high-refresh&working-probe&visual=${visual}`,
+        );
+        await moving("[data-visual] svg");
+        await expect(page.locator("[data-visual]")).toHaveAttribute("data-hearing", "false");
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await expect(page.locator("[data-visual]")).toHaveAttribute("data-animating", "false");
+        const still = await page.locator("[data-visual] svg").innerHTML();
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            ),
+        );
+        expect(await page.locator("[data-visual] svg").innerHTML()).toBe(still);
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+      }
+      await page.goto(`${base}voice-overlay.html?theme=${theme}&compact=0&high-refresh`);
+      // The expanded floating window draws the call stage, whose orb is a canvas.
+      const floating = page.locator('canvas[data-call-art="orb"]');
+      const floatingFrame = () =>
+        floating.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+      const first = await floatingFrame();
+      await expect.poll(floatingFrame).not.toBe(first);
+    } finally {
+      await context.close();
+      await page.video()?.saveAs(join(output, `${theme}-${width}-motion.webm`));
+    }
+  });
+for (const { theme, width } of themeByWidth([1280, 800]))
+  test(`explicit turn ending is discoverable without reconnecting ${theme} ${width}`, async ({
+    page,
+  }) => {
+    const output = join(process.cwd(), "temp/verification/voice-turn-menu-2026-11-03/legacy");
+    await mkdir(output, { recursive: true });
+    const menuOutput = join(process.cwd(), "temp/verification/voice-turn-menu-2026-11-03/captures");
+    await mkdir(menuOutput, { recursive: true });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
+    const panel = page.locator("section[data-voice-state]");
+    await panel.getByRole("button", { name: "Start voice", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-voice-state", "listening");
+    await panel.screenshot({ path: join(output, `${theme}-${width}-full-automatic.png`) });
+    await panel.getByRole("button", { name: "Reply when I pause", exact: true }).click();
+    await expect(
+      page.getByRole("menuitemradio", { name: "Reply when I pause", exact: true }),
+    ).toBeChecked();
+    await page.getByRole("menuitemradio", { name: "I'll finish when ready", exact: true }).click();
+    await expect(panel.getByRole("button", { name: "Finish turn", exact: true })).toBeVisible();
+    const selected = await page.evaluate(() => ({
+      settings: JSON.parse(localStorage.getItem("bycoda.voice")!),
+      runtime: (window as any).fixtureVoice,
+    }));
+    expect(selected.settings).toMatchObject({ manualTurnEnd: true, manualTurnEndRevision: 1 });
+    expect(selected.runtime.connects).toBe(1);
+    expect(selected.runtime.finishes).toBe(0);
+    expect(selected.runtime.submits).toBe(0);
+    expect(selected.runtime.turnPolicies.at(-1)).toMatchObject({ manualTurnEnd: true });
+    await panel.screenshot({ path: join(output, `${theme}-${width}-full-manual.png`) });
+    // Expanded, the turn mode button is named after the current mode.
+    await panel.getByRole("button", { name: "I'll finish when ready", exact: true }).click();
+    await expect(
+      page.getByRole("menuitemradio", { name: "I'll finish when ready", exact: true }),
+    ).toBeChecked();
+    await expect(
+      page.getByRole("menuitemradio", { name: "Reply when I pause", exact: true }),
+    ).not.toBeChecked();
+    await page.screenshot({
+      path: join(output, `${theme}-${width}-policy-menu.png`),
+      animations: "disabled",
+    });
+    await page.screenshot({
+      path: join(menuOutput, `${theme}-${width}-in-app-expanded-manual-menu.png`),
+      animations: "disabled",
+    });
+    await page.getByRole("menuitemradio", { name: "Reply when I pause", exact: true }).click();
+    await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
+    // The compact pill's More menu holds Mute speaker and, in manual mode, Finish turn; the
+    // turn-ending choice itself lives on the expanded dock.
+    const more = panel.getByRole("button", { name: "More voice options", exact: true });
+    await expect(more).toBeVisible();
+    await panel.screenshot({ path: join(output, `${theme}-${width}-compact-automatic.png`) });
+    await more.click();
+    await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+    await expect(
+      page.getByRole("menuitemcheckbox", { name: "Mute speaker", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Finish turn", exact: true })).toHaveCount(0);
+    await page.screenshot({
+      path: join(menuOutput, `${theme}-${width}-in-app-compact-auto-menu.png`),
+      animations: "disabled",
+    });
+    await page.keyboard.press("Escape");
+    await panel.getByRole("button", { name: "Expand voice companion", exact: true }).click();
+    await panel.getByRole("button", { name: "Reply when I pause", exact: true }).click();
+    await page.getByRole("menuitemradio", { name: "I'll finish when ready", exact: true }).click();
+    await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
+    await more.click();
+    await expect(page.getByRole("menuitemradio")).toHaveCount(0);
+    await page.screenshot({
+      path: join(menuOutput, `${theme}-${width}-in-app-compact-manual-menu.png`),
+      animations: "disabled",
+    });
+    await page.getByRole("menuitem", { name: "Finish turn", exact: true }).click();
+    expect(await page.evaluate(() => (window as any).fixtureVoice.finishes)).toBe(1);
+    expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await panel.screenshot({ path: join(output, `${theme}-${width}-compact-manual.png`) });
+    await page.goto(`/tests/browser/voice/voice-overlay.html?theme=${theme}&compact=0`);
+    await page
+      .locator("#root")
+      .evaluate((node) => ((node as HTMLElement).style.maxWidth = "380px"));
+    const floating = page.locator("main[aria-label]");
+    await floating.getByRole("button", { name: "Reply when I pause", exact: true }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as any).fixtureOverlay
+              .nativeMenu()
+              ?.items.find((item: any) => item.id === "automatic")?.checked,
+        ),
+      )
+      .toBe(true);
+    await page.evaluate(() => (window as any).fixtureOverlay.pickNativeMenu("manual"));
+    expect(
+      await page.evaluate(() =>
+        (window as any).fixtureOverlay.calls.some(
+          (call: any) => call.args?.payload === "manualTurnEnd",
+        ),
+      ),
+    ).toBe(true);
+    await page.evaluate(() => (window as any).fixtureOverlay.emit({ manualTurnEnd: true }));
+    await floating.getByRole("button", { name: "Finish turn", exact: true }).click();
+    expect(
+      await page.evaluate(() =>
+        (window as any).fixtureOverlay.calls.some(
+          (call: any) => call.args?.payload === "finishTurn",
+        ),
+      ),
+    ).toBe(true);
+    await floating.screenshot({ path: join(output, `${theme}-${width}-floating-manual.png`) });
+    await floating.getByRole("button", { name: "Compact voice companion", exact: true }).click();
+    // Apply the component's actual native fit request to this synthetic document.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as any).fixtureOverlay.calls
+              .filter((call: any) => call.cmd === "voice_overlay_fit")
+              .at(-1)?.args.height,
+        ),
+      )
+      .toBe(56);
+    const fit = await page.evaluate(
+      () =>
+        (window as any).fixtureOverlay.calls
+          .filter((call: any) => call.cmd === "voice_overlay_fit")
+          .at(-1).args,
+    );
+    await page.setViewportSize({ width: fit.width, height: fit.height });
+    await page.evaluate(() => (window as any).fixtureOverlay.emit({ manualTurnEnd: false }));
+    await floating.screenshot({
+      path: join(output, `${theme}-${width}-floating-compact-automatic.png`),
+    });
+    const moreFloating = floating.getByRole("button", {
+      name: "More voice options",
+      exact: true,
+    });
+    await moreFloating.click();
+    // The compact overflow has actions only: no turn-ending choice, and no Finish in automatic mode.
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (window as any).fixtureOverlay.nativeMenu()?.items.map((item: any) => item.id),
+        ),
+      )
+      .toEqual(["expand", "return"]);
+    await page.evaluate(() => (window as any).fixtureOverlay.pickNativeMenu("return"));
+    await page.evaluate(() => (window as any).fixtureOverlay.emit({ manualTurnEnd: true }));
+    await moreFloating.click();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as any).fixtureOverlay
+              .nativeMenu()
+              ?.items.find((item: any) => item.id === "finish")?.label,
+        ),
+      )
+      .toBe("Finish turn");
+    expect(await floating.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await floating.screenshot({ path: join(output, `${theme}-${width}-floating-compact.png`) });
+    await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}`);
+    // Settings shows the same saved choice in the one "Wait before replying" select.
+    const turn = page.getByRole("button", { name: /^Wait before replying:/ });
+    await turn.scrollIntoViewIfNeeded();
+    await expect(turn).toContainText("I end my turn");
+    await page.screenshot({ path: join(output, `${theme}-${width}-settings-manual.png`) });
+    expect(await page.evaluate(() => (window as any).fixtureVoice.connects)).toBe(0);
+  });
 async function open(
   page: Page,
   visual = "mark",
@@ -910,73 +895,72 @@ async function open(
   );
   return panel;
 }
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800]) {
-    test(`visual/state matrix and picker: ${theme} ${width}`, async ({ page }) => {
-      await mkdir(captures, { recursive: true });
-      for (const visual of ["mark", "wave", "dots", "orb"]) {
-        for (const state of [
-          "off",
-          "connecting",
-          "listening",
-          "user",
-          "transcribing",
-          "thinking",
-          "assistant",
-          "muted",
-          "error",
-          "working",
-        ]) {
-          const panel = await open(page, visual, state, theme, width);
-          // A muted microphone keeps the call connected; the mic button stays selected.
-          const actualState =
-            state === "working"
-              ? "listening"
-              : state === "muted"
-                ? "connected"
-                : state === "transcribing"
-                  ? "thinking"
-                  : state;
-          await expect(
-            panel.locator(`canvas[data-call-art="orb"][data-state="${actualState}"]`),
-          ).toBeVisible();
-          expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-          await panel.screenshot({
-            path: join(captures, `${theme}-${width}-${visual}-${state}.png`),
-            animations: "disabled",
-          });
-          await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
-          await expect(panel.locator(`[data-visual="${visual}"]`)).toBeVisible();
-          await expect(panel).toHaveAttribute("data-voice-state", actualState);
-          await panel.getByRole("button", { name: "Expand voice companion", exact: true }).click();
-        }
-        await panelCompact(page, visual, theme, width);
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`visual/state matrix and picker: ${theme} ${width}`, async ({ page }) => {
+    await mkdir(captures, { recursive: true });
+    for (const visual of ["mark", "wave", "dots", "orb"]) {
+      for (const state of [
+        "off",
+        "connecting",
+        "listening",
+        "user",
+        "transcribing",
+        "thinking",
+        "assistant",
+        "muted",
+        "error",
+        "working",
+      ]) {
+        const panel = await open(page, visual, state, theme, width);
+        // A muted microphone keeps the call connected; the mic button stays selected.
+        const actualState =
+          state === "working"
+            ? "listening"
+            : state === "muted"
+              ? "connected"
+              : state === "transcribing"
+                ? "thinking"
+                : state;
+        await expect(
+          panel.locator(`canvas[data-call-art="orb"][data-state="${actualState}"]`),
+        ).toBeVisible();
+        expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await panel.screenshot({
+          path: join(captures, `${theme}-${width}-${visual}-${state}.png`),
+          animations: "disabled",
+        });
+        await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
+        await expect(panel.locator(`[data-visual="${visual}"]`)).toBeVisible();
+        await expect(panel).toHaveAttribute("data-voice-state", actualState);
+        await panel.getByRole("button", { name: "Expand voice companion", exact: true }).click();
       }
-      await page.getByRole("button", { name: "Expand voice companion", exact: true }).click();
-      const picker = page.getByRole("radiogroup", { name: "Visual style", exact: true });
-      await picker.scrollIntoViewIfNeeded();
-      await picker.getByRole("radio", { name: "Wave", exact: true }).click();
-      await expect(picker.getByRole("radio", { name: "Wave", exact: true })).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-      await expect(picker.locator('[data-visual="wave"]')).toBeVisible();
-      await picker.getByRole("radio", { name: "Wave", exact: true }).press("ArrowRight");
-      await expect(picker.getByRole("radio", { name: "Dots", exact: true })).toBeFocused();
-      await expect(picker.getByRole("radio", { name: "Dots", exact: true })).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-      await expect.poll(() => page.evaluate(() => (window as any).fixtureVoice.connects)).toBe(1);
-      await picker.screenshot({
-        path: join(captures, `${theme}-${width}-picker.png`),
-        animations: "disabled",
-      });
-      const panel = page.locator("section[data-voice-state]");
-      await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
-      await expect(panel.locator('[data-visual="dots"]')).toBeVisible();
+      await panelCompact(page, visual, theme, width);
+    }
+    await page.getByRole("button", { name: "Expand voice companion", exact: true }).click();
+    const picker = page.getByRole("radiogroup", { name: "Visual style", exact: true });
+    await picker.scrollIntoViewIfNeeded();
+    await picker.getByRole("radio", { name: "Wave", exact: true }).click();
+    await expect(picker.getByRole("radio", { name: "Wave", exact: true })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(picker.locator('[data-visual="wave"]')).toBeVisible();
+    await picker.getByRole("radio", { name: "Wave", exact: true }).press("ArrowRight");
+    await expect(picker.getByRole("radio", { name: "Dots", exact: true })).toBeFocused();
+    await expect(picker.getByRole("radio", { name: "Dots", exact: true })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect.poll(() => page.evaluate(() => (window as any).fixtureVoice.connects)).toBe(1);
+    await picker.screenshot({
+      path: join(captures, `${theme}-${width}-picker.png`),
+      animations: "disabled",
     });
-  }
+    const panel = page.locator("section[data-voice-state]");
+    await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
+    await expect(panel.locator('[data-visual="dots"]')).toBeVisible();
+  });
+}
 async function panelCompact(page: Page, visual: string, theme: string, width: number) {
   const panel = await open(page, visual, "assistant", theme, width);
   await panel.getByRole("button", { name: "Compact voice companion" }).click();
@@ -1048,112 +1032,110 @@ test("keyboard move, drag, no handle double click, viewport clamp, Escape and re
   await expect(page.getByRole("button", { name: "Talk to Emir", exact: true })).toBeFocused();
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`voice header coarse targets ${theme} ${width}`, async ({ browser, baseURL }) => {
-      const context = await browser.newContext({
-        baseURL,
-        viewport: { width, height: 900 },
-        hasTouch: true,
-      });
-      const page = await context.newPage();
-      await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
-      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
-      const panel = page.locator("section[data-voice-state]");
-      const buttons = panel.locator("header button");
-      await expect(buttons.first()).toBeVisible();
-      const sizes = await buttons.evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const style = getComputedStyle(node);
-          return {
-            width: node.getBoundingClientRect().width,
-            height: node.getBoundingClientRect().height,
-            minWidth: parseFloat(style.minWidth),
-            minHeight: parseFloat(style.minHeight),
-            target: parseFloat(style.getPropertyValue("--ui-control-height")),
-          };
-        }),
-      );
-      for (const size of sizes) {
-        expect(size.minWidth).toBeGreaterThanOrEqual(size.target);
-        expect(size.minHeight).toBeGreaterThanOrEqual(size.target);
-        expect(size.width).toBeGreaterThanOrEqual(size.target);
-        expect(size.height).toBeGreaterThanOrEqual(size.target);
-      }
-      await panel.screenshot({
-        path: `temp/verification/feature-controls/voice-touch-${theme}-${width}.png`,
-      });
-      await panel.getByRole("button", { name: "Compact voice companion" }).click();
-      const compactButtons = panel.locator("header button");
-      await expect(panel.getByRole("button", { name: "More voice options" })).toBeVisible();
-      for (const size of await compactButtons.evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const style = getComputedStyle(node);
-          return {
-            width: node.getBoundingClientRect().width,
-            height: node.getBoundingClientRect().height,
-            target: parseFloat(style.getPropertyValue("--ui-control-height")),
-          };
-        }),
-      )) {
-        expect(size.width).toBeGreaterThanOrEqual(size.target);
-        expect(size.height).toBeGreaterThanOrEqual(size.target);
-      }
-      await panel.screenshot({
-        path: `temp/verification/feature-controls/voice-touch-compact-${theme}-${width}.png`,
-      });
-      await context.close();
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`voice header coarse targets ${theme} ${width}`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({
+      baseURL,
+      viewport: { width, height: 900 },
+      hasTouch: true,
     });
+    const page = await context.newPage();
+    await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
+    const panel = page.locator("section[data-voice-state]");
+    const buttons = panel.locator("header button");
+    await expect(buttons.first()).toBeVisible();
+    const sizes = await buttons.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        return {
+          width: node.getBoundingClientRect().width,
+          height: node.getBoundingClientRect().height,
+          minWidth: parseFloat(style.minWidth),
+          minHeight: parseFloat(style.minHeight),
+          target: parseFloat(style.getPropertyValue("--ui-control-height")),
+        };
+      }),
+    );
+    for (const size of sizes) {
+      expect(size.minWidth).toBeGreaterThanOrEqual(size.target);
+      expect(size.minHeight).toBeGreaterThanOrEqual(size.target);
+      expect(size.width).toBeGreaterThanOrEqual(size.target);
+      expect(size.height).toBeGreaterThanOrEqual(size.target);
+    }
+    await panel.screenshot({
+      path: `temp/verification/feature-controls/voice-touch-${theme}-${width}.png`,
+    });
+    await panel.getByRole("button", { name: "Compact voice companion" }).click();
+    const compactButtons = panel.locator("header button");
+    await expect(panel.getByRole("button", { name: "More voice options" })).toBeVisible();
+    for (const size of await compactButtons.evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        return {
+          width: node.getBoundingClientRect().width,
+          height: node.getBoundingClientRect().height,
+          target: parseFloat(style.getPropertyValue("--ui-control-height")),
+        };
+      }),
+    )) {
+      expect(size.width).toBeGreaterThanOrEqual(size.target);
+      expect(size.height).toBeGreaterThanOrEqual(size.target);
+    }
+    await panel.screenshot({
+      path: `temp/verification/feature-controls/voice-touch-compact-${theme}-${width}.png`,
+    });
+    await context.close();
+  });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [800, 1280]) {
-    test(`voice transcript and setup surfaces ${theme} ${width}`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/voice/voice-visual-styles.html?transcript-fixture=1&theme=${theme}&lang=en`,
-      );
-      const transcript = page.getByRole("list", { name: "Conversation" });
-      await expect(transcript.getByText("Please review this draft.")).toBeVisible();
-      await expect(transcript.locator('[data-surface-tone="accent"]')).toBeVisible();
-      await transcript.screenshot({ path: info.outputPath(`transcript-${theme}-${width}.png`) });
-      await page.goto(
-        `/tests/browser/voice/voice-visual-styles.html?setup-wizard&theme=${theme}&lang=en`,
-      );
-      const setup = page.getByRole("dialog", { name: "Voice setup" });
-      const next = setup.getByRole("button", { name: "Next", exact: true });
-      await expect(next).toBeDisabled();
-      await expect(setup.getByText("Enable dictation")).toHaveCount(0);
-      await expect(
-        setup.getByText("Start the microphone test, then say one sentence."),
-      ).toHaveCount(0);
-      await expect(setup.getByRole("button", { name: "Voice provider: Local" })).toBeVisible();
-      await setup.getByRole("button", { name: "Check Local", exact: true }).click();
-      await expect(next).toBeEnabled();
-      await setup.screenshot({ path: join(captures, `${theme}-${width}-setup-provider.png`) });
-      await next.click();
-      await expect(setup.getByRole("button", { name: "Listen" })).toBeVisible();
-      await expect(next).toBeEnabled();
-      await setup.screenshot({ path: join(captures, `${theme}-${width}-setup-speaker.png`) });
-      await next.click();
-      await expect(setup.getByRole("button", { name: "Record test" })).toBeVisible();
-      await expect(setup.getByRole("button", { name: "Listen" })).toHaveCount(0);
-      await expect(next).toBeEnabled();
-      await setup.screenshot({ path: join(captures, `${theme}-${width}-setup-microphone.png`) });
-      await next.click();
-      await expect(
-        setup.getByText("The microphone opens only when you choose to talk."),
-      ).toBeVisible();
-      await setup.getByRole("button", { name: "Start", exact: true }).click();
-      await expect(setup).toHaveCount(0);
-      expect(
-        await page.evaluate(() =>
-          (window as any).fixtureVoice.ownerRequests.filter(
-            ({ input }: { input: { op: string } }) => input.op === "profile.update",
-          ),
+// Neither the theme nor the width changes what this asserts, so it runs once.
+for (const { theme, width } of themeByWidth([1280])) {
+  test(`voice transcript and setup surfaces ${theme} ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/voice/voice-visual-styles.html?transcript-fixture=1&theme=${theme}&lang=en`,
+    );
+    const transcript = page.getByRole("list", { name: "Conversation" });
+    await expect(transcript.getByText("Please review this draft.")).toBeVisible();
+    await expect(transcript.locator('[data-surface-tone="accent"]')).toBeVisible();
+    await transcript.screenshot({ path: info.outputPath(`transcript-${theme}-${width}.png`) });
+    await page.goto(
+      `/tests/browser/voice/voice-visual-styles.html?setup-wizard&theme=${theme}&lang=en`,
+    );
+    const setup = page.getByRole("dialog", { name: "Voice setup" });
+    const next = setup.getByRole("button", { name: "Next", exact: true });
+    await expect(next).toBeDisabled();
+    await expect(setup.getByText("Enable dictation")).toHaveCount(0);
+    await expect(setup.getByText("Start the microphone test, then say one sentence.")).toHaveCount(
+      0,
+    );
+    await expect(setup.getByRole("button", { name: "Voice provider: Local" })).toBeVisible();
+    await setup.getByRole("button", { name: "Check Local", exact: true }).click();
+    await expect(next).toBeEnabled();
+    await setup.screenshot({ path: join(captures, `${theme}-${width}-setup-provider.png`) });
+    await next.click();
+    await expect(setup.getByRole("button", { name: "Listen" })).toBeVisible();
+    await expect(next).toBeEnabled();
+    await setup.screenshot({ path: join(captures, `${theme}-${width}-setup-speaker.png`) });
+    await next.click();
+    await expect(setup.getByRole("button", { name: "Record test" })).toBeVisible();
+    await expect(setup.getByRole("button", { name: "Listen" })).toHaveCount(0);
+    await expect(next).toBeEnabled();
+    await setup.screenshot({ path: join(captures, `${theme}-${width}-setup-microphone.png`) });
+    await next.click();
+    await expect(
+      setup.getByText("The microphone opens only when you choose to talk."),
+    ).toBeVisible();
+    await setup.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(setup).toHaveCount(0);
+    expect(
+      await page.evaluate(() =>
+        (window as any).fixtureVoice.ownerRequests.filter(
+          ({ input }: { input: { op: string } }) => input.op === "profile.update",
         ),
-      ).toMatchObject([{ input: { patch: { voiceSetupComplete: true } } }]);
-    });
-  }
+      ),
+    ).toMatchObject([{ input: { patch: { voiceSetupComplete: true } } }]);
+  });
 }
 
 test("wake phrase status stays with the assistant avatar and its setting", async ({ page }) => {
@@ -1183,12 +1165,8 @@ test("wake phrase status stays with the assistant avatar and its setting", async
   await expect(page.getByRole("region", { name: "Voice companion" })).toBeVisible();
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const { width, compact } of [
-    { width: 1280, compact: false },
-    { width: 1280, compact: true },
-    { width: 800, compact: true },
-  ]) {
+for (const compact of [false, true]) {
+  for (const { theme, width } of themeByWidth(compact ? [1280, 800] : [1280])) {
     const rail = compact ? "compact" : "expanded";
     test(`wake phrase status on the launcher ${rail} rail ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 620 });
@@ -1257,7 +1235,7 @@ test("voice live announcements remain visually hidden", async ({ page }) => {
   });
 });
 
-for (const [theme, width] of workViewports) {
+for (const { theme, width } of workViewports) {
   test(`fullscreen call composes a form whose chosen values drive a real action ${theme} ${width}`, async ({
     page,
   }) => {
@@ -1312,7 +1290,8 @@ for (const [theme, width] of workViewports) {
   });
 }
 
-for (const [theme, width] of workViewports) {
+// Neither the theme nor the width changes what this asserts, so it runs once.
+for (const { theme, width } of themeByWidth([1280])) {
   test(`fullscreen call draws a nested composition of shared components ${theme} ${width}`, async ({
     page,
   }) => {
@@ -1348,7 +1327,8 @@ for (const [theme, width] of workViewports) {
   });
 }
 
-for (const [theme, width] of workViewports) {
+// Neither the theme nor the width changes what this asserts, so it runs once.
+for (const { theme, width } of themeByWidth([1280])) {
   test(`fullscreen call presents copyable text, updates it in place and runs a button ${theme} ${width}`, async ({
     page,
   }) => {

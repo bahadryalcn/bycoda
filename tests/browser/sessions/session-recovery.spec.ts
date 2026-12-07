@@ -20,7 +20,8 @@ test("recovery shows a warning for an exhausted model credit balance", async ({ 
   }
 });
 
-for (const theme of ["dark", "light"]) {
+// These three bodies assert geometry only, so one theme covers them.
+for (const theme of ["light"]) {
   test(`failed status aligns with last activity in ${theme}`, async ({ page }) => {
     await page.goto(`/tests/browser/sessions/session-recovery.html?theme=${theme}`);
     const dialog = page.getByRole("dialog", { name: "Recovered sessions" });

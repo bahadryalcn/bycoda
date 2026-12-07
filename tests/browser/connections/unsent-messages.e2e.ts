@@ -4,27 +4,29 @@ import { expect, test, type Page } from "@playwright/test";
 const URL = "/tests/browser/connections/unsent-messages.html";
 const evidence = "temp/verification/release-0741-35";
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`shows both refused messages with their reasons ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`${URL}?theme=${theme}`);
-      const rows = page.getByRole("listitem").filter({
-        has: page.getByRole("button", { name: "Try again", exact: true }),
-      });
-      await expect(rows).toHaveCount(2);
-      await expect(rows.nth(0)).toContainText("This session is already running");
-      await expect(rows.nth(0)).toContainText("This computer's Host is unavailable.");
-      await expect(rows.nth(1)).toContainText("The shared queue changed.");
-      mkdirSync(evidence, { recursive: true });
-      await page.screenshot({ path: `${evidence}/unsent-${theme}-${width}.png` });
-      await rows.nth(0).getByRole("button", { name: "Try again", exact: true }).click();
-      await expect(rows).toHaveCount(1);
-      await expect(rows).toContainText("Add a test for the shop cart");
-      await rows.getByRole("button", { name: "Delete message", exact: true }).click();
-      await expect(rows).toHaveCount(0);
-    });
+// Nothing here depends on the theme or the width, so each body runs once.
+const theme = "light";
+const width = 1280;
+
+test(`shows both refused messages with their reasons ${theme} ${width}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${URL}?theme=${theme}`);
+  const rows = page.getByRole("listitem").filter({
+    has: page.getByRole("button", { name: "Try again", exact: true }),
+  });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("This session is already running");
+  await expect(rows.nth(0)).toContainText("This computer's Host is unavailable.");
+  await expect(rows.nth(1)).toContainText("The shared queue changed.");
+  mkdirSync(evidence, { recursive: true });
+  await page.screenshot({ path: `${evidence}/unsent-${theme}-${width}.png` });
+  await rows.nth(0).getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Add a test for the shop cart");
+  await rows.getByRole("button", { name: "Delete message", exact: true }).click();
+  await expect(rows).toHaveCount(0);
+});
 
 test("cannot try again while the machine is offline, but can delete", async ({ page }) => {
   await page.goto(`${URL}?offline=1`);
@@ -60,18 +62,16 @@ test("a deleted chat blocks Try again, but not Delete", async ({ page }) => {
   await expect(first.getByRole("button", { name: "Delete message" })).toBeEnabled();
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    for (const state of ["command", "sending"])
-      test(`a message without Try again ${state} ${theme} ${width}`, async ({ page }) => {
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(`${URL}?theme=${theme}&state=${state}`);
-        await expect(page.getByRole("listitem")).toHaveCount(1);
-        await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
-        const putBack = page.getByRole("button", { name: "Put in message box" });
-        await expect(putBack).toHaveCount(state === "command" ? 1 : 0);
-        if (state === "sending")
-          await expect(page.getByRole("listitem")).toContainText("already being sent");
-        mkdirSync(evidence, { recursive: true });
-        await page.screenshot({ path: `${evidence}/unsent-${state}-${theme}-${width}.png` });
-      });
+for (const state of ["command", "sending"])
+  test(`a message without Try again ${state} ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${URL}?theme=${theme}&state=${state}`);
+    await expect(page.getByRole("listitem")).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+    const putBack = page.getByRole("button", { name: "Put in message box" });
+    await expect(putBack).toHaveCount(state === "command" ? 1 : 0);
+    if (state === "sending")
+      await expect(page.getByRole("listitem")).toContainText("already being sent");
+    mkdirSync(evidence, { recursive: true });
+    await page.screenshot({ path: `${evidence}/unsent-${state}-${theme}-${width}.png` });
+  });

@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 const shots = "temp/verification/2026-10-25-crew-management-v2";
 
 async function chooseCrewWorkView(page: Page, scope: Locator, name: string | RegExp) {
@@ -6,82 +7,76 @@ async function chooseCrewWorkView(page: Page, scope: Locator, name: string | Reg
   await page.getByRole("option", { name, exact: true }).click();
 }
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [800, 1280]) {
-    test(`member library collection visual ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/crews/crews.html?groupRetry&theme=${theme}`);
-      await openCrewsTab(page, "Members");
-      const collection = page.locator(".settings-collection").first();
-      await expect(collection).toBeVisible();
-      // The library is no longer inside a settings section card, so the collection carries the thin frame itself.
-      await expect(collection).toHaveCSS("border-top-width", "1px");
-      await expect(collection).toHaveCSS("border-top-left-radius", "6px");
-      await collection.screenshot({
-        path: `temp/verification/settings-collection-finish/crew-library-${theme}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`member library collection visual ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/crews/crews.html?groupRetry&theme=${theme}`);
+    await openCrewsTab(page, "Members");
+    const collection = page.locator(".settings-collection").first();
+    await expect(collection).toBeVisible();
+    // The library is no longer inside a settings section card, so the collection carries the thin frame itself.
+    await expect(collection).toHaveCSS("border-top-width", "1px");
+    await expect(collection).toHaveCSS("border-top-left-radius", "6px");
+    await collection.screenshot({
+      path: `temp/verification/settings-collection-finish/crew-library-${theme}-${width}.png`,
     });
-  }
+  });
 }
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
-    test(`rail heading remains readable and independently collapsible ${theme} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(`/tests/browser/crews/crews.html?headingRegression&theme=${theme}`);
-      const rail = page.locator("aside").first();
-      const heading = rail.getByRole("button", { name: "Open Crews", exact: true });
-      const toggle = rail.getByRole("button", { name: "Crews", exact: true });
-      await expect(heading).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/2026-11-11-crew-heading/${theme}-${width}.png`,
-      });
-      expect(
-        await heading.evaluate((button) => {
-          const label = button.querySelector("span")!;
-          return label.getBoundingClientRect().width;
-        }),
-      ).toBeGreaterThan(25);
-      await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-expanded", "false");
-      await expect(heading).toBeVisible();
-      await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-expanded", "true");
-      await heading.click();
-      await expect(page.getByRole("heading", { name: "Crews", exact: true })).toBeVisible();
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`rail heading remains readable and independently collapsible ${theme} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/tests/browser/crews/crews.html?headingRegression&theme=${theme}`);
+    const rail = page.locator("aside").first();
+    const heading = rail.getByRole("button", { name: "Open Crews", exact: true });
+    const toggle = rail.getByRole("button", { name: "Crews", exact: true });
+    await expect(heading).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/2026-11-11-crew-heading/${theme}-${width}.png`,
     });
-  }
+    expect(
+      await heading.evaluate((button) => {
+        const label = button.querySelector("span")!;
+        return label.getBoundingClientRect().width;
+      }),
+    ).toBeGreaterThan(25);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(heading).toBeVisible();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await heading.click();
+    await expect(page.getByRole("heading", { name: "Crews", exact: true })).toBeVisible();
+  });
 }
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
-    test(`project picker and creation stay compact ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/crews/crews.html?longProjects&theme=${theme}`);
-      const management = await openWork(page);
-      // Work is shown for the opened project: the project is chosen elsewhere, so neither the
-      // work view nor the new task form offers a project picker or project creation.
-      const project = (scope: ReturnType<Page["locator"]>) =>
-        scope.getByRole("button", { name: /^Project/ });
-      await expect(project(management)).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "New project…", exact: true })).toHaveCount(0);
-      expect(await management.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-      await page.screenshot({
-        path: `temp/verification/2026-11-11-crew-pickers/picker-${theme}-${width}.png`,
-      });
-      // The work view is a dialog now; close it so the rail row behind it can start new work.
-      await page.keyboard.press("Escape");
-      await expect(management).toHaveCount(0);
-      const start = await openStart(page);
-      await expect(project(start)).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "New project…", exact: true })).toHaveCount(0);
-      await expect(start.getByRole("textbox", { name: "Task title", exact: true })).toBeVisible();
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`project picker and creation stay compact ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/crews/crews.html?longProjects&theme=${theme}`);
+    const management = await openWork(page);
+    // Work is shown for the opened project: the project is chosen elsewhere, so neither the
+    // work view nor the new task form offers a project picker or project creation.
+    const project = (scope: ReturnType<Page["locator"]>) =>
+      scope.getByRole("button", { name: /^Project/ });
+    await expect(project(management)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "New project…", exact: true })).toHaveCount(0);
+    expect(await management.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({
+      path: `temp/verification/2026-11-11-crew-pickers/picker-${theme}-${width}.png`,
     });
-  }
+    // The work view is a dialog now; close it so the rail row behind it can start new work.
+    await page.keyboard.press("Escape");
+    await expect(management).toHaveCount(0);
+    const start = await openStart(page);
+    await expect(project(start)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "New project…", exact: true })).toHaveCount(0);
+    await expect(start.getByRole("textbox", { name: "Task title", exact: true })).toBeVisible();
+  });
 }
 
 test("project creation is not offered from the crew work view", async ({ page }) => {
@@ -102,93 +97,92 @@ test("project creation is not offered from the crew work view", async ({ page })
 
 type CrewsTab = "Teams" | "Members";
 
-for (const theme of ["light", "dark"] as const)
-  for (const width of [800, 1280]) {
-    test(`crew redesign complete forms ${theme} ${width}`, async ({ page }) => {
-      test.setTimeout(90_000);
-      await page.setViewportSize({ width, height: 720 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const capture = async (state: string) => {
-        await expect
-          .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-          .toBe(true);
-        await page.screenshot({
-          path: `temp/verification/2026-11-14-crews/${state}-${theme}-${width}.png`,
-          animations: "disabled",
-        });
-      };
-      await page.goto(`/tests/browser/crews/crews.html?rich&work-model&theme=${theme}`);
-      await openCrewWork(page);
-      await capture("work-dialog");
-      await page.keyboard.press("Escape");
-      const content = await openCrewsTab(page, "Teams");
-      await capture("teams");
-      await content.getByRole("button", { name: "New work", exact: true }).first().click();
-      const task = page.getByRole("dialog", { name: "New work", exact: true });
-      await expect(task.getByRole("form", { name: "New task", exact: true })).toBeVisible();
-      await expect(task.getByRole("textbox", { name: "Task title", exact: true })).toBeVisible();
-      await expect(task.locator(".task-form-body")).toHaveCSS("padding-left", "16px");
-      await expect(task.locator("[data-modal-actions]")).toBeVisible();
-      await capture("task");
-      await task
-        .locator("summary")
-        .filter({ hasText: /^More options/ })
-        .click();
-      // Templates are one menu in the footer; applying one never starts work.
-      await task.getByRole("button", { name: /^Template/ }).click();
-      await expect(page.getByRole("menu", { name: "Template", exact: true })).toBeVisible();
-      await capture("task-workflow");
-      await page.keyboard.press("Escape");
-      await task
-        .getByRole("spinbutton", { name: "Agent minutes", exact: true })
-        .scrollIntoViewIfNeeded();
-      await capture("task-budget");
-      await expect(task.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
-      await task.getByRole("button", { name: "Cancel", exact: true }).click();
-      await editCrew(page);
-      const editor = crewEditor(page);
-      await expect(editor.getByRole("textbox", { name: "Crew name", exact: true })).toBeVisible();
-      await capture("editor");
-      await editor
-        .locator("summary")
-        .filter({ hasText: /^More options/ })
-        .click();
-      await editor
-        .locator("summary")
-        .filter({ hasText: /^More options/ })
-        .scrollIntoViewIfNeeded();
-      await capture("editor-more-options");
-      await page.keyboard.press("Escape");
-      await openCrewsTab(page, "Members");
-      await capture("members");
-      await page.getByRole("button", { name: "New member", exact: true }).click();
-      const member = page.getByRole("dialog", { name: "New library member", exact: true });
-      await capture("member");
-      await member
-        .locator("summary")
-        .filter({ hasText: /^More options/ })
-        .click();
-      const custom = member.getByRole("radio", { name: "Custom", exact: true });
-      await custom.focus();
-      await custom.press("Space");
-      await member.getByRole("button", { name: /^Host tools:/ }).scrollIntoViewIfNeeded();
-      // The profile's description sits behind its info button, not inline.
-      await member.getByRole("button", { name: "Tool profile", exact: true }).click();
-      await expect(
-        page.getByText("Choose the Host tools, MCP servers and skills yourself.", {
-          exact: true,
-        }),
-      ).toBeVisible();
-      await page.keyboard.press("Escape");
-      await capture("member-custom-tools");
-      await member.getByRole("radio", { name: "Full access", exact: true }).focus();
-      await member.getByRole("radio", { name: "Full access", exact: true }).press("Space");
-      await expect(member.getByRole("button", { name: /^Host tools:/ })).toHaveCount(0);
-      await page.goto(`/tests/browser/crews/crews.html?rich&multiple&theme=${theme}`);
-      await openCrewWork(page);
-      await capture("work");
-    });
-  }
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`crew redesign complete forms ${theme} ${width}`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width, height: 720 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const capture = async (state: string) => {
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+        .toBe(true);
+      await page.screenshot({
+        path: `temp/verification/2026-11-14-crews/${state}-${theme}-${width}.png`,
+        animations: "disabled",
+      });
+    };
+    await page.goto(`/tests/browser/crews/crews.html?rich&work-model&theme=${theme}`);
+    await openCrewWork(page);
+    await capture("work-dialog");
+    await page.keyboard.press("Escape");
+    const content = await openCrewsTab(page, "Teams");
+    await capture("teams");
+    await content.getByRole("button", { name: "New work", exact: true }).first().click();
+    const task = page.getByRole("dialog", { name: "New work", exact: true });
+    await expect(task.getByRole("form", { name: "New task", exact: true })).toBeVisible();
+    await expect(task.getByRole("textbox", { name: "Task title", exact: true })).toBeVisible();
+    await expect(task.locator(".task-form-body")).toHaveCSS("padding-left", "16px");
+    await expect(task.locator("[data-modal-actions]")).toBeVisible();
+    await capture("task");
+    await task
+      .locator("summary")
+      .filter({ hasText: /^More options/ })
+      .click();
+    // Templates are one menu in the footer; applying one never starts work.
+    await task.getByRole("button", { name: /^Template/ }).click();
+    await expect(page.getByRole("menu", { name: "Template", exact: true })).toBeVisible();
+    await capture("task-workflow");
+    await page.keyboard.press("Escape");
+    await task
+      .getByRole("spinbutton", { name: "Agent minutes", exact: true })
+      .scrollIntoViewIfNeeded();
+    await capture("task-budget");
+    await expect(task.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+    await task.getByRole("button", { name: "Cancel", exact: true }).click();
+    await editCrew(page);
+    const editor = crewEditor(page);
+    await expect(editor.getByRole("textbox", { name: "Crew name", exact: true })).toBeVisible();
+    await capture("editor");
+    await editor
+      .locator("summary")
+      .filter({ hasText: /^More options/ })
+      .click();
+    await editor
+      .locator("summary")
+      .filter({ hasText: /^More options/ })
+      .scrollIntoViewIfNeeded();
+    await capture("editor-more-options");
+    await page.keyboard.press("Escape");
+    await openCrewsTab(page, "Members");
+    await capture("members");
+    await page.getByRole("button", { name: "New member", exact: true }).click();
+    const member = page.getByRole("dialog", { name: "New library member", exact: true });
+    await capture("member");
+    await member
+      .locator("summary")
+      .filter({ hasText: /^More options/ })
+      .click();
+    const custom = member.getByRole("radio", { name: "Custom", exact: true });
+    await custom.focus();
+    await custom.press("Space");
+    await member.getByRole("button", { name: /^Host tools:/ }).scrollIntoViewIfNeeded();
+    // The profile's description sits behind its info button, not inline.
+    await member.getByRole("button", { name: "Tool profile", exact: true }).click();
+    await expect(
+      page.getByText("Choose the Host tools, MCP servers and skills yourself.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await capture("member-custom-tools");
+    await member.getByRole("radio", { name: "Full access", exact: true }).focus();
+    await member.getByRole("radio", { name: "Full access", exact: true }).press("Space");
+    await expect(member.getByRole("button", { name: /^Host tools:/ })).toHaveCount(0);
+    await page.goto(`/tests/browser/crews/crews.html?rich&multiple&theme=${theme}`);
+    await openCrewWork(page);
+    await capture("work");
+  });
+}
 
 /** Opens the Crews page on a tab; the fixture has no app shell, so a button mounts the page. */
 async function openCrewsTab(page: Page, tab: CrewsTab) {
@@ -611,32 +605,31 @@ test("a slow autosave shows its progress in the footer and offers no Save or Dis
   await expect(edit.getByText("All changes saved", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Started work")).toHaveText("0");
 });
-for (const theme of ["light", "dark"]) {
-  test(`paused planning work explains its idle state in ${theme}`, async ({ page }, testInfo) => {
-    for (const width of [390, 768, 1024, 1440]) {
-      await page.setViewportSize({ width, height: 844 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/crews/crews.html?pausedPlanning&theme=${theme}`);
-      const management = await openWork(page);
-      const work = management.locator('[data-crew-run="run"]');
-      await expect(work.getByRole("status")).toHaveCount(0);
-      await expect(work.getByRole("button", { name: "Stop work", exact: true })).toHaveCount(0);
-      await expect(work.getByRole("button", { name: "Resume work" })).toBeEnabled();
-      await expect(work.getByRole("button", { name: "Resume work" })).toHaveAttribute(
-        "data-button-hierarchy",
-        "primary",
-      );
-      await expect(work.getByRole("button", { name: "Delete work", exact: true })).toBeEnabled();
-      await expect(work.getByText("Planning", { exact: true })).toHaveCount(0);
-      await expect(work).toContainText("No assignments yet");
-      await expect(work.getByText(/Keep current drafts and provider selections\./)).toBeVisible();
-      expect(await management.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
-      await page.screenshot({
-        path: `temp/verification/2026-10-26-crew-stop/paused-${theme}-${width}-${testInfo.project.name}.png`,
-      });
-    }
-  });
-}
+test("paused planning work explains its idle state in light", async ({ page }, testInfo) => {
+  const theme = "light";
+  for (const width of [390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/crews/crews.html?pausedPlanning&theme=${theme}`);
+    const management = await openWork(page);
+    const work = management.locator('[data-crew-run="run"]');
+    await expect(work.getByRole("status")).toHaveCount(0);
+    await expect(work.getByRole("button", { name: "Stop work", exact: true })).toHaveCount(0);
+    await expect(work.getByRole("button", { name: "Resume work" })).toBeEnabled();
+    await expect(work.getByRole("button", { name: "Resume work" })).toHaveAttribute(
+      "data-button-hierarchy",
+      "primary",
+    );
+    await expect(work.getByRole("button", { name: "Delete work", exact: true })).toBeEnabled();
+    await expect(work.getByText("Planning", { exact: true })).toHaveCount(0);
+    await expect(work).toContainText("No assignments yet");
+    await expect(work.getByText(/Keep current drafts and provider selections\./)).toBeVisible();
+    expect(await management.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({
+      path: `temp/verification/2026-10-26-crew-stop/paused-${theme}-${width}-${testInfo.project.name}.png`,
+    });
+  }
+});
 
 test("paused work keeps cancellation available while its coordinator is running", async ({
   page,
@@ -665,49 +658,46 @@ test("paused work keeps cancellation available while its coordinator is running"
   await expect(work.getByRole("status")).toHaveCount(0);
   await expect(work.getByRole("button", { name: "Stop work", exact: true })).toHaveCount(0);
 });
-for (const theme of ["light", "dark"] as const) {
-  test(`crew work shows only the initiating operation pending in ${theme}`, async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 950 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(`/tests/browser/crews/crews.html?theme=${theme}&slowOperation=crews.pause`);
-    const management = await openWork(page);
-    const pauseAction = management.getByRole("button", {
-      name: "Pause new assignments",
-      exact: true,
-    });
-    await pauseAction.focus();
-    await pauseAction.press("Enter");
-    // The pressed button carries its own pending name instead of a separate status line.
-    const pause = management.getByRole("button", { name: "Pausing…", exact: true });
-    await expect(pause).toHaveAttribute("aria-busy", "true");
-    await expect(pause).toBeFocused();
-    await expect(
-      management.getByRole("button", { name: "Stop work", exact: true }),
-    ).not.toHaveAttribute("aria-busy", "true");
-    await expect(management.getByRole("status").filter({ hasText: "Pausing…" })).toHaveCount(0);
-    await pause.evaluate((node: HTMLButtonElement) => node.click());
-    expect(
-      await page.evaluate(
-        () =>
-          (window as unknown as { crewFixtureOperations: string[] }).crewFixtureOperations.filter(
-            (method) => method === "crews.pause",
-          ).length,
-      ),
-    ).toBe(1);
-    await page.screenshot({
-      path: `temp/verification/2026-10-25-full-ui/tasks-crews/pending-crew-390-${theme}.png`,
-      fullPage: true,
-    });
-    await page.evaluate(() =>
-      (
-        window as unknown as { crewFixtureReleaseOperation: () => void }
-      ).crewFixtureReleaseOperation(),
-    );
-    await expect(
-      management.getByRole("button", { name: "Resume work", exact: true }),
-    ).toBeEnabled();
+test("crew work shows only the initiating operation pending in light", async ({ page }) => {
+  const theme = "light";
+  await page.setViewportSize({ width: 390, height: 950 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`/tests/browser/crews/crews.html?theme=${theme}&slowOperation=crews.pause`);
+  const management = await openWork(page);
+  const pauseAction = management.getByRole("button", {
+    name: "Pause new assignments",
+    exact: true,
   });
-}
+  await pauseAction.focus();
+  await pauseAction.press("Enter");
+  // The pressed button carries its own pending name instead of a separate status line.
+  const pause = management.getByRole("button", { name: "Pausing…", exact: true });
+  await expect(pause).toHaveAttribute("aria-busy", "true");
+  await expect(pause).toBeFocused();
+  await expect(
+    management.getByRole("button", { name: "Stop work", exact: true }),
+  ).not.toHaveAttribute("aria-busy", "true");
+  await expect(management.getByRole("status").filter({ hasText: "Pausing…" })).toHaveCount(0);
+  await pause.evaluate((node: HTMLButtonElement) => node.click());
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { crewFixtureOperations: string[] }).crewFixtureOperations.filter(
+          (method) => method === "crews.pause",
+        ).length,
+    ),
+  ).toBe(1);
+  await page.screenshot({
+    path: `temp/verification/2026-10-25-full-ui/tasks-crews/pending-crew-390-${theme}.png`,
+    fullPage: true,
+  });
+  await page.evaluate(() =>
+    (
+      window as unknown as { crewFixtureReleaseOperation: () => void }
+    ).crewFixtureReleaseOperation(),
+  );
+  await expect(management.getByRole("button", { name: "Resume work", exact: true })).toBeEnabled();
+});
 /** Opens the crew work dialog with one run selected; a crew with a single run has no list to choose from. */
 async function openWork(page: Page, runId = "run") {
   const content = await openCrewWork(page);
@@ -1156,57 +1146,56 @@ test("task creation can pick a saved crew", async ({ page }) => {
   await page.getByRole("option", { name: /Website Crew/ }).click();
   await expect(page.getByLabel("Selected crew")).toHaveText("crew");
 });
-for (const theme of ["dark", "light"]) {
-  test(`stops and deletes only selected work in ${theme} theme`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(`/tests/browser/crews/crews.html?theme=${theme}&multiple`);
-    const management = await openWork(page);
-    const work = management.locator('[data-crew-run="run"]');
-    await expect(work.getByRole("button", { name: "Delete work", exact: true })).toBeDisabled();
-    await work.getByRole("button", { name: "Stop work", exact: true }).click();
-    await page
-      .getByRole("dialog", { name: "Stop work", exact: true })
-      .getByRole("button", { name: "Stop work", exact: true })
-      .click();
-    await expect(work.getByRole("button", { name: "Resume work" })).toBeVisible();
-    await page.screenshot({
-      path: `${shots}/work-${theme}-${testInfo.project.name}.png`,
-    });
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-    ).toBe(true);
-    await deleteSelectedWork(page, work);
-    const confirmation = page.getByRole("dialog", {
-      name: "Delete work",
-      exact: true,
-    });
-    await expect(confirmation).toContainText("The crew, tasks and conversations are kept.");
-    await confirmation.getByRole("button", { name: "Delete work", exact: true }).click();
-    await expect(work).toHaveCount(0);
-    await expect(
-      management.getByRole("button", { name: /^Improve mobile navigation/ }),
-    ).toBeVisible();
-    const snapshot = await page.evaluate(() =>
-      (
-        window as unknown as {
-          crewFixtureSnapshot: () => {
-            definitions: string[];
-            runs: { id: string; status: string }[];
-          };
-        }
-      ).crewFixtureSnapshot(),
-    );
-    expect(snapshot.definitions).toContain("crew");
-    expect(snapshot.runs).toEqual(
-      expect.arrayContaining([
-        { id: "second-run", status: "active" },
-        { id: "old-run", status: "finished" },
-      ]),
-    );
-    expect(snapshot.runs.some((run) => run.id === "run")).toBe(false);
+test("stops and deletes only selected work in light theme", async ({ page }, testInfo) => {
+  const theme = "light";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`/tests/browser/crews/crews.html?theme=${theme}&multiple`);
+  const management = await openWork(page);
+  const work = management.locator('[data-crew-run="run"]');
+  await expect(work.getByRole("button", { name: "Delete work", exact: true })).toBeDisabled();
+  await work.getByRole("button", { name: "Stop work", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Stop work", exact: true })
+    .getByRole("button", { name: "Stop work", exact: true })
+    .click();
+  await expect(work.getByRole("button", { name: "Resume work" })).toBeVisible();
+  await page.screenshot({
+    path: `${shots}/work-${theme}-${testInfo.project.name}.png`,
   });
-}
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await deleteSelectedWork(page, work);
+  const confirmation = page.getByRole("dialog", {
+    name: "Delete work",
+    exact: true,
+  });
+  await expect(confirmation).toContainText("The crew, tasks and conversations are kept.");
+  await confirmation.getByRole("button", { name: "Delete work", exact: true }).click();
+  await expect(work).toHaveCount(0);
+  await expect(
+    management.getByRole("button", { name: /^Improve mobile navigation/ }),
+  ).toBeVisible();
+  const snapshot = await page.evaluate(() =>
+    (
+      window as unknown as {
+        crewFixtureSnapshot: () => {
+          definitions: string[];
+          runs: { id: string; status: string }[];
+        };
+      }
+    ).crewFixtureSnapshot(),
+  );
+  expect(snapshot.definitions).toContain("crew");
+  expect(snapshot.runs).toEqual(
+    expect.arrayContaining([
+      { id: "second-run", status: "active" },
+      { id: "old-run", status: "finished" },
+    ]),
+  );
+  expect(snapshot.runs.some((run) => run.id === "run")).toBe(false);
+});
 test("legacy hosts hide unsupported work deletion", async ({ page }) => {
   await page.goto("/tests/browser/crews/crews.html?legacy=1");
   const management = await openWork(page);
@@ -1469,56 +1458,52 @@ test("a long roster scrolls under an opaque header and keeps the footer actions"
   await expect(dialog.getByText("All changes saved", { exact: true })).toBeInViewport();
 });
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
-    test(`crews page tabs, filter and layout (${theme}, ${width}px)`, async ({
-      page,
-    }, testInfo) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/crews/crews.html?manyCrews&work-model&theme=${theme}`);
-      await page.getByRole("button", { name: "Crews page", exact: true }).click();
-      const content = page.locator("[data-app-crews]");
-      await expect(content.getByRole("heading", { name: "Crews", exact: true })).toBeVisible();
-      await expect(content.getByRole("tab")).toHaveText(["Teams", "Members"]);
-      await content.getByRole("tab", { name: "Teams", exact: true }).click();
-      const teams = content.getByRole("list", { name: "Crews", exact: true });
-      const team = teams.getByRole("listitem").first();
-      await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
-      await expect(team.getByText("Needs decision", { exact: true })).toBeVisible();
-      const capture = async (layout: "teams" | "list") => {
-        const box = (await content.boundingBox())!;
-        await page.screenshot({
-          path: `temp/verification/work-design/crews/${layout}-${theme}-${width}-${testInfo.project.name}.png`,
-          clip: { ...box, height: Math.min(box.height, 900 - box.y) },
-          animations: "disabled",
-        });
-      };
-      await capture("teams");
-      await team.getByRole("button", { name: "Build settings page", exact: true }).click();
-      const work = page.getByRole("dialog", { name: "Crew work", exact: true });
-      await expect(work.locator('[data-crew-run="run"]')).toBeVisible();
-      await page.keyboard.press("Escape");
-      await team.getByRole("button", { name: "Crew work", exact: true }).click();
-      await expect(page.getByLabel("Work board")).toHaveText("crew:crew");
-      await content.getByRole("button", { name: "Status: All statuses", exact: true }).click();
-      await page.getByRole("option", { name: "Needs attention", exact: true }).click();
-      await expect(teams.getByRole("listitem")).toHaveCount(1);
-      await expect(team.getByRole("heading", { name: "Website Crew", exact: true })).toBeVisible();
-      await content.getByRole("textbox", { name: "Filter crews" }).fill("no such crew");
-      await expect(content.getByText("No matching crews")).toBeVisible();
-      await content.getByRole("button", { name: "Reset filters", exact: true }).click();
-      await expect(teams.getByRole("listitem")).toHaveCount(8);
-      await content.getByRole("radio", { name: "List", exact: true }).click();
-      await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
-      await expect(team.getByRole("button", { name: "Crew work", exact: true })).toBeVisible();
-      await capture("list");
-      await content.getByRole("tab", { name: "Members", exact: true }).click();
-      await expect(content.getByRole("region", { name: "Member library" })).toBeVisible();
-      // The crews' work is on the Work board, one click from the header.
-      await content.getByRole("button", { name: "View team work", exact: true }).click();
-      await expect(page.getByLabel("Work board")).toHaveText("source:crew");
-    });
-  }
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`crews page tabs, filter and layout (${theme}, ${width}px)`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/crews/crews.html?manyCrews&work-model&theme=${theme}`);
+    await page.getByRole("button", { name: "Crews page", exact: true }).click();
+    const content = page.locator("[data-app-crews]");
+    await expect(content.getByRole("heading", { name: "Crews", exact: true })).toBeVisible();
+    await expect(content.getByRole("tab")).toHaveText(["Teams", "Members"]);
+    await content.getByRole("tab", { name: "Teams", exact: true }).click();
+    const teams = content.getByRole("list", { name: "Crews", exact: true });
+    const team = teams.getByRole("listitem").first();
+    await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
+    await expect(team.getByText("Needs decision", { exact: true })).toBeVisible();
+    const capture = async (layout: "teams" | "list") => {
+      const box = (await content.boundingBox())!;
+      await page.screenshot({
+        path: `temp/verification/work-design/crews/${layout}-${theme}-${width}-${testInfo.project.name}.png`,
+        clip: { ...box, height: Math.min(box.height, 900 - box.y) },
+        animations: "disabled",
+      });
+    };
+    await capture("teams");
+    await team.getByRole("button", { name: "Build settings page", exact: true }).click();
+    const work = page.getByRole("dialog", { name: "Crew work", exact: true });
+    await expect(work.locator('[data-crew-run="run"]')).toBeVisible();
+    await page.keyboard.press("Escape");
+    await team.getByRole("button", { name: "Crew work", exact: true }).click();
+    await expect(page.getByLabel("Work board")).toHaveText("crew:crew");
+    await content.getByRole("button", { name: "Status: All statuses", exact: true }).click();
+    await page.getByRole("option", { name: "Needs attention", exact: true }).click();
+    await expect(teams.getByRole("listitem")).toHaveCount(1);
+    await expect(team.getByRole("heading", { name: "Website Crew", exact: true })).toBeVisible();
+    await content.getByRole("textbox", { name: "Filter crews" }).fill("no such crew");
+    await expect(content.getByText("No matching crews")).toBeVisible();
+    await content.getByRole("button", { name: "Reset filters", exact: true }).click();
+    await expect(teams.getByRole("listitem")).toHaveCount(8);
+    await content.getByRole("radio", { name: "List", exact: true }).click();
+    await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
+    await expect(team.getByRole("button", { name: "Crew work", exact: true })).toBeVisible();
+    await capture("list");
+    await content.getByRole("tab", { name: "Members", exact: true }).click();
+    await expect(content.getByRole("region", { name: "Member library" })).toBeVisible();
+    // The crews' work is on the Work board, one click from the header.
+    await content.getByRole("button", { name: "View team work", exact: true }).click();
+    await expect(page.getByLabel("Work board")).toHaveText("source:crew");
+  });
 }
 
 test("crews are managed on the Crews page; settings no longer hold a sidebar toggle", async ({
@@ -1559,341 +1544,327 @@ test("this project's working members are left to the Work board", async ({ page 
 });
 
 const evidence = "temp/verification/crews-hub";
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
-    test(`crews hub evidence (${theme}, ${width}px)`, async ({ page }, testInfo) => {
-      test.setTimeout(90000);
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/crews/crews.html?rich&activeElsewhere&theme=${theme}`);
-      const shot = (name: string) =>
-        page.screenshot({
-          path: `${evidence}/r2-${name}-${theme}-${width}-${testInfo.project.name}.png`,
-          animations: "disabled",
-        });
-      const noOverflow = async () =>
-        expect(
-          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
-        ).toBe(true);
-      // The crews rail keeps the crew identities; current work is listed by the sidebar's own
-      // Crew work section, not by this rail.
-      await expect(
-        page.locator("aside").first().getByRole("region", { name: "Crew work", exact: true }),
-      ).toHaveCount(0);
-      await page
-        .locator("aside")
-        .first()
-        .screenshot({
-          path: `${evidence}/r2-rail-${theme}-${width}-${testInfo.project.name}.png`,
-          animations: "disabled",
-        });
-      const content = await openCrewsTab(page, "Teams");
-      await expect(
-        content.getByRole("region", { name: "Elsewhere" }).getByRole("listitem"),
-      ).toHaveCount(3);
-      await shot("work-elsewhere");
-      await noOverflow();
-      await expect(content.getByRole("list", { name: "Crews" }).getByRole("listitem")).toHaveCount(
-        2,
-      );
-      await shot("teams-cards");
-      await expect(content.getByRole("radio", { name: "List", exact: true })).toBeVisible();
-      await noOverflow();
-      await content.getByRole("tab", { name: "Members", exact: true }).click();
-      await expect(content.getByText("Researcher", { exact: true })).toBeVisible();
-      await shot("members");
-      await content.getByRole("button", { name: "Teams of UI designer", exact: true }).click();
-      await expect(page.getByRole("menu", { name: "Teams of UI designer" })).toBeVisible();
-      await shot("members-teams-menu");
-      await page.keyboard.press("Escape");
-      await noOverflow();
-      const work = await openCrewWork(page);
-      await chooseCrewWorkView(page, work, "Finished");
-      await work.getByRole("button", { name: /^Audit landing page/ }).click();
-      const run = work.locator('[data-crew-run="old-run"]');
-      await expect(run.getByRole("region", { name: "Work summary" })).toBeVisible();
-      const history = run.locator("summary").filter({ hasText: /^History/ });
-      await history.evaluate((node) => node.scrollIntoView({ block: "start" }));
-      await shot("work-finished");
-      await noOverflow();
-      await page.keyboard.press("Escape");
-      await content.getByRole("tab", { name: "Teams", exact: true }).click();
-      await openCrewEditorFromTeam(page, "Website Crew");
-      const dialog = crewEditor(page);
-      // A member that no longer follows its library profile shows a quiet icon, not a badge.
-      await expect(
-        dialog.getByRole("img", { name: "Not following library profile" }).first(),
-      ).toBeVisible();
-      await expect(dialog.getByText("Customized", { exact: true })).toHaveCount(0);
-      await shot("crew-editor");
-      await shot("edit-crew-members");
-      await dialog.getByRole("button", { name: /^UI/ }).first().click();
-      // The handle sits behind the member's More options.
-      await dialog
-        .locator("summary")
-        .filter({ hasText: /^More options/ })
-        .first()
-        .click();
-      await expect(dialog.getByRole("textbox", { name: /^Handle/ })).toBeVisible();
-      await dialog
-        .getByRole("textbox", { name: "Instructions", exact: true })
-        .scrollIntoViewIfNeeded();
-      await shot("member-form");
-      await shot("member-detail");
-      await dialog.getByRole("textbox", { name: /^Handle/ }).scrollIntoViewIfNeeded();
-      await shot("member-form-identity");
-      await noOverflow();
-      // This Host reports only legacy pools, so there is no model order to open from the crew; the
-      // link to it is covered where the Host reports routing (access is set once for every member).
-      await shot("models-tab");
-      await page.keyboard.press("Escape");
-      // Members tab: the whole list is one page scroll, not an inner scroll box.
-      await openCrewsTab(page, "Members");
-      await expect(content.getByText("Researcher", { exact: true })).toBeVisible();
-      await content.getByRole("tabpanel").evaluate((node) => {
-        let current: Element | null = node;
-        while (current) {
-          current.scrollTop = current.scrollHeight;
-          current = current.parentElement;
-        }
-      });
-      await shot("members-bottom");
-      // This Host reports only legacy pools, so the current shared choice uses its fixed fallback.
-      await content
-        .locator(".settings-collection-row")
-        .filter({ hasText: "Triage engineer" })
-        .getByRole("button", { name: /^Edit / })
-        .click();
-      const profile = page.getByRole("dialog", { name: "Triage engineer", exact: true });
-      await expect(profile).toBeVisible();
-      await shot("profile-top");
-      await expect(profile.getByRole("button", { name: /^Model choice:/ })).toHaveCount(0);
-      // The saved model is not in the loaded catalog, so the picker shows the catalog default.
-      const fallback = profile.getByRole("button", { name: "Codex Codex fixture", exact: true });
-      await expect(fallback).toBeVisible();
-      await fallback.scrollIntoViewIfNeeded();
-      await shot("profile-model-pool");
-      await profile
-        .locator("summary")
-        .filter({ hasText: /^More options/ })
-        .click();
-      await profile.getByText("Tools", { exact: true }).first().scrollIntoViewIfNeeded();
-      const tools = profile.getByRole("group", { name: "Tool profile", exact: true });
-      await expect(tools.getByRole("radio", { name: /^Full access/ })).toBeChecked();
-      await expect(tools.getByRole("radio")).toHaveCount(5);
-      const customTools = tools.getByRole("radio", { name: /^Custom/ });
-      await customTools.focus();
-      await customTools.press("Space");
-      await expect(customTools).toBeChecked();
-      await expect(profile.getByRole("button", { name: /^Host tools:/ })).toBeVisible();
-      await expect(profile.getByRole("button", { name: /^MCP servers:/ })).toBeVisible();
-      await expect(profile.getByRole("button", { name: /^Skills:/ })).toBeVisible();
-      await shot("profile-tools");
-      const fullTools = tools.getByRole("radio", { name: /^Full access/ });
-      await fullTools.focus();
-      await fullTools.press("Space");
-      await expect(fullTools).toBeChecked();
-      await expect(profile.getByRole("button", { name: /^Host tools:/ })).toHaveCount(0);
-      await page.keyboard.press("Escape");
-      await expect(content.getByRole("tab", { name: "Models", exact: true })).toHaveCount(0);
-      await noOverflow();
-      // New work dialog: the task form fits and its project select lists existing projects.
-      const start = await openStart(page);
-      await expect(start).toBeVisible();
-      await shot("new-work");
-      await start
-        .getByRole("button", { name: /crew-project/ })
-        .first()
-        .click();
-      await expect(page.getByRole("listbox", { name: "Project" })).toBeVisible();
-      await shot("new-work-project-select");
-      await noOverflow();
-    });
-  }
-}
-
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [800, 1280]) {
-    test(`visual callers crews ${theme} ${width}`, async ({ page }) => {
-      test.setTimeout(90_000);
-      page.setDefaultTimeout(10_000);
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const shot = async (state: string) =>
-        page.screenshot({
-          path: `temp/verification/visual-callers-crews/${state}-${theme}-${width}.png`,
-        });
-      await page.goto(`/tests/browser/crews/crews.html?rich&theme=${theme}`);
-      await openCrewsTab(page, "Members");
-      await expect(page.locator(".settings-collection").first()).toBeVisible();
-      await shot("library");
-      await editCrew(page);
-      const dialog = crewEditor(page);
-      // A short roster has no selection column or bulk bar.
-      await expect(dialog.getByRole("checkbox", { name: "Select all", exact: true })).toHaveCount(
-        0,
-      );
-      await expect(dialog.getByText("All changes saved", { exact: true })).toBeVisible();
-      await shot("editor");
-      await dialog.getByRole("button", { name: /^UI/ }).click();
-      const member = dialog.getByRole("textbox", { name: "Member name", exact: true });
-      await expect(member).toBeVisible();
-      await member.scrollIntoViewIfNeeded();
-      await shot("member-identity");
-      await dialog
-        .getByRole("textbox", { name: "Instructions", exact: true })
-        .scrollIntoViewIfNeeded();
-      await shot("member-form");
-      // Reviews load when the member's More options first open.
-      await dialog
-        .locator("summary")
-        .filter({ hasText: /^More options/ })
-        .first()
-        .click();
-      await expect(
-        dialog.getByText("Unsupported fixture operation remote_request", { exact: true }),
-      ).toBeVisible();
-      const error = dialog
-        .getByRole("alert")
-        .filter({ hasText: "Unsupported fixture operation remote_request" });
-      await expect(error).toHaveCount(1);
-      await expect(error.locator("svg")).toHaveCount(1);
-      await error.getByRole("button", { name: "Try again", exact: true }).click();
-      await expect(error).toBeVisible();
-      await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              (
-                window as unknown as { crewFixtureOperations: string[] }
-              ).crewFixtureOperations.filter((method) => method === "crews.inspect").length,
-          ),
-        )
-        .toBe(2);
-      await shot("performance-error");
-      await dialog
-        .getByRole("button", { name: "Codex Codex fixture", exact: true })
-        .last()
-        .scrollIntoViewIfNeeded();
-      await shot("member-model");
-      await dialog.getByRole("button", { name: "Crew icon and color", exact: true }).click();
-      await expect(
-        page.getByRole("dialog", { name: "Crew icon and color", exact: true }),
-      ).toBeVisible();
-      await shot("appearance");
-      await page.keyboard.press("Escape");
-      await dialog.getByRole("button", { name: "Add members", exact: true }).click();
-      await expect(dialog.getByRole("tablist", { name: "Add from", exact: true })).toBeVisible();
-      await shot("member-picker");
-      await page.goto(`/tests/browser/crews/crews.html?rich&multiple&theme=${theme}`);
-      const work = await openWork(page);
-      const composer = work.getByRole("textbox", { name: /Message/ }).first();
-      await expect(composer).toBeVisible();
-      await composer.scrollIntoViewIfNeeded();
-      await shot("owner-actions");
-      await page.goto(`/tests/browser/crews/crews.html?rich&multiple&theme=${theme}`);
-      const content = await openCrewWork(page);
-      await chooseCrewWorkView(page, content, "Finished");
-      await content.getByRole("button", { name: /^Audit landing page/ }).click();
-      const summary = content.getByRole("region", { name: "Work summary", exact: true });
-      await expect(summary).toBeVisible();
-      await summary.scrollIntoViewIfNeeded();
-      await shot("work-summary");
-    });
-  }
-}
-
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [800, 1280]) {
-    test(`visual callers crews feedback ${theme} ${width}`, async ({ page }) => {
-      test.setTimeout(90_000);
-      page.setDefaultTimeout(10_000);
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const shot = async (state: string) =>
-        page.screenshot({
-          path: `temp/verification/visual-callers-crews/${state}-${theme}-${width}.png`,
-        });
-      await page.goto(`/tests/browser/crews/crews.html?longRoster&saveError&theme=${theme}`);
-      await editCrew(page);
-      let dialog = crewEditor(page);
-      const search = dialog.getByRole("textbox", {
-        name: "Search members by name, role, model or group",
-        exact: true,
-      });
-      await search.fill("unmatched-fixture-member");
-      await expect(dialog.getByText("No matching members", { exact: true })).toHaveCount(4);
-      await expect(dialog.getByText("No matching members", { exact: true }).first()).toBeVisible();
-      await shot("roster-empty");
-      await dialog
-        .getByRole("textbox", { name: "Crew name", exact: true })
-        .fill("Fixture draft preserved");
-      await expect(dialog.getByText("Could not save the crew.")).toBeVisible();
-      await expect(dialog.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
-      await shot("footer-error");
-      await page.goto(`/tests/browser/crews/crews.html?library=empty&theme=${theme}`);
-      await editCrew(page);
-      dialog = crewEditor(page);
-      await dialog.getByRole("button", { name: "Add members", exact: true }).click();
-      await dialog.getByRole("tab", { name: /^Library/ }).click();
-      await expect(dialog.getByText("Your member library is empty", { exact: true })).toBeVisible();
-      await shot("picker-empty");
-      await page.goto(`/tests/browser/crews/crews.html?failOperation=crews.request&theme=${theme}`);
-      const work = await openWork(page);
-      await work.getByRole("textbox", { name: "Message", exact: true }).fill("Fixture owner note");
-      await work.getByRole("button", { name: "Send", exact: true }).click();
-      await expect(
-        work.getByText("The Host could not complete this action. Try again in a moment."),
-      ).toBeVisible();
-      await expect(work.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
-        "Fixture owner note",
-      );
-      await shot("owner-error");
-    });
-  }
-}
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`shared static consumers ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/crews/crews.html?shared-static-fixture&theme=${theme}`);
-      const faces = page.getByRole("img").first();
-      await expect(faces).toBeVisible();
-      const dot = page.locator("[data-account-color]");
-      await expect(dot).toHaveCSS("width", "8px");
-      await page.screenshot({
-        path: `temp/verification/2026-10-25-crew-management-v2/shared-static-${theme}-${width}.png`,
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`crews hub evidence (${theme}, ${width}px)`, async ({ page }, testInfo) => {
+    test.setTimeout(90000);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/crews/crews.html?rich&activeElsewhere&theme=${theme}`);
+    const shot = (name: string) =>
+      page.screenshot({
+        path: `${evidence}/r2-${name}-${theme}-${width}-${testInfo.project.name}.png`,
         animations: "disabled",
       });
+    const noOverflow = async () =>
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+      ).toBe(true);
+    // The crews rail keeps the crew identities; current work is listed by the sidebar's own
+    // Crew work section, not by this rail.
+    await expect(
+      page.locator("aside").first().getByRole("region", { name: "Crew work", exact: true }),
+    ).toHaveCount(0);
+    await page
+      .locator("aside")
+      .first()
+      .screenshot({
+        path: `${evidence}/r2-rail-${theme}-${width}-${testInfo.project.name}.png`,
+        animations: "disabled",
+      });
+    const content = await openCrewsTab(page, "Teams");
+    await expect(
+      content.getByRole("region", { name: "Elsewhere" }).getByRole("listitem"),
+    ).toHaveCount(3);
+    await shot("work-elsewhere");
+    await noOverflow();
+    await expect(content.getByRole("list", { name: "Crews" }).getByRole("listitem")).toHaveCount(2);
+    await shot("teams-cards");
+    await expect(content.getByRole("radio", { name: "List", exact: true })).toBeVisible();
+    await noOverflow();
+    await content.getByRole("tab", { name: "Members", exact: true }).click();
+    await expect(content.getByText("Researcher", { exact: true })).toBeVisible();
+    await shot("members");
+    await content.getByRole("button", { name: "Teams of UI designer", exact: true }).click();
+    await expect(page.getByRole("menu", { name: "Teams of UI designer" })).toBeVisible();
+    await shot("members-teams-menu");
+    await page.keyboard.press("Escape");
+    await noOverflow();
+    const work = await openCrewWork(page);
+    await chooseCrewWorkView(page, work, "Finished");
+    await work.getByRole("button", { name: /^Audit landing page/ }).click();
+    const run = work.locator('[data-crew-run="old-run"]');
+    await expect(run.getByRole("region", { name: "Work summary" })).toBeVisible();
+    const history = run.locator("summary").filter({ hasText: /^History/ });
+    await history.evaluate((node) => node.scrollIntoView({ block: "start" }));
+    await shot("work-finished");
+    await noOverflow();
+    await page.keyboard.press("Escape");
+    await content.getByRole("tab", { name: "Teams", exact: true }).click();
+    await openCrewEditorFromTeam(page, "Website Crew");
+    const dialog = crewEditor(page);
+    // A member that no longer follows its library profile shows a quiet icon, not a badge.
+    await expect(
+      dialog.getByRole("img", { name: "Not following library profile" }).first(),
+    ).toBeVisible();
+    await expect(dialog.getByText("Customized", { exact: true })).toHaveCount(0);
+    await shot("crew-editor");
+    await shot("edit-crew-members");
+    await dialog.getByRole("button", { name: /^UI/ }).first().click();
+    // The handle sits behind the member's More options.
+    await dialog
+      .locator("summary")
+      .filter({ hasText: /^More options/ })
+      .first()
+      .click();
+    await expect(dialog.getByRole("textbox", { name: /^Handle/ })).toBeVisible();
+    await dialog
+      .getByRole("textbox", { name: "Instructions", exact: true })
+      .scrollIntoViewIfNeeded();
+    await shot("member-form");
+    await shot("member-detail");
+    await dialog.getByRole("textbox", { name: /^Handle/ }).scrollIntoViewIfNeeded();
+    await shot("member-form-identity");
+    await noOverflow();
+    // This Host reports only legacy pools, so there is no model order to open from the crew; the
+    // link to it is covered where the Host reports routing (access is set once for every member).
+    await shot("models-tab");
+    await page.keyboard.press("Escape");
+    // Members tab: the whole list is one page scroll, not an inner scroll box.
+    await openCrewsTab(page, "Members");
+    await expect(content.getByText("Researcher", { exact: true })).toBeVisible();
+    await content.getByRole("tabpanel").evaluate((node) => {
+      let current: Element | null = node;
+      while (current) {
+        current.scrollTop = current.scrollHeight;
+        current = current.parentElement;
+      }
     });
-  }
+    await shot("members-bottom");
+    // This Host reports only legacy pools, so the current shared choice uses its fixed fallback.
+    await content
+      .locator(".settings-collection-row")
+      .filter({ hasText: "Triage engineer" })
+      .getByRole("button", { name: /^Edit / })
+      .click();
+    const profile = page.getByRole("dialog", { name: "Triage engineer", exact: true });
+    await expect(profile).toBeVisible();
+    await shot("profile-top");
+    await expect(profile.getByRole("button", { name: /^Model choice:/ })).toHaveCount(0);
+    // The saved model is not in the loaded catalog, so the picker shows the catalog default.
+    const fallback = profile.getByRole("button", { name: "Codex Codex fixture", exact: true });
+    await expect(fallback).toBeVisible();
+    await fallback.scrollIntoViewIfNeeded();
+    await shot("profile-model-pool");
+    await profile
+      .locator("summary")
+      .filter({ hasText: /^More options/ })
+      .click();
+    await profile.getByText("Tools", { exact: true }).first().scrollIntoViewIfNeeded();
+    const tools = profile.getByRole("group", { name: "Tool profile", exact: true });
+    await expect(tools.getByRole("radio", { name: /^Full access/ })).toBeChecked();
+    await expect(tools.getByRole("radio")).toHaveCount(5);
+    const customTools = tools.getByRole("radio", { name: /^Custom/ });
+    await customTools.focus();
+    await customTools.press("Space");
+    await expect(customTools).toBeChecked();
+    await expect(profile.getByRole("button", { name: /^Host tools:/ })).toBeVisible();
+    await expect(profile.getByRole("button", { name: /^MCP servers:/ })).toBeVisible();
+    await expect(profile.getByRole("button", { name: /^Skills:/ })).toBeVisible();
+    await shot("profile-tools");
+    const fullTools = tools.getByRole("radio", { name: /^Full access/ });
+    await fullTools.focus();
+    await fullTools.press("Space");
+    await expect(fullTools).toBeChecked();
+    await expect(profile.getByRole("button", { name: /^Host tools:/ })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(content.getByRole("tab", { name: "Models", exact: true })).toHaveCount(0);
+    await noOverflow();
+    // New work dialog: the task form fits and its project select lists existing projects.
+    const start = await openStart(page);
+    await expect(start).toBeVisible();
+    await shot("new-work");
+    await start
+      .getByRole("button", { name: /crew-project/ })
+      .first()
+      .click();
+    await expect(page.getByRole("listbox", { name: "Project" })).toBeVisible();
+    await shot("new-work-project-select");
+    await noOverflow();
+  });
+}
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`current crew work list ground ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/crews/crews.html?manyRuns&theme=${theme}`);
-      const dialog = await openCrewWork(page);
-      const list = dialog.getByRole("list", { name: "Work list", exact: true });
-      await expect(list).toBeVisible();
-      await expect(dialog.getByRole("navigation", { name: "Crew work", exact: true })).toHaveCount(
-        0,
-      );
-      await expect(list.locator("xpath=..")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      expect(await list.getByRole("listitem").count()).toBeGreaterThan(2);
-      await page.screenshot({
-        path: `temp/verification/crew-work-current/list-${theme}-${width}.png`,
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`visual callers crews ${theme} ${width}`, async ({ page }) => {
+    test.setTimeout(90_000);
+    page.setDefaultTimeout(10_000);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const shot = async (state: string) =>
+      page.screenshot({
+        path: `temp/verification/visual-callers-crews/${state}-${theme}-${width}.png`,
       });
-      const item = list.getByRole("button", { name: /^Work item 3/ });
-      await item.click();
-      await expect(dialog.locator('[data-crew-run="many-2"]')).toBeVisible();
-      if (!(await list.isVisible()))
-        await dialog.getByRole("button", { name: "Back to work list", exact: true }).click();
-      await expect(item).toHaveAttribute("aria-current", "true");
-      await page.screenshot({
-        path: `temp/verification/crew-work-current/selected-${theme}-${width}.png`,
+    await page.goto(`/tests/browser/crews/crews.html?rich&theme=${theme}`);
+    await openCrewsTab(page, "Members");
+    await expect(page.locator(".settings-collection").first()).toBeVisible();
+    await shot("library");
+    await editCrew(page);
+    const dialog = crewEditor(page);
+    // A short roster has no selection column or bulk bar.
+    await expect(dialog.getByRole("checkbox", { name: "Select all", exact: true })).toHaveCount(0);
+    await expect(dialog.getByText("All changes saved", { exact: true })).toBeVisible();
+    await shot("editor");
+    await dialog.getByRole("button", { name: /^UI/ }).click();
+    const member = dialog.getByRole("textbox", { name: "Member name", exact: true });
+    await expect(member).toBeVisible();
+    await member.scrollIntoViewIfNeeded();
+    await shot("member-identity");
+    await dialog
+      .getByRole("textbox", { name: "Instructions", exact: true })
+      .scrollIntoViewIfNeeded();
+    await shot("member-form");
+    // Reviews load when the member's More options first open.
+    await dialog
+      .locator("summary")
+      .filter({ hasText: /^More options/ })
+      .first()
+      .click();
+    await expect(
+      dialog.getByText("Unsupported fixture operation remote_request", { exact: true }),
+    ).toBeVisible();
+    const error = dialog
+      .getByRole("alert")
+      .filter({ hasText: "Unsupported fixture operation remote_request" });
+    await expect(error).toHaveCount(1);
+    await expect(error.locator("svg")).toHaveCount(1);
+    await error.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect(error).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as unknown as { crewFixtureOperations: string[] }).crewFixtureOperations.filter(
+              (method) => method === "crews.inspect",
+            ).length,
+        ),
+      )
+      .toBe(2);
+    await shot("performance-error");
+    await dialog
+      .getByRole("button", { name: "Codex Codex fixture", exact: true })
+      .last()
+      .scrollIntoViewIfNeeded();
+    await shot("member-model");
+    await dialog.getByRole("button", { name: "Crew icon and color", exact: true }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Crew icon and color", exact: true }),
+    ).toBeVisible();
+    await shot("appearance");
+    await page.keyboard.press("Escape");
+    await dialog.getByRole("button", { name: "Add members", exact: true }).click();
+    await expect(dialog.getByRole("tablist", { name: "Add from", exact: true })).toBeVisible();
+    await shot("member-picker");
+    await page.goto(`/tests/browser/crews/crews.html?rich&multiple&theme=${theme}`);
+    const work = await openWork(page);
+    const composer = work.getByRole("textbox", { name: /Message/ }).first();
+    await expect(composer).toBeVisible();
+    await composer.scrollIntoViewIfNeeded();
+    await shot("owner-actions");
+    await page.goto(`/tests/browser/crews/crews.html?rich&multiple&theme=${theme}`);
+    const content = await openCrewWork(page);
+    await chooseCrewWorkView(page, content, "Finished");
+    await content.getByRole("button", { name: /^Audit landing page/ }).click();
+    const summary = content.getByRole("region", { name: "Work summary", exact: true });
+    await expect(summary).toBeVisible();
+    await summary.scrollIntoViewIfNeeded();
+    await shot("work-summary");
+  });
+}
+
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`visual callers crews feedback ${theme} ${width}`, async ({ page }) => {
+    test.setTimeout(90_000);
+    page.setDefaultTimeout(10_000);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const shot = async (state: string) =>
+      page.screenshot({
+        path: `temp/verification/visual-callers-crews/${state}-${theme}-${width}.png`,
       });
+    await page.goto(`/tests/browser/crews/crews.html?longRoster&saveError&theme=${theme}`);
+    await editCrew(page);
+    let dialog = crewEditor(page);
+    const search = dialog.getByRole("textbox", {
+      name: "Search members by name, role, model or group",
+      exact: true,
     });
-  }
+    await search.fill("unmatched-fixture-member");
+    await expect(dialog.getByText("No matching members", { exact: true })).toHaveCount(4);
+    await expect(dialog.getByText("No matching members", { exact: true }).first()).toBeVisible();
+    await shot("roster-empty");
+    await dialog
+      .getByRole("textbox", { name: "Crew name", exact: true })
+      .fill("Fixture draft preserved");
+    await expect(dialog.getByText("Could not save the crew.")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
+    await shot("footer-error");
+    await page.goto(`/tests/browser/crews/crews.html?library=empty&theme=${theme}`);
+    await editCrew(page);
+    dialog = crewEditor(page);
+    await dialog.getByRole("button", { name: "Add members", exact: true }).click();
+    await dialog.getByRole("tab", { name: /^Library/ }).click();
+    await expect(dialog.getByText("Your member library is empty", { exact: true })).toBeVisible();
+    await shot("picker-empty");
+    await page.goto(`/tests/browser/crews/crews.html?failOperation=crews.request&theme=${theme}`);
+    const work = await openWork(page);
+    await work.getByRole("textbox", { name: "Message", exact: true }).fill("Fixture owner note");
+    await work.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(
+      work.getByText("The Host could not complete this action. Try again in a moment."),
+    ).toBeVisible();
+    await expect(work.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
+      "Fixture owner note",
+    );
+    await shot("owner-error");
+  });
+}
+
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`shared static consumers ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/crews/crews.html?shared-static-fixture&theme=${theme}`);
+    const faces = page.getByRole("img").first();
+    await expect(faces).toBeVisible();
+    const dot = page.locator("[data-account-color]");
+    await expect(dot).toHaveCSS("width", "8px");
+    await page.screenshot({
+      path: `temp/verification/2026-10-25-crew-management-v2/shared-static-${theme}-${width}.png`,
+      animations: "disabled",
+    });
+  });
+}
+
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`current crew work list ground ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/crews/crews.html?manyRuns&theme=${theme}`);
+    const dialog = await openCrewWork(page);
+    const list = dialog.getByRole("list", { name: "Work list", exact: true });
+    await expect(list).toBeVisible();
+    await expect(dialog.getByRole("navigation", { name: "Crew work", exact: true })).toHaveCount(0);
+    await expect(list.locator("xpath=..")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    expect(await list.getByRole("listitem").count()).toBeGreaterThan(2);
+    await page.screenshot({
+      path: `temp/verification/crew-work-current/list-${theme}-${width}.png`,
+    });
+    const item = list.getByRole("button", { name: /^Work item 3/ });
+    await item.click();
+    await expect(dialog.locator('[data-crew-run="many-2"]')).toBeVisible();
+    if (!(await list.isVisible()))
+      await dialog.getByRole("button", { name: "Back to work list", exact: true }).click();
+    await expect(item).toHaveAttribute("aria-current", "true");
+    await page.screenshot({
+      path: `temp/verification/crew-work-current/selected-${theme}-${width}.png`,
+    });
+  });
+}

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 for (const theme of ["light", "dark"]) {
   test(`group menu exposes hover, keyboard and expanded states in ${theme}`, async ({ page }) => {
@@ -142,50 +143,48 @@ test("preserves appearance controls and supports keyboard navigation", async ({ 
   await page.screenshot({ path: "temp/verification/2026-10-13-group-menu/delete-flyout.png" });
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`compact group appearance ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/tests/browser/shared-ui/group-menu.html", {
-        waitUntil: "domcontentloaded",
-        timeout: 90000,
-      });
-      await page.evaluate((value) => {
-        document.documentElement.classList.toggle("theme-light", value === "light");
-        document.documentElement.dataset.canvasBackground = "pure";
-      }, theme);
-      await page.getByRole("button", { name: "Open left", exact: true }).click();
-      const root = page.getByRole("menu", { name: "Project group actions", exact: true });
-      await expect(root.getByLabel("Group name", { exact: true })).toBeVisible();
-      await expect(root.getByRole("menuitem", { name: "Pin group", exact: true })).toHaveCount(0);
-      await page.screenshot({
-        path: `temp/verification/2026-11-11-sidebar/group-menu-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-      await root.getByRole("menuitem", { name: "Appearance", exact: true }).click();
-      const appearance = page.getByRole("dialog", { name: "Appearance", exact: true });
-      await expect(appearance).toBeVisible();
-      await expect(appearance.getByText("Background colors", { exact: true })).toBeVisible();
-      await appearance.getByRole("checkbox", { name: "Group header", exact: true }).check();
-      await appearance.getByRole("checkbox", { name: "Expanded contents", exact: true }).check();
-      await expect(
-        appearance.getByRole("slider", { name: "Group header: Opacity", exact: true }),
-      ).toBeVisible();
-      await expect(
-        appearance.getByRole("slider", { name: "Expanded contents: Opacity", exact: true }),
-      ).toBeVisible();
-      const palette = await appearance
-        .getByRole("button", { name: /^Color [1-5]$/ })
-        .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().y));
-      expect(palette).toHaveLength(5);
-      expect(Math.max(...palette) - Math.min(...palette)).toBeLessThan(1);
-      const bounds = await appearance.boundingBox();
-      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
-      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(800);
-      await page.screenshot({
-        path: `temp/verification/2026-11-11-sidebar/appearance-${theme}-${width}.png`,
-        animations: "disabled",
-      });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`compact group appearance ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/tests/browser/shared-ui/group-menu.html", {
+      waitUntil: "domcontentloaded",
+      timeout: 90000,
     });
-  }
+    await page.evaluate((value) => {
+      document.documentElement.classList.toggle("theme-light", value === "light");
+      document.documentElement.dataset.canvasBackground = "pure";
+    }, theme);
+    await page.getByRole("button", { name: "Open left", exact: true }).click();
+    const root = page.getByRole("menu", { name: "Project group actions", exact: true });
+    await expect(root.getByLabel("Group name", { exact: true })).toBeVisible();
+    await expect(root.getByRole("menuitem", { name: "Pin group", exact: true })).toHaveCount(0);
+    await page.screenshot({
+      path: `temp/verification/2026-11-11-sidebar/group-menu-${theme}-${width}.png`,
+      animations: "disabled",
+    });
+    await root.getByRole("menuitem", { name: "Appearance", exact: true }).click();
+    const appearance = page.getByRole("dialog", { name: "Appearance", exact: true });
+    await expect(appearance).toBeVisible();
+    await expect(appearance.getByText("Background colors", { exact: true })).toBeVisible();
+    await appearance.getByRole("checkbox", { name: "Group header", exact: true }).check();
+    await appearance.getByRole("checkbox", { name: "Expanded contents", exact: true }).check();
+    await expect(
+      appearance.getByRole("slider", { name: "Group header: Opacity", exact: true }),
+    ).toBeVisible();
+    await expect(
+      appearance.getByRole("slider", { name: "Expanded contents: Opacity", exact: true }),
+    ).toBeVisible();
+    const palette = await appearance
+      .getByRole("button", { name: /^Color [1-5]$/ })
+      .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().y));
+    expect(palette).toHaveLength(5);
+    expect(Math.max(...palette) - Math.min(...palette)).toBeLessThan(1);
+    const bounds = await appearance.boundingBox();
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(800);
+    await page.screenshot({
+      path: `temp/verification/2026-11-11-sidebar/appearance-${theme}-${width}.png`,
+      animations: "disabled",
+    });
+  });
 }

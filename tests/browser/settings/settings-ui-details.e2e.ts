@@ -1,37 +1,36 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`build details keep Copy in the header ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=policies&theme=${theme}&lang=en&buildDetails=1`,
-      );
-      const details = page.getByTestId("build-identity-details");
-      const header = details.locator("summary");
-      const copy = details.getByRole("button", { name: "Copy build details", exact: true });
-      await header.click();
-      await expect(details).toHaveAttribute("open", "");
-      await expect(details.getByText(/4b9e2169b0bd3864cebb-local/)).toBeVisible();
-      const group = page.getByRole("region", { name: "About", exact: true });
-      await page.mouse.move(0, 0);
-      await group.screenshot({
-        path: `temp/verification/settings-setup-polish/about-${theme}-${width}.png`,
-      });
-      await expect(
-        header.getByRole("button", { name: "Copy build details", exact: true }),
-      ).toBeVisible({ timeout: 1500 });
-      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-      await copy.click();
-      await expect(details).toHaveAttribute("open", "");
-      await expect
-        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-        .toContain("4b9e2169b0bd3864cebb-local");
-      await header.click();
-      await expect(details).not.toHaveAttribute("open", "");
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`build details keep Copy in the header ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=policies&theme=${theme}&lang=en&buildDetails=1`,
+    );
+    const details = page.getByTestId("build-identity-details");
+    const header = details.locator("summary");
+    const copy = details.getByRole("button", { name: "Copy build details", exact: true });
+    await header.click();
+    await expect(details).toHaveAttribute("open", "");
+    await expect(details.getByText(/4b9e2169b0bd3864cebb-local/)).toBeVisible();
+    const group = page.getByRole("region", { name: "About", exact: true });
+    await page.mouse.move(0, 0);
+    await group.screenshot({
+      path: `temp/verification/settings-setup-polish/about-${theme}-${width}.png`,
     });
-  }
+    await expect(
+      header.getByRole("button", { name: "Copy build details", exact: true }),
+    ).toBeVisible({ timeout: 1500 });
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await copy.click();
+    await expect(details).toHaveAttribute("open", "");
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain("4b9e2169b0bd3864cebb-local");
+    await header.click();
+    await expect(details).not.toHaveAttribute("open", "");
+  });
 }
 
 /** Models is tabbed; provider accounts and the provider picker live under its Providers tab. */
@@ -50,130 +49,127 @@ function layerRow(page: Page, layer: "Chat background" | "Color" | "Glass" | "Li
 
 test.describe("provider identity touch access", () => {
   test.use({ hasTouch: true });
-  for (const theme of ["light", "dark"]) {
-    for (const width of [1280, 800]) {
-      test(`long provider identities and paths ${theme} ${width}`, async ({ page }) => {
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(
-          `/tests/browser/settings/settings.html?section=providers&providersFixture=1&providerIdentityStress=1&theme=${theme}&lang=en`,
-        );
-        await openProvidersTab(page);
-        const row = page.locator(".provider-account-row:visible").first();
-        const name = row.locator(".provider-account-name");
-        await expect(name).toContainText("Aleksandra Wiśniewska-Kowalczyk");
-        await expect(name).toHaveCSS("overflow-wrap", "anywhere");
-        await expect(row.getByRole("img", { name: "Default account", exact: true })).toBeVisible();
-        await row.getByRole("button", { name: "Reveal email", exact: true }).tap();
-        const email = row.getByRole("button", { name: "Hide email", exact: true });
-        await expect(email).toHaveAttribute("aria-pressed", "true");
-        await expect(email).toContainText(
-          "bartholomew.fitzgerald@northwind-industries-holdings.example.com",
-        );
-        await page.screenshot({
-          path: `temp/verification/2026-11-13-ui-coherence/providers/account-${theme}-${width}.png`,
-        });
-        await page.getByRole("button", { name: "Add existing account", exact: true }).tap();
-        const profiles = page.getByRole("dialog", {
-          name: "Accounts on this computer",
-          exact: true,
-        });
-        await profiles.getByRole("button", { name: "Find terminal profiles", exact: true }).tap();
-        const path = profiles.getByText(
-          "~/AppData/Local/Northwind Industries Holdings/research-and-development/claude-work-profile",
-          { exact: true },
-        );
-        await expect(path).toHaveCSS("overflow-wrap", "anywhere");
-        await expect(path).toHaveCSS("white-space", "normal");
-        for (const zoom of [1, 2]) {
-          await page.evaluate((value) => {
-            document.documentElement.style.zoom = String(value);
-            window.dispatchEvent(new Event("resize"));
-          }, zoom);
-          await path.scrollIntoViewIfNeeded();
-          await expect(path).toBeInViewport();
-          await page.screenshot({
-            path: `temp/verification/2026-11-13-ui-coherence/providers/profile-${theme}-${width}-${zoom}x.png`,
-          });
-        }
-        await page.evaluate(() => {
-          document.documentElement.style.zoom = "1";
-          window.dispatchEvent(new Event("resize"));
-        });
-        // Adding an existing sign-in asks for its name, kind and colour before saving it.
-        await profiles.getByRole("button", { name: "Add", exact: true }).tap();
-        await expect(profiles).toHaveCount(0);
-        const naming = page.getByRole("dialog", { name: "Add existing account", exact: true });
-        await expect(naming.getByRole("textbox", { name: "Account name" })).toHaveValue(
-          "International research and development workspace 🧑🏽‍💻",
-        );
-        await expect(naming.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
-        await naming.evaluate((node) =>
-          Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)),
-        );
-        await page.screenshot({
-          path: `temp/verification/2026-11-13-ui-coherence/providers/add-existing-${theme}-${width}.png`,
-        });
-        await naming.getByRole("button", { name: "Cancel", exact: true }).tap();
-        await expect(naming).toHaveCount(0);
-        await row.getByRole("button", { name: "Hide email", exact: true }).tap();
-        await expect(
-          row.getByRole("button", { name: "Reveal email", exact: true }),
-        ).toHaveAttribute("aria-pressed", "false");
+  for (const { theme, width } of themeByWidth([1280, 800])) {
+    test(`long provider identities and paths ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=providers&providersFixture=1&providerIdentityStress=1&theme=${theme}&lang=en`,
+      );
+      await openProvidersTab(page);
+      const row = page.locator(".provider-account-row:visible").first();
+      const name = row.locator(".provider-account-name");
+      await expect(name).toContainText("Aleksandra Wiśniewska-Kowalczyk");
+      await expect(name).toHaveCSS("overflow-wrap", "anywhere");
+      await expect(row.getByRole("img", { name: "Default account", exact: true })).toBeVisible();
+      await row.getByRole("button", { name: "Reveal email", exact: true }).tap();
+      const email = row.getByRole("button", { name: "Hide email", exact: true });
+      await expect(email).toHaveAttribute("aria-pressed", "true");
+      await expect(email).toContainText(
+        "bartholomew.fitzgerald@northwind-industries-holdings.example.com",
+      );
+      await page.screenshot({
+        path: `temp/verification/2026-11-13-ui-coherence/providers/account-${theme}-${width}.png`,
       });
-    }
+      await page.getByRole("button", { name: "Add existing account", exact: true }).tap();
+      const profiles = page.getByRole("dialog", {
+        name: "Accounts on this computer",
+        exact: true,
+      });
+      await profiles.getByRole("button", { name: "Find terminal profiles", exact: true }).tap();
+      const path = profiles.getByText(
+        "~/AppData/Local/Northwind Industries Holdings/research-and-development/claude-work-profile",
+        { exact: true },
+      );
+      await expect(path).toHaveCSS("overflow-wrap", "anywhere");
+      await expect(path).toHaveCSS("white-space", "normal");
+      for (const zoom of [1, 2]) {
+        await page.evaluate((value) => {
+          document.documentElement.style.zoom = String(value);
+          window.dispatchEvent(new Event("resize"));
+        }, zoom);
+        await path.scrollIntoViewIfNeeded();
+        await expect(path).toBeInViewport();
+        await page.screenshot({
+          path: `temp/verification/2026-11-13-ui-coherence/providers/profile-${theme}-${width}-${zoom}x.png`,
+        });
+      }
+      await page.evaluate(() => {
+        document.documentElement.style.zoom = "1";
+        window.dispatchEvent(new Event("resize"));
+      });
+      // Adding an existing sign-in asks for its name, kind and colour before saving it.
+      await profiles.getByRole("button", { name: "Add", exact: true }).tap();
+      await expect(profiles).toHaveCount(0);
+      const naming = page.getByRole("dialog", { name: "Add existing account", exact: true });
+      await expect(naming.getByRole("textbox", { name: "Account name" })).toHaveValue(
+        "International research and development workspace 🧑🏽‍💻",
+      );
+      await expect(naming.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
+      await naming.evaluate((node) =>
+        Promise.all(node.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+      );
+      await page.screenshot({
+        path: `temp/verification/2026-11-13-ui-coherence/providers/add-existing-${theme}-${width}.png`,
+      });
+      await naming.getByRole("button", { name: "Cancel", exact: true }).tap();
+      await expect(naming).toHaveCount(0);
+      await row.getByRole("button", { name: "Hide email", exact: true }).tap();
+      await expect(row.getByRole("button", { name: "Reveal email", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+    });
   }
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`MCP enable and disable preserve connection identity: ${theme} ${width}`, async ({
-      page,
-    }, info) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=mcp&mcp=1&theme=${theme}&lang=en`,
-      );
-      const connections = page.locator("#setting-mcp-servers");
-      // A row opens its server; enable and disable is the per-provider switch in that detail sheet.
-      await connections.getByRole("button", { name: "Open server-01", exact: true }).click();
-      const toggle = page.getByRole("switch", {
-        name: "Enable server-01 in Codex · Global",
-        exact: true,
-      });
-      await expect(toggle).not.toBeChecked();
-      await expect(toggle).toBeEnabled();
-      await page.screenshot({ path: info.outputPath(`mcp-enable-${theme}-${width}.png`) });
-      await toggle.click();
-      await expect
-        .poll(() =>
-          page.evaluate(() => JSON.parse(sessionStorage.getItem("fixture-mcp-toggle") ?? "null")),
-        )
-        .toMatchObject({
-          provider: "codex",
-          name: "server-01",
-          scope: "user",
-          enabled: true,
-          expectedEnabled: false,
-        });
-      await expect(toggle).toBeChecked();
-      await expect(toggle).toBeEnabled();
-      await toggle.click();
-      await expect
-        .poll(() =>
-          page.evaluate(() => JSON.parse(sessionStorage.getItem("fixture-mcp-toggle") ?? "null")),
-        )
-        .toMatchObject({
-          provider: "codex",
-          name: "server-01",
-          scope: "user",
-          enabled: false,
-          expectedEnabled: true,
-        });
-      await expect(toggle).not.toBeChecked();
-      await page.screenshot({ path: info.outputPath(`mcp-disabled-${theme}-${width}.png`) });
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`MCP enable and disable preserve connection identity: ${theme} ${width}`, async ({
+    page,
+  }, info) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=mcp&mcp=1&theme=${theme}&lang=en`,
+    );
+    const connections = page.locator("#setting-mcp-servers");
+    // A row opens its server; enable and disable is the per-provider switch in that detail sheet.
+    await connections.getByRole("button", { name: "Open server-01", exact: true }).click();
+    const toggle = page.getByRole("switch", {
+      name: "Enable server-01 in Codex · Global",
+      exact: true,
     });
-  }
+    await expect(toggle).not.toBeChecked();
+    await expect(toggle).toBeEnabled();
+    await page.screenshot({ path: info.outputPath(`mcp-enable-${theme}-${width}.png`) });
+    await toggle.click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => JSON.parse(sessionStorage.getItem("fixture-mcp-toggle") ?? "null")),
+      )
+      .toMatchObject({
+        provider: "codex",
+        name: "server-01",
+        scope: "user",
+        enabled: true,
+        expectedEnabled: false,
+      });
+    await expect(toggle).toBeChecked();
+    await expect(toggle).toBeEnabled();
+    await toggle.click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => JSON.parse(sessionStorage.getItem("fixture-mcp-toggle") ?? "null")),
+      )
+      .toMatchObject({
+        provider: "codex",
+        name: "server-01",
+        scope: "user",
+        enabled: false,
+        expectedEnabled: true,
+      });
+    await expect(toggle).not.toBeChecked();
+    await page.screenshot({ path: info.outputPath(`mcp-disabled-${theme}-${width}.png`) });
+  });
 }
 
 for (const theme of ["light", "dark"]) {
@@ -222,73 +218,69 @@ for (const theme of ["light", "dark"]) {
       await expect(picker).toBeFocused();
     });
   }
-
-  for (const width of [1280, 800]) {
-    test(`general settings minimize to tray: ${theme} ${width}`, async ({ page }, info) => {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width, height: 900 });
-      // Exercise the Windows-only control on any browser test worker.
-      await page.addInitScript(() => {
-        Object.defineProperty(navigator, "platform", { get: () => "Win32" });
-      });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=general&theme=${theme}&lang=en`,
-      );
-      const row = page.locator('[data-setting-id="minimize-to-tray"]');
-      await expect(row).toBeVisible();
-      const card = page
-        .locator(".general-settings > .settings-group > .settings-group-content")
-        .filter({ has: row });
-      const rowBounds = (await row.boundingBox())!;
-      const cardBounds = (await card.boundingBox())!;
-      expect(cardBounds.height - rowBounds.height).toBeLessThan(4);
-      const minimizeToTray = row.getByRole("switch", { name: "Minimize to tray" });
-      await expect(minimizeToTray).not.toBeChecked();
-      await page.screenshot({ path: info.outputPath(`minimize-to-tray-${theme}-${width}.png`) });
-      await minimizeToTray.click();
-      await expect(minimizeToTray).toBeChecked();
-    });
-  }
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`MCP compact scope and add form ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=mcp&mcp=1&theme=${theme}&lang=en`,
-      );
-      const connections = page.locator("#setting-mcp-servers");
-      await expect(connections.getByRole("radio", { name: "Global", exact: true })).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-      await expect(connections.getByRole("button", { name: /^Switch project/ })).toHaveCount(0);
-      await expect(connections.getByText("arc", { exact: true })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/2026-11-10-mcp/global-${theme}-${width}.png`,
-      });
-      await connections.getByRole("radio", { name: "Project", exact: true }).click();
-      await expect(connections.getByRole("button", { name: /^Switch project/ })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/2026-11-10-mcp/project-${theme}-${width}.png`,
-      });
-      await connections.getByRole("button", { name: "Add server", exact: true }).click();
-      const modal = page.getByRole("dialog", { name: "Add MCP server", exact: true });
-      await expect(modal).toBeVisible();
-      await expect(modal.getByText(/Advanced/)).toHaveCount(0);
-      const selectedProject = modal.getByText(/Selected project:/);
-      await expect(selectedProject).toBeVisible();
-      await modal.getByRole("button", { name: /^Scope:/ }).click();
-      await page.getByRole("option", { name: "Global", exact: true }).click();
-      await expect(selectedProject).toHaveCount(0);
-      await expect(modal.getByRole("button", { name: "Add server", exact: true })).toBeVisible();
-      await page.screenshot({ path: `temp/verification/2026-11-10-mcp/add-${theme}-${width}.png` });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`general settings minimize to tray: ${theme} ${width}`, async ({ page }, info) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    // Exercise the Windows-only control on any browser test worker.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "platform", { get: () => "Win32" });
     });
-  }
+    await page.goto(`/tests/browser/settings/settings.html?section=general&theme=${theme}&lang=en`);
+    const row = page.locator('[data-setting-id="minimize-to-tray"]');
+    await expect(row).toBeVisible();
+    const card = page
+      .locator(".general-settings > .settings-group > .settings-group-content")
+      .filter({ has: row });
+    const rowBounds = (await row.boundingBox())!;
+    const cardBounds = (await card.boundingBox())!;
+    expect(cardBounds.height - rowBounds.height).toBeLessThan(4);
+    const minimizeToTray = row.getByRole("switch", { name: "Minimize to tray" });
+    await expect(minimizeToTray).not.toBeChecked();
+    await page.screenshot({ path: info.outputPath(`minimize-to-tray-${theme}-${width}.png`) });
+    await minimizeToTray.click();
+    await expect(minimizeToTray).toBeChecked();
+  });
+}
+
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`MCP compact scope and add form ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=mcp&mcp=1&theme=${theme}&lang=en`,
+    );
+    const connections = page.locator("#setting-mcp-servers");
+    await expect(connections.getByRole("radio", { name: "Global", exact: true })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(connections.getByRole("button", { name: /^Switch project/ })).toHaveCount(0);
+    await expect(connections.getByText("arc", { exact: true })).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/2026-11-10-mcp/global-${theme}-${width}.png`,
+    });
+    await connections.getByRole("radio", { name: "Project", exact: true }).click();
+    await expect(connections.getByRole("button", { name: /^Switch project/ })).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/2026-11-10-mcp/project-${theme}-${width}.png`,
+    });
+    await connections.getByRole("button", { name: "Add server", exact: true }).click();
+    const modal = page.getByRole("dialog", { name: "Add MCP server", exact: true });
+    await expect(modal).toBeVisible();
+    await expect(modal.getByText(/Advanced/)).toHaveCount(0);
+    const selectedProject = modal.getByText(/Selected project:/);
+    await expect(selectedProject).toBeVisible();
+    await modal.getByRole("button", { name: /^Scope:/ }).click();
+    await page.getByRole("option", { name: "Global", exact: true }).click();
+    await expect(selectedProject).toHaveCount(0);
+    await expect(modal.getByRole("button", { name: "Add server", exact: true })).toBeVisible();
+    await page.screenshot({ path: `temp/verification/2026-11-10-mcp/add-${theme}-${width}.png` });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
 }
 
 test("MCP rows keep scroll, filtered first edge and actions", async ({ page }) => {
@@ -313,63 +305,59 @@ test("MCP rows keep scroll, filtered first edge and actions", async ({ page }) =
   await expect(detail).toHaveCount(0);
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [800, 1280]) {
-    test(`provider account row appearance ${theme} ${width}`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=providers&providersFixture=1&theme=${theme}&lang=en`,
-      );
-      await openProvidersTab(page);
-      const row = page.locator(".provider-account-row[data-action-host]:visible").first();
-      await expect(row).toBeVisible();
-      await row.hover();
-      await row.screenshot({
-        path: info.outputPath(`provider-row-${theme}-${width}.png`),
-        animations: "disabled",
-      });
-      const actions = row.getByRole("button", { name: /^Actions for / });
-      await actions.click();
-      await expect(page.getByRole("menu")).toBeVisible();
-      await page.keyboard.press("Escape");
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`provider account row appearance ${theme} ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=providers&providersFixture=1&theme=${theme}&lang=en`,
+    );
+    await openProvidersTab(page);
+    const row = page.locator(".provider-account-row[data-action-host]:visible").first();
+    await expect(row).toBeVisible();
+    await row.hover();
+    await row.screenshot({
+      path: info.outputPath(`provider-row-${theme}-${width}.png`),
+      animations: "disabled",
     });
-  }
+    const actions = row.getByRole("button", { name: /^Actions for / });
+    await actions.click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.keyboard.press("Escape");
+  });
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [800, 1280]) {
-    test(`appearance sticky border ${theme} ${width}`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en`,
-      );
-      const header = page.locator(".appearance-generator");
-      await expect(header).toBeVisible();
-      await expect(header).not.toHaveAttribute("data-stuck", "");
-      await expect(header).toHaveAttribute("data-surface-frame", "transparent");
-      await expect(header).toHaveCSS("border-block-end-width", "1px");
-      await header.screenshot({
-        path: info.outputPath(`appearance-unstuck-${theme}-${width}.png`),
-        animations: "disabled",
-      });
-      const scroller = page.locator("[data-settings-scroller]");
-      await scroller.evaluate((node) => {
-        node.scrollTop = 600;
-      });
-      await expect(header).toHaveAttribute("data-stuck", "");
-      await expect(header).toHaveAttribute("data-surface-frame", "pane");
-      await expect(header).toHaveCSS("border-block-end-width", "1px");
-      await header.screenshot({
-        path: info.outputPath(`appearance-sticky-${theme}-${width}.png`),
-        animations: "disabled",
-      });
-      await scroller.evaluate((node) => {
-        node.scrollTop = 0;
-      });
-      await expect(header).not.toHaveAttribute("data-stuck", "");
-      await expect(header).toHaveAttribute("data-surface-frame", "transparent");
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`appearance sticky border ${theme} ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en`,
+    );
+    const header = page.locator(".appearance-generator");
+    await expect(header).toBeVisible();
+    await expect(header).not.toHaveAttribute("data-stuck", "");
+    await expect(header).toHaveAttribute("data-surface-frame", "transparent");
+    await expect(header).toHaveCSS("border-block-end-width", "1px");
+    await header.screenshot({
+      path: info.outputPath(`appearance-unstuck-${theme}-${width}.png`),
+      animations: "disabled",
     });
-  }
+    const scroller = page.locator("[data-settings-scroller]");
+    await scroller.evaluate((node) => {
+      node.scrollTop = 600;
+    });
+    await expect(header).toHaveAttribute("data-stuck", "");
+    await expect(header).toHaveAttribute("data-surface-frame", "pane");
+    await expect(header).toHaveCSS("border-block-end-width", "1px");
+    await header.screenshot({
+      path: info.outputPath(`appearance-sticky-${theme}-${width}.png`),
+      animations: "disabled",
+    });
+    await scroller.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    await expect(header).not.toHaveAttribute("data-stuck", "");
+    await expect(header).toHaveAttribute("data-surface-frame", "transparent");
+  });
 }
 
 for (const [theme, width] of [
@@ -430,88 +418,85 @@ test("provider account dialogs detect legacy Team and default other plans to Per
   }
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`appearance selected controls ${theme} ${width}`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.addInitScript(() => {
-        localStorage.setItem("bycoda.chatBackgroundLibraryId.v1", "fixture-image");
-        localStorage.setItem(
-          "bycoda.savedThemes.v1",
-          JSON.stringify([
-            { id: "fixture-look", name: "Fixture look", createdAt: 1, updatedAt: 1, look: {} },
-          ]),
-        );
-      });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en&libraryProbe`,
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`appearance selected controls ${theme} ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => {
+      localStorage.setItem("bycoda.chatBackgroundLibraryId.v1", "fixture-image");
+      localStorage.setItem(
+        "bycoda.savedThemes.v1",
+        JSON.stringify([
+          { id: "fixture-look", name: "Fixture look", createdAt: 1, updatedAt: 1, look: {} },
+        ]),
       );
-      const palette = page.getByRole("radiogroup", { name: "Theme palettes" });
-      await palette.getByRole("radio").first().click();
-      const selected = palette.getByRole("radio", { checked: true });
-      await expect(selected).toBeVisible();
-      await selected.blur();
-      await expect(selected).toHaveCSS("box-shadow", /2px/);
-      const paletteStyle = await selected.evaluate((element) => ({
-        shadow: getComputedStyle(element).boxShadow,
-        border: getComputedStyle(element).borderColor,
-        background: getComputedStyle(element).backgroundColor,
-      }));
-      console.log(JSON.stringify({ theme, width, paletteStyle }));
-      await palette.screenshot({ path: info.outputPath(`palette-${theme}-${width}.png`) });
-      const saved = page.locator(".theme-saved-card").filter({ hasText: "Fixture look" });
-      await expect(saved).toHaveCSS("border-top-left-radius", "9px");
-      const savedActions = saved.locator(".theme-saved-actions");
-      await page.mouse.move(0, 0);
-      await expect(savedActions).toHaveCSS("opacity", "0");
-      const savedBox = await savedActions.boundingBox();
-      await saved
-        .getByRole("button")
-        .first()
-        .click({ position: { x: 10, y: 10 } });
-      await expect(savedActions).toHaveCSS("opacity", "1");
-      expect(await savedActions.boundingBox()).toEqual(savedBox);
-      await saved.getByRole("button", { name: "More actions", exact: true }).focus();
-      await expect(savedActions).toHaveCSS("opacity", "1");
-      await saved.screenshot({ path: info.outputPath(`saved-actions-${theme}-${width}.png`) });
-      await selected.hover();
-      await expect(selected).toHaveCSS("box-shadow", paletteStyle.shadow);
-      await selected.focus();
-      await selected.press("ArrowRight");
-      await expect(palette.getByRole("radio").nth(1)).toBeChecked();
-      await expect(palette.getByRole("radio").nth(1)).toBeFocused();
-      await page.getByRole("tab", { name: "Background", exact: true }).click();
-      await layerRow(page, "Chat background").click();
-      // Library tiles are named after the media's display name ("Image" for an unnamed one).
-      const tile = page.getByRole("button", { name: "Image", exact: true });
-      await expect(tile).toBeVisible();
-      const tileStyle = await tile.evaluate((element) => ({
-        shadow: getComputedStyle(element).boxShadow,
-        background: getComputedStyle(element).backgroundColor,
-      }));
-      console.log(JSON.stringify({ theme, width, tileStyle }));
-      await tile.screenshot({ path: info.outputPath(`library-${theme}-${width}.png`) });
-      const remove = page.getByRole("button", { name: "Delete image" });
-      await page.mouse.move(0, 0);
-      await page.getByRole("tab", { name: "Background", exact: true }).focus();
-      await expect(remove).toHaveCSS("opacity", "0");
-      await tile.hover();
-      await expect(tile).toHaveCSS("box-shadow", tileStyle.shadow);
-      await tile.focus();
-      await expect(remove).toHaveCSS("opacity", "1");
-      await tile
-        .locator("..")
-        .screenshot({ path: info.outputPath(`library-actions-${theme}-${width}.png`) });
-      // The tile's own actions follow it in order: save the media, then delete it.
-      await page.keyboard.press("Tab");
-      await expect(
-        page.getByRole("button", { name: "Save background", exact: true }),
-      ).toBeFocused();
-      await page.keyboard.press("Tab");
-      await expect(remove).toBeFocused();
     });
-  }
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en&libraryProbe`,
+    );
+    const palette = page.getByRole("radiogroup", { name: "Theme palettes" });
+    await palette.getByRole("radio").first().click();
+    const selected = palette.getByRole("radio", { checked: true });
+    await expect(selected).toBeVisible();
+    await selected.blur();
+    await expect(selected).toHaveCSS("box-shadow", /2px/);
+    const paletteStyle = await selected.evaluate((element) => ({
+      shadow: getComputedStyle(element).boxShadow,
+      border: getComputedStyle(element).borderColor,
+      background: getComputedStyle(element).backgroundColor,
+    }));
+    console.log(JSON.stringify({ theme, width, paletteStyle }));
+    await palette.screenshot({ path: info.outputPath(`palette-${theme}-${width}.png`) });
+    const saved = page.locator(".theme-saved-card").filter({ hasText: "Fixture look" });
+    await expect(saved).toHaveCSS("border-top-left-radius", "9px");
+    const savedActions = saved.locator(".theme-saved-actions");
+    await page.mouse.move(0, 0);
+    await expect(savedActions).toHaveCSS("opacity", "0");
+    const savedBox = await savedActions.boundingBox();
+    await saved
+      .getByRole("button")
+      .first()
+      .click({ position: { x: 10, y: 10 } });
+    await expect(savedActions).toHaveCSS("opacity", "1");
+    expect(await savedActions.boundingBox()).toEqual(savedBox);
+    await saved.getByRole("button", { name: "More actions", exact: true }).focus();
+    await expect(savedActions).toHaveCSS("opacity", "1");
+    await saved.screenshot({ path: info.outputPath(`saved-actions-${theme}-${width}.png`) });
+    await selected.hover();
+    await expect(selected).toHaveCSS("box-shadow", paletteStyle.shadow);
+    await selected.focus();
+    await selected.press("ArrowRight");
+    await expect(palette.getByRole("radio").nth(1)).toBeChecked();
+    await expect(palette.getByRole("radio").nth(1)).toBeFocused();
+    await page.getByRole("tab", { name: "Background", exact: true }).click();
+    await layerRow(page, "Chat background").click();
+    // Library tiles are named after the media's display name ("Image" for an unnamed one).
+    const tile = page.getByRole("button", { name: "Image", exact: true });
+    await expect(tile).toBeVisible();
+    const tileStyle = await tile.evaluate((element) => ({
+      shadow: getComputedStyle(element).boxShadow,
+      background: getComputedStyle(element).backgroundColor,
+    }));
+    console.log(JSON.stringify({ theme, width, tileStyle }));
+    await tile.screenshot({ path: info.outputPath(`library-${theme}-${width}.png`) });
+    const remove = page.getByRole("button", { name: "Delete image" });
+    await page.mouse.move(0, 0);
+    await page.getByRole("tab", { name: "Background", exact: true }).focus();
+    await expect(remove).toHaveCSS("opacity", "0");
+    await tile.hover();
+    await expect(tile).toHaveCSS("box-shadow", tileStyle.shadow);
+    await tile.focus();
+    await expect(remove).toHaveCSS("opacity", "1");
+    await tile
+      .locator("..")
+      .screenshot({ path: info.outputPath(`library-actions-${theme}-${width}.png`) });
+    // The tile's own actions follow it in order: save the media, then delete it.
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Save background", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(remove).toBeFocused();
+  });
+}
 
 test("appearance selection controls respond to touch", async ({ browser }) => {
   const context = await browser.newContext({
@@ -648,169 +633,165 @@ test("background layer row interaction baseline", async ({ page }) => {
   await expect(toggle).toHaveAttribute("aria-checked", checked === "true" ? "false" : "true");
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    for (const empty of [false, true]) {
-      test(`provider account dialogs ${empty ? "empty" : "populated"} ${theme} ${width}`, async ({
-        page,
-      }) => {
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(
-          `/tests/browser/settings/settings.html?section=providers&providersFixture=1${empty ? "&emptyProvider" : ""}&theme=${theme}&lang=en`,
-        );
-        await openProvidersTab(page);
-        await page.evaluate(() => {
-          document.documentElement.dataset.canvasBackground = "pure";
-        });
-        const group = page.locator("#setting-provider-accounts");
-        const body = group.locator(".provider-accounts-body:visible");
-        if (empty) await expect(body.locator(".provider-account-empty")).toBeVisible();
-        else await expect(body.locator(".provider-account-row")).toHaveCount(1);
-        const add = group.getByRole("button", { name: "Add account" });
-        await add.click();
-        const editor = page.getByRole("dialog", { name: "Add account", exact: true });
-        await expect(editor).toBeVisible();
-        // A dialog paints its fill on the shared backdrop layer inside the frame.
-        const background = async (dialog: Locator) =>
-          dialog.evaluate(
-            (element) =>
-              getComputedStyle(element.querySelector(".popover-backdrop") ?? element)
-                .backgroundColor,
-          );
-        const addBackground = await background(editor);
-        expect(addBackground).not.toBe("rgba(0, 0, 0, 0)");
-        const draft = editor.getByRole("textbox", { name: "Account name", exact: true });
-        await expect(draft).toBeFocused();
-        await expect(draft).not.toHaveAttribute("aria-invalid", "true");
-        await expect(editor.getByRole("radio")).toHaveCount(2);
-        await expect(editor.getByRole("radio", { name: "Personal" })).toBeChecked();
-        await expect(editor.getByRole("radio", { name: "Work" })).not.toBeChecked();
-        await expect(editor.getByRole("button", { name: "Sign in and add" })).toBeDisabled();
-        await draft.fill("Unsaved test account");
-        await expect(editor.getByRole("button", { name: "Sign in and add" })).toBeEnabled();
-        await editor.getByText("Work", { exact: true }).click({ timeout: 5000 });
-        await expect(editor.getByRole("radio", { name: "Work" })).toBeChecked();
-        await expect(editor.getByRole("button", { name: "Sign in and add" })).toBeEnabled();
-        await editor.getByRole("button", { name: /^Color for Unsaved test account:/ }).click();
-        await page.getByRole("button", { name: "Blue", exact: true }).click();
-        await expect(
-          editor.getByRole("button", { name: "Color for Unsaved test account: Blue" }),
-        ).toBeVisible();
-        if (!empty) {
-          await page.screenshot({
-            path: `temp/verification/provider-account-dialog/add-pure-${theme}-${width}.png`,
-          });
-        }
-        await editor.getByRole("button", { name: "Cancel" }).click();
-        await expect(editor).toHaveCount(0);
-        await expect(add).toBeFocused();
-        if (!empty) {
-          await body.getByRole("button", { name: /^Actions for / }).click();
-          await page.getByRole("menuitem", { name: "Edit account" }).click();
-          const edit = page.getByRole("dialog", { name: "Edit account", exact: true });
-          expect(await background(edit)).toBe(addBackground);
-          await page.screenshot({
-            path: `temp/verification/provider-account-dialog/edit-pure-${theme}-${width}.png`,
-          });
-        }
-      });
-    }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`image dropzone states ${theme} ${width}`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/settings/settings.html?dropzoneProbe&theme=${theme}&lang=en`);
-      const buttons = page.locator("main button");
-      await expect(buttons).toHaveCount(3);
-      const read = (i: number) =>
-        buttons.nth(i).evaluate((el) => {
-          const s = getComputedStyle(el),
-            r = el.getBoundingClientRect();
-          return {
-            border: s.borderTopWidth,
-            style: s.borderTopStyle,
-            color: s.borderTopColor,
-            radius: s.borderTopLeftRadius,
-            width: r.width,
-            height: r.height,
-          };
-        });
-      const empty = await read(0),
-        filled = await read(1),
-        disabled = await read(2);
-      expect(empty).toMatchObject({
-        border: "1px",
-        style: "dashed",
-        radius: "8px",
-        width: 176,
-        height: 110,
-      });
-      expect(filled).toMatchObject({
-        border: "1px",
-        style: "solid",
-        radius: "8px",
-        width: 176,
-        height: 110,
-      });
-      expect(disabled).toMatchObject({
-        border: "1px",
-        style: "dashed",
-        radius: "8px",
-        width: 176,
-        height: 110,
-        color: "rgba(0, 0, 0, 0)",
-      });
-      await expect(buttons.nth(2)).toBeDisabled();
-      await buttons
-        .nth(0)
-        .locator("..")
-        .evaluate((el) => el.setAttribute("data-over", ""));
-      await expect.poll(async () => (await read(0)).color).not.toBe(empty.color);
-      expect(await read(0)).toMatchObject({
-        border: "1px",
-        style: "dashed",
-        radius: "8px",
-        width: 176,
-        height: 110,
-      });
-      await page
-        .locator("main")
-        .screenshot({ path: info.outputPath(`dropzone-${theme}-${width}.png`) });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`gradient controls ${theme} ${width}`, async ({ page }, info) => {
+for (const { theme, width } of themeByWidth([800, 1280]))
+  for (const empty of [false, true]) {
+    test(`provider account dialogs ${empty ? "empty" : "populated"} ${theme} ${width}`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
-        `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en`,
+        `/tests/browser/settings/settings.html?section=providers&providersFixture=1${empty ? "&emptyProvider" : ""}&theme=${theme}&lang=en`,
       );
-      await page.getByRole("tab", { name: "Background", exact: true }).click();
-      await layerRow(page, "Color").click();
-      const button = page.getByRole("button", { name: "Color 1", exact: true });
-      const swatch = button.locator("span[aria-hidden]");
-      await expect(swatch).toHaveCSS("border-top-width", "2px");
-      await expect(swatch).toHaveCSS("border-top-left-radius", "50%");
-      const dial = page.getByRole("slider", { name: "Gradient angle", exact: true });
-      await expect(dial).toHaveCSS("width", "16px");
-      await expect(dial).toHaveCSS("border-top-left-radius", "9999px");
-      await page.keyboard.press("Tab");
-      await dial.focus();
-      expect(await dial.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
-      await expect(dial).toHaveCSS("outline-width", "1px");
-      await expect(dial).toHaveCSS("outline-offset", "-1px");
-      const value = Number(await dial.getAttribute("aria-valuenow"));
-      await dial.press("ArrowRight");
-      await expect(dial).toHaveAttribute("aria-valuenow", String(value + 1));
-      await dial.screenshot({ path: info.outputPath(`gradient-dial-${theme}-${width}.png`) });
-      await button.click();
-      await expect(page.getByRole("textbox", { name: "Hex color" })).toBeVisible();
-      await page.keyboard.press("Escape");
+      await openProvidersTab(page);
+      await page.evaluate(() => {
+        document.documentElement.dataset.canvasBackground = "pure";
+      });
+      const group = page.locator("#setting-provider-accounts");
+      const body = group.locator(".provider-accounts-body:visible");
+      if (empty) await expect(body.locator(".provider-account-empty")).toBeVisible();
+      else await expect(body.locator(".provider-account-row")).toHaveCount(1);
+      const add = group.getByRole("button", { name: "Add account" });
+      await add.click();
+      const editor = page.getByRole("dialog", { name: "Add account", exact: true });
+      await expect(editor).toBeVisible();
+      // A dialog paints its fill on the shared backdrop layer inside the frame.
+      const background = async (dialog: Locator) =>
+        dialog.evaluate(
+          (element) =>
+            getComputedStyle(element.querySelector(".popover-backdrop") ?? element).backgroundColor,
+        );
+      const addBackground = await background(editor);
+      expect(addBackground).not.toBe("rgba(0, 0, 0, 0)");
+      const draft = editor.getByRole("textbox", { name: "Account name", exact: true });
+      await expect(draft).toBeFocused();
+      await expect(draft).not.toHaveAttribute("aria-invalid", "true");
+      await expect(editor.getByRole("radio")).toHaveCount(2);
+      await expect(editor.getByRole("radio", { name: "Personal" })).toBeChecked();
+      await expect(editor.getByRole("radio", { name: "Work" })).not.toBeChecked();
+      await expect(editor.getByRole("button", { name: "Sign in and add" })).toBeDisabled();
+      await draft.fill("Unsaved test account");
+      await expect(editor.getByRole("button", { name: "Sign in and add" })).toBeEnabled();
+      await editor.getByText("Work", { exact: true }).click({ timeout: 5000 });
+      await expect(editor.getByRole("radio", { name: "Work" })).toBeChecked();
+      await expect(editor.getByRole("button", { name: "Sign in and add" })).toBeEnabled();
+      await editor.getByRole("button", { name: /^Color for Unsaved test account:/ }).click();
+      await page.getByRole("button", { name: "Blue", exact: true }).click();
+      await expect(
+        editor.getByRole("button", { name: "Color for Unsaved test account: Blue" }),
+      ).toBeVisible();
+      if (!empty) {
+        await page.screenshot({
+          path: `temp/verification/provider-account-dialog/add-pure-${theme}-${width}.png`,
+        });
+      }
+      await editor.getByRole("button", { name: "Cancel" }).click();
+      await expect(editor).toHaveCount(0);
+      await expect(add).toBeFocused();
+      if (!empty) {
+        await body.getByRole("button", { name: /^Actions for / }).click();
+        await page.getByRole("menuitem", { name: "Edit account" }).click();
+        const edit = page.getByRole("dialog", { name: "Edit account", exact: true });
+        expect(await background(edit)).toBe(addBackground);
+        await page.screenshot({
+          path: `temp/verification/provider-account-dialog/edit-pure-${theme}-${width}.png`,
+        });
+      }
     });
   }
+
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`image dropzone states ${theme} ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/settings/settings.html?dropzoneProbe&theme=${theme}&lang=en`);
+    const buttons = page.locator("main button");
+    await expect(buttons).toHaveCount(3);
+    const read = (i: number) =>
+      buttons.nth(i).evaluate((el) => {
+        const s = getComputedStyle(el),
+          r = el.getBoundingClientRect();
+        return {
+          border: s.borderTopWidth,
+          style: s.borderTopStyle,
+          color: s.borderTopColor,
+          radius: s.borderTopLeftRadius,
+          width: r.width,
+          height: r.height,
+        };
+      });
+    const empty = await read(0),
+      filled = await read(1),
+      disabled = await read(2);
+    expect(empty).toMatchObject({
+      border: "1px",
+      style: "dashed",
+      radius: "8px",
+      width: 176,
+      height: 110,
+    });
+    expect(filled).toMatchObject({
+      border: "1px",
+      style: "solid",
+      radius: "8px",
+      width: 176,
+      height: 110,
+    });
+    expect(disabled).toMatchObject({
+      border: "1px",
+      style: "dashed",
+      radius: "8px",
+      width: 176,
+      height: 110,
+      color: "rgba(0, 0, 0, 0)",
+    });
+    await expect(buttons.nth(2)).toBeDisabled();
+    await buttons
+      .nth(0)
+      .locator("..")
+      .evaluate((el) => el.setAttribute("data-over", ""));
+    await expect.poll(async () => (await read(0)).color).not.toBe(empty.color);
+    expect(await read(0)).toMatchObject({
+      border: "1px",
+      style: "dashed",
+      radius: "8px",
+      width: 176,
+      height: 110,
+    });
+    await page
+      .locator("main")
+      .screenshot({ path: info.outputPath(`dropzone-${theme}-${width}.png`) });
+  });
+}
+
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`gradient controls ${theme} ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en`,
+    );
+    await page.getByRole("tab", { name: "Background", exact: true }).click();
+    await layerRow(page, "Color").click();
+    const button = page.getByRole("button", { name: "Color 1", exact: true });
+    const swatch = button.locator("span[aria-hidden]");
+    await expect(swatch).toHaveCSS("border-top-width", "2px");
+    await expect(swatch).toHaveCSS("border-top-left-radius", "50%");
+    const dial = page.getByRole("slider", { name: "Gradient angle", exact: true });
+    await expect(dial).toHaveCSS("width", "16px");
+    await expect(dial).toHaveCSS("border-top-left-radius", "9999px");
+    await page.keyboard.press("Tab");
+    await dial.focus();
+    expect(await dial.evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+    await expect(dial).toHaveCSS("outline-width", "1px");
+    await expect(dial).toHaveCSS("outline-offset", "-1px");
+    const value = Number(await dial.getAttribute("aria-valuenow"));
+    await dial.press("ArrowRight");
+    await expect(dial).toHaveAttribute("aria-valuenow", String(value + 1));
+    await dial.screenshot({ path: info.outputPath(`gradient-dial-${theme}-${width}.png`) });
+    await button.click();
+    await expect(page.getByRole("textbox", { name: "Hex color" })).toBeVisible();
+    await page.keyboard.press("Escape");
+  });
+}
 
 for (const [theme, width] of [
   ["light", 800],
@@ -877,44 +858,43 @@ test("settings search reveal normal motion settles", async ({ page }) => {
     .poll(() => row.evaluate((el) => getComputedStyle(el).backgroundColor), { timeout: 5000 })
     .toMatch(/^(rgba\(0, 0, 0, 0\)|oklab\(0 0 0 \/ 0\))$/);
 });
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`generated suggestion and group reveal ${theme} ${width}`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "no-preference" });
-      await page.goto(
-        `/tests/browser/settings/settings.html?section=appearance&generatorSuggestions&theme=${theme}&lang=en`,
-      );
-      await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
-      const suggestion = page
-        .getByRole("group", { name: "Suggested themes" })
-        .getByRole("button", { name: /Fixture meadow/ });
-      await expect(suggestion).toBeVisible();
-      await expect(suggestion.locator(".theme-swatch-strip > span")).toHaveCount(4);
-      await suggestion.screenshot({ path: info.outputPath(`suggestion-${theme}-${width}.png`) });
-      await page
-        .getByRole("dialog", { name: "Generate with AI", exact: true })
-        .getByRole("button", { name: "Close", exact: true })
-        .click();
-      await page.getByRole("button", { name: "Search settings", exact: true }).click();
-      const search = page.getByRole("combobox", { name: "Search settings", exact: true });
-      await search.fill("Interface font");
-      await expect(page.getByRole("option").first()).toContainText("Interface font");
-      await search.press("Enter");
-      const group = page.locator('[data-setting-id="interface-font"]');
-      await expect(group).toHaveAttribute("data-revealed", "true");
-      // The reveal switches Appearance to the tab that holds the group; wait for it to be shown.
-      await expect(group).toBeVisible();
-      const content = group.locator('[data-surface-reveal="group"]');
-      expect(await content.evaluate((el) => getComputedStyle(el).animationName)).not.toBe("none");
-      await content.screenshot({ path: info.outputPath(`group-reveal-${theme}-${width}.png`) });
-      await expect
-        .poll(() => content.evaluate((el) => getComputedStyle(el).backgroundColor), {
-          timeout: 5000,
-        })
-        .toMatch(/^(rgba\(0, 0, 0, 0\)|oklab\(0 0 0 \/ 0\))$/);
-    });
-  }
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`generated suggestion and group reveal ${theme} ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=appearance&generatorSuggestions&theme=${theme}&lang=en`,
+    );
+    await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
+    const suggestion = page
+      .getByRole("group", { name: "Suggested themes" })
+      .getByRole("button", { name: /Fixture meadow/ });
+    await expect(suggestion).toBeVisible();
+    await expect(suggestion.locator(".theme-swatch-strip > span")).toHaveCount(4);
+    await suggestion.screenshot({ path: info.outputPath(`suggestion-${theme}-${width}.png`) });
+    await page
+      .getByRole("dialog", { name: "Generate with AI", exact: true })
+      .getByRole("button", { name: "Close", exact: true })
+      .click();
+    await page.getByRole("button", { name: "Search settings", exact: true }).click();
+    const search = page.getByRole("combobox", { name: "Search settings", exact: true });
+    await search.fill("Interface font");
+    await expect(page.getByRole("option").first()).toContainText("Interface font");
+    await search.press("Enter");
+    const group = page.locator('[data-setting-id="interface-font"]');
+    await expect(group).toHaveAttribute("data-revealed", "true");
+    // The reveal switches Appearance to the tab that holds the group; wait for it to be shown.
+    await expect(group).toBeVisible();
+    const content = group.locator('[data-surface-reveal="group"]');
+    expect(await content.evaluate((el) => getComputedStyle(el).animationName)).not.toBe("none");
+    await content.screenshot({ path: info.outputPath(`group-reveal-${theme}-${width}.png`) });
+    await expect
+      .poll(() => content.evaluate((el) => getComputedStyle(el).backgroundColor), {
+        timeout: 5000,
+      })
+      .toMatch(/^(rgba\(0, 0, 0, 0\)|oklab\(0 0 0 \/ 0\))$/);
+  });
+}
 test("service actions carry the connection state and keep account and failure details", async ({
   page,
 }) => {

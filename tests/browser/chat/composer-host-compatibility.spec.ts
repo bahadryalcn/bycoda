@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const fixture = "/tests/browser/chat/composer-host-compatibility.html";
 const waiting =
@@ -196,32 +197,30 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
-    test(`the slash menu lists saved crews (${theme} ${width})`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`${fixture}?crews&bundle=current&mode=current`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const message = page.getByRole("textbox", { name: "Message", exact: true });
-      // Clear only after the mount effect applied the fixture's draft, or it returns after the clear.
-      await expect(message).toHaveValue("Keep this draft while the Host updates");
-      await message.fill("");
-      await message.pressSequentially("/crew");
-      await expect(page.getByRole("option", { name: /crew:release-team/ })).toBeVisible();
-      // Two crews with the same name each get a token of their own.
-      await expect(page.getByRole("option", { name: /crew:docs-\w{4}/ })).toHaveCount(2);
-      await page.screenshot({ path: capture(`crew-menu-${theme}-${width}`) });
-      await message.pressSequentially(":rel");
-      await message.press("Enter");
-      // A saved crew's token shows as a chip; the draft's own field keeps its text.
-      await expect(
-        message.getByRole("button", { name: "crew:release-team", exact: true }),
-      ).toBeVisible();
-      await expect(page.locator("textarea.composer-field")).toHaveValue("/crew:release-team ");
-      await expect(page.getByTestId("submitted")).toHaveText("");
-    });
-  }
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`the slash menu lists saved crews (${theme} ${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${fixture}?crews&bundle=current&mode=current`);
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    // Clear only after the mount effect applied the fixture's draft, or it returns after the clear.
+    await expect(message).toHaveValue("Keep this draft while the Host updates");
+    await message.fill("");
+    await message.pressSequentially("/crew");
+    await expect(page.getByRole("option", { name: /crew:release-team/ })).toBeVisible();
+    // Two crews with the same name each get a token of their own.
+    await expect(page.getByRole("option", { name: /crew:docs-\w{4}/ })).toHaveCount(2);
+    await page.screenshot({ path: capture(`crew-menu-${theme}-${width}`) });
+    await message.pressSequentially(":rel");
+    await message.press("Enter");
+    // A saved crew's token shows as a chip; the draft's own field keeps its text.
+    await expect(
+      message.getByRole("button", { name: "crew:release-team", exact: true }),
+    ).toBeVisible();
+    await expect(page.locator("textarea.composer-field")).toHaveValue("/crew:release-team ");
+    await expect(page.getByTestId("submitted")).toHaveText("");
+  });
 }

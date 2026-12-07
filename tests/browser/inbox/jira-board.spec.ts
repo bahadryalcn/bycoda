@@ -1,8 +1,9 @@
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import "./inbox-audit.scenarios";
+import { themeByWidth } from "../support/uiLayoutAssertions";
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  {
     test(`Jira board loading keeps the layout stable (${theme}, ${width})`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
@@ -47,8 +48,8 @@ for (const theme of ["light", "dark"]) {
   }
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  {
     test(`Jira shared filter panel fits all views (${theme}, ${width})`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
@@ -146,8 +147,8 @@ test("Jira filters carry from list to Kanban and planning and clear in place", a
 });
 
 for (const view of ["list", "board"] as const) {
-  for (const theme of ["light", "dark"] as const) {
-    for (const width of [1280, 800]) {
+  for (const { theme, width } of themeByWidth([1280, 800])) {
+    {
       test(`Jira detail changes workflow status from ${view} (${theme}, ${width})`, async ({
         page,
       }) => {
@@ -237,60 +238,58 @@ test("Jira detail handles a rejected write and retries a saved status read witho
   ]);
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`Jira comment preview modes ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/tests/browser/inbox/jira-board.html?commentEditor");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const source = page.getByRole("textbox", { name: "Comment", exact: true });
-      await source.fill(
-        "**Ready for review**\n\n- Keep draft\n- Check preview\n\n`const value = 42;`",
-      );
-      // One writing surface by default; the preview is one toggle away once there is text.
-      const preview = page.getByRole("region", { name: "Preview", exact: true });
-      const toggle = page.getByRole("button", { name: "Preview", exact: true });
-      await expect(preview).toHaveCount(0);
-      await page.locator('input[type="file"]').setInputFiles({
-        name: "sample.png",
-        mimeType: "image/png",
-        buffer: Buffer.from(
-          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jT1sAAAAASUVORK5CYII=",
-          "base64",
-        ),
-      });
-      await expect(page.getByRole("img", { name: "sample.png" })).toBeVisible();
-      const picker = page.getByRole("button", { name: /^Choose project:/ });
-      await picker.click();
-      await page.getByRole("option", { name: /bycoda-website/ }).click();
-      await expect(picker).toContainText("bycoda-website");
-      await expect(picker).not.toContainText("pf-ui-portal");
-      for (const mode of ["Source", "Preview", "Source"]) {
-        const previewing = mode === "Preview";
-        if ((await toggle.getAttribute("aria-pressed")) !== String(previewing))
-          await toggle.click();
-        await expect(toggle).toHaveAttribute("aria-pressed", String(previewing));
-        if (previewing) {
-          await expect(source).toBeHidden();
-          await expect(preview.getByText("Ready for review", { exact: true })).toBeVisible();
-          await expect(preview.locator("li")).toHaveCount(2);
-        } else {
-          await expect(source).toBeVisible();
-          await expect(preview).toHaveCount(0);
-        }
-        await expect(page.getByRole("img", { name: "sample.png" })).toBeVisible();
-        await page.screenshot({
-          path: `temp/verification/jira-comment-preview/${theme}-${width}-${mode.toLowerCase()}.png`,
-        });
-      }
-      await expect(source).toContainText("**Ready for review**");
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-      ).toBe(true);
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`Jira comment preview modes ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/tests/browser/inbox/jira-board.html?commentEditor");
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const source = page.getByRole("textbox", { name: "Comment", exact: true });
+    await source.fill(
+      "**Ready for review**\n\n- Keep draft\n- Check preview\n\n`const value = 42;`",
+    );
+    // One writing surface by default; the preview is one toggle away once there is text.
+    const preview = page.getByRole("region", { name: "Preview", exact: true });
+    const toggle = page.getByRole("button", { name: "Preview", exact: true });
+    await expect(preview).toHaveCount(0);
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "sample.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jT1sAAAAASUVORK5CYII=",
+        "base64",
+      ),
     });
+    await expect(page.getByRole("img", { name: "sample.png" })).toBeVisible();
+    const picker = page.getByRole("button", { name: /^Choose project:/ });
+    await picker.click();
+    await page.getByRole("option", { name: /bycoda-website/ }).click();
+    await expect(picker).toContainText("bycoda-website");
+    await expect(picker).not.toContainText("pf-ui-portal");
+    for (const mode of ["Source", "Preview", "Source"]) {
+      const previewing = mode === "Preview";
+      if ((await toggle.getAttribute("aria-pressed")) !== String(previewing)) await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-pressed", String(previewing));
+      if (previewing) {
+        await expect(source).toBeHidden();
+        await expect(preview.getByText("Ready for review", { exact: true })).toBeVisible();
+        await expect(preview.locator("li")).toHaveCount(2);
+      } else {
+        await expect(source).toBeVisible();
+        await expect(preview).toHaveCount(0);
+      }
+      await expect(page.getByRole("img", { name: "sample.png" })).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/jira-comment-preview/${theme}-${width}-${mode.toLowerCase()}.png`,
+      });
+    }
+    await expect(source).toContainText("**Ready for review**");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+  });
 async function drag(page: Page, source: Locator, target: Locator) {
   const from = await source.boundingBox();
   const to = await target.boundingBox();
@@ -495,8 +494,8 @@ for (const variant of [
 
 const shotDir = "temp/verification/vis-dnd-3";
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  {
     test(`Jira UI demand paging and layout ${theme} ${width}`, async ({ page }) => {
       const directory = "temp/verification/2026-11-13-jira-ui";
       await page.setViewportSize({ width, height: 800 });
@@ -672,8 +671,8 @@ for (const light of [false, true]) {
   });
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  {
     test(`inbox filter layout and assignee names - ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.goto("/tests/browser/inbox/jira-board.html?uiControls");
@@ -720,177 +719,170 @@ for (const theme of ["light", "dark"]) {
   }
 }
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`changes glance rows ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.addInitScript(
-        (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
-        theme,
-      );
-      await page.goto("/tests/browser/inbox/jira-board.html?changes-fixture");
-      await page.evaluate(
-        (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
-        theme,
-      );
-      const rows = page.locator("[data-inbox-pr-glance] ul > li");
-      await expect(rows).toHaveCount(2);
-      await expect(rows.first()).toHaveCSS("border-bottom-width", "1px");
-      await expect(rows.last()).toHaveCSS("border-bottom-width", "0px");
-      await page.screenshot({
-        path: `temp/verification/2026-11-04-session-tools/inbox-changes-${theme}-${width}.png`,
-        animations: "disabled",
-      });
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`changes glance rows ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(
+      (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
+      theme,
+    );
+    await page.goto("/tests/browser/inbox/jira-board.html?changes-fixture");
+    await page.evaluate(
+      (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
+      theme,
+    );
+    const rows = page.locator("[data-inbox-pr-glance] ul > li");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toHaveCSS("border-bottom-width", "1px");
+    await expect(rows.last()).toHaveCSS("border-bottom-width", "0px");
+    await page.screenshot({
+      path: `temp/verification/2026-11-04-session-tools/inbox-changes-${theme}-${width}.png`,
+      animations: "disabled",
     });
-  }
+  });
+}
 
-for (const theme of ["light", "dark"])
-  for (const width of [480, 800, 1280]) {
-    test(`inbox collection responsive frame ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/inbox/jira-board.html?inbox&dense");
-      await page.evaluate(
-        (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
-        theme,
-      );
-      const panel = page.locator(".inbox-list-panel");
-      await expect(panel).toBeVisible();
-      await expect(panel).toHaveCSS("border-right-width", width === 480 ? "0px" : "1px");
-      await page.screenshot({
-        path: `temp/verification/2026-11-04-session-tools/inbox-frame-${theme}-${width}.png`,
-        animations: "disabled",
-      });
+for (const { theme, width } of themeByWidth([480, 800, 1280])) {
+  test(`inbox collection responsive frame ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tests/browser/inbox/jira-board.html?inbox&dense");
+    await page.evaluate(
+      (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
+      theme,
+    );
+    const panel = page.locator(".inbox-list-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveCSS("border-right-width", width === 480 ? "0px" : "1px");
+    await page.screenshot({
+      path: `temp/verification/2026-11-04-session-tools/inbox-frame-${theme}-${width}.png`,
+      animations: "disabled",
     });
-  }
+  });
+}
 
-for (const theme of ["light", "dark"])
-  for (const width of [480, 800, 1280]) {
-    test(`jira board detail frame ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/inbox/jira-board.html?inbox&dense");
-      await page.evaluate(
-        (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
-        theme,
-      );
-      await page.getByRole("button", { name: "Board", exact: true }).click();
-      await page.locator(".jira-board-card").first().click();
-      const detail = page.locator(".jira-board-detail");
-      await expect(detail).toBeVisible();
-      await expect(detail).toHaveCSS("border-left-width", width === 480 ? "0px" : "1px");
-      await page.screenshot({
-        path: `temp/verification/2026-11-04-session-tools/board-frame-${theme}-${width}.png`,
-        animations: "disabled",
-      });
+for (const { theme, width } of themeByWidth([480, 800, 1280])) {
+  test(`jira board detail frame ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tests/browser/inbox/jira-board.html?inbox&dense");
+    await page.evaluate(
+      (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
+      theme,
+    );
+    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await page.locator(".jira-board-card").first().click();
+    const detail = page.locator(".jira-board-detail");
+    await expect(detail).toBeVisible();
+    await expect(detail).toHaveCSS("border-left-width", width === 480 ? "0px" : "1px");
+    await page.screenshot({
+      path: `temp/verification/2026-11-04-session-tools/board-frame-${theme}-${width}.png`,
+      animations: "disabled",
     });
-  }
+  });
+}
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`inbox activity rail ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/inbox/jira-board.html?timeline-fixture");
-      await page.evaluate(
-        (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
-        theme,
-      );
-      await expect(page.getByText("Review message")).toBeVisible();
-      await expect(page.getByText("First commit")).toBeVisible();
-      await expect(page.getByText("Second commit")).toBeVisible();
-      const title = page.getByText("First commit");
-      const before = await title.evaluate((node) => getComputedStyle(node).color);
-      await title.hover();
-      const hover = await title.evaluate((node) => getComputedStyle(node).color);
-      console.log("COMMIT_HOVER", before, hover);
-      await page.screenshot({
-        path: `temp/verification/2026-11-04-session-tools/inbox-rail-${theme}-${width}.png`,
-        animations: "disabled",
-      });
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`inbox activity rail ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tests/browser/inbox/jira-board.html?timeline-fixture");
+    await page.evaluate(
+      (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
+      theme,
+    );
+    await expect(page.getByText("Review message")).toBeVisible();
+    await expect(page.getByText("First commit")).toBeVisible();
+    await expect(page.getByText("Second commit")).toBeVisible();
+    const title = page.getByText("First commit");
+    const before = await title.evaluate((node) => getComputedStyle(node).color);
+    await title.hover();
+    const hover = await title.evaluate((node) => getComputedStyle(node).color);
+    console.log("COMMIT_HOVER", before, hover);
+    await page.screenshot({
+      path: `temp/verification/2026-11-04-session-tools/inbox-rail-${theme}-${width}.png`,
+      animations: "disabled",
     });
-  }
+  });
+}
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`inbox evidence and title hover ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/inbox/jira-board.html?evidence-fixture");
-      await page.evaluate(
-        (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
-        theme,
-      );
-      await expect(page.getByText("expect(first).toBe(2);")).toBeVisible();
-      const marked = page.getByText("expect(first).toBe(2);").locator("..");
-      // The failing line is marked by the danger tone fill, not a left rule.
-      await expect(marked).toHaveAttribute("data-surface-tone", "danger");
-      await expect(marked).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      const title = page.getByText("Update sidebar activity", { exact: true });
-      await expect(title).toHaveCSS("text-decoration-line", "none");
-      await title.hover();
-      await expect(title).toHaveCSS("text-decoration-line", "underline");
-      await page.screenshot({
-        path: `temp/verification/2026-11-04-session-tools/inbox-evidence-${theme}-${width}.png`,
-        animations: "disabled",
-      });
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`inbox evidence and title hover ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tests/browser/inbox/jira-board.html?evidence-fixture");
+    await page.evaluate(
+      (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
+      theme,
+    );
+    await expect(page.getByText("expect(first).toBe(2);")).toBeVisible();
+    const marked = page.getByText("expect(first).toBe(2);").locator("..");
+    // The failing line is marked by the danger tone fill, not a left rule.
+    await expect(marked).toHaveAttribute("data-surface-tone", "danger");
+    await expect(marked).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const title = page.getByText("Update sidebar activity", { exact: true });
+    await expect(title).toHaveCSS("text-decoration-line", "none");
+    await title.hover();
+    await expect(title).toHaveCSS("text-decoration-line", "underline");
+    await page.screenshot({
+      path: `temp/verification/2026-11-04-session-tools/inbox-evidence-${theme}-${width}.png`,
+      animations: "disabled",
     });
-  }
+  });
+}
 
-for (const theme of ["light", "dark"])
-  for (const width of [1000, 1280]) {
-    test(`narrow inbox discussion ground ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/inbox/jira-board.html?inbox&dense");
-      await page.evaluate(
-        (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
-        theme,
-      );
-      await page.locator(".bycoda-inbox").evaluate((node) => {
-        (node as HTMLElement).style.width = "760px";
-      });
-      await page.getByRole("button", { name: "Ask", exact: true }).click();
-      const panel = page.locator(".inbox-discussion-panel");
-      await expect(panel).toBeVisible();
-      await expect(panel).toHaveCSS("position", "absolute");
-      const colors = await panel.evaluate((node) => [
-        getComputedStyle(node).backgroundColor,
-        getComputedStyle(node).getPropertyValue("--ui-workspace-canvas").trim(),
-      ]);
-      console.log("DISCUSSION_GROUND", JSON.stringify(colors));
-      await page.screenshot({
-        path: `temp/verification/2026-11-04-session-tools/discussion-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-      await page.locator(".bycoda-inbox").evaluate((node) => {
-        (node as HTMLElement).style.width = "900px";
-      });
-      await expect(panel).toHaveCSS("position", "relative");
-      // The panel is the opaque workspace canvas in both layouts, so nothing shows through
-      // when it covers the detail pane or sits beside it.
-      const canvas = await panel.evaluate((node) => {
-        const probe = document.createElement("div");
-        probe.style.backgroundColor = "var(--ui-workspace-canvas)";
-        node.append(probe);
-        const value = getComputedStyle(probe).backgroundColor;
-        probe.remove();
-        return value;
-      });
-      expect(colors[0]).toBe(canvas);
-      await expect(panel).toHaveCSS("background-color", canvas);
+for (const { theme, width } of themeByWidth([1000, 1280])) {
+  test(`narrow inbox discussion ground ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tests/browser/inbox/jira-board.html?inbox&dense");
+    await page.evaluate(
+      (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
+      theme,
+    );
+    await page.locator(".bycoda-inbox").evaluate((node) => {
+      (node as HTMLElement).style.width = "760px";
     });
-  }
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    const panel = page.locator(".inbox-discussion-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveCSS("position", "absolute");
+    const colors = await panel.evaluate((node) => [
+      getComputedStyle(node).backgroundColor,
+      getComputedStyle(node).getPropertyValue("--ui-workspace-canvas").trim(),
+    ]);
+    console.log("DISCUSSION_GROUND", JSON.stringify(colors));
+    await page.screenshot({
+      path: `temp/verification/2026-11-04-session-tools/discussion-${theme}-${width}.png`,
+      animations: "disabled",
+    });
+    await page.locator(".bycoda-inbox").evaluate((node) => {
+      (node as HTMLElement).style.width = "900px";
+    });
+    await expect(panel).toHaveCSS("position", "relative");
+    // The panel is the opaque workspace canvas in both layouts, so nothing shows through
+    // when it covers the detail pane or sits beside it.
+    const canvas = await panel.evaluate((node) => {
+      const probe = document.createElement("div");
+      probe.style.backgroundColor = "var(--ui-workspace-canvas)";
+      node.append(probe);
+      const value = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return value;
+    });
+    expect(colors[0]).toBe(canvas);
+    await expect(panel).toHaveCSS("background-color", canvas);
+  });
+}
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`pull request checks visual ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto("/tests/browser/inbox/jira-board.html?checks-fixture");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const checks = page.locator("[data-inbox-pr-checks]");
-      await expect(checks).toBeVisible();
-      await expect(checks).toContainText("Build");
-      await expect(checks).toContainText("Tests");
-      await page.screenshot({
-        path: `temp/verification/component-families/pr-checks-${theme}-${width}.png`,
-      });
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`pull request checks visual ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("/tests/browser/inbox/jira-board.html?checks-fixture");
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const checks = page.locator("[data-inbox-pr-checks]");
+    await expect(checks).toBeVisible();
+    await expect(checks).toContainText("Build");
+    await expect(checks).toContainText("Tests");
+    await page.screenshot({
+      path: `temp/verification/component-families/pr-checks-${theme}-${width}.png`,
     });
+  });
