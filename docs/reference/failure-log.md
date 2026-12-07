@@ -355,7 +355,8 @@ immediate command acceptance before releasing any held startup work.
   child ended before the test killed it.
   Later a script test gave a Node child ten seconds to start, load the package
   script and exit; beside the other gates on a busy machine it timed out and
-  blocked every push.
+  blocked every push. The pre-push gate's own five-minute cap then cut off three
+  ratchets that take almost that long beside other sessions' work.
 - **Rule:** Assert order or count, never an absolute duration. Seed bulk fixture
   rows in one transaction. When a wait covers a real process or a durable
   commit, give that wait its own deadline and say why next to it. A deadline on
