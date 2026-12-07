@@ -533,7 +533,10 @@ it("discovers the owned real test listener and refuses its stale identity", asyn
         resolve(JSON.parse(data.toString()));
       });
     });
-    const discovery = new DevServerDiscovery({ cacheMs: 0 });
+    // Real system commands: a cold PowerShell start plus a CIM walk can exceed the
+    // 8 s production budget on a loaded runner. The scan, its legacy fallback and
+    // the signal helper together stay inside this test's 120 s limit.
+    const discovery = new DevServerDiscovery({ cacheMs: 0, commandTimeoutMs: 30_000 });
     const found = (await discovery.listeners()).find((item) => item.process.pid === child.pid);
     expect(found).toBeDefined();
     expect(found!.endpoints.map((item) => item.port)).toEqual(expect.arrayContaining(ports));
