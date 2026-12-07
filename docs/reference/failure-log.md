@@ -359,6 +359,18 @@ immediate command acceptance before releasing any held startup work.
   must stay parked keeps its pending promise reachable, for example by holding
   the resolver in a timer callback.
 
+### A killed process tree reported as still owned on macOS
+
+- **What happened:** Host startup recovery killed an earlier command's process
+  tree and then probed it. On macOS a process group that holds only unreaped
+  zombies answers the probe with a permission error until the parent reaps
+  them, and the recovery treated that first answer as final. The row stayed
+  blocked although the tree was dead; Linux reports such a group as gone, so
+  the test passed there.
+- **Rule:** After a kill signal was accepted, a permission error from a liveness
+  probe is not a result. Keep probing until the process is reported gone or the
+  termination deadline passes, and report the permission error only then.
+
 ### Repeated full local runs
 
 - **Rule (owner):** Do not run the full local suites again and again. Run the

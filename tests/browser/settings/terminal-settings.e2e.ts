@@ -96,7 +96,12 @@ for (const theme of ["light", "dark"])
         exact: true,
       });
       const bash = installed.locator(".terminal-shell-item").filter({ hasText: "Git Bash" });
-      await expect(bash.getByRole("img", { name: "Default", exact: true })).toBeVisible();
+      // The effective shell carries a visible "Default" status instead of an action, and is the
+      // only one that does.
+      await expect(bash.locator('[data-status="done"]')).toHaveText("Default");
+      await expect(bash.locator('[data-status="done"]')).toBeVisible();
+      await expect(bash.getByRole("button", { name: "Set as default" })).toHaveCount(0);
+      await expect(installed.locator('[data-status="done"]')).toHaveCount(1);
       await installed
         .locator(".terminal-shell-item")
         .filter({ hasText: "Command Prompt" })

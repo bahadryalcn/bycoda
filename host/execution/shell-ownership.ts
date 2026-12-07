@@ -280,19 +280,18 @@ async function retirePosixOwner(
     state = inspect();
     if (state.pidStatus === "dead" && state.groupStatus === "dead" && state.helperStatus === "dead")
       return { retired: true };
-    if (
-      state.pidStatus === "eperm" ||
-      state.groupStatus === "eperm" ||
-      state.helperStatus === "eperm"
-    )
-      return {
-        retired: false,
-        reason: `Could not confirm retirement of previous command process (pid ${pid}): permission denied.`,
-      };
+    // After an accepted SIGKILL, EPERM is not final: macOS and the BSDs answer a
+    // probe of a process group that holds only unreaped zombies with EPERM until
+    // the parent reaps them. Keep polling until ESRCH or the deadline.
     if (elapsedSince(started) >= ports.terminationDeadlineMs)
       return {
         retired: false,
-        reason: `Previous command process tree (pid ${pid}) did not exit during Host startup recovery.`,
+        reason:
+          state.pidStatus === "eperm" ||
+          state.groupStatus === "eperm" ||
+          state.helperStatus === "eperm"
+            ? `Could not confirm retirement of previous command process (pid ${pid}): permission denied.`
+            : `Previous command process tree (pid ${pid}) did not exit during Host startup recovery.`,
       };
     await ports.wait(RECONCILE_POLL_INTERVAL_MS);
   }

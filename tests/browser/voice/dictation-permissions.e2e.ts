@@ -341,8 +341,9 @@ for (const state of ["error", "loading", "working"]) {
 
 for (const state of ["error", "loading"]) {
   test(`dictation stress catalog ${state}`, async ({ page }) => {
+    // The catalog is requested only once an OpenRouter key is saved.
     await page.goto(
-      `/tests/browser/voice/dictation-permissions.html?stress=1&surface=settings&catalog=${state}`,
+      `/tests/browser/voice/dictation-permissions.html?stress=1&surface=settings&cloud-key=saved&catalog=${state}`,
     );
     if (state === "error") {
       await expect(

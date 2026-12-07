@@ -177,7 +177,9 @@ for (const theme of ["dark", "light"]) {
       expect(bounds!.height).toBeGreaterThan(600);
       expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(901);
       if (width === 1440) {
-        await expect(page.getByRole("searchbox", { name: "Filter skills" })).toBeVisible();
+        await expect(
+          page.getByRole("textbox", { name: "Filter skills", exact: true }),
+        ).toBeVisible();
         const list = await page.getByRole("region", { name: "Skills", exact: true }).boundingBox();
         expect(bounds!.width).toBeGreaterThan(list!.width);
         const actions = page.getByRole("button", { name: "Actions for arc", exact: true });
@@ -206,7 +208,7 @@ for (const theme of ["dark", "light"]) {
       mkdirSync("temp/verification/skills-workspace", { recursive: true });
       await page.screenshot({ path: `temp/verification/skills-workspace/${theme}-${width}.png` });
       await page.getByRole("button", { name: /^(Close skill preview|Back)$/ }).click();
-      await expect(page.getByRole("searchbox", { name: "Filter skills" })).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Filter skills", exact: true })).toBeVisible();
       expect(errors).toEqual([]);
     });
   }
@@ -300,7 +302,11 @@ for (const theme of ["light", "dark"])
           `/tests/browser/settings/settings.html?section=${section}&${section}=1&theme=${theme}`,
         );
         const collection = page.locator(".settings-collection").first();
-        await expect(collection).toHaveAttribute("data-surface-variant", "card");
+        // The terminal host list sits flat inside its settings Group; the project
+        // notification collection is its own card.
+        if (section === "terminal")
+          await expect(collection).not.toHaveAttribute("data-surface-variant");
+        else await expect(collection).toHaveAttribute("data-surface-variant", "card");
         const row = collection.locator("[data-action-host]").first();
         await expect(row).toBeVisible();
         await row.scrollIntoViewIfNeeded();

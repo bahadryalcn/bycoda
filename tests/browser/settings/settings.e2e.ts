@@ -112,8 +112,12 @@ for (const theme of ["dark", "light"])
       });
       await group.getByRole("button", { name: "Remove", exact: true }).click();
       await expect(group.locator("iframe")).toHaveCount(0);
-      await group.getByRole("button", { name: /^Backgrounds:/ }).click();
-      await page.getByRole("option").filter({ hasText: "Live scene" }).click();
+      // The library keeps a removed background, so it can be applied again from there.
+      await group
+        .getByRole("list", { name: "Library", exact: true })
+        .getByRole("button", { name: "Live scene", exact: true })
+        .first()
+        .click();
       await expect(group.locator("iframe")).toHaveCount(1);
       await page.goto(`${base}&backgroundProject`);
       await expect(page.getByRole("dialog")).toBeVisible();
@@ -424,9 +428,8 @@ for (const theme of ["light", "dark"])
       await expect(
         library.getByRole("button", { name: "Night lake · Live scene", exact: true }),
       ).toBeVisible();
-      await expect(group.getByRole("button", { name: /^Backgrounds:/ })).toContainText(
-        "Night lake",
-      );
+      // The global card lists backgrounds in the library only; the history picker is gone.
+      await expect(group.getByRole("button", { name: /^Backgrounds:/ })).toHaveCount(0);
       const video = library
         .getByRole("listitem")
         .filter({ has: page.getByRole("button", { name: "Video", exact: true }) });
@@ -460,9 +463,10 @@ for (const theme of ["light", "dark"])
       expect(await page.evaluate(() => localStorage.getItem("bycoda.chatBackgroundPath"))).toBe(
         before,
       );
-      await expect(group.getByRole("button", { name: /^Backgrounds:/ })).not.toContainText(
-        "asset-",
-      );
+      await expect(
+        library.getByRole("button", { name: "Moon lake · Live scene", exact: true }),
+      ).toBeVisible();
+      await expect(group).not.toContainText("asset-");
       await group.screenshot({
         path: `temp/verification/background-names/library-${theme}-${width}.png`,
       });
@@ -556,13 +560,9 @@ for (const theme of ["dark", "light"])
         await expect(page.getByRole("option", { name: label, exact: true })).toBeVisible();
       await page.getByRole("option", { name: "Full HD (1920 × 1080)", exact: true }).click();
       await expect(viewport).toContainText("Full HD (1920 × 1080)");
-      const liveFps = page.getByRole("button", { name: /^Browser panel frame rate:/ });
-      await liveFps.click();
-      await page.getByRole("option", { name: "30 fps", exact: true }).click();
-      await expect(liveFps).toContainText("30 fps");
-      await liveFps.click();
-      await page.getByRole("option", { name: "60 fps", exact: true }).click();
-      await expect(liveFps).toContainText("60 fps");
+      // Frame rates are no longer Settings rows.
+      await expect(page.locator('[data-setting-id="browser-live-fps"]')).toHaveCount(0);
+      await expect(page.locator('[data-setting-id="browser-recording-fps"]')).toHaveCount(0);
       const directory = "temp/verification/browser-profiles";
       mkdirSync(directory, { recursive: true });
       await page.screenshot({ path: `${directory}/profile-routing-${theme}-${width}.png` });
@@ -1256,7 +1256,7 @@ for (const theme of ["light", "dark"])
       ).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(restoreDefaults).toBeFocused();
-      await expect(general.locator(".general-version")).toBeVisible();
+      await expect(general.locator('[data-setting-id="update"] code').first()).toBeVisible();
       const overflows = await general.evaluate((root) =>
         [
           ...root.querySelectorAll(

@@ -316,11 +316,9 @@ createRoot(document.getElementById("root")!).render(
       className={
         params.get("page") === "1" ? "bycoda-settings-workbench w-full" : "mx-auto max-w-4xl p-4"
       }
+      data-settings-presentation={params.get("page") === "1" ? "wide" : undefined}
     >
-      <div
-        data-settings-scroller={params.get("page") === "1" ? "" : undefined}
-        data-settings-width={params.get("page") === "1" ? "wide" : undefined}
-      >
+      <div data-settings-scroller={params.get("page") === "1" ? "" : undefined}>
         <div
           data-settings-section={params.get("page") === "1" ? "usage" : undefined}
           className={

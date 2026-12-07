@@ -9,7 +9,7 @@ export function UsageDisplaySettings() {
   const showRemainingUsage = useShowRemainingUsage();
   return (
     <Text
-      as="div"
+      as="label"
       size="caption"
       tone="secondary"
       leading="inherit"

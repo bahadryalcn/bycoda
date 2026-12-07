@@ -68,6 +68,7 @@ mockIPC(async (command) => {
     if (surface === "file-error") throw new Error("Synthetic file status failure");
     return "selected-folders";
   }
+  if (command === "get_file_access_recoveries") return [];
   if (
     command === "system_permission_helper_close" ||
     command === "system_permission_helper_reveal_app"
@@ -81,6 +82,7 @@ const { GroupLockSettings } = await import("../../../src/features/group-lock/ui/
 const controls = await import("../../../src/shared/ui/settings");
 const { PermissionsSettings } =
   await import("../../../src/features/permissions/ui/PermissionsSettings");
+const { FileAccessSettings } = await import("../../../src/features/settings/ui/FileAccessSettings");
 const { PermissionSetupDialog } =
   await import("../../../src/features/permissions/ui/PermissionSetupDialog");
 const { PermissionHelper } = await import("../../../src/features/permissions/ui/PermissionHelper");
@@ -124,8 +126,9 @@ function Fixture() {
   return createElement(
     "main",
     { className: "bycoda-settings bycoda-settings-workbench settings-topics p-6" },
-    surface === "permissions"
-      ? createElement(PermissionsSettings)
+    // File access lives on the Permissions page, as SettingsView composes it.
+    surface === "permissions" || surface === "file-error"
+      ? createElement(PermissionsSettings, null, createElement(FileAccessSettings))
       : [
           createElement(PrivacyStartupSettings, { key: "privacy" }),
           createElement(GroupLockSettings, { key: "groups", controls }),

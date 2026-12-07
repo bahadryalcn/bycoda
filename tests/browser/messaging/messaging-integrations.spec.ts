@@ -23,7 +23,19 @@ async function openSettings(page: Page, tab: string, theme: string, width: numbe
   await page.goto(`${fixture}?view=settings&tab=${tab}&theme=${theme}`, {
     waitUntil: "domcontentloaded",
   });
-  await expect(page.getByRole("list", { name: "Services" })).toBeVisible();
+  await expect(messageServices(page)).toBeVisible();
+}
+
+/** Settings > Integrations groups its services; mail and chat sit in the "Messages" list. */
+function messageServices(page: Page) {
+  return page.getByRole("region", { name: "Messages" }).getByRole("list", { name: "Messages" });
+}
+
+/** The settings a service row opens in place, without the row's own summary line. */
+function servicePanel(page: Page, service: "email" | "slack") {
+  return messageServices(page).locator(
+    `[data-service="${service}"] [data-setting-id="${service}"]`,
+  );
 }
 
 test.beforeAll(async () => {
@@ -40,7 +52,7 @@ test.beforeEach(async ({ page }) => {
 
 test("adds another Gmail mailbox without replacing saved accounts", async ({ page }) => {
   await page.goto(`${fixture}?view=settings&tab=email&state=account-setup`);
-  const panel = page.getByRole("region", { name: "Connection" });
+  const panel = servicePanel(page, "email");
   await panel.getByRole("button", { name: "Add account" }).click();
   const address = panel.getByLabel("Email address");
   await address.fill("another@gmail.com");
@@ -62,7 +74,7 @@ for (const theme of themes) {
 
     test(`integrations email accounts and form (${suffix})`, async ({ page }) => {
       await openSettings(page, "email", theme, width);
-      const panel = page.getByRole("region", { name: "Connection" });
+      const panel = servicePanel(page, "email");
       await expect(panel.getByText("work@example.com · Outlook")).toBeVisible();
       await expect(panel.getByText("me@example.org · Gmail")).toBeVisible();
       await capture(page, `a-email-list-${suffix}`);
@@ -71,17 +83,19 @@ for (const theme of themes) {
       await expect(panel.getByRole("button", { name: /Provider: Gmail/ })).toBeVisible();
       await panel.getByLabel("Email address").fill("new.person@example.com");
       await expect(panel.getByRole("button", { name: "Sign in with Google" })).toBeVisible();
-      await expect(
-        panel.getByRole("switch", { name: "Use an app password instead" }),
-      ).toBeVisible();
+      // A known provider keeps the app password fallback and its servers under Advanced.
+      const appPassword = panel.getByRole("switch", { name: "Use an app password instead" });
+      await expect(appPassword).toBeHidden();
       await capture(page, `b-email-form-${suffix}`);
+      await panel.locator("summary").filter({ hasText: "Advanced" }).click();
+      await expect(appPassword).toBeVisible();
       await expect(panel.getByLabel("IMAP server")).toHaveValue("imap.gmail.com");
       await capture(page, `b-email-form-servers-${suffix}`);
     });
 
     test(`integrations slack (${suffix})`, async ({ page }) => {
       await openSettings(page, "slack", theme, width);
-      const panel = page.getByRole("region", { name: "Connection" });
+      const panel = servicePanel(page, "slack");
       await expect(panel.getByText("Acme", { exact: true })).toBeVisible();
       await panel.getByRole("button", { name: "Add workspace" }).click();
       await expect(panel.getByRole("button", { name: "Sign in with Slack" })).toBeVisible();
@@ -93,11 +107,15 @@ for (const theme of themes) {
     test(`services list shows every service at once (${suffix})`, async ({ page }) => {
       // No tab names a service, so every row starts closed.
       await openSettings(page, "none", theme, width);
-      const services = page.getByRole("list", { name: "Services" });
+      const services = messageServices(page);
       await expect(services.locator('[data-service="email"]')).toBeVisible();
       await expect(services.locator('[data-service="slack"]')).toBeVisible();
-      await expect(services.locator('[data-service="discord"]')).toHaveCount(0);
-      await expect(services.locator('[data-service="teams"]')).toHaveCount(0);
+      await expect(page.locator('[data-service="discord"]')).toHaveCount(0);
+      await expect(page.locator('[data-service="teams"]')).toHaveCount(0);
+      // The work services have their own group above the message services.
+      await expect(
+        page.getByRole("list", { name: "Inbox" }).locator('[data-service="github"]'),
+      ).toBeVisible();
       // Every service shows its connection state without opening anything: its action names it.
       await expect(
         services.locator('[data-service="email"]').getByRole("button", { name: "Manage" }),

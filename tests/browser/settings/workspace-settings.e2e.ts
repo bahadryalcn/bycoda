@@ -94,9 +94,13 @@ for (const [theme, width] of [
       await page.reload();
       await expect(toggle).toBeChecked({ checked: !initial });
     }
-    await workspace.getByRole("radio", { name: "Top bar", exact: true }).click();
+    // "Subagent view" offers a "Top bar" option too, so the radio is scoped to its own group.
+    const fileTabsTopBar = workspace
+      .getByRole("radiogroup", { name: "File tabs", exact: true })
+      .getByRole("radio", { name: "Top bar", exact: true });
+    await fileTabsTopBar.click();
     await page.reload();
-    await expect(workspace.getByRole("radio", { name: "Top bar", exact: true })).toBeChecked();
+    await expect(fileTabsTopBar).toBeChecked();
     await expect(workspace.locator("#setting-diff-view")).toHaveCount(0);
 
     await expect(workspace.locator("details, summary")).toHaveCount(0);

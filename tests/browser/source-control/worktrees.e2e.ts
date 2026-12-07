@@ -821,23 +821,29 @@ for (const theme of ["light", "dark"])
         exact: false,
       });
       await expect(notice).toBeVisible();
-      const save = group.getByRole("button", {
+      // The policy's one save bar follows the group as a sibling inside the policy surface.
+      const saveBar = policy.locator('[data-save-bar="workspace-policy"]');
+      await expect(saveBar).toHaveCount(1);
+      const save = saveBar.getByRole("button", {
         name: "Save",
         exact: true,
       });
-      const discard = group.getByRole("button", {
+      const discard = saveBar.getByRole("button", {
         name: "Discard",
         exact: true,
       });
       await expect(save).toBeDisabled();
       await expect(discard).toBeVisible();
       const groupBox = (await group.boundingBox())!;
+      const policyBox = (await policy.boundingBox())!;
       const noticeBox = (await notice.boundingBox())!;
       const saveBox = (await save.boundingBox())!;
       const discardBox = (await discard.boundingBox())!;
-      for (const box of [noticeBox, saveBox, discardBox]) {
-        expect(box.y).toBeGreaterThanOrEqual(groupBox.y - 1);
-        expect(box.y + box.height).toBeLessThanOrEqual(groupBox.y + groupBox.height + 1);
+      expect(noticeBox.y).toBeGreaterThanOrEqual(groupBox.y - 1);
+      expect(noticeBox.y + noticeBox.height).toBeLessThanOrEqual(groupBox.y + groupBox.height + 1);
+      for (const box of [saveBox, discardBox]) {
+        expect(box.y).toBeGreaterThanOrEqual(policyBox.y - 1);
+        expect(box.y + box.height).toBeLessThanOrEqual(policyBox.y + policyBox.height + 1);
       }
       // Save and Discard share one sticky save bar row; its offset from the notice depends on the scroll position.
       expect(Math.abs(saveBox.y - discardBox.y)).toBeLessThan(24);

@@ -100,7 +100,12 @@ for (const theme of ["light", "dark"]) {
       const phoneName = phoneRow.getByText("iPhone 16", { exact: true });
       await expect(phoneName).toBeVisible();
       await expect(root.getByText("Studio Mac desktop", { exact: true })).toHaveCount(0);
-      await expect(root.getByRole("img", { name: "This desktop", exact: true })).toHaveCount(1);
+      // The current desktop carries a visible status label, not an icon-only marker.
+      const thisDesktop = root.getByText("This desktop", { exact: true });
+      await expect(thisDesktop).toHaveCount(1);
+      await expect(thisDesktop).toBeVisible();
+      await expect(thisDesktop).toHaveAttribute("data-status", "done");
+      await expect(root.getByRole("img", { name: "This desktop", exact: true })).toHaveCount(0);
       const activity = phoneRow.getByText(/^Paired /);
       await expect(activity).toHaveAttribute("data-tone", "muted");
       await expect(activity).not.toHaveCSS(

@@ -301,10 +301,10 @@ test("uses the full settings width, distinguishes views and follows configured a
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/usage/usage-budgets.html?page=1&analytics=1");
   await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "false");
-  // Usage fills the shared 80rem Settings column (1280px including its inline padding).
+  // Usage is a wide Settings page: it fills the 76rem column (1216px including its inline padding).
   const analyticsWidth = (await page.locator(".usage-analytics").boundingBox())!.width;
   expect(analyticsWidth).toBeGreaterThan(1000);
-  expect(analyticsWidth).toBeLessThanOrEqual(1280);
+  expect(analyticsWidth).toBeLessThanOrEqual(1216);
   const colors = () =>
     page
       .locator('[data-usage-chart="trend"]')
