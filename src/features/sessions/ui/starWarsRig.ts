@@ -38,8 +38,8 @@ export type StarWarsRig = {
 const rigs = new Map<StarWarsIdentity, StarWarsRig>();
 let loading: Promise<void> | undefined;
 const SIZE = 2;
-// Bundled imports work with the desktop's restricted connect-src policy as well as Vite.
-const sources = import.meta.glob<string>("/public/crew/star-wars/*.svg", {
+// File-relative glob works regardless of Vite's `root` (`apps/desktop` vs repo root) and CSP.
+const sources = import.meta.glob<string>("../../../../public/crew/star-wars/*.svg", {
   query: "?raw",
   import: "default",
 });
@@ -91,7 +91,7 @@ export function loadStarWarsRigs(): Promise<void> {
   loading ??= Promise.all(
     STAR_WARS_ARTWORK.map(async ({ id }) => {
       if (rigs.has(id)) return;
-      const loadSource = sources[`/public/crew/star-wars/${id}.svg`];
+      const loadSource = sources[`../../../../public/crew/star-wars/${id}.svg`];
       if (!loadSource) throw new Error(`Cannot load ${id} artwork`);
       const source = new DOMParser().parseFromString(await loadSource(), "image/svg+xml");
       if (source.querySelector("parsererror")) throw new Error(`Invalid ${id} artwork`);

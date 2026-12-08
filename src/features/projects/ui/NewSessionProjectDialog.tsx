@@ -1,21 +1,21 @@
 import { useRef, useState } from "react";
 import { useT } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
-import { projectKey, projectName } from "../../../shared/lib/paths";
+import { projectKey, projectName, sameProjectPath } from "../../../shared/lib/paths";
 import { StandaloneChat } from "../../../shared/ui/icons";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal } from "../../../shared/ui/Modal";
 import { PopoverSearchHeader } from "../../../shared/ui/PopoverSearchHeader";
+import { ShortcutKbd } from "../../../shared/ui/ShortcutKbd";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { Text } from "../../../shared/ui/Text";
 import { PickerList, filterPickerOptions, usePickerList } from "../../../shared/ui/picker";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
+import { useProjectPlaces } from "../hooks/useProjectPlaces";
 import { useTabGroupLogos } from "../hooks/useTabGroupLogos";
-import { isRemoteProjectPath, type RecentProject } from "../model/recents";
+import { type RecentProject } from "../model/recents";
 import { projectDisplayNameFrom, useProjectLabels } from "../model/projectNames";
 import { PROJECT_WINDOW_THRESHOLD, ProjectOptionIcon } from "./ProjectOptionIcon";
-import {
-  duplicateProjectNames,
-  isDuplicateProjectName,
-  parentFolderLabel,
-} from "./projectIdentity";
 import {
   resolveTabGroupColor,
   resolveTabGroupMascot,
@@ -47,10 +47,12 @@ async function runPick(
 /** An explicit project choice, including the current project, before creating a chat. */
 export function NewSessionProjectDialog({
   projects,
+  currentProject,
   onPick,
   onClose,
 }: {
   projects: readonly RecentProject[];
+  currentProject?: string;
   onPick: (path: string) => void | Promise<void>;
   onClose: () => void;
 }) {
@@ -64,10 +66,7 @@ export function NewSessionProjectDialog({
   const colors = useTabGroupColors();
   const customColors = useTabGroupCustomColors();
   const mascots = useTabGroupMascots();
-  // Show path context only when it distinguishes projects with the same title.
-  const duplicates = duplicateProjectNames(
-    projects.map(({ path }) => ({ path, name: projectDisplayNameFrom(path, labels) })),
-  );
+  const places = useProjectPlaces(projects.map(({ path }) => path));
   const choices = [
     {
       value: NO_PROJECT_CWD,
@@ -79,14 +78,20 @@ export function NewSessionProjectDialog({
       const key = projectKey(path);
       const seed = projectName(path);
       const title = projectDisplayNameFrom(path, labels);
+      const parsed = parseRemotePath(path);
+      const place = places.placeOf(path);
+      const folderPath = parsed ? parsed.hostPath : path;
+      const isCurrent = Boolean(
+        currentProject &&
+        currentProject !== NO_PROJECT_CWD &&
+        sameProjectPath(path, currentProject),
+      );
       return {
         value: path,
         title,
-        description: isDuplicateProjectName(duplicates, title)
-          ? isRemoteProjectPath(path)
-            ? `${t("Remote")} · ${path}`
-            : parentFolderLabel(path) || path
-          : undefined,
+        description: [isCurrent ? t("Current") : null, place.computer, folderPath]
+          .filter(Boolean)
+          .join(" · "),
         icon: (
           <ProjectOptionIcon
             project={key}
@@ -111,11 +116,12 @@ export function NewSessionProjectDialog({
     });
   };
   const picker = usePickerList({
-    options: filterPickerOptions(choices, query, undefined, ({ value }) =>
-      value === NO_PROJECT_CWD
-        ? undefined
-        : `${isRemoteProjectPath(value) ? t("Remote") : t("Local")} · ${value}`,
-    ),
+    options: filterPickerOptions(choices, query, undefined, ({ value }) => {
+      if (value === NO_PROJECT_CWD) return undefined;
+      const parsed = parseRemotePath(value);
+      const place = places.placeOf(value);
+      return `${place.computer} ${parsed ? parsed.hostPath : value}`;
+    }),
     value: null,
     onChange: (path) => void pick(path),
     loop: true,
@@ -127,40 +133,68 @@ export function NewSessionProjectDialog({
     <Modal
       padding="none"
       title={t("New session in")}
-      size="md"
+      size="lg"
       motion="none"
       onClose={() => {
         if (!pending.current) onClose();
       }}
       initialFocus="input"
     >
-      <div className="flex min-h-0 flex-col p-2">
-        <PopoverSearchHeader
-          label={t("Search projects")}
-          value={query}
-          onValueChange={setQuery}
-          disabled={busy}
-          {...picker.searchProps}
-        />
-        <PickerList
-          label={t("New session in")}
-          controller={picker}
-          query={query}
-          checkPlacement="none"
-          disabled={busy}
-          loading={busy}
-          loadingLabel={t("Creating session…")}
-          error={
-            error ? (
-              <InlineError inset="row" details={error}>
-                {t("Could not create session.")}
-              </InlineError>
-            ) : null
-          }
-          emptyLabel={t("No projects found")}
-          windowed={projects.length > PROJECT_WINDOW_THRESHOLD}
-          className="max-h-[min(360px,50vh)]"
-        />
+      <div className="flex min-h-0 flex-col">
+        <div className="flex min-h-0 flex-col p-2">
+          <PopoverSearchHeader
+            label={t("Search projects")}
+            value={query}
+            onValueChange={setQuery}
+            disabled={busy}
+            {...picker.searchProps}
+          />
+          <PickerList
+            label={t("New session in")}
+            controller={picker}
+            query={query}
+            checkPlacement="none"
+            disabled={busy}
+            loading={busy}
+            loadingLabel={t("Creating session…")}
+            error={
+              error ? (
+                <InlineError inset="row" details={error}>
+                  {t("Could not create session.")}
+                </InlineError>
+              ) : null
+            }
+            emptyLabel={t("No projects found")}
+            windowed={projects.length > PROJECT_WINDOW_THRESHOLD}
+            className="max-h-[min(420px,56vh)]"
+          />
+        </div>
+        <div
+          {...surfaceAttributes(
+            { frame: "pane", edge: "top" },
+            "flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2",
+          )}
+        >
+          <span className="inline-flex items-center gap-1">
+            <ShortcutKbd size="xs">↑</ShortcutKbd>
+            <ShortcutKbd size="xs">↓</ShortcutKbd>
+            <Text as="span" size="caption" tone="muted">
+              {t("Navigate")}
+            </Text>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <ShortcutKbd size="xs">Enter</ShortcutKbd>
+            <Text as="span" size="caption" tone="muted">
+              {t("Select")}
+            </Text>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <ShortcutKbd size="xs">Esc</ShortcutKbd>
+            <Text as="span" size="caption" tone="muted">
+              {t("Close")}
+            </Text>
+          </span>
+        </div>
       </div>
     </Modal>
   );

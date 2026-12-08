@@ -12,8 +12,12 @@ const cwd = "G:/Projects/Acme/UI DEVELOPMENTS/ui-tests";
 const directory = `${cwd}/investor-deck`;
 const name = "Acme-Observer-Yatirimci-Sunumu";
 const indexed = { name: "indexed.ts", path: `${cwd}/src/indexed.ts`, relative: "src/indexed.ts" };
+const testFiles = ["note", "question", "model-chip", "new-chat", "editor", "composer"].map(
+  (name) => `src/features/workspace/${name}.test.ts`,
+);
 const existing = new Set([
   ...["html", "pdf", "docx"].map((extension) => `${directory}/${name}.${extension}`),
+  ...testFiles.map((path) => `${cwd}/${path}`),
   indexed.path,
 ]);
 const query = new URLSearchParams(location.search);
@@ -99,6 +103,7 @@ const text = [
   "- `missing.pdf`",
   "- [missing.docx](missing.docx)",
   "- `missing.zip`",
+  `- \`pnpm test -- ${testFiles.join(" ")}\``,
 ].join("\n");
 
 function Fixture() {

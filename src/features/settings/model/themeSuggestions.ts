@@ -7,10 +7,12 @@ import {
 } from "./backgroundGradient";
 import { sanitizeCustomFontName } from "./fontPreference";
 import {
+  DEFAULT_LIVE_BACKGROUND_SCENE,
   THEME_FIELD_GROUPS,
   sanitizeThemeGroup,
   resolveThemeTypography,
   type ThemeBackground,
+  type ThemeBackgroundMode,
   type ThemeChat,
   type ThemeImage,
   type ThemeInterface,
@@ -217,8 +219,55 @@ function hslOf(hex: string): {
   return { hue: (h * 60 + 360) % 360, saturation, lightness };
 }
 
+function withoutLiveScene(background: ThemeBackground | undefined): ThemeBackground {
+  const { liveIntensity: _liveIntensity, ...rest } = background ?? {};
+  return { ...rest, liveScene: "none" };
+}
+
+function withoutImage(suggestion: ThemeSuggestion): ThemeSuggestion {
+  const { imagePrompt: _imagePrompt, image: _image, ...rest } = suggestion;
+  return rest;
+}
+
+/**
+ * Enforces the chosen background mode and mutual exclusion so a look never combines a background
+ * image with an animated live scene.
+ */
+export function enforceThemeBackgroundMode(
+  suggestion: ThemeSuggestion,
+  mode: ThemeBackgroundMode = "auto",
+): ThemeSuggestion {
+  switch (mode) {
+    case "image":
+      return { ...suggestion, background: withoutLiveScene(suggestion.background) };
+    case "live": {
+      const cleaned = withoutImage(suggestion);
+      const scene =
+        cleaned.background?.liveScene && cleaned.background.liveScene !== "none"
+          ? cleaned.background.liveScene
+          : DEFAULT_LIVE_BACKGROUND_SCENE;
+      return {
+        ...cleaned,
+        background: { ...cleaned.background, liveScene: scene },
+      };
+    }
+    case "none": {
+      const cleaned = withoutImage(suggestion);
+      return { ...cleaned, background: withoutLiveScene(cleaned.background) };
+    }
+    case "auto":
+      if (suggestion.imagePrompt) {
+        return { ...suggestion, background: withoutLiveScene(suggestion.background) };
+      }
+      return suggestion;
+  }
+}
+
 /** Validates one model or client entry; `null` drops it. Numbers are clamped, text is cut. */
-export function normalizeThemeSuggestion(input: unknown): ThemeSuggestion | null {
+export function normalizeThemeSuggestion(
+  input: unknown,
+  backgroundMode?: ThemeBackgroundMode,
+): ThemeSuggestion | null {
   if (!input || typeof input !== "object") return null;
   const value = input as Record<string, unknown>;
   const name = typeof value.name === "string" ? value.name.trim() : "";
@@ -226,7 +275,7 @@ export function normalizeThemeSuggestion(input: unknown): ThemeSuggestion | null
   if (!name || typeof hue !== "number" || !Number.isFinite(hue)) return null;
   if (typeof saturation !== "number" || !Number.isFinite(saturation)) return null;
   if (typeof accent !== "string" || !ACCENT_PATTERN.test(accent)) return null;
-  return {
+  const suggestion: ThemeSuggestion = {
     name: truncateGraphemes(name, THEME_SUGGESTION_NAME_MAX),
     hue: clamp(Math.round(hue), THEME_HUE_MIN, THEME_HUE_MAX),
     saturation: clamp(
@@ -237,10 +286,15 @@ export function normalizeThemeSuggestion(input: unknown): ThemeSuggestion | null
     accent: accent.toLowerCase(),
     ...optionalThemeFields(value),
   };
+  return enforceThemeBackgroundMode(suggestion, backgroundMode ?? "auto");
 }
 
 /** Accepts `[...]` or `{ "suggestions": [...] }`, keeps valid entries, at most three. */
-export function parseThemeSuggestions(input: unknown, motionOnly = false): ThemeSuggestion[] {
+export function parseThemeSuggestions(
+  input: unknown,
+  motionOnly = false,
+  backgroundMode?: ThemeBackgroundMode,
+): ThemeSuggestion[] {
   const list = Array.isArray(input)
     ? input
     : input &&
@@ -254,6 +308,7 @@ export function parseThemeSuggestions(input: unknown, motionOnly = false): Theme
         motionOnly && entry && typeof entry === "object"
           ? { ...entry, hue: 0, saturation: 0, accent: themePalette.accent }
           : entry,
+        motionOnly ? undefined : backgroundMode,
       ),
     )
     .filter((entry): entry is ThemeSuggestion => entry !== null)

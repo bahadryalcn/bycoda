@@ -16029,5 +16029,9 @@
   "Add column": "Sütun ekle",
   "Double-click a cell to edit": "Düzenlemek için bir hücreye çift tıklayın",
   "Switch file view to light mode": "Dosya görünümünü açık moda geçir",
-  "Switch file view to dark mode": "Dosya görünümünü koyu moda geçir"
+  "Switch file view to dark mode": "Dosya görünümünü koyu moda geçir",
+  "Working mascot": "Çalışma maskotu",
+  "Follow agent crew": "Agent ekibini takip et",
+  "Choose the walking character in the active session bar. Follow agent crew uses the crew theme while Agent crew is on.": "Aktif oturum çubuğundaki yürüyen karakteri seçin. Agent ekibini takip et, Agent ekibi açıkken ekip temasını kullanır.",
+  "Change live background": "Canlı arka planı değiştir"
 }

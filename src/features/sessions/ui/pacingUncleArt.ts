@@ -3,7 +3,7 @@ import type { Canvas2D } from "../../../shared/lib/canvas-worker/types";
 import type { CrewTheme } from "../../settings";
 import { drawPacingAgent } from "./pacingAgentArt";
 import { drawPacingDroid } from "./pacingDroidArt";
-import { drawPacingEnt } from "./pacingEntArt";
+import { drawPacingGollum } from "./pacingGollumArt";
 import {
   blinking,
   facing,
@@ -344,7 +344,7 @@ const character: PacingWalker = (ctx, x, baseline, scale, p, look) => {
 
 const WALKERS: Record<CrewTheme, PacingWalker> = {
   classic: character,
-  lotr: drawPacingEnt,
+  lotr: drawPacingGollum,
   matrix: drawPacingAgent,
   "star-wars": drawPacingDroid,
 };
@@ -398,8 +398,10 @@ function frameOf(p: PacingPose, t: number, theme: CrewTheme) {
   const phase = p.walk ? Math.round(p.phase / step) % PHASE_BINS : 0;
   const gesture = p.act === undefined ? -1 : Math.round(p.act * GESTURE_SECONDS * PACING_FPS);
   const dir = Math.round(p.dir * 4) / 4;
-  // Only eyes that are on screen blink: front views, and the droid's and the Agent's side lenses.
-  const blink = blinking(t) && (gesture >= 0 || theme === "star-wars" || theme === "matrix");
+  // Only eyes that are on screen blink: front views, and side-visible eyes/lenses.
+  const blink =
+    blinking(t) &&
+    (gesture >= 0 || theme === "star-wars" || theme === "matrix" || theme === "lotr");
   // The idle uncle counts beads only while standing sideways, not mid-turn.
   const counting = theme === "classic" && !p.walk && gesture < 0 && Math.abs(dir) === 1;
   const count = counting ? Math.floor(t * 4) % 12 : 0;
@@ -415,7 +417,7 @@ function frameOf(p: PacingPose, t: number, theme: CrewTheme) {
 }
 
 /**
- * Draws the crew theme's walker: the tespih uncle, an Ent, a suited Agent or a protocol droid.
+ * Draws the crew theme's walker: the tespih uncle, Gollum, a suited Agent or a protocol droid.
  * Frames that match the canvas's current picture leave it untouched.
  */
 export function drawPacingUncle(

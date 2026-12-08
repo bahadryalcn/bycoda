@@ -12,6 +12,7 @@ import {
 import { perform as dwarf } from "./dwarfMotion";
 import { perform as elf } from "./elfMotion";
 import { perform as gandalf } from "./gandalfMotion";
+import { perform as gollum } from "./gollumMotion";
 import { perform as hobbit } from "./hobbitMotion";
 import { perform as nazgul } from "./nazgulMotion";
 import { perform as orc } from "./orcMotion";
@@ -21,6 +22,7 @@ const PERFORMERS: Record<LotrIdentity, LotrPerformer> = {
   dwarf,
   elf,
   gandalf,
+  gollum,
   hobbit,
   nazgul,
   orc,

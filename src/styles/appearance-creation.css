@@ -10,7 +10,10 @@
   gap: 1rem;
 }
 .ai-studio-composer {
-  gap: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 0.75rem;
 }
 .studio-creation,
 .studio-inputs,
@@ -28,16 +31,22 @@
   position: sticky;
   inset-block-start: 0;
   z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2, 0.5rem);
   padding-block-end: var(--ui-space-2, 0.5rem);
 }
 .studio-kind {
-  justify-self: start;
+  flex: none;
   max-inline-size: 100%;
 }
 @media (width >= 48rem) {
   .studio-creation[data-kind="themes"] {
-    grid-template-columns: minmax(17rem, 2fr) minmax(0, 3fr);
-    gap: var(--ui-space-5, 1.25rem);
+    grid-template-columns: minmax(18rem, 2fr) minmax(0, 3fr);
+    align-items: stretch;
+    gap: var(--ui-space-4, 1rem);
   }
 }
 .theme-review-canvas {
@@ -53,6 +62,7 @@
 }
 .ai-studio-bar,
 .ai-studio-config,
+.ai-studio-actions,
 .design-studio-actions {
   display: flex;
   flex-wrap: wrap;
@@ -61,8 +71,17 @@
   min-inline-size: 0;
 }
 .ai-studio-bar {
-  align-items: flex-end;
-  justify-content: space-between;
+  margin-block-start: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.625rem;
+  padding-block-start: 0.5rem;
+  border-block-start: 1px solid var(--color-stroke);
+}
+.ai-studio-actions {
+  margin-inline-start: 0;
+  inline-size: 100%;
 }
 .design-studio-grid {
   display: grid;
@@ -73,8 +92,9 @@
 .design-studio-preview {
   position: relative;
   display: grid;
+  flex: 1;
   place-items: center;
-  aspect-ratio: 16 / 10;
+  min-block-size: 15rem;
   min-inline-size: 0;
   overflow: clip;
   isolation: isolate;

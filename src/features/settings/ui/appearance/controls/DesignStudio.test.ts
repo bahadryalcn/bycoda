@@ -108,3 +108,14 @@ it("opens Activity directly from the job toast", async () => {
   );
   expect(document.querySelector("textarea")).toBeNull();
 });
+
+it("shows upfront Background mode and Image provider controls for theme generation", async () => {
+  await render("themes");
+  expect(document.querySelector('button[aria-label="Background: Auto"]')).toBeTruthy();
+  expect(
+    document.querySelector('button[aria-label="Image provider: Codex ImageGen"]'),
+  ).toBeTruthy();
+  await act(async () => writeGeneratorValue("backgroundMode", "live", "auto"));
+  expect(document.querySelector('button[aria-label="Background: Live"]')).toBeTruthy();
+  expect(document.querySelector('button[aria-label^="Image provider"]')).toBeNull();
+});

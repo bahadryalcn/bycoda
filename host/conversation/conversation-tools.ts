@@ -340,7 +340,14 @@ export const CONVERSATION_TOOLS = {
         "Optional exact domain, such as sessions, providers or browser. Use query for free-text discovery; omit family when unsure.",
     },
     cursor: { type: "string", minLength: 1, maxLength: 200 },
-    limit: { type: "integer", minimum: 1, maximum: 20 },
+    // No maximum: models often ask for 50 or 100, and a page size is only a hint, so the
+    // handler caps it at 20 instead of failing the call.
+    limit: {
+      type: "integer",
+      minimum: 1,
+      description:
+        "Optional page size of at least 1; larger values are capped at 20. Omit to use the default; follow nextCursor for more.",
+    },
   }),
   "tools.describe": object(
     {
@@ -360,7 +367,12 @@ export const CONVERSATION_TOOLS = {
   "tools.status": object({
     ids: { type: "array", minItems: 1, maxItems: 20, items: string },
     cursor: { type: "string", minLength: 1, maxLength: 200 },
-    limit: { type: "integer", minimum: 1, maximum: 20 },
+    limit: {
+      type: "integer",
+      minimum: 1,
+      description:
+        "Optional page size of at least 1; larger values are capped at 20. Omit to use the default; follow nextCursor for more.",
+    },
   }),
   "tools.selfCheck": object({
     cursor: { type: "string", minLength: 1, maxLength: 200 },
@@ -1126,8 +1138,15 @@ function validate(schema: any, value: any, path: string): void {
         throw new Error("Object exceeds the management input limit.");
       return;
     }
-    if (Object.keys(value).some((key) => !Object.hasOwn(schema.properties, key)))
-      throw new Error(`${path}: unknown or protected field. Identity is assigned by the host.`);
+    if (Object.keys(value).some((key) => !Object.hasOwn(schema.properties, key))) {
+      const allowedFields = Object.keys(schema.properties);
+      const allowedHint = allowedFields.length
+        ? ` Allowed fields: ${allowedFields.join(", ")}.`
+        : " This action takes no fields.";
+      throw new Error(
+        `${path}: unknown or protected field. Identity is assigned by the host.${allowedHint}`,
+      );
+    }
     for (const key of schema.required ?? [])
       if (!Object.hasOwn(value, key)) throw new Error(`Missing ${key} at ${path}.`);
     for (const key of Object.keys(value))

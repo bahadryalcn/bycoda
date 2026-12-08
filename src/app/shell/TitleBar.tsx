@@ -1145,6 +1145,8 @@ function TitleBarComponent({
   };
 
   const railClosed = !projectRailOpen;
+  // The compact icon rail still keeps Inbox, Notes and Settings on screen at the left edge.
+  const railHidden = !projectRailOpen && !compactProjectRail;
   const SidebarIcon = projectRailOpen
     ? SidebarFull
     : sessionSidebarOpen
@@ -1165,7 +1167,7 @@ function TitleBarComponent({
   // Changes. Without a project that sidebar is gone, so the picker stays here.
   const showProjectButton = railClosed && Boolean(onSelectProject) && !showCurrentProject;
   const showTrailingActions =
-    (projectless && railClosed && Boolean(onOpenInbox || onOpenNotes || onOpenSettings)) ||
+    (projectless && railHidden && Boolean(onOpenInbox || onOpenNotes || onOpenSettings)) ||
     (!sessionSidebarOpen && !projectless);
   const showLayoutControl = Boolean(layout);
   // The bar that spans the window is on screen in every view, so it hosts the window-wide
@@ -1203,14 +1205,14 @@ function TitleBarComponent({
         ) : null}
         {showTrailingActions ? (
           <div className="flex items-center gap-0.5 px-2">
-            {projectless && railClosed && onOpenInbox ? (
+            {projectless && railHidden && onOpenInbox ? (
               <WorkspaceFeatureGate id="inbox">
                 <IconButton label={t("Inbox")} command="App: Open Inbox" onClick={onOpenInbox}>
                   <Inbox className="icon-sm" strokeWidth={1.75} />
                 </IconButton>
               </WorkspaceFeatureGate>
             ) : null}
-            {projectless && railClosed && onOpenNotes ? (
+            {projectless && railHidden && onOpenNotes ? (
               <IconButton label={t("Notes")} command="App: Open Notes" onClick={onOpenNotes}>
                 <StickyNote className="icon-sm" strokeWidth={1.75} />
               </IconButton>
@@ -1225,7 +1227,7 @@ function TitleBarComponent({
                 </IconButton>
               </>
             ) : null}
-            {!projectRailOpen && !showCurrentProject && onOpenSettings ? (
+            {railHidden && !showCurrentProject && onOpenSettings ? (
               <IconButton label={t("Settings")} command="App: Settings" onClick={onOpenSettings}>
                 <Settings className="icon-sm" strokeWidth={1.75} />
               </IconButton>

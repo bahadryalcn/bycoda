@@ -127,7 +127,7 @@ describe("ActivityDock", () => {
       blocks: [user],
       delegatedAgents: [row("a", { inline: true }), row("b", { inline: true })],
     });
-    expect(container.querySelector('[data-dock-figure="agents"]')?.textContent).toBe("2");
+    expect(container.querySelectorAll('[data-avatar-stack-item="active"]')).toHaveLength(2);
     expect(dock()?.hasAttribute("data-dock-subagents")).toBe(true);
     act(() => container.querySelector<HTMLButtonElement>("[data-dock-toggle]")?.click());
     expect(container.querySelectorAll("[data-dock-agent]")).toHaveLength(2);
@@ -142,20 +142,64 @@ describe("ActivityDock", () => {
       "Round 2",
     );
   });
-  it("shows figures beside one disclosure that points toward its opening direction", () => {
-    render({ sessionId: "info-card", busy: true, blocks: [user, agent] });
+  it("shows provider avatar stack beside one full-row disclosure that points toward its opening direction", () => {
+    render({ sessionId: "info-card", harness: "claude", busy: true, blocks: [user, agent] });
     const toggle = container.querySelector<HTMLButtonElement>("[data-dock-toggle]")!;
-    expect(container.querySelector('[data-dock-figure="agents"]')?.textContent).toBe("1");
-    // The figures show no words; the list's one trigger reads them out and stays focusable.
+    expect(container.querySelectorAll('[data-avatar-stack-item="active"]')).toHaveLength(1);
+    expect(container.querySelector("[data-avatar-stack] img")?.getAttribute("src")).toBe(
+      HARNESS_ICONS.claude,
+    );
+    // The stack shows provider marks; the full-row trigger reads counts out and stays focusable.
     expect(toggle.getAttribute("aria-label")).toContain("Background work, 1 subagent running");
     expect(toggle.getAttribute("tabindex")).not.toBe("-1");
     expect(container.querySelectorAll("[aria-expanded]")).toHaveLength(1);
-    const arrow = () => container.querySelector("[data-dock-toggle] svg");
+    const arrow = () => container.querySelector("[data-dock-chevron]");
     expect(arrow()?.classList.contains("rotate-180")).toBe(false);
     expect(container.querySelector('[aria-label="Background work"]')).toBeNull();
     act(() => toggle.click());
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(arrow()?.classList.contains("rotate-180")).toBe(true);
+  });
+
+  it("places silent monochrome avatars on the right while Working with only finished subagents and opens standard docked list when idle", () => {
+    const finished = [
+      {
+        blockId: "delegated:f1",
+        sessionId: "f1",
+        harness: "claude" as const,
+        name: "Audit 1",
+        model: "Sonnet",
+        kind: "agent" as const,
+        status: "done" as const,
+        detail: "",
+      },
+      {
+        blockId: "delegated:f2",
+        sessionId: "f2",
+        harness: "codex" as const,
+        name: "Audit 2",
+        model: "GPT-6.2-Sol",
+        kind: "agent" as const,
+        status: "done" as const,
+        detail: "",
+      },
+    ];
+    render({
+      sessionId: "silent-right",
+      harness: "antigravity",
+      busy: true,
+      blocks: [user],
+      sessionSubagents: finished,
+    });
+    expect(dock()?.getAttribute("data-activity-dock")).toBe("working");
+    expect(dock()?.hasAttribute("data-dock-subagents")).toBe(true);
+    // No active subagents: silent monochrome avatar stack sits on the right controls cluster.
+    const stack = container.querySelector("[data-dock-controls] [data-avatar-stack]");
+    expect(stack).not.toBeNull();
+    expect(stack?.querySelectorAll('[data-avatar-stack-item="silent"]')).toHaveLength(2);
+    expect(stack?.querySelectorAll('[data-avatar-stack-item="active"]')).toHaveLength(0);
+    act(() => container.querySelector<HTMLButtonElement>("[data-dock-toggle]")?.click());
+    expect(container.querySelectorAll("[data-dock-agent]")).toHaveLength(2);
   });
 
   it("keeps the disclosure for advisor rows, which are listed but never counted", () => {
@@ -201,11 +245,13 @@ describe("ActivityDock", () => {
       ],
     });
     const figure = (key: string) => container.querySelector(`[data-dock-figure="${key}"]`);
-    expect(figure("agents")?.textContent).toBe("1");
+    expect(container.querySelectorAll('[data-avatar-stack-item="active"]')).toHaveLength(2);
     expect(figure("commands")?.textContent).toBe("1");
     expect(figure("waiting")?.textContent).toBe("1");
     expect(figure("waiting")?.getAttribute("data-tone")).toBe("feature");
-    expect(figure("agents")?.closest(".activity-dock-summary")).not.toBeNull();
+    expect(
+      container.querySelector("[data-avatar-stack]")?.closest(".activity-dock-summary"),
+    ).not.toBeNull();
     expect(visibleSessionTestText(dock())).not.toContain("background");
 
     // A waiting dock lets the figures speak; its sentence stays for the live region.

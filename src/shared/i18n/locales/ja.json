@@ -16029,5 +16029,9 @@
   "Add column": "列を追加",
   "Double-click a cell to edit": "セルをダブルクリックして編集",
   "Switch file view to light mode": "ファイル表示をライトモードに切り替え",
-  "Switch file view to dark mode": "ファイル表示をダークモードに切り替え"
+  "Switch file view to dark mode": "ファイル表示をダークモードに切り替え",
+  "Working mascot": "作業マスコット",
+  "Follow agent crew": "エージェントクルーに合わせる",
+  "Choose the walking character in the active session bar. Follow agent crew uses the crew theme while Agent crew is on.": "アクティブなセッションバーで歩くキャラクターを選択します。エージェントクルーがオンの間はそのテーマに従います。",
+  "Change live background": "ライブ背景を変更"
 }

@@ -2,6 +2,8 @@ export {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   PROVIDER_ACCOUNT_PROVIDERS,
   providerAccounts,
+  providerAccountExists,
+  hasAuthoritativeProviderAccounts,
   providerAccountsStorageRevision,
   supportsProviderAccounts,
   defaultProviderAccountId,

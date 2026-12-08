@@ -12,6 +12,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } fro
 import { loginHarness } from "../../../integrations/harness/core/auth";
 
 import { HARNESS_TITLE, type HarnessId } from "../../sessions";
+import { cleanupRemovedProviderAccount } from "../../model-routing/public/delegation";
 
 import {
   newProviderAccount,
@@ -334,6 +335,9 @@ export function ProviderAccountsSettings({
       clearCachedRateLimits(account.provider, account.id);
       setVersion((value) => value + 1);
       removeProviderAccount(account.provider, account.id);
+      void cleanupRemovedProviderAccount(account.provider, account.id).catch((caught) =>
+        console.warn("Cleaning up removed provider account settings failed", caught),
+      );
       if (editor?.provider === account.provider && editor.accountId === account.id) {
         setEditor(null);
       }

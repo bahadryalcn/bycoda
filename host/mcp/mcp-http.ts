@@ -124,8 +124,20 @@ const PROJECT_CREDENTIAL_METHODS = new Set([
  * MCP tool deadline (300 s, conversationToolsBridge.ts). */
 const SESSION_RPC_TIMEOUT_MS = 120_000;
 const LOG_WAIT_RPC_TIMEOUT_MS = 245_000;
-/** Owner approval actions can wait for the 240 s desktop relay deadline. */
-const OWNER_WAIT_ACTIONS = new Set(["logs.wait", "secrets.request", "mcp.apply", "mcp.setEnabled"]);
+/** Wait and owner-approval actions can run up to the 240 s wait/desktop-relay deadline. */
+const OWNER_WAIT_ACTIONS = new Set([
+  "agents.wait",
+  "browser.recording.stop",
+  "liveStream.obsStream",
+  "logs.wait",
+  "mcp.apply",
+  "mcp.setEnabled",
+  "secrets.request",
+  "servers.ssh.execute",
+  "tasks.delete",
+  "tasks.notes.resolve",
+  "tasks.transfer",
+]);
 export const sessionRpcTimeoutMs = (action: string): number =>
   OWNER_WAIT_ACTIONS.has(action) ? LOG_WAIT_RPC_TIMEOUT_MS : SESSION_RPC_TIMEOUT_MS;
 const LOADING_SET_INPUT = z.object({

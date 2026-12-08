@@ -1,3 +1,4 @@
+import { isKnownFileType, splitFileLocation } from "../../../shared/lib/fileReferenceKind";
 import { resolveWorkspaceFileReference } from "../../../shared/lib/paths";
 
 type MarkdownNode = {
@@ -57,6 +58,35 @@ function fileCitationNodes(value: string, cwd?: string): MarkdownNode[] {
   return nodes;
 }
 
+// Keep one inline code span for a standalone path, including unquoted names with spaces.
+function inlineFileArgumentNodes(node: MarkdownNode, cwd?: string): MarkdownNode[] {
+  const value = node.value ?? "";
+  if (value.length > 4096 || !/\s/.test(value)) return [node];
+
+  const paths = Array.from(value.matchAll(/(?:"([^"]+)"|'([^']+)'|(\S+))(?=\s|$)/g))
+    .map((match) => ({
+      path: match[1] ?? match[2] ?? match[3],
+      start: match.index + (match[3] === undefined ? 1 : 0),
+    }))
+    .filter(({ path }) => {
+      if (/^[-'"]|[=*?<>|;&]/.test(path)) return false;
+      return (
+        isKnownFileType(splitFileLocation(path).name) && !!resolveWorkspaceFileReference(path, cwd)
+      );
+    });
+  if (paths.length < 2) return [node];
+
+  const nodes: MarkdownNode[] = [];
+  let offset = 0;
+  for (const { path, start } of paths) {
+    if (start > offset) nodes.push({ type: "text", value: value.slice(offset, start) });
+    nodes.push({ type: "inlineCode", value: path });
+    offset = start + path.length;
+  }
+  if (offset < value.length) nodes.push({ type: "text", value: value.slice(offset) });
+  return nodes;
+}
+
 /** Normalize local file links before URL sanitizing; keep all other URLs intact. */
 export function remarkWorkspaceFileLinks({
   cwd,
@@ -69,6 +99,7 @@ export function remarkWorkspaceFileLinks({
   function visit(node: MarkdownNode) {
     if (node.type !== "link" && node.type !== "linkReference" && node.children) {
       node.children = node.children.flatMap((child) => {
+        if (child.type === "inlineCode") return inlineFileArgumentNodes(child, cwd);
         if (child.type !== "text" || !child.value) return [child];
         // Standalone path lines are common in agent replies, including Windows
         // paths containing spaces. Leave ordinary prose and web URLs untouched.

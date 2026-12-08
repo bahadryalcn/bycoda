@@ -7,7 +7,11 @@ import {
   EMPTY_MODEL_ROUTING,
   type ModelRoutingState,
 } from "../../../shared/model/host-contracts/model-routing";
-import { startDelegationProfileSync, syncDelegationProfile } from "./delegationProfileSync";
+import {
+  cleanupRemovedProviderAccount,
+  startDelegationProfileSync,
+  syncDelegationProfile,
+} from "./delegationProfileSync";
 import {
   loadGlobalSessionDefaults,
   saveGlobalSessionDefaults,
@@ -15,7 +19,14 @@ import {
   accountSessionDefaults,
   providerSessionDefaults,
 } from "../../sessions/public/providerSessionDefaults";
-import { setProjectSessionDefaults } from "../../sessions/public/projectProviders";
+import {
+  loadOwnProjectProviderSettings,
+  setProjectDefaultProvider,
+  setProjectProviderAccount,
+  setProjectSessionDefaults,
+} from "../../sessions/public/projectProviders";
+import { saveProviderAccount, removeProviderAccount } from "../../providers/model/providerAccounts";
+import { encodeAdvisor, encodeSubagents } from "../../../shared/model/host-contracts/delegation";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 vi.mock("../../automations/model/machineSnapshot", () => ({ machineCapabilities: vi.fn() }));
@@ -183,4 +194,151 @@ it("startup waits for capability, then refreshes Host changes while Settings sta
     vi.clearAllTimers();
     vi.useRealTimers();
   }
+});
+
+it("removes deleted account references across local defaults, projects, and Host routing", async () => {
+  const keptSub = { harness: "codex" as const, model: "codex:gpt-6-luna" };
+  const removedHaiku = {
+    harness: "claude" as const,
+    model: "claude:haiku-5-5",
+    providerAccountId: "account-removed",
+  };
+  const removedSonnet = {
+    harness: "claude" as const,
+    model: "claude:sonnet-5-5",
+    providerAccountId: "account-removed",
+  };
+  const keptAdvisor = {
+    harness: "claude" as const,
+    model: "claude:opus-5-5",
+    providerAccountId: "account-kept",
+  };
+  const removedAdvisor = {
+    harness: "claude" as const,
+    model: "claude:opus-5-5",
+    providerAccountId: "account-removed",
+  };
+
+  saveProviderAccount({ id: "account-kept", provider: "claude", label: "Personal" });
+  saveProviderAccount({ id: "account-removed", provider: "claude", label: "Old Work" });
+  removeProviderAccount("claude", "account-removed");
+
+  saveGlobalSessionDefaults("antigravity", {
+    extras: {
+      crossSubagents: encodeSubagents([keptSub, removedHaiku, removedSonnet])!,
+      crossAdvisor: encodeAdvisor(removedAdvisor)!,
+    },
+  });
+  saveAccountSessionDefaults("claude", "account-removed", {
+    model: "claude:opus-5-5",
+    extras: { fast: "true" },
+  });
+  saveAccountSessionDefaults("claude", "account-kept", {
+    extras: {
+      crossSubagents: encodeSubagents([removedHaiku])!,
+      crossAdvisor: encodeAdvisor(keptAdvisor)!,
+    },
+  });
+  setProjectDefaultProvider("/repo", "claude", "claude:opus-5-5", "account-removed");
+  setProjectProviderAccount("/repo", "claude", "account-removed");
+  setProjectSessionDefaults("/repo", "antigravity", {
+    extras: { crossSubagents: encodeSubagents([keptSub, removedSonnet])! },
+  });
+
+  const hostState = state();
+  hostState.entries = [
+    {
+      id: "e-removed",
+      harness: "claude",
+      model: "claude:haiku-5-5",
+      providerAccountId: "account-removed",
+      modelSettings: {},
+      unknownLimit: "use",
+    },
+    {
+      id: "e-kept",
+      harness: "claude",
+      model: "claude:opus-5-5",
+      providerAccountId: "account-kept",
+      modelSettings: {},
+      unknownLimit: "use",
+    },
+  ];
+  hostState.pools = [
+    { id: "p-only-removed", name: "Removed Pool", entryIds: ["e-removed"] },
+    { id: "p-mixed", name: "Mixed", entryIds: ["e-kept", "e-removed"] },
+  ];
+  hostState.roles = {
+    "task.worker": { kind: "pool", poolId: "p-only-removed" },
+    "task.reviewer": {
+      kind: "fixed",
+      target: {
+        harness: "claude",
+        model: "claude:opus-5-5",
+        providerAccountId: "account-removed",
+        modelSettings: {},
+      },
+    },
+  };
+  hostState.delegation = {
+    global: {
+      crossSubagents: encodeSubagents([keptSub, removedHaiku, removedSonnet])!,
+      crossAdvisor: encodeAdvisor(removedAdvisor)!,
+    },
+    providers: {
+      antigravity: {
+        crossSubagents: encodeSubagents([removedHaiku])!,
+      },
+    },
+    accounts: {
+      "claude\naccount-removed": { crossSubagents: "[]" },
+      "claude\naccount-kept": {
+        crossAdvisor: encodeAdvisor(keptAdvisor)!,
+      },
+    },
+  };
+
+  vi.mocked(invoke).mockResolvedValue([localMachine]);
+  vi.mocked(machineCapabilities).mockResolvedValue(["models.routing.v1"]);
+  vi.mocked(remoteRequest).mockReset();
+  vi.mocked(remoteRequest).mockImplementation(async (_id, method, params) => {
+    if (method === "modelRouting.get") return { state: hostState };
+    if (method === "modelRouting.save") {
+      const saved = {
+        ...(params as { draft: ModelRoutingState }).draft,
+        version: hostState.version + 1,
+        updatedAt: 2,
+      };
+      return { state: saved };
+    }
+    throw new Error(`Unexpected ${method}`);
+  });
+
+  await cleanupRemovedProviderAccount("claude", "account-removed");
+
+  expect(accountSessionDefaults("claude", "account-removed")).toEqual({});
+  expect(accountSessionDefaults("claude", "account-kept").extras).toEqual({
+    crossAdvisor: encodeAdvisor(keptAdvisor),
+  });
+  expect(loadOwnProjectProviderSettings("/repo").defaultAccount).toBeUndefined();
+  expect(loadOwnProjectProviderSettings("/repo").accounts?.claude).toBeUndefined();
+  expect(
+    loadOwnProjectProviderSettings("/repo").defaults?.antigravity?.extras?.crossSubagents,
+  ).toBe(encodeSubagents([keptSub]));
+
+  const saveCall = vi
+    .mocked(remoteRequest)
+    .mock.calls.find((call) => call[1] === "modelRouting.save");
+  expect(saveCall).toBeDefined();
+  const savedDraft = (saveCall![2] as { draft: ModelRoutingState }).draft;
+  expect(savedDraft.entries.map((entry) => entry.id)).toEqual(["e-kept"]);
+  expect(savedDraft.pools).toEqual([{ id: "p-mixed", name: "Mixed", entryIds: ["e-kept"] }]);
+  expect(savedDraft.roles).toEqual({});
+  expect(savedDraft.delegation).toEqual({
+    global: { crossSubagents: encodeSubagents([keptSub]) },
+    providers: {},
+    accounts: {
+      "claude\naccount-kept": { crossAdvisor: encodeAdvisor(keptAdvisor) },
+    },
+  });
 });

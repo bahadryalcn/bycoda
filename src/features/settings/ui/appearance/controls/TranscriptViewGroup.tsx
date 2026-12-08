@@ -1,7 +1,16 @@
+import type { CSSProperties } from "react";
 import { formatNumber, t, useLocale } from "../../../../../shared/i18n";
+import {
+  FILE_REF_KINDS,
+  FILE_REF_TONES,
+  type FileRefTone,
+} from "../../../../../shared/lib/fileReferenceKind";
 import { Row, Segmented, Select } from "../../../../../shared/ui/settings";
+import { FILE_KIND_LABELS } from "../../../model/appearanceSettingsIndex";
 import {
   APPEARANCE_DEFAULTS,
+  FILE_TONE_FIELDS,
+  fileRefToneColor,
   type AppearancePreferences,
 } from "../../../model/appearancePreferences";
 import { APPEARANCE_RANGES } from "../../../model/themeRanges";
@@ -16,6 +25,18 @@ export type SliderField =
   | "transcriptChromeInk";
 
 const SLIDER_RANGES: Record<SliderField, { min: number; max: number }> = APPEARANCE_RANGES;
+
+const FILE_TONE_LABELS: Record<FileRefTone, () => string> = {
+  info: () => t("Blue"),
+  success: () => t("Green"),
+  teal: () => t("Teal"),
+  warning: () => t("Amber"),
+  danger: () => t("Red"),
+  feature: () => t("Purple"),
+  orchestration: () => t("Pink"),
+  accent: () => t("Accent"),
+  neutral: () => t("Neutral"),
+};
 
 type PresetFields = Pick<
   AppearancePreferences,
@@ -273,6 +294,40 @@ export function TranscriptViewGroup({
           onChange={(transcriptFileRefs) => set({ transcriptFileRefs })}
         />
       </Row>
+      {FILE_REF_KINDS.map((kind) => {
+        const field = FILE_TONE_FIELDS[kind];
+        return (
+          <Row
+            key={kind}
+            id={`file-tone-${kind}`}
+            label={FILE_KIND_LABELS[kind]()}
+            dependsOn={preferences.transcriptFileRefs === "colored"}
+            disabledReason={t("Turn on colored file references first")}
+            modified={modified(field)}
+            onReset={reset(field)}
+          >
+            <Select
+              label={FILE_KIND_LABELS[kind]()}
+              hideLabel
+              controlWidth="compact"
+              value={preferences[field]}
+              disabled={preferencesUnavailable}
+              options={FILE_REF_TONES.map((tone) => ({
+                value: tone,
+                label: FILE_TONE_LABELS[tone](),
+                icon: (
+                  <span
+                    aria-hidden="true"
+                    className="file-ref-swatch"
+                    style={{ "--file-ref-swatch": fileRefToneColor(tone) } as CSSProperties}
+                  />
+                ),
+              }))}
+              onChange={(tone) => set({ [field]: tone as FileRefTone })}
+            />
+          </Row>
+        );
+      })}
     </>
   );
 }

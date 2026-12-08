@@ -9,7 +9,12 @@ import {
 } from "../../features/sessions/model/globalSessionSections";
 import type { GlobalSessionListView } from "../../features/sessions/model/sessionFilters";
 import type { SessionRowStatusKind } from "../../features/sessions/ui/SessionRowStatus";
-import { GlobalSessionListWindow, type GlobalSessionPaging } from "./GlobalSessionListWindow";
+import {
+  GlobalSessionListWindow,
+  PROJECT_GROUP_RECENT_WINDOW_MS,
+  selectProjectGroupSessions,
+  type GlobalSessionPaging,
+} from "./GlobalSessionListWindow";
 
 const makeSessions = (): SessionSummary[] =>
   Array.from({ length: 1000 }, (_, index) => ({
@@ -442,4 +447,101 @@ it("bounds the first paint around the restored scroll position before viewport m
   expect(indexes).toContain(250);
   expect(indexes).toContain(750);
   expect(indexes.length).toBeLessThanOrEqual(17);
+});
+
+it("caps project group sessions to urgent + last 24h (max 10, min 3) and supports expanding", () => {
+  const now = 1_700_000_000_000;
+  const hour = 60 * 60 * 1000;
+  const mk = (id: string, ageHours: number): SessionSummary => ({
+    id,
+    cwd: "/workspace/one",
+    harness: "codex",
+    model: "codex:test",
+    runtimeMode: "supervised",
+    title: id,
+    createdAt: now - ageHours * hour,
+    updatedAt: now - ageHours * hour,
+  });
+
+  // 14 recent sessions + 1 older urgent session => max 10, urgent always kept
+  const manyRecent = [
+    ...Array.from({ length: 14 }, (_, i) => mk(`recent-${i}`, i + 1)),
+    mk("old-busy", 72),
+  ];
+  const capped = selectProjectGroupSessions(manyRecent, {
+    now,
+    expanded: false,
+    busyIds: new Set(["old-busy"]),
+    approvalIds: new Set(),
+    isActive: () => false,
+  });
+  expect(capped.visible).toHaveLength(10);
+  expect(capped.visible.some((s) => s.id === "old-busy")).toBe(true);
+  expect(capped.hiddenCount).toBe(5);
+  expect(capped.canCollapse).toBe(false);
+
+  // Expanded reveals all and offers Show less
+  const expanded = selectProjectGroupSessions(manyRecent, {
+    now,
+    expanded: true,
+    busyIds: new Set(["old-busy"]),
+    approvalIds: new Set(),
+    isActive: () => false,
+  });
+  expect(expanded.visible).toHaveLength(15);
+  expect(expanded.hiddenCount).toBe(0);
+  expect(expanded.canCollapse).toBe(true);
+
+  // All older than 24h => shows newest 3 so the expanded project group is never empty
+  const allOld = Array.from({ length: 7 }, (_, i) =>
+    mk(`old-${i}`, Math.ceil(PROJECT_GROUP_RECENT_WINDOW_MS / hour) + i + 1),
+  );
+  const oldCapped = selectProjectGroupSessions(allOld, {
+    now,
+    expanded: false,
+    busyIds: new Set(),
+    approvalIds: new Set(),
+    isActive: () => false,
+  });
+  expect(oldCapped.visible.map((s) => s.id)).toEqual(["old-0", "old-1", "old-2"]);
+  expect(oldCapped.hiddenCount).toBe(4);
+});
+
+it("toggles Show more and Show less for a project group in All sessions", async () => {
+  const now = Date.now();
+  const projectSessions: SessionSummary[] = Array.from({ length: 6 }, (_, index) => ({
+    id: `old-${index}`,
+    cwd: "/workspace/one",
+    harness: "codex",
+    model: "codex:test",
+    runtimeMode: "supervised",
+    title: `Conversation ${index}`,
+    createdAt: now - (48 + index) * 60 * 60 * 1000,
+    updatedAt: now - (48 + index) * 60 * 60 * 1000,
+  }));
+
+  await act(async () =>
+    root.render(
+      createElement(Window, {
+        sessions: projectSessions,
+        view: { groupBy: "project", sort: "newest" },
+      }),
+    ),
+  );
+
+  expect(container.querySelectorAll("[data-session-id]").length).toBe(3);
+  const showMore = container.querySelector<HTMLButtonElement>("[data-global-project-tail] button");
+  expect(showMore?.textContent).toBe("Show 3 more");
+
+  await act(async () => {
+    showMore?.click();
+  });
+  expect(container.querySelectorAll("[data-session-id]").length).toBe(6);
+  const showLess = container.querySelector<HTMLButtonElement>("[data-global-project-tail] button");
+  expect(showLess?.textContent).toBe("Show less");
+
+  await act(async () => {
+    showLess?.click();
+  });
+  expect(container.querySelectorAll("[data-session-id]").length).toBe(3);
 });

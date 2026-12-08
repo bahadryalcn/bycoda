@@ -16029,5 +16029,9 @@
   "Add column": "添加列",
   "Double-click a cell to edit": "双击单元格以编辑",
   "Switch file view to light mode": "将文件视图切换为浅色模式",
-  "Switch file view to dark mode": "将文件视图切换为深色模式"
+  "Switch file view to dark mode": "将文件视图切换为深色模式",
+  "Working mascot": "工作吉祥物",
+  "Follow agent crew": "跟随智能体小队",
+  "Choose the walking character in the active session bar. Follow agent crew uses the crew theme while Agent crew is on.": "选择活动会话栏中行走的角色。开启智能体小队时，跟随智能体小队会使用小队主题。",
+  "Change live background": "更改动态背景"
 }

@@ -7,12 +7,14 @@ export {
   mergeProviderExtras,
   providerSessionDefaults,
   providerSessionDefaultsSnapshot,
+  pruneGlobalSessionDefaults,
   saveGlobalSessionDefaults,
   subscribeProviderSessionDefaults,
 } from "../model/providerSessionDefaults";
 export {
   accountSessionDefaults,
   normalizeAccountDefaults,
+  pruneAccountSessionDefaults,
   saveAccountSessionDefaults,
   type AccountSessionDefaults,
 } from "../model/accountSessionDefaults";

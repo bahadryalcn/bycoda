@@ -2,6 +2,7 @@ import {
   defaultProviderAccountId,
   supportsProviderAccounts,
 } from "../../providers/public/providerAccounts";
+import { pruneDelegationAccounts } from "../../../shared/model/host-contracts/delegation";
 import { normalizeProviderDefaults, type ProviderSessionDefaults } from "./projectProviders";
 import type { HarnessId } from "./session";
 
@@ -90,4 +91,37 @@ export function replaceAllAccountSessionDefaults(next: Stored): void {
     // Private mode / quota: the next sync compares and tries again.
   }
   window.dispatchEvent(new CustomEvent(SESSION_DEFAULTS_CHANGE));
+}
+
+/** Drops removed accounts' own defaults and strips references to them from other accounts' helpers. */
+export function pruneAccountSessionDefaults(
+  isRemoved: (harness: HarnessId, accountId: string) => boolean,
+): boolean {
+  const all = loadAll();
+  let changed = false;
+  const next: Stored = {};
+  for (const [rawHarness, accounts] of Object.entries(all)) {
+    const harness = rawHarness as HarnessId;
+    if (!accounts) continue;
+    const keptAccounts: Record<string, AccountSessionDefaults> = {};
+    for (const [accountId, entry] of Object.entries(accounts)) {
+      if (isRemoved(harness, accountId)) {
+        changed = true;
+        continue;
+      }
+      const extras = pruneDelegationAccounts(entry.extras, isRemoved);
+      if (extras !== entry.extras) changed = true;
+      const cleaned = normalizeAccountDefaults({
+        ...entry,
+        ...(extras && Object.keys(extras).length ? { extras } : { extras: undefined }),
+      });
+      if (Object.keys(cleaned).length) keptAccounts[accountId] = cleaned;
+      else changed = true;
+    }
+    if (Object.keys(keptAccounts).length) next[harness] = keptAccounts;
+    else if (Object.keys(accounts).length) changed = true;
+  }
+  if (!changed) return false;
+  replaceAllAccountSessionDefaults(next);
+  return true;
 }

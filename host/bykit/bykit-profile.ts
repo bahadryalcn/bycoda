@@ -75,16 +75,19 @@ export function formatBykitHint(options?: {
   const role = options?.role ?? "owner";
   const hasRg = options?.nativeTools?.rg ?? true;
   const explore = hasRg
-    ? "map, read --outline/--symbol, symbol, refs, deps"
-    : "map, find, read --outline/--symbol, symbol, refs, deps";
+    ? "map, multi-range read, symbol, refs, deps"
+    : "map, find, multi-range read, symbol, refs, deps";
+  const childExplore = hasRg
+    ? "map, read, symbol, refs, deps"
+    : "map, find, read, symbol, refs, deps";
   if (role === "child") {
     if (profile === "windows") {
-      return "Never write files with scripts/heredocs; use your edit tool or bykit edit/replace. Prefer bykit over PowerShell/missing Unix tools: find, map, read --outline/--symbol, symbol, refs, diff, run -- <cmd>, json, sql.";
+      return "Never write files via python/node/shell scripts. Native edits for 1-2 small files; for 3+ files use atomic bykit edit (stdin). Use bykit for find, map, read, symbol, refs, diff, run -- <cmd>, json, sql.";
     }
-    return `Never write files with scripts/heredocs. Use bykit for ${explore}, diff, run -- <cmd>, json, sql, and bulk edit/replace.`;
+    return `Never write files via python/node/shell scripts. Native edits for 1-2 small files; for 3+ files use atomic bykit edit (stdin). Use bykit for ${childExplore}, diff, run -- <cmd>, json, sql.`;
   }
   if (profile === "windows") {
-    return "Never write files with scripts/heredocs. Edit with your edit tool or bykit edit/replace (preserves CRLF/LF & UTF-8). Prefer bykit over PowerShell/missing Unix tools: find, map, read --outline/--symbol, symbol, refs, deps, diff, run -- <cmd>, log, json, sql, port, wait, http (paged; bykit <cmd> --help).";
+    return "Never write files via python/node/shell scripts. Native edits for 1-2 small files; for 3+ files or bulk patches use atomic bykit edit via stdin (preserves CRLF/LF & UTF-8; see bykit skill). Use bykit for map, find, multi-range read, symbol, refs, diff, run -- <cmd>, json, sql, port, http (bykit <cmd> --help).";
   }
-  return `Never write files with scripts/heredocs. Keep native tools for small edits; use bykit for repo/AST exploration (${explore}), compact output (run -- <cmd>, diff, log), bulk edit/replace, json, sql, port, wait (paged; bykit <cmd> --help).`;
+  return `Never write files via python/node/shell scripts. Native edits for 1-2 small files; for 3+ files or bulk patches use atomic bykit edit via stdin (see bykit skill). Use bykit for ${explore}, diff, run -- <cmd>, log, json, sql, port, wait (bykit <cmd> --help).`;
 }

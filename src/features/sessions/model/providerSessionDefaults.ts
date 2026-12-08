@@ -4,7 +4,13 @@ import {
   CROSS_ADVISOR_KEY,
   CROSS_SUBAGENT_MAX_EFFORT_KEY,
   CROSS_SUBAGENTS_KEY,
+  pruneDelegationAccounts,
 } from "../../../shared/model/host-contracts/delegation";
+import {
+  hasAuthoritativeProviderAccounts,
+  providerAccountExists,
+  supportsProviderAccounts,
+} from "../../providers/public/providerAccounts";
 import {
   loadProjectProviderSettings,
   normalizeProviderDefaults,
@@ -102,7 +108,20 @@ export function providerSessionDefaults(
   const extras = [recentImage, global?.extras, account.extras, project?.extras].reduce<
     Record<string, string>
   >((base, override) => mergeProviderExtras(harness, base, override), product.extras ?? {});
-  return normalizeProviderDefaults({ ...product, ...global, ...account, ...project, extras });
+  const prunedExtras = pruneDelegationAccounts(
+    extras,
+    (refHarness, refAccountId) =>
+      supportsProviderAccounts(refHarness) &&
+      hasAuthoritativeProviderAccounts(refHarness) &&
+      !providerAccountExists(refHarness, refAccountId),
+  );
+  return normalizeProviderDefaults({
+    ...product,
+    ...global,
+    ...account,
+    ...project,
+    extras: prunedExtras,
+  });
 }
 
 /**
@@ -164,6 +183,30 @@ export function replaceGlobalSessionDefaults(
     // Private mode / quota: the next sync compares and tries again.
   }
   window.dispatchEvent(new CustomEvent(CHANGE));
+}
+
+/** Strips references to removed provider accounts from global provider defaults. */
+export function pruneGlobalSessionDefaults(
+  isRemoved: (harness: HarnessId, accountId: string) => boolean,
+): boolean {
+  const all = loadGlobalSessionDefaults();
+  let changed = false;
+  const next: Partial<Record<HarnessId, ProviderSessionDefaults>> = {};
+  for (const [rawHarness, entry] of Object.entries(all)) {
+    const harness = rawHarness as HarnessId;
+    if (!entry) continue;
+    const extras = pruneDelegationAccounts(entry.extras, isRemoved);
+    if (extras !== entry.extras) changed = true;
+    const cleaned = normalizeProviderDefaults({
+      ...entry,
+      ...(extras && Object.keys(extras).length ? { extras } : { extras: undefined }),
+    });
+    if (Object.keys(cleaned).length) next[harness] = cleaned;
+    else if (Object.keys(entry).length) changed = true;
+  }
+  if (!changed) return false;
+  replaceGlobalSessionDefaults(next);
+  return true;
 }
 
 export function subscribeProviderSessionDefaults(listener: () => void): () => void {

@@ -1,9 +1,18 @@
 import {
   MODEL_ROUTING_DELEGATION_KEYS,
   ModelRoutingDelegationSchema,
+  type ModelRoutingDraft,
+  type ModelRoutingPool,
+  type ModelRoutingRole,
   type ModelRoutingState,
 } from "../../../shared/model/host-contracts/model-routing";
-import { DELEGATION_LIMITS } from "../../../shared/model/host-contracts/delegation";
+import {
+  DELEGATION_LIMITS,
+  pruneDelegationAccounts,
+  type DelegateModelRef,
+} from "../../../shared/model/host-contracts/delegation";
+import { supportsProviderAccounts } from "../../providers/public/providerAccounts";
+import type { HarnessId } from "../../../shared/model/harnessIdentity";
 
 export const HOST_DELEGATION_SYNCED = "bycoda.hostDelegationSynced.v1";
 type Settings = Record<string, string>;
@@ -129,4 +138,117 @@ export function replaceDelegation<T extends { extras?: Settings }>(own: T, setti
   const next = { ...own, extras: { ...extras, ...delegationKeys(settings) } };
   if (!Object.keys(next.extras).length) delete (next as { extras?: Settings }).extras;
   return next;
+}
+
+function pruneEmptyRoutingPools(pools: ModelRoutingPool[]): ModelRoutingPool[] {
+  let remaining = pools;
+  while (true) {
+    const ids = new Set(remaining.map((pool) => pool.id));
+    const next = remaining
+      .map((pool): ModelRoutingPool => {
+        const poolIds = pool.poolIds?.filter((id) => ids.has(id));
+        if (poolIds?.length === pool.poolIds?.length) return pool;
+        const { poolIds: _previous, ...rest } = pool;
+        return poolIds?.length ? { ...rest, poolIds } : rest;
+      })
+      .filter((pool) => pool.entryIds.length || pool.poolIds?.length);
+    if (next.length === remaining.length) return next;
+    remaining = next;
+  }
+}
+
+/**
+ * Strips removed provider accounts from every model-routing layer: order entries, pools,
+ * role bindings, and global/provider/account delegation helpers.
+ */
+export function pruneModelRoutingAccounts(
+  state: ModelRoutingState,
+  isRemoved: (harness: DelegateModelRef["harness"], accountId: string) => boolean,
+): { changed: boolean; expectedVersion: number; draft: ModelRoutingDraft } {
+  const targetRemoved = (target: { harness: HarnessId; providerAccountId?: string }) =>
+    supportsProviderAccounts(target.harness) &&
+    isRemoved(target.harness, target.providerAccountId ?? "default");
+
+  const removedEntryIds = new Set(state.entries.filter(targetRemoved).map((entry) => entry.id));
+  const entries = removedEntryIds.size
+    ? state.entries.filter((entry) => !removedEntryIds.has(entry.id))
+    : state.entries;
+
+  let changed = removedEntryIds.size > 0;
+  let pools = state.pools;
+  if (removedEntryIds.size > 0) {
+    pools = pruneEmptyRoutingPools(
+      state.pools.map((pool) => {
+        const entryIds = pool.entryIds.filter((id) => !removedEntryIds.has(id));
+        const { memberSettings, ...rest } = pool;
+        const keptSettings = Object.entries(memberSettings ?? {}).filter(
+          ([id]) => !removedEntryIds.has(id),
+        );
+        return {
+          ...rest,
+          entryIds,
+          ...(keptSettings.length ? { memberSettings: Object.fromEntries(keptSettings) } : {}),
+        };
+      }),
+    );
+  }
+  const poolIds = new Set(pools.map((pool) => pool.id));
+  const roles = { ...state.roles };
+  for (const role of Object.keys(roles) as ModelRoutingRole[]) {
+    const choice = roles[role];
+    if (
+      (choice?.kind === "pool" && !poolIds.has(choice.poolId)) ||
+      (choice?.kind === "fixed" && targetRemoved(choice.target))
+    ) {
+      delete roles[role];
+      changed = true;
+    }
+  }
+
+  const nextGlobal = pruneDelegationAccounts(state.delegation.global, isRemoved) ?? {};
+  if (nextGlobal !== state.delegation.global) changed = true;
+
+  const nextProviders: ModelRoutingState["delegation"]["providers"] = {};
+  for (const [harness, layer] of Object.entries(state.delegation.providers)) {
+    if (!layer) continue;
+    const pruned = pruneDelegationAccounts(layer, isRemoved) ?? {};
+    if (pruned !== layer) changed = true;
+    if (Object.keys(pruned).length) nextProviders[harness as keyof typeof nextProviders] = pruned;
+    else changed = true;
+  }
+
+  const nextAccounts: Record<string, Settings> = {};
+  for (const [key, layer] of Object.entries(state.delegation.accounts)) {
+    const [harness, accountId] = key.split("\n");
+    if (
+      harness &&
+      accountId &&
+      supportsProviderAccounts(harness as HarnessId) &&
+      isRemoved(harness as DelegateModelRef["harness"], accountId)
+    ) {
+      changed = true;
+      continue;
+    }
+    const pruned = pruneDelegationAccounts(layer, isRemoved) ?? {};
+    if (pruned !== layer) changed = true;
+    if (Object.keys(pruned).length) nextAccounts[key] = pruned;
+    else changed = true;
+  }
+
+  const { version, updatedAt: _updatedAt, ...rest } = state;
+  return {
+    changed,
+    expectedVersion: version,
+    draft: {
+      ...rest,
+      entries,
+      pools,
+      roles,
+      delegation: ModelRoutingDelegationSchema.parse({
+        global: nextGlobal,
+        providers: nextProviders,
+        accounts: nextAccounts,
+      }),
+    },
+  };
 }

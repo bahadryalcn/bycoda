@@ -4,13 +4,20 @@ import type { AppearanceJobResultSchema } from "../../../shared/model/host-contr
 import { addBackgroundLibraryImage, type BackgroundLibraryImage } from "../model/backgroundLibrary";
 import type { DesignDraft } from "../model/designs";
 import { parseThemeSuggestions, type ThemeSuggestion } from "../model/themeSuggestions";
+import type { ThemeBackgroundMode } from "../model/themeSuggestionFields";
 import type { ChipImage } from "../ui/appearance/controls/ThemeGenerator";
+import type { BackgroundImageProvider } from "../ui/appearance/controls/themeSuggestionRequest";
 import {
+  DEFAULT_THEME_BACKGROUND_MODE,
   generatorSession,
   readGeneratorValue,
   writeGeneratorValue,
 } from "../ui/appearance/controls/themeGeneratorSession";
-import type { AppearanceJobView } from "./appearanceJobs";
+import type {
+  AppearanceJobPlacement,
+  AppearanceJobRequest,
+  AppearanceJobView,
+} from "./appearanceJobs";
 import { designDraftFromResult } from "./createDesign";
 import { draftReplaceable, openDraft } from "./designDrafts";
 
@@ -27,7 +34,7 @@ export async function convertJobResult(
   result: z.infer<typeof AppearanceJobResultSchema>,
 ): Promise<AppearanceJobContent> {
   if (job.kind === "themes") {
-    const suggestions = parseThemeSuggestions(result);
+    const suggestions = parseThemeSuggestions(result, false, job.backgroundMode);
     if (!suggestions.length) throw new Error(t("The model returned no usable theme."));
     return { suggestions };
   }
@@ -65,7 +72,7 @@ export function presentReviewedThemes(
   jobId: string,
   suggestions: ThemeSuggestion[],
   prompt: string,
-) {
+): number {
   const indices = readGeneratorValue<Record<string, number>>("reviewJobIndices", {});
   let index = indices[jobId];
   if (index === undefined) {
@@ -81,6 +88,44 @@ export function presentReviewedThemes(
     index = nextIndex;
   }
   writeGeneratorValue("reviewIndex", index, null);
+  return index;
+}
+
+function maybeStartLookImage(
+  job: AppearanceJobView,
+  look: ThemeSuggestion | undefined,
+  index: number,
+  jobs: readonly AppearanceJobView[],
+  startJob?: (request: AppearanceJobRequest, placement?: AppearanceJobPlacement) => string,
+) {
+  if (!startJob || !look || !job.request) return;
+  const mode =
+    job.backgroundMode ??
+    readGeneratorValue<ThemeBackgroundMode>("backgroundMode", DEFAULT_THEME_BACKGROUND_MODE);
+  if (mode !== "image" && mode !== "auto") return;
+  if (mode === "auto" && !look.imagePrompt) return;
+  const batch = generatorSession.batch();
+  const alreadyDrawing = jobs.some(
+    (entry) =>
+      entry.look?.batch === batch &&
+      entry.look.index === index &&
+      (entry.phase === "running" || entry.phase === "cancelling" || entry.phase === "saving"),
+  );
+  if (alreadyDrawing) return;
+  const imageProvider =
+    job.request.imageProvider ??
+    readGeneratorValue<BackgroundImageProvider>("imageProvider", "codex");
+  startJob(
+    {
+      kind: "image",
+      name: look.name,
+      prompt: look.imagePrompt ?? `${job.prompt || look.name}, ${look.accent}`,
+      harness: job.request.harness,
+      model: job.request.model,
+      imageProvider,
+    },
+    { look: { batch, index } },
+  );
 }
 
 /** Puts a result where it belongs, unless that would replace a draft with unsaved edits. */
@@ -88,13 +133,17 @@ export function placeJobContent(
   job: AppearanceJobView,
   content: AppearanceJobContent,
   jobs: readonly AppearanceJobView[],
+  startJob?: (request: AppearanceJobRequest, placement?: AppearanceJobPlacement) => string,
 ) {
   const { image, draft } = content;
   if (content.suggestions && job.revisionOf) {
     if (job.revisionOf.batch !== generatorSession.batch()) return;
-    presentReviewedThemes(job.jobId, content.suggestions, job.prompt);
-  } else if (content.suggestions) replaceSuggestions(content.suggestions, job.prompt);
-  else if (image && job.look) {
+    const index = presentReviewedThemes(job.jobId, content.suggestions, job.prompt);
+    maybeStartLookImage(job, content.suggestions[0], index, jobs, startJob);
+  } else if (content.suggestions) {
+    replaceSuggestions(content.suggestions, job.prompt);
+    maybeStartLookImage(job, content.suggestions[0], 0, jobs, startJob);
+  } else if (image && job.look) {
     const { batch, index } = job.look;
     if (batch === generatorSession.batch())
       writeGeneratorValue<Record<number, ChipImage>>(

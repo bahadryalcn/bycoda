@@ -16029,5 +16029,9 @@
   "Add column": "Add column",
   "Double-click a cell to edit": "Double-click a cell to edit",
   "Switch file view to light mode": "Switch file view to light mode",
-  "Switch file view to dark mode": "Switch file view to dark mode"
+  "Switch file view to dark mode": "Switch file view to dark mode",
+  "Working mascot": "Working mascot",
+  "Follow agent crew": "Follow agent crew",
+  "Choose the walking character in the active session bar. Follow agent crew uses the crew theme while Agent crew is on.": "Choose the walking character in the active session bar. Follow agent crew uses the crew theme while Agent crew is on.",
+  "Change live background": "Change live background"
 }

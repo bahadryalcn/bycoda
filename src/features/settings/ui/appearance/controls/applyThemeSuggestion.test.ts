@@ -8,7 +8,11 @@ import {
   noteDisplayRefreshRate,
 } from "../../../model/decorativeMotion";
 import { loadInteractionTint } from "../../../model/interactionTint";
-import { loadLiveBackground, loadLiveBackgroundIntensity } from "../../../model/liveBackground";
+import {
+  loadLiveBackground,
+  loadLiveBackgroundIntensity,
+  saveLiveBackground,
+} from "../../../model/liveBackground";
 import { loadScrollbarStyle } from "../../../model/scrollbarStyle";
 import {
   loadCrewTheme,
@@ -28,7 +32,7 @@ vi.mock("../../../model/settings", async (importOriginal) => ({
   saveStreamingTextMode: streaming,
 }));
 
-function mockAppearance() {
+function mockAppearance(chatBackgroundPath: string | null = null) {
   const fns = {
     onThemePreference: vi.fn(),
     onTint: vi.fn(),
@@ -47,9 +51,11 @@ function mockAppearance() {
     onChatBackgroundEmptyOpacity: vi.fn(),
     onChatBackgroundSessionOpacity: vi.fn(),
     onChatBackgroundBlur: vi.fn(),
+    onClearChatBackground: vi.fn(async () => {}),
   };
   const appearance = {
     ...fns,
+    chatBackgroundPath,
     preferences: { ...APPEARANCE_DEFAULTS },
   } as unknown as AppearanceSettings;
   return { appearance, fns };
@@ -287,10 +293,24 @@ describe("applyDrawnImageTuning", () => {
     expect(fns.onChatBackgroundBlur).toHaveBeenCalledWith(6);
   });
 
-  it("prefers the model's values", () => {
+  it("prefers the model's values and switches off any live background", () => {
     const { appearance, fns } = mockAppearance();
+    saveLiveBackground("silk");
     applyDrawnImageTuning(appearance, suggest({ image: { scope: "empty", blur: 0 } }));
     expect(fns.onChatBackgroundScope).toHaveBeenCalledWith("empty");
     expect(fns.onChatBackgroundBlur).toHaveBeenCalledWith(0);
+    expect(loadLiveBackground()).toBe("none");
+  });
+
+  it("keeps live background and chat background image mutually exclusive on apply", () => {
+    const { appearance, fns } = mockAppearance("/existing.png");
+    saveLiveBackground("silk");
+    applyThemeSuggestion(appearance, suggest({ imagePrompt: "Mist over mountains" }));
+    expect(loadLiveBackground()).toBe("none");
+    expect(fns.onClearChatBackground).not.toHaveBeenCalled();
+
+    applyThemeSuggestion(appearance, suggest({ background: { liveScene: "threads" } }));
+    expect(loadLiveBackground()).toBe("threads");
+    expect(fns.onClearChatBackground).toHaveBeenCalledOnce();
   });
 });

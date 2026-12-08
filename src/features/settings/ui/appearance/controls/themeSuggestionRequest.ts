@@ -9,13 +9,14 @@ import {
 import { loadGlassBlur } from "../../../model/glassBlur";
 import { loadCollapsedProjectRailMode, loadStreamingTextMode } from "../../../model/settings";
 import { loadSessionListDisplay } from "../../../../sessions/public/sessionListDisplay";
+import type { ThemeBackgroundMode } from "../../../model/themeSuggestionFields";
 
 export type BackgroundImageProvider = "codex" | "gemini";
 
 export const THEME_SUGGESTION_FAILURE_DETAIL_MAX = 160;
 
 /** Send only appearance values. Artwork source, conversation content and project data stay local. */
-export function currentAppearanceForModel(): string {
+export function currentAppearanceForModel(backgroundMode?: ThemeBackgroundMode): string {
   return JSON.stringify({
     ...captureAppearanceSnapshot(),
     effectiveScheme: isLightScheme() ? "light" : "dark",
@@ -27,6 +28,7 @@ export function currentAppearanceForModel(): string {
     followSystemMotion: loadFollowSystemMotionEnabled(),
     reducedMotion: prefersReducedMotion(),
     pauseBackgroundsUnfocused: loadPauseBackgroundsUnfocused(),
+    ...(backgroundMode ? { backgroundMode } : {}),
   });
 }
 

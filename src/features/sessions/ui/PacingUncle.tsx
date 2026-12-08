@@ -3,7 +3,15 @@ import {
   useDecorativeMotionEnabled,
   useMotionWindowVisible,
 } from "../../settings/public/decorativeMotion";
-import { loadCrewTheme, subscribeCrewTheme } from "../../settings/public/settings";
+import {
+  loadCrewSceneEnabled,
+  loadCrewTheme,
+  loadWorkingMascot,
+  subscribeCrewSceneEnabled,
+  subscribeCrewTheme,
+  subscribeWorkingMascot,
+} from "../../settings/public/settings";
+import type { CrewTheme } from "../../settings";
 import { drawPacingUncle } from "./pacingUncleArt";
 import {
   canvasWorkerEnabled,
@@ -18,15 +26,34 @@ const workerSnapshot = () => canvasWorkerEnabled(PACING_RENDERER_ID);
 const FRAME_MS = 83;
 
 /**
- * A small decorative walker that follows the crew theme; the activity text
+ * A small decorative walker for the active session bar; the activity text
  * remains the accessible status.
  */
 export function PacingUncle({ visible = true }: { visible?: boolean }) {
+  const mascot = useSyncExternalStore(subscribeWorkingMascot, loadWorkingMascot, loadWorkingMascot);
+  const crewEnabled = useSyncExternalStore(
+    subscribeCrewSceneEnabled,
+    loadCrewSceneEnabled,
+    loadCrewSceneEnabled,
+  );
+  const crewTheme = useSyncExternalStore(subscribeCrewTheme, loadCrewTheme, loadCrewTheme);
+  const theme: CrewTheme | null =
+    mascot === "off"
+      ? null
+      : mascot === "follow-crew"
+        ? crewEnabled
+          ? crewTheme
+          : "classic"
+        : mascot;
+  if (theme === null) return null;
+  return <PacingUncleCanvas visible={visible} theme={theme} />;
+}
+
+function PacingUncleCanvas({ visible, theme }: { visible: boolean; theme: CrewTheme }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const elapsed = useRef(0);
   const motion = useDecorativeMotionEnabled();
   const windowVisible = useMotionWindowVisible();
-  const theme = useSyncExternalStore(subscribeCrewTheme, loadCrewTheme, loadCrewTheme);
   const workerEnabled = useSyncExternalStore(
     subscribeCanvasWorkerEnabled,
     workerSnapshot,

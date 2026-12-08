@@ -14,6 +14,15 @@ export const LOTR_CREW = [
   { id: "hobbit", name: "Hobbit", accent: themePalette.hex84dfae, headroom: 137 },
 ] as const;
 
+/** Gollum creeps in as the fifth subagent (seat 6). */
+export const LOTR_GOLLUM = {
+  id: "gollum",
+  name: "Gollum",
+  // ui-drift-ignore: theme-palette-literal -- character artwork accent color for Gollum in LOTR crew
+  accent: themePalette.hex7dd3fc,
+  headroom: 142,
+} as const;
+
 /** Orcs only march in once a session runs more than six subagents at a time. */
 export const LOTR_ORC = {
   id: "orc",
@@ -22,12 +31,15 @@ export const LOTR_ORC = {
   headroom: 198,
 } as const;
 
-export type LotrIdentity = (typeof LOTR_CREW)[number]["id"] | typeof LOTR_ORC.id;
-export const LOTR_IDS: LotrIdentity[] = [...LOTR_CREW, LOTR_ORC].map(({ id }) => id);
+export type LotrIdentity =
+  | (typeof LOTR_CREW)[number]["id"]
+  | typeof LOTR_GOLLUM.id
+  | typeof LOTR_ORC.id;
+export const LOTR_IDS: LotrIdentity[] = [...LOTR_CREW, LOTR_GOLLUM, LOTR_ORC].map(({ id }) => id);
 
 /** Subagents #5 and #6 take seats 6 and 7; every seat after that belongs to subagent #7 or later. */
 const ORC_SEAT = 8;
-const HELPERS = [LOTR_CREW[1], LOTR_CREW[0]] as const;
+const HELPERS = [LOTR_GOLLUM, LOTR_CREW[1]] as const;
 
 export function lotrCharacter(id: number, role?: CrewRole) {
   if (role === "lead") return LOTR_CREW[2];

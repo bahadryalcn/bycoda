@@ -104,3 +104,27 @@ it("lists No project first, picks the ~ sentinel and filters it with the search"
   expect(onPick).toHaveBeenCalledExactlyOnceWith("~");
   expect(onClose).toHaveBeenCalledOnce();
 });
+
+it("shows computer and folder path under every project and renders keyboard footer hints", async () => {
+  await act(async () =>
+    root.render(
+      createElement(NewSessionProjectDialog, {
+        projects: [
+          { path: "G:\\Projects\\my_projects\\monocode", openedAt: 2 },
+          { path: "G:\\Projects\\my_projects\\bykit", openedAt: 1 },
+        ],
+        currentProject: "G:\\Projects\\my_projects\\monocode",
+        onPick: vi.fn(),
+        onClose: vi.fn(),
+      }),
+    ),
+  );
+  const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+  expect(options[1]?.textContent).toContain(
+    "Current · This computer · G:\\Projects\\my_projects\\monocode",
+  );
+  expect(options[2]?.textContent).toContain("This computer · G:\\Projects\\my_projects\\bykit");
+  expect(document.body.textContent).toContain("Navigate");
+  expect(document.body.textContent).toContain("Select");
+  expect(document.body.textContent).toContain("Close");
+});

@@ -108,4 +108,12 @@ it("installs the bundled bykit skill so providers can discover, read, and not de
   );
   expect(read.text).toBe(APP_SKILLS.bykit["SKILL.md"]);
   expect(read.nextOffset).toBeNull();
+  expect(read.text).toContain("1-2 small files");
+  expect(read.text).toContain("3+ related files");
+  expect(read.text).toContain("*** src/a.ts");
+  expect(read.text).toContain("*** src/b.ts");
+  expect(read.text).toContain("bykit edit <<'PATCH'");
+  expect(read.text).toContain("@' ... '@ | bykit edit");
+  expect(read.text).toContain("headless.page");
+  expect(read.text).not.toContain("bykit 0.4.2");
 });

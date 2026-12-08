@@ -31,7 +31,22 @@ const grant: McpGrant = {
 
 describe("managed discovery across real tool catalogs", () => {
   it("uses each built-in action's own retry contract", () => {
-    const callTool = hubCoreTools().find((tool) => tool.name === HUB_CALL);
+    const core = hubCoreTools();
+    const searchLimit = (
+      core.find((tool) => tool.name === "conversation_tools_search")?.inputSchema.properties as
+        | Record<string, Record<string, unknown>>
+        | undefined
+    )?.limit;
+    const describeMaxChars = (
+      core.find((tool) => tool.name === "conversation_tools_describe")?.inputSchema.properties as
+        | Record<string, Record<string, unknown>>
+        | undefined
+    )?.maxChars;
+    expect(searchLimit).toMatchObject({ type: "integer", minimum: 1 });
+    expect(searchLimit).not.toHaveProperty("maximum");
+    expect(describeMaxChars).toMatchObject({ type: "integer", minimum: 256 });
+    expect(describeMaxChars).not.toHaveProperty("maximum");
+    const callTool = core.find((tool) => tool.name === HUB_CALL);
     const outerRequestId = (
       callTool?.inputSchema.properties as Record<string, { description?: string }>
     )?.requestId;

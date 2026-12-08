@@ -1,6 +1,6 @@
 import type { MouseEvent } from "react";
 import { useT } from "../../../shared/i18n";
-import { DEFAULT_RUNTIME_MODE, type RuntimeMode } from "../model/session";
+import type { RuntimeMode } from "../model/session";
 import { Button } from "../../../shared/ui/Button";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
@@ -56,33 +56,25 @@ export function AccessPicker({
           if (restoreFocus) onClose?.();
         }}
         tooltip={current.hint}
-        // The toolbar trigger rests as a plain icon. A mode other than the safe default earns
-        // its name (and full access its warning ink) until the composer gets narrow.
+        // The toolbar trigger stays compact as an icon; full access keeps its warning tone
+        // and every mode announces its full name via aria-label and tooltip.
         renderTrigger={
           toolbar
-            ? ({ props, open, selected }) => {
-                const trigger = {
-                  ...props,
-                  variant: "ghost",
-                  size: "sm",
-                  startIcon: selected[0]?.icon,
-                  selected: open,
-                  "data-access-picker-trigger": "",
-                  "data-access-picker-compact": "",
-                  onMouseDown: (event: MouseEvent) => event.preventDefault(),
-                } as const;
-                return value === DEFAULT_RUNTIME_MODE ? (
-                  <Button {...trigger} iconOnly label={current.label} />
-                ) : (
-                  <Button
-                    {...trigger}
-                    aria-label={current.label}
-                    tone={value === "full-access" ? "warning" : undefined}
-                  >
-                    <span className="@max-[31rem]/chat-composer:hidden">{current.label}</span>
-                  </Button>
-                );
-              }
+            ? ({ props, open, selected }) => (
+                <Button
+                  {...props}
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  label={current.label}
+                  startIcon={selected[0]?.icon}
+                  selected={open}
+                  tone={value === "full-access" ? "warning" : undefined}
+                  data-access-picker-trigger=""
+                  data-access-picker-compact=""
+                  onMouseDown={(event: MouseEvent) => event.preventDefault()}
+                />
+              )
             : undefined
         }
         triggerProps={{

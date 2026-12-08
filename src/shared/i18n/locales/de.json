@@ -16029,5 +16029,9 @@
   "Add column": "Spalte hinzufügen",
   "Double-click a cell to edit": "Zum Bearbeiten auf eine Zelle doppelklicken",
   "Switch file view to light mode": "Dateiansicht in den hellen Modus wechseln",
-  "Switch file view to dark mode": "Dateiansicht in den dunklen Modus wechseln"
+  "Switch file view to dark mode": "Dateiansicht in den dunklen Modus wechseln",
+  "Working mascot": "Arbeits-Maskottchen",
+  "Follow agent crew": "Agent-Team folgen",
+  "Choose the walking character in the active session bar. Follow agent crew uses the crew theme while Agent crew is on.": "Wähle die laufende Figur in der aktiven Sitzungsleiste. Agent-Team folgen nutzt das Team-Thema, solange das Agent-Team aktiviert ist.",
+  "Change live background": "Live-Hintergrund ändern"
 }

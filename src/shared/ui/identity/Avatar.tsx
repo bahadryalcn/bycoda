@@ -24,10 +24,11 @@ export type AvatarProps = Omit<ComponentPropsWithoutRef<"span">, "children" | "c
   /** Shown without a picture: an initial (set in the avatar type size) or a glyph. */
   fallback?: ReactNode;
   /**
-   * Ground behind the fallback: `accent` the solid accent, `neutral` a quiet fill (default), `none`
-   * no ground (art that draws its own, such as a pixel mascot).
+   * Ground behind the fallback: `accent` the solid accent, `neutral` a quiet fill (default),
+   * `muted` a silent monochrome surface for inactive items, `none` no ground (art that draws
+   * its own, such as a pixel mascot).
    */
-  tone?: "accent" | "neutral" | "none";
+  tone?: "accent" | "neutral" | "muted" | "none";
   /** A status mark on the lower inline-end corner (a presence dot). */
   badge?: ReactNode;
   /** Replaces the picture and fallback entirely; fill the box (`size-full`). */
@@ -66,13 +67,14 @@ export function Avatar({
       {...surfaceAttributes(
         {
           radius: shape === "circle" ? "circle" : "control",
-          variant: showsGround && tone === "neutral" ? "inset" : undefined,
+          variant: showsGround && (tone === "neutral" || tone === "muted") ? "inset" : undefined,
           tone: showsGround && tone === "accent" ? "accent" : undefined,
           toneFill: showsGround && tone === "accent" ? "solid" : undefined,
         },
         [styles.avatar, className].filter(Boolean).join(" "),
       )}
       data-size={size}
+      data-avatar-tone={tone}
       aria-hidden="true"
     >
       <span

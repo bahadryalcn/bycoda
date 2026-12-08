@@ -1765,6 +1765,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           onStopAgent={stopDockAgent}
           onStopAll={stopDockAll}
           delegatedAgents={delegatedAgents}
+          sessionSubagents={sessionSubagentRows}
           goalControl={goalControl}
         />
       </ApprovalDecisionProvider>
@@ -2102,7 +2103,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
     remoteTarget: remoteLifecycleTarget,
   });
   const notesAction: ExpandingButtonGroupItem | null =
-    notesEnabled && visible && focused
+    notesEnabled &&
+    visible &&
+    focused &&
+    (hasMessages || looksLikeProject(session.cwd) || showNotesPanel)
       ? {
           id: "notes",
           label: t("Notes"),
@@ -2485,6 +2489,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
                       preparingTurn={!!session.worktreePreparing}
                       onApproval={session.worktreeRemoved ? undefined : approve}
                       onAddToChat={addSelectionToChat}
+                      onPickChoice={
+                        showOwnerComposer && !managed
+                          ? (text) => addSelectionToChat(text, "plain")
+                          : undefined
+                      }
                       onSaveNote={notesEnabled ? saveNote : undefined}
                       onSendDraft={draftBlock ? sendDraft : undefined}
                       onEditDraft={showOwnerComposer && !draftUnconfirmed ? editDraft : undefined}

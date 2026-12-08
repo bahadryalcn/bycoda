@@ -172,16 +172,20 @@ export function DelegatedRetentionFixture() {
       <div data-composer>
         <ActivityDock
           sessionId={parentId}
+          harness={parent.harness}
           blocks={parent.blocks}
           busy={!!parent.busy}
           pendingQuestion={false}
           atEnd
           delegatedAgents={delegated.agents}
+          sessionSubagents={delegated.agents}
           onOpenAgent={(agent) => {
             if (agent.sessionId) delegated.open(agent.sessionId);
           }}
         />
         <SessionSubagentsMenu
+          sessionId={parentId}
+          harness={parent.harness}
           agents={delegated.agents}
           onOpen={(agent) => delegated.open(agent.sessionId!)}
         />

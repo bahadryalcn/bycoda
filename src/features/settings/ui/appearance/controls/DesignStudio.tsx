@@ -6,7 +6,7 @@ import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { ErrorDetails } from "../../../../../shared/ui/ErrorDetails";
 import { Select } from "../../../../../shared/ui/Select";
 import { SettingsFeedback } from "../../../../../shared/ui/settings";
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
+import { surfaceAttributes, Surface } from "../../../../../shared/ui/Surface";
 import { Modal } from "../../../../../shared/ui/Modal";
 import { Tab, TabList, TabPanel, Tabs } from "../../../../../shared/ui/Tabs";
 import { setStudioKind, type StudioKind, type StudioTarget } from "../../../model/aiStudio";
@@ -123,7 +123,6 @@ export function DesignStudio({
     <Modal
       title={t("Generate with AI")}
       size="xl"
-      height="tall"
       solid
       initialFocus=".ai-studio-composer textarea"
       onClose={() => {
@@ -155,9 +154,7 @@ export function DesignStudio({
                 {t("Saved designs")}
               </Tab>
             </TabList>
-          </div>
-          <TabPanel value="create">
-            <div className="studio-tab-panel studio-inputs">
+            {tab === "create" ? (
               <div className="studio-kind">
                 <Select
                   hideLabel
@@ -172,13 +169,17 @@ export function DesignStudio({
                   onValueChange={(value) => setStudioKind(value as StudioKind)}
                 />
               </div>
+            ) : null}
+          </div>
+          <TabPanel value="create">
+            <div className="studio-tab-panel studio-inputs">
               <div className="studio-creation" data-kind={kind}>
-                <div className="studio-inputs">
+                <Surface variant="card" className="studio-inputs">
                   <GenerationComposer kind={kind} project={project} />
-                  {latest && (isActiveJob(latest) || latest.phase === "failed") ? (
+                  {latest?.phase === "failed" ? (
                     <ThemeGenerationActivity jobs={[latest]} {...activityHandlers} />
                   ) : null}
-                </div>
+                </Surface>
                 {kind === "themes" ? (
                   <ThemeGenerator appearance={appearance} />
                 ) : (

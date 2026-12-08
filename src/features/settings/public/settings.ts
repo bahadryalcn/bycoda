@@ -20,6 +20,7 @@ export {
   loadStreamingTextMode,
   loadSubagentViewMode,
   loadUsageLimitFailover,
+  loadWorkingMascot,
   saveDiffLayout,
   saveInlineBlame,
   saveSubagentViewMode,
@@ -37,9 +38,10 @@ export {
   subscribeRemoteAutoReconnect,
   subscribeStreamingTextMode,
   subscribeSubagentViewMode,
+  subscribeWorkingMascot,
   validateKeybindingShortcut,
 } from "../model/settings";
-export type { DiffLayout, SubagentViewMode } from "../model/settings";
+export type { DiffLayout, SubagentViewMode, WorkingMascot } from "../model/settings";
 export {
   canonicalHoldKey,
   holdKeyFromModifiers,

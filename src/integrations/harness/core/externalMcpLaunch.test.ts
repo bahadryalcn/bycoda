@@ -3,6 +3,7 @@ import {
   codexExternalMcpArgs,
   codexBycodaOnlyMcpConfig,
   codexExternalMcpConfig,
+  codexThreadMcpConfig,
   narrowExternalMcp,
   narrowPublishedMcp,
   opencodeConfigContent,
@@ -12,6 +13,8 @@ import {
   opencodeLaunchEnv,
   type ExternalMcp,
 } from "./externalMcpLaunch";
+import { DELEGATION_PARENT_KEY } from "../../../shared/model/host-contracts/delegation";
+import { MCP_SCOPE_BYCODA, MCP_SCOPE_KEY } from "./nativeToolLimits";
 
 const hub = {
   name: "arc",
@@ -350,5 +353,42 @@ describe("Codex bycoda-only MCP config for delegated children", () => {
       "mcp_servers.bycoda-social.enabled": false,
     });
     expect(codexBycodaOnlyMcpConfig({})).toEqual({});
+  });
+
+  it("pre-approves bycoda-conversation for Codex advisors running in Plan mode without widening subagents or owners", () => {
+    const config = {
+      mcp_servers: {
+        blender: { command: "uvx" },
+        "bycoda-conversation": { url: "http://127.0.0.1/mcp/conversation" },
+      },
+    };
+    const advisorSettings = {
+      [MCP_SCOPE_KEY]: MCP_SCOPE_BYCODA,
+      [DELEGATION_PARENT_KEY]: JSON.stringify({
+        parentSessionId: "parent",
+        runId: "run-1",
+        kind: "advisor",
+        model: "codex:gpt-5.4",
+        startedAt: 1,
+      }),
+    };
+    const subagentSettings = {
+      [MCP_SCOPE_KEY]: MCP_SCOPE_BYCODA,
+      [DELEGATION_PARENT_KEY]: JSON.stringify({
+        parentSessionId: "parent",
+        runId: "run-2",
+        kind: "subagent",
+        model: "codex:gpt-5.4",
+        startedAt: 1,
+      }),
+    };
+    expect(codexThreadMcpConfig(undefined, config, advisorSettings)).toEqual({
+      "mcp_servers.blender.enabled": false,
+      "mcp_servers.bycoda-conversation.default_tools_approval_mode": "approve",
+    });
+    expect(codexThreadMcpConfig(undefined, config, subagentSettings)).toEqual({
+      "mcp_servers.blender.enabled": false,
+    });
+    expect(codexThreadMcpConfig(undefined, config, {})).toEqual({});
   });
 });

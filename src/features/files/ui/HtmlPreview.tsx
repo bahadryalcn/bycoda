@@ -35,10 +35,12 @@ export function HtmlPreview({
   toolbar,
   toolbarTarget,
   compact = false,
+  floatingToolbar = false,
   sourceVisible = false,
   originalSource = source,
   openActions = true,
   onMcpAppMessage,
+  onPickChoice,
 }: {
   path: string;
   source: string;
@@ -48,11 +50,15 @@ export function HtmlPreview({
   /** A surrounding dialog can own the toolbar row without remounting the frame. */
   toolbarTarget?: HTMLElement | null;
   compact?: boolean;
+  /** Inline frameless visuals float their compact toolbar in the top-right on hover/focus. */
+  floatingToolbar?: boolean;
   sourceVisible?: boolean;
   originalSource?: string;
   /** Sandbox note and open-in-default-app; the file editor offers its own Open in Chrome. */
   openActions?: boolean;
   onMcpAppMessage?: (payload: unknown, port: McpAppFramePort) => void;
+  /** Safe one-way choice drop into the chat composer when an inline visual posts `bycoda:pick`. */
+  onPickChoice?: (text: string) => void;
 }) {
   useLocale();
   const [state, setState] = useState<{ url?: string; error?: string }>({});
@@ -61,6 +67,7 @@ export function HtmlPreview({
   const frameRef = useRef<HTMLIFrameElement>(null);
   const mcpApp = path.startsWith("mcp-app://");
   const receiveMcpAppMessage = useStableCallback(onMcpAppMessage);
+  const receivePickChoice = useStableCallback(onPickChoice);
   const [selection, setSelection] = useState<TranscriptSelection | null>(null);
   useEffect(() => {
     setSelection(null);
@@ -91,6 +98,16 @@ export function HtmlPreview({
             if (current()) source.postMessage({ channel: MCP_APP_CHANNEL, payload }, "*");
           },
         });
+        return;
+      }
+      if (
+        !mcpApp &&
+        event.origin === "null" &&
+        event.data?.type === "bycoda:pick" &&
+        typeof event.data.text === "string"
+      ) {
+        const picked = event.data.text.trim().slice(0, 2000);
+        if (picked) receivePickChoice?.(picked);
         return;
       }
       if (!event.data || event.data.channel !== channel) return;
@@ -133,7 +150,7 @@ export function HtmlPreview({
       window.removeEventListener("message", onMessage);
       close(token);
     };
-  }, [path, source, active, reload, mcpApp, receiveMcpAppMessage]);
+  }, [path, source, active, reload, mcpApp, receiveMcpAppMessage, receivePickChoice]);
 
   if (!active) return null;
   const reloadPreview = () => {
@@ -146,12 +163,17 @@ export function HtmlPreview({
     <div
       {...(toolbarTarget
         ? { className: "flex items-center gap-1" }
-        : surfaceAttributes(
-            { frame: "pane", edge: "bottom" },
-            compact
-              ? "flex min-h-(--ui-control-height-compact) shrink-0 items-center gap-1 px-2 py-1"
-              : "flex min-h-(--ui-control-height-compact) shrink-0 flex-wrap items-center gap-1 px-3 py-1",
-          ))}
+        : floatingToolbar
+          ? surfaceAttributes(
+              { variant: "floating", radius: "control", frame: "pane" },
+              "absolute end-1.5 top-1.5 z-1 flex items-center gap-0.5 px-1 py-0.5 opacity-0 transition-opacity group-hover/visual:opacity-100 group-focus-within/visual:opacity-100 focus-within:opacity-100",
+            )
+          : surfaceAttributes(
+              { frame: "pane", edge: "bottom" },
+              compact
+                ? "flex min-h-(--ui-control-height-compact) shrink-0 items-center gap-1 px-2 py-1"
+                : "flex min-h-(--ui-control-height-compact) shrink-0 flex-wrap items-center gap-1 px-3 py-1",
+            ))}
     >
       {toolbar}
       {openActions ? <HtmlPreviewSecurityActions key={path} path={path} /> : null}
@@ -169,7 +191,7 @@ export function HtmlPreview({
     </div>
   );
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="relative flex h-full min-h-0 flex-col">
       {toolbarTarget ? <Portal target={toolbarTarget}>{header}</Portal> : header}
       {sourceVisible ? (
         <OutputBlock frame="filled" scroll tabIndex={0} className="m-3 min-h-0 flex-1">

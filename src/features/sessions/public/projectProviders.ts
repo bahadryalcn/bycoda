@@ -10,6 +10,7 @@ export {
   normalizeProviderDefaults,
   projectProviderSettingsPersisted,
   projectProvidersRevision,
+  pruneProjectProviderAccounts,
   rebaseProjectProviders,
   replaceProjectProviderEntry,
   resetProjectSessionPreferences,

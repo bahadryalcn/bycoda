@@ -3,8 +3,8 @@ import { LOTR_IDS, type LotrIdentity } from "./lotrCrew";
 
 const rigs = new Map<LotrIdentity, CharacterRig>();
 let loading: Promise<void> | undefined;
-// Bundled imports work with the desktop's restricted connect-src policy as well as Vite.
-const sources = import.meta.glob<string>("/public/crew/lotr/*.svg", {
+// File-relative glob works regardless of Vite's `root` (`apps/desktop` vs repo root) and CSP.
+const sources = import.meta.glob<string>("../../../../../public/crew/lotr/*.svg", {
   query: "?raw",
   import: "default",
 });
@@ -13,7 +13,7 @@ const sources = import.meta.glob<string>("/public/crew/lotr/*.svg", {
 export async function loadLotrRig(id: LotrIdentity): Promise<CharacterRig> {
   const cached = rigs.get(id);
   if (cached) return cached;
-  const loadSource = sources[`/public/crew/lotr/${id}.svg`];
+  const loadSource = sources[`../../../../../public/crew/lotr/${id}.svg`];
   if (!loadSource) throw new Error(`Cannot load ${id} artwork`);
   const rig = await decodeCharacterRig(id, await loadSource());
   rigs.set(id, rig);

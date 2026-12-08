@@ -454,6 +454,13 @@ Polling with the same fake clock can time out before real checkpoint I/O finishe
 
 ## Sessions
 
+### Multiple inline file arguments became one transcript link
+
+- **What happened:** A test command formatted as one inline code span got one
+  file link for the whole command. Only its final file could be opened.
+- **Rule:** Detect separate file arguments before rendering inline file links.
+  Test each click target and preserve standalone paths containing spaces.
+
 ### Browser input rejected after the page changed
 
 - **What happened:** The Host rejected input tied to an old document. The desktop

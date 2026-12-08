@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "../../../../../shared/i18n";
+import { useColorScheme } from "../../../../../shared/hooks/useColorScheme";
+import { ImageOff } from "../../../../../shared/ui/icons";
 import { RadioGroup } from "../../../../../shared/ui/RadioGroup";
 import { useBackgroundPlaybackEnabled } from "../../../model/decorativeMotion";
 import {
@@ -8,6 +10,7 @@ import {
   type LiveBackground,
 } from "../../../model/liveBackground";
 import { LiveBackgroundCanvas } from "../../LiveBackgroundCanvas";
+import { readCachedSceneThumbnail, renderSceneThumbnail } from "./sceneThumbnails";
 import styles from "./SceneStrip.module.css";
 
 const PREVIEW_MS = 4000;
@@ -26,11 +29,54 @@ export function SceneStrip({
   label: string;
 }) {
   useLocale();
+  const colorScheme = useColorScheme();
   const motionEnabled = useBackgroundPlaybackEnabled();
   const groupRef = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [playing, setPlaying] = useState<LiveBackground | null>(null);
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
+  const [thumbnails, setThumbnails] = useState<Partial<Record<LiveBackground, string>>>({});
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Renders cached still thumbnails offscreen one scene per frame once visible.
+  useEffect(() => {
+    if (!visible) return;
+    const host = groupRef.current;
+    if (!host) return;
+    const scenes = LIVE_BACKGROUNDS.filter(
+      (scene): scene is Exclude<LiveBackground, "none"> => scene !== "none",
+    );
+    const cached: Partial<Record<LiveBackground, string>> = {};
+    const pending: Array<Exclude<LiveBackground, "none">> = [];
+    for (const scene of scenes) {
+      const hit = readCachedSceneThumbnail(scene, host);
+      if (hit) cached[scene] = hit;
+      else pending.push(scene);
+    }
+    if (Object.keys(cached).length > 0) {
+      setThumbnails((current) => ({ ...current, ...cached }));
+    }
+    if (pending.length === 0) return;
+
+    let cancelled = false;
+    let frame = 0;
+    let index = 0;
+    const step = () => {
+      if (cancelled || index >= pending.length) return;
+      const scene = pending[index++]!;
+      const url = renderSceneThumbnail(scene, host);
+      if (url && !cancelled) {
+        setThumbnails((current) => ({ ...current, [scene]: url }));
+      }
+      if (!cancelled && index < pending.length) {
+        frame = requestAnimationFrame(step);
+      }
+    };
+    frame = requestAnimationFrame(step);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [visible, colorScheme]);
 
   useEffect(() => {
     const element = groupRef.current;
@@ -96,15 +142,30 @@ export function SceneStrip({
             content: (
               <>
                 <span className={styles.thumb}>
-                  {visible && scene !== "none" && (scene === value || playing === scene) ? (
-                    <LiveBackgroundCanvas
-                      effect={scene}
-                      intensity={1}
-                      still={!motionEnabled || playing !== scene}
-                      demoSpeech
-                      className="absolute inset-0"
-                    />
-                  ) : null}
+                  {scene === "none" ? (
+                    <span className="absolute inset-0 grid place-items-center" aria-hidden>
+                      <ImageOff className="icon-sm" tone="muted" />
+                    </span>
+                  ) : (
+                    <>
+                      {thumbnails[scene] ? (
+                        <img
+                          src={thumbnails[scene]}
+                          alt=""
+                          className="absolute inset-0 size-full object-cover"
+                        />
+                      ) : null}
+                      {visible && (scene === value || playing === scene) ? (
+                        <LiveBackgroundCanvas
+                          effect={scene}
+                          intensity={1}
+                          still={!motionEnabled || playing !== scene}
+                          demoSpeech
+                          className="absolute inset-0"
+                        />
+                      ) : null}
+                    </>
+                  )}
                 </span>
                 <span className="w-full line-clamp-2 whitespace-normal px-0.5 text-ui-caption leading-4">
                   {name}

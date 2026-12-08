@@ -730,8 +730,18 @@ describe("Conversation Tools boundary", () => {
         }),
       ).not.toThrow();
     }
+    // Page-size hints above 20 are accepted and capped by the handler instead of failing.
+    for (const action of ["tools.search", "tools.status"] as const) {
+      expect(() => validateConversationTool(action, { limit: 50 })).not.toThrow();
+      expect(() => validateConversationTool(action, { limit: 0 })).toThrow(
+        `Invalid numeric field ${action}.limit. Expected a safe integer >= 1.`,
+      );
+    }
     expect(() => validateConversationTool("logs.read", { limit: 501 })).toThrow(
       "Invalid numeric field logs.read.limit. Expected a safe integer from 1 to 500.",
+    );
+    expect(() => validateConversationTool("tools.describe", { id: "x" })).toThrow(
+      "tools.describe: unknown or protected field. Identity is assigned by the host. Allowed fields: ids, cursor, maxChars.",
     );
   });
   it("rejects forged identities, permissions, invalid nested device actions and invalid numeric fields", () => {

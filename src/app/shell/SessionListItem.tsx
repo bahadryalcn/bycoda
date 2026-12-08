@@ -1,4 +1,3 @@
-import styles from "./Sidebar.module.css";
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { remoteProjectFor } from "../../features/connections/model/remoteProjects";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
@@ -93,6 +92,7 @@ export function SessionListItem({
       stop();
     };
   }, []);
+  const indentLevels = depth > 0 ? depth : groupSection ? 1 : 0;
   return (
     <li
       {...virtual}
@@ -100,11 +100,11 @@ export function SessionListItem({
       data-index={virtual?.["data-index"]}
       data-session-folder-owner={folderId}
       data-session-section={groupSection}
-      className={`${virtual?.className ?? ""} ${styles.folder}`}
+      className={virtual?.className}
       style={
         {
           ...virtual?.style,
-          "--session-folder-indent": depth ? `${depth * 1.375}rem` : undefined,
+          "--session-row-indent": indentLevels ? `${indentLevels * 1.375}rem` : undefined,
         } as React.CSSProperties
       }
     >

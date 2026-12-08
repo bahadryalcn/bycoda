@@ -22,7 +22,7 @@ const row = (blockId: string, status: DockAgent["status"]): DockAgent => ({
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement("div");
-  document.body.append(container);
+  document.body.appendChild(container);
   root = createRoot(container);
 });
 afterEach(() => {
@@ -41,32 +41,39 @@ describe("SessionSubagentsMenu", () => {
     expect(container.querySelector("[data-composer-subagents-trigger]")).toBeNull();
   });
 
-  it("names the count and the running ones", () => {
-    render([row("a", "running"), row("b", "done")]);
+  it("shows active avatars in color, finished avatars in silent monochrome, and overflow count", () => {
+    render([
+      { ...row("a", "running"), harness: "claude" },
+      { ...row("b", "done"), harness: "codex" },
+      { ...row("c", "done"), harness: "antigravity" },
+      { ...row("d", "done"), harness: "grok" },
+      { ...row("e", "done"), harness: "claude" },
+    ]);
     const trigger = container.querySelector("[data-composer-subagents-trigger]");
-    expect(trigger?.getAttribute("aria-label")).toContain("1");
-    expect(trigger?.textContent).toContain("2");
+    expect(trigger?.getAttribute("aria-label")).toContain("1 running of 5");
+    expect(trigger?.querySelectorAll('[data-avatar-stack-item="active"]')).toHaveLength(1);
+    expect(trigger?.querySelectorAll('[data-avatar-stack-item="silent"]')).toHaveLength(2);
+    expect(trigger?.querySelector("[data-avatar-stack-overflow]")?.textContent).toBe("+2");
   });
 
-  it("opens the list and selecting a row calls the open handler", () => {
+  it("opens the standard docked list and selecting a row calls the open handler", () => {
     const onOpen = render([row("a", "done"), row("b", "failed")]);
     const trigger = container.querySelector<HTMLElement>("[data-composer-subagents-trigger]")!;
     act(() => trigger.click());
-    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    const items = [...container.querySelectorAll<HTMLElement>("[data-dock-agent]")];
     expect(items).toHaveLength(2);
     act(() => items[1].click());
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ blockId: "b" }));
   });
 
-  it("shows model identity and duration while keeping lifecycle in the row's accessible name", () => {
+  it("shows model identity, duration and provider icon in the standard dock row", () => {
     render([{ ...row("a", "done"), harness: "claude" }]);
     act(() => container.querySelector<HTMLElement>("[data-composer-subagents-trigger]")!.click());
-    const item = document.querySelector('[role="menuitem"]');
-    expect(item?.getAttribute("aria-label")).toContain("Agent a, Done");
-    expect(item?.getAttribute("aria-description")).toBe("Sonnet");
+    const item = container.querySelector('[data-dock-agent="a"]');
+    expect(item?.getAttribute("aria-label")).toContain("Agent a");
+    expect(item?.getAttribute("aria-label")).toContain("Done");
     expect(item?.textContent).toContain("Sonnet");
     expect(item?.textContent).toContain("1m 5s");
-    expect(item?.textContent).not.toContain("Done");
     expect(item?.querySelector('img[alt=""]')).not.toBeNull();
   });
 });

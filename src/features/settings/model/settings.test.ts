@@ -59,6 +59,9 @@ import {
   saveCrewGrowthEnabled,
   loadCrewTheme,
   saveCrewTheme,
+  WORKING_MASCOT_DEFAULT,
+  loadWorkingMascot,
+  saveWorkingMascot,
 } from "./settings";
 import { ALT, IS_LINUX, IS_MAC, MOD, SHIFT } from "../../../platform/tauri/platform";
 import { NOTES_PANEL_COMMAND } from "../../notes/notesPanel";
@@ -478,6 +481,28 @@ describe("crew theme setting", () => {
     expect(loadCrewTheme()).toBe("classic");
     localStorage.setItem("bycoda.crewTheme", "invalid-theme");
     expect(loadCrewTheme()).toBe("classic");
+  });
+});
+
+describe("working mascot setting", () => {
+  beforeEach(mockLocalStorage);
+  it("defaults to follow-crew, persists all valid choices, and recovers invalid stored values", () => {
+    expect(loadWorkingMascot()).toBe(WORKING_MASCOT_DEFAULT);
+    expect(loadWorkingMascot()).toBe("follow-crew");
+    for (const choice of [
+      "off",
+      "classic",
+      "star-wars",
+      "lotr",
+      "matrix",
+      "follow-crew",
+    ] as const) {
+      saveWorkingMascot(choice);
+      expect(localStorage.getItem("bycoda.workingMascot")).toBe(choice);
+      expect(loadWorkingMascot()).toBe(choice);
+    }
+    localStorage.setItem("bycoda.workingMascot", "invalid-mascot");
+    expect(loadWorkingMascot()).toBe("follow-crew");
   });
 });
 

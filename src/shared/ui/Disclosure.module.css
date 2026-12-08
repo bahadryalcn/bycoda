@@ -140,7 +140,8 @@
 /* Step rows share the same inset and ink in static and collapsible presentations. */
 .root[data-variant="step"] > .summary,
 .static[data-variant="step"] {
-  min-block-size: var(--ui-control-height-xs);
+  min-block-size: 1.375rem;
+  padding-block: 1px;
   padding-inline: var(--ui-space-2, 0.5rem);
   border-radius: var(--ui-radius-control);
   color: var(--ui-quiet-chrome-ink, var(--ui-text-secondary));

@@ -99,7 +99,8 @@
  * description, the model and the generation activity above them.
  */
 .theme-generator {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 0.75rem;
   inline-size: 100%;
   min-inline-size: 0;

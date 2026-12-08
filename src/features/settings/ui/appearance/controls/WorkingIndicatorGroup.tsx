@@ -6,6 +6,7 @@ import { Button } from "../../../../../shared/ui/Button";
 import { ColorPickerPopover } from "../../../../../shared/ui/ColorPickerPopover";
 import { Popover } from "../../../../../shared/ui/Popover";
 import { RadioGroup } from "../../../../../shared/ui/RadioGroup";
+import { Select } from "../../../../../shared/ui/Select";
 import { Text } from "../../../../../shared/ui/Text";
 import { WorkingIndicator } from "../../../../../shared/ui/WorkingIndicator";
 import { APPEARANCE_CHOICES } from "../../../model/themeRanges";
@@ -20,6 +21,13 @@ import {
   type WorkingIndicatorColor,
   type WorkingIndicatorStyle,
 } from "../../../model/workingIndicator";
+import {
+  WORKING_MASCOT_DEFAULT,
+  loadWorkingMascot,
+  saveWorkingMascot,
+  subscribeWorkingMascot,
+  type WorkingMascot,
+} from "../../../model/settings";
 import { Group, Row, Segmented, Slider } from "../../../../../shared/ui/settings";
 import "./ThemeControls.css";
 
@@ -31,6 +39,7 @@ export function WorkingIndicatorGroup() {
   useLocale();
   const raw = useSyncExternalStore(subscribeWorkingIndicator, snapshot, snapshot);
   const value = JSON.parse(raw) as ReturnType<typeof loadWorkingIndicator>;
+  const mascot = useSyncExternalStore(subscribeWorkingMascot, loadWorkingMascot, loadWorkingMascot);
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
   const update = (change: Partial<typeof value>) => saveWorkingIndicator({ ...value, ...change });
@@ -47,9 +56,12 @@ export function WorkingIndicatorGroup() {
   return (
     <Group
       title={t("Working projects")}
-      modified={raw !== DEFAULT_SNAPSHOT}
+      modified={raw !== DEFAULT_SNAPSHOT || mascot !== WORKING_MASCOT_DEFAULT}
       resetLabel={t("Reset working projects")}
-      onReset={() => saveWorkingIndicator(WORKING_INDICATOR_DEFAULT)}
+      onReset={() => {
+        saveWorkingIndicator(WORKING_INDICATOR_DEFAULT);
+        saveWorkingMascot(WORKING_MASCOT_DEFAULT);
+      }}
     >
       <Row
         id="working-indicator-style"
@@ -157,6 +169,29 @@ export function WorkingIndicatorGroup() {
           step={10}
           disabled={value.style === "off"}
           onChange={(strength) => update({ strength })}
+        />
+      </Row>
+      <Row
+        id="working-mascot"
+        controlWidth="fill"
+        label={t("Working mascot")}
+        description={t(
+          "Choose the walking character in the active session bar. Follow agent crew uses the crew theme while Agent crew is on.",
+        )}
+      >
+        <Select
+          hideLabel
+          label={t("Working mascot")}
+          value={mascot}
+          options={[
+            { value: "follow-crew", label: t("Follow agent crew") },
+            { value: "off", label: t("Off") },
+            { value: "classic", label: t("Classic crew") },
+            { value: "star-wars", label: t("Star Wars") },
+            { value: "lotr", label: t("The Lord of the Rings") },
+            { value: "matrix", label: t("The Matrix") },
+          ]}
+          onValueChange={(next) => saveWorkingMascot(next as WorkingMascot)}
         />
       </Row>
     </Group>

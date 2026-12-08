@@ -71,6 +71,44 @@ describe("markdown file navigation", () => {
     expect(onOpenFile).not.toHaveBeenCalled();
   });
 
+  it("opens each file argument in an inline test command separately", async () => {
+    const paths = [
+      "src/features/workspace/session-composer-note.test.ts",
+      "src/features/workspace/session-composer-question.test.ts",
+      "src/features/workspace/composer-model-chip.test.ts",
+      "src/features/workspace/new-chat-screen.test.ts",
+      "src/ui/composer-editor.test.ts",
+      "src/ui/chat-composer.test.ts",
+    ];
+    const command = `pnpm test -- ${paths.join(" ")}`;
+    await render(`- \`${command}\``);
+    const links = Array.from(container.querySelectorAll<HTMLElement>('code[role="link"]'));
+    expect(links.map((link) => link.textContent)).toEqual(paths);
+    expect(container.textContent?.trim()).toBe(command);
+    for (const [index, path] of paths.entries()) {
+      await act(async () => links[index].click());
+      expect(onOpenFile).toHaveBeenNthCalledWith(index + 1, `/repo/${path}`, undefined);
+    }
+  });
+
+  it("preserves quoted paths and source locations in a command", async () => {
+    const command = 'diff "G:/My Projects/ayşe/özet.md:12:3" ./other.md:4';
+    await render(`\`${command}\``);
+    const links = Array.from(container.querySelectorAll<HTMLElement>('code[role="link"]'));
+    expect(links.map((link) => link.textContent)).toEqual([
+      "G:/My Projects/ayşe/özet.md· L12:3",
+      "./other.md· L4",
+    ]);
+    expect(container.textContent).toBe('diff "G:/My Projects/ayşe/özet.md· L12:3" ./other.md· L4');
+    await act(async () => links[0].click());
+    await act(async () => links[1].click());
+    expect(onOpenFile).toHaveBeenNthCalledWith(1, "G:/My Projects/ayşe/özet.md", {
+      line: 12,
+      column: 3,
+    });
+    expect(onOpenFile).toHaveBeenNthCalledWith(2, "/repo/other.md", { line: 4 });
+  });
+
   it("preserves explicit editor links without revealing absent files", async () => {
     await render("[Missing](/repo/missing-verification-file.ts)");
     expect(container.querySelector('[aria-label="Open containing folder"]')).toBeNull();

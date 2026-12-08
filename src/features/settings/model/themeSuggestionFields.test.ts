@@ -14,6 +14,7 @@ import {
   THEME_FIELD_SPECS,
   THEME_IMAGE_DEFAULTS,
   describeThemeFieldGroups,
+  nextLiveBackgroundScene,
   resolveImageTuning,
   resolveThemeTypography,
   sanitizeThemeGroup,
@@ -239,5 +240,27 @@ describe("choice lists match the settings models", () => {
       saveTranscriptLayout(layout);
       expect(loadTranscriptLayout()).toBe(layout);
     }
+  });
+});
+
+describe("background mode helpers", () => {
+  it("cycles live background scenes without ever returning none", () => {
+    const first = nextLiveBackgroundScene("none");
+    expect(first).not.toBe("none");
+    const second = nextLiveBackgroundScene(first);
+    expect(second).not.toBe("none");
+    expect(second).not.toBe(first);
+    const nonNone = APPEARANCE_CHOICES.liveScene.filter((scene) => scene !== "none");
+    expect(nextLiveBackgroundScene(nonNone.at(-1))).toBe(nonNone[0]);
+  });
+
+  it("enforces mutual exclusion between imagePrompt and liveScene", () => {
+    const suggestion = normalizeThemeSuggestion({
+      ...base,
+      imagePrompt: "Warm ceramic studio",
+      background: { liveScene: "silk", liveIntensity: 40 },
+    })!;
+    expect(suggestion.imagePrompt).toBe("Warm ceramic studio");
+    expect(suggestion.background).toEqual({ liveScene: "none" });
   });
 });

@@ -979,7 +979,7 @@ function SidebarComponent({
   const workingAgentIds = lastSessionsOpen
     ? workingAgentIdsByProject(liveAgents, remoteBindings.sessionFor)
     : undefined;
-  const ownWorkingCount = new Set(
+  const workingSessionIds = new Set<string>(
     (lastSessionsOpen
       ? (lastSessionsData?.rows ?? [])
       : [...projectSessions, ...(remoteProject ? [] : openSessions)]
@@ -995,36 +995,33 @@ function SidebarComponent({
               workingAgentIds?.get(pathKey(session.cwd))?.has(session.id)
             : listedBusySessionIds.has(session.id) && !listedApprovalSessionIds.has(session.id)),
       )
-      .map((session) => `${session.cwd}\0${session.id}`),
-  ).size;
-  // The other copies' rows sit in this list too, so their working sessions count as well.
+      .map(sessionOwnerKey),
+  );
+  // The other copies' rows sit in this list too, so their working sessions count as well,
+  // deduplicated into the same owner-key set so a session is never counted twice.
   const localCopyPath = localProjectCopy(projectCopies);
-  const workingCopyCount = lastSessionsOpen
-    ? 0
-    : new Set(
-        [
-          ...projectCopySessions.sessions,
-          // This computer's blank tabs count the same whichever copy is open.
-          ...(localCopyPath
-            ? openSessions.filter(
-                (session) =>
-                  sameProjectPath(session.cwd, localCopyPath) &&
-                  !session.orchestrationLeadId &&
-                  isListedConversation(session, listFilters.showBackground),
-              )
-            : []),
-        ]
-          .filter(
-            (session) =>
-              !sessionWaits?.has(session.id) &&
-              (projectCopySessions.busy.has(session.id) ||
-                (!isRemoteProjectPath(session.cwd) &&
-                  busySessionIds.has(session.id) &&
-                  !approvalSessionIds.has(session.id))),
-          )
-          .map(sessionOwnerKey),
-      ).size;
-  const workingSessionCount = ownWorkingCount + workingCopyCount;
+  if (!lastSessionsOpen) {
+    for (const session of [
+      ...projectCopySessions.sessions,
+      // This computer's blank tabs count the same whichever copy is open.
+      ...(localCopyPath
+        ? openSessions.filter((session) => sameProjectPath(session.cwd, localCopyPath))
+        : []),
+    ]) {
+      if (
+        !session.orchestrationLeadId &&
+        isListedConversation(session, listFilters.showBackground) &&
+        !sessionWaits?.has(session.id) &&
+        (projectCopySessions.busy.has(session.id) ||
+          (!isRemoteProjectPath(session.cwd) &&
+            busySessionIds.has(session.id) &&
+            !approvalSessionIds.has(session.id)))
+      ) {
+        workingSessionIds.add(sessionOwnerKey(session));
+      }
+    }
+  }
+  const workingSessionCount = workingSessionIds.size;
   // The collapsed rail overlays the shared icon count; its label describes the Workspace action.
   const workingSessionsRail =
     workingSessionCount > 0
@@ -4410,6 +4407,7 @@ function SidebarComponent({
       {newSessionProjectOpen && onNewListedSession ? (
         <NewSessionProjectDialog
           projects={visibleRecents}
+          currentProject={cwd}
           onPick={onNewListedSession}
           onClose={() => setNewSessionProjectOpen(false)}
         />
@@ -6408,183 +6406,187 @@ const SessionCard = memo(function SessionCard({
       >
         {/* The landing mark (line, group frame) is drawn on this card by setDropIndicator. */}
         {/* Actions sit beside the row's button, never inside it. */}
-        {projectLine ? (
-          <Text
-            data-session-row-project
-            size="caption"
-            tone="secondary"
+        <div className="flex min-w-0 flex-col ps-[var(--session-row-indent,0px)]">
+          {projectLine ? (
+            <Text
+              data-session-row-project
+              size="caption"
+              tone="secondary"
+              className="relative flex min-h-5 min-w-0 items-center gap-1.5"
+            >
+              <span data-session-project-mark className="flex shrink-0">
+                {projectIcon}
+              </span>
+              <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
+                <SessionSearchText text={projectLabel} />
+              </Text>
+              {rowCommands}
+              {statusSlot}
+            </Text>
+          ) : null}
+          <span
+            data-session-row-header
             className="relative flex min-h-5 min-w-0 items-center gap-1.5"
           >
-            <span data-session-project-mark className="flex shrink-0">
-              {projectIcon}
-            </span>
-            <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
-              <SessionSearchText text={projectLabel} />
-            </Text>
-            {rowCommands}
-            {statusSlot}
-          </Text>
-        ) : null}
-        <span
-          data-session-row-header
-          className="relative flex min-h-5 min-w-0 items-center gap-1.5"
-        >
-          {renameEditor ?? (
-            <Button
-              variant="item"
-              motion="none"
-              data-action-primary
-              controlHeight="content"
-              padding={{ inline: "none", block: "none" }}
-              tabIndex={0}
-              aria-current={isActive ? "true" : undefined}
-              aria-pressed={isSelected}
-              aria-describedby={detailVisible ? detailId : undefined}
-              data-session-select={session.id}
-              onKeyDown={onKeyDown}
-              // Only keyboard focus lands here (mouse presses blur it), so focus opens the details.
-              onFocus={(event) => {
-                if (event.target === event.currentTarget && !orchestration && !selectionMode) {
-                  detailFromFocus.current = true;
-                  watchDetail();
-                  setDetailOpen(true);
-                }
-              }}
-              onBlur={hideDetail}
-              onMouseDown={(event) => {
-                if (event.button === 1 && onMiddleClick) {
+            {renameEditor ?? (
+              <Button
+                variant="item"
+                motion="none"
+                data-action-primary
+                controlHeight="content"
+                padding={{ inline: "none", block: "none" }}
+                tabIndex={0}
+                aria-current={isActive ? "true" : undefined}
+                aria-pressed={isSelected}
+                aria-describedby={detailVisible ? detailId : undefined}
+                data-session-select={session.id}
+                onKeyDown={onKeyDown}
+                // Only keyboard focus lands here (mouse presses blur it), so focus opens the details.
+                onFocus={(event) => {
+                  if (event.target === event.currentTarget && !orchestration && !selectionMode) {
+                    detailFromFocus.current = true;
+                    watchDetail();
+                    setDetailOpen(true);
+                  }
+                }}
+                onBlur={hideDetail}
+                onMouseDown={(event) => {
+                  if (event.button === 1 && onMiddleClick) {
+                    event.preventDefault();
+                    return;
+                  }
+                  if (event.button !== 0) return;
+                  // Shift-click can trigger :focus-visible. Mouse selection should
+                  // only highlight the card; Tab can still focus this button.
                   event.preventDefault();
-                  return;
-                }
-                if (event.button !== 0) return;
-                // Shift-click can trigger :focus-visible. Mouse selection should
-                // only highlight the card; Tab can still focus this button.
-                event.preventDefault();
-                // Clear prior focus too, so shortcuts cannot target another card.
-                const focused = event.currentTarget.ownerDocument.activeElement;
-                if (focused instanceof HTMLElement) focused.blur();
-              }}
-              onAuxClick={(event) => {
-                if (event.button !== 1 || !onMiddleClick) return;
-                event.preventDefault();
-                event.stopPropagation();
-                onMiddleClick();
-              }}
-              {...surfaceAttributes(
-                { frame: "none", radius: "sm" },
-                "flex min-w-0 flex-1 items-center gap-1.5",
-              )}
-            >
-              {jumpHint !== undefined ? (
-                <ShortcutKbd data-session-jump-hint={jumpHint} className="shrink-0">
-                  {jumpHint}
-                </ShortcutKbd>
-              ) : null}
-              {selectionMode ? (
-                <CheckboxMark
-                  checked={isSelected}
-                  size="sm"
-                  data-session-checkbox={isSelected ? "checked" : "unchecked"}
-                  className="shrink-0"
-                />
-              ) : null}
-              {session.pinned && !inPinnedSection ? (
-                <Pin className="icon-xs shrink-0" tone="secondary" strokeWidth={1.75} />
-              ) : null}
-              <SessionAppearanceMark
-                id={session.id}
-                logo={appearance.value?.logo}
-                icon={appearance.value?.icon}
-                color={appearance.color}
-                active={working}
-              />
-              {compact && projectNamed && !appearance.value?.logo && !appearance.value?.icon ? (
-                <span data-session-project-mark className="flex shrink-0">
-                  {projectIcon}
-                </span>
-              ) : null}
-              {compact ? providerMarks : null}
-              <ClampText
-                as="span"
-                lines={1}
-                expandable={false}
-                size="secondary"
-                tone="primary"
-                // A one-line row is plain text. The open row and a row that needs the user earn
-                // the weight; a running row already shows its activity mark.
-                weight={
-                  compact &&
-                  !isActive &&
-                  !isSelected &&
-                  (idle || working || statusKind === "opening" || statusKind === "draft")
-                    ? "regular"
-                    : "medium"
-                }
-                leading="snug"
-                className="min-w-0 flex-1"
+                  // Clear prior focus too, so shortcuts cannot target another card.
+                  const focused = event.currentTarget.ownerDocument.activeElement;
+                  if (focused instanceof HTMLElement) focused.blur();
+                }}
+                onAuxClick={(event) => {
+                  if (event.button !== 1 || !onMiddleClick) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onMiddleClick();
+                }}
+                {...surfaceAttributes(
+                  { frame: "none", radius: "sm" },
+                  "flex min-w-0 flex-1 items-center gap-1.5",
+                )}
               >
-                <SessionSearchText text={title} />
-              </ClampText>
-              {compact && appearance.value?.tag ? (
-                <SessionAppearanceTag tag={appearance.value.tag} />
-              ) : null}
-              <AssistantManagedBadge
-                management={session.managedBy}
-                compact
-                local={!remoteSession}
-              />
-              <BackgroundSessionMark owner={session.backgroundOwner} />
-              <StartedSessionMark startedBy={session.startedBy} cwd={session.cwd} />
-              {compact ? machineMark : null}
-            </Button>
-          )}
-          {compact ? actions : null}
-          {projectLine ? null : rowCommands}
-          {projectLine ? null : statusSlot}
-        </span>
-        {!compact
-          ? metaLine(
-              <>
-                {branchLabel}
-                {machineMark}
-                {appearance.value?.tag ? <SessionAppearanceTag tag={appearance.value.tag} /> : null}
-                <span className="min-w-0 flex-1" />
-                {actions}
-                {projectLine && detailed ? (
-                  <Text
-                    data-session-row-worked
-                    truncate
-                    size="caption"
-                    tone="secondary"
-                    // A date is short and stays whole; only a "worked" duration may truncate.
-                    className={worked === undefined ? "shrink-0" : "min-w-0"}
-                  >
-                    {activityText}
-                  </Text>
+                {jumpHint !== undefined ? (
+                  <ShortcutKbd data-session-jump-hint={jumpHint} className="shrink-0">
+                    {jumpHint}
+                  </ShortcutKbd>
                 ) : null}
-                {detailed && !projectLine ? null : providerMarks}
-              </>,
-            )
-          : null}
-        {detailed && !projectLine ? (
-          <span
-            data-session-row-worked
-            className="flex min-h-5 min-w-0 items-center justify-between gap-1.5"
-          >
-            <Text truncate size="caption" tone="secondary">
-              {activityText}
-            </Text>
-            {providerMarks}
+                {selectionMode ? (
+                  <CheckboxMark
+                    checked={isSelected}
+                    size="sm"
+                    data-session-checkbox={isSelected ? "checked" : "unchecked"}
+                    className="shrink-0"
+                  />
+                ) : null}
+                {session.pinned && !inPinnedSection ? (
+                  <Pin className="icon-xs shrink-0" tone="secondary" strokeWidth={1.75} />
+                ) : null}
+                <SessionAppearanceMark
+                  id={session.id}
+                  logo={appearance.value?.logo}
+                  icon={appearance.value?.icon}
+                  color={appearance.color}
+                  active={working}
+                />
+                {compact && projectNamed && !appearance.value?.logo && !appearance.value?.icon ? (
+                  <span data-session-project-mark className="flex shrink-0">
+                    {projectIcon}
+                  </span>
+                ) : null}
+                {compact ? providerMarks : null}
+                <ClampText
+                  as="span"
+                  lines={1}
+                  expandable={false}
+                  size="secondary"
+                  tone="primary"
+                  // A one-line row is plain text. The open row and a row that needs the user earn
+                  // the weight; a running row already shows its activity mark.
+                  weight={
+                    compact &&
+                    !isActive &&
+                    !isSelected &&
+                    (idle || working || statusKind === "opening" || statusKind === "draft")
+                      ? "regular"
+                      : "medium"
+                  }
+                  leading="snug"
+                  className="min-w-0 flex-1"
+                >
+                  <SessionSearchText text={title} />
+                </ClampText>
+                {compact && appearance.value?.tag ? (
+                  <SessionAppearanceTag tag={appearance.value.tag} />
+                ) : null}
+                <AssistantManagedBadge
+                  management={session.managedBy}
+                  compact
+                  local={!remoteSession}
+                />
+                <BackgroundSessionMark owner={session.backgroundOwner} />
+                <StartedSessionMark startedBy={session.startedBy} cwd={session.cwd} />
+                {compact ? machineMark : null}
+              </Button>
+            )}
+            {compact ? actions : null}
+            {projectLine ? null : rowCommands}
+            {projectLine ? null : statusSlot}
           </span>
-        ) : null}
-        {titleFeedback ? (
-          <div data-no-drag className="min-w-0">
-            {titleFeedback}
-          </div>
-        ) : null}
-        {orchestrationExpanded ? (
-          <OrchestrationSidebarAgents leadId={session.id} summary={orchestration!} />
-        ) : null}
+          {!compact
+            ? metaLine(
+                <>
+                  {branchLabel}
+                  {machineMark}
+                  {appearance.value?.tag ? (
+                    <SessionAppearanceTag tag={appearance.value.tag} />
+                  ) : null}
+                  <span className="min-w-0 flex-1" />
+                  {actions}
+                  {projectLine && detailed ? (
+                    <Text
+                      data-session-row-worked
+                      truncate
+                      size="caption"
+                      tone="secondary"
+                      // A date is short and stays whole; only a "worked" duration may truncate.
+                      className={worked === undefined ? "shrink-0" : "min-w-0"}
+                    >
+                      {activityText}
+                    </Text>
+                  ) : null}
+                  {detailed && !projectLine ? null : providerMarks}
+                </>,
+              )
+            : null}
+          {detailed && !projectLine ? (
+            <span
+              data-session-row-worked
+              className="flex min-h-5 min-w-0 items-center justify-between gap-1.5"
+            >
+              <Text truncate size="caption" tone="secondary">
+                {activityText}
+              </Text>
+              {providerMarks}
+            </span>
+          ) : null}
+          {titleFeedback ? (
+            <div data-no-drag className="min-w-0">
+              {titleFeedback}
+            </div>
+          ) : null}
+          {orchestrationExpanded ? (
+            <OrchestrationSidebarAgents leadId={session.id} summary={orchestration!} />
+          ) : null}
+        </div>
         {/* Last child: later DOM order paints over the row content without a z-index. */}
         {dropDwell || dropTarget ? (
           <span

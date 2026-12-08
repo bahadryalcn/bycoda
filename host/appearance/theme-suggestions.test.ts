@@ -228,3 +228,73 @@ it("retries once when the first reply holds no usable theme, then explains the r
   expect(describeUnusableReply("")).toMatch(/empty reply/);
   expect(describeUnusableReply('[{"name":"x"}]')).toMatch(/missing required fields/);
 });
+
+describe("backgroundMode coordination", () => {
+  it("guides each backgroundMode explicitly in the prompt and reads it from currentLook", () => {
+    expect(themeSuggestionPrompt("forest", undefined, undefined, undefined, "image")).toContain(
+      'Background mode: "image"',
+    );
+    expect(themeSuggestionPrompt("forest", undefined, undefined, undefined, "live")).toContain(
+      'Background mode: "live"',
+    );
+    expect(themeSuggestionPrompt("forest", undefined, undefined, undefined, "none")).toContain(
+      'Background mode: "none"',
+    );
+    expect(themeSuggestionPrompt("forest", '{"backgroundMode":"live"}')).toContain(
+      'Background mode: "live"',
+    );
+  });
+
+  it("enforces mutual exclusion and backgroundMode constraints on model output", async () => {
+    const both = JSON.stringify([
+      {
+        name: "Ocean",
+        hue: 200,
+        saturation: 30,
+        accent: "#38bdf8",
+        imagePrompt: "Moonlit ocean horizon",
+        image: { scope: "all", blur: 4 },
+        background: { liveScene: "silk", liveIntensity: 40 },
+      },
+    ]);
+
+    const autoResult = await generateThemeSuggestions(
+      { ...params, backgroundMode: "auto" },
+      async () => both,
+    );
+    expect(autoResult.suggestions[0]?.imagePrompt).toBe("Moonlit ocean horizon");
+    expect(autoResult.suggestions[0]?.background).toEqual({ liveScene: "none" });
+
+    const imageResult = await generateThemeSuggestions(
+      { ...params, backgroundMode: "image" },
+      async () => both,
+    );
+    expect(imageResult.suggestions[0]?.imagePrompt).toBe("Moonlit ocean horizon");
+    expect(imageResult.suggestions[0]?.background).toEqual({ liveScene: "none" });
+
+    const liveResult = await generateThemeSuggestions(
+      { ...params, currentLook: '{"backgroundMode":"live"}' },
+      async () =>
+        JSON.stringify([
+          {
+            name: "Ocean",
+            hue: 200,
+            saturation: 30,
+            accent: "#38bdf8",
+            imagePrompt: "Should be stripped",
+            background: { liveScene: "none" },
+          },
+        ]),
+    );
+    expect(liveResult.suggestions[0]?.imagePrompt).toBeUndefined();
+    expect(liveResult.suggestions[0]?.background?.liveScene).not.toBe("none");
+
+    const noneResult = await generateThemeSuggestions(
+      { ...params, backgroundMode: "none" },
+      async () => both,
+    );
+    expect(noneResult.suggestions[0]?.imagePrompt).toBeUndefined();
+    expect(noneResult.suggestions[0]?.image).toBeUndefined();
+    expect(noneResult.suggestions[0]?.background).toEqual({ liveScene: "none" });
+  });
+});

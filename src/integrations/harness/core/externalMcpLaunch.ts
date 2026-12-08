@@ -1,4 +1,8 @@
 import { bycodaMcpOnly } from "./nativeToolLimits";
+import {
+  DELEGATION_PARENT_KEY,
+  decodeDelegationParent,
+} from "../../../shared/model/host-contracts/delegation";
 
 /** Host "MCP hub" metadata: user MCP servers are exposed over HTTP by the Host, so a
  * Claude/Codex launch can stop spawning them locally. Absent or invalid metadata keeps
@@ -291,9 +295,20 @@ export function codexThreadMcpConfig(
   config: Record<string, unknown>,
   settings: ModelSettings,
 ): Record<string, unknown> {
+  const servers = isRecord(config.mcp_servers) ? config.mcp_servers : {};
+  const advisor =
+    bycodaMcpOnly(settings) &&
+    decodeDelegationParent(settings?.[DELEGATION_PARENT_KEY])?.kind === "advisor" &&
+    "bycoda-conversation" in servers;
   return {
     ...(external ? codexExternalMcpConfig(external, config) : {}),
     ...(bycodaMcpOnly(settings) ? codexBycodaOnlyMcpConfig(config) : {}),
+    // Advisors run in Codex Plan mode (`approvalPolicy: "never"`), where Codex rejects
+    // `conversation_tools_call` unless pre-approved. The Host already restricts advisor calls
+    // on `bycoda-conversation` to passive reads and `agents.send` to parent.
+    ...(advisor
+      ? { "mcp_servers.bycoda-conversation.default_tools_approval_mode": "approve" }
+      : {}),
   };
 }
 

@@ -1,5 +1,8 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { createStore } from "../../../../../shared/lib/store";
+import type { ThemeBackgroundMode } from "../../../model/themeSuggestionFields";
+
+export const DEFAULT_THEME_BACKGROUND_MODE: ThemeBackgroundMode = "auto";
 
 /**
  * Generator state that outlives the Settings window: closing Appearance keeps the prompt, the

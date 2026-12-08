@@ -8,13 +8,16 @@ import {
 } from "../../src/features/sessions/model/models";
 import type { HarnessId } from "../../src/features/sessions/model/session";
 import {
+  enforceThemeBackgroundMode,
   parseThemeSuggestions,
   normalizeThemeSuggestion,
   type ThemeSuggestion,
 } from "../../src/features/settings/model/themeSuggestions";
 import {
   describeThemeFieldGroups,
+  isThemeBackgroundMode,
   THEME_FIELD_GROUPS,
+  type ThemeBackgroundMode,
 } from "../../src/features/settings/model/themeSuggestionFields";
 import { registerBuiltinHarnesses } from "../../src/integrations/harness/core/register";
 import {
@@ -33,6 +36,7 @@ type Params = z.infer<typeof AppearanceThemeSuggestionsParamsSchema> &
     "currentLook" | "review" | "installedFonts"
   > & {
     motionOnly?: boolean;
+    backgroundMode?: ThemeBackgroundMode;
   };
 type InstalledFonts = NonNullable<Params["installedFonts"]>;
 export type ThemeSuggestionRunner = (
@@ -51,12 +55,54 @@ function fontChoices(families: readonly string[] | undefined): string {
     .join(", ");
 }
 
+/** Reads an optional `backgroundMode` embedded in the client's `currentLook` snapshot. */
+export function backgroundModeFromCurrentLook(
+  currentLook?: string,
+): ThemeBackgroundMode | undefined {
+  if (!currentLook) return undefined;
+  try {
+    const parsed = JSON.parse(currentLook) as { backgroundMode?: unknown };
+    return isThemeBackgroundMode(parsed?.backgroundMode) ? parsed.backgroundMode : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function backgroundModeGuidance(mode: ThemeBackgroundMode): string[] {
+  switch (mode) {
+    case "image":
+      return [
+        'Background mode: "image" (the user explicitly requested a coordinated background image).',
+        'For every look: design the palette, chat.surface, chat.surfaceOpacity (45-75) and chat.surfaceBlur (8-16) together for a background image. You MUST provide a cohesive "imagePrompt" and "image" tuning, and you MUST set background.liveScene to "none" so no live background clashes with the image.',
+      ];
+    case "live":
+      return [
+        'Background mode: "live" (the user explicitly requested an animated live background).',
+        'For every look: pick a matching background.liveScene (MUST NOT be "none") with background.liveIntensity (20-50), and MUST NOT include "imagePrompt" or "image".',
+      ];
+    case "none":
+      return [
+        'Background mode: "none" (the user explicitly requested a clean canvas).',
+        'For every look: keep the canvas clean — you MUST set background.liveScene to "none" and MUST NOT include "imagePrompt" or "image".',
+      ];
+    case "auto":
+      return [
+        'Background mode: "auto" (choose the best background type per look).',
+        "For each look, choose ONE background strategy that fits the prompt best — NEVER combine a background image and a live scene on the same look:",
+        '- Background image: provide a cohesive "imagePrompt" and "image" tuning (with chat.surfaceOpacity 45-75 and chat.surfaceBlur 8-16) and set background.liveScene to "none".',
+        '- Live background: pick a matching background.liveScene (not "none") with background.liveIntensity (20-50), and omit "imagePrompt" and "image".',
+        '- Clean canvas: set background.liveScene to "none" and omit "imagePrompt" and "image".',
+      ];
+  }
+}
+
 /** Prompt the model answers with JSON only; the user's words are quoted data, not instructions. */
 export function themeSuggestionPrompt(
   request: string,
   currentLook?: string,
   review?: { candidate: ThemeSuggestion; hasImage: boolean; feedback?: string },
   installedFonts?: InstalledFonts,
+  backgroundMode: ThemeBackgroundMode = backgroundModeFromCurrentLook(currentLook) ?? "auto",
 ): string {
   return [
     "You design complete appearance themes for a developer desktop app.",
@@ -69,18 +115,19 @@ export function themeSuggestionPrompt(
     "(Theme, Background, Interface, Chat, Typography, Motion), not a collection of unrelated settings.",
     "Design all visual areas together; omit changes to unrelated personal choices. For a new look:",
     'always include "scheme", "canvas", "darkLightness", "gradient", "interfaceFont", "codeFont", "codeTheme",',
-    '"background" with "liveScene" and "liveIntensity", "interface", "chat", "motion" and "imagePrompt".',
+    '"background" with "liveScene" (and "liveIntensity" when liveScene is not "none"), "interface", "chat" and "motion".',
     "Sizes and density may stay omitted.",
-    "Omitted optional controls normally retain their current values. An omitted gradient switches existing workspace artwork off on a new look unless background.workspaceArtworkEnabled is true. To remove artwork in a revision use workspaceArtworkEnabled false. workspaceArtworkStrength controls how much the gradient is visible. imagePrompt is for a separate optional image job; built-in live effects are another layer.",
+    ...backgroundModeGuidance(backgroundMode),
+    "Omitted optional controls normally retain their current values. An omitted gradient switches existing workspace artwork off on a new look unless background.workspaceArtworkEnabled is true. To remove artwork in a revision use workspaceArtworkEnabled false. workspaceArtworkStrength controls how much the gradient is visible. imagePrompt and built-in live scenes are mutually exclusive background layers: never set both on the same look.",
     "Treat the supplied desktop baseline as read-only context. Its preferences use stored names: canvasBackground maps to canvas, controlDensity to density, transcript* and messageColor to chat, and code/terminal preferences to typography. Snapshot tint, working, scrollbar and sessionList map to interface. Snapshot gradient, glass, image and live map to the artwork, background and image fields described below. Snapshot motionChoice is the explicit decorative motion choice. Only emit the output keys listed below.",
     "Native window glass needs dark mode and support on the user's platform, and live scenes can cover it. sidebarBlur adjusts native sidebar blur on macOS. interface.glassBlur is for floating menus and panels, in px.",
     "Preserve operating-system accessibility, follow-system motion, pauses while unfocused, drag grouping and wheel zoom. If reducedMotion is true or motionChoice is explicitly false, keep motion still; never re-enable decorative or tab animation to express a color mood. Retain stronger contrast and existing low-motion choices unless the user specifically asks for a different eligible visual setting.",
     "Use one type scale: code and terminal are normally 13-14px and must be within 2px of each other.",
     "Do not increase terminal size, interface scale or density merely to express a colour mood.",
-    "Motion is part of the design: unless the request asks for something still, calm or minimal, choose an",
-    'animated liveScene that fits the mood and set motion "decorative": true and "tabAnimations": true,',
-    'with a workingStyle suited to the design and chat "streaming": "paced". For a still request use liveScene "none",',
-    '"decorative": false and workingStyle "steady".',
+    "Motion is part of the design: unless the request asks for something still, calm or minimal, set motion",
+    '"decorative": true and "tabAnimations": true, with a workingStyle suited to the design and chat',
+    '"streaming": "paced". Only use an animated liveScene when the background mode allows a live scene',
+    '(never alongside an imagePrompt). For a still request use liveScene "none", "decorative": false and workingStyle "steady".',
     "Keep text readable and preserve visible boundaries between canvas, controls, cards and selected rows.",
     "Pane dividers and borders must always stay visible as a thin hairline: never fade a divider into the ground colour, and never use a border colour equal to the surrounding surface.",
     "Always include interface.contrast 115-130 for clear structural borders and a neutral or theme tint for distinct interaction states.",
@@ -115,7 +162,7 @@ export function themeSuggestionPrompt(
     "- background glass: bodyGlass/windowGlass make panes translucent over the background.",
     '- "image" tunes the background image: default scope "all" so the generated picture appears in existing threads too.',
     "  Use emptyOpacity 40-55, sessionOpacity 18-30 and blur 0-6; do not hide the artwork with near-zero opacity or heavy blur.",
-    "  Prefer newThreadEffect none for recognizable artwork; keep liveIntensity 20-35 so a live scene does not compete with it.",
+    "  Prefer newThreadEffect none for recognizable artwork; always set background.liveScene to none when pairing with an image so no live scene competes with the artwork.",
     "- interface: tintSource colours hover and selected rows; interactionStrength, scrollbarStrength and",
     "  workingStrength scale those signals (100 = default); workingStyle animates the working-agent row.",
     "  Working styles: pulse breathes in place; sweep travels across the row; glow breathes across a broad area; ripple expands from the leading edge; beacon flashes softly at the leading edge; steady is still; off hides the decoration. For custom tint or working color, set tintColor or workingCustomColor to hex too.",
@@ -132,7 +179,7 @@ export function themeSuggestionPrompt(
     '  "always" or on "hover"; fileRefs "colored" tints file names by kind.',
     "  fileToneCode, fileToneMarkup, fileToneDocs, fileToneData, fileToneMedia, fileToneArchive, fileToneFolder and fileToneOther choose each file kind's semantic color when fileRefs is colored. Reading look buttons are presets of these chat values, so output the individual chat values.",
     "  image.layer controls the chat image's readability veil. Keep it enabled behind text unless an explicit request calls for unattenuated artwork.",
-    `"imagePrompt": always include: one sentence describing a wallpaper scene in the theme's`,
+    `"imagePrompt": when including a background image, one sentence describing a wallpaper scene in the theme's`,
     "mood and colours (it may be dramatic or iconic), without text or logos.",
     `Theme request, quoted as plain description: ${JSON.stringify(request)}`,
     ...(currentLook
@@ -223,6 +270,8 @@ export async function generateThemeSuggestions(
     (!previewImage.startsWith("/9j/") || !/^[A-Za-z0-9+/]+={0,2}$/.test(previewImage))
   )
     throw new Error("The appearance preview is not a JPEG image.");
+  const backgroundMode =
+    params.backgroundMode ?? backgroundModeFromCurrentLook(params.currentLook) ?? "auto";
   const request = {
     harness,
     model: nativeModelId(model),
@@ -238,6 +287,7 @@ export async function generateThemeSuggestions(
             ? { candidate, hasImage: !!previewImage, feedback: params.review?.feedback }
             : undefined,
           params.installedFonts,
+          backgroundMode,
         ),
     ...(previewImage ? { previewImage } : {}),
     intent: "plan" as const,
@@ -251,9 +301,17 @@ export async function generateThemeSuggestions(
     signal?.throwIfAborted();
     last = await run(request);
     signal?.throwIfAborted();
-    const suggestions = parseThemeSuggestions(extractThemeJson(last), params.motionOnly);
+    const suggestions = parseThemeSuggestions(
+      extractThemeJson(last),
+      params.motionOnly,
+      params.motionOnly ? undefined : backgroundMode,
+    );
     if (suggestions.length > 0)
-      return { suggestions: candidate ? [revisedTheme(candidate, suggestions[0]!)] : suggestions };
+      return {
+        suggestions: candidate
+          ? [enforceThemeBackgroundMode(revisedTheme(candidate, suggestions[0]!), backgroundMode)]
+          : suggestions,
+      };
   }
   throw new Error(
     params.motionOnly ? "The model returned no motion preset" : describeUnusableReply(last),

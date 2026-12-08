@@ -2,7 +2,7 @@ import { Text } from "../../../shared/ui/Text";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { Surface } from "../../../shared/ui/Surface";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { HtmlPreview } from "../../files/public/HtmlPreview";
 import { Button } from "../../../shared/ui/Button";
@@ -21,6 +21,7 @@ import {
 import { useInlineVisualSource } from "../hooks/useInlineVisualSource";
 import { createInlineVisualFrameHost, moveInlineVisualFrameHost } from "./inlineVisualFrameHost";
 import { McpAppCard } from "./McpAppCard";
+import { TranscriptChoiceContext } from "./TranscriptChoiceContext";
 
 type View = "inline" | "panel" | "expanded";
 
@@ -117,6 +118,7 @@ function InlineVisualFrame({
   scheme: ReturnType<typeof readScheme>;
 }) {
   const t = useT();
+  const onPickChoice = useContext(TranscriptChoiceContext);
   const [view, setView] = useState<View>("inline");
   const [sourceOpen, setSourceOpen] = useState(false);
   const [expandedToolbar, setExpandedToolbar] = useState<HTMLDivElement | null>(null);
@@ -151,7 +153,7 @@ function InlineVisualFrame({
   const source = sandboxedInlineVisual(valid.html, scheme.dark, scheme.theme);
   const controls = (location: View) => (
     <>
-      {location !== "expanded" ? (
+      {location === "panel" ? (
         <OverflowTooltip label={valid.title}>
           <Text
             size="caption"
@@ -206,13 +208,10 @@ function InlineVisualFrame({
     </>
   );
   return (
-    <Surface
+    <section
       ref={root}
-      as="section"
-      variant="card"
-      padding="none"
       aria-label={valid.title}
-      className="my-2 min-w-0 overflow-hidden font-sans"
+      className="group/visual relative my-2 min-w-0 overflow-hidden font-sans"
     >
       {/* ui-drift-ignore: portal-outside-shared -- The portal keeps one preview mounted across inline, Sheet and Modal slots. */}
       {createPortal(
@@ -221,10 +220,13 @@ function InlineVisualFrame({
           source={source}
           active
           compact
+          floatingToolbar={view === "inline"}
+          openActions={false}
           toolbar={controls(view)}
           toolbarTarget={view === "expanded" ? expandedToolbar : undefined}
           sourceVisible={sourceOpen}
           originalSource={valid.html}
+          onPickChoice={onPickChoice}
         />,
         host,
       )}
@@ -289,6 +291,6 @@ function InlineVisualFrame({
           <div ref={setExpandedSlot} className="h-full min-h-0" />
         </Modal>
       ) : null}
-    </Surface>
+    </section>
   );
 }

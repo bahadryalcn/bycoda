@@ -11,6 +11,11 @@ vi.mock("../../../model/decorativeMotion", () => ({
   useBackgroundPlaybackEnabled: () => state.motion,
   useDecorativeMotionEnabled: () => false,
 }));
+vi.mock("./sceneThumbnails", () => ({
+  readCachedSceneThumbnail: (scene: string) =>
+    scene === "threads" ? "data:image/png;base64,cached" : null,
+  renderSceneThumbnail: (scene: string) => `data:image/png;base64,${scene}`,
+}));
 vi.mock("../../LiveBackgroundCanvas", () => ({
   LiveBackgroundCanvas: ({ still }: { still: boolean }) =>
     createElement("span", { "data-still": String(still) }),
@@ -80,4 +85,20 @@ it("stops a focused preview after a few seconds", () => {
   expect(button.querySelector('[data-still="false"]')).not.toBeNull();
   act(() => vi.advanceTimersByTime(4000));
   expect(button.querySelector('[data-still="false"]')).toBeNull();
+});
+
+it("renders static thumbnails for unselected live scenes without mounting live canvases", () => {
+  act(() =>
+    root.render(
+      createElement(SceneStrip, {
+        value: "none",
+        onChange: vi.fn(),
+        label: "Scenes",
+      }),
+    ),
+  );
+  act(() => vi.advanceTimersByTime(500));
+  const images = host.querySelectorAll<HTMLImageElement>("img");
+  expect(images.length).toBeGreaterThan(1);
+  expect(host.querySelector("[data-still]")).toBeNull();
 });

@@ -58,6 +58,6 @@ export function useSessionProjectAppearance(cwd: string, iconSize: IdentitySize 
 }
 
 /** The rail's project icon for a path, for features that show a project beside other content. */
-export function SessionProjectIcon({ cwd }: { cwd: string }) {
-  return useSessionProjectAppearance(cwd).icon;
+export function SessionProjectIcon({ cwd, size = "xs" }: { cwd: string; size?: IdentitySize }) {
+  return useSessionProjectAppearance(cwd, size).icon;
 }

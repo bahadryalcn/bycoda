@@ -81,6 +81,10 @@
 .settings-row[data-dependent] {
   position: relative;
   padding-inline-start: calc(var(--ui-row-inset-inline) + 24px);
+  column-gap: var(--ui-space-4, 1rem);
+}
+.settings-row[data-dependent]:not([data-stacked]) > .settings-row-label {
+  flex: 1 1 8rem;
 }
 /* An elbow in the indent ties the sub-row to its parent row above. */
 .settings-row[data-dependent]::before {
@@ -142,9 +146,9 @@
 .settings-row-control > * {
   max-width: 100%;
 }
-/* Numeric fields share a column width instead of sizing from their current value/min/max. */
+/* Numeric fields share a compact column width instead of sizing from their current value/min/max. */
 .settings-row-control > .bycoda-arc-field:has(input[type="number"]) {
-  inline-size: 15rem;
+  inline-size: min(100%, 9rem);
 }
 /* Controls beside a label use the density-aware compact height (28px at the default density), so a
    row is label height + 20px instead of a 36px form control + padding. Stacked rows keep the form

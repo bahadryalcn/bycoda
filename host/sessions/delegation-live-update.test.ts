@@ -13,11 +13,17 @@ import {
   CROSS_SUBAGENTS_KEY,
   CROSS_SUBAGENT_MAX_EFFORT_KEY,
   DELEGATION_PARENT_KEY,
+  encodeAdvisor,
+  encodeSubagents,
 } from "../../src/shared/model/host-contracts/delegation";
 import { IMAGE_MODELS_KEY } from "../../src/shared/model/host-contracts/image-models";
 import { EMPTY_MODEL_ROUTING } from "../../src/shared/model/host-contracts/model-routing";
 import { createHostModelRoutingService } from "../model-routing/runtime";
-import { handleModelRoutingRpc } from "../server/rpc-model-routing";
+import { saveProviderAccountStyles } from "../providers/provider-account-styles";
+import {
+  handleModelRoutingRpc,
+  pruneRemovedAccountsFromSessions,
+} from "../server/rpc-model-routing";
 import type { OwnerRpcRequest } from "../server/owner-rpc-context";
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -311,4 +317,90 @@ it("propagates modelRouting.save delegation changes to non-overridden interactiv
   expect(
     (await f.store.session(background.sessionId)).session.modelSettings[CROSS_SUBAGENTS_KEY],
   ).toBe(AUTOMATIC_SUBAGENTS);
+});
+
+it("strips removed provider accounts from both inherited and custom open sessions without touching live accounts", async () => {
+  const f = await fixture();
+  const kept = { harness: "codex" as const, model: "codex:gpt-6-luna" };
+  const liveClaude = {
+    harness: "claude" as const,
+    model: "claude:opus-5-5",
+    providerAccountId: "account-live",
+  };
+  const removedClaude = {
+    harness: "claude" as const,
+    model: "claude:haiku-5-5",
+    providerAccountId: "account-removed",
+  };
+
+  await saveProviderAccountStyles(f.store, {
+    claude: { "account-live": { label: "Personal", isDefault: true } },
+  });
+
+  // Seed initial Host routing delegation with the soon-to-be-removed account.
+  const seed = {
+    input: { method: "modelRouting.save" },
+    params: {
+      expectedVersion: 0,
+      draft: {
+        ...EMPTY_MODEL_ROUTING,
+        delegation: {
+          global: {
+            [CROSS_SUBAGENTS_KEY]: encodeSubagents([kept, removedClaude])!,
+          },
+          providers: {},
+          accounts: {},
+        },
+      },
+    },
+    domainContext: { authorized: async () => true },
+  } as unknown as OwnerRpcRequest;
+  await handleModelRoutingRpc({ engine: f.engine } as never, seed);
+
+  // Open session with its OWN custom subagent list containing both a live and a removed Claude account.
+  const custom = await f.engine.command({
+    type: "create",
+    commandId: "create-custom-removed",
+    workspaceMode: "current",
+    projectId: f.project.id,
+    harness: "codex",
+    model: "codex:gpt-5",
+    runtimeMode: "supervised",
+    modelSettings: {
+      [CROSS_SUBAGENTS_KEY]: encodeSubagents([kept, liveClaude, removedClaude])!,
+      [CROSS_ADVISOR_KEY]: encodeAdvisor(removedClaude)!,
+    },
+  });
+
+  // Saving pruned routing removes `account-removed` (absent from styles) from custom open sessions too.
+  const savePruned = {
+    input: { method: "modelRouting.save" },
+    params: {
+      expectedVersion: 1,
+      draft: {
+        ...EMPTY_MODEL_ROUTING,
+        delegation: {
+          global: {
+            [CROSS_SUBAGENTS_KEY]: encodeSubagents([kept])!,
+          },
+          providers: {},
+          accounts: {},
+        },
+      },
+    },
+    domainContext: { authorized: async () => true },
+  } as unknown as OwnerRpcRequest;
+  await handleModelRoutingRpc({ engine: f.engine } as never, savePruned);
+
+  const afterSave = (await f.store.session(custom.sessionId)).session.modelSettings;
+  expect(afterSave[CROSS_SUBAGENTS_KEY]).toBe(encodeSubagents([kept, liveClaude]));
+  expect(afterSave[CROSS_ADVISOR_KEY]).toBeUndefined();
+
+  // Direct Host session prune (used when providerAccountStyles drops an account) also removes it cleanly.
+  await pruneRemovedAccountsFromSessions(
+    f.engine,
+    (harness, id) => harness === "claude" && id === "account-live",
+  );
+  const afterDirect = (await f.store.session(custom.sessionId)).session.modelSettings;
+  expect(afterDirect[CROSS_SUBAGENTS_KEY]).toBe(encodeSubagents([kept]));
 });

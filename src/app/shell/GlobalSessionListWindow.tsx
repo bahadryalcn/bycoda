@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type RefObject } from "react";
+import { useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
 import {
   SETTLED_INITIAL_COUNT,
@@ -30,6 +30,7 @@ import {
   type SessionListRow,
   type SessionListVirtualProps,
 } from "./sessionListWindow";
+import { useMinuteNow } from "../../shared/hooks/useMinuteNow";
 import { SessionProjectIcon } from "../../features/projects/ui/useSessionProjectAppearance";
 import styles from "./Sidebar.module.css";
 
@@ -37,6 +38,63 @@ import styles from "./Sidebar.module.css";
 export const SETTLED_TAIL_INITIAL_COUNT = SETTLED_INITIAL_COUNT;
 /** Number of settled rows revealed per "Show more" click. */
 export const SETTLED_TAIL_STEP = SETTLED_LOAD_MORE_COUNT;
+/** Smart per-project cap in All sessions: active + last 24h up to 10 (at least 3 if older). */
+export const PROJECT_GROUP_RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const PROJECT_GROUP_MAX_VISIBLE = 10;
+export const PROJECT_GROUP_MIN_VISIBLE = 3;
+
+export function selectProjectGroupSessions(
+  sessions: readonly SessionSummary[],
+  {
+    now,
+    busyIds,
+    approvalIds,
+    isActive,
+    expanded,
+  }: {
+    now: number;
+    busyIds: ReadonlySet<string>;
+    approvalIds: ReadonlySet<string>;
+    isActive: (session: SessionSummary) => boolean;
+    expanded: boolean;
+  },
+): { visible: SessionSummary[]; hiddenCount: number; canCollapse: boolean } {
+  const cutoff = now - PROJECT_GROUP_RECENT_WINDOW_MS;
+  const kept = new Set<string>();
+  const urgent: SessionSummary[] = [];
+  const recent: SessionSummary[] = [];
+  for (const session of sessions) {
+    if (busyIds.has(session.id) || approvalIds.has(session.id) || isActive(session)) {
+      urgent.push(session);
+      kept.add(session.id);
+    } else if ((session.updatedAt ?? session.createdAt ?? 0) >= cutoff) {
+      recent.push(session);
+    }
+  }
+  const budget = Math.max(0, PROJECT_GROUP_MAX_VISIBLE - urgent.length);
+  for (const session of recent.slice(0, budget)) kept.add(session.id);
+  const floor = Math.min(PROJECT_GROUP_MIN_VISIBLE, sessions.length);
+  if (kept.size < floor) {
+    for (const session of sessions) {
+      if (kept.size >= floor) break;
+      kept.add(session.id);
+    }
+  }
+  const capped = sessions.filter((session) => kept.has(session.id));
+  const hiddenWhenCapped = Math.max(0, sessions.length - capped.length);
+  if (expanded || hiddenWhenCapped === 0) {
+    return {
+      visible: [...sessions],
+      hiddenCount: 0,
+      canCollapse: expanded && hiddenWhenCapped > 0,
+    };
+  }
+  return {
+    visible: capped,
+    hiddenCount: hiddenWhenCapped,
+    canCollapse: false,
+  };
+}
 
 /**
  * Explicit tail control for the Settled shelf: reveals more settled sessions on demand and lets
@@ -125,6 +183,12 @@ type ProjectRow = {
     loadedCount: number;
     canShowLess: boolean;
   };
+  /** Set on a per-project group tail control ("Show N more" / "Show less"). */
+  projectTail?: {
+    collapseKey: string;
+    hiddenCount: number;
+    canCollapse: boolean;
+  };
 };
 
 /** Paged history behind the list: which segments have more rows, and how to fetch them. */
@@ -207,9 +271,14 @@ export function GlobalSessionListWindow({
   onDeleteSettled?: (sessions: readonly SessionSummary[]) => void;
 }) {
   const t = useT();
+  const format = useFormat();
+  const now = useMinuteNow();
   const labels = useProjectLabels();
   // Kept independent of project scope filters so changing scope never collapses the Settled tail.
   const [settledLimit, setSettledLimit] = useState(SETTLED_TAIL_INITIAL_COUNT);
+  const [expandedProjectGroups, setExpandedProjectGroups] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const rows: GlobalRow[] = [];
   const settledStatus = paging ? paging.segment("settled").status : "done";
   const pushSettledTail = (
@@ -275,8 +344,23 @@ export function GlobalSessionListWindow({
         label: stateLabels(t)[section.key as SessionRowStatusKind],
       });
     }
-    const displayRows =
-      section.kind === "settled" && !expandCollapsed
+    const projectCollapseKey =
+      section.kind === "group" && view.groupBy === "project"
+        ? globalSectionCollapseKey(section, view)
+        : undefined;
+    const projectCap =
+      projectCollapseKey && !collapsed && !expandCollapsed && !onlySettled
+        ? selectProjectGroupSessions(shown, {
+            now,
+            busyIds,
+            approvalIds,
+            isActive,
+            expanded: expandedProjectGroups.has(projectCollapseKey),
+          })
+        : null;
+    const displayRows = projectCap
+      ? projectCap.visible
+      : section.kind === "settled" && !expandCollapsed
         ? shown.slice(0, settledLimit)
         : onlySettled && section.kind === "group" && view.groupBy === "none" && !expandCollapsed
           ? shown.slice(0, settledLimit)
@@ -295,6 +379,22 @@ export function GlobalSessionListWindow({
         groupSection,
       });
     if (collapsed || onlySettled) return;
+    if (
+      projectCap &&
+      projectCollapseKey &&
+      (projectCap.hiddenCount > 0 || projectCap.canCollapse)
+    ) {
+      rows.push({
+        kind: "heading",
+        key: `tail:project:${projectCollapseKey}`,
+        label: "",
+        projectTail: {
+          collapseKey: projectCollapseKey,
+          hiddenCount: projectCap.hiddenCount,
+          canCollapse: projectCap.canCollapse,
+        },
+      });
+    }
     if (section.kind === "settled") {
       pushSettledTail(
         shown.length,
@@ -328,9 +428,24 @@ export function GlobalSessionListWindow({
       activeKey={null}
       activeRowKey={active?.key ?? null}
       renderRow={(row, virtual) => {
-        if (row.kind === "session")
+        if (row.kind === "session") {
+          const projectGrouped = view.groupBy === "project" && row.groupSection === undefined;
+          const grouped = projectGrouped || row.groupSection !== undefined;
           return (
-            <li {...virtual} key={row.key}>
+            <li
+              {...virtual}
+              key={row.key}
+              style={
+                {
+                  ...virtual.style,
+                  "--session-row-indent": projectGrouped
+                    ? "1.75rem"
+                    : grouped
+                      ? "1.375rem"
+                      : undefined,
+                } as CSSProperties
+              }
+            >
               {renderSession(
                 row.session,
                 isActive(row.session),
@@ -340,6 +455,7 @@ export function GlobalSessionListWindow({
               )}
             </li>
           );
+        }
         if (row.kind === "group") {
           const key = row.entry.kind;
           return (
@@ -389,6 +505,44 @@ export function GlobalSessionListWindow({
             />
           );
         }
+        if (row.projectTail) {
+          const { collapseKey, hiddenCount, canCollapse } = row.projectTail;
+          return (
+            <li {...virtual} key={row.key} data-global-project-tail={collapseKey}>
+              <div className="flex min-h-7 items-center ps-6 pe-2">
+                {hiddenCount > 0 ? (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={() =>
+                      setExpandedProjectGroups((current) => {
+                        const next = new Set(current);
+                        next.add(collapseKey);
+                        return next;
+                      })
+                    }
+                  >
+                    {t("Show {p0} more", { p0: format.formatNumber(hiddenCount) })}
+                  </Button>
+                ) : canCollapse ? (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={() =>
+                      setExpandedProjectGroups((current) => {
+                        const next = new Set(current);
+                        next.delete(collapseKey);
+                        return next;
+                      })
+                    }
+                  >
+                    {t("Show less")}
+                  </Button>
+                ) : null}
+              </div>
+            </li>
+          );
+        }
         const project = row.project;
         if (!project)
           return (
@@ -427,9 +581,9 @@ export function GlobalSessionListWindow({
                 needsApproval={project.sessions.some((session) => approvalIds.has(session.id))}
                 groupIcon={
                   project.cwd ? (
-                    <SessionProjectIcon cwd={project.cwd} />
+                    <SessionProjectIcon cwd={project.cwd} size="md" />
                   ) : (
-                    <StandaloneChat className="icon-sm" />
+                    <StandaloneChat className="icon-md" />
                   )
                 }
                 onNewSession={

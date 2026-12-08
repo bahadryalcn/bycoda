@@ -1,4 +1,4 @@
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
+import { surfaceAttributes, Surface } from "../../../../../shared/ui/Surface";
 import { useEffect, useSyncExternalStore } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { ErrorDetails } from "../../../../../shared/ui/ErrorDetails";
@@ -15,6 +15,11 @@ import {
   subscribeBackgroundLibrary,
   type BackgroundLibraryImage,
 } from "../../../model/backgroundLibrary";
+import { saveLiveBackground } from "../../../model/liveBackground";
+import {
+  nextLiveBackgroundScene,
+  type ThemeBackgroundMode,
+} from "../../../model/themeSuggestionFields";
 import {
   randomThemeSuggestions,
   suggestionAreas,
@@ -37,7 +42,13 @@ import {
   themeSuggestionFailureDetail,
   type BackgroundImageProvider,
 } from "./themeSuggestionRequest";
-import { generatorSession, readGeneratorValue, useGeneratorState } from "./themeGeneratorSession";
+import {
+  DEFAULT_THEME_BACKGROUND_MODE,
+  generatorSession,
+  readGeneratorValue,
+  useGeneratorState,
+  writeGeneratorValue,
+} from "./themeGeneratorSession";
 import { ThemeReview } from "./ThemeReview";
 import "./ThemeControls.css";
 
@@ -94,8 +105,12 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
   );
   // Everything below survives closing Settings (see themeGeneratorSession.ts).
   const [choice] = useThemeGeneratorModel();
-  const [suggestions] = useGeneratorState<ThemeSuggestion[]>("suggestions", []);
+  const [suggestions, setSuggestions] = useGeneratorState<ThemeSuggestion[]>("suggestions", []);
   const jobs = useAppearanceJobs();
+  const [backgroundMode] = useGeneratorState<ThemeBackgroundMode>(
+    "backgroundMode",
+    DEFAULT_THEME_BACKGROUND_MODE,
+  );
   const [withImage] = useGeneratorState("withImage", false);
   const [, setLookName] = useGeneratorState("selectedLookName", "");
   const [imageProvider] = useGeneratorState<BackgroundImageProvider>("imageProvider", "codex");
@@ -167,9 +182,69 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
     );
   };
 
+  /** Swaps the reviewed look to a background image (disabling any conflicting live scene). */
+  const changeLookImage = (suggestion: ThemeSuggestion, index: number) => {
+    const { liveIntensity: _liveIntensity, ...restBackground } = suggestion.background ?? {};
+    const updated: ThemeSuggestion = {
+      ...suggestion,
+      background: { ...restBackground, liveScene: "none" },
+    };
+    setSuggestions((current) =>
+      current.map((entry, entryIndex) => (entryIndex === index ? updated : entry)),
+    );
+    startImage(updated, index);
+  };
+
+  /** Cycles the reviewed look to the next live background scene and clears any image conflict. */
+  const changeLookLiveBackground = (suggestion: ThemeSuggestion, index: number) => {
+    const nextScene = nextLiveBackgroundScene(suggestion.background?.liveScene);
+    const { imagePrompt: _imagePrompt, image: _image, ...rest } = suggestion;
+    const updated: ThemeSuggestion = {
+      ...rest,
+      background: {
+        ...suggestion.background,
+        liveScene: nextScene,
+        liveIntensity: suggestion.background?.liveIntensity ?? 35,
+      },
+    };
+    setSuggestions((current) =>
+      current.map((entry, entryIndex) => (entryIndex === index ? updated : entry)),
+    );
+    writeGeneratorValue<Record<number, ChipImage>>(
+      "chipImages",
+      (current) => {
+        if (!(index in current)) return current;
+        const next = { ...current };
+        delete next[index];
+        return next;
+      },
+      {},
+    );
+    setImageFailure(null);
+    if (selectedIndex === index) {
+      session.invalidateImageIntent();
+      saveLiveBackground(nextScene);
+      if (appearance.chatBackgroundPath) {
+        appearance
+          .onClearChatBackground()
+          .catch((error: unknown) => setImageFailure(themeSuggestionFailureDetail(error)));
+      }
+    }
+  };
+
+  /** Inspects a look and auto-starts image generation when the look specifies an imagePrompt. */
+  const inspectLook = (index: number) => {
+    setReviewIndex(index);
+    const look = suggestions[index];
+    if (!look?.imagePrompt) return;
+    if (backgroundMode !== "auto" && backgroundMode !== "image") return;
+    if (chipImages[index] || isDrawing(index, session.batch())) return;
+    startImage(look, index);
+  };
+
   /**
-   * Apply the theme now; an image is drawn only from the card's Generate image action and used
-   * only from Use image. With images off, a look without one removes the previous look's image.
+   * Apply the theme now; background images and live scenes are mutually exclusive.
+   * When a look does not use a background image, any active chat background image is cleared.
    */
   const choose = (suggestion: ThemeSuggestion, index: number) => {
     session.invalidateImageIntent();
@@ -177,14 +252,19 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
       ? { status: "loading" }
       : readGeneratorValue<Record<number, ChipImage>>("chipImages", {})[index];
     const action = chipImageAction(image);
+    const hasImage = action === "review" || action === "wait" || Boolean(suggestion.imagePrompt);
+    const expectsImage =
+      hasImage || backgroundMode === "image" || (backgroundMode === "auto" && withImage);
     applyThemeSuggestion(appearance, suggestion, {
-      deferImageTuning: withImage || action !== "draw",
+      deferImageTuning: expectsImage,
+      hasBackgroundImage: hasImage,
+      clearChatBackground: false,
     });
     setLookName(suggestion.name);
     session.select(index);
     setSelectedIndex(index);
     setImageFailure(null);
-    if (action === "draw" && !withImage && appearance.chatBackgroundPath) {
+    if (!expectsImage && appearance.chatBackgroundPath) {
       appearance
         .onClearChatBackground()
         .catch((error: unknown) => setImageFailure(themeSuggestionFailureDetail(error)));
@@ -206,7 +286,7 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
   const running = jobs.find((job) => job.kind === "themes" && isActiveJob(job));
 
   return (
-    <div className="theme-generator">
+    <Surface variant="card" className="flex min-w-0 flex-col gap-3">
       <SectionLabel
         actions={
           <Button
@@ -237,6 +317,9 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
             const image = chipImages[index];
             const drawing = isDrawing(index, batch, jobs);
             const inUse = image?.status === "done" && currentImageId === image.image.id;
+            const wantsImage =
+              backgroundMode === "image" ||
+              (backgroundMode === "auto" && (Boolean(suggestion.imagePrompt) || withImage));
             const areas = suggestionAreas(suggestion).map(areaLabel);
 
             return (
@@ -254,7 +337,7 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
                     pressed={inspecting === index}
                     aria-label={t("Preview theme {p0}", { p0: suggestion.name })}
                     tooltip={t("Changes: {p1}", { p1: areas.join(", ") })}
-                    onClick={() => setReviewIndex(index)}
+                    onClick={() => inspectLook(index)}
                   >
                     <span className="theme-swatch-strip" aria-hidden="true">
                       <span
@@ -329,7 +412,7 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
                       {inUse ? t("In use") : t("Use image")}
                     </Button>
                   </div>
-                ) : withImage ? (
+                ) : wantsImage ? (
                   <div className="theme-suggestion-image-actions">
                     <Button
                       size="sm"
@@ -355,6 +438,9 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
           batch={batch}
           active={running}
           applied={selectedIndex === inspecting}
+          imageDrawing={isDrawing(inspecting, batch, jobs)}
+          onChangeImage={() => changeLookImage(candidate, inspecting)}
+          onChangeLiveBackground={() => changeLookLiveBackground(candidate, inspecting)}
           onApply={() => choose(candidate, inspecting)}
         />
       ) : null}
@@ -403,6 +489,6 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
           }
         />
       ) : null}
-    </div>
+    </Surface>
   );
 }

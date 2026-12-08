@@ -1,5 +1,6 @@
 import { pathKey } from "../../../shared/lib/paths";
 import { REMOTE_PATH_PREFIX } from "../../../shared/lib/remotePaths";
+import { pruneDelegationAccounts } from "../../../shared/model/host-contracts/delegation";
 import {
   providerAccounts,
   supportsProviderAccounts,
@@ -544,4 +545,58 @@ function writeAll(next: Stored): void {
   }
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(PROJECT_PROVIDERS_CHANGE_EVENT));
+}
+
+/** Clears pinned removed accounts and strips references to them from every project and group default. */
+export function pruneProjectProviderAccounts(
+  isRemoved: (harness: HarnessId, accountId: string) => boolean,
+): boolean {
+  const all = readAll();
+  let changed = false;
+  const next: Stored = {};
+  for (const [key, entry] of Object.entries(all)) {
+    const updated: ProjectProviderSettings = { ...entry };
+    if (
+      updated.defaultHarness &&
+      updated.defaultAccount &&
+      isRemoved(updated.defaultHarness, updated.defaultAccount)
+    ) {
+      delete updated.defaultAccount;
+      changed = true;
+    }
+    if (updated.accounts) {
+      const keptAccounts: Partial<Record<HarnessId, string>> = {};
+      for (const [rawHarness, accountId] of Object.entries(updated.accounts)) {
+        const harness = rawHarness as HarnessId;
+        if (accountId && isRemoved(harness, accountId)) {
+          changed = true;
+          continue;
+        }
+        if (accountId) keptAccounts[harness] = accountId;
+      }
+      updated.accounts = Object.keys(keptAccounts).length ? keptAccounts : undefined;
+    }
+    if (updated.defaults) {
+      const keptDefaults: Partial<Record<HarnessId, ProviderSessionDefaults>> = {};
+      for (const [rawHarness, def] of Object.entries(updated.defaults)) {
+        const harness = rawHarness as HarnessId;
+        if (!def) continue;
+        const extras = pruneDelegationAccounts(def.extras, isRemoved);
+        if (extras !== def.extras) changed = true;
+        const cleaned = normalizeProviderDefaults({
+          ...def,
+          ...(extras && Object.keys(extras).length ? { extras } : { extras: undefined }),
+        });
+        if (Object.keys(cleaned).length) keptDefaults[harness] = cleaned;
+        else if (Object.keys(def).length) changed = true;
+      }
+      updated.defaults = Object.keys(keptDefaults).length ? keptDefaults : undefined;
+    }
+    const clean = normalize(updated);
+    if (!empty(clean)) next[key] = clean;
+    else changed = true;
+  }
+  if (!changed) return false;
+  writeAll(next);
+  return true;
 }

@@ -110,7 +110,7 @@ const HUB_CORE = [
       group: { enum: ["conversation", "social", "runtime-logs", "external"] },
       family: { type: "string", maxLength: 80 },
       cursor: cursorSchema,
-      limit: { type: "integer", minimum: 1, maximum: 20 },
+      limit: { type: "integer", minimum: 1, description: "Capped at 20." },
       connectionsCursor: cursorSchema,
     },
   ),
@@ -120,7 +120,7 @@ const HUB_CORE = [
     {
       ids: { type: "array", items: { type: "string", maxLength: 1024 }, minItems: 1, maxItems: 4 },
       cursor: cursorSchema,
-      maxChars: { type: "integer", minimum: 256, maximum: 12000 },
+      maxChars: { type: "integer", minimum: 256, description: "Capped at 12000." },
     },
     ["ids"],
     false,
@@ -747,7 +747,11 @@ function revision(entries: readonly ManagedTool[]) {
 function integer(value: unknown, fallback: number, min: number, max: number) {
   if (value === undefined) return fallback;
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max)
-    throw new Error(`Expected an integer from ${min} to ${max}.`);
+    throw new Error(
+      max === Number.MAX_SAFE_INTEGER
+        ? `Expected an integer >= ${min}.`
+        : `Expected an integer from ${min} to ${max}.`,
+    );
   return value;
 }
 function textInput(value: unknown, max: number) {
@@ -837,7 +841,7 @@ export function searchManagedTools(entries: readonly ManagedTool[], input: ToolS
   const key = fingerprint([rev, "search", query, family, group]);
   const offset = cursorOffset(input.cursor, key);
   if (offset > tools.length) throw new Error("Tool cursor is out of range.");
-  const limit = integer(input.limit, 12, 1, 20);
+  const limit = Math.min(integer(input.limit, 12, 1, Number.MAX_SAFE_INTEGER), 20);
   return {
     revision: rev,
     total: tools.length,
@@ -954,7 +958,7 @@ export function managedToolStatus(entries: readonly ManagedTool[], input: ToolSt
   ]);
   const offset = cursorOffset(input.cursor, key);
   if (offset > tools.length) throw new Error("Tool cursor is out of range.");
-  const limit = integer(input.limit, 12, 1, 20);
+  const limit = Math.min(integer(input.limit, 12, 1, Number.MAX_SAFE_INTEGER), 20);
   return {
     revision: rev,
     total: tools.length,

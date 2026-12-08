@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 240" fill="none">
+  <defs>
+    <linearGradient id="skin" x1="56" y1="98" x2="104" y2="218" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#d4cfb8"/>
+      <stop offset=".55" stop-color="#b5b29e"/>
+      <stop offset="1" stop-color="#868779"/>
+    </linearGradient>
+    <linearGradient id="skinShade" x1="60" y1="145" x2="100" y2="215" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a5a492"/>
+      <stop offset="1" stop-color="#727368"/>
+    </linearGradient>
+    <linearGradient id="loin" x1="60" y1="176" x2="100" y2="206" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5b4636"/>
+      <stop offset="1" stop-color="#2e241d"/>
+    </linearGradient>
+    <radialGradient id="eye" cx=".42" cy=".38" r=".65">
+      <stop stop-color="#d7f3ff"/>
+      <stop offset=".55" stop-color="#7ec8f2"/>
+      <stop offset="1" stop-color="#437c9e"/>
+    </radialGradient>
+    <linearGradient id="ring" x1="104" y1="170" x2="124" y2="188" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff4b0"/>
+      <stop offset=".5" stop-color="#f3c536"/>
+      <stop offset="1" stop-color="#b88014"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#2a2824" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <g data-part="body">
+      <!-- Crouched wiry legs and long-toed bare feet resting on y = 226. -->
+      <path d="M64 186L55 204L63 218H73L68 205L75 189M96 186L105 204L97 218H87L92 205L85 189" fill="url(#skinShade)"/>
+      <path d="M51 221Q51 215 62 215Q73 215 74 221Q74 226 65 226H55Q51 226 51 221ZM109 221Q109 215 98 215Q87 215 86 221Q86 226 95 226H105Q109 226 109 221Z" fill="url(#skin)"/>
+      <path d="M55 223V226M60 223V226M65 223V226M95 223V226M100 223V226M105 223V226" stroke="#6f7064" stroke-width="1"/>
+      <!-- Gaunt hunched torso with visible ribs and collarbone. -->
+      <path d="M63 149Q80 144 97 149L99 183Q80 188 61 183Z" fill="url(#skin)"/>
+      <path d="M68 156Q80 159 92 156M69 164Q80 167 91 164M71 171Q80 173 89 171" stroke="#808174" stroke-width="1.2"/>
+      <path d="M73 148L80 153L87 148" stroke="#85867a" stroke-width="1.1"/>
+      <!-- Tattered dark loincloth. -->
+      <path d="M60 178Q80 183 100 178L102 197L93 193L88 202L80 194L72 203L67 194L58 197Z" fill="url(#loin)"/>
+      <path d="M66 183L69 194M80 184V193M93 183L91 193" stroke="#221a15" stroke-width="1.1"/>
+    </g>
+    <g data-part="arm-b" data-pivot-x="62" data-pivot-y="153">
+      <path d="M62 153L51 174" stroke="#2a2824" stroke-width="10.5"/>
+      <path d="M62 153L51 174" stroke="#b5b29e" stroke-width="7.5"/>
+    </g>
+    <g data-part="forearm-b" data-follow="arm-b" data-pivot-x="51" data-pivot-y="174">
+      <path d="M51 174L48 192" stroke="#2a2824" stroke-width="9.5"/>
+      <path d="M51 174L48 192" stroke="#b5b29e" stroke-width="6.5"/>
+      <path d="M44 194Q48 191 52 194L51 201L48 198L45 201Z" fill="url(#skin)"/>
+    </g>
+    <g data-part="arm" data-pivot-x="98" data-pivot-y="153">
+      <path d="M98 153L109 173" stroke="#2a2824" stroke-width="10.5"/>
+      <path d="M98 153L109 173" stroke="#c6c2ac" stroke-width="7.5"/>
+    </g>
+    <g data-part="forearm" data-follow="arm" data-pivot-x="109" data-pivot-y="173">
+      <path d="M109 173L114 189" stroke="#2a2824" stroke-width="9.5"/>
+      <path d="M109 173L114 189" stroke="#c6c2ac" stroke-width="6.5"/>
+      <circle cx="115" cy="192" r="4.8" fill="url(#skin)"/>
+      <path d="M112 191H118M113 194H118" stroke="#7c7d70" stroke-width="1"/>
+    </g>
+    <g data-part="weapon" data-follow="forearm" data-pivot-x="115" data-pivot-y="192" data-front="true">
+      <!-- The One Ring pinched aloft between thumb and finger. -->
+      <circle cx="115" cy="181" r="6.8" stroke="#6f4e0c" stroke-width="4.2"/>
+      <circle cx="115" cy="181" r="6.8" stroke="url(#ring)" stroke-width="2.6"/>
+      <path d="M111 177Q115 174 119 177" stroke="#fff9d1" stroke-width="1.1"/>
+    </g>
+    <g data-part="glow" data-follow="weapon" data-pivot-x="115" data-pivot-y="192" opacity="0" stroke="none" data-front="true">
+      <circle cx="115" cy="181" r="16" fill="#fde047" opacity=".22"/>
+      <circle cx="115" cy="181" r="10.5" fill="#fef08a" opacity=".4"/>
+      <path d="M115 167V173M115 189V195M101 181H107M123 181H129" stroke="#fff7c2" stroke-width="1.6" opacity=".85"/>
+    </g>
+    <g data-part="head" data-pivot-x="80" data-pivot-y="146">
+      <!-- Pointed ears jutting from a pale, gaunt skull. -->
+      <path d="M58 124L47 118Q48 129 58 133ZM102 124L113 118Q112 129 102 133Z" fill="url(#skinShade)"/>
+      <path d="M55 123L50 121M105 123L110 121" stroke="#6e6f63" stroke-width="1"/>
+      <path d="M57 123C56 107 65 98 80 98C95 98 104 107 103 123C102 137 92 148 80 149C68 148 58 137 57 123Z" fill="url(#skin)"/>
+      <path d="M62 110Q70 101 80 101Q90 101 98 110" stroke="#e4e0cb" stroke-width="2" opacity=".6"/>
+      <!-- Sparse, straggly dark hair wisps. -->
+      <path d="M67 101Q64 94 69 92M76 98Q78 90 83 93M86 99Q91 92 94 97M61 107Q57 103 59 100M99 107Q103 103 101 100" stroke="#2c2d2a" stroke-width="1.4"/>
+      <!-- Heavy brow creases and huge luminous pale-blue eyes. -->
+      <path d="M64 114Q71 111 76 115M84 115Q89 111 96 114" stroke="#6a6b60" stroke-width="1.4"/>
+      <ellipse cx="70.5" cy="124" rx="6.2" ry="6.8" fill="url(#eye)"/>
+      <ellipse cx="89.5" cy="124" rx="6.2" ry="6.8" fill="url(#eye)"/>
+      <ellipse cx="71" cy="124.2" rx="2.8" ry="3.4" fill="#182026" stroke="none"/>
+      <ellipse cx="89" cy="124.2" rx="2.8" ry="3.4" fill="#182026" stroke="none"/>
+      <circle cx="69.2" cy="121.8" r="1.5" fill="#ffffff" stroke="none"/>
+      <circle cx="87.2" cy="121.8" r="1.5" fill="#ffffff" stroke="none"/>
+      <!-- Hollow cheeks, small flat nose and thin sly grin. -->
+      <path d="M62 132Q66 136 69 135M98 132Q94 136 91 135" stroke="#85867a" stroke-width="1.1"/>
+      <path d="M78 131Q80 134 82 131" stroke="#6b6c61" stroke-width="1.3"/>
+      <path d="M71 139Q80 144 89 139" stroke="#5a534c" stroke-width="1.5"/>
+    </g>
+    <g data-part="blink" data-follow="head" data-pivot-x="80" data-pivot-y="146" opacity="0">
+      <ellipse cx="70.5" cy="124" rx="6.6" ry="7.2" fill="url(#skin)" stroke="none"/>
+      <ellipse cx="89.5" cy="124" rx="6.6" ry="7.2" fill="url(#skin)" stroke="none"/>
+      <path d="M64.5 124.5Q70.5 128 76.5 124.5M83.5 124.5Q89.5 128 95.5 124.5" stroke="#5b5c52" stroke-width="1.5"/>
+    </g>
+    <g data-part="mouth" data-follow="head" data-pivot-x="80" data-pivot-y="146" opacity="0">
+      <path d="M69 137H91V146H69Z" fill="url(#skin)" stroke="none"/>
+      <path d="M72 139Q80 137.5 88 139Q87 145.5 80 145.5Q73 145.5 72 139Z" fill="#46312d" stroke="#5a534c" stroke-width="1.2"/>
+      <path d="M75 139.5V141.5M79 139.5V142M84 139.5V141.5" stroke="#e5e0cc" stroke-width="1.3"/>
+    </g>
+  </g>
+</svg>

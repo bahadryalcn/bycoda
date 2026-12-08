@@ -52,6 +52,7 @@ SDKs and device tools must already be installed by the owner.
 
 ## Browser
 
+- For quick private DOM, text, console, or `eval` verification of a local `file://` page or running dev server, prefer `headless.page` (and `headless.close`) instead of writing ad-hoc Playwright scripts. Keep `browser.preview` / `browser.frame` for visible pages, screenshots, forms, or owner-watched flows, and existing Playwright suites for regression coverage.
 - A shared Chromium (default 1280x720, no profile), visible through the Browser panel.
 - For requested browser work, prefer `browser.preview` with a stable `requestId`,
   URL and `show:true`. It verifies a frame and requests the originating conversation's

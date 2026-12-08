@@ -23,7 +23,7 @@ export const SESSION_LIST_DENSITIES: readonly SessionListDensity[] = [
 ];
 
 export const DEFAULT_SESSION_LIST_DISPLAY: SessionListDisplay = {
-  density: "compact",
+  density: "standard",
   showModel: true,
   showBranch: true,
   groupDelayMs: 700,

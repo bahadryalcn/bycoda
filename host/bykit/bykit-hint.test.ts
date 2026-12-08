@@ -40,10 +40,10 @@ it("adds the instruction block only when bykit resolves", async () => {
   const host = store();
   const hint = await bykitHint(host, async () => "/usr/bin/bykit");
   expect(hint).toBe(BYKIT_HINT);
-  expect(hint).toContain("Never write files with scripts/heredocs");
-  expect(hint).toContain("edit/replace");
+  expect(hint).toContain("Never write files via python/node/shell scripts");
+  expect(hint).toContain("bykit edit via stdin");
   expect(hint).toContain("bykit <cmd> --help");
-  expect(hint.length).toBeLessThanOrEqual(340);
+  expect(hint.length).toBeLessThanOrEqual(320);
   expect(BYKIT_CHILD_HINT.length).toBeLessThanOrEqual(220);
   resetBykitCache();
   expect(await bykitHint(host, async () => undefined)).toBe("");

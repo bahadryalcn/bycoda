@@ -2,7 +2,11 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { saveCrewTheme } from "../../settings/model/settings";
+import {
+  saveCrewSceneEnabled,
+  saveCrewTheme,
+  saveWorkingMascot,
+} from "../../settings/model/settings";
 import { PacingUncle } from "./PacingUncle";
 
 const state = vi.hoisted(() => ({ motion: true, windowVisible: true, paint: vi.fn() }));
@@ -15,6 +19,8 @@ let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
   localStorage.removeItem("bycoda.crewTheme");
+  localStorage.removeItem("bycoda.crewSceneEnabled");
+  localStorage.removeItem("bycoda.workingMascot");
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.motion = true;
@@ -158,5 +164,35 @@ describe("pacing character follows the crew theme", () => {
     const canvas = container.querySelector("canvas")!;
     expect(canvas.getAttribute("aria-hidden")).toBe("true");
     expect(canvas.className).toContain("pointer-events-none");
+  });
+  it("falls back to classic when following Agent crew and Agent crew is disabled", () => {
+    act(() => {
+      saveCrewTheme("star-wars");
+      saveCrewSceneEnabled(false);
+    });
+    render();
+    expect(theme()).toBe("classic");
+    act(() => saveCrewSceneEnabled(true));
+    expect(theme()).toBe("star-wars");
+    act(() => saveCrewSceneEnabled(false));
+    expect(theme()).toBe("classic");
+  });
+  it("hides completely when working mascot is off and respects explicit mascot choices even with Agent crew off", () => {
+    act(() => {
+      saveCrewTheme("star-wars");
+      saveCrewSceneEnabled(false);
+      saveWorkingMascot("off");
+    });
+    render();
+    expect(container.querySelector("canvas")).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+
+    act(() => saveWorkingMascot("lotr"));
+    expect(container.querySelector("canvas")).not.toBeNull();
+    expect(theme()).toBe("lotr");
+    expect(vi.getTimerCount()).toBe(1);
+
+    act(() => saveWorkingMascot("follow-crew"));
+    expect(theme()).toBe("classic");
   });
 });

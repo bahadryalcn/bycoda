@@ -1,0 +1,134 @@
+export type InlineChoiceOption = {
+  /** Short badge label such as "1", "2", or "A". */
+  index: string;
+  /** Primary scannable option title. */
+  title: string;
+  /** Optional secondary explanation split after an em-dash or trailing parenthetical. */
+  description?: string;
+  /** True when the option was marked Recommended / Önerilen. */
+  recommended: boolean;
+  /** Clean text inserted into the chat composer when the user picks this option. */
+  insertText: string;
+};
+
+export type ExtractedInlineChoices = {
+  body: string;
+  options: InlineChoiceOption[];
+};
+
+const BRACKETED_OPTION = /^\s*(?:[-*+]\s+)?\[([1-9]\d?|[A-Ha-h])\]\s+(.+)$/;
+const RECOMMENDED_PREFIX = /^(?:\*\*)?\((Recommended|Önerilen)\)(?:\*\*)?\s*[:\-–—]?\s*/i;
+const RECOMMENDED_SUFFIX = /\s*(?:\*\*)?\((Recommended|Önerilen)\)(?:\*\*)?\s*$/i;
+const TRAILING_PAREN = /^(.+?)\s+\(([^()]{10,})\)\s*$/;
+
+function stripOuterEmphasis(text: string): string {
+  const trimmed = text.trim();
+  if (
+    (trimmed.startsWith("**") && trimmed.endsWith("**") && trimmed.length > 4) ||
+    (trimmed.startsWith("__") && trimmed.endsWith("__") && trimmed.length > 4)
+  ) {
+    return trimmed.slice(2, -2).trim();
+  }
+  return trimmed;
+}
+
+function splitTitleAndDescription(raw: string): { title: string; description?: string } {
+  const dashMatch = /\s+[—–]\s+/.exec(raw);
+  if (dashMatch && dashMatch.index > 0) {
+    const title = stripOuterEmphasis(raw.slice(0, dashMatch.index));
+    const description = raw.slice(dashMatch.index + dashMatch[0].length).trim();
+    if (title && description) return { title, description };
+  }
+  const colonMatch = /^\*\*([^*]+?)\*\*\s*:\s+(.+)$/.exec(raw);
+  if (colonMatch) {
+    return { title: colonMatch[1]!.trim(), description: colonMatch[2]!.trim() };
+  }
+  const parenMatch = TRAILING_PAREN.exec(raw);
+  if (parenMatch) {
+    const title = stripOuterEmphasis(parenMatch[1]!);
+    const description = parenMatch[2]!.trim();
+    if (title.length >= 6 && description.length >= 10) return { title, description };
+  }
+  return { title: stripOuterEmphasis(raw) };
+}
+
+function parseBracketedOption(line: string): InlineChoiceOption | null {
+  const match = BRACKETED_OPTION.exec(line);
+  if (!match) return null;
+  const index = match[1]!.toUpperCase();
+  let rest = match[2]!.trim();
+  let recommended = false;
+  if (RECOMMENDED_PREFIX.test(rest)) {
+    recommended = true;
+    rest = rest.replace(RECOMMENDED_PREFIX, "").trim();
+  } else if (RECOMMENDED_SUFFIX.test(rest)) {
+    recommended = true;
+    rest = rest.replace(RECOMMENDED_SUFFIX, "").trim();
+  }
+  if (!rest) return null;
+  const { title, description } = splitTitleAndDescription(rest);
+  if (!title) return null;
+  return {
+    index,
+    title,
+    description,
+    recommended,
+    insertText: `${index}. ${title}`,
+  };
+}
+
+/**
+ * Extracts a trailing bracketed choice list (e.g. `- [1] (Recommended) ...` / `- [2] ...`) from a
+ * completed assistant reply so the transcript can render scannable, clickable choice cards.
+ * Never extracts from inside a fenced code block or mid-document lists.
+ */
+export function extractTrailingChoiceOptions(markdown: string): ExtractedInlineChoices | null {
+  if (!markdown || !markdown.includes("[")) return null;
+  const normalized = markdown.replace(/\r\n/g, "\n");
+  const lines = normalized.split("\n");
+
+  // Skip trailing blank lines.
+  let end = lines.length - 1;
+  while (end >= 0 && lines[end]!.trim() === "") end--;
+  if (end < 1) return null;
+
+  // Walk backward collecting contiguous bracketed option lines (allowing single blank lines between them).
+  const collected: InlineChoiceOption[] = [];
+  let cursor = end;
+  let firstOptionLine = -1;
+  while (cursor >= 0) {
+    const line = lines[cursor]!;
+    if (line.trim() === "") {
+      if (collected.length > 0 && cursor > 0 && parseBracketedOption(lines[cursor - 1]!)) {
+        cursor--;
+        continue;
+      }
+      break;
+    }
+    const parsed = parseBracketedOption(line);
+    if (!parsed) break;
+    collected.unshift(parsed);
+    firstOptionLine = cursor;
+    cursor--;
+  }
+
+  if (collected.length < 2 || collected.length > 8 || firstOptionLine < 0) return null;
+
+  // Ensure the preceding body does not leave an unclosed fenced code block.
+  const bodyLines = lines.slice(0, firstOptionLine);
+  let openFence = false;
+  for (const line of bodyLines) {
+    if (/^\s*(`{3,}|~{3,})/.test(line)) openFence = !openFence;
+  }
+  if (openFence) return null;
+
+  // Verify sequential numbering (1..N) or lettering (A..H) so arbitrary bracketed refs don't match.
+  const numeric = collected.every((opt, i) => opt.index === String(i + 1));
+  const alphabetic = collected.every(
+    (opt, i) => opt.index === String.fromCharCode("A".charCodeAt(0) + i),
+  );
+  if (!numeric && !alphabetic) return null;
+
+  const body = bodyLines.join("\n").trimEnd();
+  return { body, options: collected };
+}

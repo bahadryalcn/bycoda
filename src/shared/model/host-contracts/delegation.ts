@@ -396,3 +396,39 @@ export function providerModelSettings<T extends Readonly<Record<string, string>>
 export function isReservedDelegationKey(key: string): boolean {
   return RESERVED_KEYS.has(key);
 }
+
+/**
+ * Strips references to removed provider accounts from `crossSubagents` and `crossAdvisor`.
+ * Returns the original object reference when nothing changed.
+ */
+export function pruneDelegationAccounts<T extends Readonly<Record<string, string>>>(
+  settings: T | undefined,
+  isRemoved: (harness: DelegateModelRef["harness"], providerAccountId: string) => boolean,
+): T | undefined {
+  if (!settings) return settings;
+  let changed = false;
+  const next: Record<string, string> = { ...settings };
+  const rawAdvisor = settings[CROSS_ADVISOR_KEY];
+  if (rawAdvisor !== undefined) {
+    const advisor = decodeAdvisor(rawAdvisor);
+    if (advisor?.providerAccountId && isRemoved(advisor.harness, advisor.providerAccountId)) {
+      delete next[CROSS_ADVISOR_KEY];
+      changed = true;
+    }
+  }
+  const rawSubagents = settings[CROSS_SUBAGENTS_KEY];
+  if (rawSubagents !== undefined && rawSubagents !== AUTOMATIC_SUBAGENTS) {
+    const selection = decodeSubagentSelection(rawSubagents);
+    if (selection !== AUTOMATIC_SUBAGENTS && selection.length > 0) {
+      const kept = selection.filter(
+        (ref) => !(ref.providerAccountId && isRemoved(ref.harness, ref.providerAccountId)),
+      );
+      if (kept.length !== selection.length) {
+        if (kept.length > 0) next[CROSS_SUBAGENTS_KEY] = encodeSubagents(kept)!;
+        else delete next[CROSS_SUBAGENTS_KEY];
+        changed = true;
+      }
+    }
+  }
+  return changed ? (next as T) : settings;
+}

@@ -9,12 +9,13 @@ import { InfoTooltip } from "../../../../../shared/ui/InfoPopover";
 import { StatusText } from "../../../../../shared/ui/StatusText";
 import { SettingsFeedback } from "../../../../../shared/ui/settings";
 import type { ThemeSuggestion } from "../../../model/themeSuggestions";
+import type { ThemeBackgroundMode } from "../../../model/themeSuggestionFields";
 import { useInstalledFonts } from "../../../model/installedFonts";
 import { startAppearanceJob, type AppearanceJobView } from "../../../runtime/appearanceJobs";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { ThemeReviewPreview } from "./ThemeReviewPreview";
-import { useGeneratorState } from "./themeGeneratorSession";
-import { currentAppearanceForModel } from "./themeSuggestionRequest";
+import { DEFAULT_THEME_BACKGROUND_MODE, useGeneratorState } from "./themeGeneratorSession";
+import { currentAppearanceForModel, type BackgroundImageProvider } from "./themeSuggestionRequest";
 import { useThemeGeneratorModel } from "./useThemeGeneratorModel";
 
 export function ThemeReview({
@@ -24,6 +25,9 @@ export function ThemeReview({
   appearance,
   active,
   applied,
+  imageDrawing,
+  onChangeImage,
+  onChangeLiveBackground,
   onApply,
 }: {
   look: ThemeSuggestion;
@@ -32,10 +36,18 @@ export function ThemeReview({
   appearance: AppearanceSettings;
   active: AppearanceJobView | undefined;
   applied: boolean;
+  imageDrawing: boolean;
+  onChangeImage: () => void;
+  onChangeLiveBackground: () => void;
   onApply: () => void;
 }) {
   const [choice] = useThemeGeneratorModel();
   const fonts = useInstalledFonts();
+  const [backgroundMode] = useGeneratorState<ThemeBackgroundMode>(
+    "backgroundMode",
+    DEFAULT_THEME_BACKGROUND_MODE,
+  );
+  const [imageProvider] = useGeneratorState<BackgroundImageProvider>("imageProvider", "codex");
   const [feedback, setFeedback] = useGeneratorState("reviewFeedback", "");
   const [captureError, setCaptureError] = useGeneratorState("reviewCaptureError", false);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -65,11 +77,12 @@ export function ThemeReview({
         model: choice.model,
         modelSettings: choice.modelSettings,
         providerAccountId: choice.providerAccountId,
-        currentLook: currentAppearanceForModel(),
+        ...(backgroundMode === "auto" || backgroundMode === "image" ? { imageProvider } : {}),
+        currentLook: currentAppearanceForModel(backgroundMode),
         installedFonts: { all: fonts.all, monospace: fonts.monospace },
         review: { candidate: look, ...(preview ? { preview } : {}), feedback: feedback.trim() },
       },
-      { revisionOf: { batch } },
+      { revisionOf: { batch }, backgroundMode },
     );
   };
   return (
@@ -103,6 +116,18 @@ export function ThemeReview({
         </SettingsFeedback>
       ) : null}
       <div className="design-studio-actions">
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={imageDrawing}
+          disabledReason={t("Wait for the current operation to finish")}
+          onClick={onChangeImage}
+        >
+          {t("Change image")}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onChangeLiveBackground}>
+          {t("Change live background")}
+        </Button>
         <Button
           size="sm"
           startIcon={<Sparkles />}

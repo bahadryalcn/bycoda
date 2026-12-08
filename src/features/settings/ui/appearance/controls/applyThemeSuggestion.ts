@@ -113,15 +113,19 @@ function applyInterface(
 function applyBackground(
   appearance: AppearanceSettings,
   background: NonNullable<ThemeSuggestion["background"]>,
+  suppressLiveScene = false,
 ) {
   if (background.sidebarOpacity !== undefined) appearance.onOpacity(background.sidebarOpacity);
   if (background.mainOpacity !== undefined) appearance.onMainOpacity(background.mainOpacity);
   if (background.sidebarBlur !== undefined) appearance.onBlur(background.sidebarBlur);
   if (background.bodyGlass !== undefined) appearance.onBodyGlass(background.bodyGlass);
   if (background.windowGlass !== undefined) appearance.onWindowGlass(background.windowGlass);
-  if (background.liveScene) saveLiveBackground(background.liveScene);
-  if (background.liveIntensity !== undefined)
-    saveLiveBackgroundIntensity(background.liveIntensity / 100);
+  if (suppressLiveScene) saveLiveBackground("none");
+  else {
+    if (background.liveScene) saveLiveBackground(background.liveScene);
+    if (background.liveIntensity !== undefined)
+      saveLiveBackgroundIntensity(background.liveIntensity / 100);
+  }
   if (background.newThreadEffect)
     appearance.onNewThreadBackgroundEffect(background.newThreadEffect);
 }
@@ -138,21 +142,22 @@ export function applyImageTuning(
   if (image.blur !== undefined) appearance.onChatBackgroundBlur(image.blur);
 }
 
-/** Applied after a drawn image is in place: the model's values, else readable defaults. */
+/** Applied after a drawn image is in place: disables live scenes and tunes image readability. */
 export function applyDrawnImageTuning(appearance: AppearanceSettings, suggestion: ThemeSuggestion) {
+  saveLiveBackground("none");
   applyImageTuning(appearance, resolveImageTuning(suggestion.image));
 }
 
 /**
  * Applies a suggestion through the existing setters: tint and accent always (the accent always
  * passes contrast), every optional field only when the model chose it, and a missing gradient
- * switches the old one off. Preference fields share one `onPreferences` write. The background
- * image is the generator's call (it knows whether this suggestion has a drawing).
+ * switches the old one off. Preference fields share one `onPreferences` write. Background images
+ * and live scenes are kept mutually exclusive.
  */
 export function applyThemeSuggestion(
   appearance: AppearanceSettings,
   suggestion: ThemeSuggestion,
-  { deferImageTuning = false } = {},
+  { deferImageTuning = false, hasBackgroundImage = false, clearChatBackground = true } = {},
 ) {
   if (suggestion.scheme) appearance.onThemePreference(suggestion.scheme);
   appearance.onTint(suggestion.hue, suggestion.saturation);
@@ -187,7 +192,15 @@ export function applyThemeSuggestion(
   if (suggestion.interface) applyInterface(appearance, suggestion.interface);
   if (suggestion.chat?.layout) saveTranscriptLayout(suggestion.chat.layout);
   if (suggestion.chat?.streaming) saveStreamingTextMode(suggestion.chat.streaming);
-  if (suggestion.background) applyBackground(appearance, suggestion.background);
+  const usesImage = hasBackgroundImage || Boolean(suggestion.imagePrompt);
+  const usesLiveScene =
+    !usesImage &&
+    Boolean(suggestion.background?.liveScene && suggestion.background.liveScene !== "none");
+  if (suggestion.background) applyBackground(appearance, suggestion.background, usesImage);
+  else if (usesImage) saveLiveBackground("none");
+  if (usesLiveScene && clearChatBackground && appearance.chatBackgroundPath) {
+    void appearance.onClearChatBackground?.().catch(console.error);
+  }
   if (suggestion.image && !deferImageTuning) applyImageTuning(appearance, suggestion.image);
   const motion = suggestion.motion;
   if (motion?.crewTheme) saveCrewTheme(motion.crewTheme);

@@ -27,12 +27,14 @@ describe("Lord of the Rings crew", () => {
     }
   });
 
-  it("sends orcs only for the seventh subagent onwards", () => {
-    // Subagents #1-#4 sit at seats 0, 1, 4 and 5; #5 and #6 at seats 6 and 7.
+  it("seats Gollum as the fifth subagent and sends orcs only for the seventh subagent onwards", () => {
+    // Subagents #1-#4 sit at seats 0, 1, 4 and 5; #5 (Gollum) and #6 sit at seats 6 and 7.
     for (const seat of [0, 1, 4, 5, 6, 7]) {
       expect(lotrCharacter(seat, "subagent").id).not.toBe("orc");
     }
     expect(lotrCharacter(1, "subagent").id).toBe("elf");
+    expect(lotrCharacter(6, "subagent").id).toBe("gollum");
+    expect(LOTR_IDS).toContain("gollum");
     for (let seat = 8; seat < 20; seat++) expect(lotrCharacter(seat, "subagent").id).toBe("orc");
   });
 });

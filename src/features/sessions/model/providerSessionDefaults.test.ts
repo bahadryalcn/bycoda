@@ -20,7 +20,7 @@ import {
   setProjectSessionDefaults,
 } from "./projectProviders";
 import { saveAccountSessionDefaults } from "./accountSessionDefaults";
-import { saveProviderAccount } from "../../providers/model/providerAccounts";
+import { removeProviderAccount, saveProviderAccount } from "../../providers/model/providerAccounts";
 import {
   modelEffortSetting,
   resolveModel,
@@ -481,5 +481,29 @@ describe("product delegation inheritance", () => {
     const extras = providerSessionDefaults("claude", "/repo", "one").extras!;
     expect(extras).not.toHaveProperty("crossAdvisor");
     expect(extras).not.toHaveProperty("crossSubagents");
+  });
+
+  it("drops removed local accounts from resolved new-conversation delegation defaults", () => {
+    saveProviderAccount({ id: "account-kept", provider: "claude", label: "Personal" });
+    saveProviderAccount({ id: "account-gone", provider: "claude", label: "Removed" });
+    removeProviderAccount("claude", "account-gone");
+    saveGlobalSessionDefaults("antigravity", {
+      extras: {
+        crossSubagents: JSON.stringify([
+          { harness: "codex", model: "codex:gpt-6-luna" },
+          { harness: "claude", model: "claude:haiku-5-5", providerAccountId: "account-gone" },
+        ]),
+        crossAdvisor: JSON.stringify({
+          harness: "claude",
+          model: "claude:opus-5-5",
+          providerAccountId: "account-gone",
+        }),
+      },
+    });
+    const extras = providerSessionDefaults("antigravity").extras ?? {};
+    expect(JSON.parse(extras.crossSubagents!)).toEqual([
+      { harness: "codex", model: "codex:gpt-6-luna" },
+    ]);
+    expect(extras.crossAdvisor).toBeUndefined();
   });
 });

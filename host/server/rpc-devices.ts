@@ -28,6 +28,7 @@ import {
   readProviderAccountStyles,
   saveProviderAccountStyles,
 } from "../providers/provider-account-styles";
+import { pruneRemovedAccountsFromSessions } from "./rpc-model-routing";
 
 async function readSettings(
   { tasks, engine }: Pick<ServerBindings, "tasks" | "engine">,
@@ -106,11 +107,29 @@ export async function handleDevicesRpc(
       request.result = await readSettings(dependencies, request.params.includeUsage !== false);
       break;
     case "host.settings.save":
-      if (request.params.providerAccountStyles !== undefined)
-        await saveProviderAccountStyles(
+      if (request.params.providerAccountStyles !== undefined) {
+        const prevStyles = await readProviderAccountStyles(dependencies.engine.store);
+        const nextStyles = await saveProviderAccountStyles(
           dependencies.engine.store,
           request.params.providerAccountStyles,
         );
+        const removed = new Set<string>();
+        for (const provider of ["claude", "codex", "grok"] as const) {
+          const prev = prevStyles[provider];
+          const next = nextStyles[provider];
+          if (!prev || !next) continue;
+          const nextHasEntries = Object.keys(next).length > 0;
+          for (const id of Object.keys(prev)) {
+            if (id in next) continue;
+            if (id !== "default" || nextHasEntries) removed.add(`${provider}\n${id}`);
+          }
+        }
+        if (removed.size > 0) {
+          await pruneRemovedAccountsFromSessions(dependencies.engine, (harness, accountId) =>
+            removed.has(`${harness}\n${accountId}`),
+          );
+        }
+      }
       if (request.params.disabledModels !== undefined)
         await saveDisabledModels(dependencies.engine.store, request.params.disabledModels);
       if (request.params.disabledProviders !== undefined)

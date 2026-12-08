@@ -2148,6 +2148,30 @@ export function saveCrewTheme(value: CrewTheme) {
   crewThemeSetting.save(parseCrewTheme(value));
 }
 
+export type WorkingMascot = "follow-crew" | "off" | CrewTheme;
+export const WORKING_MASCOT_DEFAULT: WorkingMascot = "follow-crew";
+const parseWorkingMascot = (value: unknown): WorkingMascot =>
+  value === "off" ||
+  value === "classic" ||
+  value === "star-wars" ||
+  value === "lotr" ||
+  value === "matrix"
+    ? value
+    : WORKING_MASCOT_DEFAULT;
+const workingMascotSetting = createStoredSetting<WorkingMascot>({
+  key: "bycoda.workingMascot",
+  fallback: WORKING_MASCOT_DEFAULT,
+  event: "bycoda:working-mascot-change",
+  storageEvents: true,
+  parse: parseWorkingMascot,
+  serialize: String,
+});
+export const loadWorkingMascot = workingMascotSetting.load;
+export const subscribeWorkingMascot = workingMascotSetting.subscribe;
+export function saveWorkingMascot(value: WorkingMascot) {
+  workingMascotSetting.save(parseWorkingMascot(value));
+}
+
 export const CREW_GROWTH_ENABLED_DEFAULT = true;
 
 /** Fired on `window` when crew members start or stop ageing with their context. */

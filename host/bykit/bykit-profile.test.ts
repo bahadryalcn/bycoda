@@ -47,21 +47,22 @@ describe("formatBykitHint", () => {
       nativeTools: { rg: false },
     });
 
-    expect(win).toContain("PowerShell/missing Unix tools");
     expect(win).toContain("CRLF/LF & UTF-8");
-    expect(win).toContain("find, map");
+    expect(win).toContain("map, find");
     expect(win).toContain("http");
     expect(macWithRg).toBe(linuxWithRg);
     expect(macNoRg).toBe(linuxNoRg);
     expect(macWithRg).not.toBe(win);
-    expect(macWithRg).toContain("Keep native tools for small edits");
     expect(macWithRg).not.toContain("map, find,");
     expect(macNoRg).toContain("map, find,");
 
     for (const hint of [win, macWithRg, macNoRg, linuxWithRg, linuxNoRg]) {
-      expect(hint.length).toBeLessThanOrEqual(340);
-      expect(hint).toContain("Never write files with scripts/heredocs");
+      expect(hint.length).toBeLessThanOrEqual(320);
+      expect(hint).toContain("Never write files via python/node/shell scripts");
+      expect(hint).toContain("Native edits for 1-2 small files");
+      expect(hint).toContain("bykit edit via stdin");
       expect(hint).toContain("bykit <cmd> --help");
+      expect(hint).not.toContain("heredocs");
       expect(hint).not.toContain("bykit page");
       expect(hint).not.toContain("bykit shot");
       expect(hint).not.toMatch(/\b(page|shot)\b/);
@@ -91,7 +92,6 @@ describe("formatBykitHint", () => {
       nativeTools: { rg: false },
     });
 
-    expect(win).toContain("PowerShell/missing Unix tools");
     expect(win).toContain("find, map");
     expect(macWithRg).toBe(linuxWithRg);
     expect(macNoRg).toBe(linuxNoRg);
@@ -101,7 +101,10 @@ describe("formatBykitHint", () => {
 
     for (const hint of [win, macWithRg, macNoRg, linuxWithRg, linuxNoRg]) {
       expect(hint.length).toBeLessThanOrEqual(220);
-      expect(hint).toContain("Never write files with scripts/heredocs");
+      expect(hint).toContain("Never write files via python/node/shell scripts");
+      expect(hint).toContain("Native edits for 1-2 small files");
+      expect(hint).toContain("bykit edit (stdin)");
+      expect(hint).not.toContain("heredocs");
       expect(hint).not.toContain("bykit page");
       expect(hint).not.toContain("bykit shot");
       expect(hint).not.toMatch(/\b(page|shot)\b/);
@@ -113,7 +116,7 @@ describe("formatBykitHint", () => {
       for (const rg of [true, false]) {
         expect(
           formatBykitHint({ platform, role: "owner", nativeTools: { rg } }).length,
-        ).toBeLessThanOrEqual(340);
+        ).toBeLessThanOrEqual(320);
         expect(
           formatBykitHint({ platform, role: "child", nativeTools: { rg } }).length,
         ).toBeLessThanOrEqual(220);

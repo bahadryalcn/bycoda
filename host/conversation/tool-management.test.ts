@@ -201,8 +201,18 @@ describe("managed tool discovery", () => {
     );
   });
 
-  it("enforces query and paging bounds with explicit errors", () => {
-    expect(() => searchManagedTools([], { limit: 21 })).toThrow();
+  it("enforces query and paging bounds with explicit errors and caps oversized page limits", () => {
+    const many = createManagedToolCatalog(
+      "conversation",
+      Array.from({ length: 25 }, (_, index) => tool(`notes.item${index}`)),
+    );
+    // Larger page-size requests are capped at 20 instead of rejecting the call.
+    const cappedSearch = searchManagedTools(many, { limit: 50 });
+    expect(cappedSearch.tools).toHaveLength(20);
+    expect(cappedSearch.nextCursor).toBeTruthy();
+    const cappedStatus = managedToolStatus(many, { limit: 50 });
+    expect(cappedStatus.tools).toHaveLength(20);
+    expect(cappedStatus.nextCursor).toBeTruthy();
     expect(() => searchManagedTools([], { limit: 0 })).toThrow();
     expect(() => searchManagedTools([], { limit: 1.2 })).toThrow();
     expect(() => searchManagedTools([], { query: "x".repeat(201) })).toThrow();

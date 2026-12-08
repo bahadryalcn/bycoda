@@ -1,0 +1,72 @@
+import { Avatar } from "../../../shared/ui/identity/Avatar";
+import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
+import { Bot } from "../../../shared/ui/icons";
+import type { DockAgent } from "../model/activityDock";
+import type { HarnessId } from "../model/session";
+
+/**
+ * Overlapping circular provider avatars for a session's subagents.
+ * Active runs render first in full color; finished/inactive runs render in silent monochrome.
+ */
+export function SubagentAvatarStack({
+  agents,
+  fallbackHarness,
+  maxVisible = 3,
+  extraCount = 0,
+}: {
+  agents: readonly DockAgent[];
+  fallbackHarness?: HarnessId;
+  /** Cap before showing a `+N` overflow disc (4 items show all 4 so `+1` never wastes a slot). */
+  maxVisible?: number;
+  /** Additional opaque provider-reported runs without individual rows yet. */
+  extraCount?: number;
+}) {
+  if (agents.length === 0) return null;
+  const ordered = [...agents].sort(
+    (a, b) => Number(b.status === "running") - Number(a.status === "running"),
+  );
+  const total = ordered.length + Math.max(0, extraCount);
+  const visibleLimit =
+    total <= maxVisible + 1 ? ordered.length : Math.min(ordered.length, maxVisible);
+  const visible = ordered.slice(0, visibleLimit);
+  const overflow = total - visible.length;
+  return (
+    <span
+      className="inline-flex shrink-0 items-center"
+      aria-hidden="true"
+      data-avatar-stack=""
+      data-avatar-stack-total={total}
+    >
+      {visible.map((agent, index) => {
+        const active = agent.status === "running";
+        const provider = agent.harness ?? fallbackHarness;
+        return (
+          <Avatar
+            key={agent.blockId}
+            size="sm"
+            shape="circle"
+            tone={active ? "neutral" : "muted"}
+            data-avatar-stack-item={active ? "active" : "silent"}
+            className={index > 0 ? "-ms-1.5" : undefined}
+          >
+            {provider ? (
+              <HarnessIcon harness={provider} size="xs" />
+            ) : (
+              <Bot aria-hidden className="icon-xs" />
+            )}
+          </Avatar>
+        );
+      })}
+      {overflow > 0 ? (
+        <Avatar
+          size="sm"
+          shape="circle"
+          tone="muted"
+          fallback={`+${overflow}`}
+          data-avatar-stack-overflow=""
+          className="-ms-1.5"
+        />
+      ) : null}
+    </span>
+  );
+}

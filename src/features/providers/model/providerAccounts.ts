@@ -199,6 +199,11 @@ export function providerAccountsStorageRevision(): string {
     .join("\u0001");
 }
 
+/** True once this device has saved an explicit account list for `provider` (after any add, edit or removal). */
+export function hasAuthoritativeProviderAccounts(provider: ProviderAccountProvider): boolean {
+  return Array.isArray(readRecord<StoredAccounts>(ACCOUNTS_KEY)[provider]);
+}
+
 export function providerAccounts(provider: ProviderAccountProvider): ProviderAccount[] {
   const managed = readRecord<StoredAccounts>(ACCOUNTS_KEY);
   const stored = readRecord<StoredAccounts>(LEGACY_ACCOUNTS_KEY);
@@ -379,6 +384,20 @@ export function removeProviderAccount(
     accounts.filter((account) => account.id !== accountId),
   );
   writeJson(ACCOUNTS_KEY, stored);
+  const aliases = readRecord<AccountAliases>(ACCOUNT_ALIASES_KEY);
+  const providerAliases = aliases[provider];
+  if (providerAliases) {
+    const kept = Object.fromEntries(
+      Object.entries(providerAliases).filter(
+        ([id, target]) => id !== accountId && target !== accountId,
+      ),
+    );
+    if (Object.keys(kept).length !== Object.keys(providerAliases).length) {
+      if (Object.keys(kept).length) aliases[provider] = kept;
+      else delete aliases[provider];
+      writeJson(ACCOUNT_ALIASES_KEY, aliases);
+    }
+  }
   announceChange();
   return true;
 }

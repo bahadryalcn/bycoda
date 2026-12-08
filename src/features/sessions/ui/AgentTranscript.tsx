@@ -92,6 +92,9 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { extractTrailingChoiceOptions } from "../model/inlineChoiceOptions";
+import { InlineChoiceList } from "./InlineChoiceList";
+import { TranscriptChoiceContext } from "./TranscriptChoiceContext";
 import { TranscriptRetentionContext } from "./TranscriptPool";
 import { AttachmentChip } from "./AttachmentChip";
 import { inlineMediaAttachmentPath, LocalMedia } from "./LocalMedia";
@@ -268,6 +271,7 @@ type Props = {
   preparingTurn?: boolean;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onAddToChat?: (text: string) => void;
+  onPickChoice?: (text: string) => void;
   onSaveNote?: (text: string) => void | Promise<void>;
   onSendDraft?: (block: Block) => boolean | void;
   onEditDraft?: (block: Block) => boolean | void;
@@ -1039,9 +1043,11 @@ function VirtualizedTranscriptComponent(props: Props) {
           value={props.visible !== false && !props.parked ? props.onMcpAppSubmit : undefined}
         >
           <UsageLimitRecoveryContext.Provider value={props.usageLimitRecovery}>
-            <TranscriptBranchContext.Provider value={props.branch ?? null}>
-              <AgentTranscriptComponent {...props} />
-            </TranscriptBranchContext.Provider>
+            <TranscriptChoiceContext.Provider value={props.onPickChoice ?? props.onAddToChat}>
+              <TranscriptBranchContext.Provider value={props.branch ?? null}>
+                <AgentTranscriptComponent {...props} />
+              </TranscriptBranchContext.Provider>
+            </TranscriptChoiceContext.Provider>
           </UsageLimitRecoveryContext.Provider>
         </McpAppSubmitContext.Provider>
       </InlineVisualHost.Provider>
@@ -2326,6 +2332,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
 }) {
   const t = useT();
   const replyRef = useRef<HTMLDivElement | null>(null);
+  const onPickChoice = useContext(TranscriptChoiceContext);
   if (block.role === "user") {
     if (block.author?.kind === "delegation")
       return <DelegationNoticeRow block={block} embedded={embedded} />;
@@ -2513,6 +2520,8 @@ const TranscriptBlock = memo(function TranscriptBlock({
   const replyText = searchSources?.length
     ? linkSearchCitations(dropRepeatedSourcesList(block.text, searchSources), searchSources)
     : block.text;
+  const parsedChoices = !block.streaming ? extractTrailingChoiceOptions(replyText) : null;
+  const markdownText = parsedChoices ? parsedChoices.body : replyText;
 
   return (
     <div
@@ -2521,14 +2530,19 @@ const TranscriptBlock = memo(function TranscriptBlock({
       className={`min-w-0 pb-1 text-(--transcript-ink-body) ${embedded ? "" : "px-4"} ${underLine ? "pt-1" : "pt-3"}`}
     >
       {!block.streaming ? <ReplySectionNav text={replyText} containerRef={replyRef} /> : null}
-      <AgentMarkdown
-        text={replyText}
-        streaming={block.streaming}
-        revealOnMount={revealOnMount}
-        localMedia
-        cwd={cwd}
-        onOpenFile={onOpenFile}
-      />
+      {markdownText ? (
+        <AgentMarkdown
+          text={markdownText}
+          streaming={block.streaming}
+          revealOnMount={revealOnMount}
+          localMedia
+          cwd={cwd}
+          onOpenFile={onOpenFile}
+        />
+      ) : null}
+      {parsedChoices ? (
+        <InlineChoiceList options={parsedChoices.options} onPick={onPickChoice} />
+      ) : null}
     </div>
   );
 });

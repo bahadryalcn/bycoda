@@ -22,6 +22,7 @@ import {
   useGeneratorState,
   writeGeneratorValue,
 } from "../ui/appearance/controls/themeGeneratorSession";
+import type { ThemeBackgroundMode } from "../model/themeSuggestionFields";
 import { themeSuggestionFailureDetail } from "../ui/appearance/controls/themeSuggestionRequest";
 import {
   convertJobResult,
@@ -37,16 +38,18 @@ import {
 type HostJob = z.infer<typeof AppearanceJobSchema>;
 export type AppearanceJobRequest = Omit<z.infer<typeof AppearanceJobStartParamsSchema>, "jobId">;
 /** Where a job belongs in this window; the Host does not know it. */
-type Placement = {
+export type AppearanceJobPlacement = {
   /** A drawing for one card of the suggestion list `batch`. */
   look?: { batch: number; index: number };
   revisionOf?: { batch: number };
   /** The project whose background the studio was opened for. */
   project?: string;
+  /** Upfront background strategy requested for a theme generation job. */
+  backgroundMode?: ThemeBackgroundMode;
 };
 
 export type AppearanceJobView = Omit<HostJob, "status" | "error"> &
-  Placement &
+  AppearanceJobPlacement &
   AppearanceJobContent & {
     phase: "running" | "cancelling" | "saving" | "done" | "failed" | "cancelled";
     /** Why it failed, or why a cancel could not be confirmed. */
@@ -224,7 +227,7 @@ async function sendStart(jobId: string, request: AppearanceJobRequest) {
  */
 export function startAppearanceJob(
   request: AppearanceJobRequest,
-  placement: Placement = {},
+  placement: AppearanceJobPlacement = {},
 ): string {
   const jobId = crypto.randomUUID();
   write((jobs) => [
@@ -456,7 +459,7 @@ export function loadAppearanceResult(jobId: string, place = false): Promise<Appe
       const result = await call(AppearanceJobResultSchema, "appearance.jobs.result", { jobId });
       const content = await convertJobResult(job, result);
       update(jobId, { ...content, phase: "done" });
-      if (place) placeJobContent(job, content, readAppearanceJobs());
+      if (place) placeJobContent(job, content, readAppearanceJobs(), startAppearanceJob);
       return content;
     } catch (error) {
       // Once the Host has dropped it, Retry has to generate again instead of reading forever.
@@ -557,6 +560,7 @@ export function retryAppearanceJob(job: AppearanceJobView): boolean {
     look: job.look,
     project: job.project,
     revisionOf: job.revisionOf,
+    backgroundMode: job.backgroundMode,
   });
   return true;
 }

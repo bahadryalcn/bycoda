@@ -21,6 +21,7 @@ import {
   Bot,
   Check,
   ChevronRight,
+  ChevronUp,
   CircleAlert,
   CircleDashed,
   CircleHelp,
@@ -29,6 +30,7 @@ import {
   Terminal,
   X,
 } from "../../../shared/ui/icons";
+import { motionAttributes } from "../../../shared/ui/Motion";
 import {
   useActivityDock,
   useAdvisorModelName,
@@ -54,18 +56,30 @@ import { STOP_ALL, useStopRequests } from "./useStopRequests";
 import { PacingUncle } from "./PacingUncle";
 import { DockApprovalActions } from "./ActivityDockApproval";
 import { DockStopAll } from "./ActivityDockStopAll";
+import { SubagentAvatarStack } from "./SubagentAvatarStack";
+import {
+  retainSubagentDrawerSession,
+  setSubagentDrawerOpen,
+  useSubagentDrawerOpen,
+} from "./subagentDrawerStore";
 import "./chat-controls.css";
 
-const expandedBySession = new Map<string, boolean>();
-const activeSessions = new Map<string, number>();
-function trimExpandedSessions() {
-  let retired = [...expandedBySession.keys()].filter((key) => !activeSessions.has(key)).length;
-  for (const key of expandedBySession.keys()) {
-    if (retired <= 256) break;
-    if (activeSessions.has(key)) continue;
-    expandedBySession.delete(key);
-    retired--;
+function mergeDockAgents(
+  current: readonly DockAgent[],
+  history: readonly DockAgent[] | undefined,
+): DockAgent[] {
+  if (!history?.length) return [...current];
+  const seen = new Set(
+    current.map((item) => (item.sessionId ? `s:${item.sessionId}` : `b:${item.blockId}`)),
+  );
+  const merged = [...current];
+  for (const item of history) {
+    const key = item.sessionId ? `s:${item.sessionId}` : `b:${item.blockId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
   }
+  return merged;
 }
 
 type Props = {
@@ -97,6 +111,8 @@ type Props = {
   onStopAll?: () => Promise<void>;
   /** Cross-provider children of this session, already mapped to rows. */
   delegatedAgents?: DockAgent[];
+  /** All subagents of this session (past and running), shown in the unified dock drawer. */
+  sessionSubagents?: readonly DockAgent[];
   goalControl?: React.ReactNode;
 };
 
@@ -124,6 +140,7 @@ export const ActivityDock = memo(function ActivityDock({
   onStopAgent,
   onStopAll,
   delegatedAgents,
+  sessionSubagents,
   goalControl,
 }: Props) {
   useLocale();
@@ -131,6 +148,9 @@ export const ActivityDock = memo(function ActivityDock({
   const discovery = useDelegatedRunDiscovery(sessionId, visible);
   const stops = useStopRequests();
   const root = useRef<HTMLDivElement>(null);
+  const drawerOpen = useSubagentDrawerOpen(sessionId);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Counts this mounted dock in the module-level drawer session registry until unmount.
+  useEffect(() => retainSubagentDrawerSession(sessionId), [sessionId]);
   let turnId: string | undefined;
   let turnHasActivity = false;
   for (let index = blocks.length - 1; index >= 0; index--) {
@@ -141,27 +161,12 @@ export const ActivityDock = memo(function ActivityDock({
     }
   }
   const [completedTurn, setCompletedTurn] = useState<string>();
-  const previous = useRef({ busy, turnId, sessionId });
-
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Marks the turn that just finished by comparing with the previous render's busy flag kept in a ref.
-  useEffect(() => {
-    const prior = previous.current;
-    if (busy || (visible && atEnd) || prior.turnId !== turnId || prior.sessionId !== sessionId) {
-      setCompletedTurn(undefined);
-    } else if (prior.busy) {
-      setCompletedTurn(turnId);
-    }
-    previous.current = { busy, turnId, sessionId };
-  }, [busy, turnId, sessionId, visible, atEnd]);
-
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Listens for focus entering the composer DOM node to acknowledge the finished turn while mounted.
-  useEffect(() => {
-    const composer = root.current?.closest("[data-composer]");
-    if (!composer) return;
-    const acknowledge = () => setCompletedTurn(undefined);
-    composer.addEventListener("focusin", acknowledge);
-    return () => composer.removeEventListener("focusin", acknowledge);
-  }, []);
+  const previous = useRef({
+    busy,
+    turnId,
+    sessionId,
+    dockState: "idle" as ActivityDockModel["state"],
+  });
 
   const { dock, label } = useActivityDock({
     blocks,
@@ -176,6 +181,29 @@ export const ActivityDock = memo(function ActivityDock({
     unseenDone:
       turnHasActivity && !!completedTurn && completedTurn === turnId && !(visible && atEnd),
   });
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Marks the turn that just finished and collapses a live dock drawer when returning to idle by comparing against the previous render's state in a ref.
+  useEffect(() => {
+    const prior = previous.current;
+    if (busy || (visible && atEnd) || prior.turnId !== turnId || prior.sessionId !== sessionId) {
+      setCompletedTurn(undefined);
+    } else if (prior.busy) {
+      setCompletedTurn(turnId);
+    }
+    if (prior.sessionId === sessionId && prior.dockState !== "idle" && dock.state === "idle") {
+      setSubagentDrawerOpen(sessionId, false);
+    }
+    previous.current = { busy, turnId, sessionId, dockState: dock.state };
+  }, [busy, turnId, sessionId, visible, atEnd, dock.state]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Listens for focus entering the composer DOM node to acknowledge the finished turn while mounted.
+  useEffect(() => {
+    const composer = root.current?.closest("[data-composer]");
+    if (!composer) return;
+    const acknowledge = () => setCompletedTurn(undefined);
+    composer.addEventListener("focusin", acknowledge);
+    return () => composer.removeEventListener("focusin", acknowledge);
+  }, []);
+
   const displayLabel =
     dock.state === "done" && deliveryUnconfirmed
       ? `${t("Turn activity")}: ${t("Finished")}`
@@ -206,7 +234,21 @@ export const ActivityDock = memo(function ActivityDock({
           appearing. The ticking clock stays out of it. */}
       <LiveText className="sr-only" text={questionOnlyNotice ? "" : displayLabel} />
       {dock.state === "idle" || questionOnlyNotice ? (
-        goalControl ? (
+        !questionOnlyNotice && drawerOpen && sessionSubagents?.length ? (
+          <IdleSubagentsDock
+            sessionId={sessionId}
+            harness={harness}
+            agents={sessionSubagents}
+            onOpenAgent={onOpenAgent}
+            goalControl={goalControl}
+            stop={{
+              ...stops,
+              perItem: perItemStop && !!onStopAgent,
+              onAgent: onStopAgent,
+              onAll: onStopAll,
+            }}
+          />
+        ) : goalControl ? (
           <div className="flex justify-end px-3">{goalControl}</div>
         ) : null
       ) : (
@@ -216,6 +258,7 @@ export const ActivityDock = memo(function ActivityDock({
           harness={harness}
           blocks={blocks}
           dock={dock}
+          sessionSubagents={sessionSubagents}
           visible={visible}
           label={displayLabel}
           clockOrigin={clockOrigin ?? dock.startedAt}
@@ -240,11 +283,109 @@ type DockStop = ReturnType<typeof useStopRequests> & {
   onAll?: () => Promise<void>;
 };
 
+function IdleSubagentsDock({
+  sessionId,
+  harness,
+  agents,
+  onOpenAgent,
+  goalControl,
+  stop,
+}: {
+  sessionId: string;
+  harness?: HarnessId;
+  agents: readonly DockAgent[];
+  onOpenAgent: (agent: DockAgent) => void;
+  goalControl?: React.ReactNode;
+  stop: DockStop;
+}) {
+  const t = useT();
+  const lockList = useLockOverscroll<HTMLDivElement>();
+  const advisorModel = useAdvisorModelName(useSession(sessionId)?.modelSettings);
+  const listId = `activity-dock-agents-${sessionId}`;
+  const running = agents.filter((agent) => agent.status === "running").length;
+  const toggleLabel =
+    running > 0
+      ? t("Session subagents: {p0} running of {p1}", { p0: running, p1: agents.length })
+      : t("Session subagents: {p0}", { p0: agents.length });
+  return (
+    <Text
+      as="section"
+      tone="inherit"
+      aria-label={t("Session subagents")}
+      data-activity-dock="history"
+      data-dock-subagents=""
+      {...surfaceAttributes(
+        { radius: "card", variant: "floating", material: "glass" },
+        "activity-dock overflow-hidden font-sans",
+      )}
+    >
+      <Text as="div" size="inherit" tone="secondary" className="relative" data-activity-status-row>
+        <div className="relative grid min-h-8 min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center">
+          {/* oxlint-disable-next-line bycoda/transcript-row-trigger -- the dock header is composer chrome, not a transcript row */}
+          <Button
+            variant="item"
+            type="button"
+            stretch
+            aria-expanded={true}
+            aria-controls={listId}
+            data-dock-toggle=""
+            aria-label={`${toggleLabel}. ${t("Hide background work")}`}
+            onClick={() => setSubagentDrawerOpen(sessionId, false)}
+            className="activity-dock-toggle col-span-full row-start-1 w-full"
+          />
+          <div className="pointer-events-none relative col-start-1 row-start-1 flex min-w-0 items-center gap-x-2 py-1 ps-3 pe-2">
+            <span className="activity-dock-summary">
+              <SubagentAvatarStack agents={agents} fallbackHarness={harness} />
+              <Text as="span" size="inherit" tone="secondary" truncate data-dock-label="">
+                {t("Subagents")}
+              </Text>
+            </span>
+          </div>
+          {goalControl ? (
+            <span className="relative col-start-2 row-start-1 me-1 flex shrink-0 items-center">
+              {goalControl}
+            </span>
+          ) : null}
+          <ChevronUp
+            data-dock-chevron=""
+            {...motionAttributes(
+              { transition: "transform", duration: "standard" },
+              "pointer-events-none relative col-start-3 row-start-1 me-2 icon-sm shrink-0 self-center rotate-180",
+            )}
+            tone="secondary"
+            strokeWidth={1.75}
+            aria-hidden
+          />
+        </div>
+      </Text>
+      <div id={listId} className="flex min-h-0 flex-col">
+        <Divider inset="md" decorative />
+        <div
+          ref={lockList}
+          className="activity-dock-list flex max-h-[min(26rem,45vh)] flex-col gap-0.5 overflow-x-hidden overflow-y-auto overscroll-none px-1 py-1"
+        >
+          {renderDockAgentGroups(agents, t("Workflow"), (agent) => (
+            <DockAgentRow
+              key={agent.blockId}
+              agent={agent}
+              harness={harness}
+              advisorModel={advisorModel}
+              onOpen={onOpenAgent}
+              stop={stop}
+            />
+          ))}
+        </div>
+      </div>
+    </Text>
+  );
+}
+
 function DockBody({
   sessionId,
   harness,
   blocks,
   dock,
+  sessionSubagents,
   visible,
   label,
   clockOrigin,
@@ -257,6 +398,7 @@ function DockBody({
   harness?: HarnessId;
   blocks: Block[];
   dock: ActivityDockModel;
+  sessionSubagents?: readonly DockAgent[];
   visible: boolean;
   label: string;
   clockOrigin?: number;
@@ -266,32 +408,32 @@ function DockBody({
   stop: DockStop;
 }) {
   const t = useT();
-  const [expanded, setExpandedState] = useState(() => expandedBySession.get(sessionId) ?? false);
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Counts this mounted dock in the module-level registry of active sessions until unmount.
-  useEffect(() => {
-    activeSessions.set(sessionId, (activeSessions.get(sessionId) ?? 0) + 1);
-    return () => {
-      const remaining = (activeSessions.get(sessionId) ?? 1) - 1;
-      if (remaining) activeSessions.set(sessionId, remaining);
-      else activeSessions.delete(sessionId);
-      trimExpandedSessions();
-    };
-  }, [sessionId]);
-  const setExpanded = (next: boolean) => {
-    expandedBySession.delete(sessionId);
-    expandedBySession.set(sessionId, next);
-    setExpandedState(next);
-  };
+  const expanded = useSubagentDrawerOpen(sessionId);
+  const setExpanded = (next: boolean) => setSubagentDrawerOpen(sessionId, next);
   const lockList = useLockOverscroll<HTMLDivElement>();
-  // Children the transcript shows as cards are listed too: the list is the one place that
-  // gathers every run, and the composer's subagent control steps aside while it shows.
-  const listed = dock.agents;
+  // Children the transcript shows as cards are listed too, along with past session subagents:
+  // the dock list is the one place that gathers every run, and the composer's trigger steps aside.
+  const listed = mergeDockAgents(dock.agents, sessionSubagents);
+  const stackAgents = listed.filter((item) => item.kind === "agent");
+  const hasRunningAgents = stackAgents.some((item) => item.status === "running");
   const advisorModel = useAdvisorModelName(useSession(sessionId)?.modelSettings);
   const hasAgents = listed.length > 0;
   const open = expanded && hasAgents;
   const listId = `activity-dock-agents-${sessionId}`;
   const { running, outcomes } = useDockFigures(dock);
+  const runningAgentsFigure = running.find((figure) => figure.key === "agents")?.count ?? 0;
+  const knownRunningAgents = stackAgents.filter(
+    (item) => item.status === "running" && !item.needsInput,
+  ).length;
+  const extraOpaqueAgents = Math.max(0, runningAgentsFigure - knownRunningAgents);
+  const nonAgentRunning = stackAgents.length
+    ? running.filter((figure) => figure.key !== "agents")
+    : running;
   const counts = [...running, ...outcomes].map((figure) => figure.label).join(" · ");
+  const historySummary =
+    !counts && stackAgents.length > 0
+      ? t("Session subagents: {p0}", { p0: stackAgents.length })
+      : "";
   // The running figures already say what a waiting or background dock would spell out.
   const wordless = (dock.state === "waiting" || dock.state === "background") && running.length > 0;
   const clock = (dock.state === "working" || dock.state === "waiting") && !clockInTranscript;
@@ -318,7 +460,18 @@ function DockBody({
           {label}
         </Text>
       )}
-      <DockFigures group="running" figures={running} />
+      {hasRunningAgents ? (
+        <SubagentAvatarStack
+          agents={stackAgents}
+          fallbackHarness={harness}
+          extraCount={extraOpaqueAgents}
+        />
+      ) : null}
+      {nonAgentRunning.length ? (
+        <span className="pointer-events-auto flex shrink-0 items-center">
+          <DockFigures group="running" figures={nonAgentRunning} />
+        </span>
+      ) : null}
       {clock ? <DockClock startedAt={clockOrigin} /> : null}
       {/* Inside the summary so it stays on the label's row. In a narrow dock it takes no
             width of its own and walks behind the controls. */}
@@ -332,34 +485,23 @@ function DockBody({
       ) : null}
     </span>
   );
-  // The arrow closes the header row, after Stop all, like the arrow ending each list row. It is
-  // the list's one trigger: the figures are read, not pressed, and each explains itself in a hint.
-  const toggle = (
-    // oxlint-disable-next-line bycoda/transcript-row-trigger -- the dock header is composer chrome, not a transcript row
-    <Button
-      variant="ghost"
-      iconOnly
-      type="button"
-      expanded={open}
-      opens="up"
-      aria-controls={listId}
-      data-dock-toggle=""
-      // The figures carry no words on screen, so the trigger's name reads them out.
-      label={
-        counts
-          ? `${label}. ${
-              open
-                ? t("Background work, {p0}. Hide list", { p0: counts })
-                : t("Background work, {p0}. Show list", { p0: counts })
-            }`
-          : open
-            ? t("Hide background work")
-            : t("Show background work")
-      }
-      onClick={() => setExpanded(!open)}
-      className="shrink-0"
-    />
-  );
+  const toggleLabel = counts
+    ? `${label}. ${
+        open
+          ? t("Background work, {p0}. Hide list", { p0: counts })
+          : t("Background work, {p0}. Show list", { p0: counts })
+      }`
+    : historySummary
+      ? `${label}. ${historySummary}. ${open ? t("Hide background work") : t("Show background work")}`
+      : open
+        ? t("Hide background work")
+        : t("Show background work");
+  const hasRightCluster =
+    (!hasRunningAgents && stackAgents.length > 0) ||
+    outcomes.length > 0 ||
+    dock.state === "needs-input" ||
+    !!stopAll ||
+    !!goalControl;
 
   return (
     <Text
@@ -367,7 +509,7 @@ function DockBody({
       tone="inherit"
       aria-label={t("Turn activity")}
       data-activity-dock={dock.state}
-      data-dock-subagents={dock.agents.some((agent) => agent.kind === "agent") ? "" : undefined}
+      data-dock-subagents={stackAgents.length > 0 ? "" : undefined}
       {...surfaceAttributes(
         { radius: "card", variant: "floating", material: "glass" },
         `activity-dock overflow-hidden font-sans ${
@@ -381,32 +523,107 @@ function DockBody({
         text={stop.failed.has(STOP_ALL) ? t("Could not stop it. Try again.") : ""}
       />
       <Text as="div" size="inherit" tone="secondary" className="relative" data-activity-status-row>
-        <div className="relative flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1">
-          {summary}
-          {dock.state === "needs-input" ? <DockApprovalActions blocks={blocks} /> : null}
-          {/* Right side: how the rest ended, then Stop all, then the arrow flush right, the same
-              order as a list row. One cluster, so a narrow dock moves it to a second row whole. */}
-          {outcomes.length || stopAll || hasAgents ? (
-            <span className="ms-auto flex shrink-0 items-center gap-x-2" data-dock-controls>
-              <DockFigures group="outcomes" figures={outcomes} />
-              {outcomes.length && (stopAll || hasAgents) ? (
-                <Divider orientation="vertical" decorative className="h-3.5 shrink-0" />
-              ) : null}
-              {stopAll ? (
-                // Keyed so a confirmation armed in one session cannot carry into another.
-                <DockStopAll
-                  key={sessionId}
-                  control={stopAll}
-                  stopping={stop.stopping.has(STOP_ALL)}
-                  failed={stop.failed.has(STOP_ALL)}
-                  onStop={() => stop.request(STOP_ALL, () => stop.onAll!())}
-                />
-              ) : null}
-              {hasAgents ? toggle : null}
-            </span>
-          ) : null}
-          {goalControl}
-        </div>
+        {hasAgents ? (
+          <div className="relative grid min-h-8 min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center">
+            {/* Full-header disclosure trigger so clicking the avatar stack, status or chevron toggles the list. */}
+            {/* oxlint-disable-next-line bycoda/transcript-row-trigger -- the dock header is composer chrome, not a transcript row */}
+            <Button
+              variant="item"
+              type="button"
+              stretch
+              aria-expanded={open}
+              aria-controls={listId}
+              data-dock-toggle=""
+              aria-label={toggleLabel}
+              onClick={() => setExpanded(!open)}
+              className="activity-dock-toggle col-span-full row-start-1 w-full"
+            />
+            <div className="pointer-events-none relative col-start-1 row-start-1 flex min-w-0 items-center gap-x-2 py-1 ps-3 pe-2">
+              {summary}
+            </div>
+            {hasRightCluster ? (
+              <span
+                className="pointer-events-none relative col-start-2 row-start-1 me-1 flex shrink-0 items-center gap-x-2"
+                data-dock-controls
+              >
+                {!hasRunningAgents && stackAgents.length > 0 ? (
+                  <SubagentAvatarStack agents={stackAgents} fallbackHarness={harness} />
+                ) : null}
+                {outcomes.length ? (
+                  <span className="pointer-events-auto flex shrink-0 items-center">
+                    <DockFigures group="outcomes" figures={outcomes} />
+                  </span>
+                ) : null}
+                {outcomes.length && stopAll ? (
+                  <Divider
+                    orientation="vertical"
+                    decorative
+                    className="h-3.5 shrink-0 self-center"
+                  />
+                ) : null}
+                {dock.state === "needs-input" ? (
+                  <span className="pointer-events-auto flex shrink-0 items-center">
+                    <DockApprovalActions blocks={blocks} />
+                  </span>
+                ) : null}
+                {stopAll ? (
+                  <span className="pointer-events-auto flex shrink-0 items-center">
+                    {/* Keyed so a confirmation armed in one session cannot carry into another. */}
+                    <DockStopAll
+                      key={sessionId}
+                      control={stopAll}
+                      stopping={stop.stopping.has(STOP_ALL)}
+                      failed={stop.failed.has(STOP_ALL)}
+                      onStop={() => stop.request(STOP_ALL, () => stop.onAll!())}
+                    />
+                  </span>
+                ) : null}
+                {goalControl ? (
+                  <span className="pointer-events-auto flex shrink-0 items-center">
+                    {goalControl}
+                  </span>
+                ) : null}
+              </span>
+            ) : null}
+            <ChevronUp
+              data-dock-chevron=""
+              {...motionAttributes(
+                { transition: "transform", duration: "standard" },
+                `pointer-events-none relative col-start-3 row-start-1 me-2 icon-sm shrink-0 self-center ${open ? "rotate-180" : ""}`,
+              )}
+              tone="secondary"
+              strokeWidth={1.75}
+              aria-hidden
+            />
+          </div>
+        ) : (
+          <div className="relative flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1">
+            {summary}
+            {dock.state === "needs-input" ? <DockApprovalActions blocks={blocks} /> : null}
+            {outcomes.length || stopAll ? (
+              <span className="ms-auto flex shrink-0 items-center gap-x-2" data-dock-controls>
+                <DockFigures group="outcomes" figures={outcomes} />
+                {outcomes.length && stopAll ? (
+                  <Divider
+                    orientation="vertical"
+                    decorative
+                    className="h-3.5 shrink-0 self-center"
+                  />
+                ) : null}
+                {stopAll ? (
+                  <DockStopAll
+                    key={sessionId}
+                    control={stopAll}
+                    stopping={stop.stopping.has(STOP_ALL)}
+                    failed={stop.failed.has(STOP_ALL)}
+                    onStop={() => stop.request(STOP_ALL, () => stop.onAll!())}
+                  />
+                ) : null}
+              </span>
+            ) : null}
+            {goalControl}
+          </div>
+        )}
       </Text>
       {open ? (
         <div id={listId} className="flex min-h-0 flex-col">

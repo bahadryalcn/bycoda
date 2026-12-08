@@ -5,6 +5,7 @@ import { isImeComposition } from "../../../../../shared/lib/keyboard";
 import { truncateGraphemes } from "../../../../../shared/lib/text/truncate";
 import { Button } from "../../../../../shared/ui/Button";
 import { Dices, Sparkles } from "../../../../../shared/ui/icons";
+import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import { Select } from "../../../../../shared/ui/Select";
 import { Switch } from "../../../../../shared/ui/Switch";
 import { TextareaField } from "../../../../../shared/ui/TextareaField";
@@ -12,14 +13,21 @@ import type { StudioKind } from "../../../model/aiStudio";
 import { useInstalledFonts } from "../../../model/installedFonts";
 import { randomThemePrompt } from "../../../model/themePromptIdeas";
 import {
+  cancelAppearanceJob,
   isActiveJob,
   startAppearanceJob,
   useAppearanceJobs,
 } from "../../../runtime/appearanceJobs";
+import { generationRunningLabel } from "./ThemeGenerationActivity";
 import { sourcePending, useDraftSlot } from "../../../runtime/designDrafts";
 import { AppearanceModelPicker } from "./AppearanceModelPicker";
-import { ImageProviderButton } from "./ImageProviderButton";
-import { generatorSession, useGeneratorState, writeGeneratorValue } from "./themeGeneratorSession";
+import {
+  DEFAULT_THEME_BACKGROUND_MODE,
+  generatorSession,
+  useGeneratorState,
+  writeGeneratorValue,
+} from "./themeGeneratorSession";
+import type { ThemeBackgroundMode } from "../../../model/themeSuggestionFields";
 import { currentAppearanceForModel, type BackgroundImageProvider } from "./themeSuggestionRequest";
 import { useThemeGeneratorModel } from "./useThemeGeneratorModel";
 
@@ -63,12 +71,17 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
     "imageProvider",
     "codex",
   );
-  const [withImage, setWithImage] = useGeneratorState("withImage", false);
+  const [backgroundMode, setBackgroundMode] = useGeneratorState<ThemeBackgroundMode>(
+    "backgroundMode",
+    DEFAULT_THEME_BACKGROUND_MODE,
+  );
+  const [, setWithImage] = useGeneratorState("withImage", false);
   const [revise, setRevise] = useGeneratorState("reviseScene", false);
   const scene = useDraftSlot("scene");
-  const busy = useAppearanceJobs().some(
+  const activeJob = useAppearanceJobs().find(
     (job) => job.kind === kind && !job.look && isActiveJob(job),
   );
+  const busy = Boolean(activeJob);
   const trimmed = prompt.trim();
   const previousSource = kind === "scene" ? scene?.draft.source : undefined;
   const revising = revise && !!previousSource;
@@ -98,14 +111,23 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
         model: choice.model,
         modelSettings: choice.modelSettings,
         providerAccountId: choice.providerAccountId,
-        ...(kind === "image" ? { imageProvider } : {}),
-        ...(kind !== "image" ? { currentLook: currentAppearanceForModel() } : {}),
+        ...(kind === "image" ||
+        (kind === "themes" && (backgroundMode === "auto" || backgroundMode === "image"))
+          ? { imageProvider }
+          : {}),
+        ...(kind !== "image"
+          ? {
+              currentLook: currentAppearanceForModel(
+                kind === "themes" ? backgroundMode : undefined,
+              ),
+            }
+          : {}),
         ...(kind === "themes"
           ? { installedFonts: { all: fonts.all, monospace: fonts.monospace } }
           : {}),
         ...(revising ? { previousSource } : {}),
       },
-      { project },
+      { project, ...(kind === "themes" ? { backgroundMode } : {}) },
     );
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -117,10 +139,28 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
 
   return (
     <div className="ai-studio-composer">
+      <SectionLabel
+        actions={
+          kind === "themes" ? (
+            <Button
+              iconOnly
+              label={t("Random prompt")}
+              size="sm"
+              variant="ghost"
+              onClick={() => setPrompt(randomThemePrompt(prompt))}
+            >
+              <Dices />
+            </Button>
+          ) : undefined
+        }
+      >
+        {t("Describe the result")}
+      </SectionLabel>
       <TextareaField
+        hideLabel
         label={t("Describe the result")}
         value={prompt}
-        rows={4}
+        rows={6}
         maxLength={PROMPT_MAX[kind]}
         placeholder={placeholder}
         onChange={(event) => setPrompt(event.target.value)}
@@ -151,39 +191,80 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
           )}
           {kind === "themes" ? (
             <>
-              <ImageProviderButton
-                value={withImage ? imageProvider : "none"}
-                onChange={(value) => {
-                  if (value === "none") generatorSession.invalidateImageIntent();
-                  setWithImage(value !== "none");
-                  if (value !== "none") setImageProvider(value);
+              <Select
+                hideLabel
+                fieldSize="sm"
+                controlWidth="compact"
+                label={t("Background")}
+                aria-label={`${t("Background")}: ${
+                  backgroundMode === "auto"
+                    ? t("Auto")
+                    : backgroundMode === "image"
+                      ? t("Image")
+                      : backgroundMode === "live"
+                        ? t("Live")
+                        : t("None")
+                }`}
+                value={backgroundMode}
+                options={[
+                  { value: "auto", label: `${t("Background")}: ${t("Auto")}` },
+                  { value: "image", label: `${t("Background")}: ${t("Image")}` },
+                  { value: "live", label: `${t("Background")}: ${t("Live")}` },
+                  { value: "none", label: `${t("Background")}: ${t("None")}` },
+                ]}
+                onValueChange={(value) => {
+                  const next = value as ThemeBackgroundMode;
+                  if (next === "live" || next === "none") generatorSession.invalidateImageIntent();
+                  setBackgroundMode(next);
+                  setWithImage(next === "image");
                 }}
               />
-              <Button
-                iconOnly
-                label={t("Random prompt")}
-                size="sm"
-                variant="ghost"
-                onClick={() => setPrompt(randomThemePrompt(prompt))}
-              >
-                <Dices />
-              </Button>
+              {backgroundMode === "auto" || backgroundMode === "image" ? (
+                <Select
+                  hideLabel
+                  fieldSize="sm"
+                  controlWidth="compact"
+                  label={t("Image provider")}
+                  value={imageProvider}
+                  options={[
+                    { value: "codex", label: "Codex ImageGen" },
+                    { value: "gemini", label: "Gemini" },
+                  ]}
+                  onValueChange={(value) => setImageProvider(value as BackgroundImageProvider)}
+                />
+              ) : null}
             </>
           ) : null}
         </div>
-        <Button
-          variant="primary"
-          tone="accent"
-          size="sm"
-          loading={busy}
-          disabled={!!blocked || busy}
-          disabledReason={blocked}
-          startIcon={<Sparkles />}
-          shortcut="Mod+Enter"
-          onClick={submit}
-        >
-          {action}
-        </Button>
+        <div className="ai-studio-actions">
+          {activeJob ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={activeJob.phase === "cancelling"}
+              loadingLabel={t("Cancelling…")}
+              aria-label={`${t("Cancel")} ${activeJob.name}`}
+              onClick={() => void cancelAppearanceJob(activeJob.jobId)}
+            >
+              {t("Cancel")}
+            </Button>
+          ) : null}
+          <Button
+            variant="primary"
+            tone="accent"
+            size="sm"
+            className="flex-1"
+            loading={busy}
+            loadingLabel={activeJob ? generationRunningLabel(activeJob) : undefined}
+            disabled={!!blocked || busy}
+            disabledReason={blocked}
+            startIcon={<Sparkles />}
+            shortcut="Mod+Enter"
+            onClick={submit}
+          >
+            {action}
+          </Button>
+        </div>
       </div>
     </div>
   );

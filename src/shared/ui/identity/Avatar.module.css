@@ -50,3 +50,31 @@
   place-items: center;
   padding: 0.125rem;
 }
+
+/* Stacked provider avatars: circular cutout separation, vivid when active, monochrome when silent. */
+.avatar[data-avatar-stack-item] {
+  background: var(--ui-surface-card);
+  border: 1px solid var(--ui-border-default);
+  box-shadow: 0 0 0 1.5px var(--ui-surface-floating);
+}
+.avatar[data-avatar-stack-item] .face {
+  padding: 2px;
+}
+.avatar[data-avatar-stack-item="active"] {
+  border-color: color-mix(in srgb, var(--color-active) 55%, var(--ui-border-default));
+}
+.avatar[data-avatar-stack-item="silent"] {
+  background: var(--ui-surface-inset);
+}
+.avatar[data-avatar-stack-item="silent"] .face {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.avatar[data-avatar-stack-overflow] {
+  background: var(--ui-surface-inset);
+  border: 1px solid var(--ui-border-default);
+  box-shadow: 0 0 0 1.5px var(--ui-surface-floating);
+}
+.avatar[data-avatar-stack-overflow] .face {
+  font-variant-numeric: tabular-nums;
+}

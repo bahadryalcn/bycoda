@@ -254,3 +254,60 @@ it("revokes an explicit image use while its copy is pending", async () => {
   expect(host.textContent).not.toContain("Could not use the generated image");
   expect(button("Preview Ocean")).toBeTruthy();
 });
+
+it("auto-starts image generation when delivered theme suggestions include an imagePrompt", async () => {
+  const autoLook = {
+    name: "Sunset",
+    hue: 20,
+    saturation: 30,
+    accent: "#f97316",
+    imagePrompt: "Warm desert horizon at dusk",
+  };
+  await act(async () =>
+    placeJobContent(
+      {
+        jobId: "themes-1",
+        kind: "themes",
+        name: "Sunset",
+        prompt: "warm sunset",
+        startedAt: 1,
+        phase: "done",
+        confirmed: true,
+        backgroundMode: "auto",
+        request: {
+          kind: "themes",
+          name: "Sunset",
+          prompt: "warm sunset",
+          harness: "codex",
+          model: "test",
+          imageProvider: "gemini",
+        },
+      },
+      { suggestions: [autoLook] },
+      readAppearanceJobs(),
+      mocks.start,
+    ),
+  );
+  expect(mocks.start).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "image",
+      name: "Sunset",
+      prompt: "Warm desert horizon at dusk",
+      imageProvider: "gemini",
+    }),
+    expect.objectContaining({ look: { batch: generatorSession.batch(), index: 0 } }),
+  );
+});
+
+it("swaps the reviewed look between live background and image cleanly", async () => {
+  chatBackgroundPath = "/installed.png";
+  await render();
+  await act(async () => button("Apply Ocean").click());
+  await act(async () => button("Change live background").click());
+  expect(clearBackground).toHaveBeenCalledOnce();
+  await act(async () => button("Change image").click());
+  expect(mocks.start).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "image", name: "Ocean" }),
+    expect.objectContaining({ look: { batch: generatorSession.batch(), index: 0 } }),
+  );
+});

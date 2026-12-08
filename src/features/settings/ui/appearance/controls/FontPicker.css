@@ -1,6 +1,6 @@
 /* Font preview field placement; SelectTrigger owns control presentation. */
 .font-picker-trigger {
-  inline-size: 15rem;
+  inline-size: min(100%, 13rem);
   max-inline-size: 100%;
 }
 

@@ -4000,7 +4000,12 @@ export const Composer = memo(function Composer({
           </Button>
         ) : null}
         {subagentList && onOpenSubagent ? (
-          <SessionSubagentsMenu agents={subagentList} onOpen={onOpenSubagent} />
+          <SessionSubagentsMenu
+            sessionId={sessionId}
+            harness={harness}
+            agents={subagentList}
+            onOpen={onOpenSubagent}
+          />
         ) : null}
       </div>
     ) : null;
@@ -4610,7 +4615,7 @@ export const Composer = memo(function Composer({
               data-usage-guide="model-controls"
               className="composer-toolbar flex min-w-0 flex-1 items-center"
             >
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
                 {!hideIdentityControls ? (
                   <MemoModelPicker
                     harness={harness}

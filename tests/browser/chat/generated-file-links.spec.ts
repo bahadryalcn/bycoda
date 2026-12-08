@@ -72,6 +72,17 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       await expect(page.getByTestId("open-count")).toHaveText(String(index * 2 + 2));
       await expect(link).toBeFocused();
     }
+    const command = page.getByRole("listitem").filter({ hasText: "pnpm test --" });
+    const files = command.getByRole("link");
+    await expect(files).toHaveCount(6);
+    for (const [index, file] of (await files.all()).entries()) {
+      const path = await file.innerText();
+      await file.click();
+      await expect(page.getByTestId("open-count")).toHaveText(String(index + 7));
+      await expect(page.getByTestId("opened-path")).toHaveText(
+        `G:/Projects/Acme/UI DEVELOPMENTS/ui-tests/${path}`,
+      );
+    }
     expect(errors).toEqual([]);
     const directory = resolve("temp/verification/chat-missing-file-types");
     await mkdir(directory, { recursive: true });

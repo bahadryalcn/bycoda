@@ -45,7 +45,7 @@ export function ScrollbarGroup() {
     >
       {IS_MAC ? null : (
         <>
-          <Row id="scrollbar-size" label={t("Scrollbar size")} stacked>
+          <Row id="scrollbar-size" label={t("Scrollbar size")}>
             <Select
               hideLabel
               label={t("Scrollbar size")}

@@ -44,6 +44,27 @@ const color: ColorSpec = { kind: "color" };
 const percent = (range: { min: number; max: number }, floor = 0, cap = 1) =>
   number(Math.round(Math.max(range.min, floor) * 100), Math.round(Math.min(range.max, cap) * 100));
 
+export const THEME_BACKGROUND_MODES = ["auto", "image", "live", "none"] as const;
+export type ThemeBackgroundMode = (typeof THEME_BACKGROUND_MODES)[number];
+
+export function isThemeBackgroundMode(value: unknown): value is ThemeBackgroundMode {
+  return typeof value === "string" && (THEME_BACKGROUND_MODES as readonly string[]).includes(value);
+}
+
+const LIVE_BACKGROUND_SCENES = CHOICES.liveScene.filter(
+  (scene): scene is Exclude<(typeof CHOICES.liveScene)[number], "none"> => scene !== "none",
+);
+
+export const DEFAULT_LIVE_BACKGROUND_SCENE: (typeof LIVE_BACKGROUND_SCENES)[number] = "soft-aurora";
+
+/** Cycles through built-in live background scenes (excluding `"none"`). */
+export function nextLiveBackgroundScene(current?: string): (typeof LIVE_BACKGROUND_SCENES)[number] {
+  const index = current
+    ? LIVE_BACKGROUND_SCENES.indexOf(current as (typeof LIVE_BACKGROUND_SCENES)[number])
+    : -1;
+  return LIVE_BACKGROUND_SCENES[(index + 1) % LIVE_BACKGROUND_SCENES.length]!;
+}
+
 /** Limits a generated theme keeps tighter than the sliders, so no theme makes the app unreadable. */
 export const THEME_SUGGESTION_GUARDS = {
   // Generated themes keep pane borders visible: contrast also scales the stroke ink (7% * contrast).

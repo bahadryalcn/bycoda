@@ -1158,7 +1158,18 @@ describe("MCP tool deadline chain", () => {
     // Regression: the owner secret dialog lives 240 s; a 120 s relay aborted the call mid-typing.
     expect(sessionRpcTimeoutMs("secrets.request")).toBeGreaterThan(240_000);
     expect(sessionRpcTimeoutMs("secrets.request")).toBeLessThan(250_000);
-    for (const action of ["mcp.apply", "mcp.setEnabled"]) {
+    // Regression: agents.wait (up to 240 s) and 240 s owner-approval actions must not abort at 120 s.
+    for (const action of [
+      "agents.wait",
+      "browser.recording.stop",
+      "liveStream.obsStream",
+      "mcp.apply",
+      "mcp.setEnabled",
+      "servers.ssh.execute",
+      "tasks.delete",
+      "tasks.notes.resolve",
+      "tasks.transfer",
+    ]) {
       expect(sessionRpcTimeoutMs(action)).toBeGreaterThan(240_000);
       expect(sessionRpcTimeoutMs(action)).toBeLessThan(250_000);
     }

@@ -10,8 +10,13 @@ for (const theme of ["light", "dark"])
       const history = page.locator("[data-composer-subagents-trigger]");
       await expect(history).toHaveAttribute("aria-label", "Session subagents: 10 running of 10");
       await expect(
-        page.getByRole("region", { name: "Turn activity" }).locator('[data-dock-figure="agents"]'),
-      ).toHaveText("10");
+        page
+          .getByRole("region", { name: "Turn activity" })
+          .locator('[data-avatar-stack-item="active"]'),
+      ).toHaveCount(3);
+      await expect(
+        page.getByRole("region", { name: "Turn activity" }).locator("[data-avatar-stack-overflow]"),
+      ).toHaveText("+7");
       await expect(
         page.getByTestId("retained-cards").locator('[data-subagent-lifecycle="running"]'),
       ).toHaveCount(10);
@@ -62,33 +67,19 @@ for (const theme of ["light", "dark"])
       });
       await panel.getByRole("button", { name: "Close agent panel", exact: true }).click();
       await history.click();
-      await expect(page.getByRole("menuitem")).toHaveCount(10);
+      const historyDock = page.locator('[data-activity-dock="history"]');
+      await expect(historyDock).toBeVisible();
+      await expect(historyDock.locator("[data-dock-agent]")).toHaveCount(10);
+      await expect(page.locator(".popover-backdrop")).toHaveCount(0);
       await page.screenshot({
         path: `temp/verification/subagent-retention/history-${theme}-${width}.png`,
       });
-      const menu = page.getByRole("menu", { name: "Session subagents" });
-      await expect(menu.locator("..").locator(":scope > .popover-backdrop")).toHaveCount(1);
-      const firstRow = menu.getByRole("menuitem").first();
-      const spacing = await firstRow.evaluate((row) => {
-        const style = getComputedStyle(row);
-        return {
-          inset: parseFloat(style.paddingBlockStart),
-          endInset: parseFloat(style.paddingBlockEnd),
-          gap:
-            row.nextElementSibling!.getBoundingClientRect().top -
-            row.getBoundingClientRect().bottom,
-        };
-      });
-      // Two-line rows take the shared described-row inset on both edges, so the hover fill
-      // clears the text and neighbours keep their distance without a gap between the rows.
-      expect(spacing.inset).toBeGreaterThanOrEqual(6);
-      expect(spacing.endInset).toBeGreaterThanOrEqual(6);
-      expect(spacing.gap).toBeGreaterThanOrEqual(0);
-      await expect(firstRow).toBeFocused();
-      await page.keyboard.press("ArrowDown");
-      await expect(menu.getByRole("menuitem").nth(1)).toBeFocused();
-      await page.getByRole("menuitem", { name: /^Physics table 2,/ }).click();
+      await historyDock.getByRole("button", { name: /^Open Physics table 2,/ }).click();
       await expect(panel).toContainText("Low initial entropy");
+      await panel.getByRole("button", { name: "Close agent panel", exact: true }).click();
+      await historyDock.locator("button[data-dock-toggle]").click();
+      await expect(historyDock).toHaveCount(0);
+      await expect(history).toBeVisible();
     });
 
 for (const theme of ["light", "dark"])
@@ -152,9 +143,10 @@ for (const theme of ["light", "dark"])
       };
       let dock = await open(`figures&theme=${theme}`);
       const figure = (key: string) => dock.locator(`[data-dock-figure="${key}"]`);
-      // A waiting dock is wordless: the figures say what runs, subagents apart from commands.
+      // A waiting dock is wordless: the avatar stack and figures say what runs.
       await expect(dock).toHaveAttribute("data-activity-dock", "waiting");
-      await expect(figure("agents")).toHaveText("16");
+      await expect(dock.locator('[data-avatar-stack-item="active"]')).toHaveCount(1);
+      await expect(dock.locator("[data-avatar-stack-overflow]")).toHaveText("+17");
       await expect(figure("commands")).toHaveText("4");
       await expect(dock.locator(".activity-dock-summary")).not.toContainText(
         /waiting|background|running/i,
@@ -170,7 +162,8 @@ for (const theme of ["light", "dark"])
       dock = await open(`figures&asks&theme=${theme}`);
       // A subagent that waits on the user is counted apart, in the tone of its list row.
       await expect(dock).toHaveAttribute("data-activity-dock", "needs-input");
-      await expect(figure("agents")).toHaveText("16");
+      await expect(dock.locator('[data-avatar-stack-item="active"]')).toHaveCount(2);
+      await expect(dock.locator("[data-avatar-stack-overflow]")).toHaveText("+18");
       await expect(figure("waiting")).toHaveText("1");
       await expect(figure("waiting")).toHaveAttribute("data-tone", "feature");
       const tones = await dock.evaluate((node) => {
@@ -216,7 +209,6 @@ for (const theme of ["light", "dark"])
       const header = dock.locator("[data-activity-status-row]");
       await expect(header).not.toContainText(/running|done|failed|stopped|interrupted|background/i);
       for (const [key, tone] of [
-        ["agents", "neutral"],
         ["done", "success"],
         ["failed", "danger"],
         ["stopped", "warning"],
@@ -226,30 +218,30 @@ for (const theme of ["light", "dark"])
         await expect(figure).toHaveText("1");
         await expect(figure).toHaveAttribute("data-tone", tone);
       }
-      // What runs sits with the state on the left; how the rest ended sits by the controls, on
-      // one row at every width, ending at the edge.
+      await expect(header.locator('[data-avatar-stack-item="active"]')).toHaveCount(1);
+      await expect(header.locator('[data-avatar-stack-item="silent"]')).toHaveCount(2);
+      await expect(header.locator("[data-avatar-stack-overflow]")).toHaveText("+2");
+      // Active avatars sit with the state on the left; how the rest ended sits by the controls, on
+      // one row at every width, ending at the chevron edge.
       expect(
         await header.evaluate((row) => {
           const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
           const frame = row.firstElementChild!.getBoundingClientRect();
-          const running = box('[data-dock-figures="running"]');
+          const stack = box("[data-avatar-stack]");
           const outcomes = box('[data-dock-figures="outcomes"]');
           const stop = box("[data-dock-stop-all]");
-          const toggle = box("[data-dock-toggle]");
+          const chevron = box("[data-dock-chevron]");
           return (
-            running.left >= frame.left &&
+            stack.left >= frame.left &&
             outcomes.right <= stop.left &&
-            stop.right <= toggle.left &&
-            frame.right - toggle.right < 16 &&
+            stop.right <= chevron.left &&
+            frame.right - chevron.right < 16 &&
             Math.abs(outcomes.top + outcomes.height / 2 - (stop.top + stop.height / 2)) < 2 &&
-            Math.abs(running.top + running.height / 2 - (stop.top + stop.height / 2)) < 2 &&
-            running.right <= outcomes.left
+            Math.abs(stack.top + stack.height / 2 - (stop.top + stop.height / 2)) < 2 &&
+            stack.right <= outcomes.left
           );
         }),
       ).toBe(true);
-      await header.locator('[data-dock-figure="agents"]').hover();
-      await expect(page.getByRole("tooltip")).toHaveText("1 subagent running");
-      await page.mouse.move(0, 0);
       await expect(dock.locator("[data-dock-stop-all]")).toBeVisible();
       await dock.screenshot({
         animations: "disabled",
@@ -273,7 +265,7 @@ for (const theme of ["light", "dark"])
             const box = row.querySelector(selector)!.getBoundingClientRect();
             return box.top + box.height / 2;
           };
-          return Math.abs(mid("[data-dock-figures]") - mid("[data-dock-stop-all]")) < 2;
+          return Math.abs(mid("[data-avatar-stack]") - mid("[data-dock-stop-all]")) < 2;
         }),
       ).toBe(true);
       await page.mouse.move(0, 0);
@@ -770,7 +762,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await expect(page.getByText("Model grok:grok-4.6 is unavailable for subagents.")).toBeVisible();
     // The dock counts the carded children and lists no row of its own.
     await expect(
-      page.getByRole("region", { name: "Turn activity" }).locator('[data-dock-figure="agents"]'),
+      page.getByRole("region", { name: "Turn activity" }).locator("[data-avatar-stack]"),
     ).toBeVisible();
     await page.screenshot({
       path: `temp/verification/subagent-audit/audit-${theme}-${width}.png`,
@@ -916,7 +908,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.screenshot({
         path: `temp/verification/subagent-visibility/workflow-history-${theme}-${width}.png`,
       });
-      await page.getByRole("menuitem", { name: /Research agent.*Done/ }).click();
+      await page.getByRole("button", { name: /Open Research agent.*Done/ }).click();
       const panel = page.getByRole("dialog");
       await expect(panel.getByText("Research transcript fixture")).toBeVisible();
       await expect(panel.getByRole("button", { name: /Stop|Relay/ })).toHaveCount(0);

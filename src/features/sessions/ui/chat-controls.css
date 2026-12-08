@@ -287,10 +287,6 @@
 .activity-dock {
   container: activity-dock / inline-size;
 }
-
-/* The dock shrinks to the composer notice stack and its rows scroll inside it. A glass
-   surface that runs past the stack's scroll clip blurs pixels from beyond the clip (the
-   composer edge below), which flickers as a light band while the rows repaint. */
 [data-composer-notices] > .activity-dock-root {
   display: flex;
   flex-direction: column;
@@ -308,11 +304,8 @@
 [data-composer-notices] .activity-dock-list {
   max-block-size: none;
   min-block-size: 0;
-  /* At the list's ends the wheel passes on to the stack, so a stack that also scrolls
-     never traps it. */
   overscroll-behavior: auto;
 }
-/* The dock lists the session's subagents; the composer's own subagent control steps aside. */
 [data-composer]:has([data-dock-subagents]) [data-composer-subagents-trigger] {
   display: none;
 }
@@ -350,7 +343,7 @@
     column-gap: 0.125rem;
   }
   [data-activity-dock="working"]
-    .activity-dock-summary:has([data-dock-figures])
+    .activity-dock-summary:has([data-dock-figures], [data-avatar-stack])
     > [data-dock-label],
   .activity-dock-summary:has([data-dock-figure="waiting"]) > [data-dock-label] {
     display: none;
@@ -358,7 +351,7 @@
   /* While Stop all asks or reports in words, those words take the room of the outcome figures;
      the list below still says how each one ended. */
   [data-dock-controls]:has([data-dock-stop-all="worded"])
-    > :is([data-dock-figures], [data-orientation]) {
+    > :is([data-dock-figures], [data-orientation], :has(> [data-dock-figures])) {
     display: none;
   }
   /* The walker claims no width here, so it cannot push the controls to a second row. It uses the

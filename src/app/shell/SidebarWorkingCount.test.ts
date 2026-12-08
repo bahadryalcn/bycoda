@@ -409,3 +409,36 @@ it("keeps the turn clock in Sessions and in expanded Activity", async () => {
     vi.useRealTimers();
   }
 });
+
+it("does not double-count a working session when Windows path casing or slashes differ", async () => {
+  props.cwd = "G:\\Projects\\my_projects\\monocode\\mobile";
+  props.sessions = [
+    {
+      id: "win-1",
+      cwd: "G:\\Projects\\my_projects\\monocode\\mobile",
+      title: "Mobile task",
+      harness: "antigravity",
+      model: "antigravity:neon",
+      runtimeMode: "full-access",
+      createdAt: 1,
+      updatedAt: 2,
+    },
+  ];
+  props.openSessions = [
+    {
+      id: "win-1",
+      cwd: "g:/Projects/my_projects/monocode/mobile",
+      title: "Mobile task",
+      harness: "antigravity",
+      model: "antigravity:neon",
+      runtimeMode: "full-access",
+      createdAt: 1,
+      updatedAt: 2,
+    },
+  ];
+  props.busySessionIds = new Set(["win-1"]);
+  await render();
+  const tab = container.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+  expect(tab?.textContent).toContain("1");
+  expect(tab?.textContent).not.toContain("2");
+});

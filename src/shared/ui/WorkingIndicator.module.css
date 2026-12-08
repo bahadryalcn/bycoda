@@ -152,24 +152,33 @@
 }
 
 /*
- * The sweep overlays a full-ink copy of the activity label and breathes its
- * opacity on the compositor: zero main-thread style/paint passes per refresh,
- * stepped so a 240 Hz GPU process idles between frames, with no mask-image
- * render surface (which caused Windows WebView2 scanline artifacts) and no
- * counter-transform subpixel drift.
+ * ShinyText-style sweeping light beam over the working label: a diagonal full-ink
+ * highlight travels across the glyphs via background-clip: text while the resting
+ * label underneath stays mounted and legible. Uses no mask-image render surface.
  */
 .sweepText {
   display: block;
   inline-size: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--color-content);
-  opacity: 0;
+  color: transparent;
+  background-image: linear-gradient(
+    120deg,
+    transparent 35%,
+    var(--color-content) 50%,
+    transparent 65%
+  );
+  background-size: 220% 100%;
+  background-position: 100% 0;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
-/* Toned parts of a label (a command beside its verb) light up with the rest. */
+/* Toned parts of a label (a command beside its verb) stay transparent so the beam shines through them too. */
 .sweepText * {
   color: inherit;
+  -webkit-text-fill-color: inherit;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -178,17 +187,21 @@
   }
 
   .sweepText {
-    animation: working-sweep 2.2s steps(16, jump-none) infinite;
+    /* ui-drift-ignore: endless-animation-cost -- owner-requested ShinyText sweeping light beam via background-clip: text; paused when window or session is hidden */
+    animation: working-sweep 2.2s linear infinite;
+  }
+
+  .sweepText:dir(rtl) {
+    animation-direction: reverse;
   }
 }
 
 @keyframes working-sweep {
-  0%,
-  100% {
-    opacity: 0;
+  0% {
+    background-position: 100% 0;
   }
-  50% {
-    opacity: 1;
+  100% {
+    background-position: -100% 0;
   }
 }
 

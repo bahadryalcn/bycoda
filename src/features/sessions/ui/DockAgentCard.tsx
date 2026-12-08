@@ -5,6 +5,7 @@ import type { HarnessId } from "../model/session";
 import { useSession } from "../model/sessionsStore";
 import { delegationParentOf } from "../model/delegatedAgents";
 import { AdvisorBadge, SubagentRowContent } from "./SubagentRowContent";
+import { formatElapsed } from "./useElapsedFrom";
 import { useSubagentRunIdentity } from "./useSubagentRunIdentity";
 
 /** The provider and identity beside the dock's shared status column. */
@@ -26,6 +27,10 @@ export function DockAgentCard({
   );
   const builtInAdvisor = agent.kind === "advisor";
   const advisor = builtInAdvisor || (!!child && delegationParentOf(child)?.kind === "advisor");
+  const elapsed =
+    agent.status !== "running" && agent.startedAt !== undefined && agent.endedAt !== undefined
+      ? (formatElapsed(Math.max(0, agent.endedAt - agent.startedAt)) ?? undefined)
+      : undefined;
   return (
     <SubagentRowContent
       layout="dock"
@@ -43,6 +48,7 @@ export function DockAgentCard({
         // An account this device does not list (a remote Host's) still names the exact one used.
         account?.accountLabel ?? agent.providerAccountId,
         effort,
+        elapsed,
         agent.nested ? t("Subagents: {p0}", { p0: agent.nested }) : undefined,
       ]}
     />
