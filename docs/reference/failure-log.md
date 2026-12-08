@@ -65,13 +65,13 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## CI
 
-### Mobile CI uses an older desktop theme
+### Mobile theme generation differs across platforms
 
-- **What happened:** Mobile CI checked out the parent SHA from
-  `mobile/scripts/parent-revision.txt`. The parent theme at that SHA differed
-  from the theme already generated in Mobile, so the theme check failed.
-- **Rule:** Push the compatible desktop commit, pin that exact SHA in Mobile,
-  and verify Mobile CI against it before building store packages.
+- **What happened:** Windows and Linux emitted different final digits for
+  some OKLCH color values. The committed CSS matched the Windows output
+  and the Linux theme check failed.
+- **Rule:** Round color channels consistently before writing the generated CSS.
+  Keep the byte-for-byte check, and regenerate the CSS when theme inputs change.
 
 ### Staged lint timed out on the sidebar
 

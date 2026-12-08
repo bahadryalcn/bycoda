@@ -2,6 +2,9 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { clearInboxCache, listInboxItems, type GithubWorkItem } from "./githubTasks";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../../settings/public/experimentalFeatures", () => ({
+  isInboxProviderEnabled: () => true,
+}));
 beforeEach(() => {
   clearInboxCache();
   vi.mocked(invoke).mockReset();

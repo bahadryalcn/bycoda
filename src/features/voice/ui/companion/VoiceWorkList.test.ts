@@ -97,7 +97,9 @@ it("groups rows under one header per project", async () => {
     entry({ id: "b", projectPath: "C:/Projects/site", title: "Landing page" }),
     entry({ id: "c", projectPath: "C:/Projects/games", title: "Tetris" }),
   ]);
-  const headings = [...container.querySelectorAll("h4")].map((node) => node.textContent);
+  const headings = [...container.querySelectorAll("h4")].map(
+    (node) => node.lastElementChild?.textContent,
+  );
   expect(headings).toEqual(["games", "site"]);
   const games = container.querySelector("h4")!.closest("[data-voice-work-group]")!;
   expect(games.textContent).toContain("Snake game");
@@ -129,7 +131,7 @@ it("names a created project and finishes it once its folder exists", async () =>
       progress: "finished",
     }),
   ]);
-  expect(container.querySelector("h4")!.textContent).toBe("Atlas");
+  expect(container.querySelector("h4")?.lastElementChild?.textContent).toBe("Atlas");
   expect(container.textContent).toContain("Finished");
 });
 

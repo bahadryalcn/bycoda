@@ -192,7 +192,7 @@ describe("account center", () => {
     mocks.state = signedIn();
     await render(AccountScreen);
     await click(button("Open account page"));
-    expect(mocks.openExternal).toHaveBeenCalledWith("https://portal.example.test/security");
+    expect(mocks.openExternal).toHaveBeenCalledWith("https://portal.example.test/security?lang=en");
   });
 
   it("deactivates after a confirmation, with the optional reason", async () => {

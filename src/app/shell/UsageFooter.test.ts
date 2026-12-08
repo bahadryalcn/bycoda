@@ -58,7 +58,7 @@ describe("UsageFooter terminal control", () => {
     expect(markup.match(/<button/g)).toHaveLength(1);
   });
 
-  it("places conversation tools to the left of the terminal button", () => {
+  it("places the terminal button before conversation tools", () => {
     const markup = renderToStaticMarkup(
       createElement(UsageFooter, {
         providers: [],
@@ -69,7 +69,7 @@ describe("UsageFooter terminal control", () => {
 
     const tools = markup.indexOf('aria-label="Conversation tools"');
     expect(tools).toBeGreaterThan(-1);
-    expect(tools).toBeLessThan(markup.indexOf('aria-label="New Terminal'));
+    expect(tools).toBeGreaterThan(markup.indexOf('aria-label="New Terminal'));
   });
 
   it("keeps an unavailable terminal visible and explains why", () => {

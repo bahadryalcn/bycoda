@@ -581,7 +581,9 @@ it("renders assigned projects in persistent collapsible groups", async () => {
   expect(group.getAttribute("style")).toBeNull();
   expect(group.querySelector("[data-project-group-items]")?.classList).toContain("p-1");
   expect(group.querySelector("[data-button-chevron]")).not.toBeNull();
-  expect(group.querySelector("[data-button-resting-icon]")).toBeNull();
+  expect(
+    group.querySelector("[data-button-resting-icon]")?.getAttribute("data-action-content"),
+  ).toBe("rest");
 
   act(() => header.click());
   // Closing rows stay mounted until height has animated to zero, but are inert.

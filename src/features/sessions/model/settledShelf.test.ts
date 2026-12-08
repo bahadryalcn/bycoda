@@ -46,7 +46,7 @@ it("moves only loose settled sessions to a trailing Settled group", () => {
     () => true,
     true,
   );
-  expect(entries.map((entry) => entry.kind)).toEqual(["reminders", "folder", "pinned", "settled"]);
+  expect(entries.map((entry) => entry.kind)).toEqual(["reminders", "pinned", "folder", "settled"]);
   const shelf = entries.at(-1);
   expect(shelf?.kind === "settled" && shelf.sessions.map((session) => session.id)).toEqual([
     "loose",

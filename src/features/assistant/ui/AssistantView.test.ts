@@ -83,6 +83,7 @@ vi.mock("../../../shared/i18n", () => ({
     key.replace(/\{(p\d+)\}/g, (_, name) => String(params?.[name] ?? `{${name}}`)),
   useT: () => (key: string) => key,
   useLocale: () => "en",
+  useLocaleDirection: () => "ltr",
   translateAt: (_locale: string, key: string) => key,
 }));
 import { AssistantView } from "./AssistantView";

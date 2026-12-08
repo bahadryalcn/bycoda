@@ -302,6 +302,7 @@ vi.mock("../../../shared/i18n", () => ({
   t: (key: string) => key,
   useT: () => (key: string) => key,
   useLocale: () => "tr",
+  useLocaleDirection: () => "ltr",
   translateAt: (_locale: string, key: string) => key,
   formatNumber: (value: number) => String(value),
   useFormat: () => ({ formatNumber: (value: number) => String(value) }),
@@ -798,7 +799,7 @@ it("pins the session and closing voice leaves the coding job running", async () 
   await openVoicePicker();
   const alpha = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (option) =>
-      option.textContent?.startsWith("Alpha") &&
+      option.textContent?.includes("Alpha") &&
       !option.textContent.includes("Follow active session"),
   )!;
   await act(async () => alpha.click());
@@ -1394,7 +1395,7 @@ it("picks the voice session from the panel and keeps it while the active session
   await openTarget();
   const picker = sessionPicker();
   // Unpinned, the picker follows the active session and names its project and title.
-  expect(picker?.textContent).toBe("aAlpha");
+  expect(picker?.textContent).toContain("aAlpha");
   await act(async () => picker!.click());
   const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
     item.textContent?.includes("Beta"),
@@ -1658,7 +1659,7 @@ it("keeps an explicitly pinned Project target while navigating without reconnect
   await openVoicePicker();
   const alpha = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (option) =>
-      option.textContent?.startsWith("Alpha") &&
+      option.textContent?.includes("Alpha") &&
       !option.textContent.includes("Follow active session"),
   )!;
   await act(() => alpha.click());

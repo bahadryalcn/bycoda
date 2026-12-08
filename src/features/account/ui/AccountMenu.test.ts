@@ -106,7 +106,7 @@ it("routes account settings, the web link and sign out for a signed-in user", as
   expect(actions.onOpenAccountSettings).toHaveBeenCalledOnce();
   await act(async () => trigger().click());
   await act(async () => row("Manage account on the web").click());
-  expect(mocks.openExternal).toHaveBeenCalledWith("https://portal.example.test/");
+  expect(mocks.openExternal).toHaveBeenCalledWith("https://portal.example.test/?lang=en");
   await act(async () => trigger().click());
   expect(row("Sign in")).toBeUndefined();
   await act(async () => row("Sign out").click());

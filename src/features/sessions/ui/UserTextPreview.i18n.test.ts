@@ -9,14 +9,20 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), "utf8"
 const PREVIEW = read("src/features/sessions/ui/UserTextPreview.tsx");
 const ACTIONS = read("src/features/sessions/ui/TranscriptMessageActions.tsx");
 const LOCALES_DIR = resolve(process.cwd(), "src/shared/i18n/locales");
+const readCatalog = (file: string) =>
+  JSON.parse(readFileSync(resolve(LOCALES_DIR, file), "utf8")) as Record<string, string>;
 const CATALOGS = readdirSync(LOCALES_DIR)
   .filter((file) => file.endsWith(".json"))
   .map((file) => ({
     file,
-    messages: JSON.parse(readFileSync(resolve(LOCALES_DIR, file), "utf8")) as Record<
-      string,
-      string
-    >,
+    messages: {
+      ...(file === "es-419.json"
+        ? readCatalog("es.json")
+        : file === "pt-BR.json"
+          ? readCatalog("pt.json")
+          : {}),
+      ...readCatalog(file),
+    },
   }));
 
 const NEW_KEYS = [

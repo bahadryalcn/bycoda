@@ -8,6 +8,7 @@ import { formatReminderTime } from "../../features/sessions/model/sessionReminde
 import { HOVER_CARD_CLOSE_MS, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
 import { passTimeouts, tooltipText } from "../../shared/ui/testing/tooltipText.test-support";
 import { Sidebar } from "./Sidebar";
+import { saveExperimentalFeature } from "../../features/settings/public/experimentalFeatures";
 import { setSessionDeletionStatus } from "../../features/sessions/model/sessionDeletionStatus";
 import { loadSessionFolders } from "../../features/sessions/model/sessionFolders";
 import {
@@ -537,6 +538,10 @@ describe("sidebar session multiselection", () => {
     expect(props.onSelectSession).not.toHaveBeenCalled();
     act(() => title.focus());
     expect(document.activeElement).toBe(title);
+    pressKey(title, "Enter");
+    expect(card().getAttribute("data-session-selected")).not.toBe("true");
+    expect(props.onSelectSession).not.toHaveBeenCalled();
+    pressKey(title, "Escape");
     pressKey(title, "Enter");
     expect(props.onSelectSession).toHaveBeenCalledWith("session-1", { keepOpen: false });
   });
@@ -1977,6 +1982,7 @@ describe("collapsed rail Inbox actions", () => {
   });
 
   it("keeps Workspace on the rail, selected while it is on screen, and names every icon in a tooltip", async () => {
+    saveExperimentalFeature("social", true);
     props.projectRailOpen = false;
     props.onSelectProject = vi.fn();
     props.onOpenProject = vi.fn();

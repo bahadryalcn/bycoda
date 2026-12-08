@@ -129,6 +129,8 @@ export function NoteEditablePreview({
   const lastSyncedRef = useRef<string | null>(null);
   const composingRef = useRef(false);
   const closedRef = useRef(false);
+  const readOnlyRef = useRef(readOnly);
+  readOnlyRef.current = readOnly;
   const valueRef = useRef(value);
   valueRef.current = value;
   const callbacksRef = useRef({
@@ -177,13 +179,13 @@ export function NoteEditablePreview({
         snapshot: {
           inputKind: "wysiwyg-document",
           value: valueRef.current,
-          readOnly,
+          readOnly: readOnlyRef.current,
         },
       }),
       { canClose: () => !composingRef.current, close: () => {} },
     );
     return () => registration?.unregister();
-  }, [stateObserver, readOnly]);
+  }, [stateObserver]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- registers the Notes input observer so save checkpoints can gate edits cleanly
   useLayoutEffect(() => {
@@ -193,13 +195,13 @@ export function NoteEditablePreview({
           inputKind: "wysiwyg-document",
           value: valueRef.current,
           composing: composingRef.current,
-          readOnly: readOnly || closedRef.current,
+          readOnly: readOnlyRef.current || closedRef.current,
         },
       }),
       {
         canClose: () => !composingRef.current,
-        close: () => {
-          closedRef.current = true;
+        close: (closed) => {
+          closedRef.current = closed;
         },
       },
     );
@@ -207,7 +209,7 @@ export function NoteEditablePreview({
       closedRef.current = false;
       registration?.unregister();
     };
-  }, [inputObserver, readOnly]);
+  }, [inputObserver]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- resets shared editor refs and editing state on unmount
   useEffect(

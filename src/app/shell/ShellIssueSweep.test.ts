@@ -7,7 +7,7 @@ it("translates the shell labels and includes their keys in every desktop locale"
   const labels = [
     ["TitleBar", ["Scroll tabs left", "Scroll tabs right", "Tab actions for {p0}"]],
     ["ProjectRail", ["No projects found"]],
-    ["UsageFooter", ["Provider usage", "Terminals", "Session", "Could not complete sign-in"]],
+    ["UsageFooter", ["Provider usage", "Terminals", "Session"]],
     ["UsageProviderChip", ["Could not complete sign-in"]],
     ["NavigationBoundary", ["Loading…"]],
     ["SidebarUpdate", ["Remind me tomorrow"]],

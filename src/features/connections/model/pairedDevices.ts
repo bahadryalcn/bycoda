@@ -1,5 +1,6 @@
 import { loadRemoteCapabilities, remoteRequest } from "./connections";
 import type { RemoteMachine } from "./protocol";
+import { errorText } from "../../../shared/lib/errors";
 
 /** One credential a Host accepts: a paired phone, a desktop, or this desktop itself. */
 export type PairedDevice = {
@@ -152,7 +153,7 @@ export async function revokeStaleDuplicateDevices(
       await revokePairedDevice(machine, device);
       revoked.push(device.id);
     } catch (error) {
-      failed.push({ device, error: error instanceof Error ? error.message : String(error) });
+      failed.push({ device, error: errorText(error) });
     }
   }
   return { revoked, failed };

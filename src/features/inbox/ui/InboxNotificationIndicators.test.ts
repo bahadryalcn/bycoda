@@ -12,6 +12,7 @@ import { isInboxEntryUnseen, seedInboxSeenIfNeeded } from "../model/inboxSeen";
 import { saveInboxConnections, saveInboxSource } from "../model/inboxFilters";
 import { updateNotificationPreferences } from "../../notifications/model/notificationPreferences";
 import { resetRetainedState } from "../../../shared/hooks/useRetainedState";
+import { saveExperimentalFeature } from "../../settings/public/experimentalFeatures";
 
 /** An Inbox list row by its item title; the title is in the row's accessible name and shared
  *  tooltip now, not a native title attribute. */
@@ -47,6 +48,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2030-01-15T12:00:00Z"));
   localStorage.clear();
+  saveExperimentalFeature("inbox-gitlab", true);
+  saveExperimentalFeature("inbox-linear", true);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
