@@ -625,7 +625,8 @@ export function createHttpRuntime(
             params,
             token,
             response,
-            request.socket.remoteAddress,
+            // Forwarders connect from loopback; only a direct request may count as this computer.
+            ingress === "direct" ? request.socket.remoteAddress : undefined,
           )
         )
           return;

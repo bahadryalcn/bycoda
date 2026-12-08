@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { CONVERSATION_MAX_INPUT_BYTES } from "../../conversation/conversation-tools";
+import { requestIngress } from "../../security/ingress";
 import { MCP_GROUPS, type McpGroup } from "../mcp-tokens";
 import type { McpIdentity } from "./grant-scope";
 
@@ -42,8 +43,11 @@ export function loopbackMcpUrl(
   reject: McpReject,
 ): URL | true {
   const address = server.address();
-  // Even an accidentally wildcard-bound or LAN-forwarded host must not expose MCP.
+  // Even an accidentally wildcard-bound or LAN-forwarded host must not expose MCP. The tunnel
+  // ingress (public tunnels and the desktop TLS listener) and the phone listener forward from
+  // loopback and keep the client's Host header, so only the socket's ingress proves locality.
   if (
+    requestIngress(request, undefined) !== "direct" ||
     !address ||
     typeof address === "string" ||
     address.address !== "127.0.0.1" ||

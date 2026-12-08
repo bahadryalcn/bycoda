@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { createHostServer } from "../server";
+import { createTunnelIngress, MOBILE_INGRESS_HEADER } from "../security/ingress";
 import { McpTokens, MCP_GROUPS } from "./mcp-tokens";
 import { mcpCatalog, externalMcpCatalog, managedMcpCatalog } from "./http/grant-scope";
 import { sessionRpcTimeoutMs } from "./http/tool-calls";
@@ -1492,6 +1493,50 @@ describe("Streamable HTTP MCP", () => {
       (await s.send(token, "ping", {}, "/mcp", { "MCP-Protocol-Version": "bad" })).status,
     ).toBe(400);
     expect((await s.send(token, "ping", { text: "x".repeat(1024 * 1024) })).status).toBe(413);
+  });
+
+  it("refuses MCP through the tunnel ingress and the phone listener even with a loopback Host", async () => {
+    const s = await setup();
+    const { token } = await s.grant({ "runtime-logs": ["read"] });
+    const loopbackHost = new URL(s.url).host;
+    const ingress = createTunnelIngress(s.server, {}, async () => false);
+    await ingress.listen();
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping", params: {} });
+    const post = (port: number, headers: Record<string, string>) =>
+      new Promise<number>((resolve, reject) => {
+        const req = request(
+          {
+            host: "127.0.0.1",
+            port,
+            path: "/mcp",
+            method: "POST",
+            headers: {
+              Host: loopbackHost,
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+              Accept: "application/json, text/event-stream",
+              ...headers,
+            },
+          },
+          (res) => {
+            res.resume();
+            res.on("end", () => resolve(res.statusCode!));
+          },
+        );
+        req.on("error", reject);
+        req.end(body);
+      });
+    try {
+      // The desktop TLS listener and public tunnels forward here from loopback.
+      expect(await post(ingress.port()!, {})).toBe(403);
+      // A request that claims the phone listener is not a request from this computer.
+      expect(await post(Number(new URL(s.url).port), { [MOBILE_INGRESS_HEADER]: "forged" })).toBe(
+        403,
+      );
+      expect(await post(Number(new URL(s.url).port), {})).toBe(200);
+    } finally {
+      await ingress.close();
+    }
   });
 
   it("blocks session context and owner actions, restricts project identity and keeps stdio RPC alive", async () => {
