@@ -127,3 +127,30 @@ it("persists Shared kind and shared CLI provider styles through catalog metadata
   expect(parsed.accounts?.antigravity?.[0]?.kind).toBe("personal");
   expect(parsed.accounts?.opencode?.[0]?.kind).toBe("shared");
 });
+
+it("applies custom owner names to default and borrows duplicated account labels when default has no own style", () => {
+  const styles = parseProviderAccountStyles({
+    codex: { default: { label: "Personal", isDefault: true, color: "coral" } },
+    grok: { default: { label: "Default account", isDefault: true } },
+    claude: {
+      "account-personal": { label: "Personal", isDefault: true, color: "teal" },
+      "account-work": { label: "Work", isDefault: false },
+    },
+  });
+  const accounts = applyProviderAccountStyles(
+    {
+      codex: [{ id: "default", label: "Host default", color: "#111" }],
+      grok: [{ id: "default", label: "Host default", color: "#111" }],
+      claude: [
+        { id: "default", label: "Host default", color: "#111", duplicateOf: "account-personal" },
+        { id: "account-personal", label: "Claude account 1", color: "#222" },
+        { id: "account-work", label: "Claude account 2", color: "#333" },
+      ],
+    },
+    styles,
+  );
+  expect(accounts.codex?.[0]?.label).toBe("Personal");
+  expect(accounts.grok?.[0]?.label).toBe("Host default");
+  expect(accounts.claude?.[0]?.label).toBe("Personal");
+  expect(accounts.claude?.[0]?.color).toBe(accounts.claude?.[1]?.color);
+});

@@ -1,5 +1,6 @@
 import { startTransition, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { SOCIAL_PANEL_EVENT } from "../../../features/social/model/socialNavigation";
+import { isSocialExperimentalEnabled } from "../../../features/settings/public/experimentalFeatures";
 import {
   OPEN_REMOTE_PROJECT_EVENT,
   REMOTE_HISTORY_UPDATED,
@@ -45,6 +46,7 @@ export function useAppWindowEvents({
 } {
   useEffect(() => {
     const open = async (event: Event) => {
+      if (!isSocialExperimentalEnabled()) return;
       const detail = (event as CustomEvent<{ cwd: string; local?: boolean }>).detail;
       startTransition(() => {
         setFilePickerOpen(false);

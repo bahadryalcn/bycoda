@@ -4,6 +4,7 @@ import { useJiraListContinuation } from "./useJiraListContinuation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { INBOX_VISIBLE_POLL_MS } from "../model/inboxPolling";
+import { isInboxProviderEnabled } from "../../settings/public/experimentalFeatures";
 import { rememberInboxItems } from "../model/inboxSeen";
 import {
   inboxItemKey,
@@ -101,10 +102,10 @@ export function useInboxCollection({
           items: [] as InboxItem[],
           errors: {
             github: message,
-            linear: message,
+            ...(isInboxProviderEnabled("linear") ? { linear: message } : {}),
             jira: message,
-            gitlab: message,
-            azuredevops: message,
+            ...(isInboxProviderEnabled("gitlab") ? { gitlab: message } : {}),
+            ...(isInboxProviderEnabled("azuredevops") ? { azuredevops: message } : {}),
           },
         };
       }

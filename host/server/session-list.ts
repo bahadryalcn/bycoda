@@ -261,7 +261,11 @@ export async function createSessionListRuntime(
       return { folderSessions: summaries.flat(), crews };
     };
     const { folderSessions, crews } = await readFolder();
-    const summaries = [...folderSessions].sort((a, b) => b.updatedAt - a.updatedAt);
+    const summaries = [...folderSessions].sort(
+      (a, b) =>
+        (b.lastActivityAt ?? b.updatedAt) - (a.lastActivityAt ?? a.updatedAt) ||
+        b.updatedAt - a.updatedAt,
+    );
     // Scratch folders are not checkouts: no branch read and no worktree identity.
     const projectless = isProjectlessScope(projectId);
     const paths = projectless

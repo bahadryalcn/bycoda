@@ -63,12 +63,14 @@ import type {
 } from "../../../../features/sessions/model/session";
 import { loadClaudeHooks } from "../../../../features/settings/model/claudeHooksSetting";
 import {
+  lastChildSpawnMetrics,
   resolveClaudeBinary,
   spawnChild,
   watchChild,
   writeChild,
   readHarnessTaskOutput,
 } from "../../core/child";
+import { elapsedSince, monotonicNow } from "../../../../shared/lib/time/timestamps";
 import {
   loadClaudeWorkflowArtifacts,
   workflowReference,
@@ -333,6 +335,15 @@ type Live = {
   pendingAssistantBoundary: boolean;
   manualCompaction: boolean;
   compactionConfirmed: boolean;
+  /** Recorded once per Claude process launch and flushed as one debug line on first turn send. */
+  pendingStartupLog?: {
+    bridgeLookupMs: number;
+    prepareToolsMs: number;
+    spawnMs: number;
+    initializeMs: number;
+    strictMcpConfig: boolean;
+    initializedAt: number;
+  };
 };
 
 type Resume = {
@@ -453,10 +464,11 @@ export async function compactClaudeContext(input: CompactContextInput): Promise<
       input.operationContext,
       async () => {
         const chrome = await chromeAccess(input);
+        const bykitHook = await bykitHookCommand(input);
         const mcpGeneration = bycodaMcpOnly(input.modelSettings)
           ? undefined
           : (await conversationToolsBridge(input.sessionId))?.externalMcp?.generation;
-        const settingsKey = settingsKeyFor(input, chrome, mcpGeneration);
+        const settingsKey = settingsKeyFor(input, chrome, mcpGeneration, bykitHook);
         let live = liveByThread.get(input.sessionId);
         if (!live || live.cwd !== input.cwd || live.settingsKey !== settingsKey) {
           live = await ensureLive(input);
@@ -978,11 +990,16 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
 
   const chrome = await chromeAccess(input);
   assertProviderOperation(input.operationContext);
-  const mcpGeneration = bycodaMcpOnly(input.modelSettings)
-    ? undefined
-    : (await conversationToolsBridge(input.sessionId))?.externalMcp?.generation;
+  const bykitHook = await bykitHookCommand(input);
   assertProviderOperation(input.operationContext);
-  const settingsKey = settingsKeyFor(input, chrome, mcpGeneration);
+  const bridgeLookupStart = monotonicNow();
+  const bridge = bycodaMcpOnly(input.modelSettings)
+    ? null
+    : await conversationToolsBridge(input.sessionId);
+  const bridgeLookupMs = Math.round(elapsedSince(bridgeLookupStart));
+  const mcpGeneration = bridge?.externalMcp?.generation;
+  assertProviderOperation(input.operationContext);
+  const settingsKey = settingsKeyFor(input, chrome, mcpGeneration, bykitHook);
   const planning = input.intent === "plan";
   const existing = liveByThread.get(input.sessionId);
   const launchInstructions = input.launchInstructions ?? existing?.launchInstructions ?? "";
@@ -1064,6 +1081,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     const launch = {
       ...launchOptions(input, canResume ? resume?.sessionId : undefined, claudeSessionId),
       chrome,
+      ...(bykitHook ? { bykitHookCommand: bykitHook } : {}),
     };
 
     const live: Live = newLiveState({
@@ -1146,6 +1164,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
 
     liveByThread.set(input.sessionId, live);
 
+    const spawnStart = monotonicNow();
     await spawnChild(
       handle,
       path,
@@ -1163,21 +1182,35 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       undefined,
       bycodaMcpOnly(input.modelSettings),
     );
+    const spawnMs = Math.round(elapsedSince(spawnStart));
     if (live.exitError) throw live.exitError;
     const writer = await captureByteTurnWriter(
       handle,
       input.nativeControlTurn,
       input.operationContext,
     )();
+    const initializeStart = monotonicNow();
     await writeJson(
       live,
       buildControlRequest(nextControlId(live), { subtype: "initialize" }),
       writer,
     );
     await waitForInit(live, INIT_TIMEOUT_MS);
+    const initializeMs = Math.round(elapsedSince(initializeStart));
     if (live.exitError) throw live.exitError;
     if (startingByThread.get(input.sessionId) !== startup)
       throw new Error("Provider startup cancelled");
+    const backendMetrics = lastChildSpawnMetrics?.(input.sessionId);
+    live.pendingStartupLog = {
+      bridgeLookupMs,
+      prepareToolsMs: backendMetrics?.prepareToolsMs ?? 0,
+      spawnMs,
+      initializeMs,
+      strictMcpConfig:
+        backendMetrics?.strictMcpConfig ??
+        (bycodaMcpOnly(input.modelSettings) || !!bridge?.externalMcp),
+      initializedAt: monotonicNow(),
+    };
     clearStartupNotice();
     live.onEvent({ type: "session.started" });
     return live;
@@ -1260,6 +1293,14 @@ async function runTurn(live: Live, input: SendTurnInput, writer: ByteTurnWriter)
     try {
       await writeJson(live, message, writer);
       live.privateDelegateReplayPending = false;
+      if (live.pendingStartupLog) {
+        const timing = live.pendingStartupLog;
+        live.pendingStartupLog = undefined;
+        const firstTurnSendMs = Math.round(elapsedSince(timing.initializedAt));
+        console.debug(
+          `[claude startup] session=${input.sessionId} bridgeLookupMs=${timing.bridgeLookupMs} prepareToolsMs=${timing.prepareToolsMs} spawnMs=${timing.spawnMs} initializeMs=${timing.initializeMs} firstTurnSendMs=${firstTurnSendMs} strictMcpConfig=${timing.strictMcpConfig}`,
+        );
+      }
     } catch (error) {
       live.queryFence.writeFailed(queryGeneration);
       throw error;
@@ -3007,6 +3048,13 @@ export function configureClaudeChromeAccess(read: () => Promise<boolean>) {
   readChromeAccess = read;
 }
 
+let readBykitHookCommand: (() => Promise<string | undefined>) | undefined;
+
+/** The Host supplies a verified `bykit hook claude` command when bykit is enabled and installed. */
+export function configureClaudeBykitHook(read: (() => Promise<string | undefined>) | undefined) {
+  readBykitHookCommand = read;
+}
+
 async function chromeAccess(input: HarnessSessionInput) {
   if (
     input.privateDelegateHistory ||
@@ -3017,10 +3065,17 @@ async function chromeAccess(input: HarnessSessionInput) {
   return readChromeAccess?.();
 }
 
+async function bykitHookCommand(input: HarnessSessionInput): Promise<string | undefined> {
+  if (!loadClaudeHooks()) return undefined;
+  if (claudeNativeLaunch(input).nativeReadOnly) return undefined;
+  return readBykitHookCommand?.().catch(() => undefined);
+}
+
 function settingsKeyFor(
   input: HarnessSessionInput,
   chrome: boolean | undefined,
   mcpGeneration?: number,
+  bykitHook?: string,
 ): string {
   const account = input.providerAccountId ?? "default";
   const historyScope = input.privateDelegateHistory ? ":private" : "";
@@ -3038,7 +3093,7 @@ function settingsKeyFor(
     runtimeMode: input.runtimeMode,
     hooks: loadClaudeHooks(),
     // Folders are fixed at launch, so a change needs a fresh process.
-  })}:${additionalDirsFor(input.sessionId).join("|")}:${JSON.stringify(input.skillPolicy)}${claudeNativeLaunch(input).nativeReadOnly ? ":ro" : ""}${leanContext(input.modelSettings) ? ":lean" : ""}${bycodaMcpOnly(input.modelSettings) ? ":mcp" : ""}${mcpGeneration !== undefined ? `:mcpGen=${mcpGeneration}` : ""}`;
+  })}:${additionalDirsFor(input.sessionId).join("|")}:${JSON.stringify(input.skillPolicy)}${claudeNativeLaunch(input).nativeReadOnly ? ":ro" : ""}${leanContext(input.modelSettings) ? ":lean" : ""}${bycodaMcpOnly(input.modelSettings) ? ":mcp" : ""}${mcpGeneration !== undefined ? `:mcpGen=${mcpGeneration}` : ""}${bykitHook ? `:bykitHook=${bykitHook}` : ""}`;
 }
 
 function launchOptions(

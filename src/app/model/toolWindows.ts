@@ -16,11 +16,11 @@ export type AuxiliaryToolId = "conversation-tools" | "terminal" | "assistant";
 export type ToolWindow = { active: ToolId; cwd: string; grouped: boolean };
 
 /**
- * The tool navigation shows for a route. `automations` stays a route (window links,
- * `ui.tools.open`, notifications, history) for the Work tool's Repeats tab.
+ * The tool navigation shows for a route. `automations` and `crews` stay routes
+ * (window links, `ui.tools.open`, notifications, history) for tabs inside Workflows.
  */
 export function workTool(tool: ToolId): ToolId {
-  return tool === "automations" ? "tasks" : tool;
+  return tool === "automations" || tool === "crews" ? "tasks" : tool;
 }
 
 export function readToolWindow(

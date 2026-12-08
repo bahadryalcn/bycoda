@@ -17,8 +17,19 @@ import {
   validateChatBackgroundMedia,
 } from "../../../../projects/public/chatBackground";
 import { loadProjectChatBackgroundSettings } from "../../../../projects/public/projectChatBackground";
-import { loadChatBackgroundPath } from "../../../model/appearance";
+import {
+  chatBackgroundSrc,
+  isLightScheme,
+  loadChatBackgroundPath,
+} from "../../../model/appearance";
 import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
+import {
+  CUSTOM_SCENE_BACKDROP_STATS,
+  decodeAndAnalyzeImage,
+} from "../../../model/backdropAnalysis";
+import { calibrateLook } from "../../../model/lookCalibration";
+import { themePalette } from "../../../../../shared/theme/palette";
+import { applyImageTuning, applyThemeSuggestion } from "./applyThemeSuggestion";
 import {
   loadMotionChoice,
   saveDecorativeMotionEnabled,
@@ -163,6 +174,7 @@ export function DesignEditor({
   const draft = followSavedLibrary(slot?.draft ?? null, useSavedThemes());
   const pending = sourcePending(slot);
   const [sourceOpen, setSourceOpen] = useState(false);
+  const [matchNotice, setMatchNotice] = useState<string | null>(null);
   const scopedProject = kind !== "motion" && target === "project" ? project : undefined;
   const active = useSyncExternalStore(
     subscribeSelection,
@@ -204,6 +216,70 @@ export function DesignEditor({
   const remove = async (applied: DesignDraft, from?: string) => {
     await removeCurrentDesign(appearance, applied, from);
     onApplied?.();
+  };
+  const matchChatToBackdrop = async (targetDraft: DesignDraft) => {
+    if (!targetDraft.path) return;
+    setMatchNotice(null);
+    const stats =
+      targetDraft.kind === "image"
+        ? await decodeAndAnalyzeImage(chatBackgroundSrc(targetDraft.path) ?? "")
+        : CUSTOM_SCENE_BACKDROP_STATS;
+    if (!stats) return;
+    const snap = captureAppearanceSnapshot();
+    const prefs = appearance.preferences;
+    const currentLook = {
+      name: targetDraft.name || "Current",
+      scheme: snap.scheme,
+      canvas: prefs.canvasBackground,
+      hue: snap.hue ?? 0,
+      saturation: snap.saturation ?? 0,
+      darkLightness: snap.darkLightness,
+      accent: snap.accent ?? themePalette.accent,
+      interface: {
+        contrast: prefs.contrast,
+        accentReadability: prefs.accentReadability,
+      },
+      chat: {
+        surface: prefs.transcriptSurface,
+        surfaceOpacity: prefs.transcriptSurfaceOpacity,
+        surfaceBlur: prefs.transcriptSurfaceBlur,
+        messageColor: prefs.messageColor,
+        userMessageOpacity: prefs.userMessageOpacity,
+        bodyInk: prefs.transcriptBodyInk,
+        chromeInk: prefs.transcriptChromeInk,
+        cards: prefs.transcriptCards,
+      },
+      ...(targetDraft.kind === "image"
+        ? {
+            image: {
+              scope: appearance.chatBackgroundScope,
+              emptyOpacity: Math.round(appearance.chatBackgroundEmptyOpacity * 100),
+              sessionOpacity: Math.round(appearance.chatBackgroundSessionOpacity * 100),
+              blur: appearance.chatBackgroundBlur,
+              layer: prefs.chatBackgroundLayer,
+            },
+          }
+        : {}),
+    };
+    const calibrated = calibrateLook(currentLook, stats, {
+      effectiveScheme: isLightScheme() ? "light" : "dark",
+      existingContrast: prefs.contrast,
+      existingAccentReadability: prefs.accentReadability,
+      allowHueShift: targetDraft.kind === "image",
+    });
+    if (calibrated.adjustments.length === 0) {
+      setMatchNotice(t("Chat already matches this background."));
+      return;
+    }
+    applyThemeSuggestion(appearance, calibrated.look, {
+      deferImageTuning: true,
+      hasBackgroundImage: true,
+      clearChatBackground: false,
+    });
+    if (calibrated.look.image && targetDraft.kind === "image") {
+      applyImageTuning(appearance, calibrated.look.image);
+    }
+    setMatchNotice(t("Chat adjusted for this background."));
   };
 
   return (
@@ -291,6 +367,16 @@ export function DesignEditor({
                 ) : null}
               </div>
               <div className="design-studio-actions">
+                {draft.kind !== "motion" && draft.path ? (
+                  <Button
+                    variant="ghost"
+                    disabled={!!blocked}
+                    disabledReason={blocked}
+                    onClick={() => run(() => matchChatToBackdrop(draft))}
+                  >
+                    {t("Match chat to background")}
+                  </Button>
+                ) : null}
                 {draft.kind === "scene" ? (
                   <Button
                     variant="ghost"
@@ -343,6 +429,11 @@ export function DesignEditor({
                   </Button>
                 ) : null}
               </div>
+              {matchNotice ? (
+                <SettingsFeedback state="success" onDismiss={() => setMatchNotice(null)}>
+                  {matchNotice}
+                </SettingsFeedback>
+              ) : null}
             </>
           ) : null}
           <div className="design-studio-actions">

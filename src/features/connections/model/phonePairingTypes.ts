@@ -23,7 +23,11 @@ export type PhonePairingApi = {
   ): Promise<MobileAccessStatus>;
   disable?(machine: RemoteMachine, mode?: MobileAccessMode): Promise<MobileAccessStatus>;
   /** `kind` labels the credential the Host issues; Hosts that predate it ignore it. */
-  create(machine: RemoteMachine, kind?: "phone" | "desktop"): Promise<PhonePairingCreated>;
+  create(
+    machine: RemoteMachine,
+    kind?: "phone" | "desktop",
+    options?: { readAllFiles?: boolean },
+  ): Promise<PhonePairingCreated>;
   status(machine: RemoteMachine, pairingId: string): Promise<PhonePairingStatus>;
   cancel(machine: RemoteMachine, pairingId: string): Promise<void>;
 };

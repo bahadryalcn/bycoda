@@ -750,7 +750,7 @@ export function QuickComposer({
           }
           className="ms-auto min-w-0 max-w-[40%]"
         >
-          {cwd ? projectDisplayName(cwd) : t("No project")}
+          {cwd ? projectDisplayName(cwd) : t("Standalone chats")}
         </Button>
       </div>
       {attachments.files.length ? (

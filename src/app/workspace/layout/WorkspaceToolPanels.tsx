@@ -20,7 +20,8 @@ import { useHeldValue } from "../helpers/stableProps";
 import { WindowControls } from "../../shell/WindowControls";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
-import { memo, useMemo, useState, type ContextType } from "react";
+import { memo, useEffect, useMemo, useState, type ContextType } from "react";
+import { useExperimentalFeature } from "../../../features/settings/public/experimentalFeatures";
 import { ServerAgentContext } from "../../../features/connections/public/serverAgent";
 import { useAssistantRoomRequests } from "./useAssistantRoomRequests";
 import { workspaceActiveTool } from "./workspaceActiveTool";
@@ -187,6 +188,24 @@ function WorkspaceToolPanelsComponent({
   onLaunchAutomationAssistant,
 }: WorkspaceToolPanelsProps) {
   const crewsOpen = useCrewsPageOpen();
+  const socialExperimental = useExperimentalFeature("social");
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Closes an open Social Media surface if its experimental flag is switched off.
+  useEffect(() => {
+    if (!socialExperimental && socialBoardShown) {
+      setSocialBoardShown(false);
+      if (automationsViewOpen && !auxiliaryTool && !taskBoardShown) {
+        setAutomationsViewOpen(false);
+      }
+    }
+  }, [
+    socialExperimental,
+    socialBoardShown,
+    automationsViewOpen,
+    auxiliaryTool,
+    taskBoardShown,
+    setSocialBoardShown,
+    setAutomationsViewOpen,
+  ]);
   const [terminalId] = useState(() => `tools-terminal-${crypto.randomUUID()}`);
   const [epicReveal, setEpicReveal] = useState<{
     machineId: string;
@@ -254,16 +273,16 @@ function WorkspaceToolPanelsComponent({
     serversViewOpen,
     inboxViewOpen,
     notesViewOpen,
-    socialBoardShown,
+    socialBoardShown: socialBoardShown && socialExperimental,
     taskBoardShown,
   });
   const toolCwd =
     automationsViewOpen && socialBoardShown && socialPanelCwd ? socialPanelCwd : projectCwd;
-  const includeCrews = !toolWindow;
   const includeServers = !toolWindow || toolWindow.grouped || toolWindow.active === "servers";
   const includeAuxiliaryTools = !!setAuxiliaryTool;
   const grouped = toolWindow?.grouped ?? true;
   const onSelectTool = useStableCallback((tool: WorkspaceToolId) => {
+    if (tool === "social" && !socialExperimental) return;
     setFilePickerOpen(false);
     setSettingsOpen(false);
     setSearchViewOpen(false);
@@ -294,7 +313,6 @@ function WorkspaceToolPanelsComponent({
       cwd: toolCwd,
       notesEnabled,
       includeServers,
-      includeCrews,
       includeAuxiliaryTools,
       grouped,
       onSelect: onSelectTool,
@@ -305,7 +323,6 @@ function WorkspaceToolPanelsComponent({
       toolCwd,
       notesEnabled,
       includeServers,
-      includeCrews,
       includeAuxiliaryTools,
       grouped,
       onSelectTool,
@@ -549,29 +566,6 @@ function WorkspaceToolPanelsComponent({
           </div>
         </NavigationBoundary>
       </ToolPanel>
-      <ToolPanel active={crewsOpen}>
-        <NavigationBoundary name="Crews" onBack={onLeaveServers}>
-          <CrewsView
-            cwd={projectCwd}
-            {...railPlacement}
-            onClose={onLeaveServers}
-            onToggleSidebar={onToggleSidebar}
-            onOpenSession={onOpenBackgroundSession}
-            renderCoordinator={
-              sessionPaneProps
-                ? (target) => (
-                    <CrewCoordinatorSession
-                      key={`${target.machineId}:${target.sessionId}`}
-                      target={target}
-                      paneProps={sessionPaneProps}
-                      onOpen={onLoadCrewCoordinator ?? onOpenBackgroundSession}
-                    />
-                  )
-                : undefined
-            }
-          />
-        </NavigationBoundary>
-      </ToolPanel>
       <ToolPanel active={serversViewOpen && !crewsOpen} keepEffects>
         <NavigationBoundary name="Servers" onBack={onLeaveServers}>
           <ServerAgentContext.Provider value={serverAgent ?? null}>
@@ -588,7 +582,6 @@ function WorkspaceToolPanelsComponent({
           <InboxView
             key={pullRequestsOnly ? "pullRequests" : "inbox"}
             pullRequestsOnly={pullRequestsOnly}
-            onPullRequestsOnlyChange={setPullRequestsOnly}
             onOpenProject={pickProject}
             cwd={projectCwd || sidebarCwd}
             recents={visibleRecents}
@@ -616,7 +609,7 @@ function WorkspaceToolPanelsComponent({
           />
         </NavigationBoundary>
       </ToolPanel>
-      <ToolPanel active={automationsViewOpen && socialBoardShown}>
+      <ToolPanel active={automationsViewOpen && socialBoardShown && socialExperimental}>
         <NavigationBoundary name="Social Media" onBack={onLeaveAutomations}>
           <SocialView
             onOpenSession={onOpenSocialSession}
@@ -627,23 +620,47 @@ function WorkspaceToolPanelsComponent({
           />
         </NavigationBoundary>
       </ToolPanel>
-      {/* Work: the "tasks" route shows its work items and sprints, "automations" its Repeats tab. */}
-      <ToolPanel active={automationsViewOpen && !auxiliaryTool && !socialBoardShown}>
-        <NavigationBoundary name="Work" onBack={onLeaveAutomations}>
+      {/* Workflows: "tasks" shows work items and sprints, "automations" Repeats, "crews" Crews. */}
+      <ToolPanel active={(automationsViewOpen && !auxiliaryTool && !socialBoardShown) || crewsOpen}>
+        <NavigationBoundary
+          name="Workflows"
+          onBack={crewsOpen ? onLeaveServers : onLeaveAutomations}
+        >
           <TasksView
             epicReveal={epicReveal}
             taskReveal={taskReveal}
             {...toolRail}
             cwd={projectCwd}
             recents={visibleRecents}
-            onClose={onLeaveAutomations}
+            onClose={crewsOpen ? onLeaveServers : onLeaveAutomations}
             onOpenBackgroundSession={onOpenBackgroundSession}
             onOpenAutomation={(target) => {
               setAutomationReveal({ ...target, token: Date.now() });
               onSelectTool("automations");
             }}
-            repeatsOpen={!taskBoardShown}
+            repeatsOpen={!crewsOpen && !taskBoardShown}
             onRepeatsChange={(open) => onSelectTool(open ? "automations" : "tasks")}
+            crewsOpen={crewsOpen}
+            onCrewsChange={(open) => onSelectTool(open ? "crews" : "tasks")}
+            crews={
+              <CrewsView
+                embedded
+                cwd={projectCwd}
+                onOpenSession={onOpenBackgroundSession}
+                renderCoordinator={
+                  sessionPaneProps
+                    ? (target) => (
+                        <CrewCoordinatorSession
+                          key={`${target.machineId}:${target.sessionId}`}
+                          target={target}
+                          paneProps={sessionPaneProps}
+                          onOpen={onLoadCrewCoordinator ?? onOpenBackgroundSession}
+                        />
+                      )
+                    : undefined
+                }
+              />
+            }
             repeats={
               <AutomationsView
                 revealAutomation={automationReveal}

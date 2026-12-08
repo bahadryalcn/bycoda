@@ -67,6 +67,11 @@ async function shortcut() {
   return event;
 }
 
+it("isolates the code editor from the surrounding direction", () => {
+  host.dir = "rtl";
+  expect(host.querySelector(".cm-editor")?.closest('[dir="ltr"]')).not.toBeNull();
+});
+
 function expectValueRangeCitation(detail: { text: string; mode: string }) {
   expect(detail.mode).toBe("plain");
   expect(detail.text.startsWith("[value.ts L1-2](bycoda-citation:")).toBe(true);

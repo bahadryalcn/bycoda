@@ -72,6 +72,12 @@ Take the first option that fully works:
     and update owning specs/fixtures in the same change.
   - Paired files: update all locales for i18n keys, run `pnpm check:ui-catalog --write`
     for `src/shared/ui/` JSDoc edits, and add the `CHANGELOG.md` section on version bumps.
+  - Mobile parity (`mobile/`): whenever a change touches Host RPCs, schemas, capabilities,
+    permissions, shared file/document/media types, settings, or any user-visible feature
+    that `mobile/` also implements or consumes, inspect `mobile/` and update every
+    affected mobile model, parser, UI, locale and test in the same change while preserving
+    backward compatibility with already-installed mobile builds; verify with
+    `pnpm typecheck:fast` and affected tests inside `mobile/`.
   - Runtime/store/API changes: update hand-built fixtures and run adjacent test(s).
 - Bug fix: reproduce with a failing test first (for a purely visual defect, a before
   screenshot), grep every caller of the code you touch, then fix the root cause once

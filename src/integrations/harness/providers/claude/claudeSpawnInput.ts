@@ -26,4 +26,6 @@ export type ClaudeSpawnInput = {
   leanContext?: boolean;
   /** Permission rules pre-allowed for a non-interactive session, e.g. `WebFetch(domain:example.com)`. */
   allowedTools?: readonly string[];
+  /** Verified `bykit hook claude` command to merge into `--settings` `hooks.PreToolUse`. */
+  bykitHookCommand?: string;
 } & ClaudeNativeLimits;

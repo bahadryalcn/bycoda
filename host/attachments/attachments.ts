@@ -3,7 +3,17 @@ import { join, basename, dirname, isAbsolute, relative, resolve, sep } from "nod
 import type { Attachment } from "../../src/features/sessions/model/session";
 import type { RemoteAttachment } from "../../src/features/connections/model/protocol";
 import type { HostStore } from "../store";
-import { mkdir, open, readdir, realpath, stat, type FileHandle } from "node:fs/promises";
+import {
+  mkdir,
+  open,
+  readdir,
+  realpath,
+  rename,
+  stat,
+  unlink,
+  type FileHandle,
+} from "node:fs/promises";
+import type { Readable } from "node:stream";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { parseBrowserAnnotation } from "../../src/shared/lib/browserAnnotation";
 import { HOST_ATTACHMENT_ID as UUID } from "../../src/shared/model/hostAttachmentId";
@@ -143,6 +153,241 @@ export function attachmentPath(store: HostStore, id: string): string {
   if (!UUID.test(id)) throw new Error("Invalid attachment ID");
   return join(store.attachmentDir, id);
 }
+export class AttachmentUploadTooLargeError extends Error {
+  constructor() {
+    super("Uploaded attachment exceeds size limit");
+    this.name = "AttachmentUploadTooLargeError";
+  }
+}
+
+export class AttachmentUploadIncompleteError extends Error {
+  constructor() {
+    super("Uploaded attachment is incomplete");
+    this.name = "AttachmentUploadIncompleteError";
+  }
+}
+
+async function filesMatchPrefix(
+  existingPath: string,
+  candidatePath: string,
+  prefixBytes: number,
+): Promise<boolean> {
+  if (prefixBytes <= 0) return true;
+  let existingHandle: FileHandle | undefined;
+  let candidateHandle: FileHandle | undefined;
+  try {
+    existingHandle = await open(existingPath, "r");
+    candidateHandle = await open(candidatePath, "r");
+    const windowSize = Math.min(1024 * 1024, prefixBytes);
+    const a = Buffer.alloc(windowSize);
+    const b = Buffer.alloc(windowSize);
+    for (let offset = 0; offset < prefixBytes; offset += windowSize) {
+      const length = Math.min(windowSize, prefixBytes - offset);
+      const sliceA = a.subarray(0, length);
+      const sliceB = b.subarray(0, length);
+      await readExactly(existingHandle, sliceA, offset);
+      await readExactly(candidateHandle, sliceB, offset);
+      if (!sliceA.equals(sliceB)) return false;
+    }
+    return true;
+  } finally {
+    await existingHandle?.close().catch(() => undefined);
+    await candidateHandle?.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Streams a raw binary attachment upload directly to disk without JSON/base64 framing.
+ * Streams into an isolated private temp file outside the per-attachment lock (so slow/dropped
+ * uploads never block retries or fallbacks), then acquires `serializeAttachment` only to re-verify
+ * auth/ownership (`beforeCommit`), check prefix identity on retry, and atomically move into place.
+ */
+export async function writeAttachmentStream(
+  store: HostStore,
+  id: string,
+  size: number,
+  stream: Readable,
+  before?: () => Promise<void>,
+  beforeCommit?: () => Promise<void>,
+): Promise<{ offset: number }> {
+  const path = attachmentPath(store, id);
+  if (!Number.isSafeInteger(size) || size < 0 || size > MAX_REMOTE_ATTACHMENT_BYTES) {
+    throw new Error("Invalid attachment size");
+  }
+  await before?.();
+  await mkdir(store.attachmentDir, { recursive: true, mode: 0o700 });
+  const tempPath = join(store.attachmentDir, `.upload-${randomBytes(16).toString("hex")}.tmp`);
+  let tempMoved = false;
+  let tempHandle: FileHandle | undefined;
+  try {
+    tempHandle = await open(tempPath, "wx", 0o600);
+    let received = 0;
+    for await (const rawChunk of stream) {
+      const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk as Uint8Array);
+      if (received + chunk.length > size) {
+        throw new AttachmentUploadTooLargeError();
+      }
+      let written = 0;
+      while (written < chunk.length) {
+        const result = await tempHandle.write(
+          chunk,
+          written,
+          chunk.length - written,
+          received + written,
+        );
+        if (!result.bytesWritten) throw new Error("Could not write attachment chunk");
+        written += result.bytesWritten;
+      }
+      received += chunk.length;
+    }
+    await tempHandle.close();
+    tempHandle = undefined;
+    if (received !== size) {
+      throw new AttachmentUploadIncompleteError();
+    }
+
+    return await serializeAttachment(path, async () => {
+      await beforeCommit?.();
+      let existingInfo: Awaited<ReturnType<typeof stat>> | undefined;
+      try {
+        existingInfo = await stat(path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+
+      if (existingInfo) {
+        const existingSize = Number(existingInfo.size);
+        if (!existingInfo.isFile() || existingSize > size) {
+          throw new Error("Uploaded attachment size mismatch");
+        }
+        const matched = await filesMatchPrefix(path, tempPath, existingSize);
+        if (!matched) {
+          throw new Error("Attachment retry does not match uploaded bytes");
+        }
+        if (existingSize < size) {
+          await rename(tempPath, path);
+          tempMoved = true;
+        }
+      } else {
+        await rename(tempPath, path);
+        tempMoved = true;
+      }
+
+      observeAttachment(store, basename(path), "upload-complete");
+      return { offset: size };
+    });
+  } finally {
+    if (tempHandle) await tempHandle.close().catch(() => undefined);
+    if (!tempMoved) await unlink(tempPath).catch(() => undefined);
+  }
+}
+
+/**
+ * Resolves an already-accepted session attachment (uploaded file or generated image) for
+ * binary HTTP streaming via `GET /transcript-image/:grantId`, checking live session membership
+ * and exact file metadata. Returns `undefined` for empty (0-byte) files.
+ */
+export async function resolveSessionAttachmentForStream(
+  store: HostStore,
+  input: Record<string, unknown>,
+  sessionFor: HostStore["session"] = async (id) => await store.session(id),
+): Promise<
+  | {
+      sessionId: string;
+      attachmentId: string;
+      resolvedPath: string;
+      version: string;
+      size: number;
+      mimeType: string;
+    }
+  | undefined
+> {
+  const sessionId = String(input.sessionId ?? "");
+  const attachmentId = String(input.id ?? "");
+  if (!sessionId || !attachmentId) throw new Error("Invalid attachment ID");
+  const { attachment, generated } = await resolveSessionAttachment(
+    store,
+    { ...input, offset: 0 },
+    sessionFor,
+  );
+  if (
+    !Number.isSafeInteger(attachment.size) ||
+    attachment.size < 0 ||
+    attachment.size > MAX_REMOTE_ATTACHMENT_BYTES
+  ) {
+    throw new Error("Invalid attachment size");
+  }
+  if (attachment.size === 0) return undefined;
+  const stored = UUID.test(attachment.id) ? attachmentPath(store, attachment.id) : undefined;
+  const recorded = sessionRecordedPath(generated?.path ?? attachment.path);
+  const resolvedPath = stored ?? recorded;
+  if (!resolvedPath) throw new Error("Invalid attachment ID");
+
+  return serializeAttachment(resolvedPath, async () => {
+    let actualPath = resolvedPath;
+    let handle: FileHandle | undefined;
+    try {
+      for (const candidate of [stored, recorded]) {
+        if (!candidate) continue;
+        try {
+          handle = await open(candidate, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+          actualPath = candidate;
+          break;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
+      }
+      if (!handle) {
+        logMissingAttachment(
+          store,
+          attachment.id,
+          generated ? "generated" : "session-reference",
+          0,
+        );
+        throw new HostDomainRefusalError(
+          "COMMAND_INVALID",
+          "validation",
+          false,
+          ATTACHMENT_MISSING_MESSAGE,
+        );
+      }
+      const info = await handle.stat({ bigint: true });
+      if (!info.isFile() || Number(info.size) !== attachment.size) {
+        throw new Error("Attachment is incomplete");
+      }
+      const version = imageFileVersion(info);
+      const sniffLength = Math.min(attachment.size, 64 * 1024);
+      const header = Buffer.alloc(sniffLength);
+      await readExactly(handle, header, 0);
+      if (imageFileVersion(await handle.stat({ bigint: true })) !== version) {
+        throw new Error("The image changed during preview");
+      }
+      const sniffed = sniffDocumentImageMime(actualPath, header);
+      // Never serve active markup (SVG) with an executable image MIME type over attachment grants.
+      const mimeType =
+        sniffed && sniffed !== "image/svg+xml" ? sniffed : "application/octet-stream";
+      observeAttachment(store, attachment.id, "read");
+      if (!generated && recorded) {
+        void import("./attachment-ingest")
+          .then(({ ingestRecordedAttachments }) =>
+            ingestRecordedAttachments(store, [{ attachments: [attachment] }]),
+          )
+          .catch(() => undefined);
+      }
+      return {
+        sessionId,
+        attachmentId,
+        resolvedPath: actualPath,
+        version,
+        size: attachment.size,
+        mimeType,
+      };
+    } finally {
+      await handle?.close();
+    }
+  });
+}
+
 /** An offset makes a repeated chunk safe when its HTTP response was lost. */
 export async function writeAttachmentChunk(
   store: HostStore,

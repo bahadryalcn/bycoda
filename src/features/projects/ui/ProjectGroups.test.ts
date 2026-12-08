@@ -697,8 +697,12 @@ it("creates, styles, assigns, and deletes a group from the rail", async () => {
 
   act(() => button("Side projects group options").click());
   act(() => button("Appearance").click());
-  act(() => button("Project icon: Database / Analytics").click());
-  expect(loadProjectGroups()[0].mascot).toBe("orbit");
+  expect(
+    document
+      .querySelector("[data-project-icon-preview] svg[data-project-monogram]")
+      ?.getAttribute("data-project-monogram"),
+  ).toBe("SP");
+  expect(document.querySelector('[aria-label="Project icon: Database / Analytics"]')).toBeNull();
   act(() => button("Delete").click());
   await act(async () => {
     button("Delete group").click();

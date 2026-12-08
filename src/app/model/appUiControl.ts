@@ -31,6 +31,7 @@ export const APP_UI_SETTINGS = [
   "keybindings",
   "groupLock",
   "archive",
+  "experimental",
   "chat",
   "voice",
   "dictation",

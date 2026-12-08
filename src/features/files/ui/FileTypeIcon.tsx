@@ -119,6 +119,7 @@ function resolveFileIcon(icons: IconPack, fileName: string): string {
       iconPack: "",
     });
     if (fromExt) return fromExt;
+    if (ext === "udf" || ext === "eyp") return "document";
   }
 
   return "file";

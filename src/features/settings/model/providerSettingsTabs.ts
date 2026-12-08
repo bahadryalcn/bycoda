@@ -18,6 +18,7 @@ export function providersTabForSetting(id: string | null): ProvidersTab | undefi
       "image-models",
       "bykit-instructions",
       "bykit-status",
+      "bykit-auto-update",
     ].includes(id)
   )
     return "defaults";

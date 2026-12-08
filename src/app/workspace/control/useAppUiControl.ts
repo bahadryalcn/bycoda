@@ -5,6 +5,7 @@ import { isProjectLockedIn } from "../../../features/group-lock/model/lockState"
 import { setCrewsPageOpen, useCrewsPageOpen } from "../../../features/crews/model/crewsPage";
 import { canOpenTerminalIn } from "../../../features/projects/model/recents";
 import { loadNotesEnabled } from "../../../features/settings/model/settings";
+import { isSocialExperimentalEnabled } from "../../../features/settings/public/experimentalFeatures";
 import type { SidebarTabId } from "../../../features/settings/model/appearance";
 import { sessionsRef } from "../../../features/sessions/model/sessionsStore";
 import type { WorkspaceTab } from "../../../features/workspace/model/layout";
@@ -338,9 +339,11 @@ export function useAppUiControl({
               ? !isDetachedSessionWindow()
               : id === "notes"
                 ? loadNotesEnabled()
-                : id === "terminal"
-                  ? canOpenTerminalIn(source.cwd)
-                  : true,
+                : id === "social"
+                  ? isSocialExperimentalEnabled()
+                  : id === "terminal"
+                    ? canOpenTerminalIn(source.cwd)
+                    : true,
           operations: id === "conversation" ? ["open", "status"] : ["open", "close", "status"],
         })),
         settingsSections: APP_UI_SETTINGS,
@@ -367,6 +370,8 @@ export function useAppUiControl({
         throw new Error("Crews is a page of the main window and is unavailable here.");
       if (input.view === "notes" && !loadNotesEnabled())
         throw new Error("Notes is disabled; enable it in settings first.");
+      if (input.view === "social" && !isSocialExperimentalEnabled())
+        throw new Error("Social Media is disabled; enable it in Experimentals settings first.");
       if (input.view === "files" && isDetachedSessionWindow())
         throw new Error(
           "The project file sidebar is unavailable in this detached conversation window.",

@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
+import { saveExperimentalFeature } from "../../../src/features/settings/public/experimentalFeatures";
 import { IntegrationsPage } from "../../../src/features/settings/ui/integrations/IntegrationsSettings";
 import { RevealedSetting } from "../../../src/shared/ui/settings";
 import { InboxSourceRow } from "../../../src/features/inbox/ui/InboxSourceRow";
@@ -36,6 +37,8 @@ const state = params.get("state");
 const accountSetup = state === "account-setup";
 let googleAttempt = 0;
 applyThemePreference(params.get("theme") === "light" ? "light" : "dark");
+saveExperimentalFeature("messaging-email", true);
+saveExperimentalFeature("messaging-slack", true);
 
 const now = Date.now();
 const minutes = (count: number) => now - count * 60_000;

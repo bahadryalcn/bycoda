@@ -17,9 +17,31 @@ it("rejects orphan English and Turkish editorial overrides", () => {
     const catalog = Object.fromEntries(Object.keys(englishSource).map((key) => [key, key]));
     // The checker also extracts this fallback from the recorded action labels.
     catalog["Fixture fallback"] = "Fixture fallback";
-    for (const locale of ["en", "tr", "de", "fr", "es", "pt", "zh-CN", "ja"]) {
+    for (const locale of [
+      "en",
+      "tr",
+      "de",
+      "fr",
+      "es",
+      "pt",
+      "zh-CN",
+      "zh-Hant",
+      "ja",
+      "nl",
+      "ko",
+      "ru",
+      "uk",
+      "vi",
+      "ar",
+      "id",
+      "it",
+      "hi",
+      "pl",
+    ]) {
       write(`${i18n}/locales/${locale}.json`, JSON.stringify(catalog));
     }
+    write(`${i18n}/locales/pt-BR.json`, "{}");
+    write(`${i18n}/locales/es-419.json`, "{}");
     write("src-tauri/src/menu.rs", "");
     write(
       "src/features/assistant/ui/room/recordedActionLabels.ts",

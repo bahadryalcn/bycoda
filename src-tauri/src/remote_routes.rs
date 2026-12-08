@@ -64,6 +64,8 @@ struct Entry {
     /// HTTPS account routes are separate from SSH dial targets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     account_endpoints: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    paired_endpoints: Vec<String>,
     /// What the Host last reported, so an unchanged report costs nothing.
     #[serde(default)]
     reported: Vec<String>,
@@ -250,20 +252,79 @@ pub(crate) fn account_tunnel(value: &str) -> Option<String> {
         .then(|| url.origin().ascii_serialization())
 }
 
+pub(crate) fn is_tailscale_ip(ip: std::net::Ipv4Addr) -> bool {
+    let [first, second, ..] = ip.octets();
+    first == 100 && (64..=127).contains(&second)
+}
+
+pub(crate) fn route_uses_pin(origin: &str) -> bool {
+    url::Url::parse(origin)
+        .ok()
+        .is_some_and(|url| matches!(url.host(), Some(url::Host::Ipv4(ip)) if ip.is_private() || is_tailscale_ip(ip)))
+}
+
+pub(crate) fn route_rank(origin: &str) -> u8 {
+    let url = url::Url::parse(origin).ok();
+    match url.as_ref().and_then(url::Url::host) {
+        Some(url::Host::Ipv4(ip)) if ip.is_private() => 0,
+        Some(url::Host::Ipv4(ip)) if is_tailscale_ip(ip) => 1,
+        _ => 2,
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PairedEndpoint {
+    pub endpoint: String,
+    pub ca_pin: Option<String>,
+}
+
 pub(crate) fn account_endpoints(environment_id: &str) -> Vec<String> {
     with_store(|store| {
         store
             .machines
             .get(&format!("account:{environment_id}"))
             .map(|entry| {
-                entry
+                let mut endpoints = entry.paired_endpoints.clone();
+                for tunnel in entry
                     .account_endpoints
                     .iter()
                     .filter_map(|endpoint| account_tunnel(endpoint))
-                    .collect()
+                {
+                    if !endpoints.contains(&tunnel) {
+                        endpoints.push(tunnel);
+                    }
+                }
+                endpoints.sort_by_key(|endpoint| route_rank(endpoint));
+                endpoints
             })
             .unwrap_or_default()
     })
+}
+
+pub(crate) fn account_route_requires_proof(environment_id: &str, endpoint: &str) -> bool {
+    if account_tunnel(endpoint).is_some() {
+        return true;
+    }
+    with_store(|store| {
+        store
+            .machines
+            .get(&format!("account:{environment_id}"))
+            .is_some_and(|entry| entry.paired_endpoints.iter().any(|known| known == endpoint))
+    })
+}
+
+/// Only routes authenticated with the credential just saved for this environment.
+pub(crate) fn replace_paired_endpoints(environment_id: &str, routes: Vec<String>) {
+    with_store(|store| {
+        let entry = store
+            .machines
+            .entry(format!("account:{environment_id}"))
+            .or_default();
+        if entry.paired_endpoints != routes {
+            entry.paired_endpoints = routes;
+            persist(store);
+        }
+    });
 }
 
 /// Called only after credential-free possession proof and saved-route fencing.
@@ -386,7 +447,7 @@ fn with_proofs<T>(action: impl FnOnce(&mut ProofCache) -> T) -> Option<T> {
 /// Ends reuse of the proof for this route, whatever credential made it. Call
 /// when the route or its Host stops answering as proven.
 pub(crate) fn forget_account_identity(environment_id: &str, endpoint: &str) {
-    if let Some(origin) = account_tunnel(endpoint) {
+    if let Ok(origin) = crate::remote::endpoint(endpoint) {
         with_proofs(|cache| cache.forget(environment_id, &origin));
     }
 }
@@ -403,7 +464,25 @@ pub(crate) fn verify_account_endpoint(
     budget: Duration,
 ) -> Result<(), String> {
     let origin = account_tunnel(endpoint).ok_or("Invalid account tunnel route")?;
-    let credential = credential_digest(token);
+    verify_account_endpoint_with_pin(&origin, environment_id, token, budget, None)
+}
+
+pub(crate) fn verify_account_endpoint_with_pin(
+    endpoint: &str,
+    environment_id: &str,
+    token: &str,
+    budget: Duration,
+    ca_pin: Option<&str>,
+) -> Result<(), String> {
+    let origin = crate::remote::endpoint(endpoint)?;
+    crate::remote::validate_route_pin(&origin, ca_pin)?;
+    let mut credential = credential_digest(token);
+    if let Some(pin) = ca_pin {
+        let mut hash = Sha256::new();
+        hash.update(credential);
+        hash.update(crate::remote::pinned_tls::parse_ca_pin(pin)?);
+        credential = hash.finalize().into();
+    }
     if with_proofs(|cache| {
         cache.is_fresh(
             &origin,
@@ -425,7 +504,7 @@ pub(crate) fn verify_account_endpoint(
             .map(|left| left.min(cap))
             .ok_or_else(|| "Account route identity could not be verified in time".to_string())
     };
-    let response = crate::remote::rpc_agent()
+    let response = crate::remote::rpc_agent_for(ca_pin)?
         .get(&format!("{origin}/.well-known/bycoda-host"))
         .timeout(remaining(IDENTITY_REQUEST_TIMEOUT)?)
         .call()
@@ -435,12 +514,13 @@ pub(crate) fn verify_account_endpoint(
     if descriptor.get("environmentId").and_then(Value::as_str) != Some(environment_id) {
         return Err("Host identity changed".into());
     }
-    crate::remote::host_proof::verify(
+    crate::remote::host_proof::verify_with_pin(
         &origin,
         environment_id,
         token,
         "device",
         remaining(PROOF_REQUEST_TIMEOUT)?,
+        ca_pin,
     )?;
     with_proofs(|cache| {
         cache.remember(
@@ -458,8 +538,11 @@ pub(crate) fn retire_account_endpoint(environment_id: &str, endpoint: &str) {
     forget_account_identity(environment_id, endpoint);
     with_store(|store| {
         if let Some(entry) = store.machines.get_mut(&format!("account:{environment_id}")) {
+            let previous = entry.account_endpoints.len();
             entry.account_endpoints.retain(|known| known != endpoint);
-            persist(store);
+            if entry.account_endpoints.len() != previous {
+                persist(store);
+            }
         }
     });
     if account_in_use(environment_id).as_deref() == Some(endpoint) {
@@ -1063,14 +1146,18 @@ fn route_list(
 /// Quick Tunnel addresses learned from the account, after the dialed ones. The
 /// tunnel the latest answer came over is the one in use.
 fn tunnel_views(environment_id: &str) -> (Vec<RouteView>, Option<String>) {
-    let in_use = account_in_use(environment_id).and_then(|endpoint| account_tunnel(&endpoint));
+    let in_use = account_in_use(environment_id);
     let views = account_endpoints(environment_id)
         .into_iter()
         .filter_map(|endpoint| {
             let host = url::Url::parse(&endpoint).ok()?.host_str()?.to_string();
             Some(RouteView {
                 address: host,
-                kind: "tunnel",
+                kind: match route_rank(&endpoint) {
+                    0 => "lan",
+                    1 => "tailscale",
+                    _ => "tunnel",
+                },
                 source: "account",
                 enabled: true,
             })

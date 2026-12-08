@@ -47,3 +47,34 @@ it("keeps all sanitized sections through StrictMode replay and cancels progressi
   ).toEqual(Array.from({ length: 201 }, (_, i) => `Document 2 paragraph ${i}`));
   expect(signals.every((signal) => signal.aborted)).toBe(true);
 });
+
+it("makes Word documents directly editable without a fixed Edit toggle bar and reports save state to the header", async () => {
+  const onSaveBytes = vi.fn(async () => {});
+  const saveState: { current?: { dirty: boolean; saving: boolean; save: () => void } | null } = {};
+  await act(async () =>
+    root.render(
+      createElement(DocxViewer, {
+        bytes: new Uint8Array([3]),
+        onSaveStateChange: (state) => {
+          saveState.current = state;
+        },
+        onSaveBytes,
+      }),
+    ),
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("Document 3 paragraph 0"));
+  const page = host.querySelector<HTMLElement>(".relative > div > div")!;
+  expect(page.getAttribute("contenteditable")).toBe("true");
+  // No fixed Edit toggle bar exists; Save state is reported cleanly to the header bar.
+  expect(
+    [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Edit"),
+  ).toBeUndefined();
+  expect(saveState.current?.dirty).toBe(false);
+
+  // Editing inline marks the document dirty immediately.
+  page.firstChild!.textContent = "Edited paragraph 0";
+  await act(async () => {
+    page.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(saveState.current?.dirty).toBe(true);
+});

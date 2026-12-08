@@ -40,6 +40,8 @@ import {
 import { isListedConversation } from "../../shared/model/host-contracts/delegation";
 import { snapshotSessionList } from "../../features/sessions/ui/sessionListDropZones";
 import { NewSessionProjectDialog } from "../../features/projects/ui/NewSessionProjectDialog";
+import { OrganizeWithAiDialog } from "../../features/sessions/ui/OrganizeWithAiDialog";
+import type { OrganizeWorkspaceRequest } from "../../features/sessions/model/organizeWorkspacePrompt";
 import { useSessionProjectAppearance } from "../../features/projects/ui/useSessionProjectAppearance";
 import { sessionProviderHistory } from "../../features/sessions/model/sessionProviderHistory";
 import { AssistantManagedBadge } from "../../features/sessions/ui/AssistantManagedBadge";
@@ -117,6 +119,7 @@ import {
   CheckList,
   CircleDot,
   Clock,
+  FolderPlus,
   FolderTree,
   GitBranch,
   GitPullRequest,
@@ -130,6 +133,7 @@ import {
   Search,
   Share,
   SlidersHorizontal,
+  Sparkles,
   SplitSquare,
   Laptop,
   Server,
@@ -205,7 +209,7 @@ import { paneDropFromPoint, setExternalPaneDrop } from "../../features/workspace
 import type { PaneEdge } from "../../features/workspace/model/layout";
 import {
   clearDropIndicator,
-  createDragPreview,
+  createDragChip,
   createListGap,
   setDropIndicator,
   setGrabbing,
@@ -230,6 +234,7 @@ import {
   MAX_FOLDER_DEPTH,
   moveFolderOut,
   setFolderPinned,
+  createEmptyFolder,
   createFolderWithSessions,
   dissolveFolder,
   folderContaining,
@@ -250,9 +255,11 @@ import {
   subscribeSessionFolders,
   ungroupedSessions,
   type SessionFolder,
+  type SessionFolderTarget,
   type SessionListDropTarget,
   type SessionListEntry,
 } from "../../features/sessions/model/sessionFolders";
+import { SessionFolderPicker } from "../../features/sessions/ui/SessionFolderPicker";
 import { canOrganizeSessions } from "../../features/sessions/model/sessionOrganizationOperations";
 import { isProjectPasswordLocked } from "../../features/group-lock/model/groupLock";
 import { isProjectLocked } from "../../features/group-lock/public/projectLock";
@@ -565,6 +572,7 @@ type Props = {
   onRemoveProject?: (path: string, options: { purgeData: boolean }) => void | Promise<void>;
   onRenameProjectFolder?: (path: string, name: string) => Promise<void>;
   onNew?: () => string | void;
+  onOrganizeWithAi?: (request: OrganizeWorkspaceRequest) => void;
   onNewTerminal?: () => void;
   onSearch?: () => void;
   onSearchConversations?: (query?: string) => void;
@@ -699,6 +707,7 @@ function SidebarComponent({
   onRemoveProject,
   onRenameProjectFolder,
   onNew,
+  onOrganizeWithAi,
   onSearch,
   onSearchConversations,
   onOpenInbox,
@@ -1503,6 +1512,14 @@ function SidebarComponent({
     await reportShelfFailures(outcomes);
   };
   const [sessionDrop, setSessionDrop] = useState<SessionListDropTarget | null>(null);
+  const [draggingSessionIds, setDraggingSessionIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const draggingFromFolder =
+    draggingSessionIds.size > 0 &&
+    [...draggingSessionIds].some((id) => Boolean(folderContaining(sessionFolders, id)));
+  const [bulkFolderPickerOpen, setBulkFolderPickerOpen] = useState(false);
+  const bulkFolderTriggerRef = useRef<HTMLButtonElement>(null);
   const [globalListPrefs, setGlobalListPrefs] = useState(globalSessionListPrefs.load);
   const globalListView = globalListPrefs.view;
   const updateGlobalListPrefs = (next: GlobalSessionListPrefs) => {
@@ -1793,7 +1810,7 @@ function SidebarComponent({
     if (isProjectlessCwd(activeCwd)) {
       return activeScopedKeys.includes(PROJECTLESS_GROUP_KEY)
         ? null
-        : { key: PROJECTLESS_GROUP_KEY, label: t("No project") };
+        : { key: PROJECTLESS_GROUP_KEY, label: t("Standalone chats") };
     }
     const rowKey = projectKey(projectLinks.rowOf(activeCwd));
     if (activeScopedKeys.includes(rowKey)) return null;
@@ -2047,14 +2064,6 @@ function SidebarComponent({
     dismissBulkNotice,
     bulkDeleteSessions,
   } = selection;
-  // A session drop lets the list settle first: the gap it opened is released here, in the commit
-  // that reorders the list and before the motion hook measures where each card ended up.
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Releases the post-drop list-reorder gap before Motion measures the settled row positions.
-  useLayoutEffect(() => {
-    const settle = afterSessionListCommit;
-    afterSessionListCommit = null;
-    settle?.();
-  });
   const { captureListMotion, insertMotion: sessionInsertMotion } = useSessionListMotion(
     sessionsScrollRef,
     cwd,
@@ -2245,6 +2254,42 @@ function SidebarComponent({
     sessionFoldersRef.current = next;
     setSessionFolders(next);
     saveSessionFolders(cwd, next);
+  };
+
+  const showFolderUndoToast = (
+    message: string,
+    snapshot: {
+      folders: SessionFolder[];
+      order?: SessionOrder;
+      pinRevert?: { ids: string[]; pinned: boolean };
+    },
+  ) => {
+    toast.show({
+      id: "session-folder-undo",
+      tone: "info",
+      message,
+      action: {
+        label: t("Undo"),
+        onClick: () => {
+          captureListMotion();
+          commitSessionFolders(snapshot.folders);
+          if (snapshot.order) {
+            setSessionOrder(snapshot.order);
+            saveSessionOrder(cwd, snapshot.order);
+          }
+          if (snapshot.pinRevert && snapshot.pinRevert.ids.length > 0) {
+            pinSessions(snapshot.pinRevert.ids, snapshot.pinRevert.pinned);
+          }
+          toast.dismiss("session-folder-undo");
+        },
+      },
+    });
+  };
+
+  const onSpringOpenFolder = (folderId: string) => {
+    const current = sessionFoldersRef.current;
+    const next = setFolderCollapsed(current, folderId, false);
+    if (next !== current) commitSessionFolders(next);
   };
 
   const onNewInFolder = (folderId: string) => {
@@ -2748,25 +2793,36 @@ function SidebarComponent({
     }
     if (id.startsWith("folder-") && !organizable) return;
     if (id === "folder-new") {
-      const { folders, id: createdId } = createFolderWithSessions(sessionFolders, sessionIds);
+      const before = sessionFolders;
+      const { folders, id: createdId } = createFolderWithSessions(before, sessionIds);
       if (!createdId) return;
+      const created = folders.find((entry) => entry.id === createdId);
       commitSessionFolders(folders);
       setRenamingFolderId(createdId);
+      if (created)
+        showFolderUndoToast(t("Created “{p0}”", { p0: created.name }), { folders: before });
       return;
     }
     if (id.startsWith("folder-add:")) {
       const folderId = id.slice("folder-add:".length);
+      const before = sessionFolders;
       const folders = sessionIds.reduce(
         (current, id) => addSessionToFolder(current, folderId, id),
-        sessionFolders,
+        before,
       );
-      commitSessionFolders(setFolderCollapsed(folders, folderId, false));
+      const next = setFolderCollapsed(folders, folderId, false);
+      if (next === before) return;
+      commitSessionFolders(next);
+      const dest = next.find((entry) => entry.id === folderId);
+      if (dest) showFolderUndoToast(t("Moved to “{p0}”", { p0: dest.name }), { folders: before });
       return;
     }
     if (id === "folder-remove") {
-      commitSessionFolders(
-        sessionIds.reduce((current, id) => removeSessionFromFolder(current, id), sessionFolders),
-      );
+      const before = sessionFolders;
+      const next = sessionIds.reduce((current, id) => removeSessionFromFolder(current, id), before);
+      if (next === before) return;
+      commitSessionFolders(next);
+      showFolderUndoToast(t("Removed from folder"), { folders: before });
       return;
     }
     if (id === "archive") {
@@ -2847,16 +2903,32 @@ function SidebarComponent({
       return;
     }
     if (id === "move-out") {
-      commitSessionFolders(moveFolderOut(sessionFolders, folderId));
+      const before = sessionFolders;
+      const folder = before.find((entry) => entry.id === folderId);
+      const next = moveFolderOut(before, folderId);
+      if (next === before) return;
+      commitSessionFolders(next);
+      if (folder) showFolderUndoToast(t("Moved “{p0}”", { p0: folder.name }), { folders: before });
       return;
     }
     if (id === "pin-folder") {
-      const folder = sessionFolders.find((entry) => entry.id === folderId);
-      if (folder) commitSessionFolders(setFolderPinned(sessionFolders, folderId, !folder.pinned));
+      const before = sessionFolders;
+      const folder = before.find((entry) => entry.id === folderId);
+      if (!folder) return;
+      const next = setFolderPinned(before, folderId, !folder.pinned);
+      if (next === before) return;
+      commitSessionFolders(next);
+      showFolderUndoToast(t("Moved “{p0}”", { p0: folder.name }), { folders: before });
       return;
     }
     if (id === "ungroup") {
-      commitSessionFolders(dissolveFolder(sessionFolders, folderId));
+      const before = sessionFolders;
+      const folder = before.find((entry) => entry.id === folderId);
+      const next = dissolveFolder(before, folderId);
+      if (next === before) return;
+      commitSessionFolders(next);
+      if (folder)
+        showFolderUndoToast(t("Ungrouped “{p0}”", { p0: folder.name }), { folders: before });
     }
   };
 
@@ -2886,13 +2958,16 @@ function SidebarComponent({
     if ((target.kind === "insert" || target.kind === "session") && dragged.includes(target.id)) {
       return;
     }
-    let folders = sessionFolders;
-    let order = sessionOrder;
+    const beforeFolders = sessionFolders;
+    const beforeOrder = sessionOrder;
+    let folders = beforeFolders;
+    let order = beforeOrder;
     let pinTo: boolean | null = null;
     let createdId = "";
+    let undoMessage = "";
     if (target.kind === "session") {
-      const host = folderContaining(sessionFolders, target.id);
-      if (host && folderDepth(sessionFolders, host.id) >= MAX_FOLDER_DEPTH) {
+      const host = folderContaining(beforeFolders, target.id);
+      if (host && folderDepth(beforeFolders, host.id) >= MAX_FOLDER_DEPTH) {
         folders = arrangeFolderSessions(
           folders,
           host.id,
@@ -2905,9 +2980,11 @@ function SidebarComponent({
         });
         folders = created.folders;
         createdId = created.id;
+        const folder = folders.find((entry) => entry.id === createdId);
+        if (folder) undoMessage = t("Created “{p0}”", { p0: folder.name });
       }
     } else if (target.kind === "folder") {
-      const host = sessionFolders.find((folder) => folder.id === target.id);
+      const host = beforeFolders.find((folder) => folder.id === target.id);
       if (!host) return;
       folders = arrangeFolderSessions(folders, host.id, [
         ...folderMemberIds(host).filter((id) => !dragged.includes(id)),
@@ -2918,11 +2995,16 @@ function SidebarComponent({
           folder.id === host.id ? { ...folder, ordered: undefined } : folder,
         );
       }
+      undoMessage = t("Moved to “{p0}”", { p0: host.name });
     } else if (target.kind === "pinned") {
       folders = removeSessionsFromFolders(folders, dragged);
       pinTo = true;
+      undoMessage = t("Moved to “{p0}”", { p0: t("Pinned") });
+    } else if (target.kind === "ungroup") {
+      folders = removeSessionsFromFolders(folders, dragged);
+      undoMessage = t("Removed from folder");
     } else {
-      const host = folderContaining(sessionFolders, target.id);
+      const host = folderContaining(beforeFolders, target.id);
       if (host) {
         folders = arrangeFolderSessions(
           folders,
@@ -2939,15 +3021,70 @@ function SidebarComponent({
     }
     const pinChanges =
       pinTo === null ? [] : dragged.filter((id) => !!summaryById.get(id)?.pinned !== pinTo);
-    if (folders === sessionFolders && order === sessionOrder && pinChanges.length === 0) return;
+    if (folders === beforeFolders && order === beforeOrder && pinChanges.length === 0) return;
     captureListMotion();
-    if (folders !== sessionFolders) commitSessionFolders(folders);
-    if (order !== sessionOrder) {
+    if (folders !== beforeFolders) commitSessionFolders(folders);
+    if (order !== beforeOrder) {
       setSessionOrder(order);
       saveSessionOrder(cwd, order);
     }
     if (pinChanges.length > 0) pinSessions(pinChanges, pinTo!);
+    if (dragged.length > 1) clearSessionSelection();
     if (createdId) setRenamingFolderId(createdId);
+    if (undoMessage) {
+      showFolderUndoToast(undoMessage, {
+        folders: beforeFolders,
+        order: order !== beforeOrder ? beforeOrder : undefined,
+        pinRevert: pinChanges.length > 0 ? { ids: pinChanges, pinned: !pinTo! } : undefined,
+      });
+    }
+  };
+
+  const onSessionDragStart = (sessionId: string): readonly string[] => {
+    const ids =
+      selectedSessionIds.has(sessionId) && !contextSelection && selectedOrderedIds.length > 0
+        ? selectedOrderedIds
+        : [sessionId];
+    setDraggingSessionIds(new Set(ids));
+    return ids;
+  };
+
+  const onSessionDragEnd = () => {
+    setDraggingSessionIds((current) => (current.size === 0 ? current : new Set()));
+  };
+
+  const onBulkFolderPick = (target: SessionFolderTarget) => {
+    setBulkFolderPickerOpen(false);
+    if (!organizable || selectedOrderedIds.length === 0) return;
+    const before = sessionFolders;
+    if (target.kind === "existing") {
+      const folders = selectedOrderedIds.reduce(
+        (current, id) => addSessionToFolder(current, target.folderId, id),
+        before,
+      );
+      const next = setFolderCollapsed(folders, target.folderId, false);
+      if (next !== before) {
+        captureListMotion();
+        commitSessionFolders(next);
+        const dest = next.find((entry) => entry.id === target.folderId);
+        if (dest) showFolderUndoToast(t("Moved to “{p0}”", { p0: dest.name }), { folders: before });
+      }
+    } else {
+      const name = target.name.trim();
+      if (!name) return;
+      const { folders: next, id: createdId } = createFolderWithSessions(
+        before,
+        selectedOrderedIds,
+        name,
+      );
+      if (createdId) {
+        captureListMotion();
+        commitSessionFolders(next);
+        setRenamingFolderId(createdId);
+        showFolderUndoToast(t("Created “{p0}”", { p0: name }), { folders: before });
+      }
+    }
+    clearSessionSelection();
   };
 
   const isSessionDrop = (kind: "folder" | "session", id: string) =>
@@ -3008,6 +3145,9 @@ function SidebarComponent({
     onPlaceSessionOnPane,
     onPopOutSession,
     onSessionListDrop,
+    onSpringOpenFolder,
+    onSessionDragStart,
+    onSessionDragEnd,
     onSessionContextMenu,
     onArchiveSession,
     setRenamingSessionId,
@@ -3040,6 +3180,9 @@ function SidebarComponent({
       cardHandlers.current.onPopOutSession?.(sessionId, position),
     listDrop: (draggedId: string, target: SessionListDropTarget) =>
       cardHandlers.current.onSessionListDrop(draggedId, target),
+    springOpenFolder: (folderId: string) => cardHandlers.current.onSpringOpenFolder(folderId),
+    dragStart: (sessionId: string) => cardHandlers.current.onSessionDragStart(sessionId),
+    dragEnd: () => cardHandlers.current.onSessionDragEnd(),
     contextMenu: (sessionId: string, e: ReactMouseEvent<HTMLDivElement>) =>
       cardHandlers.current.onSessionContextMenu(sessionId, e),
     pin: (sessionId: string, pinned: boolean) =>
@@ -3116,6 +3259,7 @@ function SidebarComponent({
       dropDwell={
         sessionDrop?.kind === "insert" && sessionDrop.id === session.id && !!sessionDrop.dwell
       }
+      isBeingDragged={draggingSessionIds.has(session.id)}
       groupDelayMs={listDisplay.groupDelayMs}
       density={listDisplay.density}
       showModel={listDisplay.showModel}
@@ -3134,6 +3278,9 @@ function SidebarComponent({
           : cardActions.listDrop
       }
       onListDropTargetChange={setSessionDrop}
+      onSpringOpenFolder={cardActions.springOpenFolder}
+      onDragStartIds={cardActions.dragStart}
+      onDragEndIds={cardActions.dragEnd}
       onContextMenu={cardActions.contextMenu}
       settleable={!remoteProject}
       copyMachine={
@@ -3166,16 +3313,19 @@ function SidebarComponent({
 
   const onFolderMove = (folderId: string, target: FolderMoveTarget) => {
     const before = sessionFolders;
+    const folder = before.find((entry) => entry.id === folderId);
     const next = moveFolder(before, folderId, target);
     if (next === before) return;
     captureListMotion();
     commitSessionFolders(next);
+    if (folder) showFolderUndoToast(t("Moved “{p0}”", { p0: folder.name }), { folders: before });
   };
 
   const { onStartFolderDrag, onSuppressFolderClick } = useSidebarFolderDrag(
     sessionFoldersRef,
     sessionsScrollRef,
     onFolderMove,
+    onSpringOpenFolder,
   );
 
   const renderFolderHeader = (
@@ -3201,6 +3351,7 @@ function SidebarComponent({
         needsApproval={folderNeedsApproval}
         nameNode={<SessionSearchText text={entry.folder.name} />}
         menuOpen={folderMenu?.folderId === entry.folder.id}
+        dropActive={isSessionDrop("folder", entry.folder.id)}
         onRenameCommit={(name) => {
           commitSessionFolders(renameFolder(sessionFolders, entry.folder.id, name));
           setRenamingFolderId(null);
@@ -3480,18 +3631,34 @@ function SidebarComponent({
       ? { view: globalListView, onChange: setGlobalListView }
       : undefined,
   });
+  const newFolderItem: DropdownMenuItem | null =
+    !lastSessionsOpen && organizable
+      ? {
+          kind: "item",
+          id: "new-folder",
+          label: t("New folder"),
+          icon: <FolderPlus className="icon-sm" />,
+        }
+      : null;
+  const selectSessionItem: DropdownMenuItem | null = !lastSessionsOpen
+    ? {
+        kind: "item",
+        id: "select",
+        label: selectionMode ? t("Stop selecting") : t("Select sessions"),
+        checked: selectionMode,
+        icon: <CheckList className="icon-sm" />,
+      }
+    : null;
+  const topLayoutItems: DropdownMenuItem[] = [
+    ...(newFolderItem ? [newFolderItem] : []),
+    ...(selectSessionItem ? [selectSessionItem] : []),
+  ];
+  const layoutMenuItems: DropdownMenuItem[] =
+    topLayoutItems.length > 0
+      ? [...topLayoutItems, { kind: "sep" }, ...layoutOptions.items]
+      : layoutOptions.items;
   const viewItems: DropdownMenuItem[] = [
-    ...(!lastSessionsOpen
-      ? [
-          {
-            kind: "item" as const,
-            id: "select",
-            label: selectionMode ? t("Stop selecting") : t("Select sessions"),
-            checked: selectionMode,
-            icon: <CheckList className="icon-sm" />,
-          },
-        ]
-      : []),
+    ...topLayoutItems,
     {
       kind: "item",
       id: "filter",
@@ -3507,14 +3674,29 @@ function SidebarComponent({
       submenu: layoutOptions.items,
     },
   ];
-  const onViewPick = (id: string) => {
+  const onLayoutPick = (id: string) => {
+    if (id === "new-folder") {
+      if (!organizable) return;
+      const before = sessionFolders;
+      const { folders, id: createdId } = createEmptyFolder(before);
+      const created = folders.find((entry) => entry.id === createdId);
+      commitSessionFolders(folders);
+      setRenamingFolderId(createdId);
+      if (created)
+        showFolderUndoToast(t("Created “{p0}”", { p0: created.name }), { folders: before });
+      return;
+    }
     if (id === "select") {
       if (selectionMode) clearSessionSelection();
       else {
         setSessionMenu(null);
         selection.enterMode();
       }
-    } else if (!filterOptions.pick(id)) layoutOptions.pick(id);
+    } else layoutOptions.pick(id);
+  };
+  const onViewPick = (id: string) => {
+    if (id === "select" || id === "new-folder") onLayoutPick(id);
+    else if (!filterOptions.pick(id)) layoutOptions.pick(id);
   };
   // A non-default filter or bulk selection keeps the View button marked, so a narrowed list never looks complete.
   const viewActive = selectionMode || filtersActive;
@@ -3526,6 +3708,12 @@ function SidebarComponent({
         connectionIssueHandled={remoteConnectionIssue}
       />
     ) : null;
+  const [organizeDialogOpen, setOrganizeDialogOpen] = useState(false);
+  const canOrganizeWithAi =
+    Boolean(onOrganizeWithAi) && (lastSessionsOpen || (Boolean(cwd) && cwd !== "~"));
+  const organizeLabel = lastSessionsOpen
+    ? t("Organize workspace with AI")
+    : t("Organize sessions with AI");
   const sessionToolbar = showSessionTools ? (
     <div
       data-session-selection-keep
@@ -3549,7 +3737,36 @@ function SidebarComponent({
         />
       </div>
       {!sessionSearchExpanded ? (
-        <SessionOptions items={viewItems} active={viewActive} onPick={onViewPick} />
+        <>
+          {canOrganizeWithAi ? (
+            <Button
+              variant="ghost"
+              motion="none"
+              iconOnly
+              label={organizeLabel}
+              tooltip={organizeLabel}
+              onClick={() => setOrganizeDialogOpen(true)}
+              data-session-selection-keep
+              data-organize-with-ai=""
+            >
+              <Sparkles className="icon-sm" />
+            </Button>
+          ) : null}
+          <SessionToolMenu
+            label={t("Filter sessions")}
+            icon={<ListFilter className="icon-sm" />}
+            items={filterOptions.items}
+            active={filtersActive}
+            onPick={filterOptions.pick}
+          />
+          <SessionToolMenu
+            label={t("Layout")}
+            icon={<SlidersHorizontal className="icon-sm" />}
+            items={layoutMenuItems}
+            active={selectionMode}
+            onPick={onLayoutPick}
+          />
+        </>
       ) : null}
     </div>
   ) : null;
@@ -3577,11 +3794,22 @@ function SidebarComponent({
             label: t("Search sessions"),
             icon: <Search className="icon-sm" />,
           },
+          ...(canOrganizeWithAi
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "organize",
+                  label: organizeLabel,
+                  icon: <Sparkles className="icon-sm" />,
+                },
+              ]
+            : []),
           ...viewItems,
         ]
       : [];
     const onToolbarPick = (id: string) => {
       if (id === "search") sessionSearchRef.current?.expand();
+      else if (id === "organize") setOrganizeDialogOpen(true);
       else onViewPick(id);
     };
     const activeTools = viewActive || searchQuery.trim().length > 0;
@@ -3610,7 +3838,7 @@ function SidebarComponent({
           ) : lastSessionsOpen ? (
             t("All sessions")
           ) : projectless ? (
-            t("No project")
+            t("Standalone chats")
           ) : (
             t("Workspace")
           )
@@ -3830,6 +4058,44 @@ function SidebarComponent({
             </Button>
             {selectedSessionIds.size > 0 ? (
               <span className="flex shrink-0 items-center gap-0">
+                {!lastSessionsOpen && organizable ? (
+                  <>
+                    <Button
+                      ref={bulkFolderTriggerRef}
+                      iconOnly
+                      label={t("Move to folder")}
+                      variant="ghost"
+                      motion="none"
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-expanded={bulkFolderPickerOpen}
+                      selected={bulkFolderPickerOpen}
+                      disabled={deleting}
+                      disabledReason={deleting ? t("Deleting…") : undefined}
+                      onClick={() => setBulkFolderPickerOpen((open) => !open)}
+                      className="grid place-items-center disabled:pointer-events-none"
+                    >
+                      <FolderPlus className="icon-xs" strokeWidth={1.75} />
+                    </Button>
+                    {bulkFolderPickerOpen ? (
+                      <Popover
+                        anchor={bulkFolderTriggerRef}
+                        side="bottom"
+                        align="end"
+                        minWidth={240}
+                        kind="dialog"
+                        aria-label={t("Move to folder")}
+                        onDismiss={() => setBulkFolderPickerOpen(false)}
+                      >
+                        <SessionFolderPicker
+                          folders={sessionFolders}
+                          onPick={onBulkFolderPick}
+                          onDismiss={() => setBulkFolderPickerOpen(false)}
+                        />
+                      </Popover>
+                    ) : null}
+                  </>
+                ) : null}
                 {!lastSessionsOpen && onOpenSessionsSideBySide && selectedOrderedIds.length > 1 ? (
                   <BulkBarAction
                     label={t("Open Side by Side")}
@@ -4207,6 +4473,14 @@ function SidebarComponent({
                       activeKey={activeListedSessionId ?? null}
                       renderRow={renderSessionListRow}
                     />
+                    {draggingFromFolder && !lastSessionsOpen && organizable ? (
+                      <div data-session-ungroup-zone="">
+                        <FolderTree className="icon-xs shrink-0" strokeWidth={1.75} />
+                        <Text as="span" size="caption" tone="inherit">
+                          {t("Drop here to remove from folder")}
+                        </Text>
+                      </div>
+                    ) : null}
                     {projectlessRemoteRows.map((session) => (
                       <SessionCard
                         key={`${session.cwd}:${session.id}`}
@@ -4402,6 +4676,22 @@ function SidebarComponent({
           }
           onPick={onFolderMenuPick}
           onClose={() => setFolderMenu(null)}
+        />
+      ) : null}
+      {organizeDialogOpen && onOrganizeWithAi ? (
+        <OrganizeWithAiDialog
+          scope={lastSessionsOpen ? "workspace" : "project"}
+          projectName={
+            !lastSessionsOpen && cwd && cwd !== "~"
+              ? projectDisplayNameFrom(cwd, projectLabels)
+              : undefined
+          }
+          projectCwd={!lastSessionsOpen && cwd && cwd !== "~" ? cwd : undefined}
+          onConfirm={(request) => {
+            setOrganizeDialogOpen(false);
+            onOrganizeWithAi(request);
+          }}
+          onClose={() => setOrganizeDialogOpen(false)}
         />
       ) : null}
       {newSessionProjectOpen && onNewListedSession ? (
@@ -5277,20 +5567,21 @@ function WorkspaceNewSessionButton({
   );
 }
 
-function SessionOptions({
+function SessionToolMenu({
+  label,
+  icon,
   items,
   active,
   onPick,
 }: {
+  label: string;
+  icon: ReactNode;
   items: DropdownMenuItem[];
   active: boolean;
   onPick: (id: string) => void;
 }) {
-  const t = useT();
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const label = t("View");
-  // The flyouts' filter and layout rows keep the menu open for the next toggle; select closes it.
   return (
     <>
       <Button
@@ -5306,7 +5597,7 @@ function SessionOptions({
         onClick={() => setOpen(!open)}
         data-session-selection-keep
       >
-        <SlidersHorizontal className="icon-sm" />
+        {icon}
       </Button>
       {open ? (
         <DropdownMenu
@@ -5319,6 +5610,27 @@ function SessionOptions({
         />
       ) : null}
     </>
+  );
+}
+
+function SessionOptions({
+  items,
+  active,
+  onPick,
+}: {
+  items: DropdownMenuItem[];
+  active: boolean;
+  onPick: (id: string) => void;
+}) {
+  const t = useT();
+  return (
+    <SessionToolMenu
+      label={t("View")}
+      icon={<SlidersHorizontal className="icon-sm" />}
+      items={items}
+      active={active}
+      onPick={onPick}
+    />
   );
 }
 
@@ -5358,19 +5670,22 @@ function BulkBarAction({
 
 type FolderEntry = Extract<SessionListEntry, { kind: "folder" }>;
 
-/** Runs once in the commit that follows a session-list drop (see the layout effect in Sidebar). */
-let afterSessionListCommit: (() => void) | null = null;
+const SPRING_OPEN_FOLDER_DELAY_MS = 450;
+const LOOSE_GROUP_DWELL_MS = 180;
+
 function sameDropTarget(a: SessionListDropTarget | null, b: SessionListDropTarget | null): boolean {
   if (!a || !b) return a === b;
   if (a.kind !== b.kind) return false;
-  if (a.kind === "pinned") return true;
+  if (a.kind === "pinned" || a.kind === "ungroup") return true;
   if (a.kind === "insert" && b.kind === "insert") {
-    return a.id === b.id && a.place === b.place && !!a.dwell === !!b.dwell;
+    return (
+      a.id === b.id && a.place === b.place && !!a.dwell === !!b.dwell && !!a.noLine === !!b.noLine
+    );
   }
   return (a as { id: string }).id === (b as { id: string }).id;
 }
 
-/** The hint on the dragged copy; a plain reorder has none because the open gap is the hint. */
+/** The short action shown inline on the compact drag chip. */
 function dropTargetLabel(target: SessionListDropTarget): string | undefined {
   switch (target.kind) {
     case "session":
@@ -5379,19 +5694,32 @@ function dropTargetLabel(target: SessionListDropTarget): string | undefined {
       return t("Release to pin");
     case "folder":
       return t("Release to add to the folder");
+    case "ungroup":
+      return t("Remove from folder");
     case "insert":
       return undefined;
   }
 }
 
 /**
- * Marks the one row a dragged session would land on, in the shared drop-indicator vocabulary: a
- * dashed frame once a card is ready to group, a frame on a folder or the pinned header. A plain
- * insert draws nothing here: the list opens a gap at that point instead of drawing a line.
+ * Marks the one row a dragged session would land on, in the shared drop-indicator vocabulary:
+ * a crisp insertion line for reorderable inserts, a clean inset ring for grouping, folders,
+ * pinned, or the ungroup drop zone.
  */
 function markSessionListTarget(target: SessionListDropTarget | null) {
-  if (!target || target.kind === "insert") {
+  if (!target) {
     clearDropIndicator();
+    return;
+  }
+  if (target.kind === "insert") {
+    if (target.noLine) {
+      clearDropIndicator();
+      return;
+    }
+    const card = [...document.querySelectorAll<HTMLElement>("[data-session-card]")].find(
+      (el) => el.dataset.sessionCard === target.id,
+    );
+    setDropIndicator(card ?? null, target.place);
     return;
   }
   if (target.kind === "session") {
@@ -5399,6 +5727,10 @@ function markSessionListTarget(target: SessionListDropTarget | null) {
       (el) => el.dataset.sessionCard === target.id,
     );
     setDropIndicator(card ?? null, "group");
+    return;
+  }
+  if (target.kind === "ungroup") {
+    setDropIndicator(document.querySelector<HTMLElement>("[data-session-ungroup-zone]"), "inside");
     return;
   }
   const scope =
@@ -5456,6 +5788,7 @@ const SessionCard = memo(function SessionCard({
   inputKind,
   dropTarget,
   dropDwell = false,
+  isBeingDragged = false,
   groupDelayMs,
   density,
   showModel,
@@ -5470,6 +5803,9 @@ const SessionCard = memo(function SessionCard({
   onPopOut,
   onListDrop,
   onListDropTargetChange,
+  onSpringOpenFolder,
+  onDragStartIds,
+  onDragEndIds,
   onContextMenu,
   settleable = false,
   settleCommand,
@@ -5504,6 +5840,8 @@ const SessionCard = memo(function SessionCard({
   dropTarget?: boolean;
   /** The dragged session rests on this card, counting down to grouping. */
   dropDwell?: boolean;
+  /** Whether this card is part of an active single or multi-selection drag. */
+  isBeingDragged?: boolean;
   groupDelayMs: number;
   density: SessionListDensity;
   showModel: boolean;
@@ -5528,6 +5866,9 @@ const SessionCard = memo(function SessionCard({
   onPopOut?: (sessionId: string, position: WindowMovePosition) => void;
   onListDrop?: (draggedId: string, target: SessionListDropTarget) => void;
   onListDropTargetChange?: (target: SessionListDropTarget | null) => void;
+  onSpringOpenFolder?: (folderId: string) => void;
+  onDragStartIds?: (sessionId: string) => readonly string[];
+  onDragEndIds?: () => void;
   onContextMenu?: (sessionId: string, e: ReactMouseEvent<HTMLDivElement>) => void;
   /** A session of this computer's Host: offers Settle / Un-settle. */
   settleable?: boolean;
@@ -5554,7 +5895,7 @@ const SessionCard = memo(function SessionCard({
     projectless ? "~" : session.cwd,
     projectLine ? "md" : "xs",
   );
-  const projectLabel = noProject ? t("No project") : project.name;
+  const projectLabel = noProject ? t("Standalone chats") : project.name;
   const projectIcon = noProject ? (
     <StandaloneChat className={projectLine ? "icon-md" : "icon-xs"} />
   ) : (
@@ -5783,6 +6124,8 @@ const SessionCard = memo(function SessionCard({
     onPrefetch?.(session.id);
     hideDetail();
     startLongPress(event);
+    // Modifier clicks toggle or extend multi-selection; never hijack them into a drag.
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (!onPlaceOnPane && !onListDrop && !onPopOut) return;
     cancelSessionDrag.current?.();
     const handle = event.currentTarget;
@@ -5796,15 +6139,16 @@ const SessionCard = memo(function SessionCard({
     let screenY = event.screenY;
     let lastList: SessionListDropTarget | null = null;
     let overSelf = false;
+    let activeDragSet: ReadonlySet<string> = new Set([session.id]);
     // Runs on time, not movement: a pointer held still sends no events.
     let dwell: { id: string; ready: boolean; timer: number } | null = null;
-    // The lifted copy that follows the pointer, and the gap the list opens for it.
-    let preview: ReturnType<typeof createDragPreview> | null = null;
+    let spring: { id: string; timer: number; el: HTMLElement | null } | null = null;
+    let springRefreshRaf: number | null = null;
+    // Compact floating chip that follows the pointer, and live slot shift for reorderable edges.
+    let preview: ReturnType<typeof createDragChip> | null = null;
     let gap: ReturnType<typeof createListGap> | null = null;
     let zones: ReturnType<typeof snapshotSessionList> | null = null;
     const scroller = handle.closest<HTMLElement>(".sidebar-session-scroll");
-    const startScroll = scroller?.scrollTop ?? 0;
-    const startRect = handle.getBoundingClientRect();
     handle.setPointerCapture(pointerId);
     const restoreSelection = suppressTextSelection();
 
@@ -5813,23 +6157,62 @@ const SessionCard = memo(function SessionCard({
       lastList = next;
       markSessionListTarget(next);
       onListDropTargetChange?.(next);
-      // Only a plain insert opens a gap; grouping, a folder or pinning closes it again.
-      if (next?.kind === "insert") {
+      // Open a live reorder slot only on genuine reorderable edges (Pinned or inside a folder);
+      // grouping, loose rows, folders and pinning keep rows rock-steady.
+      if (next?.kind === "insert" && !next.dwell && !next.noLine) {
         const item = zones?.cardElement(next.id)?.closest("li");
         gap?.open(item ?? null, next.place);
-      } else gap?.open(null);
+      } else {
+        gap?.open(null);
+      }
     };
     const clearDwell = () => {
       if (dwell) window.clearTimeout(dwell.timer);
       dwell = null;
     };
+    const clearSpring = () => {
+      if (spring) {
+        window.clearTimeout(spring.timer);
+        spring.el?.removeAttribute("data-folder-spring-open");
+        spring = null;
+      }
+      if (springRefreshRaf != null) {
+        window.cancelAnimationFrame(springRefreshRaf);
+        springRefreshRaf = null;
+      }
+    };
     const listTargetAt = (x: number, y: number): SessionListDropTarget | null => {
-      const hit = onListDrop ? (zones?.hit(x, y, session.id) ?? null) : null;
+      const hit = onListDrop ? (zones?.hit(x, y, activeDragSet) ?? null) : null;
       overSelf = hit?.kind === "self";
+      if (hit?.kind === "folder" && hit.collapsed && onSpringOpenFolder) {
+        if (spring?.id !== hit.id) {
+          clearSpring();
+          const folderId = hit.id;
+          const folderEl = [
+            ...(scroller?.querySelectorAll<HTMLElement>("[data-session-folder]") ?? []),
+          ].find((el) => el.dataset.sessionFolder === folderId);
+          const rowEl = folderEl?.querySelector<HTMLElement>("[data-folder-row]") ?? null;
+          rowEl?.setAttribute("data-folder-spring-open", "");
+          const timer = window.setTimeout(() => {
+            if (spring?.id !== folderId) return;
+            clearSpring();
+            onSpringOpenFolder(folderId);
+            springRefreshRaf = window.requestAnimationFrame(() => {
+              springRefreshRaf = null;
+              zones = snapshotSessionList(scroller);
+            });
+          }, SPRING_OPEN_FOLDER_DELAY_MS);
+          spring = { id: folderId, timer, el: rowEl };
+        }
+      } else {
+        clearSpring();
+      }
       if (hit?.kind !== "card" || !hit.middle) clearDwell();
       if (!hit || hit.kind === "self") return null;
+      if (hit.kind === "folder") return { kind: "folder", id: hit.id };
       if (hit.kind !== "card") return hit;
       if (!hit.middle) return { kind: "insert", id: hit.id, place: hit.place };
+      const delayMs = hit.reorderable ? groupDelayMs : Math.min(groupDelayMs, LOOSE_GROUP_DWELL_MS);
       if (dwell?.id !== hit.id) {
         clearDwell();
         const id = hit.id;
@@ -5838,32 +6221,37 @@ const SessionCard = memo(function SessionCard({
           dwell.ready = true;
           setListTarget({ kind: "session", id });
           showFeedback();
-        }, groupDelayMs);
+        }, delayMs);
         dwell = { id, ready: false, timer };
       }
       return dwell.ready
         ? { kind: "session", id: hit.id }
-        : { kind: "insert", id: hit.id, place: hit.place, dwell: true };
+        : {
+            kind: "insert",
+            id: hit.id,
+            place: hit.place,
+            dwell: true,
+            noLine: !hit.reorderable,
+          };
     };
 
     const showFeedback = () => {
       if (!preview) return;
       const point = { clientX: lastX, clientY: lastY };
-      const bounds = scroller?.getBoundingClientRect();
       if (onPopOut && isPointerOutsideWindow(lastX, lastY, window.innerWidth, window.innerHeight)) {
         preview.move(point, {
           action: "window",
           label: busy ? t("Move after response finishes") : undefined,
         });
       } else if (lastList) {
-        preview.move(point, { label: dropTargetLabel(lastList), bounds });
+        preview.move(point, { label: dropTargetLabel(lastList) });
       } else if (overSelf) {
-        preview.move(point, { bounds });
+        preview.move(point);
       } else if (!onPlaceOnPane) {
-        preview.move(point, { action: "blocked", bounds });
+        preview.move(point, { action: "blocked" });
       } else {
         const over = paneDropFromPoint(lastX, lastY);
-        if (!over || over.id === session.id) preview.move(point, { action: "blocked", bounds });
+        if (!over || over.id === session.id) preview.move(point, { action: "blocked" });
         else preview.move(point, { label: t("Place {p0}", { p0: paneEdgeLabel(over.edge, t) }) });
       }
     };
@@ -5878,11 +6266,15 @@ const SessionCard = memo(function SessionCard({
         if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
         cancelLongPress.current?.();
         active = true;
-        // Measure the list as it is, before the source collapses and the copy appears.
+        const dragIds = onDragStartIds ? onDragStartIds(session.id) : [session.id];
+        activeDragSet = new Set(dragIds);
         zones = snapshotSessionList(scroller);
-        preview = createDragPreview(handle, { clientX: startX, clientY: startY });
+        preview = createDragChip(
+          { title, kind: "session", count: dragIds.length },
+          { clientX: ev.clientX, clientY: ev.clientY },
+        );
         const item = handle.closest("li");
-        if (item) gap = createListGap(item);
+        if (item && dragIds.length === 1) gap = createListGap(item);
         if (scroller) scroller.style.overflowAnchor = "none";
         setDragging(true);
         setGrabbing(true);
@@ -5936,7 +6328,6 @@ const SessionCard = memo(function SessionCard({
       finish(false);
     };
 
-    // Release everything the drag lent to the list, whatever way it ended.
     const releaseList = () => {
       gap?.release();
       gap = null;
@@ -5951,6 +6342,7 @@ const SessionCard = memo(function SessionCard({
     function finish(commit: boolean) {
       const listOver = lastList;
       clearDwell();
+      clearSpring();
       cancelSessionDrag.current = null;
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
@@ -5959,6 +6351,7 @@ const SessionCard = memo(function SessionCard({
       window.removeEventListener("blur", onCancel);
       restoreSelection();
       setDragging(false);
+      onDragEndIds?.();
       setGrabbing(false);
       setExternalPaneDrop(null);
       setListTarget(null);
@@ -5969,7 +6362,6 @@ const SessionCard = memo(function SessionCard({
       }
       if (!active) return;
       skipClickUntil.current = performance.now() + 400;
-      const copy = preview;
       if (
         commit &&
         onPopOut &&
@@ -5984,26 +6376,7 @@ const SessionCard = memo(function SessionCard({
         return;
       }
       if (commit && listOver && onListDrop) {
-        // The copy lands on the card the reorder produces, found once the new order is committed.
-        // If nothing is committed (a drop that changes nothing) it returns to where it started.
-        let landed = false;
-        const land = () => {
-          if (landed) return;
-          landed = true;
-          if (afterSessionListCommit === land) afterSessionListCommit = null;
-          window.clearTimeout(fallback);
-          releaseList();
-          const card = [...document.querySelectorAll<HTMLElement>("[data-session-card]")].find(
-            (el) => el.dataset.sessionCard === session.id,
-          );
-          if (card) card.style.visibility = "hidden";
-          preview = null;
-          copy?.settleTo(card?.getBoundingClientRect() ?? null, () => {
-            card?.style.removeProperty("visibility");
-          });
-        };
-        const fallback = window.setTimeout(land, 160);
-        afterSessionListCommit = land;
+        endPreview();
         onListDrop(session.id, listOver);
         return;
       }
@@ -6015,20 +6388,7 @@ const SessionCard = memo(function SessionCard({
           return;
         }
       }
-      // Cancelled or dropped nowhere: the copy returns to its slot and the gap closes.
-      gap?.open(null);
-      preview = null;
-      const home = new DOMRect(
-        startRect.left,
-        startRect.top + startScroll - (scroller?.scrollTop ?? 0),
-        startRect.width,
-        startRect.height,
-      );
-      if (copy && handle.isConnected) copy.settleTo(home, releaseList);
-      else {
-        copy?.dispose();
-        releaseList();
-      }
+      endPreview();
     }
 
     window.addEventListener("pointermove", onMove);
@@ -6401,7 +6761,7 @@ const SessionCard = memo(function SessionCard({
         interactionTone="primary"
         {...surfaceAttributes(
           { frame: "transparent", radius: "row" },
-          `relative flex w-full ${onPlaceOnPane || onListDrop || onPopOut ? "cursor-grab" : "cursor-default"} select-none touch-none flex-col items-stretch justify-center gap-0 text-left ${dragging ? "opacity-0" : ""} ${pressMotion?.className ?? ""}`,
+          `relative flex w-full ${onPlaceOnPane || onListDrop || onPopOut ? "cursor-grab" : "cursor-default"} select-none touch-none flex-col items-stretch justify-center gap-0 text-left ${dragging || isBeingDragged ? "opacity-35" : ""} ${pressMotion?.className ?? ""}`,
         )}
       >
         {/* The landing mark (line, group frame) is drawn on this card by setDropIndicator. */}
@@ -6588,13 +6948,17 @@ const SessionCard = memo(function SessionCard({
           ) : null}
         </div>
         {/* Last child: later DOM order paints over the row content without a z-index. */}
-        {dropDwell || dropTarget ? (
+        {dropTarget ? (
+          <span aria-hidden data-session-dwell="ready" data-session-group-cue="">
+            <FolderPlus className="icon-xs shrink-0" strokeWidth={2} />
+            <span>{t("Group")}</span>
+          </span>
+        ) : dropDwell ? (
           <span
             aria-hidden
-            data-session-dwell={dropTarget ? "ready" : "waiting"}
+            data-session-dwell="waiting"
             style={{ "--session-dwell-ms": `${groupDelayMs}ms` } as CSSProperties}
-            // Progress only: the cursor badge owns the instruction ("Hold to group" then
-            // "Release to group"), so the row never repeats it.
+            // Progress only: the compact drag chip owns the instruction, so the row never repeats it.
             {...surfaceAttributes(
               { radius: "pill" },
               "pointer-events-none absolute right-1.5 top-1/2 grid -translate-y-1/2 place-items-center bg-(--ui-surface-raised) p-0.5",

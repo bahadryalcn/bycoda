@@ -1,7 +1,7 @@
 //! Ephemeral read-only native folder access over the existing paired-host RPC.
 use super::{
-    authorization_failure, read, rpc, store_path, stream_authenticated_get, HostStreamError,
-    RemoteConnections, StoredMachine,
+    authorization_failure, read, rpc_with_pin, store_path, stream_authenticated_get,
+    HostStreamError, RemoteConnections, StoredMachine,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -56,6 +56,7 @@ impl Reader for Access {
                         && machine.token == self.machine.token
                         && machine.endpoint == self.machine.endpoint
                         && machine.ssh == self.machine.ssh
+                        && machine.tls_ca_pin == self.machine.tls_ca_pin
                 })
             })
     }
@@ -63,8 +64,9 @@ impl Reader for Access {
         if !self.current() {
             return Err("The owning computer is disconnected.".into());
         }
-        rpc(
+        rpc_with_pin(
             &self.endpoint,
+            self.machine.route_pin(&self.endpoint),
             &self.machine.token,
             Some(&self.machine.environment_id),
             "workspace.run",
@@ -114,8 +116,9 @@ impl Access {
         if !self.current() {
             return Err("The owning computer is disconnected.".into());
         }
-        rpc(
+        rpc_with_pin(
             &self.endpoint,
+            self.machine.route_pin(&self.endpoint),
             &self.machine.token,
             Some(&self.machine.environment_id),
             "attachments.read",
@@ -138,6 +141,7 @@ impl transcript_images::ImageSource for Access {
         }
         let response = stream_authenticated_get(
             &self.endpoint,
+            self.machine.route_pin(&self.endpoint),
             &self.machine.token,
             Some(&self.machine.environment_id),
             stream_path,
@@ -457,6 +461,7 @@ fn acquire_gateway(
             access.machine.id,
             access.machine.environment_id,
             access.machine.token,
+            access.machine.tls_ca_pin,
             access.endpoint,
             path,
             root_identity,

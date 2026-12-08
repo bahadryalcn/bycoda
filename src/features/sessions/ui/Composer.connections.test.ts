@@ -191,7 +191,7 @@ it("changes the project of a Host-backed chat and keeps its draft", async () => 
   };
   await choose("shop");
   expect(onCwdChange).toHaveBeenLastCalledWith("/work/shop");
-  await choose("No project");
+  await choose("Standalone chats");
   expect(onCwdChange).toHaveBeenLastCalledWith("~");
   await choose("New terminal");
   expect(onNewTerminal).toHaveBeenCalledOnce();

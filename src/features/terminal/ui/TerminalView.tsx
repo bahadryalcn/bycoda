@@ -708,7 +708,11 @@ export function TerminalView({
         onAlreadySaved={alreadySaved}
         onSendSelectedText={onSendToAgent}
       />
-      <div ref={hostRef} className="bycoda-terminal-host min-h-0 min-w-0 flex-1 overflow-hidden" />
+      <div
+        ref={hostRef}
+        dir="ltr"
+        className="bycoda-terminal-host min-h-0 min-w-0 flex-1 overflow-hidden"
+      />
       {startupFailure.pending ? (
         <LoadingText inset="row" className="shrink-0" aria-busy="true" />
       ) : startupMessage || exitCode !== undefined ? (

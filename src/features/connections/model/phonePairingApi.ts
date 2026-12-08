@@ -30,9 +30,18 @@ export const phonePairingApi: PhonePairingApi = {
       await remoteRequest(machine.id, "mobile.access.disable", { mode }, false, true),
     );
   },
-  async create(machine, kind = "phone") {
+  async create(machine, kind = "phone", options) {
     return readPhonePairingCreated(
-      await remoteRequest(machine.id, "mobile.pairing.create", { kind }, false, true),
+      await remoteRequest(
+        machine.id,
+        "mobile.pairing.create",
+        {
+          kind,
+          ...(options?.readAllFiles !== undefined ? { readAllFiles: options.readAllFiles } : {}),
+        },
+        false,
+        true,
+      ),
       machine,
     );
   },

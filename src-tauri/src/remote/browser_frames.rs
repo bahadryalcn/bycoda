@@ -5,7 +5,7 @@ use tauri::{ipc::Response, WebviewWindow};
 use tokio::sync::{oneshot, watch};
 use tokio::time::{self, Duration, Instant};
 use tokio_tungstenite::{
-    connect_async_with_config,
+    connect_async_tls_with_config,
     tungstenite::{client::IntoClientRequest, protocol::WebSocketConfig, Message},
 };
 
@@ -107,7 +107,12 @@ pub async fn remote_browser_frames_open(
         .max_frame_size(Some(MAX_PACKET_BYTES));
     let (mut socket, _) = time::timeout(
         Duration::from_secs(4),
-        connect_async_with_config(request, Some(config), true),
+        connect_async_tls_with_config(
+            request,
+            Some(config),
+            true,
+            pinned_tls::ws_connector(route.tls_ca_pin())?,
+        ),
     )
     .await
     .map_err(|_| "Browser stream timed out")?

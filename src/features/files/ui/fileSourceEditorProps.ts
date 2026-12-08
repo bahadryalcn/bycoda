@@ -29,6 +29,7 @@ export type FileSourceEditorContract = Pick<
   | "onEdit"
   | "onOpenFile"
   | "initialDraft"
+  | "surfaceTheme"
 > & {
   relativePath: string;
   /** The loaded document text; the disk baseline recovered drafts diff against. */

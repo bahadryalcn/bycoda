@@ -65,6 +65,17 @@ it("keeps distinct owner-managed profiles alongside a named default", () => {
   expect(source.accounts?.claude).toEqual(profiles);
 });
 
+it("hides unmanaged Host default when the default named account is signed out and only isDefault:false accounts remain", () => {
+  const cli = { id: "default", label: "Host default", status: "ready" as const };
+  const work = { id: "work", label: "Work", isDefault: false, status: "ready" as const };
+  const source = build({
+    models: {},
+    errors: {},
+    accounts: { claude: [cli, work] },
+  });
+  expect(source.accounts?.claude).toEqual([work]);
+});
+
 it.each(["ready", "unknown", "signed-out"] as const)(
   "keeps a %s legacy CLI profile only when it is ready and owns the provider thread",
   (status) => {

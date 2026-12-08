@@ -8,6 +8,7 @@ import {
   loadSessionFolders,
   saveSessionFolders,
 } from "../../features/sessions/model/sessionFolders";
+import { toast } from "../../shared/ui/ToastRegion";
 
 // Keep native services out of this folder persistence test.
 vi.mock("../../features/source-control/hooks/useProjectDiffStats", () => ({
@@ -198,5 +199,62 @@ describe("sidebar folder retention under StrictMode with partial history", () =>
 
     expect(saveSessionFolders).not.toHaveBeenCalled();
     expect(loadSessionFolders(CWD)[0].sessionIds).toEqual(["gone-1"]);
+  });
+
+  it("creates an empty folder from Layout menu and lets Undo remove it", async () => {
+    const toastSpy = vi.spyOn(toast, "show");
+    await renderStrict();
+    const layoutBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Layout"]')!;
+    await act(async () => layoutBtn.click());
+    const newFolderItem = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((btn) => btn.textContent?.includes("New folder"))!;
+    expect(newFolderItem).toBeDefined();
+    await act(async () => newFolderItem.click());
+    const created = loadSessionFolders(CWD);
+    expect(created).toHaveLength(1);
+    expect(created[0].keepEmpty).toBe(true);
+    expect(container.querySelector(`[data-session-folder="${created[0].id}"]`)).not.toBeNull();
+    const undo = toastSpy.mock.calls.at(-1)?.[0];
+    expect(undo?.id).toBe("session-folder-undo");
+    act(() => undo?.action?.onClick());
+    expect(loadSessionFolders(CWD)).toHaveLength(0);
+    toast.dismissAll();
+  });
+
+  it("moves selected sessions via the bulk bar folder picker and supports Undo", async () => {
+    const toastSpy = vi.spyOn(toast, "show");
+    seedFolders([{ id: "work", name: "Work", sessionIds: ["keep-1"], collapsed: true }]);
+    await renderStrict();
+    const layoutBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Layout"]')!;
+    await act(async () => layoutBtn.click());
+    const selectItem = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"], [role="menuitemcheckbox"]',
+      ),
+    ].find((btn) => btn.textContent?.includes("Select sessions"))!;
+    await act(async () => selectItem.click());
+    const selectAllBtn = [
+      ...container.querySelectorAll<HTMLButtonElement>("[data-session-bulk-bar] button"),
+    ].find((btn) => btn.textContent?.includes("Select all"))!;
+    await act(async () => selectAllBtn.click());
+    const moveBtn = container.querySelector<HTMLButtonElement>(
+      '[data-session-bulk-bar] button[aria-label="Move to folder"]',
+    )!;
+    expect(moveBtn).not.toBeNull();
+    await act(async () => moveBtn.click());
+    const workOption = [
+      ...document.querySelectorAll<HTMLElement>('[data-session-folder-picker] [role="option"]'),
+    ].find((el) => el.textContent?.includes("Work"))!;
+    expect(workOption).toBeDefined();
+    await act(async () => workOption.click());
+    const moved = loadSessionFolders(CWD);
+    expect(moved[0].sessionIds).toEqual(expect.arrayContaining(["keep-1", "keep-2"]));
+    expect(moved[0].collapsed).toBe(false);
+    const undo = toastSpy.mock.calls.at(-1)?.[0];
+    expect(undo?.id).toBe("session-folder-undo");
+    act(() => undo?.action?.onClick());
+    expect(loadSessionFolders(CWD)[0].sessionIds).toEqual(["keep-1"]);
+    toast.dismissAll();
   });
 });

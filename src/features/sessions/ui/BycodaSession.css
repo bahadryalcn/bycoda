@@ -56,12 +56,21 @@
   container: session-pane / size;
 }
 
-/* Keep transcript space while long drafts and attachments remain scrollable. */
+/* Float the docked composer over the bottom of the transcript so scrolled messages
+   flow behind it instead of clipping at a hard boundary, while long drafts remain scrollable. */
 [data-session-body] > [data-session-composer] {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  z-index: var(--layer-pane-sheet);
   min-inline-size: 0;
   max-block-size: 60%;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.session-jump-to-bottom {
+  inset-block-end: calc(var(--ui-space-2) + var(--transcript-dock-clearance, 0px));
 }
 
 .chat-pane-background :is(.composer-field, .composer-highlight) {

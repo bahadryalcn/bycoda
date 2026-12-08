@@ -1,10 +1,11 @@
 /* Transcript reading surface and ink roles: the single source for --transcript-surface-*,
    --transcript-ink-* and the reply wrapper paint. Every selector is rooted at
-   :is(html, [data-transcript-preview]) so the Appearance preview runs these exact rules.
-   Nested roots (preview inside html) decide through inherited custom properties, never through
-   ancestor attribute selectors, so the nearest root always wins. */
+   :is(html, [data-transcript-preview], [data-surface-theme]) so Appearance previews and
+   per-file light/dark document overrides run these exact rules from one owner.
+   Nested roots decide through inherited custom properties, never through ancestor
+   attribute selectors, so the nearest root always wins. */
 
-:is(html, [data-transcript-preview]) {
+:is(html, [data-transcript-preview], [data-surface-theme]) {
   /* One left edge for plain text, row labels, cards and the actions row. */
   --transcript-gutter: var(--space-4);
 
@@ -84,7 +85,8 @@
   --transcript-surface-color: var(--palette-canvasPureDark);
 }
 html.theme-light :is(html, [data-transcript-preview])[data-chat-message-color="neutral"],
-html.theme-light[data-chat-message-color="neutral"] {
+html.theme-light[data-chat-message-color="neutral"],
+[data-surface-theme="light"][data-transcript-preview][data-chat-message-color="neutral"] {
   --transcript-surface-color: var(--palette-canvasPureLight);
 }
 
@@ -163,10 +165,18 @@ html[data-performance-no-blur] [data-transcript-preview] {
   backdrop-filter: none;
 }
 
+:root {
+  --transcript-dock-clearance: 0px;
+}
+
 .transcript-content {
   background: var(--transcript-column-fill);
   -webkit-backdrop-filter: var(--transcript-column-filter);
   backdrop-filter: var(--transcript-column-filter);
+}
+
+.transcript-content[data-transcript-content] {
+  padding-block-end: calc(var(--ui-space-8) + var(--transcript-dock-clearance, 0px));
 }
 
 [data-session-streaming="true"] .transcript-content[data-transcript-content] {

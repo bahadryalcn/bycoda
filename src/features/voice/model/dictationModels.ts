@@ -19,7 +19,7 @@ export const DICTATION_PROVIDER_NAMES: Record<CloudDictationProvider, string> = 
  */
 export const DICTATION_LANGUAGES: readonly (readonly [string, string])[] = APP_LANGUAGES.map(
   ({ tag, label }) => [tag.split("-")[0], label] as const,
-);
+).filter(([code], index, options) => options.findIndex(([key]) => key === code) === index);
 
 /**
  * Built-in transcription choices. OpenRouter discovery replaces these in the UI;

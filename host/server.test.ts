@@ -4903,6 +4903,60 @@ describe("remote host API", () => {
     ).toContain("outside");
   });
 
+  it("grants paired desktops outside-project read access by default and enforces devices.setFileAccess live", async () => {
+    const s = await setup();
+    const outside = mkdtempSync(join(tmpdir(), "bycoda-desktop-read-"));
+    cleanups.push(async () => rmSync(outside, { recursive: true, force: true }));
+    const file = join(outside, "notes.md");
+    writeFileSync(file, "hello from mac");
+
+    const desktop = await s.store.issueDevice("Windows PC", "desktop");
+    const phone = await s.store.issueDevice("Phone", "phone");
+    const runAs = async (token: string, command: string, args: Record<string, unknown>) =>
+      (await s.call("workspace.run", { command, args }, token)).value;
+
+    // Paired desktop can read & browse outside projects by default; writes stay blocked.
+    expect((await runAs(desktop.token, "read_text_file", { path: file })).result).toBe(
+      "hello from mac",
+    );
+    expect(
+      (await runAs(desktop.token, "browse_dir", { path: file, containing: true })).result
+        .canOpenFiles,
+    ).toBe(true);
+    expect(
+      (await runAs(desktop.token, "write_text_file", { path: file, content: "nope" })).error,
+    ).toContain("outside");
+
+    // Phones do not receive outside-project read access by default.
+    expect((await runAs(phone.token, "read_text_file", { path: file })).error).toContain("outside");
+
+    // devices.paired reports canReadAllFiles and devices.setFileAccess toggles it immediately.
+    const pairedBefore = (await s.call("devices.paired", {})).value.result.devices as {
+      id: string;
+      canReadAllFiles: boolean;
+    }[];
+    expect(pairedBefore.find((entry) => entry.id === desktop.id)?.canReadAllFiles).toBe(true);
+    expect(pairedBefore.find((entry) => entry.id === phone.id)?.canReadAllFiles).toBe(false);
+
+    expect(
+      (await s.call("devices.setFileAccess", { id: desktop.id, enabled: false })).value.result,
+    ).toEqual({ updated: true });
+    expect((await runAs(desktop.token, "read_text_file", { path: file })).error).toContain(
+      "outside",
+    );
+    expect(
+      (await runAs(desktop.token, "browse_dir", { path: file, containing: true })).result
+        .canOpenFiles,
+    ).toBe(false);
+
+    expect(
+      (await s.call("devices.setFileAccess", { id: desktop.id, enabled: true })).value.result,
+    ).toEqual({ updated: true });
+    expect((await runAs(desktop.token, "read_text_file", { path: file })).result).toBe(
+      "hello from mac",
+    );
+  });
+
   it("answers this app's file commands inside host projects only", async () => {
     const s = await setup();
     const outside = mkdtempSync(join(tmpdir(), "bycoda-outside-"));

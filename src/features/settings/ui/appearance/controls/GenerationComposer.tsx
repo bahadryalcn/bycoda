@@ -1,5 +1,8 @@
 import type { KeyboardEvent } from "react";
-import { canRunHarnessTextPrompt } from "../../../../../integrations/harness";
+import {
+  canAttachTextPromptImage,
+  canRunHarnessTextPrompt,
+} from "../../../../../integrations/harness";
 import { t } from "../../../../../shared/i18n";
 import { isImeComposition } from "../../../../../shared/lib/keyboard";
 import { truncateGraphemes } from "../../../../../shared/lib/text/truncate";
@@ -10,8 +13,13 @@ import { Select } from "../../../../../shared/ui/Select";
 import { Switch } from "../../../../../shared/ui/Switch";
 import { TextareaField } from "../../../../../shared/ui/TextareaField";
 import type { StudioKind } from "../../../model/aiStudio";
+import { isLightScheme } from "../../../model/appearance";
+import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
+import { imageContextForLook } from "../../../model/backdropAnalysis";
 import { useInstalledFonts } from "../../../model/installedFonts";
 import { randomThemePrompt } from "../../../model/themePromptIdeas";
+import { DEFAULT_AUTO_REFINE } from "../../../runtime/deliverAppearanceJob";
+import { themePalette } from "../../../../../shared/theme/palette";
 import {
   cancelAppearanceJob,
   isActiveJob,
@@ -75,6 +83,7 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
     "backgroundMode",
     DEFAULT_THEME_BACKGROUND_MODE,
   );
+  const [autoRefine, setAutoRefine] = useGeneratorState("autoRefine", DEFAULT_AUTO_REFINE);
   const [, setWithImage] = useGeneratorState("withImage", false);
   const [revise, setRevise] = useGeneratorState("reviseScene", false);
   const scene = useDraftSlot("scene");
@@ -102,6 +111,20 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
     if (blocked || busy) return;
     // The job keeps this text, so opening a design may replace it.
     writeGeneratorValue("replaceablePrompt", prompt, "");
+    const activeSnapshot = kind === "image" ? captureAppearanceSnapshot() : undefined;
+    const standaloneImageContext = activeSnapshot
+      ? imageContextForLook(
+          {
+            scheme: activeSnapshot.scheme,
+            canvas: activeSnapshot.preferences?.canvasBackground,
+            hue: activeSnapshot.hue ?? 0,
+            saturation: activeSnapshot.saturation ?? 0,
+            darkLightness: activeSnapshot.darkLightness,
+            accent: activeSnapshot.accent ?? themePalette.accent,
+          },
+          isLightScheme() ? "light" : "dark",
+        )
+      : undefined;
     startAppearanceJob(
       {
         kind,
@@ -115,6 +138,7 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
         (kind === "themes" && (backgroundMode === "auto" || backgroundMode === "image"))
           ? { imageProvider }
           : {}),
+        ...(standaloneImageContext ? { imageContext: standaloneImageContext } : {}),
         ...(kind !== "image"
           ? {
               currentLook: currentAppearanceForModel(
@@ -231,6 +255,14 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
                     { value: "gemini", label: "Gemini" },
                   ]}
                   onValueChange={(value) => setImageProvider(value as BackgroundImageProvider)}
+                />
+              ) : null}
+              {canAttachTextPromptImage(choice.harness) ? (
+                <Switch
+                  compact
+                  label={t("Auto-verify visual")}
+                  checked={autoRefine}
+                  onCheckedChange={setAutoRefine}
                 />
               ) : null}
             </>

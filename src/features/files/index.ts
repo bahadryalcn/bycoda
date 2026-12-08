@@ -23,6 +23,7 @@ export type * as editorOverviewRulerViewApi from "./public/overviewRulerView";
 export type * as editorSyntaxTokensApi from "./public/syntaxTokens";
 export type * as editorUseCodeHighlightPluginApi from "./public/useCodeHighlightPlugin";
 export type * as modelChatPathChecksApi from "./public/chatPathChecks";
+export type * as modelCrossMachinePathApi from "./public/crossMachinePath";
 export type * as modelDocumentViewerApi from "./public/documentViewer";
 export type * as modelFileIndexApi from "./public/fileIndex";
 export type * as modelFileMentionsApi from "./public/fileMentions";

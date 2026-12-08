@@ -1,7 +1,7 @@
 import type { WorkspaceBackground } from "./workspaceBackground";
 
 /** Pure validation for a generated gradient; shared by the Host command and the Settings client. */
-export const BACKGROUND_GRADIENT_TYPES = ["linear", "radial", "solid"] as const;
+export const BACKGROUND_GRADIENT_TYPES = ["linear", "radial", "mesh", "solid"] as const;
 export const BACKGROUND_GRADIENT_NAME_MAX = 40;
 export const BACKGROUND_GRADIENT_STOP_COUNT = 3;
 const HEX_PATTERN = /^#[0-9a-f]{6}$/i;

@@ -91,4 +91,51 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       fullPage: true,
     });
   });
+
+  test(`opens inline .udf file link in side-pane UDF editor with right-click menu at ${width}px in ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme as "light" | "dark" });
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(`/tests/browser/chat/generated-file-links.html?theme=${theme}&udf`);
+
+    const udfLink = page.getByRole("link", {
+      name: "A25-Y3 Ek Bilirkişi Raporuna İtiraz v5 07.12.26.udf",
+      exact: true,
+    });
+    await expect(udfLink).toBeVisible();
+    await udfLink.click();
+
+    const editor = page.locator('[contenteditable="true"]');
+    await expect(editor).toBeVisible();
+    await expect(editor).toContainText("GAZİANTEP 7. İŞ MAHKEMESİNE");
+    await expect(editor).toContainText("Hücre 1: Hesaplama Özeti");
+    const sigIcon = page.locator('[data-udf-signature="signed"]');
+    await expect(sigIcon).toBeVisible();
+    await sigIcon.hover();
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toContainText("Electronically signed UDF");
+    await expect(tooltip).toContainText("Saving edits will remove the signature.");
+
+    const directory = resolve("temp/verification/udf-and-file-links");
+    await mkdir(directory, { recursive: true });
+    await page.screenshot({
+      path: resolve(directory, `udf-editor-${theme}-${width}.png`),
+    });
+
+    // Right-click opens file actions menu (Reveal / Open in default app / Copy path).
+    await udfLink.click({ button: "right" });
+    const menu = page.getByRole("menu");
+    await expect(menu).toBeVisible();
+    await expect(menu).toContainText("Open in default app");
+    await expect(menu).toContainText("Copy path");
+    await page.screenshot({
+      path: resolve(directory, `udf-context-menu-${theme}-${width}.png`),
+    });
+
+    expect(errors).toEqual([]);
+  });
 }

@@ -361,3 +361,48 @@ it("keeps reading when the onChange listener throws", async () => {
   expect((await cache.read("/p")).models.codex).toEqual([model("codex:a")]);
   warn.mockRestore();
 });
+
+it("returns an already-listed model immediately without waiting for full discovery", async () => {
+  const slowClaude = deferred();
+  const slowPi = deferred();
+  const cache = new ModelCatalogCache(
+    ["claude", "pi"],
+    async () => "v1",
+    (provider, cwd) => {
+      if (cwd === "/warm") {
+        return Promise.resolve([model(`${provider}:known`)]);
+      }
+      return provider === "claude" ? slowClaude.promise : slowPi.promise;
+    },
+  );
+  await cache.read("/warm");
+
+  // New cwd inherits recent non-codex models; a listed model returns immediately while discovery runs.
+  const immediate = await cache.read("/cold", true, false, {
+    provider: "claude",
+    model: "claude:known",
+  });
+  expect(immediate.models.claude).toEqual([model("claude:known")]);
+  expect(immediate.pending).toEqual(["claude", "pi"]);
+
+  // An unlisted model waits only for its own provider, not for other slow providers.
+  const waitingForClaude = cache.read("/cold", true, false, {
+    provider: "claude",
+    model: "claude:fresh",
+  });
+  slowClaude.resolve([model("claude:known"), model("claude:fresh")]);
+  const afterClaude = await waitingForClaude;
+  expect(afterClaude.models.claude).toEqual([model("claude:known"), model("claude:fresh")]);
+  expect(afterClaude.pending).toEqual(["pi"]);
+
+  // Once the provider is no longer pending, a missing model also returns without waiting for others.
+  const missing = await cache.read("/cold", true, false, {
+    provider: "claude",
+    model: "claude:missing",
+  });
+  expect(missing.models.claude?.some((candidate) => candidate.id === "claude:missing")).toBe(false);
+  expect(missing.pending).toEqual(["pi"]);
+
+  slowPi.resolve([model("pi:done")]);
+  expect((await cache.read("/cold")).models.pi).toEqual([model("pi:done")]);
+});

@@ -5,6 +5,10 @@ import { githubStatus } from "../model/githubTasks";
 import { GITLAB_CHANGE_EVENT, gitlabConnected } from "../model/gitlab";
 import { JIRA_CHANGE_EVENT, jiraConnected } from "../model/jira";
 import { LINEAR_CHANGE_EVENT, linearConnected } from "../model/linear";
+import {
+  isInboxProviderEnabled,
+  subscribeExperimentalFeatures,
+} from "../../settings/public/experimentalFeatures";
 
 export type ProviderConnectionId = "github" | "linear" | "jira" | "gitlab" | "azuredevops";
 
@@ -48,10 +52,12 @@ const AVAILABLE: Record<ProviderConnectionId, boolean> = {
 function readProviderStatuses() {
   return Promise.allSettled([
     githubStatus(),
-    linearConnected(),
+    isInboxProviderEnabled("linear") ? linearConnected() : Promise.resolve({ connected: false }),
     jiraConnected(),
-    gitlabConnected(),
-    azureDevOpsConnected(),
+    isInboxProviderEnabled("gitlab") ? gitlabConnected() : Promise.resolve({ connected: false }),
+    isInboxProviderEnabled("azuredevops")
+      ? azureDevOpsConnected()
+      : Promise.resolve({ connected: false }),
   ]);
 }
 
@@ -113,12 +119,14 @@ export function useProviderConnections(
     window.addEventListener(JIRA_CHANGE_EVENT, read);
     window.addEventListener(GITLAB_CHANGE_EVENT, read);
     window.addEventListener(AZUREDEVOPS_CHANGE_EVENT, read);
+    const stopExperimental = subscribeExperimentalFeatures(read);
     return () => {
       cancelled = true;
       window.removeEventListener(LINEAR_CHANGE_EVENT, read);
       window.removeEventListener(JIRA_CHANGE_EVENT, read);
       window.removeEventListener(GITLAB_CHANGE_EVENT, read);
       window.removeEventListener(AZUREDEVOPS_CHANGE_EVENT, read);
+      stopExperimental();
     };
   }, [persistConnections]);
 

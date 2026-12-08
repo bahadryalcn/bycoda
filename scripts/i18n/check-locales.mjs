@@ -106,8 +106,37 @@ const editorial = new Map(
 for (const [locale, overrides] of editorial)
   for (const key of Object.keys(overrides))
     if (!Object.hasOwn(source, key)) issues.push(`${locale}: unknown editorial source ${key}`);
-for (const locale of ["tr", "de", "fr", "es", "pt", "zh-CN", "ja"]) {
-  const catalog = JSON.parse(fs.readFileSync(`${root}/${locale}.json`, "utf8"));
+const locales = [
+  "tr",
+  "de",
+  "fr",
+  "es",
+  "es-419",
+  "pt",
+  "pt-BR",
+  "zh-CN",
+  "zh-Hant",
+  "ja",
+  "nl",
+  "ko",
+  "ru",
+  "uk",
+  "vi",
+  "ar",
+  "id",
+  "it",
+  "hi",
+  "pl",
+];
+const regionalBases = new Map([
+  ["es-419", "es"],
+  ["pt-BR", "pt"],
+]);
+const readCatalog = (locale) => JSON.parse(fs.readFileSync(`${root}/${locale}.json`, "utf8"));
+for (const locale of locales) {
+  const messages = readCatalog(locale);
+  const base = regionalBases.get(locale);
+  const catalog = base ? { ...readCatalog(base), ...messages } : messages;
   for (const key of Object.keys(source)) {
     if (typeof catalog[key] !== "string" || !catalog[key].trim())
       issues.push(`${locale}: missing ${key}`);
@@ -137,5 +166,5 @@ if (issues.length) {
   process.exitCode = 1;
 } else
   console.log(
-    `8 catalogs verified; ${Object.keys(source).length} messages; placeholders preserved.`,
+    `${locales.length + 1} catalogs verified; ${Object.keys(source).length} messages; placeholders preserved.`,
   );

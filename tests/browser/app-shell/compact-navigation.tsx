@@ -1,9 +1,16 @@
 import { ControlLayoutFixture } from "./control-layout";
 import { useState, type ComponentProps, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { CheckCheck, Link2, Search, StickyNote } from "lucide-react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Sidebar } from "../../../src/app/shell/Sidebar";
 import { TitleBar } from "../../../src/app/shell/TitleBar";
+import {
+  setTitleBarOverflowMenu,
+  useTitleBarActionsSlot,
+} from "../../../src/app/shell/TitleBarActionsSlot";
+import { ProjectQuickActions } from "../../../src/features/projects/public/ProjectQuickActions";
 import { BelowWindowChrome } from "../../../src/app/shell/WindowControls";
 import { APP_MENU_TOGGLE_EVENT, MenuBar } from "../../../src/app/shell/MenuBar";
 import { SessionRecoveryControl } from "../../../src/app/shell/SessionRecoveryControl";
@@ -139,6 +146,7 @@ const notificationCount = Number(new URLSearchParams(location.search).get("notif
 const lastSessionsHeader = new URLSearchParams(location.search).has("lastSessionsHeader");
 const projectHeader = new URLSearchParams(location.search).has("projectHeader");
 const titleBar = new URLSearchParams(location.search).has("titleBar");
+const chatActions = new URLSearchParams(location.search).has("chatActions");
 // ?statusBand mounts the workspace footer: its tenants land in the title bar and beside the
 // navigation. ?statusBand=limit puts one provider at a warning and one at its limit.
 const statusBand = new URLSearchParams(location.search).get("statusBand");
@@ -226,6 +234,11 @@ function WindowFrame({
         onClose={onPick}
         onCloseMany={() => onPick("Close tabs")}
         onReorder={() => onPick("Reorder tabs")}
+        layout={
+          statusBand != null
+            ? { current: null, canArrange: true, onArrange: onPick, onSplit: onPick }
+            : undefined
+        }
       />
       <BelowWindowChrome titleBarAbove>
         <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">{children}</div>
@@ -260,6 +273,46 @@ function ApplicationMenuFixture() {
       />
       <output aria-label="Selected action">{selected}</output>
     </>
+  );
+}
+
+function ChatTitleBarActions({ cwd, onPick }: { cwd: string; onPick: (action: string) => void }) {
+  const slot = useTitleBarActionsSlot();
+  if (!slot) return null;
+  return createPortal(
+    <ProjectQuickActions
+      cwd={cwd}
+      additionalItems={[
+        {
+          id: "settle",
+          label: "Settle",
+          icon: <CheckCheck className="icon-sm" />,
+          onClick: () => onPick("Settle"),
+        },
+      ]}
+      overflowItems={[
+        {
+          id: "find",
+          label: "Find",
+          icon: <Search className="icon-sm" />,
+          onSelect: () => onPick("Find"),
+        },
+        {
+          id: "notes",
+          label: "Notes",
+          icon: <StickyNote className="icon-sm" />,
+          onSelect: () => onPick("Notes"),
+        },
+        {
+          id: "copy-link",
+          label: "Copy link",
+          icon: <Link2 className="icon-sm" />,
+          onSelect: () => onPick("Copy link"),
+        },
+      ]}
+      onOverflowMenu={(read) => setTitleBarOverflowMenu("fixture-chat", read)}
+    />,
+    slot,
   );
 }
 
@@ -353,7 +406,7 @@ function Fixture() {
           onGoBack={() => setView("workspace")}
           onOpenNotes={() => setSelected("Notes")}
           onOpenServers={() => setSelected("Servers")}
-          onOpenTasks={() => setSelected("Work")}
+          onOpenTasks={() => setSelected("Workflows")}
           notesEnabled
           onOpenSettings={() => setSelected("Settings")}
           onSelectSettingsSection={(section) => setSelected(section)}
@@ -430,6 +483,7 @@ function Fixture() {
           <output aria-label="Selected action" className="sr-only">
             {selected}
           </output>
+          {chatActions ? <ChatTitleBarActions cwd={cwd} onPick={setSelected} /> : null}
           {statusBand != null ? (
             <WorkspaceFooter
               notificationTriggerTarget={notificationTarget}

@@ -21,6 +21,7 @@ import {
   saveCrewSceneEnabled,
   saveCrewTheme,
   saveTabAnimationsEnabled,
+  saveWorkingMascot,
 } from "../../../model/settings";
 import { saveWorkingIndicator } from "../../../model/workingIndicator";
 import { saveWorkspaceBackground } from "../../../model/workspaceBackground";
@@ -81,6 +82,7 @@ export function applyAppearanceSnapshot(appearance: AppearanceSettings, look: Ap
   const motion = look.motion;
   if (motion) {
     if (motion.crewTheme !== undefined) saveCrewTheme(motion.crewTheme);
+    if (motion.workingMascot !== undefined) saveWorkingMascot(motion.workingMascot);
     if (motion.showCrew !== undefined) saveCrewSceneEnabled(motion.showCrew);
     if (motion.crewGrowth !== undefined) saveCrewGrowthEnabled(motion.crewGrowth);
     if (motion.motionChoice !== undefined) saveDecorativeMotionEnabled(motion.motionChoice);

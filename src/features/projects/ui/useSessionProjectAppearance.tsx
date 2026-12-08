@@ -5,9 +5,8 @@ import { ProjectMascot } from "./ProjectMascot";
 import type { IdentitySize } from "../../../shared/ui/identity/identitySize";
 import {
   railBackgroundColor,
-  resolveTabGroupColor,
+  resolveExplicitTabGroupColor,
   resolveTabGroupLabel,
-  resolveTabGroupMascot,
   useResolvedTabGroupLogo,
 } from "../../workspace/public/tabGroups";
 import {
@@ -39,20 +38,20 @@ export function useSessionProjectAppearance(cwd: string, iconSize: IdentitySize 
   const key = projectKey(cwd);
   const background = useSessionProjectBackground(key);
   const seed = projectName(cwd);
-  const color = resolveTabGroupColor(key, appearance.colors, appearance.customColors, seed);
+  const name = resolveTabGroupLabel(key, appearance.labels, seed);
+  const explicitColor = resolveExplicitTabGroupColor(
+    key,
+    appearance.colors,
+    appearance.customColors,
+  );
   const logo = useResolvedTabGroupLogo(key, appearance.logos);
   return {
-    name: resolveTabGroupLabel(key, appearance.labels, seed),
+    name,
     backgroundColor: railBackgroundColor(background),
     icon: logo ? (
       <ProjectLogoIcon path={logo} size={iconSize} className="rounded-sm" />
     ) : (
-      <ProjectMascot
-        project={seed}
-        color={color}
-        name={resolveTabGroupMascot(key, appearance.mascots)}
-        size={iconSize}
-      />
+      <ProjectMascot project={name} color={explicitColor} size={iconSize} />
     ),
   };
 }

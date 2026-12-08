@@ -1081,6 +1081,7 @@ function VirtualRows({
       {splitRows ? (
         <div
           aria-hidden="true"
+          dir="ltr"
           className="flex border-b border-stroke text-ui-caption text-(--ui-text-muted)"
         >
           <span className="min-w-0 flex-1 px-3 py-0.5">{t("Before")}</span>
@@ -1090,6 +1091,7 @@ function VirtualRows({
       {renderBody ? (
         <div
           ref={bodyRef}
+          dir="ltr"
           onFocusCapture={(event) => setFocusedRow(diffRowIndex(event.currentTarget, event.target))}
           onBlurCapture={(event) =>
             setFocusedRow(diffRowIndex(event.currentTarget, event.relatedTarget))

@@ -17,9 +17,9 @@ import { observeResize } from "../lib/observeResize";
 import { popupSizeMinWidth } from "../lib/popover";
 import { Popover, popupListClassName, type PopoverAnchor } from "./Popover";
 import { PopoverSearchHeader } from "./PopoverSearchHeader";
-import { Check, ChevronRight } from "./icons";
+import { Check, ChevronLeft, ChevronRight } from "./icons";
 import { Badge } from "./Badge";
-import { useT } from "../i18n";
+import { useLocaleDirection, useT } from "../i18n";
 import { formatShortcutLabelWith, usePlatform } from "./shortcut";
 import {
   actionsOf,
@@ -234,6 +234,11 @@ function MenuSurface({
 }: SurfaceProps) {
   const platform = usePlatform();
   const t = useT();
+  const rtl = useLocaleDirection() === "rtl";
+  const openBranchKey = rtl ? "ArrowLeft" : "ArrowRight";
+  const closeBranchKey = rtl ? "ArrowRight" : "ArrowLeft";
+  const branchSide = rtl ? "left" : "right";
+  const BranchIndicator = rtl ? ChevronLeft : ChevronRight;
   const takesFocus = takeFocus ?? depth === 0;
   const surface = useRef<HTMLDivElement>(null);
   const searchField = useRef<HTMLInputElement>(null);
@@ -383,8 +388,8 @@ function MenuSurface({
   };
   const activateHighlight = (key: string) => {
     if (!highlighted) return false;
-    if (key === "ArrowRight" && !highlighted.submenu && !highlighted.panel) return false;
-    if (key !== "ArrowRight" && key !== "Enter" && key !== " ") return false;
+    if (key === openBranchKey && !highlighted.submenu && !highlighted.panel) return false;
+    if (key !== openBranchKey && key !== "Enter" && key !== " ") return false;
     activate(highlighted, document.getElementById(rowId(highlighted.id)), true);
     return true;
   };
@@ -414,7 +419,7 @@ function MenuSurface({
             (action) => action.id === (document.activeElement as HTMLElement)?.dataset.menuId,
           )
         : rows().indexOf(document.activeElement as HTMLButtonElement);
-    if (event.key === "ArrowLeft" && depth > 0) {
+    if (event.key === closeBranchKey && depth > 0) {
       event.preventDefault();
       back?.();
       return;
@@ -423,7 +428,7 @@ function MenuSurface({
       event.preventDefault();
       return;
     }
-    if (event.key === "ArrowRight") {
+    if (event.key === openBranchKey) {
       const row = (target as Element).closest<HTMLElement>("[data-menu-id]");
       const action = actions.find((a) => a.id === row?.dataset.menuId);
       if (row && action && (action.submenu || action.panel)) {
@@ -473,8 +478,8 @@ function MenuSurface({
   const searchKeyboard = (event: KeyboardEvent<HTMLInputElement>) => {
     const field = event.currentTarget;
     const row = highlighted ? document.getElementById(rowId(highlighted.id)) : null;
-    if (event.key === "ArrowRight" && highlighted && (highlighted.submenu || highlighted.panel)) {
-      // The caret keeps its arrow key while it can still move right.
+    if (event.key === openBranchKey && highlighted && (highlighted.submenu || highlighted.panel)) {
+      // The field keeps the key until the caret reaches the end of its text.
       if (field.selectionStart !== field.value.length) return;
       event.preventDefault();
       activate(highlighted, row, true);
@@ -559,7 +564,7 @@ function MenuSurface({
           </span>
         ) : null}
         {hasBranch ? (
-          <ChevronRight
+          <BranchIndicator
             data-branch-indicator
             className={`icon-sm shrink-0 ${slot.trailing}`}
             strokeWidth={1.75}
@@ -599,7 +604,7 @@ function MenuSurface({
         <Popover
           key={`${open.id}:panel:${branch.keyboard}`}
           anchor={branch.anchor}
-          side="right"
+          side={branchSide}
           align="start"
           gap={4}
           width={open.submenuWidth ?? 296}
@@ -624,7 +629,7 @@ function MenuSurface({
           anchor={branch.anchor}
           label={open.submenuLabel ?? open.label}
           items={open.submenu ?? []}
-          side="right"
+          side={branchSide}
           align="start"
           width={open.submenuWidth ?? 228}
           gap={2}

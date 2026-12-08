@@ -10,16 +10,16 @@ export function ProjectOptionIcon({
   project,
   seed,
   logos,
-  mascot,
   color,
-  logoClassName = "icon-sm",
-  mascotClassName = "icon-sm",
+  logoClassName = "icon-md",
+  mascotClassName = "icon-md",
 }: {
   project: string;
   seed: string;
   logos: Record<string, string>;
-  mascot: string | null;
-  color: string;
+  /** @deprecated Legacy prop kept optional for caller compatibility; projects use automatic monograms. */
+  mascot?: string | null;
+  color?: string;
   logoClassName?: string;
   mascotClassName?: string;
 }) {
@@ -27,6 +27,6 @@ export function ProjectOptionIcon({
   return logo ? (
     <ProjectLogoIcon path={logo} className={logoClassName} />
   ) : (
-    <ProjectMascot project={seed} name={mascot} color={color} className={mascotClassName} />
+    <ProjectMascot project={seed} color={color} className={mascotClassName} />
   );
 }

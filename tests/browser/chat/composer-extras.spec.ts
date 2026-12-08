@@ -3189,11 +3189,12 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
           : original(command, args);
     }, theme);
     await page.getByRole("button", { name: "Edit queued message", exact: true }).click();
-    const queue = page.getByRole("dialog", { name: "Edit queued message" });
-    const queuedField = queue.getByRole("textbox", { name: "Queued message text" });
+    const composer = page.locator("[data-composer-editing-queued]");
+    await expect(composer).toBeVisible();
+    const queuedField = composer.getByRole("textbox", { name: "Message" });
     await queuedField.fill("");
     await pastePlainText(queuedField, source, realClipboard);
-    await expect(queue.getByText("Pasted text", { exact: true })).toBeVisible();
+    await expect(composer.getByText("Pasted text", { exact: true })).toBeVisible();
     await expect(queuedField).toHaveValue("");
     await page.screenshot({
       path: `temp/verification/pasted-text-direct/queue-${theme}-${width}.png`,
@@ -3221,9 +3222,10 @@ for (const theme of ["dark", "light"] as const) {
     }, theme);
     await expect(page.getByText("Sends when the current turn finishes")).toHaveCount(0);
     await page.getByRole("button", { name: "Edit queued message", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Edit queued message" });
-    const field = dialog.getByRole("textbox", { name: "Queued message text" });
-    const draft = dialog.locator("textarea");
+    const composer = page.locator("[data-composer-editing-queued]");
+    await expect(composer).toBeVisible();
+    const field = composer.getByRole("textbox", { name: "Message" });
+    const draft = composer.locator("textarea");
     const beforePaste = await draft.inputValue();
     await field.evaluate((element) => {
       const bytes = Uint8Array.from(
@@ -3238,7 +3240,7 @@ for (const theme of ["dark", "light"] as const) {
         new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }),
       );
     });
-    const inline = dialog.locator("[data-composer-inline-input]");
+    const inline = composer.locator("[data-composer-inline-input]");
     await expect(inline.locator("[data-inline-reference]")).toBeVisible();
     await expect(draft).toHaveValue(/shot\.png[^\]]*\] $/);
     const afterPaste = await draft.inputValue();
@@ -3246,7 +3248,7 @@ for (const theme of ["dark", "light"] as const) {
     await expect(draft).toHaveValue(beforePaste);
     await page.keyboard.press("ControlOrMeta+y");
     await expect(draft).toHaveValue(afterPaste);
-    await expect(dialog.locator("textarea")).toBeHidden();
+    await expect(composer.locator("textarea")).toBeHidden();
     await page.screenshot({ path: `temp/verification/queue-edit/inline-${theme}.png` });
 
     await dialog.getByRole("button", { name: "Upload file", exact: true }).click({ trial: true });

@@ -290,6 +290,16 @@ test("the window has no status band: controls join the title bar and usage the n
       controls.getByRole("button", { name: "Conversation tools", exact: true }),
     ).toBeVisible();
     await expect(controls.locator('[data-workspace-control="refresh"]')).toBeHidden();
+    const orderXs = await Promise.all([
+      controls.locator('[data-usage-guide="terminal-toggle"]').boundingBox(),
+      controls.getByRole("button", { name: "Conversation tools", exact: true }).boundingBox(),
+      controls.locator("[data-layout-control] button").boundingBox(),
+      controls.locator('[data-workspace-control="more"]').boundingBox(),
+    ]);
+    expect(orderXs.every(Boolean)).toBe(true);
+    expect(orderXs[0]!.x).toBeLessThan(orderXs[1]!.x);
+    expect(orderXs[1]!.x).toBeLessThan(orderXs[2]!.x);
+    expect(orderXs[2]!.x).toBeLessThan(orderXs[3]!.x);
     await expect(chips(controls)).toHaveCount(0);
     const pane = page.locator('[data-sidebar-usage="pane"]');
     await expect(chips(pane)).toHaveCount(2);
@@ -299,6 +309,37 @@ test("the window has no status band: controls join the title bar and usage the n
     const menu = page.getByRole("menu", { name: "Workspace controls", exact: true });
     for (const name of ["Refresh current view", "Sounds", "Full screen"])
       await expect(menu.locator(`[role^="menuitem"][aria-label="${name}"]`)).toBeVisible();
+    await page.keyboard.press("Escape");
+    expect(await fits()).toBe(true);
+
+    // Single chat in the title bar: Settle -> Terminal -> Conversation tools -> Split panes -> one ... menu.
+    await page.goto(`${base}&chatActions`);
+    const header = page.locator("header.bycoda-titlebar");
+    const settleButton = header.getByRole("button", { name: "Settle", exact: true });
+    await expect(settleButton).toBeVisible();
+    await expect(header.getByRole("button", { name: "More actions", exact: true })).toHaveCount(0);
+    await expect(controls.locator('[data-workspace-control="more"]')).toHaveCount(1);
+    const fullOrderXs = await Promise.all([
+      settleButton.boundingBox(),
+      controls.locator('[data-usage-guide="terminal-toggle"]').boundingBox(),
+      controls.getByRole("button", { name: "Conversation tools", exact: true }).boundingBox(),
+      controls.locator("[data-layout-control] button").boundingBox(),
+      controls.locator('[data-workspace-control="more"]').boundingBox(),
+    ]);
+    expect(fullOrderXs.every(Boolean)).toBe(true);
+    for (let index = 0; index < fullOrderXs.length - 1; index++)
+      expect(fullOrderXs[index]!.x).toBeLessThan(fullOrderXs[index + 1]!.x);
+    await controls.locator('[data-workspace-control="more"]').click();
+    const mergedMenu = page.getByRole("menu", { name: "Workspace controls", exact: true });
+    for (const name of [
+      "Find",
+      "Notes",
+      "Copy link",
+      "Refresh current view",
+      "Sounds",
+      "Full screen",
+    ])
+      await expect(mergedMenu.locator(`[role^="menuitem"][aria-label="${name}"]`)).toBeVisible();
     await page.keyboard.press("Escape");
     expect(await fits()).toBe(true);
 
@@ -688,8 +729,7 @@ test("workspace picker uses spare header width before clipping names", async ({
       }
     }
   }
-  // The tools stay inline only while the pane is at least 460px wide. The 800px pass clamped
-  // the pane, so widen it again from its current size (Enter would reset to the 394px default).
+  // The tools stay inline down to 280px; widen then narrow below 280px to test overflow.
   await page.setViewportSize({ width: 1280, height: 800 });
   await resize.focus();
   for (let step = 0; step < 3; step++) await resize.press("Shift+ArrowRight");
@@ -700,10 +740,14 @@ test("workspace picker uses spare header width before clipping names", async ({
   await expect(search).toBeVisible();
   await search.fill("retained query");
   for (const pane of ["wide", "narrow"]) {
-    if (pane === "narrow") await resize.press("Enter");
+    if (pane === "narrow") {
+      await page
+        .locator('[data-side-pane="workspace"]')
+        .evaluate((element) => element.style.setProperty("width", "260px", "important"));
+    }
     await resize.blur();
     if (pane === "narrow") {
-      // A narrow pane folds the filter into "More actions"; the query stays applied and reopens.
+      // A narrow pane (< 280px) folds the filter into "More actions"; the query stays applied and reopens.
       await expect(search).toBeHidden();
       await header.getByRole("button", { name: "More actions", exact: true }).click();
       await page.getByRole("menuitem", { name: "Search sessions", exact: true }).click();
@@ -880,8 +924,8 @@ test("expanded tool row and compact rail share tool order, including overflow", 
   const compact = page.locator("[data-compact-rail-actions]");
   await expect(compact.getByRole("button", { name: "Servers", exact: true })).toBeVisible();
   await expect(compact.getByRole("button", { name: "Crews", exact: true })).toHaveCount(0);
-  const canonical = (await labels(compact.getByRole("button"))).slice(0, 6);
-  expect(canonical).toEqual(["Servers", "Inbox", "Notes", "Social Media", "Work", "Assistant"]);
+  const canonical = (await labels(compact.getByRole("button"))).slice(0, 5);
+  expect(canonical).toEqual(["Servers", "Inbox", "Notes", "Workflows", "Assistant"]);
 
   await page.goto(`${fixture}?expandedRail`, { waitUntil: "domcontentloaded" });
   const rail = page.locator('[data-side-pane="rail"]');
@@ -912,7 +956,7 @@ test("expanded tool row and compact rail share tool order, including overflow", 
   const hidden = await labels(menu.locator("[data-menu-id]"));
   expect([...inlineAtMinimum, ...hidden]).toEqual(canonical);
   await menu.locator('[data-menu-id="tasks"]').click();
-  await expect(page.getByLabel("Selected action")).toHaveText("Work");
+  await expect(page.getByLabel("Selected action")).toHaveText("Workflows");
   await expect(menu).toHaveCount(0);
   await expect(overflow).toBeFocused();
 
@@ -955,14 +999,16 @@ test("standalone sidebar keeps project picker space and single-row tool overflow
   expect(worktree!.x + worktree!.width).toBeLessThanOrEqual(toolRow!.x);
   await overflow.click();
   await expect(
-    page.getByRole("menu", { name: "Workspace tools" }).getByRole("menuitem", { name: "Work" }),
+    page
+      .getByRole("menu", { name: "Workspace tools" })
+      .getByRole("menuitem", { name: "Workflows" }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
 
   await sidebar.evaluate((node) => {
     node.style.width = "480px";
   });
-  await expect(inline).toHaveCount(6);
+  await expect(inline).toHaveCount(5);
   await expect(overflow).toHaveCount(0);
   expect(
     new Set(
@@ -989,7 +1035,7 @@ test("compact navigation keeps workspace tabs in place and stacks app tool short
     name: "Projects and groups",
     exact: true,
   });
-  const toolNames = ["Servers", "Notes", "Social Media", "Work", "Assistant"];
+  const toolNames = ["Servers", "Notes", "Workflows", "Assistant"];
   const tabs = page.locator('aside [role="tablist"][aria-label="Workspace"]');
   // A tab keeps its caption first; Sessions appends its working count.
   const tabNamed = (label: string) =>
@@ -1076,7 +1122,7 @@ test("compact navigation keeps workspace tabs in place and stacks app tool short
       });
       await page.keyboard.press("Escape");
       await expect(projects).toBeFocused();
-      for (const name of ["Notes", "Servers", "Work"]) {
+      for (const name of ["Notes", "Servers", "Workflows"]) {
         await rail.getByRole("button", { name, exact: true }).click();
         await expect(page.getByLabel("Selected action")).toHaveText(name);
       }
@@ -1127,9 +1173,13 @@ test("compact navigation keeps workspace tabs in place and stacks app tool short
   // Search moved to the window title bar; the compact rail no longer carries it.
   await expect(rail.getByRole("button", { name: "Search", exact: true })).toHaveCount(0);
   // "Search sessions" is an inline filter of the session list now, not the shared dialog.
-  // At this pane width the session tools fold into the "More actions" menu.
-  await page.getByRole("button", { name: "More actions", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Search sessions", exact: true }).click();
+  const moreActions = page.getByRole("button", { name: "More actions", exact: true });
+  if (await moreActions.isVisible()) {
+    await moreActions.click();
+    await page.getByRole("menuitem", { name: "Search sessions", exact: true }).click();
+  } else {
+    await page.getByRole("button", { name: "Search sessions", exact: true }).click();
+  }
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("combobox", { name: "Search sessions" })).toBeFocused();
   await page.keyboard.type("zzz-no-such-conversation");
@@ -1188,8 +1238,13 @@ test("workspace header keeps location before session tools and holds no window n
         .toBeLessThanOrEqual(1);
       await newSession.press("Enter");
       await expect(page.getByLabel("Selected action")).toHaveText("New session");
-      await header.getByRole("button", { name: "More actions", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Search sessions", exact: true }).click();
+      const moreActions = header.getByRole("button", { name: "More actions", exact: true });
+      if (await moreActions.isVisible()) {
+        await moreActions.click();
+        await page.getByRole("menuitem", { name: "Search sessions", exact: true }).click();
+      } else {
+        await header.getByRole("button", { name: "Search sessions", exact: true }).click();
+      }
       const search = header.getByRole("combobox", { name: /^Search sessions/ });
       await expect(search).toBeFocused();
       await expect(newSession).toBeInViewport();
@@ -1240,7 +1295,7 @@ test("workspace header keeps location before session tools and holds no window n
               element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
             );
           });
-          const constrained = paneWidth < 340;
+          const constrained = paneWidth < 280;
           // A narrow pane keeps one header row: the location sits beside the tools, not above them.
           if (constrained) {
             const tool = (await header
@@ -1259,8 +1314,8 @@ test("workspace header keeps location before session tools and holds no window n
               (element.closest("[data-truncate]") ?? element).getBoundingClientRect().width,
           );
           expect(shownWidth).toBeLessThanOrEqual(frame.width);
-          // The shared workspace-pane breakpoint (460px) folds the session tools into "More actions".
-          const sessionTools = paneWidth < 460 ? "More actions" : "Search sessions";
+          // The shared workspace-pane breakpoint (280px) folds the session tools into "More actions".
+          const sessionTools = paneWidth < 280 ? "More actions" : "Search sessions";
           const toolsControl = header.getByRole("button", { name: sessionTools, exact: true });
           await expect(toolsControl).toBeInViewport();
           const toolsBounds = (await toolsControl.boundingBox())!;

@@ -1,19 +1,20 @@
-import type { Locale } from "../../../src/shared/i18n/languages";
+type LabelLocale = "en" | "tr" | "de" | "fr" | "es" | "pt" | "zh-CN" | "ja";
 
 /**
  * Visible button labels the browser recipes match exactly (trimmed, whole string) for the account's
- * platform UI language. The managed browser does not force a UI language, so every app locale is listed.
+ * platform UI language. Regional Spanish and Portuguese variants share their lists of exact labels.
  * Matching stays exact and a recipe still refuses unless exactly one control matches; a label list only
  * names the same intended button, it never widens which destination or action a recipe may take.
  */
-export type LocalizedLabels = Readonly<Record<Locale, readonly string[]>>;
+
+export type LocalizedLabels = Readonly<Record<LabelLocale, readonly string[]>>;
 
 const flat = (labels: LocalizedLabels): readonly string[] => [
   ...new Set(Object.values(labels).flat()),
 ];
 
 const merge = (...parts: LocalizedLabels[]): LocalizedLabels => {
-  const locales = Object.keys(parts[0]) as Locale[];
+  const locales = Object.keys(parts[0]) as LabelLocale[];
   return Object.fromEntries(
     locales.map((locale) => [locale, parts.flatMap((part) => part[locale])]),
   ) as unknown as LocalizedLabels;

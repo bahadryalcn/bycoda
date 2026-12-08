@@ -144,6 +144,8 @@ import {
   UserRound as LucideUserRound,
   Share as LucideShare,
   Shield as LucideShield,
+  ShieldCheck as LucideShieldCheck,
+  ShieldOff as LucideShieldOff,
   SlidersHorizontal as LucideSlidersHorizontal,
   Smartphone as LucideSmartphone,
   MonitorSmartphone as LucideMonitorSmartphone,
@@ -334,6 +336,19 @@ export const AgentMessage = custom(
     <path d="M7 4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-7l-5 3v-3.5A4 4 0 0 1 3 14V8a4 4 0 0 1 4-4Z" />
     <path d="M12 7c.5 2.5 1.5 3.5 4 4-2.5.5-3.5 1.5-4 4-.5-2.5-1.5-3.5-4-4 2.5-.5 3.5-1.5 4-4Z" />
   </>,
+);
+
+/** Marks the voice-assistant room using the generated acoustic waveform badge asset. */
+export const VoiceRoom = custom(
+  "VoiceRoom",
+  <image
+    href="/assistant/room-icon.png"
+    x="0"
+    y="0"
+    width="24"
+    height="24"
+    preserveAspectRatio="xMidYMid meet"
+  />,
 );
 
 /** A closed toolbox; marks a tool call without a dedicated activity glyph. */
@@ -576,6 +591,8 @@ export const UserRound = wrap(LucideUserRound, "UserRound");
 export const UsersRound = wrap(LucideUsersRound, "UsersRound");
 export const Share = wrap(LucideShare, "Share");
 export const Shield = wrap(LucideShield, "Shield");
+export const ShieldCheck = wrap(LucideShieldCheck, "ShieldCheck");
+export const ShieldOff = wrap(LucideShieldOff, "ShieldOff");
 export const SlidersHorizontal = wrap(LucideSlidersHorizontal, "SlidersHorizontal");
 export const Smartphone = wrap(LucideSmartphone, "Smartphone");
 export const MonitorSmartphone = wrap(LucideMonitorSmartphone, "MonitorSmartphone");

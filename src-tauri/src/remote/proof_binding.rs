@@ -27,6 +27,16 @@ impl PairingKey {
     }
 }
 
+/// The key of a credential this computer already holds, when it pairs again with that Host: the
+/// new credential names it, and the Host retires it once the new one is saved and in use. The
+/// local host's own link is never replaced this way.
+pub(super) fn replaceable_seed(machine: &StoredMachine) -> Option<device_proof::Seed> {
+    if machine.local_host {
+        return None;
+    }
+    machine.seed()
+}
+
 /// What the Host says about the caller's own credential, when it speaks device proof at all:
 /// `(localDesktop, proofBound)`.
 fn credential_state(descriptor: &Value) -> Option<(Option<bool>, Option<bool>)> {

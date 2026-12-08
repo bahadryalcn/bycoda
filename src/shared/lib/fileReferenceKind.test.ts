@@ -17,6 +17,8 @@ describe("fileReferenceKind", () => {
     ["README.md", "docs"],
     ["ornek.pdf", "docs"],
     ["ornek.docx", "docs"],
+    ["A25-Y3 Ek Bilirkişi Raporuna İtiraz v5 07.12.26.udf", "docs"],
+    ["resmi-yazi.eyp", "docs"],
     ["config.toml", "data"],
     ["rows.CSV", "data"],
     [".env.local", "data"],
@@ -55,12 +57,18 @@ describe("isKnownFileType", () => {
     expect(isKnownFileType(text)).toBe(false);
   });
 
-  it.each(["a/b/package.json", "Makefile", ".env", ".env.production", "x.test.ts", "C:/a/b.pdf"])(
-    "recognises %s",
-    (name) => {
-      expect(isKnownFileType(name)).toBe(true);
-    },
-  );
+  it.each([
+    "a/b/package.json",
+    "Makefile",
+    ".env",
+    ".env.production",
+    "x.test.ts",
+    "C:/a/b.pdf",
+    "A25-Y3 Ek Bilirkişi Raporuna İtiraz v5 07.12.26.udf",
+    "dilekce.eyp",
+  ])("recognises %s", (name) => {
+    expect(isKnownFileType(name)).toBe(true);
+  });
 });
 
 describe("splitFileLocation", () => {

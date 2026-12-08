@@ -8,8 +8,10 @@ import {
 import { isTauri } from "@tauri-apps/api/core";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { StatusBadge } from "../../../shared/ui/Badge";
+import { Button } from "../../../shared/ui/Button";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
-import { AppWindow, Globe, Terminal } from "../../../shared/ui/icons";
+import { AppWindow, ArrowDownCircle, Globe, RefreshCw, Terminal } from "../../../shared/ui/icons";
+import { errorText } from "../../../shared/lib/errors";
 import { toolSettingsTabForAnchor, type ToolSettingsTab } from "../model/toolSettingsSections";
 import {
   resetToolPreferences,
@@ -41,7 +43,10 @@ import {
   DEVICE_HUB_VERSION,
 } from "../../../shared/model/host-contracts/native-devices";
 import {
+  checkHostBykitUpdate,
+  installHostBykitUpdate,
   loadHostBykitStatus,
+  saveHostBykitAutoUpdate,
   type HostBykitPlatform,
   type HostBykitSource,
   type HostBykitStatus,
@@ -608,7 +613,10 @@ function bykitSourceLabel(source: HostBykitSource): string {
   }
 }
 
-function bykitReadinessView(readiness: BykitReadiness) {
+function bykitReadinessView(
+  readiness: BykitReadiness,
+  busyState: { checkingUpdates: boolean; updating: boolean },
+) {
   if (readiness.state === "loading") {
     return {
       badge: <StatusBadge status="running">{t("Checking")}</StatusBadge>,
@@ -617,28 +625,54 @@ function bykitReadinessView(readiness: BykitReadiness) {
   }
   if (readiness.state === "ready") {
     const { status } = readiness;
+    const platformLabel = bykitPlatformLabel(status.platform);
+    const sourceLabel = bykitSourceLabel(status.source);
+    const readyDescription =
+      status.missingTools.length > 0
+        ? t("{p1} profile ({p2}) · covers missing {p3}", {
+            p1: platformLabel,
+            p2: sourceLabel,
+            p3: status.missingTools.join(", "),
+          })
+        : t("{p1} profile ({p2})", { p1: platformLabel, p2: sourceLabel });
+
+    if (busyState.updating || status.updating) {
+      return {
+        badge: <StatusBadge status="running">{t("Updating…")}</StatusBadge>,
+        description: status.available ? readyDescription : undefined,
+      };
+    }
+    if (busyState.checkingUpdates || status.checking) {
+      return {
+        badge: <StatusBadge status="running">{t("Checking")}</StatusBadge>,
+        description: status.available ? readyDescription : undefined,
+      };
+    }
     if (!status.available) {
       return {
         badge: <StatusBadge status="warning">{t("Unavailable")}</StatusBadge>,
         description: t("No bundled or PATH bykit binary was found on this Host."),
       };
     }
-    const platformLabel = bykitPlatformLabel(status.platform);
-    const sourceLabel = bykitSourceLabel(status.source);
+    if (status.updateAvailable && status.latestVersion) {
+      return {
+        badge: (
+          <StatusBadge status="warning">
+            {status.version
+              ? t("v{p0} → v{p1}", { p0: status.version, p1: status.latestVersion })
+              : t("Update available")}
+          </StatusBadge>
+        ),
+        description: readyDescription,
+      };
+    }
     return {
       badge: (
         <StatusBadge status="done">
           {status.version ? t("Ready · v{p1}", { p1: status.version }) : t("Ready")}
         </StatusBadge>
       ),
-      description:
-        status.missingTools.length > 0
-          ? t("{p1} profile ({p2}) · covers missing {p3}", {
-              p1: platformLabel,
-              p2: sourceLabel,
-              p3: status.missingTools.join(", "),
-            })
-          : t("{p1} profile ({p2})", { p1: platformLabel, p2: sourceLabel }),
+      description: readyDescription,
     };
   }
   return {
@@ -651,14 +685,25 @@ function bykitReadinessView(readiness: BykitReadiness) {
   };
 }
 
+type BykitUpdateNotice =
+  | { kind: "current" }
+  | { kind: "updated"; version: string }
+  | { kind: "error"; action: "check" | "install"; message: string };
+
 export function BykitSettingsPage() {
   useLocale();
+  const tauri = isTauri();
   const [readiness, setReadiness] = useState<BykitReadiness>(() =>
-    isTauri() ? { state: "loading" } : { state: "unknown" },
+    tauri ? { state: "loading" } : { state: "unknown" },
   );
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [notice, setNotice] = useState<BykitUpdateNotice | null>(null);
+  const [savingAutoUpdate, setSavingAutoUpdate] = useState(false);
+  const [autoUpdateError, setAutoUpdateError] = useState<string | null>(null);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync the mounted bykit readiness indicator with this computer's Host and ignore late replies on unmount.
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!tauri) return;
     let active = true;
     loadHostBykitStatus().then(
       (status) => {
@@ -673,8 +718,128 @@ export function BykitSettingsPage() {
     return () => {
       active = false;
     };
-  }, []);
-  const { badge, description: statusDescription } = bykitReadinessView(readiness);
+  }, [tauri]);
+
+  const status = readiness.state === "ready" ? readiness.status : null;
+  const busy =
+    checkingUpdates || updating || status?.checking === true || status?.updating === true;
+  const canManageUpdates = tauri && status !== null;
+  const canEditAutoUpdate = canManageUpdates && status.autoUpdate !== undefined;
+  const autoUpdate = status?.autoUpdate ?? true;
+
+  const onCheckUpdates = () => {
+    if (!canManageUpdates || busy) return;
+    setCheckingUpdates(true);
+    setNotice(null);
+    void checkHostBykitUpdate()
+      .then(
+        (next) => {
+          if (!next) {
+            setNotice({
+              kind: "error",
+              action: "check",
+              message: t("This Host does not support bykit updates yet."),
+            });
+            return;
+          }
+          setReadiness({ state: "ready", status: next });
+          if (next.updateError) {
+            setNotice({ kind: "error", action: "check", message: next.updateError });
+          } else if (!next.updateAvailable) {
+            setNotice({ kind: "current" });
+          }
+        },
+        (error: unknown) => {
+          setNotice({ kind: "error", action: "check", message: errorText(error) });
+        },
+      )
+      .finally(() => setCheckingUpdates(false));
+  };
+
+  const onInstallUpdate = () => {
+    if (!canManageUpdates || busy) return;
+    setUpdating(true);
+    setNotice(null);
+    void installHostBykitUpdate()
+      .then(
+        (next) => {
+          if (!next) {
+            setNotice({
+              kind: "error",
+              action: "install",
+              message: t("This Host does not support bykit updates yet."),
+            });
+            return;
+          }
+          setReadiness({ state: "ready", status: next });
+          if (next.updateError) {
+            setNotice({ kind: "error", action: "install", message: next.updateError });
+          } else if (next.version) {
+            setNotice({ kind: "updated", version: next.version });
+          } else {
+            setNotice({ kind: "current" });
+          }
+        },
+        (error: unknown) => {
+          setNotice({ kind: "error", action: "install", message: errorText(error) });
+        },
+      )
+      .finally(() => setUpdating(false));
+  };
+
+  const onToggleAutoUpdate = (nextValue: boolean) => {
+    if (!canEditAutoUpdate || savingAutoUpdate) return;
+    setSavingAutoUpdate(true);
+    setAutoUpdateError(null);
+    void saveHostBykitAutoUpdate(nextValue)
+      .then(
+        (next) => {
+          if (next) setReadiness({ state: "ready", status: next });
+        },
+        (error: unknown) => {
+          setAutoUpdateError(errorText(error));
+        },
+      )
+      .finally(() => setSavingAutoUpdate(false));
+  };
+
+  const { badge, description: statusDescription } = bykitReadinessView(readiness, {
+    checkingUpdates,
+    updating,
+  });
+
+  const hostError = status?.updateError ?? null;
+  const statusFeedback =
+    notice?.kind === "error" ? (
+      <SettingsFeedback
+        state="error"
+        details={notice.message}
+        retry={{ onRetry: notice.action === "install" ? onInstallUpdate : onCheckUpdates }}
+      >
+        {notice.action === "install"
+          ? t("Could not update bykit.")
+          : t("Could not check for bykit updates.")}
+      </SettingsFeedback>
+    ) : hostError ? (
+      <SettingsFeedback
+        state="error"
+        details={hostError}
+        retry={{ onRetry: status?.updateAvailable ? onInstallUpdate : onCheckUpdates }}
+      >
+        {t("Could not check for bykit updates.")}
+      </SettingsFeedback>
+    ) : notice?.kind === "updated" ? (
+      <SettingsFeedback state="success">
+        {t("Updated bykit to v{p0}.", { p0: notice.version })}
+      </SettingsFeedback>
+    ) : notice?.kind === "current" ? (
+      <SettingsFeedback state="success">{t("Up to date")}</SettingsFeedback>
+    ) : status?.autoUpdate === false && status.updateAvailable && status.latestVersion && !busy ? (
+      <SettingsFeedback state="info">
+        {t("bykit v{p0} is available. Automatic updates are off.", { p0: status.latestVersion })}
+      </SettingsFeedback>
+    ) : undefined;
+
   return (
     <Group title={t("Agent behavior")} layout="full">
       <BooleanPreference
@@ -690,8 +855,59 @@ export function BykitSettingsPage() {
         label={t("Host bykit status")}
         description={statusDescription}
         descriptionVisible
+        feedback={statusFeedback}
       >
-        {badge}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {badge}
+          {canManageUpdates && status.updateAvailable && status.latestVersion ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              loading={updating || status.updating === true}
+              loadingLabel={t("Updating…")}
+              disabled={busy}
+              startIcon={<ArrowDownCircle className="icon-sm" strokeWidth={1.75} aria-hidden />}
+              onClick={onInstallUpdate}
+            >
+              {t("Update to {p0}", { p0: `v${status.latestVersion}` })}
+            </Button>
+          ) : null}
+          {canManageUpdates ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              loading={checkingUpdates || status.checking === true}
+              disabled={busy}
+              startIcon={<RefreshCw className="icon-sm" strokeWidth={1.75} aria-hidden />}
+              onClick={onCheckUpdates}
+            >
+              {t("Check for updates")}
+            </Button>
+          ) : null}
+        </div>
+      </Row>
+      <Row
+        id="bykit-auto-update"
+        label={t("Automatically update bykit")}
+        info={t(
+          "When on, the Host installs verified bykit updates in the background. When off, it checks for new releases and lets you update here.",
+        )}
+        feedback={
+          autoUpdateError ? (
+            <SettingsFeedback state="error" details={autoUpdateError}>
+              {t("Could not save changes")}
+            </SettingsFeedback>
+          ) : undefined
+        }
+      >
+        <Toggle
+          label={t("Automatically update bykit")}
+          on={autoUpdate}
+          disabled={!canEditAutoUpdate || savingAutoUpdate}
+          onChange={onToggleAutoUpdate}
+        />
       </Row>
     </Group>
   );

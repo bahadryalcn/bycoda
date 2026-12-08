@@ -12,6 +12,24 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
+// ureq keys each agent's connections by origin. Separate agents prevent a
+// connection established under one pin from being reused under another.
+pub(crate) fn pinned_agent(pin: &str) -> Result<ureq::Agent, String> {
+    static POOLS: Mutex<Vec<(String, Moment, ureq::Agent)>> = Mutex::new(Vec::new());
+    let mut pools = POOLS.lock().unwrap_or_else(PoisonError::into_inner);
+    let now = Moment::now();
+    pools.retain(|(_, created, _)| !created.expired_at(now));
+    if let Some((_, _, agent)) = pools.iter().find(|(key, _, _)| key == pin) {
+        return Ok(agent.clone());
+    }
+    let agent = super::pinned_tls::ureq_agent(Some(pin), super::DEFAULT_RPC_TIMEOUT)?;
+    if pools.len() == 16 {
+        pools.remove(0);
+    }
+    pools.push((pin.to_owned(), now, agent.clone()));
+    Ok(agent)
+}
+
 /// Well under the Host's idle limit, so no pooled connection reaches it.
 const MAX_POOL_AGE: Duration = Duration::from_secs(45);
 

@@ -442,3 +442,15 @@ it("does not double-count a working session when Windows path casing or slashes 
   expect(tab?.textContent).toContain("1");
   expect(tab?.textContent).not.toContain("2");
 });
+
+it("shows the Organize with AI action for both local and remote projects", async () => {
+  props.onOrganizeWithAi = vi.fn();
+  props.lastSessionsOpen = false;
+  props.cwd = "/workspace/project";
+  await render();
+  expect(container.querySelector("[data-organize-with-ai]")).not.toBeNull();
+
+  props.cwd = "remote://env-host/srv/project";
+  await render();
+  expect(container.querySelector("[data-organize-with-ai]")).not.toBeNull();
+});

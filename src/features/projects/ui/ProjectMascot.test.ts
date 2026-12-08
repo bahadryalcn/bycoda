@@ -3,8 +3,34 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ProjectMascot } from "./ProjectMascot";
 
-describe("code-art project icon", () => {
-  it("reuses the code glyph artwork with semantic metadata and its own color", () => {
+describe("project icon renderer", () => {
+  it("renders a unique WCAG-readable monogram automatically when no explicit sigil is set", () => {
+    const html = renderToStaticMarkup(createElement(ProjectMascot, { project: "pf-api" }));
+    expect(html).toContain('data-project-monogram="PA"');
+    expect(html).toContain('data-project-icon="monogram:PA"');
+    expect(html).toContain("<text");
+    expect(html).toContain("clipPath");
+    expect(html).not.toContain("<use");
+    expect(html).not.toContain("bycoda-sigil-active");
+  });
+
+  it("keeps explicit color overrides and separate SVG clip references on monograms", () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        "div",
+        null,
+        createElement(ProjectMascot, { project: "one", color: "#123456" }),
+        createElement(ProjectMascot, { project: "two", color: "#654321" }),
+      ),
+    );
+    expect(html).toContain('data-project-color="#123456"');
+    expect(html).toContain('data-project-color="#654321"');
+    const ids = [...html.matchAll(/<clipPath id="([^"]+)"/g)].map((match) => match[1]);
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) expect(html).toContain(`url(#${id})`);
+  });
+
+  it("reuses the code glyph artwork when an explicit sigil name or sigil variant is passed", () => {
     const html = renderToStaticMarkup(
       createElement(ProjectMascot, { project: "web", name: "weave" }),
     );
@@ -14,22 +40,13 @@ describe("code-art project icon", () => {
     expect(html).toContain("clipPath");
     expect(html).toContain("#60a5fa");
     expect(html).not.toContain("bycoda-sigil-active");
-  });
-  it("keeps project color overrides and separate SVG clip references", () => {
-    const html = renderToStaticMarkup(
-      createElement(
-        "div",
-        null,
-        createElement(ProjectMascot, { project: "one", color: "#123456" }),
-        createElement(ProjectMascot, { project: "two", color: "#654321" }),
-      ),
+
+    const crewFallback = renderToStaticMarkup(
+      createElement(ProjectMascot, { project: "crew-1", variant: "sigil" }),
     );
-    expect(html).toContain("#123456");
-    expect(html).toContain("#654321");
-    const ids = [...html.matchAll(/<clipPath id="([^"]+)"/g)].map((match) => match[1]);
-    expect(new Set(ids).size).toBe(2);
-    for (const id of ids) expect(html).toContain(`url(#${id})`);
+    expect(crewFallback).toContain("<use");
   });
+
   it("tone gives the symbol a shared ink instead of its palette; color still wins", () => {
     const toned = renderToStaticMarkup(
       createElement(ProjectMascot, { project: "web", name: "weave", tone: "muted" }),
@@ -41,6 +58,6 @@ describe("code-art project icon", () => {
       createElement(ProjectMascot, { project: "web", tone: "muted", color: "#123456" }),
     );
     expect(colored).not.toContain("data-tone");
-    expect(colored).toContain("#123456");
+    expect(colored).toContain('data-project-color="#123456"');
   });
 });

@@ -181,3 +181,65 @@ it("keeps the rejected delivery out of the queue card and retains named icon act
     clearDeliveryProgress("s1", progress);
   }
 });
+
+it("edits a queued message inline in the composer with Save and Cancel and restores the stashed draft", async () => {
+  const onEditQueuedMessage = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  const onQueuedMessageEditingChange = vi.fn();
+  const onStop = vi.fn();
+  await renderQueue({
+    busy: true,
+    onStop,
+    onEditQueuedMessage,
+    onQueuedMessageEditingChange,
+    queuedMessages: [{ id: "q1", text: "queued original", attachments: [] }],
+  });
+
+  const textarea = container.querySelector<HTMLTextAreaElement>("textarea")!;
+  await act(async () => {
+    textarea.value = "draft in progress";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('button[aria-label="Edit queued message"]')!.click();
+  });
+  expect(container.querySelector("[data-composer-editing-queued]")).not.toBeNull();
+  expect(container.querySelector('[data-queue-editing="true"]')).not.toBeNull();
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  expect(textarea.value).toBe("queued original");
+  expect(onQueuedMessageEditingChange).toHaveBeenLastCalledWith("q1");
+
+  // Escape cancels queued edit instead of stopping the busy turn, and restores the stashed draft.
+  await act(async () => {
+    textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(onStop).not.toHaveBeenCalled();
+  expect(container.querySelector("[data-composer-editing-queued]")).toBeNull();
+  expect(textarea.value).toBe("draft in progress");
+  expect(onQueuedMessageEditingChange).toHaveBeenLastCalledWith();
+
+  // Re-enter edit, modify, fail first save (stays in edit mode), then succeed on second save.
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('button[aria-label="Edit queued message"]')!.click();
+  });
+  await act(async () => {
+    textarea.value = "queued updated";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  const saveButton = () =>
+    [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        "[data-composer-queued-edit-actions] button",
+      ),
+    ].find((b) => b.textContent?.includes("Save"))!;
+
+  await act(async () => saveButton().click());
+  expect(container.querySelector("[data-composer-editing-queued]")).not.toBeNull();
+  expect(textarea.value).toBe("queued updated");
+
+  await act(async () => saveButton().click());
+  expect(onEditQueuedMessage).toHaveBeenLastCalledWith("q1", "queued updated", []);
+  expect(container.querySelector("[data-composer-editing-queued]")).toBeNull();
+  expect(textarea.value).toBe("draft in progress");
+});

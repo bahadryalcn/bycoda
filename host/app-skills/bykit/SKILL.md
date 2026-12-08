@@ -9,12 +9,10 @@ Compact, paged CLI bundled on `PATH` for all sessions. Run `bykit <cmd> --help` 
 
 ## When to use `bykit` vs. native tools
 
-- **1-2 small files**: keep native `Read` / `Edit` tools (zero overhead).
-- **3+ related files or bulk rewrites**: apply one atomic `bykit edit` patch via stdin instead of many sequential single-file edits.
-- **Multi-file reads, AST & search**: use `bykit map`, `bykit find`, `bykit read a.ts:1-80 b.ts:1-60`, `--outline`, `--symbol`, `refs`, `deps`.
 - **Tests, builds & diffs**: use `bykit run -- <cmd>` (errors first, full log path, real exit code) instead of piping through `| tail` or `| grep`, and `bykit diff`.
+- **Code exploration & structural queries**: use `bykit map`, `bykit symbol`, `bykit refs`, `bykit deps`, `bykit find`, and `bykit read a.ts:1-80 b.ts:1-60` / `--outline` / `--symbol`.
 - **Structured data & local dev**: use `bykit json`, `bykit sql`, `bykit env`, `bykit port`, `bykit wait`, `bykit http`, `bykit serve`.
-- **Never write files via python, node, sed, or shell scripts** — use native edits or `bykit edit` / `bykit replace` so LF/CRLF, BOM, and UTF-8 stay intact.
+- **File edits**: use your harness's native file tools when available; `bykit edit` (atomic multi-file stdin patch) and `bykit replace` (dry-run bulk replace) are available when helpful. On Windows, editing existing files via ad-hoc scripts can corrupt CRLF/LF, BOM, or UTF-8.
 
 ## Atomic multi-file `bykit edit` grammar
 

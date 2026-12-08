@@ -692,6 +692,7 @@ pub fn run() {
             remote::account_routes::remote_learn_account_routes,
             remote::account_routes::remote_set_disabled_machines,
             remote::account_pairing::remote_pair_account,
+            remote::account_pairing::remote_pair_connect,
             remote_routes::remote_machine_route_settings,
             remote_routes::remote_machine_route_check,
             remote::remote_ssh_poll,

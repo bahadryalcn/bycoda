@@ -37,7 +37,7 @@ type Props = {
   compact?: boolean;
   children?: ReactNode;
   onCwdChange: (path: string) => void;
-  /** Offers "No project" while a project is selected. */
+  /** Offers "Standalone chats" while a project is selected. */
   onSelectNoProject?: () => void;
   onNewTerminal?: () => void;
   onClose?: () => void;
@@ -151,7 +151,7 @@ export function CwdPicker({
     });
   if (onSelectNoProject && inProject) {
     if (items.length > 0) items.push({ kind: "sep" });
-    items.push({ kind: "item", id: NO_PROJECT_ID, label: t("No project") });
+    items.push({ kind: "item", id: NO_PROJECT_ID, label: t("Standalone chats") });
   }
   if (onNewTerminal)
     items.push(
@@ -185,7 +185,7 @@ export function CwdPicker({
         motion="none"
         type="button"
         tooltip={inProject ? cwd : undefined}
-        aria-label={inProject ? t("Project {p0}", { p0: label }) : t("No project")}
+        aria-label={inProject ? t("Project {p0}", { p0: label }) : t("Standalone chats")}
         selected={open}
         expanded={chevron ? open : undefined}
         aria-expanded={open}
@@ -215,7 +215,7 @@ export function CwdPicker({
               tone="inherit"
               className={inProject && !compact ? "font-mono" : undefined}
             >
-              {inProject ? displayLabel : t("No project")}
+              {inProject ? displayLabel : t("Standalone chats")}
             </Text>
           </>
         )}

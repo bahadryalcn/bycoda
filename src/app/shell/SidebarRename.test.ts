@@ -638,7 +638,7 @@ describe("sidebar session bulk actions", () => {
     act(() => render());
     expect(bar()).toBeNull();
     act(() =>
-      container.querySelector<HTMLElement>('[data-session-tools] [aria-label="View"]')!.click(),
+      container.querySelector<HTMLElement>('[data-session-tools] [aria-label="Layout"]')!.click(),
     );
     act(() =>
       [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]

@@ -6,6 +6,7 @@ import { Button } from "../../../shared/ui/Button";
 import { RefreshCw, Settings } from "../../../shared/ui/icons";
 import { Popover } from "../../../shared/ui/Popover";
 import {
+  DEFAULT_PROVIDER_ACCOUNT_ID,
   providerAccountLabel,
   providerAccounts,
   subscribeProviderAccounts,
@@ -131,13 +132,27 @@ export function ModelPanel({
     defaultMark && defaultMark.value.harness === accountHarness
       ? defaultMark.value.accountId
       : undefined;
+  const hostProfiles =
+    accountHarness && source.accounts
+      ? source.accounts[accountHarness as keyof ModelAccountCatalog]
+      : undefined;
+  const resolvedMarkedAccountId =
+    hostProfiles && markedAccountId === DEFAULT_PROVIDER_ACCOUNT_ID
+      ? (hostProfiles.find((account) => account.isDefault)?.id ??
+        (hostProfiles.some(
+          (account) =>
+            account.id !== DEFAULT_PROVIDER_ACCOUNT_ID && account.isDefault !== undefined,
+        )
+          ? undefined
+          : markedAccountId))
+      : markedAccountId;
   // A hidden duplicate profile marks the listed account with the same sign-in instead.
   const defaultAccountId =
-    markedAccountId && !shownAccounts.some((account) => account.id === markedAccountId)
-      ? (source.accounts?.[accountHarness as keyof ModelAccountCatalog]?.find(
-          (account) => account.id === markedAccountId,
-        )?.duplicateOf ?? markedAccountId)
-      : markedAccountId;
+    resolvedMarkedAccountId &&
+    !shownAccounts.some((account) => account.id === resolvedMarkedAccountId)
+      ? (hostProfiles?.find((account) => account.id === resolvedMarkedAccountId)?.duplicateOf ??
+        resolvedMarkedAccountId)
+      : resolvedMarkedAccountId;
 
   const pickAccount = (id: string) => {
     onAccountListOpen(false);

@@ -41,6 +41,7 @@ import { LINEAR_CHANGE_EVENT } from "../model/linear";
 import { JIRA_CHANGE_EVENT } from "../model/jira";
 import { GITLAB_CHANGE_EVENT } from "../model/gitlab";
 import { AZUREDEVOPS_CHANGE_EVENT } from "../model/azureDevOps";
+import { saveExperimentalFeature } from "../../settings/public/experimentalFeatures";
 
 type Deferred<T> = {
   promise: Promise<T>;
@@ -94,6 +95,10 @@ describe("useProviderConnections", () => {
     });
 
   beforeEach(() => {
+    localStorage.clear();
+    saveExperimentalFeature("inbox-linear", true);
+    saveExperimentalFeature("inbox-gitlab", true);
+    saveExperimentalFeature("inbox-azuredevops", true);
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     for (const mock of statusMocks) mock.mockReset();
     renders = [];
@@ -104,7 +109,28 @@ describe("useProviderConnections", () => {
 
   afterEach(async () => {
     await act(async () => root.unmount());
+    localStorage.clear();
     vi.unstubAllGlobals();
+  });
+
+  it("skips disabled experimental provider checks when their flags are off", async () => {
+    localStorage.clear();
+    githubStatus.mockResolvedValueOnce(status(true));
+    jiraConnected.mockResolvedValueOnce(status(true));
+    await mount();
+    await settle();
+    expect(githubStatus).toHaveBeenCalledTimes(1);
+    expect(jiraConnected).toHaveBeenCalledTimes(1);
+    expect(linearConnected).not.toHaveBeenCalled();
+    expect(gitlabConnected).not.toHaveBeenCalled();
+    expect(azureDevOpsConnected).not.toHaveBeenCalled();
+    expect(view.connections).toEqual({
+      github: true,
+      jira: true,
+      linear: false,
+      gitlab: false,
+      azuredevops: false,
+    });
   });
 
   it("hands the newest read to the persist callback, not a dropped older one", async () => {

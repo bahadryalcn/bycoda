@@ -1,5 +1,8 @@
 import { useRef } from "react";
-import { canRunHarnessTextPrompt } from "../../../../../integrations/harness";
+import {
+  canAttachTextPromptImage,
+  canRunHarnessTextPrompt,
+} from "../../../../../integrations/harness";
 import { t } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
 import { Sparkles } from "../../../../../shared/ui/icons";
@@ -12,7 +15,9 @@ import type { ThemeSuggestion } from "../../../model/themeSuggestions";
 import type { ThemeBackgroundMode } from "../../../model/themeSuggestionFields";
 import { useInstalledFonts } from "../../../model/installedFonts";
 import { startAppearanceJob, type AppearanceJobView } from "../../../runtime/appearanceJobs";
+import type { LookCalibrationRecord } from "../../../runtime/deliverAppearanceJob";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
+import { renderLookCompositeJpeg } from "./lookCompositeRenderer";
 import { ThemeReviewPreview } from "./ThemeReviewPreview";
 import { DEFAULT_THEME_BACKGROUND_MODE, useGeneratorState } from "./themeGeneratorSession";
 import { currentAppearanceForModel, type BackgroundImageProvider } from "./themeSuggestionRequest";
@@ -26,6 +31,9 @@ export function ThemeReview({
   active,
   applied,
   imageDrawing,
+  polishing = false,
+  imageSrc,
+  calibration,
   onChangeImage,
   onChangeLiveBackground,
   onApply,
@@ -37,6 +45,9 @@ export function ThemeReview({
   active: AppearanceJobView | undefined;
   applied: boolean;
   imageDrawing: boolean;
+  polishing?: boolean;
+  imageSrc?: string | null;
+  calibration?: LookCalibrationRecord;
   onChangeImage: () => void;
   onChangeLiveBackground: () => void;
   onApply: () => void;
@@ -51,17 +62,20 @@ export function ThemeReview({
   const [feedback, setFeedback] = useGeneratorState("reviewFeedback", "");
   const [captureError, setCaptureError] = useGeneratorState("reviewCaptureError", false);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const vision = choice.harness === "codex" || choice.harness === "claude";
+  const vision = canAttachTextPromptImage(choice.harness);
   const supported = canRunHarnessTextPrompt(choice.harness);
-  const submit = () => {
+  const submit = async () => {
     if (active || !supported) return;
     let preview: string | undefined;
     if (vision) {
       try {
-        const encoded = canvas.current?.toDataURL("image/jpeg", 0.82);
-        if (!encoded?.startsWith("data:image/jpeg;base64,"))
-          throw new Error("Preview image is unavailable");
-        preview = encoded.slice("data:image/jpeg;base64,".length);
+        preview = await renderLookCompositeJpeg(look, appearance, imageSrc);
+        if (!preview) {
+          const encoded = canvas.current?.toDataURL("image/jpeg", 0.8);
+          if (!encoded?.startsWith("data:image/jpeg;base64,"))
+            throw new Error("Preview image is unavailable");
+          preview = encoded.slice("data:image/jpeg;base64,".length);
+        }
       } catch {
         setCaptureError(true);
         return;
@@ -80,7 +94,12 @@ export function ThemeReview({
         ...(backgroundMode === "auto" || backgroundMode === "image" ? { imageProvider } : {}),
         currentLook: currentAppearanceForModel(backgroundMode),
         installedFonts: { all: fonts.all, monospace: fonts.monospace },
-        review: { candidate: look, ...(preview ? { preview } : {}), feedback: feedback.trim() },
+        review: {
+          candidate: look,
+          ...(preview ? { preview } : {}),
+          ...(calibration?.stats ? { backdrop: calibration.stats } : {}),
+          feedback: feedback.trim(),
+        },
       },
       { revisionOf: { batch }, backgroundMode },
     );
@@ -89,16 +108,27 @@ export function ThemeReview({
     <div className="theme-review" data-theme-review>
       <SectionLabel
         actions={
-          <InfoTooltip label={t("AI review")}>
-            {vision
-              ? t("The model receives this sample image and its appearance settings.")
-              : t("The selected provider reviews appearance settings without the sample image.")}
-          </InfoTooltip>
+          <>
+            {polishing ? (
+              <StatusText tone="running">{t("Polishing look…")}</StatusText>
+            ) : calibration?.autoRefined ? (
+              <StatusText tone="done">{t("Verified for this background")}</StatusText>
+            ) : calibration?.adjustments.length ? (
+              <InfoTooltip label={t("Tuned for this background")}>
+                {calibration.adjustments.join(" · ")}
+              </InfoTooltip>
+            ) : null}
+            <InfoTooltip label={t("AI review")}>
+              {vision
+                ? t("The model receives this sample image and its appearance settings.")
+                : t("The selected provider reviews appearance settings without the sample image.")}
+            </InfoTooltip>
+          </>
         }
       >
         {look.name}
       </SectionLabel>
-      <ThemeReviewPreview appearance={appearance} look={look} canvas={canvas} />
+      <ThemeReviewPreview appearance={appearance} look={look} canvas={canvas} imageSrc={imageSrc} />
       <TextareaField
         label={t("Refinement notes (optional)")}
         value={feedback}
@@ -138,7 +168,7 @@ export function ThemeReview({
               ? t("Choose a model that supports text actions to create a design.")
               : undefined
           }
-          onClick={submit}
+          onClick={() => void submit().catch(console.error)}
         >
           {vision ? t("Review and refine preview") : t("Review and refine settings")}
         </Button>

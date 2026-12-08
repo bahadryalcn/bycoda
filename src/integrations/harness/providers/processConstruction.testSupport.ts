@@ -179,6 +179,7 @@ export const processConstructions = {
         requireOriginal(handle);
         operations.push({ kind: "invalidate", handle, args: [reason] });
       },
+      lastChildSpawnMetrics: () => undefined,
     };
     for (const [name, kind] of [
       ["spawnChild", "spawn"],

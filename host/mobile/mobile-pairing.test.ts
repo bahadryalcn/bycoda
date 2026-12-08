@@ -818,3 +818,19 @@ it("requires a valid proof key to redeem and binds a retry to the same key", asy
   );
   expect(issueDevice).toHaveBeenCalledOnce();
 });
+
+it("forwards an explicit readAllFiles choice from desktop pairing creation to device issuance", async () => {
+  const { manager, owner, issueDevice, redeem } = setup();
+  const ticket = await manager.create(owner, { kind: "desktop", readAllFiles: false });
+  await manager.redeem({ ...redeem(ticket), deviceName: "Studio PC" });
+  expect(issueDevice).toHaveBeenCalledExactlyOnceWith(
+    "Studio PC",
+    "desktop",
+    PROOF_BINDING,
+    undefined,
+    { readAllFiles: false },
+  );
+  await expect(manager.create(owner, { kind: "desktop", readAllFiles: "yes" })).rejects.toThrow(
+    "Invalid file access permission.",
+  );
+});

@@ -9,12 +9,10 @@ import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
 import { noteSourceProject, type NoteCardMeta } from "../notes";
 import { projectKey } from "../../../shared/lib/paths";
 import {
-  resolveTabGroupColor,
-  resolveTabGroupMascot,
+  resolveExplicitTabGroupColor,
   useResolvedTabGroupLogo,
   useTabGroupColors,
   useTabGroupCustomColors,
-  useTabGroupMascots,
 } from "../../workspace/model/tabGroups";
 
 type Props = {
@@ -26,7 +24,6 @@ type Props = {
 export function NoteMiniCard({ card, onDismiss, embedded = false }: Props) {
   useLocale();
   const logos = useTabGroupLogos();
-  const mascots = useTabGroupMascots();
   const colors = useTabGroupColors();
   const customColors = useTabGroupCustomColors();
   const project = noteSourceProject(card.sourceCwd);
@@ -34,9 +31,8 @@ export function NoteMiniCard({ card, onDismiss, embedded = false }: Props) {
   // Hooks run for every card; with no source project the empty key resolves to no logo.
   const resolvedLogo = useResolvedTabGroupLogo(key ?? "", logos);
   const logoPath = key ? resolvedLogo : null;
-  const mascotName = key ? resolveTabGroupMascot(key, mascots) : null;
   const mascotColor =
-    key && project ? resolveTabGroupColor(key, colors, customColors, project) : undefined;
+    key && project ? resolveExplicitTabGroupColor(key, colors, customColors) : undefined;
 
   // Same identity as the session notes panel: file mark, title, project.
   const inner = (
@@ -71,12 +67,7 @@ export function NoteMiniCard({ card, onDismiss, embedded = false }: Props) {
                   imageClassName="size-3.5"
                 />
               ) : (
-                <ProjectMascot
-                  project={project}
-                  color={mascotColor}
-                  name={mascotName}
-                  className="size-3 shrink-0"
-                />
+                <ProjectMascot project={project} color={mascotColor} className="size-3 shrink-0" />
               )}
               <Text size="inherit" tone="inherit" wrap="anywhere" className="min-w-0">
                 {project}

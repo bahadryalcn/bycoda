@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
+import { Checkbox } from "../../../shared/ui/Checkbox";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Text } from "../../../shared/ui/Text";
@@ -12,7 +13,12 @@ type Request = {
   confirmLabel: string;
   cancelLabel: string;
   pendingLabel: string;
-  onConfirm: () => Promise<unknown>;
+  option?: {
+    label: string;
+    description?: string;
+    defaultChecked: boolean;
+  };
+  onConfirm: (optionChecked: boolean) => Promise<unknown>;
 };
 type Live = { id: number; request: Request; resolve: (approved: boolean) => void };
 
@@ -65,6 +71,7 @@ function PhoneApprovalDialog({
 }) {
   const t = useT();
   const [pending, setPending] = useState(false);
+  const [checked, setChecked] = useState(request.option?.defaultChecked ?? false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const allow = async () => {
@@ -73,7 +80,7 @@ function PhoneApprovalDialog({
     setPending(true);
     setError(null);
     try {
-      await request.onConfirm();
+      await request.onConfirm(checked);
       if (current()) onSettle(true);
     } catch (cause) {
       if (current()) {
@@ -118,6 +125,16 @@ function PhoneApprovalDialog({
       <Text as="p" wrap="anywhere">
         {request.message}
       </Text>
+      {request.option ? (
+        <Checkbox
+          className="mt-3"
+          label={request.option.label}
+          description={request.option.description}
+          checked={checked}
+          disabled={pending}
+          onChange={(event) => setChecked(event.target.checked)}
+        />
+      ) : null}
       {error ? (
         <InlineError details={error}>{t("Could not complete this action.")}</InlineError>
       ) : null}

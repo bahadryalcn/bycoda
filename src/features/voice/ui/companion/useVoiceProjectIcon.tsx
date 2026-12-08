@@ -3,13 +3,11 @@ import { projectDisplayNameFrom, useProjectLabels } from "../../../projects/publ
 import { useTabGroupLogos } from "../../../projects/public/useTabGroupLogos";
 import { ProjectOptionIcon } from "../../../projects/public/ProjectOptionIcon";
 import {
-  resolveTabGroupColor,
-  resolveTabGroupMascot,
+  resolveExplicitTabGroupColor,
   useTabGroupColors,
   useTabGroupCustomColors,
-  useTabGroupMascots,
 } from "../../../workspace/public/tabGroups";
-import { projectKey, projectName } from "../../../../shared/lib/paths";
+import { projectKey } from "../../../../shared/lib/paths";
 
 /** Project icon and display name for a path, as the project picker and the work list show them. */
 export function useVoiceProjectIdentity(): {
@@ -20,19 +18,17 @@ export function useVoiceProjectIdentity(): {
   const logos = useTabGroupLogos();
   const colors = useTabGroupColors();
   const customColors = useTabGroupCustomColors();
-  const mascots = useTabGroupMascots();
   return {
     name: (path) => projectDisplayNameFrom(path, labels),
     icon: (path) => {
-      const seed = projectName(path);
+      const displayName = projectDisplayNameFrom(path, labels);
       const key = projectKey(path);
       return (
         <ProjectOptionIcon
           project={key}
-          seed={seed}
+          seed={displayName}
           logos={logos}
-          mascot={resolveTabGroupMascot(key, mascots)}
-          color={resolveTabGroupColor(key, colors, customColors, seed)}
+          color={resolveExplicitTabGroupColor(key, colors, customColors)}
         />
       );
     },

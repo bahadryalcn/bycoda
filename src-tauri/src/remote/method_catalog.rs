@@ -174,6 +174,7 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "devices.paired"
             | "devices.revokeOther"
             | "devices.setManagement"
+            | "devices.setFileAccess"
             | "devices.applyRecovery"
             | "host.access.read"
             | "devices.boot"
@@ -190,6 +191,8 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "mobile.access.status"
             | "mobile.access.enable"
             | "mobile.access.disable"
+            | "desktop.access.status"
+            | "desktop.access.setEnabled"
             | "tunnels.status"
             | "tunnels.start"
             | "tunnels.stop"
@@ -437,6 +440,8 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "decisionModels.sources.evaluate"
             | "host.settings.get"
             | "host.settings.save"
+            | "bykit.update.check"
+            | "bykit.update.install"
             // Owner RPCs the Host answers by name (no dot or a different spelling), also for a
             // remote project: ACP agent settings and the handoff archive of a conversation.
             | "generic_acp_list"

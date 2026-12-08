@@ -163,6 +163,7 @@ export class AppearanceJobs {
         prompt: params.prompt,
         ...(params.kind === "image" ? { imageProvider: params.imageProvider ?? "codex" } : {}),
         ...(params.review ? { revision: true } : {}),
+        ...(params.review?.auto ? { autoRefine: true } : {}),
         status: fenced ? "cancelled" : "running",
         startedAt,
       },

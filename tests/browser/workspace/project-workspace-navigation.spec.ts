@@ -85,7 +85,7 @@ test("No project stays beside All sessions when Projects collapses", async ({ pa
   await page.goto("/tests/browser/workspace/project-workspace-navigation.html?layout=1");
   await page.emulateMedia({ reducedMotion: "reduce" });
   const rail = page.locator('[data-side-pane="rail"]');
-  const row = rail.getByRole("button", { name: "No project", exact: true });
+  const row = rail.getByRole("button", { name: "Standalone chats", exact: true });
   const projects = rail.getByRole("button", { name: "Projects", exact: true });
   const allSessions = rail
     .locator("[data-rail-section-header]")
@@ -93,7 +93,7 @@ test("No project stays beside All sessions when Projects collapses", async ({ pa
   await expect(row).toBeVisible();
   await expect(allSessions.or(row).or(projects)).toHaveText([
     /All sessions/,
-    "No project",
+    "Standalone chats",
     "Projects",
   ]);
   await projects.click();
@@ -113,6 +113,62 @@ test("No project stays beside All sessions when Projects collapses", async ({ pa
       await expect(row).toBeInViewport();
       await rail.screenshot({
         path: testInfo.outputPath(`rail-${theme}-${width}.png`),
+      });
+    }
+  }
+});
+
+test("empty and collapsed project rail keeps project add actions visible across themes", async ({
+  page,
+}, testInfo) => {
+  await page.goto(
+    "/tests/browser/workspace/project-workspace-navigation.html?layout=1&empty-projects=1",
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const rail = page.locator('[data-side-pane="rail"]');
+  const headerAdd = rail.getByRole("button", { name: "Open project", exact: true });
+  const starter = rail.locator("[data-project-empty-starter]");
+  await expect(headerAdd).toBeVisible();
+  await expect(headerAdd).toHaveCSS("opacity", "1");
+  await expect(starter).toBeVisible();
+  await expect(starter).toContainText("No projects yet");
+
+  await starter.locator('[data-split-part="primary"]').click();
+  await expect(page.getByLabel("Selected live session")).toHaveText("open-project");
+
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(starter).toBeInViewport();
+      const starterBox = (await starter.boundingBox())!;
+      const menuBox = (await starter.locator('[data-split-part="menu"]').boundingBox())!;
+      expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(starterBox.x + starterBox.width + 1);
+      await rail.screenshot({
+        path: testInfo.outputPath(`empty-rail-${theme}-${width}.png`),
+      });
+    }
+  }
+
+  // Collapse Projects: the split button stays reachable below the collapsed headers.
+  const projects = rail.getByRole("button", { name: "Projects", exact: true });
+  await projects.click();
+  await expect(projects).toHaveAttribute("aria-expanded", "false");
+  const collapsedAdd = rail.locator("[data-project-collapsed-add]");
+  await expect(collapsedAdd).toBeVisible();
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(collapsedAdd).toBeInViewport();
+      await rail.screenshot({
+        path: testInfo.outputPath(`collapsed-empty-rail-${theme}-${width}.png`),
       });
     }
   }
@@ -655,39 +711,13 @@ test("rail appearance keeps compact five-column icons and applies independent tr
     .getByRole("menuitem", { name: "Appearance", exact: true })
     .click();
   const menu = page.getByRole("dialog", { name: "Appearance", exact: true });
-  const icons = menu.getByRole("radiogroup", { name: "Project icons", exact: true });
-  const iconScroller = icons.locator("..");
-  await expect(iconScroller).toHaveCSS("max-height", "176px");
-  const grid = icons;
-  expect(
-    await grid.evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ")),
-  ).toHaveLength(5);
-  const choices = grid.getByRole("radio");
-  // Read one animation frame so popover motion cannot separate the row samples.
-  const [firstRow, lastInFirstRow, secondRow] = await choices.evaluateAll((nodes) =>
-    [0, 4, 5].map((index) => {
-      const { y, height } = nodes[index].getBoundingClientRect();
-      return { y, height };
-    }),
-  );
-  expect(lastInFirstRow.y).toBeCloseTo(firstRow.y, 1);
-  expect(secondRow.y).toBeGreaterThanOrEqual(firstRow.y + firstRow.height);
+  await expect(menu.getByRole("radiogroup", { name: "Project icons", exact: true })).toHaveCount(0);
+  const iconPreview = menu.locator("[data-project-icon-preview] svg[data-project-monogram]");
+  await expect(iconPreview).toBeVisible();
   const iconHeading = await menu.getByText("Project icon", { exact: true }).boundingBox();
-  const automatic = await menu
-    .getByRole("button", { name: "Use automatic project icon", exact: true })
-    .boundingBox();
   expect(iconHeading!.width).toBeGreaterThan(50);
-  expect(automatic!.x).toBeGreaterThanOrEqual(iconHeading!.x + iconHeading!.width);
-  expect(await iconScroller.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
   await menu.getByLabel("Color 7", { exact: true }).click();
-  const swatchColor = await menu
-    .getByLabel("Color 7", { exact: true })
-    .locator("span")
-    .evaluate((node) => getComputedStyle(node).backgroundColor);
-  await expect(menu.locator("[data-project-icon-picker] > div").first().locator("svg")).toHaveCSS(
-    "color",
-    swatchColor,
-  );
+  await expect(iconPreview).toHaveAttribute("data-project-color", /.+/);
   await menu.getByText("Background colors", { exact: true }).click();
   await menu.getByRole("checkbox", { name: "Group header", exact: true }).check();
   const visibility = menu.getByRole("slider").first();

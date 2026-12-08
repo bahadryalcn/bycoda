@@ -5,7 +5,11 @@ import { Text } from "../../../shared/ui/Text";
 import { Alert } from "../../../shared/ui/Alert";
 import { InboxLoadError } from "./InboxLoadError";
 import { RemoteActivityNotices } from "../../sessions/public/RemoteActivityNotices";
-import { githubRepositoryOptions } from "../model/inboxRepositoryFilters";
+import {
+  defaultGithubHiddenProjects,
+  githubLocalRepositoryOptions,
+  isGithubProjectSelected,
+} from "../model/inboxRepositoryFilters";
 import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { CountBadge } from "../../../shared/ui/CountBadge";
 import { FilterTrigger } from "../../../shared/ui/FilterTrigger";
@@ -73,6 +77,8 @@ import {
 } from "../model/githubTasks";
 import {
   connectableInboxSources,
+  DEFAULT_GITHUB_STATUS_FILTER,
+  effectiveInboxStatus,
   hasActiveInboxFilters,
   jiraActiveFilterCount,
   loadInboxConnections,
@@ -80,6 +86,7 @@ import {
   inboxFetchState,
   loadInboxFilters,
   pruneInboxFilters,
+  sameInboxStatusFilter,
   saveInboxFilters,
   saveInboxConnections,
   DEFAULT_INBOX_FILTERS,
@@ -90,7 +97,7 @@ import {
   type InboxFilters,
   type InboxSource,
 } from "../model/inboxFilters";
-import { projectKey } from "../../../shared/lib/paths";
+import { pathKey, projectKey } from "../../../shared/lib/paths";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { type RecentProject } from "../../projects/model/recents";
@@ -115,13 +122,18 @@ import { inboxAskKey } from "../model/inboxAsk";
 import { InboxDetailBody } from "./InboxDetailBody";
 import { InboxSourceRow } from "./InboxSourceRow";
 import {
-  ENABLED_MESSAGING_PROVIDERS,
+  enabledMessagingProviders,
+  isMessagingProviderEnabled,
   MessagesPanel,
   messagingSources,
   openMessagingSettings,
   useMessagingAccounts,
   type MessagingProvider,
 } from "../../messaging";
+import {
+  isInboxProviderEnabled,
+  useExperimentalFeatures,
+} from "../../settings/public/experimentalFeatures";
 import { inboxProjectOptions, CiRepairProps } from "./InboxPresentation";
 import { InboxCard } from "./InboxCard";
 export { LinkedWorkItemPanel } from "./LinkedWorkItemPanel";
@@ -139,7 +151,6 @@ let rememberedWidth = DEFAULT_WIDTH;
 
 type Props = {
   pullRequestsOnly?: boolean;
-  onPullRequestsOnlyChange?: (value: boolean) => void;
   onOpenProject?: () => void | Promise<unknown>;
   onAsk: (item: InboxItem) => Promise<string>;
   onAskRestart: (item: InboxItem) => Promise<string>;
@@ -163,7 +174,6 @@ type Props = {
 
 export function InboxView({
   pullRequestsOnly = false,
-  onPullRequestsOnlyChange,
   onOpenProject,
   onAsk,
   onAskRestart,
@@ -183,6 +193,8 @@ export function InboxView({
   onOpenIntegrations,
 }: Props) {
   useLocale();
+  useExperimentalFeatures();
+  const enabledMessaging = enabledMessagingProviders();
   // Inside the workspace the tool switcher takes the title place.
   const toolNavigation = useContext(ToolNavigationContext)?.active != null;
   const [discussionOpen, setDiscussionOpen] = useState(false);
@@ -267,7 +279,7 @@ export function InboxView({
     source,
     onScopeChange: () => setRefresh((value) => value + 1),
   });
-  const messaging = useMessagingAccounts(!pullRequestsOnly);
+  const messaging = useMessagingAccounts(!pullRequestsOnly && enabledMessaging.length > 0);
   const [messagingChosen, setMessagingChosen] = useRetainedState<MessagingProvider | null>(
     `${viewStateKey}:messaging`,
     null,
@@ -338,7 +350,7 @@ export function InboxView({
   const projects = useMemo(() => inboxProjectsForRail(recents, cwd), [cwd, recents]);
   const projectOptions = useMemo(() => inboxProjectOptions(projects, logos), [logos, projects]);
   const isGithubSource = source === "github";
-  const activeFilters = useMemo(
+  const prunedFilters = useMemo(
     () =>
       pruneInboxFilters(
         isGithubSource ? { ...filters, hiddenKinds: [] } : filters,
@@ -346,15 +358,55 @@ export function InboxView({
       ),
     [filters, projects, isGithubSource],
   );
+  // Before the user picks GitHub repositories explicitly, select 1 local repository by default.
+  const githubRepoChoices = githubLocalRepositoryOptions(projects);
+  const projectKeys = useMemo(
+    () => new Set(projects.map((project) => pathKey(project.path))),
+    [projects],
+  );
+  const defaultGithubScope =
+    isGithubSource &&
+    !prunedFilters.githubProjectsCustomized &&
+    !prunedFilters.hiddenProjects.some(
+      (path) => path.startsWith("github:") || projectKeys.has(pathKey(path)),
+    );
+  const defaultGithubHidden = defaultGithubScope
+    ? defaultGithubHiddenProjects(projects, githubRepoChoices)
+    : [];
+  const activeFilters = useMemo(
+    () =>
+      defaultGithubScope && defaultGithubHidden.length > 0
+        ? {
+            ...prunedFilters,
+            hiddenProjects: [...prunedFilters.hiddenProjects, ...defaultGithubHidden],
+          }
+        : prunedFilters,
+    [prunedFilters, defaultGithubScope, defaultGithubHidden],
+  );
+  const collectionProjects = useMemo(
+    () =>
+      isGithubSource
+        ? projects.filter((project) =>
+            isGithubProjectSelected(project.path, activeFilters.hiddenProjects),
+          )
+        : projects,
+    [isGithubSource, projects, activeFilters.hiddenProjects],
+  );
   const listScope = `${viewStateKey}:${JSON.stringify([source, githubKind, activeFilters, jiraScope, linearScope])}`;
+  const filtersForBadge = defaultGithubScope
+    ? { ...activeFilters, hiddenProjects: [] }
+    : activeFilters;
   const filtersActive =
     codeScopes.hidden.length > 0 ||
-    hasActiveInboxFilters(activeFilters, source, linearHiddenTeamIds, jiraHiddenProjectIds);
+    hasActiveInboxFilters(filtersForBadge, source, linearHiddenTeamIds, jiraHiddenProjectIds);
   // One count per narrowed dimension (assignment, scope, kind, time, status); the same
   // dimensions the filter menu's own "Clear filters" resets.
+  const effectiveStatus = effectiveInboxStatus(activeFilters, source);
   const statusFiltered = isTrackerSource(source)
-    ? activeFilters.status.open || activeFilters.status.closed
-    : Object.values(activeFilters.status).some(Boolean);
+    ? effectiveStatus.open || effectiveStatus.closed
+    : isGithubSource
+      ? !sameInboxStatusFilter(effectiveStatus, DEFAULT_GITHUB_STATUS_FILTER)
+      : Object.values(effectiveStatus).some(Boolean);
   const filterCount =
     (source === "jira" ? jiraActiveFilterCount(activeFilters) : 0) +
     (activeFilters.assignedToMe ? 1 : 0) +
@@ -364,9 +416,11 @@ export function InboxView({
       ? activeFilters.hiddenLinearProjects.length
       : source === "jira"
         ? 0
-        : activeFilters.hiddenProjects.filter(
-            (path) => source === "github" || !path.startsWith("github:"),
-          ).length) > 0
+        : defaultGithubScope
+          ? 0
+          : activeFilters.hiddenProjects.filter(
+              (path) => source === "github" || !path.startsWith("github:"),
+            ).length) > 0
       ? 1
       : 0) +
     (codeScopes.hidden.length > 0 ? 1 : 0) +
@@ -388,7 +442,7 @@ export function InboxView({
     resetFilters();
     setSearchInput("");
   };
-  const fetchState = inboxFetchState(activeFilters);
+  const fetchState = inboxFetchState(activeFilters, source);
   const fetchQuery = useMemo<InboxQuery>(
     () => ({
       assignedToMe: activeFilters.assignedToMe,
@@ -432,13 +486,15 @@ export function InboxView({
   const connectableSources = connectableInboxSources(connections);
   const sourceAvailable = visibleSources.includes(source);
   const noSourcesConnected = visibleSources.length === 0;
-  const messagingTabs = messagingSources(messaging.accounts);
+  const messagingTabs = messagingSources(messaging.accounts).filter((provider) =>
+    isMessagingProviderEnabled(provider),
+  );
   const messagingSource =
     messagingTabs.find((provider) => provider === messagingChosen) ??
     (noSourcesConnected ? (messagingTabs[0] ?? null) : null);
   const connectableMessaging =
     !pullRequestsOnly && messaging.loaded
-      ? ENABLED_MESSAGING_PROVIDERS.filter((provider) => !messagingTabs.includes(provider))
+      ? enabledMessaging.filter((provider) => !messagingTabs.includes(provider))
       : [];
   const connectable = connectableSources.length > 0 || connectableMessaging.length > 0;
   const boardDetailOpen =
@@ -478,7 +534,7 @@ export function InboxView({
   }, [boardDetailOpen, connectMenuOpen, filterMenu]);
 
   const collection = useInboxCollection({
-    projects,
+    projects: collectionProjects,
     fetchQuery,
     enabled: queryVisible,
     automaticRefresh: !(source === "jira" && !jiraAutomaticSync),
@@ -507,7 +563,7 @@ export function InboxView({
   const openRequestedItem = useStableCallback(() => {
     if (pullRequestsOnly) return;
     const item = takeInboxItemRequest();
-    if (!item) return;
+    if (!item || !isInboxProviderEnabled(item.provider)) return;
     setMessagingChosen(null);
     selectSource(item.provider);
     setSearchInput(item.identifier || String(item.number));
@@ -630,8 +686,12 @@ export function InboxView({
   );
 
   const onFiltersChange = (next: InboxFilters) => {
+    const cleaned =
+      defaultGithubScope && !next.githubProjectsCustomized
+        ? { ...next, hiddenProjects: prunedFilters.hiddenProjects }
+        : next;
     const pruned = pruneInboxFilters(
-      source === "github" ? { ...next, hiddenKinds: filters.hiddenKinds } : next,
+      source === "github" ? { ...cleaned, hiddenKinds: filters.hiddenKinds } : cleaned,
       projects.map((project) => project.path),
     );
     setFilters(pruned);
@@ -1062,7 +1122,7 @@ export function InboxView({
       codeHostIncomplete={codeScopes.scopes?.incomplete ?? null}
       onCodeHostProjectsChange={codeScopes.save}
       anchor={filterMenu}
-      projects={source === "github" ? githubRepositoryOptions(projects) : projectOptions}
+      projects={source === "github" ? githubLocalRepositoryOptions(projects) : projectOptions}
       linearProjects={linearProjects}
       linearTeams={linearTeams}
       hiddenLinearTeamIds={linearHiddenTeamIds}
@@ -1070,6 +1130,7 @@ export function InboxView({
       hiddenJiraProjectIds={jiraHiddenProjectIds}
       source={source}
       filters={activeFilters}
+      defaultGithubScope={defaultGithubScope}
       onChange={onFiltersChange}
       onLinearTeamsChange={saveHiddenLinearTeamIds}
       onJiraProjectsChange={saveHiddenJiraProjectIds}
@@ -1106,27 +1167,8 @@ export function InboxView({
           besideRail ? null : <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
         }
         icon={toolNavigation ? undefined : <Inbox strokeWidth={1.75} />}
-        title={
-          toolNavigation
-            ? undefined
-            : pullRequestsOnly && !onPullRequestsOnlyChange
-              ? t("Pull Requests")
-              : t("Inbox")
-        }
-        trailing={
-          <>
-            {onPullRequestsOnlyChange ? (
-              <Button
-                variant="tab"
-                pressed={pullRequestsOnly}
-                onClick={() => onPullRequestsOnlyChange(!pullRequestsOnly)}
-              >
-                {t("Pull requests")}
-              </Button>
-            ) : null}
-            {IS_MAC ? null : <WindowControls />}
-          </>
-        }
+        title={toolNavigation ? undefined : pullRequestsOnly ? t("Pull Requests") : t("Inbox")}
+        trailing={IS_MAC ? null : <WindowControls />}
         className={toolNavigation ? "items-stretch" : undefined}
       >
         {toolNavigation ? <ToolNavigation /> : null}

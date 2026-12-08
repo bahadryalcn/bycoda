@@ -70,6 +70,12 @@ describe("application language", () => {
     },
   );
 
+  it("loads Brazilian regional copy alongside shared Portuguese copy", async () => {
+    await setLanguagePreference("pt-BR");
+    expect(t("Reverting files…")).toBe("Revertendo arquivos…");
+    expect(t("Settings")).toBe("Configurações");
+  });
+
   it("invalidates memoized labels when app and Git languages change independently", async () => {
     await setLanguagePreference("en");
     const container = document.createElement("div");
@@ -126,9 +132,15 @@ describe("application language", () => {
   });
   it("resolves regional and unsupported system languages", () => {
     expect(resolveLocale(["tr-TR", "en-US"])).toBe("tr");
-    expect(resolveLocale(["pt-BR"])).toBe("pt");
+    expect(resolveLocale(["es-MX"])).toBe("es-419");
+    expect(resolveLocale(["es-ES"])).toBe("es");
+    expect(resolveLocale(["pt-BR"])).toBe("pt-BR");
+    expect(resolveLocale(["pt_BR"])).toBe("pt-BR");
+    expect(resolveLocale(["pt-PT"])).toBe("pt");
     expect(resolveLocale(["zh-Hans-CN"])).toBe("zh-CN");
-    expect(resolveLocale(["ko-KR", "ja-JP"])).toBe("ja");
+    expect(resolveLocale(["zh-TW"])).toBe("zh-Hant");
+    expect(resolveLocale(["ko-KR", "ja-JP"])).toBe("ko");
+    expect(resolveLocale(["xx", "ja-JP"])).toBe("ja");
     expect(resolveLocale(["xx"])).toBe("en");
   });
   it("loads every bundled catalog and persists the selected language", async () => {

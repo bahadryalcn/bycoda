@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setLanguagePreference } from "../../shared/i18n";
 import { MenuBar } from "./MenuBar";
 
 const windowActions = vi.hoisted(() => ({
@@ -133,6 +134,19 @@ describe("application menu bar keyboard model", () => {
     expect(document.activeElement).toBe(button("terminal"));
     keyOn(button("terminal"), "keydown", "Home");
     expect(document.activeElement).toBe(button("file"));
+  });
+
+  it("moves toward the next menu with the left arrow in Arabic", async () => {
+    try {
+      await act(async () => setLanguagePreference("ar"));
+      tapAlt();
+      keyOn(button("file"), "keydown", "ArrowLeft");
+      expect(document.activeElement).toBe(button("view"));
+      keyOn(button("view"), "keydown", "ArrowRight");
+      expect(document.activeElement).toBe(button("file"));
+    } finally {
+      await act(async () => setLanguagePreference("en"));
+    }
   });
 
   it("opens the focused menu with Down and opens the neighbour with Right while open", () => {

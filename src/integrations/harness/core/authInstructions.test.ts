@@ -58,6 +58,21 @@ describe("parseSignInInstructionLine", () => {
       "https://auth.example.com/authorize?client_id=fake&response_type=code&state=s1&code_challenge=c1";
     expect(parseSignInInstructionLine(`Visit ${url}`)).toEqual({ url });
   });
+
+  it("ignores Claude manual paste-code fallback URLs that require stdin code entry", () => {
+    expect(
+      parseSignInInstructionLine("https://claude.ai/oauth/authorize?short-manual-code"),
+    ).toBeNull();
+    expect(
+      parseSignInInstructionLine(
+        "https://console.anthropic.com/oauth/authorize?redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback",
+      ),
+    ).toBeNull();
+    // A localhost callback URL still completes without manual paste.
+    const localhostUrl =
+      "https://claude.ai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A54321%2Fcallback";
+    expect(parseSignInInstructionLine(localhostUrl)).toEqual({ url: localhostUrl });
+  });
 });
 
 describe("sign-in instruction store", () => {
@@ -88,5 +103,12 @@ describe("sign-in instruction store", () => {
     offerSignInInstructionLine(signInInstructionsKey("codex", "work"), "code: ABCD-EFGH");
     expect(getSignInInstructions(KEY)).toBeUndefined();
     clearSignInInstructions(signInInstructionsKey("codex", "work"));
+  });
+
+  it("clears surfaced instructions if the CLI asks to paste a code into stdin", () => {
+    offerSignInInstructionLine(KEY, "Open https://auth.example.com/authorize");
+    expect(getSignInInstructions(KEY)?.url).toBe("https://auth.example.com/authorize");
+    offerSignInInstructionLine(KEY, "Paste code here if prompted > ");
+    expect(getSignInInstructions(KEY)).toBeUndefined();
   });
 });

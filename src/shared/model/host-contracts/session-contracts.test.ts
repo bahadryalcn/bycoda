@@ -302,6 +302,7 @@ describe("session wire contracts", () => {
       kind: "control",
       retry: "never",
       cancellation: "wait-only",
+      responseTimeoutMs: 30_000,
     });
     expect(hostRpcCost("sessions.queue.get", params)).toBe("read");
     expect(hostRpcCost("sessions.queue.change", params)).toBe("read");

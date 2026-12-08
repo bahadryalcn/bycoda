@@ -37,10 +37,8 @@ import type { SessionSummary } from "../../sessions/data/sessionStore";
 import {
   loadTabGroupColors,
   loadTabGroupCustomColors,
-  loadTabGroupMascots,
-  resolveTabGroupColor,
+  resolveExplicitTabGroupColor,
   resolveTabGroupLogo,
-  resolveTabGroupMascot,
 } from "../../workspace/model/tabGroups";
 
 export type InboxProjectOption = {
@@ -55,7 +53,6 @@ export function inboxProjectOptions(
   projects: RecentProject[],
   logos: ReturnType<typeof useTabGroupLogos>,
 ): InboxProjectOption[] {
-  const mascots = loadTabGroupMascots();
   const colors = loadTabGroupColors();
   const custom = loadTabGroupCustomColors();
   return [...projects]
@@ -66,8 +63,8 @@ export function inboxProjectOptions(
         path: project.path,
         name,
         logoPath: resolveTabGroupLogo(key, logos),
-        mascotName: resolveTabGroupMascot(key, mascots),
-        mascotColor: resolveTabGroupColor(key, colors, custom, name),
+        mascotName: null,
+        mascotColor: resolveExplicitTabGroupColor(key, colors, custom) ?? "",
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -92,7 +89,6 @@ export function InboxProjectMark({
     <ProjectMascot
       project={project.name}
       color={project.mascotColor}
-      name={project.mascotName}
       className="icon-xs shrink-0"
     />
   );

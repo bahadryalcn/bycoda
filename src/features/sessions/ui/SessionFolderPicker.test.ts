@@ -93,4 +93,24 @@ describe("session folder picker", () => {
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click());
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
+
+  it("offers a one-click New folder option when the search query is empty", () => {
+    const onPick = vi.fn();
+    act(() =>
+      root.render(
+        createElement(SessionFolderPicker, {
+          folders: [],
+          onPick,
+          onDismiss: vi.fn(),
+        }),
+      ),
+    );
+    const option = container.querySelector<HTMLButtonElement>('[role="option"]')!;
+    expect(option.textContent).toContain("New folder");
+    act(() => option.click());
+    expect(onPick).toHaveBeenCalledWith({
+      kind: "new",
+      name: "New folder",
+    });
+  });
 });

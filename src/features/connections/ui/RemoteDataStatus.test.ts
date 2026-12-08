@@ -302,7 +302,9 @@ it("shows the classified reason after the grace and keeps raw text behind Detail
     expect(document.body.querySelector('[role="alert"]')).toBeNull();
     await act(async () => vi.advanceTimersByTime(3_000));
     const alert = document.body.querySelector('[role="alert"]');
-    expect(alert?.textContent).toContain("This computer is busy right now. Try again in a moment.");
+    expect(alert?.textContent).toContain(
+      "This computer didn’t answer in time. Try again in a moment.",
+    );
     expect(alert?.textContent).not.toContain("RPC_TIMEOUT");
     expect(alert?.textContent).toContain("Details");
   } finally {

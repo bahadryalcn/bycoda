@@ -8,10 +8,15 @@ import {
   validateGeneratedImage,
   type SocialImageAdapters,
 } from "../social/social-images";
+import type { ImageGenerationContext } from "../../src/features/settings/model/backdropAnalysis";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { imagesInUse } from "./images-in-use";
 
-type Params = { prompt: string; provider: "codex" | "gemini" };
+type Params = {
+  prompt: string;
+  provider: "codex" | "gemini";
+  context?: ImageGenerationContext;
+};
 
 const IMAGE_DIRECTORY = join(tmpdir(), "bycoda-appearance-images");
 /** Bounds the provider work itself. It runs in a Host job, so no request waits for it. */
@@ -19,13 +24,24 @@ const TIMEOUT_MS = 600_000;
 /** `job-store.ts` normally moves the file in at once. Files in `imagesInUse` are never pruned. */
 const IMAGE_RETENTION_MS = 25 * 60 * 60 * 1_000;
 
-/** The owner's words stay quoted data; the frame keeps the image usable behind chat text. */
-export function backgroundImagePrompt(request: string): string {
-  return [
-    "A wide desktop wallpaper used behind the panes of a developer app.",
-    "Calm, low detail at the centre, no text, no letters, no logos, no user interface.",
-    `Scene, quoted as plain description: ${JSON.stringify(request)}`,
-  ].join(" ");
+/** The owner's words stay quoted data; theme context and composition keep the image harmonious behind chat text. */
+export function backgroundImagePrompt(request: string, context?: ImageGenerationContext): string {
+  const lines = [
+    "A wide 16:9 desktop wallpaper used behind the chat pane of a developer app.",
+    "Keep the central reading column and bottom composer band calm, low-detail and low-contrast; place focal visual interest toward the top third and outer edges, with no text, no letters, no logos, no watermarks and no user interface.",
+  ];
+  if (context) {
+    lines.push(
+      context.scheme === "light"
+        ? `Bright, airy high-key tone matching a light interface (canvas ${context.canvas}, accent ${context.accent}). Avoid large dark or heavy shadowed areas behind the center.`
+        : `Dark, low-key atmospheric tone matching a dark interface (canvas ${context.canvas}, accent ${context.accent}). Avoid large bright or white areas behind the center.`,
+    );
+    if (context.palette?.length) {
+      lines.push(`Cohesive color palette: ${context.palette.join(", ")}.`);
+    }
+  }
+  lines.push(`Scene, quoted as plain description: ${JSON.stringify(request)}`);
+  return lines.join(" ");
 }
 
 /** Give concurrent replies time to copy their separate files into the desktop library. */
@@ -71,7 +87,7 @@ export async function generateAppearanceBackgroundImage(
   signal.throwIfAborted();
   const id = randomUUID();
   const result = await adapter.generate({
-    prompt: backgroundImagePrompt(params.prompt),
+    prompt: backgroundImagePrompt(params.prompt, params.context),
     aspectRatio: "16:9",
     signal,
     checkpoint: () => undefined,

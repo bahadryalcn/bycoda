@@ -12,6 +12,7 @@ import {
   type RemoteInboxProvider,
   type RemoteInboxQuery,
 } from "../../inbox/public/remoteInbox";
+import { isInboxProviderEnabled } from "../../settings/public/experimentalFeatures";
 
 export type DesktopInboxRunner = {
   invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -91,6 +92,7 @@ export async function executeDesktopInboxOperation(
     };
     return Promise.all(
       REMOTE_INBOX_PROVIDERS.map(async (provider) => {
+        if (!isInboxProviderEnabled(provider)) return { provider, connected: false };
         try {
           const status = (await runner.invoke(commands[provider])) as {
             connected?: boolean;
@@ -104,14 +106,20 @@ export async function executeDesktopInboxOperation(
   }
   if (operation.action === "list") {
     const { providers, refresh, ...query } = operation.query;
+    const enabledProviders = REMOTE_INBOX_PROVIDERS.filter((provider) =>
+      isInboxProviderEnabled(provider),
+    );
+    const scopedProviders = providers
+      ? providers.filter((provider) => isInboxProviderEnabled(provider))
+      : enabledProviders;
     const wanted = (provider: string) =>
-      !providers || providers.includes(provider as (typeof providers)[number]);
-    // Providers that were not asked for are never contacted; the filter below stays as a guard.
+      scopedProviders.includes(provider as (typeof scopedProviders)[number]);
+    // Providers that were not asked for or are disabled in Experimentals are never contacted.
     const value = await runner.list(
       operation.projects,
       {
         ...query,
-        ...(providers ? { onlyProviders: [...providers] } : {}),
+        onlyProviders: [...scopedProviders],
         ...(wanted("github") ? {} : { githubKinds: [] }),
         ...(wanted("jira") ? {} : { jiraEnabled: false }),
       },

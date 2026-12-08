@@ -15,9 +15,8 @@ import {
   loadTabGroupCustomColors,
   loadTabGroupLabels,
   loadTabGroupMascots,
-  resolveTabGroupColor,
+  resolveExplicitTabGroupColor,
   resolveTabGroupLabel,
-  resolveTabGroupMascot,
 } from "../../workspace/model/tabGroups";
 import {
   Check,
@@ -232,7 +231,6 @@ function LiveAgentCard({
   groupLabels,
   groupColors,
   groupCustomColors,
-  groupMascots,
 }: {
   agent: LiveAgent;
   now: number;
@@ -247,7 +245,7 @@ function LiveAgentCard({
   const seed = projectName(agent.cwd);
   const key = projectKey(agent.cwd);
   const project = resolveTabGroupLabel(key, groupLabels, seed);
-  const color = resolveTabGroupColor(key, groupColors, groupCustomColors, seed);
+  const explicitColor = resolveExplicitTabGroupColor(key, groupColors, groupCustomColors);
   const { state, tone, label } = liveActivityStatus(agent, t);
   const elapsed =
     !agent.done && agent.startedAt != null ? formatLiveMinutes(agent.startedAt, now) : "";
@@ -299,9 +297,8 @@ function LiveAgentCard({
         data-live-agent-details
       >
         <ProjectMascot
-          project={seed}
-          color={color}
-          name={resolveTabGroupMascot(key, groupMascots)}
+          project={project}
+          color={explicitColor}
           className="icon-xs shrink-0"
           active={state === "working"}
         />

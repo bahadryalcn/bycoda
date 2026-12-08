@@ -22,6 +22,18 @@ pub(crate) fn verify(
     kind: &str,
     timeout: std::time::Duration,
 ) -> Result<(), String> {
+    verify_with_pin(origin, environment_id, secret, kind, timeout, None)
+}
+
+pub(crate) fn verify_with_pin(
+    origin: &str,
+    environment_id: &str,
+    secret: &str,
+    kind: &str,
+    timeout: std::time::Duration,
+    ca_pin: Option<&str>,
+) -> Result<(), String> {
+    validate_route_pin(&endpoint(origin)?, ca_pin)?;
     let mut bytes = [0u8; 32];
     SystemRandom::new()
         .fill(&mut bytes)
@@ -34,7 +46,7 @@ pub(crate) fn verify(
         message(kind, "request", &nonce, environment_id, origin).as_bytes(),
     )
     .as_ref());
-    let response = rpc_agent()
+    let response = rpc_agent_for(ca_pin)?
         .post(&format!("{origin}/.well-known/bycoda-host/proof"))
         .timeout(timeout)
         .set("Content-Type", "application/json")

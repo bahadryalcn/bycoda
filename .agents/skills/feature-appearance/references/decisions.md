@@ -91,3 +91,17 @@ All credentials of this computer's own desktop share their jobs, which never exp
 On 2026-12-05, the owner asked why a font dependency was needed and approved using installed fonts without the two remaining bundled families.
 
 The app bundles no fonts. The default is the platform font stack, and the font pickers list families installed on the computer (the native `system_fonts_list` command: DirectWrite on Windows, NSFontManager on macOS, none on Linux; a browser build uses Local Font Access). Code and terminal list only fixed-pitch families. A typed installed name stays allowed. Font pairings were removed, because they relied on bundled families. Generated themes choose from the installed families sent with the request.
+
+## Harmonized AI looks, unified Apply and automatic visual verification
+
+Owner quote, 2026-12-08 (translated):
+
+> Consult Fable 5.2 as well so we redesign this area properly; otherwise it produces poor, mismatched results. It can even take an image of the final state and run a self-verification refinement round automatically without sending another message. AI must be able to configure everything.
+
+Supersedes the 2026-11-28 "word wrap and per-kind file tones stay outside generated themes" and "Apply never applies the look's drawn image" constraints:
+
+- One Apply per look applies theme, drawn image (when ready, or once finished if selected while drawing) and image tuning together.
+- Image generation receives the look's scheme, canvas, accent and palette context.
+- When a background image arrives, client pixel analysis and deterministic blur-0 contrast calibration run automatically for all providers, including hue harmonization when the image has clear chroma.
+- Automatic one-pass vision self-verification is enabled by default for vision-capable providers (with an opt-out switch in the composer) and replaces the look in place; text-only providers keep free calibration automatic and manual refine on demand.
+- AI ranges match slider bounds for saturation (0-100), image blur (0-40) and image opacity (5-65), guarded dynamically by contrast calibration, and cover gradient `mesh`, custom scrollbar color, panel blur `"theme"`, and `workingMascot`.

@@ -20,7 +20,7 @@ export function generationRunningLabel(job: AppearanceJobView) {
   if (job.waiting) return t("Waiting for bycoda Host…");
   switch (job.kind) {
     case "themes":
-      return t("Generating themes…");
+      return job.autoRefine ? t("Polishing look…") : t("Generating themes…");
     case "image":
       return t("Drawing a background image…");
     case "scene":

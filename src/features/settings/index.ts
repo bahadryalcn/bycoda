@@ -35,3 +35,4 @@ export type * as uiLiveBackgroundCanvasApi from "./public/LiveBackgroundCanvas";
 export type * as uiDesignStudioApi from "./public/DesignStudio";
 export type * as uiSettingsControlsApi from "../../shared/ui/settings";
 export type * as secondaryWindowAppearanceApi from "./public/secondaryWindowAppearance";
+export type * as modelExperimentalFeaturesApi from "./public/experimentalFeatures";

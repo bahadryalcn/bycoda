@@ -1,12 +1,24 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LOCAL_IMAGE_MAX_BYTES, LocalMedia } from "./LocalMedia";
+import { TranscriptSessionId } from "./TranscriptSessionId";
+
+const foreignImage = "/Users/kraba/projects/app/shot.png";
+const remoteImage = `remote://mac-env${foreignImage}`;
+vi.mock("../../files/public/crossMachinePath", () => ({
+  isForeignOsLocalPath: (path: string) => path === foreignImage,
+}));
+vi.mock("../../connections/public/connections", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../connections/public/connections")>()),
+  remoteSessionFor: (tabId: string) => (tabId === "session-tab" ? "host-session" : undefined),
+}));
 
 const fs = vi.hoisted(() => ({
   prepareLocalFile: vi.fn<(path: string, options?: unknown) => Promise<string>>(),
   readBinaryFile: vi.fn(),
+  remoteTranscriptImageStreamUrl: vi.fn(),
   statFiles: vi.fn<(paths: string[]) => Promise<{ path: string; mtimeMs: number | null }[]>>(),
 }));
 
@@ -15,7 +27,9 @@ vi.mock("../../../platform/tauri/fs", () => ({
   basename: (path: string) => path.split(/[\\/]/).pop() ?? "",
   prepareLocalFile: fs.prepareLocalFile,
   readBinaryFile: fs.readBinaryFile,
+  remoteTranscriptImageStreamUrl: fs.remoteTranscriptImageStreamUrl,
   statFiles: fs.statFiles,
+  statFilesSettled: fs.statFiles,
 }));
 
 type Watch = { margin: string; callback: IntersectionObserverCallback; live: boolean };
@@ -45,9 +59,18 @@ function report(margin: string, isIntersecting: boolean) {
 let container: HTMLDivElement;
 let root: Root;
 
-const mount = (path: string) =>
+const mount = (
+  path: string,
+  options?: Pick<ComponentProps<typeof LocalMedia>, "cwd" | "resolvePath">,
+) =>
   act(async () => {
-    root.render(createElement(LocalMedia, { path, label: "Shot", fallback: "fallback-card" }));
+    root.render(
+      createElement(
+        TranscriptSessionId.Provider,
+        { value: "session-tab" },
+        createElement(LocalMedia, { path, label: "Shot", fallback: "fallback-card", ...options }),
+      ),
+    );
   });
 
 beforeEach(() => {
@@ -56,6 +79,7 @@ beforeEach(() => {
   watches.length = 0;
   fs.prepareLocalFile.mockReset();
   fs.readBinaryFile.mockReset();
+  fs.remoteTranscriptImageStreamUrl.mockReset();
   fs.statFiles
     .mockReset()
     .mockImplementation(async (paths) => paths.map((path) => ({ path, mtimeMs: 1 })));
@@ -91,6 +115,41 @@ it("loads a near image through the size-gated native grant and never reads its b
 
   await act(async () => image.dispatchEvent(new Event("error")));
   expect(container.textContent).toContain("fallback-card");
+});
+
+it.each([
+  [remoteImage, "G:/Projects/app"],
+  [remoteImage, "remote://other-env/G:/Projects/app"],
+  [foreignImage, "G:/Projects/app"],
+])("loads image %s from a Mac while the session is in %s", async (path, cwd) => {
+  fs.readBinaryFile.mockResolvedValue(
+    Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a),
+  );
+  await mount(path, {
+    cwd,
+    resolvePath: path === foreignImage ? async () => remoteImage : undefined,
+  });
+  await act(async () => report("400px", true));
+
+  expect(fs.readBinaryFile).toHaveBeenCalledWith(remoteImage);
+  expect(fs.remoteTranscriptImageStreamUrl).not.toHaveBeenCalled();
+  expect(fs.prepareLocalFile).not.toHaveBeenCalled();
+  const image = container.querySelector("img");
+  expect(image?.getAttribute("src")).toMatch(/^blob:/);
+  await act(async () => image!.dispatchEvent(new Event("load")));
+  expect(container.textContent).not.toContain("fallback-card");
+});
+
+it("shows an unresolved foreign image fallback without checking it on this host", async () => {
+  fs.prepareLocalFile.mockRejectedValue(new Error("Not a file"));
+  fs.statFiles.mockResolvedValue([{ path: foreignImage, mtimeMs: null }]);
+  await mount(foreignImage, { cwd: "G:/Projects/app", resolvePath: async (path) => path });
+  await act(async () => report("400px", true));
+
+  expect(fs.prepareLocalFile).not.toHaveBeenCalled();
+  expect(fs.statFiles).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("fallback-card");
+  expect(container.querySelector("[data-file-reference-missing]")).toBeNull();
 });
 
 it("shows the fallback card for an image the native size gate refuses", async () => {

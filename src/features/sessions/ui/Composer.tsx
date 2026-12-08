@@ -95,12 +95,15 @@ import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { trimMessage } from "../../../shared/lib/text/trimMessage";
 import {
   AiIdea,
+  Check,
   CircleDashed,
   CursorMagicSelection,
+  Pencil,
   Share,
   Undo2,
   X,
 } from "../../../shared/ui/icons";
+import { applyQueuedEdit, queuedEditDraft } from "../model/queuedMessageEdit";
 import {
   memo,
   useCallback,
@@ -2199,6 +2202,30 @@ export const Composer = memo(function Composer({
     [publishDraft, syncHasText],
   );
 
+  const [editingQueuedId, setEditingQueuedId] = useState<string | undefined>(undefined);
+  const editingQueuedMessage = editingQueuedId
+    ? queuedMessages?.find((message) => message.id === editingQueuedId)
+    : undefined;
+  const stashedDraftBeforeQueuedEditRef = useRef<{
+    text: string;
+    attachments: Attachment[];
+    borrowedIds: ReadonlySet<string>;
+    resendEdited: boolean;
+  } | null>(null);
+  const editingQueuedIdRef = useRef(editingQueuedId);
+  const onQueuedMessageEditingChangeRef = useRef(onQueuedMessageEditingChange);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep unmount cleanup refs aligned with latest queued edit state and callback.
+  useLayoutEffect(() => {
+    editingQueuedIdRef.current = editingQueuedId;
+    onQueuedMessageEditingChangeRef.current = onQueuedMessageEditingChange;
+  }, [editingQueuedId, onQueuedMessageEditingChange]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Release the session-level queued edit lock if the composer unmounts mid-edit.
+  useEffect(() => {
+    return () => {
+      if (editingQueuedIdRef.current) onQueuedMessageEditingChangeRef.current?.();
+    };
+  }, []);
+
   useComposerIntake({
     sessionId: parentSessionId === undefined ? sessionId : undefined,
     field: ref,
@@ -2206,6 +2233,7 @@ export const Composer = memo(function Composer({
       !canMutateDraft() ||
       disabled ||
       resendEdited ||
+      !!editingQueuedId ||
       composingRef.current ||
       !!deferredExternalDraftRef.current ||
       // A waiting Send reads the field when it goes out, and a paste lands in it.
@@ -2228,6 +2256,103 @@ export const Composer = memo(function Composer({
       restoreDraft(text, [], undefined, false);
     },
   });
+
+  const restoreStashedDraftAfterQueuedEdit = () => {
+    const stashed = stashedDraftBeforeQueuedEditRef.current;
+    stashedDraftBeforeQueuedEditRef.current = null;
+    draftRevisionRef.current += 1;
+    pasteGenerationRef.current += 1;
+    setModeOpen(false);
+    setSlash(null);
+    setMention(null);
+    setMcpPickerOpen(false);
+    if (stashed && (stashed.text || stashed.attachments.length > 0 || stashed.resendEdited)) {
+      restoreDraft(stashed.text, stashed.attachments, stashed.borrowedIds, true);
+      setResendEdited(stashed.resendEdited);
+      return;
+    }
+    draftDiscardsRef.current += 1;
+    clearComposer();
+    const previous = attachmentsRef.current;
+    releaseAttachments(previous, borrowedAttachmentIdsRef.current);
+    borrowedAttachmentIdsRef.current = new Set();
+    attachmentsRef.current = [];
+    setAttachments([]);
+    setResendEdited(false);
+    syncHasText("");
+    ref.current?.focus();
+  };
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Exit queued-message edit mode and release session lock when the edited row leaves the external queue.
+  useEffect(() => {
+    if (!editingQueuedId || editingQueuedMessage) return;
+    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- Leave edit mode once the edited row leaves the queue.
+    setEditingQueuedId(undefined);
+    onQueuedMessageEditingChangeRef.current?.();
+    restoreStashedDraftAfterQueuedEdit();
+  });
+
+  const startQueuedEdit = (message: QueuedMessage) => {
+    if (!canMutateDraft()) return;
+    if (!editingQueuedId) {
+      stashedDraftBeforeQueuedEditRef.current = {
+        text: serializeCitationDraft(
+          ref.current?.value ?? draftTextRef.current,
+          citationsRef.current,
+        ),
+        attachments: attachmentsRef.current,
+        borrowedIds: new Set(borrowedAttachmentIdsRef.current),
+        resendEdited,
+      };
+    }
+    const draft = queuedEditDraft(message);
+    const stashedAttachments = stashedDraftBeforeQueuedEditRef.current?.attachments ?? [];
+    const borrowed = new Set([
+      ...draft.attachments.map((file) => file.id),
+      ...stashedAttachments.map((file) => file.id),
+    ]);
+    draftRevisionRef.current += 1;
+    pasteGenerationRef.current += 1;
+    restoreDraft(draft.text, draft.attachments, borrowed, true);
+    ref.current?.setSelectionRange(draft.text.length, draft.text.length);
+    if (resendEdited) setResendEdited(false);
+    setPasteError(null);
+    setEditingQueuedId(message.id);
+    onQueuedMessageEditingChange?.(message.id);
+  };
+
+  const cancelQueuedEdit = () => {
+    if (!editingQueuedId) return;
+    setEditingQueuedId(undefined);
+    onQueuedMessageEditingChange?.();
+    setPasteError(null);
+    restoreStashedDraftAfterQueuedEdit();
+  };
+
+  const saveQueuedEdit = () => {
+    if (!editingQueuedMessage || !onEditQueuedMessage || !canMutateDraft()) return;
+    if (pasteFlightRef.current) return;
+    const rawText = serializeCitationDraft(
+      ref.current?.value ?? draftTextRef.current,
+      citationsRef.current,
+    );
+    const currentAttachments = attachmentsRef.current;
+    const updated = applyQueuedEdit(editingQueuedMessage, {
+      text: rawText,
+      attachments: currentAttachments,
+    });
+    if (!updated.text.trim() && updated.attachments.length === 0) return;
+    const result = onEditQueuedMessage(editingQueuedMessage.id, updated.text, updated.attachments);
+    if (result === false) {
+      setPasteError(t("Could not save changes."));
+      return;
+    }
+    for (const file of updated.attachments) borrowedAttachmentIdsRef.current.add(file.id);
+    setEditingQueuedId(undefined);
+    onQueuedMessageEditingChange?.();
+    setPasteError(null);
+    restoreStashedDraftAfterQueuedEdit();
+  };
 
   const exitEditMode = useCallback(() => {
     if (!canMutateDraft()) return;
@@ -3154,7 +3279,12 @@ export const Composer = memo(function Composer({
         return;
       }
     }
-    if (e.key === "Enter" && !e.shiftKey && consumeBtwCommand(e.currentTarget.value).matched) {
+    if (
+      !editingQueuedMessage &&
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      consumeBtwCommand(e.currentTarget.value).matched
+    ) {
       e.preventDefault();
       submit(e.currentTarget.value);
       return;
@@ -3294,6 +3424,11 @@ export const Composer = memo(function Composer({
     // the running turn; when idle, Esc leaves edit mode and Esc Esc on an
     // empty composer recalls the last message for editing.
     if (!(slash || mentionOpen || pickerOpen)) {
+      if (editingQueuedMessage && isDefaultStopChord(e)) {
+        e.preventDefault();
+        cancelQueuedEdit();
+        return;
+      }
       const el = e.currentTarget;
       if (
         busy &&
@@ -3327,6 +3462,7 @@ export const Composer = memo(function Composer({
     // native job of moving focus backwards so keyboard users are never trapped.
     // Open slash/mention/picker popups own Tab above and are excluded here.
     if (
+      !editingQueuedMessage &&
       keybindingPressed(QUEUE_MESSAGE_COMMAND, e, isDefaultQueueChord(e)) &&
       !(slash || mentionOpen || pickerOpen)
     ) {
@@ -3375,7 +3511,9 @@ export const Composer = memo(function Composer({
 
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (showResume && !e.ctrlKey && !e.metaKey && !e.altKey && !pasteFlightRef.current) {
+      if (editingQueuedMessage) {
+        if (!e.repeat) saveQueuedEdit();
+      } else if (showResume && !e.ctrlKey && !e.metaKey && !e.altKey && !pasteFlightRef.current) {
         if (!e.repeat) resumeTurn();
       } else {
         submit(e.currentTarget.value);
@@ -4187,6 +4325,8 @@ export const Composer = memo(function Composer({
         steerSupported={steerSupported}
         onDelete={onDeleteQueuedMessage}
         onEdit={onEditQueuedMessage}
+        onStartEdit={onEditQueuedMessage ? startQueuedEdit : undefined}
+        editingId={editingQueuedId}
         onEditingChange={onQueuedMessageEditingChange}
         onReorder={onReorderQueuedMessages}
         onSteer={onSteerQueuedMessage}
@@ -4401,13 +4541,26 @@ export const Composer = memo(function Composer({
             event.preventDefault();
             setPasteError(tooLong);
           }}
-          data-composer-editing={resendEdited ? "" : undefined}
+          data-composer-editing={resendEdited || editingQueuedMessage ? "" : undefined}
+          data-composer-editing-queued={editingQueuedMessage ? "" : undefined}
           // z-10: in-pane stacking above sibling layers; no in-pane layer scale exists, so the literal stays.
           {...surfaceAttributes(
             { variant: "floating" },
-            `relative z-(--layer-pane-sheet) rounded-xl border ${resendEdited ? "edit-last-turn-composer" : ""}`,
+            `relative z-(--layer-pane-sheet) rounded-xl border ${resendEdited || editingQueuedMessage ? "edit-last-turn-composer" : ""}`,
           )}
         >
+          {editingQueuedMessage ? (
+            <Text
+              as="div"
+              size="caption"
+              tone="secondary"
+              data-composer-queued-edit-bar=""
+              className="flex items-center gap-1.5 px-3 pt-2 font-medium"
+            >
+              <Pencil className="icon-xs shrink-0" aria-hidden="true" />
+              <span className="truncate">{t("Edit queued message")}</span>
+            </Text>
+          ) : null}
           <ComposerCitations
             citations={citations}
             disabled={parentClosed || !!submission || finishing !== null}
@@ -4759,6 +4912,7 @@ export const Composer = memo(function Composer({
             lastTurnRecall &&
             !busy &&
             !resendEdited &&
+            !editingQueuedMessage &&
             navigationEmpty ? (
               <Button
                 variant="ghost"
@@ -4808,44 +4962,73 @@ export const Composer = memo(function Composer({
                 }}
                 onError={setPasteError}
               />
-              <ComposerAction
-                busy={busy}
-                submitting={submittingAction}
-                finishing={finishing !== null}
-                sendingLabel={sendingLabel}
-                disabled={actionDisabled}
-                hasValue={hasValue && !worktreeRemoved}
-                allowBusySubmit={allowBusySubmit}
-                label={draftActive ? t("Save draft") : t("Send")}
-                followUpAction={
-                  draftActive
-                    ? undefined
-                    : !steerSupported ||
-                        resolveFollowUpRoute({
-                          busy,
-                          worktreePreparing,
-                          intent: planActive
-                            ? "plan"
-                            : orchestrationActive
-                              ? "orchestrate"
-                              : "default",
-                          operatorCommand: operatorActive,
-                          backgroundTaskCount,
-                          backgroundOnly,
-                          requested: "steer",
-                        }) === "queue"
-                      ? "queue"
-                      : "steer"
-                }
-                blockedReason={actionBlockedReason}
-                onSend={() => submit(ref.current?.value ?? "")}
-                onResume={showResume ? resumeTurn : undefined}
-                onQueue={queueable ? () => submit(ref.current?.value ?? "", true) : undefined}
-                queueShortcut={queueShortcut}
-                stopShortcut={stopShortcut ? `${stopShortcut} / Ctrl+C` : "Ctrl+C"}
-                stopping={stopping}
-                onStop={stopPendingSend}
-              />
+              {editingQueuedMessage ? (
+                <div className="flex items-center gap-1" data-composer-queued-edit-actions="">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    shortcut="Esc"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={cancelQueuedEdit}
+                  >
+                    {t("Cancel")}
+                  </Button>
+                  <Button
+                    variant="primary"
+                    tone="accent"
+                    size="sm"
+                    type="button"
+                    shortcut="Enter"
+                    disabled={!hasValue || worktreeRemoved || disabled || parentClosed}
+                    disabledReason={actionBlockedReason ?? t("Action unavailable.")}
+                    startIcon={<Check className="icon-sm" strokeWidth={2} />}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={saveQueuedEdit}
+                  >
+                    {t("Save")}
+                  </Button>
+                </div>
+              ) : (
+                <ComposerAction
+                  busy={busy}
+                  submitting={submittingAction}
+                  finishing={finishing !== null}
+                  sendingLabel={sendingLabel}
+                  disabled={actionDisabled}
+                  hasValue={hasValue && !worktreeRemoved}
+                  allowBusySubmit={allowBusySubmit}
+                  label={draftActive ? t("Save draft") : t("Send")}
+                  followUpAction={
+                    draftActive
+                      ? undefined
+                      : !steerSupported ||
+                          resolveFollowUpRoute({
+                            busy,
+                            worktreePreparing,
+                            intent: planActive
+                              ? "plan"
+                              : orchestrationActive
+                                ? "orchestrate"
+                                : "default",
+                            operatorCommand: operatorActive,
+                            backgroundTaskCount,
+                            backgroundOnly,
+                            requested: "steer",
+                          }) === "queue"
+                        ? "queue"
+                        : "steer"
+                  }
+                  blockedReason={actionBlockedReason}
+                  onSend={() => submit(ref.current?.value ?? "")}
+                  onResume={showResume ? resumeTurn : undefined}
+                  onQueue={queueable ? () => submit(ref.current?.value ?? "", true) : undefined}
+                  queueShortcut={queueShortcut}
+                  stopShortcut={stopShortcut ? `${stopShortcut} / Ctrl+C` : "Ctrl+C"}
+                  stopping={stopping}
+                  onStop={stopPendingSend}
+                />
+              )}
             </div>
           </div>
         </div>

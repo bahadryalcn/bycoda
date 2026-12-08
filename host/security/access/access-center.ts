@@ -14,6 +14,7 @@ export type HostAccessReport = {
     name: string;
     isCurrent: boolean;
     canManageDevices?: boolean;
+    canReadAllFiles?: boolean;
     isLocalDesktop?: boolean;
   }[];
   devicesTruncated: boolean;
@@ -43,6 +44,7 @@ export async function readHostAccess(
   environmentId: string,
   dependencies: Dependencies,
   now = Date.now,
+  options: { includeFileAccess?: boolean } = {},
 ): Promise<HostAccessReport> {
   const devices = await dependencies.devices();
   if (
@@ -125,13 +127,18 @@ export async function readHostAccess(
   return {
     environmentId,
     sampledAt: now(),
-    devices: devices.devices.map(({ id, name, isCurrent, canManageDevices, isLocalDesktop }) => ({
-      id,
-      name,
-      isCurrent,
-      ...(typeof canManageDevices === "boolean" ? { canManageDevices } : {}),
-      ...(typeof isLocalDesktop === "boolean" ? { isLocalDesktop } : {}),
-    })),
+    devices: devices.devices.map(
+      ({ id, name, isCurrent, canManageDevices, canReadAllFiles, isLocalDesktop }) => ({
+        id,
+        name,
+        isCurrent,
+        ...(typeof canManageDevices === "boolean" ? { canManageDevices } : {}),
+        ...(options.includeFileAccess && typeof canReadAllFiles === "boolean"
+          ? { canReadAllFiles }
+          : {}),
+        ...(typeof isLocalDesktop === "boolean" ? { isLocalDesktop } : {}),
+      }),
+    ),
     devicesTruncated: devices.devicesTruncated,
     lan,
     privateNetwork,

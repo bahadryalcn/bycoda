@@ -3,6 +3,7 @@ import {
   cancelAntigravityTurn,
   forgetAntigravitySession,
   respondAntigravityApproval,
+  respondAntigravityQuestion,
   sendAntigravityTurn,
   antigravitySteerReady,
   steerAntigravityTurn,
@@ -10,6 +11,7 @@ import {
 } from "./antigravity";
 import { antigravitySteerSupported } from "./antigravitySteer";
 import { refreshAntigravityCatalog } from "./antigravityCatalog";
+import { generateAntigravitySessionTitle } from "./antigravityTitle";
 import { runAntigravityTextPrompt } from "./antigravityText";
 import {
   bindAntigravityStreamSession,
@@ -62,6 +64,7 @@ export const antigravityAdapter: HarnessAdapter = {
     ]);
   },
   respondApproval: respondAntigravityApproval,
+  respondQuestion: respondAntigravityQuestion,
   stopSession: async (sessionId, context) => {
     await settleProviderRetirements([
       stopAntigravitySession(sessionId, context),
@@ -79,6 +82,7 @@ export const antigravityAdapter: HarnessAdapter = {
     bindAntigravityStreamSession(threadId, providerSessionId, cwd);
   },
   refreshCatalog: refreshAntigravityCatalog,
+  generateTitle: generateAntigravitySessionTitle,
   runTextPrompt: runAntigravityTextPrompt,
 };
 

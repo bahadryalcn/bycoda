@@ -5,14 +5,18 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { projectKey } from "../../../shared/lib/paths";
 import type { NoteCardMeta } from "../notes";
 import { NoteMiniCard } from "./NoteMiniCard";
-import { saveTabGroupCustomColor, saveTabGroupMascot } from "../../workspace/model/tabGroups";
+import {
+  saveTabGroupColor,
+  saveTabGroupCustomColor,
+  TAB_GROUP_COLORS,
+} from "../../workspace/model/tabGroups";
 
-// #1188: a note card must follow mascot and color changes saved elsewhere while it stays mounted.
+// #1188: a note card must follow color changes saved elsewhere while it stays mounted.
 const invoke = vi.hoisted(() => vi.fn());
-const mascotCalls = vi.hoisted(() => [] as { name: string | null; color: string | undefined }[]);
+const mascotCalls = vi.hoisted(() => [] as { name?: string | null; color?: string }[]);
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("../../projects/ui/ProjectMascot", () => ({
-  ProjectMascot: ({ name, color }: { name: string | null; color?: string }) => {
+  ProjectMascot: ({ name, color }: { name?: string | null; color?: string }) => {
     mascotCalls.push({ name, color });
     return null;
   },
@@ -30,16 +34,17 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it("re-renders the mounted card when its mascot or custom color is saved elsewhere", async () => {
+it("re-renders the mounted card when its palette or custom color is saved elsewhere", async () => {
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(createElement(NoteMiniCard, { card })));
   const last = () => mascotCalls[mascotCalls.length - 1];
-  expect(last().name).toBeNull();
+  expect(last().name).toBeUndefined();
+  expect(last().color).toBeUndefined();
 
   act(() => {
-    saveTabGroupMascot(projectKey(cwd), "fox");
+    saveTabGroupColor(projectKey(cwd), 2);
   });
-  expect(last().name).toBe("fox");
+  expect(last().color).toBe(TAB_GROUP_COLORS[2]);
 
   act(() => {
     saveTabGroupCustomColor(projectKey(cwd), "#112233");

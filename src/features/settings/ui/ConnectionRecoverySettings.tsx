@@ -1,5 +1,5 @@
+import { type ReactNode, useSyncExternalStore } from "react";
 import { t, useLocale } from "../../../shared/i18n";
-import { useSyncExternalStore } from "react";
 
 import {
   REMOTE_AUTO_RECONNECT_DEFAULT,
@@ -11,7 +11,7 @@ import {
 import { Group, Row, Toggle } from "../../../shared/ui/settings";
 import { RemoteMediaRow } from "./RemoteMediaSettings";
 
-export function RemoteReconnectGroup() {
+export function RemoteReconnectGroup({ leading }: { leading?: ReactNode } = {}) {
   useLocale();
   const on = useSyncExternalStore(
     subscribeRemoteAutoReconnect,
@@ -20,6 +20,7 @@ export function RemoteReconnectGroup() {
   );
   return (
     <Group title={null}>
+      {leading}
       <Row
         id="remote-auto-reconnect"
         persistence={{ mode: "automatic" }}

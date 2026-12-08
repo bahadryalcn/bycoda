@@ -145,6 +145,11 @@ type Props = {
   /** Whether Automations is shown. The workspace routes it for deep links and Back. */
   repeatsOpen?: boolean;
   onRepeatsChange?: (open: boolean) => void;
+  /** The workspace owns the Crews tab's session launch and coordinator handlers. */
+  crews?: ReactNode;
+  /** Whether Crews is shown. The workspace routes it for deep links, rail clicks and Back. */
+  crewsOpen?: boolean;
+  onCrewsChange?: (open: boolean) => void;
   taskReveal?: import("../model/taskReveal").TaskRevealTarget & { token: number };
   epicReveal?: { machineId: string; epicId: string; token: number };
   besideRail?: boolean;
@@ -171,6 +176,9 @@ export function TasksView({
   repeats,
   repeatsOpen,
   onRepeatsChange,
+  crews,
+  crewsOpen,
+  onCrewsChange,
 }: Props) {
   "use memo";
   const t = useT();
@@ -183,7 +191,7 @@ export function TasksView({
       tone="neutral"
       size="inherit"
       role="region"
-      aria-label={t("Work")}
+      aria-label={t("Workflows")}
       data-app-tasks
       className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
@@ -194,7 +202,7 @@ export function TasksView({
           besideRail ? null : <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
         }
         icon={navigating ? undefined : <DashboardSquare strokeWidth={1.75} />}
-        title={navigating ? undefined : t("Work")}
+        title={navigating ? undefined : t("Workflows")}
         trailing={IS_MAC ? null : <WindowControls />}
       >
         {navigating ? <ToolNavigation /> : null}
@@ -209,6 +217,9 @@ export function TasksView({
         repeats={repeats}
         repeatsOpen={repeatsOpen}
         onRepeatsChange={onRepeatsChange}
+        crews={crews}
+        crewsOpen={crewsOpen}
+        onCrewsChange={onCrewsChange}
       />
     </Text>
   );
@@ -224,6 +235,9 @@ function TasksContent({
   repeats,
   repeatsOpen,
   onRepeatsChange,
+  crews,
+  crewsOpen,
+  onCrewsChange,
 }: Pick<
   Props,
   | "cwd"
@@ -235,6 +249,9 @@ function TasksContent({
   | "repeats"
   | "repeatsOpen"
   | "onRepeatsChange"
+  | "crews"
+  | "crewsOpen"
+  | "onCrewsChange"
 >) {
   useLocale();
   // Tasks for a project in a locked group are not shown.
@@ -245,17 +262,25 @@ function TasksContent({
     `${viewStateKey}:section`,
     "backlog",
   );
-  // Without a workspace route (tests, fixtures) the tab is local.
+  // Without a workspace route (tests, fixtures) the tabs are local.
   const [localRepeats, setLocalRepeats] = useState(false);
   const repeatsActive = repeatsOpen ?? localRepeats;
   const showRepeats = useStableCallback((open: boolean) =>
     (onRepeatsChange ?? setLocalRepeats)(open),
   );
+  const [localCrews, setLocalCrews] = useState(false);
+  const crewsActive = crewsOpen ?? localCrews;
+  const showCrews = useStableCallback((open: boolean) => (onCrewsChange ?? setLocalCrews)(open));
   const setSection = useStableCallback((value: RetainedTaskSection) => {
     if (repeatsActive) showRepeats(false);
+    if (crewsActive) showCrews(false);
     setRetainedSection(value);
   });
-  const section: TaskSection = repeatsActive ? "repeats" : normalizeTaskSection(retainedSection);
+  const section: TaskSection = crewsActive
+    ? "crews"
+    : repeatsActive
+      ? "repeats"
+      : normalizeTaskSection(retainedSection);
   // The board query owns every confirmed collection. A mutation writes the
   // host's answer back through the put/remove functions, so a later poll cannot
   // roll it back; only drafts and selections below are local state.
@@ -1133,7 +1158,14 @@ function TasksContent({
       <TaskToolbar
         section={section}
         onSection={(value) => {
-          if (value === "repeats") return showRepeats(true);
+          if (value === "repeats") {
+            if (crewsActive) showCrews(false);
+            return showRepeats(true);
+          }
+          if (value === "crews") {
+            if (repeatsActive) showRepeats(false);
+            return showCrews(true);
+          }
           setSection(value);
         }}
         search={{
@@ -1150,6 +1182,7 @@ function TasksContent({
         filters={{
           visible:
             section !== "repeats" &&
+            section !== "crews" &&
             (activeFilterCount > 0 ||
               epicList.length > 0 ||
               hasTasks ||
@@ -1418,6 +1451,7 @@ function TasksContent({
         />
         {repeats}
       </ToolPanel>
+      <ToolPanel active={section === "crews"}>{crews}</ToolPanel>
       {currentSprint && outsideSprint > 0 ? (
         <InlineMessage tone="warning">
           {t("Epic tasks outside this sprint's projects stay in the backlog: {p0}", {

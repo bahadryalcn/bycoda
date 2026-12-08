@@ -13,7 +13,7 @@ import { useLocale, useT } from "../../shared/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, FolderOpen, MessageMultiple, PenLine, Server } from "../../shared/ui/icons";
 import { basename } from "../../platform/tauri/fs";
-import { projectKey, projectName } from "../../shared/lib/paths";
+import { projectKey } from "../../shared/lib/paths";
 import { useRemoteProject } from "../../features/connections/public/useRemoteProject";
 import type { useTabGroupLogos } from "../../features/projects/hooks/useTabGroupLogos";
 import { ProjectLogoIcon } from "../../features/projects/ui/ProjectLogoIcon";
@@ -43,10 +43,9 @@ import {
 import { HARNESS_TITLE } from "../../features/sessions/model/session";
 import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import {
-  resolveTabGroupColor,
+  resolveExplicitTabGroupColor,
   resolveTabGroupLabel,
   useResolvedTabGroupLogo,
-  resolveTabGroupMascot,
 } from "../../features/workspace/model/tabGroups";
 
 /** What the rail needs from the app to list sessions across projects. */
@@ -309,7 +308,6 @@ function SessionRow({
   groupColors,
   groupCustomColors,
   groupLogos,
-  groupMascots,
 }: {
   row: RecentSessionRow;
   now: number;
@@ -319,14 +317,13 @@ function SessionRow({
 } & Appearance) {
   const t = useT();
   const key = projectKey(row.cwd);
-  const seed = projectName(row.cwd);
   const projectless = isProjectlessCwd(row.cwd);
   const appearance = useSessionAppearance(row.remote ? undefined : row.id);
   const project = projectless
-    ? t("No project")
+    ? t("Standalone chats")
     : resolveTabGroupLabel(key, groupLabels, basename(row.cwd));
   const logoPath = useResolvedTabGroupLogo(key, groupLogos);
-  const color = resolveTabGroupColor(key, groupColors, groupCustomColors, seed);
+  const explicitColor = resolveExplicitTabGroupColor(key, groupColors, groupCustomColors);
   const agent = HARNESS_TITLE[row.harness];
   const time = formatRelative(row.updatedAt, now);
   const status = row.status;
@@ -396,9 +393,8 @@ function SessionRow({
             />
           ) : (
             <ProjectMascot
-              project={seed}
-              color={color}
-              name={resolveTabGroupMascot(key, groupMascots)}
+              project={project}
+              color={explicitColor}
               className="icon-sm"
               active={status === "working"}
             />

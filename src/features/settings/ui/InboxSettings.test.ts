@@ -10,7 +10,8 @@ import {
   LinearSettings,
 } from "./InboxSettings";
 import { GITHUB_CLI_INSTALL_WATCH_MS, GITHUB_CLI_POLL_MS } from "./useGithubCliStatus";
-import { INTEGRATIONS, IntegrationsPage } from "./integrations/IntegrationsSettings";
+import { enabledIntegrations, IntegrationsPage } from "./integrations/IntegrationsSettings";
+import { saveExperimentalFeature } from "../model/experimentalFeatures";
 import { RevealedSetting } from "../../../shared/ui/settings";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -310,9 +311,12 @@ it("preserves drafts across services, lists every provider, and reveals searched
   const pick = (id: string) => act(async () => toggle(id).click());
   const gitlabToken = () =>
     container.querySelector<HTMLInputElement>('input[aria-label="GitLab access token"]');
+  saveExperimentalFeature("inbox-gitlab", true);
+  saveExperimentalFeature("messaging-email", true);
+  const offered = enabledIntegrations();
   await act(async () => root.render(render(null)));
-  // One row per offered integration; paused messaging providers have none.
-  expect(rows().map((row) => row.dataset.service)).toEqual(INTEGRATIONS.map((item) => item.id));
+  // One row per enabled service; disabled experimental providers have none.
+  expect(rows().map((row) => row.dataset.service)).toEqual(offered.map((item) => item.id));
   expect(openRows()).toEqual([]);
   await pick("gitlab");
   await fill("GitLab access token", "unsaved-draft");
@@ -322,11 +326,12 @@ it("preserves drafts across services, lists every provider, and reveals searched
   await pick("gitlab");
   expect(openRows()).toEqual(["gitlab"]);
   expect(gitlabToken()?.value).toBe("unsaved-draft");
-  const lastId = INTEGRATIONS[INTEGRATIONS.length - 1]!;
+  const lastId = offered[offered.length - 1]!;
   await pick(lastId.id);
   expect(openRows()).toEqual([lastId.id]);
   await act(async () => root.render(render("jira")));
   expect(openRows()).toEqual(["jira"]);
+  localStorage.clear();
 });
 
 it.each([

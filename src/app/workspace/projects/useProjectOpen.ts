@@ -209,15 +209,28 @@ export function useProjectOpen({
     [openProjects, workspaceNavigation.cancel, workspaceNavigation.selectProject],
   );
 
-  // A folder opened from elsewhere in the app (the cloned bycoda repository).
+  // Folders opened from elsewhere in the app (cloned repositories or OS drops onto the project rail).
   useEffect(() => {
     const open = (event: Event) => {
-      const path = (event as CustomEvent<{ path?: unknown }>).detail?.path;
+      const detail = (event as CustomEvent<{ path?: unknown; paths?: unknown }>).detail;
+      if (Array.isArray(detail?.paths)) {
+        const paths = detail.paths.filter(
+          (entry): entry is string => typeof entry === "string" && !!entry,
+        );
+        if (paths.length > 0) {
+          workspaceNavigation.cancel();
+          void openProjects(paths).catch((error: unknown) =>
+            console.error("Could not open dropped projects", error),
+          );
+        }
+        return;
+      }
+      const path = detail?.path;
       if (typeof path === "string" && path) onSelectProject(path);
     };
     window.addEventListener(OPEN_PROJECT_PATH_EVENT, open);
     return () => window.removeEventListener(OPEN_PROJECT_PATH_EVENT, open);
-  }, [onSelectProject]);
+  }, [onSelectProject, openProjects, workspaceNavigation]);
 
   const pickProject = useCallback(async () => {
     // Several folders can be taken at once; each opens as its own project, and

@@ -28,6 +28,7 @@ function material(overrides: Partial<MobileTlsMaterial> = {}): MobileTlsMaterial
     caCertificatePem: "fixture-ca",
     caGeneration: 1,
     caSpkiPin: "sha256/fixture",
+    caCertPin: "sha256/fixture-cert",
     expiresAt: Date.now() + 10 * HOUR,
     ...overrides,
   };

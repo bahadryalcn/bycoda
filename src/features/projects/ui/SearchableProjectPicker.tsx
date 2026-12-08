@@ -22,13 +22,11 @@ import {
   type RecentProject,
 } from "../model/recents";
 import {
-  resolveTabGroupColor,
+  resolveExplicitTabGroupColor,
   resolveTabGroupLabel,
   useResolvedTabGroupLogo,
-  resolveTabGroupMascot,
   useTabGroupColors,
   useTabGroupCustomColors,
-  useTabGroupMascots,
 } from "../../workspace/model/tabGroups";
 import { useProjectLabels } from "../model/projectNames";
 import { Folder, Plus } from "../../../shared/ui/icons";
@@ -106,7 +104,7 @@ type Props = {
   onOpenProject?: () => void;
   /** Label of the `onOpenProject` row; defaults to "New project". */
   openProjectLabel?: string;
-  /** Offers a "No project" row (a scratch workspace); it is marked while no project is chosen. */
+  /** Offers a "Standalone chats" row (a scratch workspace); it is marked while no project is chosen. */
   onSelectNoProject?: () => void;
   /** Opens the project's context menu; the search input receives focus back. */
   onProjectContextMenu?: (path: string, x: number, y: number, trigger: HTMLElement | null) => void;
@@ -150,7 +148,6 @@ export function SearchableProjectPicker({
   const groupLabels = useProjectLabels();
   const groupColors = useTabGroupColors();
   const groupCustomColors = useTabGroupCustomColors();
-  const groupMascots = useTabGroupMascots();
   const groupLogos = useTabGroupLogos();
   const inProject = looksLikeProject(cwd);
   const seed = projectName(cwd);
@@ -158,7 +155,7 @@ export function SearchableProjectPicker({
   const label = inProject
     ? resolveTabGroupLabel(key, groupLabels, basename(cwd) || seed)
     : t("Choose project");
-  const color = resolveTabGroupColor(key, groupColors, groupCustomColors, seed);
+  const explicitColor = resolveExplicitTabGroupColor(key, groupColors, groupCustomColors);
   const railLayout = useProjectRailLayout();
   const logoPath = useResolvedTabGroupLogo(key, groupLogos);
   const railProjects = open ? projectRailItemsFrom(recents, railCwd ?? cwd, railLayout) : [];
@@ -228,12 +225,11 @@ export function SearchableProjectPicker({
       icon: (
         <ProjectOptionIcon
           project={itemKey}
-          seed={seed}
+          seed={title}
           logos={groupLogos}
-          color={resolveTabGroupColor(itemKey, groupColors, groupCustomColors, seed)}
-          mascot={resolveTabGroupMascot(itemKey, groupMascots)}
-          logoClassName="icon-sm"
-          mascotClassName="icon-sm"
+          color={resolveExplicitTabGroupColor(itemKey, groupColors, groupCustomColors)}
+          logoClassName="icon-md"
+          mascotClassName="icon-md"
         />
       ),
       onContextMenu: onProjectContextMenu
@@ -288,15 +284,14 @@ export function SearchableProjectPicker({
         ) : logoPath ? (
           <ProjectLogoIcon
             path={logoPath}
-            className="icon-sm shrink-0 rounded-sm"
-            imageClassName="icon-sm"
+            className="icon-md shrink-0 rounded-sm"
+            imageClassName="icon-md"
           />
         ) : (
           <ProjectMascot
-            project={seed}
-            color={color}
-            name={resolveTabGroupMascot(key, groupMascots)}
-            className="icon-sm shrink-0"
+            project={label}
+            color={explicitColor}
+            className="icon-md shrink-0"
             active={busy}
           />
         )}
@@ -346,7 +341,7 @@ export function SearchableProjectPicker({
                 }}
                 className="flex w-full items-center gap-2.5 text-start"
               >
-                <span>{t("No project")}</span>
+                <span>{t("Standalone chats")}</span>
               </Button>
             </div>
           ) : null}

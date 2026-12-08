@@ -233,11 +233,16 @@ pub struct NativeRoute {
     machine_id: String,
     environment_id: String,
     endpoint: String,
+    tls_ca_pin: Option<String>,
     token: Arc<Zeroizing<String>>,
     key: String,
 }
 
 impl NativeRoute {
+    pub(crate) fn tls_ca_pin(&self) -> Option<&str> {
+        self.tls_ca_pin.as_deref()
+    }
+
     pub(crate) fn browser_frames_endpoint(&self) -> Result<Url, String> {
         let mut endpoint = Url::parse(&self.endpoint).map_err(|_| "Invalid Host route")?;
         endpoint.set_path("/ws-browser-frames");
@@ -252,6 +257,24 @@ impl NativeRoute {
         endpoint: &str,
         bearer: &str,
         authorization_context: &str,
+    ) -> Result<Self, WsFailure> {
+        Self::new_with_pin(
+            machine_id,
+            environment_id,
+            endpoint,
+            bearer,
+            authorization_context,
+            None,
+        )
+    }
+
+    pub(crate) fn new_with_pin(
+        machine_id: &str,
+        environment_id: &str,
+        endpoint: &str,
+        bearer: &str,
+        authorization_context: &str,
+        ca_pin: Option<&str>,
     ) -> Result<Self, WsFailure> {
         if machine_id.is_empty()
             || environment_id.is_empty()
@@ -284,6 +307,8 @@ impl NativeRoute {
                 "Remote Host requires verified TLS or a native SSH tunnel",
             ));
         }
+        crate::remote::validate_route_pin(url.as_str(), ca_pin)
+            .map_err(|error| WsFailure::local("RPC_WS_TLS", &error))?;
         url.set_scheme(if secure { "wss" } else { "ws" })
             .map_err(|_| WsFailure::local("RPC_WS_ROUTE", "Native Host endpoint is invalid"))?;
         url.set_path("/ws");
@@ -295,6 +320,7 @@ impl NativeRoute {
             endpoint.as_str(),
             authorization_context,
             bearer,
+            ca_pin.unwrap_or_default(),
         ] {
             digest.update((part.len() as u64).to_be_bytes());
             digest.update(part.as_bytes());
@@ -304,6 +330,7 @@ impl NativeRoute {
             machine_id: machine_id.into(),
             environment_id: environment_id.into(),
             endpoint,
+            tls_ca_pin: ca_pin.map(str::to_owned),
             token: Arc::new(Zeroizing::new(bearer.into())),
             key,
         })
@@ -445,6 +472,13 @@ impl WsFailure {
         self.command_id = request.command_id.clone();
         self.uncertain = sent && request.mutating;
         self
+    }
+    pub(crate) fn uncertain_suffix(&self) -> &'static str {
+        if self.command_id.is_some() {
+            ". The operation outcome is unknown; reconcile its command receipt before retrying."
+        } else {
+            ". The operation outcome is unknown; refresh state before retrying."
+        }
     }
 }
 

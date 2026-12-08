@@ -54,16 +54,13 @@ import {
   saveRailBackgrounds,
   loadTabGroupCustomColors,
   loadTabGroupLabels,
-  loadTabGroupMascots,
   resolveTabGroupColor,
   resolveTabGroupColorIndex,
   resolveTabGroupCustomColor,
   resolveTabGroupLabel,
-  resolveTabGroupMascot,
   saveTabGroupColor,
   saveTabGroupCustomColor,
   saveTabGroupLabel,
-  saveTabGroupMascot,
 } from "../../features/workspace/model/tabGroups";
 import {
   createProjectGroup,
@@ -582,8 +579,7 @@ export function useProjectMenu({
         // The menu edits the chosen logo only; a shipped one is not removable.
         logoPath={groupLogos[key] ?? null}
         logoProject={projectMenu.path}
-        mascotName={resolveTabGroupMascot(key, loadTabGroupMascots())}
-        mascotProject={projectName(projectMenu.path)}
+        mascotProject={label}
         // An untouched name is not saved: that would turn the folder name, or
         // an automatic name, into a label that syncs.
         onRename={(project, name) => {
@@ -592,7 +588,6 @@ export function useProjectMenu({
         validateName={(name) => projectNameError(projectMenu.path, name)}
         onColorChange={saveTabGroupColor}
         onCustomColorChange={saveTabGroupCustomColor}
-        onMascotChange={saveTabGroupMascot}
         onLogoChange={() => {}}
         onPick={() => {}}
         onClose={() => {
@@ -894,8 +889,7 @@ export function useProjectMenu({
         customColor={group.customColor ?? null}
         currentColor={projectGroupColor(group)}
         logoPath={null}
-        mascotName={group.mascot ?? null}
-        mascotProject={group.id}
+        mascotProject={group.name}
         onRename={(_, name) =>
           updateProjectGroup(group.id, (current) => ({
             ...current,
@@ -914,12 +908,6 @@ export function useProjectMenu({
             ...current,
             colorIndex: undefined,
             customColor,
-          }))
-        }
-        onMascotChange={(_, mascot) =>
-          updateProjectGroup(group.id, (current) => ({
-            ...current,
-            mascot: mascot ?? undefined,
           }))
         }
         onLogoChange={() => {}}

@@ -24,7 +24,7 @@ it("gives chats without a project a stable notification subject", () => {
   expect(knownNotificationProject("~")).toBeUndefined();
   expect(sessionNotificationProject("~")).toMatchObject({
     id: "bycoda-projectless-sessions",
-    name: "No project",
+    name: "Standalone chats",
   });
   expect(sessionNotificationProject("/work/app")).toEqual(knownNotificationProject("/work/app"));
 });

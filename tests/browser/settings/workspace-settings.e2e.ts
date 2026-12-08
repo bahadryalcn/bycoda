@@ -76,14 +76,7 @@ for (const [theme, width] of [
     ).toHaveCount(0);
 
     // These switches must remain immediately reachable and independently persisted.
-    for (const name of [
-      "Work",
-      "Inbox",
-      "Notes",
-      "Social Media",
-      "Working agents",
-      "Show excluded files",
-    ]) {
+    for (const name of ["Workflows", "Inbox", "Notes", "Working agents", "Show excluded files"]) {
       const toggle = workspace.getByRole("switch", { name, exact: true });
       await expect(toggle).toBeVisible();
       const initial = await toggle.isChecked();
@@ -124,4 +117,53 @@ for (const [theme, width] of [
       path: `temp/verification/2026-10-18-workspace-settings/${theme}-${width}.png`,
     });
   });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1280, 800] as const) {
+    test(`experimentals settings defaults and services gating: ${theme} ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=experimental&theme=${theme}&lang=en`,
+      );
+      const panel = page.locator('[data-settings-section="experimental"]');
+      await expect(panel).toBeVisible();
+      for (const name of [
+        "Social Media",
+        "GitLab",
+        "Azure DevOps",
+        "Linear",
+        "Email",
+        "Slack",
+        "Discord",
+        "Microsoft Teams",
+      ]) {
+        const toggle = panel.getByRole("switch", { name, exact: true });
+        await expect(toggle).toBeVisible();
+        await expect(toggle).not.toBeChecked();
+      }
+      mkdirSync("temp/verification/experimental-features", { recursive: true });
+      await page.screenshot({
+        path: `temp/verification/experimental-features/experimentals-${theme}-${width}.png`,
+      });
+      await page.getByRole("tab", { name: "Services", exact: true }).click();
+      const services = page.locator('[data-settings-section="integrations"]');
+      await expect(services.locator('[data-service="github"]')).toBeVisible();
+      await expect(services.locator('[data-service="jira"]')).toBeVisible();
+      await expect(services.locator('[data-service="gitlab"]')).toHaveCount(0);
+      await expect(services.locator('[data-service="email"]')).toHaveCount(0);
+
+      await page.getByRole("tab", { name: "Experimentals", exact: true }).click();
+      const gitlab = panel.getByRole("switch", { name: "GitLab", exact: true });
+      await gitlab.click();
+      await expect(gitlab).toBeChecked();
+      await page.reload();
+      await expect(panel.getByRole("switch", { name: "GitLab", exact: true })).toBeChecked();
+      await page.getByRole("tab", { name: "Services", exact: true }).click();
+      await expect(services.locator('[data-service="gitlab"]')).toBeVisible();
+    });
+  }
 }

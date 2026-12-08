@@ -5,15 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentMarkdown } from "./AgentMarkdown";
 
 const existing = new Set(["/repo/src", "/repo/docs/guide.pdf", "/repo/notes/plan"]);
-vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../platform/tauri/fs")>()),
-  statFiles: async (paths: string[]) =>
+vi.mock("../../../platform/tauri/fs", async (importOriginal) => {
+  const statFiles = async (paths: string[]) =>
     paths.map((path) => ({
       path,
       mtimeMs: existing.has(path) && path !== "/repo/src" ? 1 : null,
       isDir: path === "/repo/src",
-    })),
-}));
+    }));
+  return {
+    ...(await importOriginal<typeof import("../../../platform/tauri/fs")>()),
+    statFiles,
+    statFilesSettled: statFiles,
+  };
+});
 
 describe("file reference chips", () => {
   let root: Root;

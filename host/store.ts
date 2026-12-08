@@ -3,6 +3,7 @@ import { isProjectlessScope, PROJECTLESS_SCOPE } from "./sessions/projectless-sc
 import { sessionWidgetContext } from "./sessions/session-widget-context";
 import { sessionMetadataUpdate, type SessionMetadataPatch } from "./sessions/session-metadata";
 import {
+  hasNewNeedsInput,
   sessionAttention,
   sessionUnread,
   sessionAttentionListFields,
@@ -294,11 +295,24 @@ function patchBlockIndex(previous: Block[], blocks: Block[], changes?: BlockChan
 export type DeviceAuthority = {
   kind?: "phone" | "desktop";
   localDesktop: boolean;
+  /** Whether this paired credential may read files outside registered projects. */
+  readAllFiles?: boolean;
   /** The client key this credential is bound to; absent for devices paired before proofs. */
   binding?: DeviceProofBinding;
   /** Its first proof signed after the client saved it retires the earlier credential. */
   replacementPending?: true;
 };
+
+/** Paired desktops read outside registered projects by default unless the owner turns it off. */
+function deviceReadAllFiles(row: {
+  kind?: unknown;
+  management?: unknown;
+  read_all_files?: unknown;
+}): boolean {
+  if (Number(row.management) === 2) return false;
+  if (row.read_all_files === 0 || row.read_all_files === 1) return Number(row.read_all_files) === 1;
+  return row.kind === "desktop";
+}
 
 export type HostAuthorityChange = Readonly<{
   sessionId: string;
@@ -682,8 +696,6 @@ export class HostStore {
       revision: _r,
       updatedAt: _u,
       createdAt: _c,
-      // Moves with `updatedAt` while a turn streams; the turn's end changes status anyway.
-      lastActivityAt: _a,
       ...visible
     } = sessionAttentionListFields(this.summaryOf(value));
     const moves = this.versions.saved(
@@ -903,6 +915,9 @@ export class HostStore {
     // Hashes of the credentials this one has replaced, separated by spaces.
     if (!deviceColumns.some((column) => column.name === "earlier_hashes"))
       await this.db.exec("ALTER TABLE devices ADD COLUMN earlier_hashes TEXT");
+    // Per-device read-only access outside registered projects (NULL falls back to desktop default).
+    if (!deviceColumns.some((column) => column.name === "read_all_files"))
+      await this.db.exec("ALTER TABLE devices ADD COLUMN read_all_files INTEGER");
     // A revoke and its replacement sweep are separate statements; a crash between them must not
     // leave a hidden credential valid, so every start sweeps again.
     await this.dropOrphanedReplacements();
@@ -2188,18 +2203,18 @@ export class HostStore {
     ) {
       const unpatched = this.unpatchedSummaries.get(projectId);
       if (!unpatched?.size) {
-        entry.sorted ??= [...entry.rows.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+        entry.sorted ??= [...entry.rows.values()].sort(compareSummaryActivity);
         return entry.sorted.slice();
       }
       const rows = new Map(entry.rows);
       for (const [id, value] of unpatched) rows.set(id, this.summaryOf(value));
-      return [...rows.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+      return [...rows.values()].sort(compareSummaryActivity);
     }
     const read = () => this.readStoredSummaries(projectId, entry);
     const stored = outermost ? await this.readScope(read) : await read();
     if (!stored) return this.summariesLocked(projectId);
     const { list, raws } = stored;
-    list.sort((a, b) => b.updatedAt - a.updatedAt);
+    list.sort(compareSummaryActivity);
     // Only a read that owned its snapshot is cached, and only when nothing the store knows
     // moved while it ran; a nested read began its snapshot before these stamps.
     const externalAfter = outermost ? await this.db.dataVersion() : undefined;
@@ -2265,7 +2280,7 @@ export class HostStore {
         entry?.version === this.projectVersion(projectId) &&
         entry.external === external
       ) {
-        entry.sorted ??= [...entry.rows.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+        entry.sorted ??= [...entry.rows.values()].sort(compareSummaryActivity);
         return entry.sorted.slice();
       }
       const rows = await this.db
@@ -2329,7 +2344,7 @@ export class HostStore {
           if (Number(result.changes) !== safe.length) refreshComplete = false;
         }
       }
-      list.sort((a, b) => b.updatedAt - a.updatedAt);
+      list.sort(compareSummaryActivity);
       if (
         !this.inTransaction &&
         refreshComplete &&
@@ -2750,8 +2765,18 @@ export class HostStore {
           const structural = canBuffer
             ? patchBlockIndex(previous.session.blocks, accepted.session.blocks, changes)
             : false;
+          const nextIndex = indexBlocks(accepted.session.blocks);
+          const lastActivityAt = nextSessionLastActivity(
+            accepted,
+            previous,
+            event,
+            nextIndex,
+            previousIndex,
+            changes,
+          );
           const value = {
             ...accepted,
+            lastActivityAt,
             ...sessionAttention(
               accepted,
               previous,
@@ -3460,11 +3485,21 @@ export class HostStore {
      * credential that did it.
      */
     replacement?: DeviceReplacement,
+    options?: { readAllFiles?: boolean },
   ): Promise<{ id: string; token: string }> {
     return this.db.storeScope(async () => {
       const id = randomUUID();
       const token = randomBytes(32).toString("base64url");
       const installId = (kind === "phone" && proofKey && replacement?.installId) || null;
+      const readAllFiles = localDesktop
+        ? 0
+        : options?.readAllFiles !== undefined
+          ? options.readAllFiles
+            ? 1
+            : 0
+          : kind === "desktop"
+            ? 1
+            : 0;
       // The earlier credential found by key proof, else the newest one of the same installation.
       const earlier =
         (proofKey && replacement?.jkt && replacement.jkt !== proofKey.jkt
@@ -3486,7 +3521,7 @@ export class HostStore {
       const replacesJkt = earlier ? (earlier.replaces_jkt ?? earlier.proof_jkt) : null;
       await this.db
         .prepare(
-          "INSERT INTO devices (id, name, hash, kind, paired_at, management, proof_jkt, proof_x, replaces_jkt, install_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT INTO devices (id, name, hash, kind, paired_at, management, proof_jkt, proof_x, replaces_jkt, install_id, read_all_files) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .run(
           id,
@@ -3499,6 +3534,7 @@ export class HostStore {
           proofKey?.x ?? null,
           typeof replacesJkt === "string" ? replacesJkt : null,
           installId,
+          readAllFiles,
         );
       return { id, token };
     });
@@ -3620,6 +3656,7 @@ export class HostStore {
       pairedAt?: number;
       lastSeenAt?: number;
       canManageDevices: boolean;
+      canReadAllFiles: boolean;
       isLocalDesktop: boolean;
     }[];
     devicesTruncated: boolean;
@@ -3628,7 +3665,7 @@ export class HostStore {
       const paired = await this.pairedDevices(currentToken);
       const rows = await this.db
         .prepare(
-          "SELECT id, kind, paired_at, last_seen_at, management FROM devices ORDER BY (hash=?) DESC, id LIMIT 256",
+          "SELECT id, kind, paired_at, last_seen_at, management, read_all_files FROM devices ORDER BY (hash=?) DESC, id LIMIT 256",
         )
         .all(this.hash(currentToken));
       const metadata = new Map(rows.map((row) => [String(row.id), row]));
@@ -3639,6 +3676,7 @@ export class HostStore {
           return {
             ...device,
             canManageDevices: Number(row?.management) > 0,
+            canReadAllFiles: deviceReadAllFiles(row ?? {}),
             isLocalDesktop: Number(row?.management) === 2,
             ...(row?.kind === "phone" || row?.kind === "desktop" ? { kind: row.kind } : {}),
             ...(typeof row?.paired_at === "number" &&
@@ -3658,6 +3696,23 @@ export class HostStore {
   }
   async setDeviceManagement(id: string, currentToken: string, enabled: boolean): Promise<boolean> {
     return this.changeOtherDevice(id, currentToken, enabled ? 1 : 0);
+  }
+  async setDeviceFileAccess(id: string, currentToken: string, enabled: boolean): Promise<boolean> {
+    return this.db.storeScope(async () => {
+      const hash = this.hash(currentToken);
+      const caller = await this.db
+        .prepare("SELECT id, management FROM devices WHERE hash=?")
+        .get(hash);
+      if (!caller) throw new Error("Device authorization was revoked");
+      if (caller.id === id) throw new Error("Use the revoke-self action for this device");
+      if (!Number(caller.management)) throw new Error("Device management permission required");
+      const result = await this.db
+        .prepare(
+          "UPDATE devices SET read_all_files=? WHERE id=? AND hash<>? AND management<>2 AND EXISTS (SELECT 1 FROM devices WHERE hash=? AND management>0)",
+        )
+        .run(enabled ? 1 : 0, id, hash, hash);
+      return Number(result.changes) > 0;
+    });
   }
   async applyDeviceRecovery(
     request: { requestId: string; deviceId: string; management: boolean | null },
@@ -3792,7 +3847,7 @@ export class HostStore {
     const row = await this.db.readScope(() =>
       this.db
         .prepare(
-          "SELECT kind, management, proof_jkt, proof_x, replaces_jkt FROM devices WHERE hash=?",
+          "SELECT kind, management, read_all_files, proof_jkt, proof_x, replaces_jkt FROM devices WHERE hash=?",
         )
         .get(hash),
     );
@@ -3800,6 +3855,7 @@ export class HostStore {
     return {
       ...(row.kind === "phone" || row.kind === "desktop" ? { kind: row.kind } : {}),
       localDesktop: Number(row.management) === 2,
+      readAllFiles: deviceReadAllFiles(row),
       ...(typeof row.proof_jkt === "string" && typeof row.proof_x === "string"
         ? { binding: { jkt: row.proof_jkt, x: row.proof_x } }
         : {}),
@@ -3863,33 +3919,125 @@ function canonicalWorkspaceJson(value: unknown): string {
       : item,
   );
 }
+const METADATA_ACTIVITY_EVENTS = new Set([
+  "session.metadata",
+  "session.managed",
+  "session.manualSupervision",
+]);
+
+function compareSummaryActivity(a: HostSessionSummary, b: HostSessionSummary): number {
+  return (
+    (b.lastActivityAt ?? b.updatedAt) - (a.lastActivityAt ?? a.updatedAt) ||
+    b.updatedAt - a.updatedAt
+  );
+}
+
+function representativeBlocks({ root, positions }: BlockIndex): Block[] {
+  return [...new Set([root.user, root.executionPrompt, root.error, root.reply, root.notice])]
+    .filter((block): block is Block => block !== undefined)
+    .sort((a, b) => positions.get(a.id)! - positions.get(b.id)!);
+}
+
+function timedTurnEnd(blocks: readonly Block[], indexed?: BlockIndex): number {
+  const user = indexed
+    ? indexed.root.user
+    : blocks.findLast((block) => block.role === "user" && !block.draft);
+  const candidate =
+    user && Number.isSafeInteger(user.startedAt) && user.startedAt! > 0
+      ? user
+      : indexed
+        ? indexed.root.executionPrompt
+        : blocks.findLast(
+            (block) => block.role === "user" && !block.draft && !block.continuationOf,
+          );
+  if (!candidate || !Number.isSafeInteger(candidate.startedAt) || candidate.startedAt! <= 0)
+    return 0;
+  const duration =
+    Number.isSafeInteger(candidate.durationMs) && candidate.durationMs! > 0
+      ? candidate.durationMs!
+      : 0;
+  return candidate.startedAt! + duration;
+}
+
 /**
- * When the conversation last moved: the end of its newest sent turn (the user block
- * carries the turn's start and duration) or its run activity, never a metadata save
- * (pin, rename, archive), which advances `updatedAt` alone. A session with no timed turn
- * falls back to `updatedAt`; the answer never passes `updatedAt`.
+ * Computes the monotonic list-ordering timestamp for a save: frozen across pure streaming
+ * flushes and metadata writes, advancing only on discrete state transitions (new turn/steer,
+ * question/approval arrival or answer, turn completion, failure, interruption).
+ */
+function nextSessionLastActivity(
+  accepted: HostSession,
+  previous: HostSession | undefined,
+  event: unknown,
+  nextIndex: BlockIndex,
+  previousIndex: BlockIndex | undefined,
+  changes?: BlockChanges,
+): number {
+  const eventType = (event as { type?: string } | null)?.type;
+  const prior = previous ? sessionLastActivity(previous) : 0;
+  const base = Math.max(prior, accepted.lastActivityAt ?? 0);
+  if (eventType && METADATA_ACTIVITY_EVENTS.has(eventType)) {
+    return base > 0 ? Math.min(base, accepted.updatedAt) : sessionLastActivity(accepted);
+  }
+  let next = Math.max(base, timedTurnEnd(accepted.session.blocks, nextIndex));
+  if (!previous) {
+    return next > 0 ? Math.min(next, accepted.updatedAt) : accepted.updatedAt;
+  }
+  const prevIndex = previousIndex ?? indexBlocks(previous.session.blocks);
+  const turnChanged = prevIndex.root.user?.id !== nextIndex.root.user?.id;
+  const statusChanged = previous.status !== accepted.status;
+  const prevNeedsInput = summaryInput(previous, prevIndex.root.approval > 0).needsInput;
+  const nextNeedsInput = summaryInput(accepted, nextIndex.root.approval > 0).needsInput;
+  const inputChanged =
+    prevNeedsInput !== nextNeedsInput ||
+    (nextNeedsInput && hasNewNeedsInput(accepted, previous, changes, prevIndex.positions));
+  const prevIssue = sessionTurnStatus({
+    ...previous.session,
+    blocks: representativeBlocks(prevIndex),
+    busy: previous.status === "running",
+  });
+  const nextIssue = sessionTurnStatus({
+    ...accepted.session,
+    blocks: representativeBlocks(nextIndex),
+    busy: accepted.status === "running",
+  });
+  const issueChanged = prevIssue !== nextIssue && nextIssue !== undefined;
+  if (turnChanged || statusChanged || inputChanged || issueChanged) {
+    next = Math.max(next, accepted.updatedAt);
+  }
+  if (next === 0) return accepted.updatedAt;
+  return Math.min(next, accepted.updatedAt);
+}
+
+/**
+ * When the conversation last moved for list ordering: the latest timed turn (start while running,
+ * end once finished) or a persisted discrete state transition (question/approval, answer, steer,
+ * failure, interruption), never streaming-only `updatedAt`/`runActivity` churn or metadata saves
+ * (pin, rename, archive). A session with no timed turn falls back to `updatedAt`; never passes
+ * `updatedAt`.
  */
 export function sessionLastActivity(value: HostSession): number {
-  let latest = Math.max(value.lastActivityAt ?? 0, value.runActivity?.lastActivityAt ?? 0);
+  const running = value.status === "running";
+  let latest = running
+    ? (value.lastActivityAt ?? 0)
+    : Math.max(value.lastActivityAt ?? 0, value.runActivity?.lastActivityAt ?? 0);
   const blocks = value.session.blocks;
   const turn = blocks.findLast((block) => block.role === "user" && !block.draft);
-  if (turn && Number.isSafeInteger(turn.startedAt) && turn.startedAt! > 0) {
-    const duration =
-      Number.isSafeInteger(turn.durationMs) && turn.durationMs! > 0 ? turn.durationMs! : 0;
-    latest = Math.max(latest, turn.startedAt! + duration);
-  } else if (latest === 0) return value.updatedAt;
-  // A turn still running, or a reply written after the last timed turn, moved it later.
-  if (value.status === "running" || !turn?.durationMs) latest = Math.max(latest, value.updatedAt);
+  const timed = timedTurnEnd(blocks);
+  if (timed > 0) latest = Math.max(latest, timed);
+  else if (latest === 0) return value.updatedAt;
+  if (running) {
+    if (latest === 0 || (value.lastActivityAt === undefined && sessionNeedsInput(value.session)))
+      latest = Math.max(latest, value.updatedAt);
+  } else if (!turn?.durationMs && value.lastActivityAt === undefined) {
+    latest = Math.max(latest, value.updatedAt);
+  }
   return Math.min(latest, value.updatedAt);
 }
 export function summary(value: HostSession): HostSessionSummary {
   const blocks = value.session.blocks;
-  const { root, positions } = indexBlocks(blocks);
-  const representatives = [
-    ...new Set([root.user, root.executionPrompt, root.error, root.reply, root.notice]),
-  ]
-    .filter((block): block is Block => block !== undefined)
-    .sort((a, b) => positions.get(a.id)! - positions.get(b.id)!);
+  const index = indexBlocks(blocks);
+  const { root } = index;
+  const representatives = representativeBlocks(index);
   return {
     ...summaryFromBlocks({ ...value, session: { ...value.session, blocks: representatives } }),
     lastActivityAt: sessionLastActivity(value),

@@ -281,6 +281,13 @@ export function cachedRemoteCapabilities(environmentId: string): string[] | unde
   return capabilitiesByEnvironment.get(environmentId);
 }
 
+/** The OS platform a machine's host last advertised in `environment.describe`. */
+export function cachedRemotePlatform(
+  environmentId: string,
+): HostDescriptor["platform"] | undefined {
+  return descriptorsByEnvironment.get(environmentId)?.descriptor.platform;
+}
+
 /** Machines whose Host advertised `capability` in this session; the local sync link is excluded. */
 export function remoteMachinesAdvertising(capability: string): RemoteMachine[] {
   return cachedMachines.filter(

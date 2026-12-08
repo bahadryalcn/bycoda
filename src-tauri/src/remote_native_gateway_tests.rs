@@ -25,6 +25,7 @@ impl Fixture {
             ssh: None,
             local_host: false,
             proof_seed: None,
+            tls_ca_pin: None,
         };
         write(&path, std::slice::from_ref(&machine)).unwrap();
         Self {

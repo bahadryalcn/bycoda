@@ -1456,6 +1456,7 @@ fn healthy_socket_does_not_hide_stuck_rpc_and_late_reply_is_ignored() {
         )
         .unwrap_err();
     assert_eq!(failure.code, "RPC_WS_DEADLINE");
+    assert_eq!(failure.message, "Host request deadline elapsed");
     assert!(!failure.uncertain);
     assert!(start.elapsed() < Duration::from_secs(2));
     let reply = broker
@@ -1469,6 +1470,69 @@ fn healthy_socket_does_not_hide_stuck_rpc_and_late_reply_is_ignored() {
         .unwrap();
     assert_eq!(reply.result, project_list("fresh"));
     assert_eq!(Some(reply.generation), failure.generation);
+    broker.shutdown();
+}
+
+#[test]
+fn in_flight_detach_and_cancel_report_distinct_codes_from_deadline() {
+    let (seen_tx, seen_rx) = std::sync::mpsc::channel::<String>();
+    let server = Server::spawn(move |listener| async move {
+        let mut socket = accept(&listener).await;
+        hello(&mut socket, &["projects.list", "requests.cancel"], "host.1").await;
+        for _ in 0..2 {
+            let req = next(&mut socket).await;
+            let _ = seen_tx.send(req["id"].as_str().unwrap_or_default().to_owned());
+            let _cancel = next(&mut socket).await;
+        }
+    });
+    let broker = HostWsBroker::default();
+    let route = server.route();
+    broker
+        .attach(&route, "window.cancel", Arc::new(|_| {}))
+        .unwrap();
+
+    let detached_pending = broker
+        .begin_request(
+            &route,
+            "window.detach",
+            "projects.list",
+            json!({}),
+            RequestOptions {
+                request_id: Some("req-detach".into()),
+                ..RequestOptions::default()
+            },
+        )
+        .unwrap();
+    let _ = seen_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    broker.detach("window.detach");
+    let detached = detached_pending.wait().unwrap_err();
+    assert_eq!(detached.code, "RPC_WS_DETACHED");
+    assert_eq!(
+        detached.message,
+        "Native consumer detached before host replied"
+    );
+
+    let cancelled_pending = broker
+        .begin_request(
+            &route,
+            "window.cancel",
+            "projects.list",
+            json!({}),
+            RequestOptions {
+                request_id: Some("req-cancel".into()),
+                ..RequestOptions::default()
+            },
+        )
+        .unwrap();
+    let _ = seen_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    broker.cancel_request(&route, "window.cancel", "req-cancel");
+    let cancelled = cancelled_pending.wait().unwrap_err();
+    assert_eq!(cancelled.code, "RPC_WS_CANCELLED");
+    assert_eq!(
+        cancelled.message,
+        "Host request was cancelled while awaiting reply"
+    );
+
     broker.shutdown();
 }
 

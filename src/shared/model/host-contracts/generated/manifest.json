@@ -260,7 +260,7 @@
                 "minItems": 2,
                 "type": "array"
               },
-              "type": { "enum": ["linear", "radial", "solid"], "type": "string" }
+              "type": { "enum": ["linear", "radial", "mesh", "solid"], "type": "string" }
             },
             "required": ["name", "stops", "angle", "type"],
             "type": "object"
@@ -361,6 +361,7 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "autoRefine": { "type": "boolean" },
                 "damaged": { "type": "boolean" },
                 "error": { "maxLength": 1000, "type": "string" },
                 "imageProvider": { "enum": ["codex", "gemini"], "type": "string" },
@@ -460,7 +461,7 @@
                         "minItems": 2,
                         "type": "array"
                       },
-                      "type": { "enum": ["linear", "radial", "solid"], "type": "string" }
+                      "type": { "enum": ["linear", "radial", "mesh", "solid"], "type": "string" }
                     },
                     "required": ["name", "stops", "angle", "type"],
                     "type": "object"
@@ -502,7 +503,7 @@
                     "type": "object"
                   },
                   "name": { "maxLength": 40, "minLength": 1, "type": "string" },
-                  "saturation": { "maximum": 60, "minimum": 0, "type": "number" },
+                  "saturation": { "maximum": 100, "minimum": 0, "type": "number" },
                   "scheme": { "enum": ["system", "light", "dark"], "type": "string" },
                   "typography": {
                     "additionalProperties": {
@@ -568,7 +569,7 @@
                       "minItems": 2,
                       "type": "array"
                     },
-                    "type": { "enum": ["linear", "radial", "solid"], "type": "string" }
+                    "type": { "enum": ["linear", "radial", "mesh", "solid"], "type": "string" }
                   },
                   "required": ["name", "stops", "angle", "type"],
                   "type": "object"
@@ -610,7 +611,7 @@
                   "type": "object"
                 },
                 "name": { "maxLength": 40, "minLength": 1, "type": "string" },
-                "saturation": { "maximum": 60, "minimum": 0, "type": "number" },
+                "saturation": { "maximum": 100, "minimum": 0, "type": "number" },
                 "scheme": { "enum": ["system", "light", "dark"], "type": "string" },
                 "typography": {
                   "additionalProperties": {
@@ -663,6 +664,21 @@
             ],
             "type": "string"
           },
+          "imageContext": {
+            "additionalProperties": false,
+            "properties": {
+              "accent": { "maxLength": 7, "minLength": 7, "type": "string" },
+              "canvas": { "maxLength": 7, "minLength": 7, "type": "string" },
+              "palette": {
+                "items": { "maxLength": 7, "minLength": 7, "type": "string" },
+                "maxItems": 3,
+                "type": "array"
+              },
+              "scheme": { "enum": ["dark", "light"], "type": "string" }
+            },
+            "required": ["scheme", "canvas", "accent"],
+            "type": "object"
+          },
           "imageProvider": { "enum": ["codex", "gemini"], "type": "string" },
           "installedFonts": {
             "additionalProperties": false,
@@ -699,6 +715,38 @@
           "review": {
             "additionalProperties": false,
             "properties": {
+              "auto": { "type": "boolean" },
+              "backdrop": {
+                "additionalProperties": false,
+                "properties": {
+                  "adjustments": {
+                    "items": { "maxLength": 120, "type": "string" },
+                    "maxItems": 8,
+                    "type": "array"
+                  },
+                  "busyness": { "maximum": 1, "minimum": 0, "type": "number" },
+                  "dominantChroma": { "maximum": 1, "minimum": 0, "type": "number" },
+                  "dominantHue": { "maximum": 360, "minimum": 0, "type": "number" },
+                  "kind": { "enum": ["image", "live", "scene"], "type": "string" },
+                  "meanLuminance": { "maximum": 1, "minimum": 0, "type": "number" },
+                  "p10Luminance": { "maximum": 1, "minimum": 0, "type": "number" },
+                  "p90Luminance": { "maximum": 1, "minimum": 0, "type": "number" },
+                  "readingBusyness": { "maximum": 1, "minimum": 0, "type": "number" },
+                  "readingLuminance": { "maximum": 1, "minimum": 0, "type": "number" },
+                  "toneMismatch": { "type": "boolean" }
+                },
+                "required": [
+                  "kind",
+                  "meanLuminance",
+                  "p10Luminance",
+                  "p90Luminance",
+                  "readingLuminance",
+                  "busyness",
+                  "readingBusyness",
+                  "dominantChroma"
+                ],
+                "type": "object"
+              },
               "candidate": {
                 "additionalProperties": false,
                 "properties": {
@@ -741,7 +789,7 @@
                         "minItems": 2,
                         "type": "array"
                       },
-                      "type": { "enum": ["linear", "radial", "solid"], "type": "string" }
+                      "type": { "enum": ["linear", "radial", "mesh", "solid"], "type": "string" }
                     },
                     "required": ["name", "stops", "angle", "type"],
                     "type": "object"
@@ -783,7 +831,7 @@
                     "type": "object"
                   },
                   "name": { "maxLength": 40, "minLength": 1, "type": "string" },
-                  "saturation": { "maximum": 60, "minimum": 0, "type": "number" },
+                  "saturation": { "maximum": 100, "minimum": 0, "type": "number" },
                   "scheme": { "enum": ["system", "light", "dark"], "type": "string" },
                   "typography": {
                     "additionalProperties": {
@@ -816,6 +864,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "autoRefine": { "type": "boolean" },
           "damaged": { "type": "boolean" },
           "error": { "maxLength": 1000, "type": "string" },
           "imageProvider": { "enum": ["codex", "gemini"], "type": "string" },
@@ -51599,7 +51648,7 @@
         "type": "object"
       },
       "requiredCapability": "transport.ws.queue.v2",
-      "responseTimeoutMs": 12000,
+      "responseTimeoutMs": 30000,
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -52291,7 +52340,7 @@
         "type": "object"
       },
       "requiredCapability": "transport.ws.queue.v2",
-      "responseTimeoutMs": 12000,
+      "responseTimeoutMs": 30000,
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -53675,7 +53724,7 @@
         "type": "object"
       },
       "requiredCapability": "transport.ws.queue.v2",
-      "responseTimeoutMs": 12000,
+      "responseTimeoutMs": 30000,
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -54365,7 +54414,7 @@
         "type": "object"
       },
       "requiredCapability": "transport.ws.queue.v2",
-      "responseTimeoutMs": 12000,
+      "responseTimeoutMs": 30000,
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -87237,6 +87286,21 @@
                   ],
                   "type": "string"
                 },
+                "imageContext": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accent": { "maxLength": 7, "minLength": 7, "type": "string" },
+                    "canvas": { "maxLength": 7, "minLength": 7, "type": "string" },
+                    "palette": {
+                      "items": { "maxLength": 7, "minLength": 7, "type": "string" },
+                      "maxItems": 3,
+                      "type": "array"
+                    },
+                    "scheme": { "enum": ["dark", "light"], "type": "string" }
+                  },
+                  "required": ["scheme", "canvas", "accent"],
+                  "type": "object"
+                },
                 "imageProvider": { "enum": ["codex", "gemini"], "type": "string" },
                 "installedFonts": {
                   "additionalProperties": false,
@@ -87273,6 +87337,38 @@
                 "review": {
                   "additionalProperties": false,
                   "properties": {
+                    "auto": { "type": "boolean" },
+                    "backdrop": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "adjustments": {
+                          "items": { "maxLength": 120, "type": "string" },
+                          "maxItems": 8,
+                          "type": "array"
+                        },
+                        "busyness": { "maximum": 1, "minimum": 0, "type": "number" },
+                        "dominantChroma": { "maximum": 1, "minimum": 0, "type": "number" },
+                        "dominantHue": { "maximum": 360, "minimum": 0, "type": "number" },
+                        "kind": { "enum": ["image", "live", "scene"], "type": "string" },
+                        "meanLuminance": { "maximum": 1, "minimum": 0, "type": "number" },
+                        "p10Luminance": { "maximum": 1, "minimum": 0, "type": "number" },
+                        "p90Luminance": { "maximum": 1, "minimum": 0, "type": "number" },
+                        "readingBusyness": { "maximum": 1, "minimum": 0, "type": "number" },
+                        "readingLuminance": { "maximum": 1, "minimum": 0, "type": "number" },
+                        "toneMismatch": { "type": "boolean" }
+                      },
+                      "required": [
+                        "kind",
+                        "meanLuminance",
+                        "p10Luminance",
+                        "p90Luminance",
+                        "readingLuminance",
+                        "busyness",
+                        "readingBusyness",
+                        "dominantChroma"
+                      ],
+                      "type": "object"
+                    },
                     "candidate": {
                       "additionalProperties": false,
                       "properties": {
@@ -87318,7 +87414,10 @@
                               "minItems": 2,
                               "type": "array"
                             },
-                            "type": { "enum": ["linear", "radial", "solid"], "type": "string" }
+                            "type": {
+                              "enum": ["linear", "radial", "mesh", "solid"],
+                              "type": "string"
+                            }
                           },
                           "required": ["name", "stops", "angle", "type"],
                           "type": "object"
@@ -87360,7 +87459,7 @@
                           "type": "object"
                         },
                         "name": { "maxLength": 40, "minLength": 1, "type": "string" },
-                        "saturation": { "maximum": 60, "minimum": 0, "type": "number" },
+                        "saturation": { "maximum": 100, "minimum": 0, "type": "number" },
                         "scheme": { "enum": ["system", "light", "dark"], "type": "string" },
                         "typography": {
                           "additionalProperties": {
@@ -107601,5 +107700,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "e72bb61d7375186a98233363a9a1cc20582db1d91050453304d5ce92b2e6df07"
+  "schemaHash": "4a8aae919590077544054b8b74b6821bd71afe94551e9ca711316cb411985cff"
 }

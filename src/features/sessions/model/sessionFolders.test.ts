@@ -9,6 +9,7 @@ import {
   applySessionListDrop,
   arrangeFolderSessions,
   buildSessionList,
+  createEmptyFolder,
   createFolderWithSessions,
   dissolveFolder,
   folderAccent,
@@ -125,7 +126,7 @@ describe("uniqueFolderName", () => {
 });
 
 describe("buildSessionList", () => {
-  it("puts reminders ahead of folders and pins without duplicate cards or changing membership", () => {
+  it("puts reminders, then pins, then folders without duplicate cards or changing membership", () => {
     const sessions = [
       summary("pin", { pinned: true }),
       summary("folder-member"),
@@ -138,20 +139,20 @@ describe("buildSessionList", () => {
       sessionIds: ["folder-member", "pin"],
       collapsed: false,
     });
-    expect(entries.map((entry) => entry.kind)).toEqual(["reminders", "folder", "pinned"]);
+    expect(entries.map((entry) => entry.kind)).toEqual(["reminders", "pinned", "folder"]);
     expect(sessionListNavigationIds(entries, false)).toEqual([
       "folder-member",
       "pin",
-      "loose",
       "other-pin",
+      "loose",
     ]);
     expect(folders[0].sessionIds).toEqual(["folder-member", "loose"]);
     const restored = buildSessionList(sessions, folders, loose);
     expect(sessionListNavigationIds(restored, false)).toEqual([
-      "folder-member",
-      "loose",
       "pin",
       "other-pin",
+      "folder-member",
+      "loose",
     ]);
   });
 
@@ -170,7 +171,7 @@ describe("buildSessionList", () => {
     expect(sessionListNavigationIds(entries, true)).toEqual(["reminded", "loose"]);
   });
 
-  it("places folders above pinned ungrouped sessions", () => {
+  it("places pinned sessions above unpinned custom folders", () => {
     const sessions = [
       summary("pin", { pinned: true, updatedAt: 1 }),
       summary("new", { updatedAt: 9 }),
@@ -188,7 +189,7 @@ describe("buildSessionList", () => {
               ? entry.session.id
               : entry.kind,
       ),
-    ).toEqual(["Work", "Pinned:pin", "new"]);
+    ).toEqual(["Pinned:pin", "Work", "new"]);
   });
 
   it("hides folders whose members are not in the visible set", () => {
@@ -406,6 +407,23 @@ describe("applySessionListDrop", () => {
     expect(next.folders.map((entry) => entry.id)).toEqual(["dst"]);
     expect(next.folders[0]?.sessionIds).toEqual(["b", "a"]);
   });
+
+  it("removes a session from its folder when dropped on the ungroup zone", () => {
+    const folders = [folder("src", ["a", "b"])];
+    const next = applySessionListDrop(folders, "a", { kind: "ungroup" });
+    expect(next.folders[0]?.sessionIds).toEqual(["b"]);
+  });
+
+  it("keeps explicitly created empty folders visible until dissolved", () => {
+    const { folders, id } = createEmptyFolder([], "Planning");
+    expect(folders).toHaveLength(1);
+    expect(folders[0]?.keepEmpty).toBe(true);
+    const list = buildSessionList([], folders, []);
+    expect(list.some((entry) => entry.kind === "folder" && entry.folder.id === id)).toBe(true);
+    const afterRemove = removeSessionFromFolder(addSessionToFolder(folders, id, "s1"), "s1");
+    expect(afterRemove.map((entry) => entry.id)).toEqual([id]);
+    expect(dissolveFolder(afterRemove, id)).toEqual([]);
+  });
 });
 
 describe("pruneSessionFolders", () => {
@@ -538,7 +556,7 @@ describe("nested folders", () => {
     expect(pinned?.kind === "pinned" && pinned.folders.map((child) => child.folder.id)).toEqual([
       "starred",
     ]);
-    expect(sessionListNavigationIds(entries, false)).toEqual(["b", "a", "c", "p"]);
+    expect(sessionListNavigationIds(entries, false)).toEqual(["c", "b", "a", "p"]);
   });
 
   it("keeps a parent whose only sessions live in a subfolder", () => {

@@ -31,26 +31,30 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   convertFileSrc: (path: string) => `asset:${path}`,
   invoke: (...args: unknown[]) => invokeMock(...args),
 }));
-vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../platform/tauri/fs")>()),
-  readBinaryFile: async () => {
-    throw new Error("Host rejected request: Path is outside this machine’s projects");
-  },
-  remoteTranscriptImageStreamUrl: transcriptImage.open,
-  releaseRemoteMediaLease: transcriptImage.release,
-  prepareLocalFile: async (path: string) => {
-    if (mediaFiles.has(path.split("/").at(-1) ?? "") && !path.startsWith(`${mediaFolder}/`)) {
-      throw new Error("Not a file");
-    }
-    return path;
-  },
-  statFiles: async (paths: string[]) =>
+vi.mock("../../../platform/tauri/fs", async (importOriginal) => {
+  const statFiles = async (paths: string[]) =>
     paths.map((path) => ({
       path,
       mtimeMs: path.startsWith("/repo/") || path.startsWith(`${mediaFolder}/`) ? 1 : null,
       isDir: path === mediaFolder,
-    })),
-}));
+    }));
+  return {
+    ...(await importOriginal<typeof import("../../../platform/tauri/fs")>()),
+    readBinaryFile: async () => {
+      throw new Error("Host rejected request: Path is outside this machine’s projects");
+    },
+    remoteTranscriptImageStreamUrl: transcriptImage.open,
+    releaseRemoteMediaLease: transcriptImage.release,
+    prepareLocalFile: async (path: string) => {
+      if (mediaFiles.has(path.split("/").at(-1) ?? "") && !path.startsWith(`${mediaFolder}/`)) {
+        throw new Error("Not a file");
+      }
+      return path;
+    },
+    statFiles,
+    statFilesSettled: statFiles,
+  };
+});
 
 it.each(["stream", "legacy"] as const)(
   "shows five connected Windows images inline via %s",

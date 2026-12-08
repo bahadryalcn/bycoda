@@ -1170,38 +1170,42 @@ function TitleBarComponent({
     (projectless && railHidden && Boolean(onOpenInbox || onOpenNotes || onOpenSettings)) ||
     (!sessionSidebarOpen && !projectless);
   const showLayoutControl = Boolean(layout);
+  const layoutControl = showLayoutControl ? (
+    <div ref={layoutAnchorRef} className="flex items-center" data-layout-control>
+      <Button
+        iconOnly
+        label={t("Layout")}
+        variant="ghost"
+        size="sm"
+        selected={layoutMenu != null}
+        motion="none"
+        type="button"
+        tooltip={t("Split and arrange panes")}
+        aria-label={t("Layout")}
+        onClick={() => {
+          if (layoutMenu) {
+            setLayoutMenu(null);
+            return;
+          }
+          const rect = layoutAnchorRef.current?.getBoundingClientRect();
+          if (!rect) return;
+          setLayoutMenu({
+            x: Math.max(8, rect.right - 228),
+            y: rect.bottom + 2,
+          });
+        }}
+      >
+        <SplitSquare className="icon-sm" strokeWidth={1.75} aria-hidden="true" />
+      </Button>
+    </div>
+  ) : null;
   // The bar that spans the window is on screen in every view, so it hosts the window-wide
   // controls. A detached window's bar hides with its workspace; its footer keeps them.
   const trailingControls =
     showCurrentProject || showTrailingActions || showLayoutControl || spansWindow || !IS_MAC ? (
       <div className="flex h-full shrink-0 items-stretch">
-        {showLayoutControl ? (
-          <div ref={layoutAnchorRef} className="flex items-center pl-1 pr-1" data-layout-control>
-            <Button
-              iconOnly
-              label={t("Layout")}
-              variant="ghost"
-              selected={layoutMenu != null}
-              motion="none"
-              type="button"
-              tooltip={t("Split and arrange panes")}
-              aria-label={t("Layout")}
-              onClick={() => {
-                if (layoutMenu) {
-                  setLayoutMenu(null);
-                  return;
-                }
-                const rect = layoutAnchorRef.current?.getBoundingClientRect();
-                if (!rect) return;
-                setLayoutMenu({
-                  x: Math.max(8, rect.right - 228),
-                  y: rect.bottom + 2,
-                });
-              }}
-            >
-              <SplitSquare className="icon-sm" strokeWidth={1.75} aria-hidden="true" />
-            </Button>
-          </div>
+        {!spansWindow && layoutControl ? (
+          <div className="flex items-center px-1">{layoutControl}</div>
         ) : null}
         {showTrailingActions ? (
           <div className="flex items-center gap-0.5 px-2">
@@ -1234,7 +1238,7 @@ function TitleBarComponent({
             ) : null}
           </div>
         ) : null}
-        {spansWindow ? <TitleBarControlsSlot /> : null}
+        {spansWindow ? <TitleBarControlsSlot layoutControl={layoutControl} /> : null}
         {!IS_MAC && !detached ? <WindowControls /> : null}
       </div>
     ) : null;

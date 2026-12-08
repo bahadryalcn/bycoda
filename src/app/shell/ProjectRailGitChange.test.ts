@@ -5,7 +5,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ProjectRail } from "./ProjectRail";
 import { savePinnedProjects } from "../../features/projects/model/recents";
 import { loadRailSectionCollapse } from "../../features/projects/model/railSections";
-import { tooltipText } from "../../shared/ui/testing/tooltipText.test-support";
+import { passTimeouts, tooltipText } from "../../shared/ui/testing/tooltipText.test-support";
+import { TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
 
 type Stats = { files: number; additions: number; deletions: number } | null;
 const stats = new Map<string, Stats>();
@@ -71,7 +72,16 @@ it("keeps wide detail and compact mark in one decorative slot, with the full cha
     "both, 3 changed files, 120,149 lines added, 1,344 lines removed",
   );
   expect(button.title).toBe("");
-  expect(await tooltipText(button)).toContain("3 files · +120,149 -1,344 uncommitted");
+  await passTimeouts(TOOLTIP_DELAY_MS + 70, () => {
+    button.dispatchEvent(new Event("pointerover", { bubbles: true }));
+  });
+  const tooltipEl = document.querySelector('[role="tooltip"]')!;
+  expect(tooltipEl.textContent).toContain("3 files uncommitted");
+  expect(tooltipEl.querySelector('[data-side="added"]')?.textContent).toBe("+120,149");
+  expect(tooltipEl.querySelector('[data-side="removed"]')?.textContent).toBe("−1,344");
+  await act(async () => {
+    button.dispatchEvent(new Event("pointerout", { bubbles: true }));
+  });
   expect(button.querySelectorAll("button")).toHaveLength(0);
 });
 
@@ -103,8 +113,10 @@ it("adds the parent folder to same-named local projects only", async () => {
   expect(rowButton(container, "/work/app").getAttribute("aria-label")).toBe("app (work)");
   expect(rowButton(container, "/clients/acme/app").getAttribute("aria-label")).toBe("app (acme)");
   expect(rowButton(container, "/work/site").getAttribute("aria-label")).toBe("site");
-  // The stored name is untouched: the visible name is still just "app".
+  // The visible row stays clean without an inline parent folder suffix; full path stays in the tooltip.
   expect(rowButton(container, "/work/app").textContent).toContain("app");
+  expect(rowButton(container, "/work/app").textContent).not.toContain("work");
+  expect(rowButton(container, "/work/app").querySelector(".project-card-context")).toBeNull();
   const tip = await tooltipText(rowButton(container, "/work/app"));
   expect(tip).toContain("app");
   expect(tip).toContain("/work/app");

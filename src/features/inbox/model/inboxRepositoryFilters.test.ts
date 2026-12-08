@@ -2,8 +2,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { clearGithubRepositories, githubRepositories } from "./githubRepositories";
 import {
+  defaultGithubHiddenProjects,
+  githubLocalRepositoryOptions,
   githubRepositoryOptions,
   hiddenAfterRepositorySelection,
+  isGithubProjectSelected,
   repositorySelectionHidden,
 } from "./inboxRepositoryFilters";
 import {
@@ -87,4 +90,24 @@ it("resolves old checkout selections and clears their aliases when shown again",
     "github:acme/dto",
     "github:maya/dto",
   ]);
+});
+
+it("defaults GitHub Inbox to 1 local project (preferring the active workspace) and lists undiscovered locals", () => {
+  const mixed = [
+    { path: "G:/one/dto" },
+    { path: "G:/other/dto" },
+    { path: "G:/undiscovered/app" },
+    { path: "remote://mac/repo" },
+  ];
+  const options = githubLocalRepositoryOptions(mixed);
+  expect(options.map(({ path, name }) => ({ path, name }))).toEqual([
+    { path: "github:acme/dto", name: "acme/dto" },
+    { path: "G:/undiscovered/app", name: "app" },
+    { path: "github:other/dto", name: "other/dto" },
+  ]);
+  const hidden = defaultGithubHiddenProjects(mixed, options);
+  expect(hidden).toEqual(["G:/undiscovered/app", "github:other/dto"]);
+  expect(isGithubProjectSelected("G:/one/dto", hidden)).toBe(true);
+  expect(isGithubProjectSelected("G:/other/dto", hidden)).toBe(false);
+  expect(isGithubProjectSelected("G:/undiscovered/app", hidden)).toBe(false);
 });

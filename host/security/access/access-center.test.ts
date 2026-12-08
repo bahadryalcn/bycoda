@@ -136,3 +136,28 @@ it("keeps the tunnel section when the Host reports every tunnel provider", async
   ]);
   expect(result.tunnels?.tunnels[0].publicUrl).toBe("https://fixture.trycloudflare.com");
 });
+it("projects canReadAllFiles only when the caller asks for includeFileAccess", async () => {
+  const data = dependencies();
+  data.devices = async () => ({
+    devices: [
+      {
+        id: "phone",
+        name: "Phone",
+        isCurrent: true,
+        canManageDevices: true,
+        canReadAllFiles: false,
+      },
+      { id: "pc", name: "Windows PC", isCurrent: false, canReadAllFiles: true },
+    ],
+    devicesTruncated: false,
+  });
+  const legacy = await readHostAccess("host", data, () => 42);
+  expect("canReadAllFiles" in legacy.devices[0]!).toBe(false);
+  expect("canReadAllFiles" in legacy.devices[1]!).toBe(false);
+
+  const modern = await readHostAccess("host", data, () => 42, { includeFileAccess: true });
+  expect(modern.devices.map((device) => [device.id, device.canReadAllFiles])).toEqual([
+    ["phone", false],
+    ["pc", true],
+  ]);
+});

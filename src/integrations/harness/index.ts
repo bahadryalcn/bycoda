@@ -179,6 +179,7 @@ export {
   generateHarnessCommitMessage,
   generateHarnessPrContent,
   generateHarnessBranchName,
+  canAttachTextPromptImage,
   canRunHarnessTextPrompt,
   runHarnessTextPrompt,
   stopHarnessTextPrompts,

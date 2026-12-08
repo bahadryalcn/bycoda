@@ -150,6 +150,7 @@ it("exposes every local harness through the remote host contract", () => {
     expect(hostProviders[provider].bind).toBeTypeOf("function");
     expect(hostProviders[provider].approve).toBeTypeOf("function");
   }
+  expect(hostProviders.antigravity.generateTitle).toBeTypeOf("function");
   expect(
     requireHostDescriptor({
       protocolVersion: 1,

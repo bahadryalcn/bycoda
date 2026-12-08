@@ -44,9 +44,8 @@ export function folderMoveTargetAt(
     if (row && folder.contains(row) && row.closest("[data-session-folder]") === folder) {
       const rect = row.getBoundingClientRect();
       const at = rect.height > 0 ? (y - rect.top) / rect.height : 0.5;
-      if (at < 0.3) return { kind: "beside", id, place: "before" };
-      if (at > 0.7 && folder.dataset.folderCollapsed === "true")
-        return { kind: "beside", id, place: "after" };
+      if (at < 0.28) return { kind: "beside", id, place: "before" };
+      if (at > 0.72) return { kind: "beside", id, place: "after" };
     }
     return { kind: "into", id };
   }

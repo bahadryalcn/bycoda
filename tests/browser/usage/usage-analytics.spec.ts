@@ -15,6 +15,18 @@ test("usage surfaces stay compact in both themes and show hour context on hover"
         `/tests/browser/usage/usage-budgets.html?page=1&analytics=1&stress=1&theme=${theme}`,
       );
       await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "false");
+      const activeMetrics = await page.locator(".usage-active-metrics").evaluate((dl) => {
+        const rects = [...dl.children].map((item) => item.getBoundingClientRect());
+        return {
+          containerType: getComputedStyle(dl).containerType,
+          widths: rects.map((rect) => rect.width),
+          distinctLefts: new Set(rects.map((rect) => Math.round(rect.left))).size,
+        };
+      });
+      expect(activeMetrics.containerType).toBe("normal");
+      expect(activeMetrics.widths).toHaveLength(4);
+      expect(activeMetrics.widths.every((itemWidth) => itemWidth >= 100)).toBe(true);
+      expect(activeMetrics.distinctLefts).toBe(4);
       for (const view of ["Overview", "Projects", "Time analysis", "Limits"]) {
         await page.getByRole("tab", { name: view, exact: true }).click();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(

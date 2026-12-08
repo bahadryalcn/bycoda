@@ -188,11 +188,7 @@ export function managedDiscoveryResult(
   catalog: readonly ManagedTool[],
 ) {
   if (action === "tools.search") return searchManagedTools(catalog, input);
-  if (action === "tools.describe")
-    return describeManagedTools(
-      catalog,
-      input as { ids: string[]; cursor?: string; maxChars?: number },
-    );
+  if (action === "tools.describe") return describeManagedTools(catalog, input as ToolDescribeInput);
   if (action === "tools.status") return managedToolStatus(catalog, input);
   throw new Error("Unknown tool discovery action.");
 }
@@ -1154,6 +1150,8 @@ export class McpHttp {
               args.ids.some((value) => typeof value !== "string" || value.length > 1024)
             )
               throw new Error("ids: expected 1 to 4 tool or connection IDs from search.");
+            if (args.format !== undefined && args.format !== "json" && args.format !== "typescript")
+              throw new Error('Invalid format. Expected "json" or "typescript".');
             const indexId = hubIndexesConnection(args) ? args.ids[0] : undefined;
             const { tools, connections, projectId } = await this.hubCatalog(identities, indexId);
             const connection = indexId && connections.find((entry) => entry.id === indexId);

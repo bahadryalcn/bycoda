@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { McpHttp } from "../mcp/mcp-http";
+import { LanDiscovery } from "../mobile/lan-discovery";
 import { MobileLanAccess, tailnetMobileAddresses } from "../mobile/mobile-lan";
+import { currentHostname } from "../mobile/mobile-network";
 import { MobilePairing } from "../mobile/mobile-pairing";
 import { createMobileRoutes } from "../mobile/mobile-routes";
+import { DesktopTlsAccess } from "../security/desktop-tls";
 import { createDeviceProofGate } from "../security/device-proof";
 import { MobileTlsAuthority } from "../security/mobile-tls";
 import { ExternalTunnels } from "../tunnels/tunnels";
@@ -63,12 +66,21 @@ export function createMobileRuntime(
           // phones over public tunnels is off; phone redemption and tunnel ingress still refuse phones.
           ...(hostTunnel?.startsWith("https://") ? [hostTunnel] : []),
           ...tunnels.publicPhoneUrls(),
+          // Private desktop TLS on the home network and Tailscale addresses.
+          ...desktopTls.proofOrigins(),
         ]),
       ];
     },
     phonesOverPublic: () => tunnels.allowsPhonesOverPublic(),
-    issueDevice: async (name, kind, proofKey, replacement) =>
-      await dependencies.engine.store.issueDevice(name, kind, false, proofKey, replacement),
+    issueDevice: async (name, kind, proofKey, replacement, options) =>
+      await dependencies.engine.store.issueDevice(
+        name,
+        kind,
+        false,
+        proofKey,
+        replacement,
+        options,
+      ),
     transaction: async (action) => await dependencies.engine.store.transaction(action),
   });
   const mobileIngressSecret = `${randomUUID()}${randomUUID()}`;
@@ -110,6 +122,22 @@ export function createMobileRuntime(
     tlsOptions,
     "tailscale",
   );
+  // Desktop-to-desktop TLS on private addresses, terminated here and relayed to the tunnel
+  // ingress, so credentials, device proof and the phone policy match a public tunnel.
+  const desktopTls = new DesktopTlsAccess({
+    stateFile: join(dependencies.featureDirectory, "desktop-access.json"),
+    environmentId: dependencies.engine.store.environmentId,
+    machineName: currentHostname().slice(0, 120),
+    tlsAuthority: tlsOptions.tlsAuthority,
+    tunnelIngressPort: () => dependencies.tunnelIngress.port(),
+    // Host fixtures under Vitest must not bind real network interfaces unless a test asks.
+    defaultEnabled: !process.env.VITEST,
+  });
+  const lanDiscovery = new LanDiscovery({
+    environmentId: dependencies.engine.store.environmentId,
+    machineName: desktopTls.machineName,
+    status: () => desktopTls.status(),
+  });
   const tunnels =
     dependencies.tunnelsOverride ??
     new ExternalTunnels(
@@ -170,6 +198,8 @@ export function createMobileRuntime(
     deviceProofGate,
     mobileLan,
     mobileTailnet,
+    desktopTls,
+    lanDiscovery,
     tunnels,
     mcpBridgeMetadata,
     mcpHttp,

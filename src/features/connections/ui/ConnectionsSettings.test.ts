@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ConnectionsSettings } from "./ConnectionsSettings";
 import { RevealedSetting } from "../../settings/public/ConnectionRecoverySettings";
 import { requestMachineAdd } from "../model/machineAdd";
+import { encodeConnectScheme } from "../model/connectScheme";
 import { registerAppConfirmHost } from "../../../shared/model/appConfirm";
 import { useSyncStatus } from "../../sync/model/useSyncStatus";
 import { REMOTE_PROVIDERS, type RemoteMachine, type SshSetup } from "../model/protocol";
@@ -44,6 +45,7 @@ beforeEach(() => {
   vi.mocked(invoke).mockReset();
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === "remote_machines") return [...machines];
+    if (command === "remote_machine_routes") return null;
     if (command === "remote_ssh_begin" || command === "remote_ssh_reconnect") return "setup";
     if (command === "remote_machine_update") {
       const edit = args as {
@@ -91,7 +93,7 @@ afterEach(() => {
 });
 const button = (name: string) =>
   // The add dialog renders in a portal on document.body, so search the whole document.
-  [...document.querySelectorAll("button")].find((button) => {
+  [...document.querySelectorAll("button")].reverse().find((button) => {
     const copy = button.cloneNode(true) as HTMLElement;
     copy.querySelectorAll('[aria-hidden="true"]').forEach((node) => node.remove());
     return copy.textContent?.trim() === name;
@@ -101,22 +103,29 @@ const tabNamed = (name: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
     (item) => item.textContent === name,
   )!;
-// Opens the add dialog and lands on its "Enter address" tab (it opens on "Found" without a draft).
+const rootConnect = () =>
+  [...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')].find(
+    (item) => item.textContent?.trim() === "Connect",
+  )!;
 async function openAdvanced() {
-  await act(async () => button("Add a computer").click());
-  if (!document.querySelector(SSH_TARGET) && !document.querySelector('input[type="url"]'))
-    await act(async () => tabNamed("Enter address").click());
+  await act(async () => rootConnect().click());
+  const disclosure = document.querySelector(SSH_TARGET)!.closest("details")!;
+  if (!disclosure.open) await act(async () => disclosure.querySelector("summary")!.click());
 }
 const confirmRemove = () =>
   [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].at(-1)!;
-async function pick(machineName: string, label: string) {
+async function pick(_machineName: string, label: string) {
+  const action =
+    label === "Edit name and address…"
+      ? "Edit"
+      : label === "Remove connection…"
+        ? "Remove"
+        : "Manual reconnect";
+  const controls = [
+    ...container.querySelectorAll<HTMLButtonElement>(".network-inspector-actions button"),
+  ];
   await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>(`button[aria-label="Actions for ${machineName}"]`)!
-      .click(),
-  );
-  await act(async () =>
-    document.querySelector<HTMLButtonElement>(`[role="menuitem"][aria-label="${label}"]`)!.click(),
+    controls.find((item) => [action, label].includes(item.textContent?.trim() ?? ""))!.click(),
   );
 }
 const editMachine = (name: string) => pick(name, "Edit name and address…");
@@ -124,37 +133,27 @@ async function render() {
   await act(async () => root.render(createElement(ConnectionsSettings)));
 }
 
-it("reveals Devices, Sharing and recovery from any nested tab while preserving manual tab choice", async () => {
-  for (const start of ["Computers", "Devices", "Sharing"]) {
-    await render();
-    const tab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
-      (item) => item.textContent === start,
-    )!;
-    await act(async () => tab.click());
-    for (const [id, title] of [
-      ["connections-phone", "Devices"],
-      ["connections-sharing", "Sharing"],
-      ["remote-auto-reconnect", "Computers"],
-    ]) {
-      await act(async () =>
+it.each(["connections-phone", "connections-sharing", "remote-auto-reconnect", "remote-media"])(
+  "renders %s directly without collapsing while keeping List selected",
+  async (id) => {
+    const renderRevealed = (value: string | null) =>
+      act(async () =>
         root.render(
-          createElement(
-            RevealedSetting.Provider,
-            { value: id },
-            createElement(ConnectionsSettings),
-          ),
+          createElement(RevealedSetting.Provider, { value }, createElement(ConnectionsSettings)),
         ),
       );
-      expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
-        title,
-      );
-      if (id !== "remote-auto-reconnect")
-        expect(
-          container.querySelector(`[data-setting-id="${id}"]`)?.closest("[hidden]"),
-        ).toBeNull();
-    }
-  }
-});
+    await renderRevealed(null);
+    expect(container.querySelector(".network-advanced details")).toBeNull();
+    await act(async () => button("List").click());
+    await renderRevealed(id);
+    expect(container.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe(
+      "List",
+    );
+    const anchor = container.querySelector(`[data-setting-id="${id}"]`);
+    expect(anchor).toBeTruthy();
+    expect(anchor?.closest("details")).toBeNull();
+  },
+);
 
 it("shows a sustained sync failure as one inline message with a retry", async () => {
   vi.useFakeTimers();
@@ -174,70 +173,154 @@ it("shows a sustained sync failure as one inline message with a retry", async ()
     expect(line.getAttribute("data-sync-tone")).toBe("warning");
     expect(line.querySelector("details")).toBeNull();
     expect(line.textContent).toContain("Sync is paused");
-    expect(container.querySelector('button[aria-haspopup="menu"]')).toBeTruthy();
+    expect(button("Sync now")).toBeTruthy();
   } finally {
     vi.useRealTimers();
   }
 });
 
-it("labels the kind and icon of each machine row", async () => {
+it("switches from topology to list, filters nodes and opens an inspector", async () => {
   machines = [
     machine,
     { id: "url", name: "Lab", environmentId: "env-url", endpoint: "https://lab.example.com" },
   ];
   await render();
-  const rows = [...container.querySelectorAll<HTMLElement>("div.flex-wrap.items-start")];
-  const ssh = rows.find((row) => row.textContent?.includes("Home Mac"))!;
-  const direct = rows.find((row) => row.textContent?.includes("Lab"))!;
-  expect(ssh.textContent).toContain("SSH");
-  expect(ssh.textContent).not.toContain("Remote computer");
-  expect(ssh.querySelector("svg.lucide-server")).toBeTruthy();
-  expect(direct.textContent).toContain("Host URL");
-  expect(direct.querySelector("svg.lucide-server")).toBeTruthy();
-  expect(container.textContent).toContain("Your computers");
-  // The meta parts are spaced items, not "·"-separated text.
-  expect(ssh.textContent).not.toContain("Host URL ·");
+  expect(container.querySelector('[aria-label="Network topology"]')).toBeTruthy();
+  expect(container.querySelector('[aria-label="Inspect Home Mac"]')).toBeTruthy();
+  await act(async () => button("List").click());
+  expect(container.querySelector('[aria-label="Network topology"]')).toBeNull();
+  await fill('input[aria-label="Filter mesh…"]', "lab.example.com");
+  expect(container.querySelector('[aria-label="Inspect Lab"]')).toBeTruthy();
+  expect(container.querySelector('[aria-label="Inspect Home Mac"]')).toBeNull();
 });
 
-it("opens the add dialog for a Servers request made before Settings mounts", async () => {
+it("opens Connect on the Computer tab for a Servers request made before Settings mounts", async () => {
   requestMachineAdd();
   await render();
-  expect(document.querySelector('section[aria-label="Available to add"]')).toBeTruthy();
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Add a computer");
-  expect(document.querySelector(SSH_TARGET)).toBeNull();
+  expect(tabNamed("Computer").getAttribute("aria-selected")).toBe("true");
+  expect(document.querySelector(SSH_TARGET)?.closest("details")?.hasAttribute("open")).toBe(false);
   expect(requested("remote_ssh_begin")).toBe(false);
 });
 
-it("shows search only for long lists and keeps the add button primary", async () => {
-  machines = [machine];
+it("opens the requested Connect tab from the network actions", async () => {
   await render();
-  expect(container.querySelector('input[aria-label="Search computers"]')).toBeNull();
-  expect(button("Add a computer")).toBeTruthy();
-  machines = Array.from({ length: 6 }, (_, index) => ({
-    ...machine,
-    id: `m${index}`,
-    name: `Box ${index}`,
-    environmentId: `env${index}`,
-  }));
-  // The list refreshes itself; remounting reads the longer list.
-  await act(async () => root.unmount());
-  root = createRoot(container);
-  await render();
-  expect(container.querySelector('input[aria-label="Search computers"]')).toBeTruthy();
+  await act(async () => button("Copy connect link").click());
+  expect(tabNamed("Computer").getAttribute("aria-selected")).toBe("true");
+  await act(async () => tabNamed("Share link").click());
+  expect(tabNamed("Share link").getAttribute("aria-selected")).toBe("true");
 });
 
-it("keeps a machine draft when moving between connection views", async () => {
+it("explains why a link for this computer cannot pair it with itself", async () => {
+  machines = [{ ...machine, ssh: undefined, endpoint: "http://127.0.0.1:3776", localHost: true }];
+  await render();
+  await act(async () => button("Copy connect link").click());
+  const paste = 'section[aria-label="Paste connect link"]';
+  await fill(
+    `${paste} input`,
+    encodeConnectScheme({
+      v: 1,
+      name: machine.name,
+      environmentId: machine.environmentId,
+      ticket: "t".repeat(43),
+      routes: [{ kind: "tunnel", url: "https://studio.trycloudflare.com" }],
+    }),
+  );
+  await act(async () => document.querySelector<HTMLButtonElement>(`${paste} button`)!.click());
+  expect(document.querySelector(`${paste} [role="alert"]`)?.textContent).toContain(
+    "This link belongs to this computer.",
+  );
+  expect(
+    vi
+      .mocked(invoke)
+      .mock.calls.some(
+        ([command]) => command === "remote_pair_connect" || command === "remote_pair_account",
+      ),
+  ).toBe(false);
+});
+
+it("focuses the connect link input with guidance when Use connect link is clicked on a discovered machine", async () => {
+  const caPin = `sha256/${"A".repeat(43)}=`;
+  const previous = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "discover_machine_candidates") {
+      return [
+        {
+          key: "env-lan",
+          name: "Workstation",
+          os: "windows",
+          online: true,
+          sources: ["lan"],
+          routes: [{ address: "192.168.1.22", kind: "lan" }],
+          directRoutes: [{ url: "https://192.168.1.22:3778", kind: "lan", caPin }],
+          environmentId: "env-lan",
+          alreadyAdded: false,
+        },
+      ];
+    }
+    return previous(command, args);
+  });
+  await render();
+  await act(async () => rootConnect().click());
+  await act(async () => button("Use connect link").click());
+  const paste = 'section[aria-label="Paste connect link"]';
+  const input = document.querySelector<HTMLInputElement>(`${paste} input`)!;
+  expect(document.activeElement).toBe(input);
+  expect(document.querySelector(paste)?.textContent).toContain(
+    "On Workstation, open Devices & sharing and click Copy connect link, then paste it here.",
+  );
+});
+
+it("displays active LAN and Tailscale endpoints and toggles Direct computer access directly", async () => {
+  machines = [{ ...machine, ssh: undefined, endpoint: "http://127.0.0.1:3776", localHost: true }];
+  let desktopStatus = {
+    enabled: true,
+    state: "ready" as const,
+    caPin: `sha256/${"A".repeat(43)}=`,
+    lan: { address: "192.168.1.10", port: 3778, endpoint: "https://192.168.1.10:3778" },
+    tailscale: { address: "100.64.1.2", port: 3778, endpoint: "https://100.64.1.2:3778" },
+  };
+  const previous = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "remote_request") {
+      const { method, params } = args as { method: string; params?: { enabled?: boolean } };
+      if (method === "desktop.access.status") return desktopStatus;
+      if (method === "desktop.access.setEnabled") {
+        desktopStatus = {
+          ...desktopStatus,
+          enabled: Boolean(params?.enabled),
+          state: params?.enabled ? "ready" : ("disabled" as never),
+        };
+        return params?.enabled ? desktopStatus : { enabled: false, state: "disabled" };
+      }
+    }
+    return previous(command, args);
+  });
+  await render();
+  const toggle = container.querySelector<HTMLElement>(
+    '[role="switch"][aria-label="Direct computer access (LAN & Tailscale)"]',
+  )!;
+  expect(toggle).toBeTruthy();
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect(container.textContent).toContain("LAN https://192.168.1.10:3778");
+  expect(container.textContent).toContain("Tailscale https://100.64.1.2:3778");
+  await act(async () => toggle.click());
+  expect(invoke).toHaveBeenCalledWith(
+    "remote_request",
+    expect.objectContaining({
+      machineId: machine.id,
+      method: "desktop.access.setEnabled",
+      params: { enabled: false },
+    }),
+  );
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+});
+
+it("keeps a machine draft when switching Connect tabs", async () => {
   await render();
   await openAdvanced();
   await fill(SSH_TARGET, "me@new-host");
-  const choose = (value: string) =>
-    container.querySelector<HTMLButtonElement>(`[role="tab"][data-tab-value="${value}"]`)!;
-  await act(async () => choose("phone").click());
-  expect(container.querySelector(".connections-view:not([hidden])")?.textContent).toContain(
-    "Connect a phone",
-  );
-  await act(async () => choose("machines").click());
-  // The dialog returns on the typed address.
+  await act(async () => tabNamed("Phone").click());
+  await act(async () => tabNamed("Computer").click());
   expect(document.querySelector<HTMLInputElement>(SSH_TARGET)?.value).toBe("me@new-host");
   expect(requested("remote_ssh_begin")).toBe(false);
 });
@@ -569,7 +652,7 @@ async function openRemove() {
 it("offers an explicit host update for an SSH machine missing workspace methods", async () => {
   machines = [machine];
   await render();
-  expect(container.querySelector("[data-machine-summary]")?.textContent).not.toContain(
+  expect(container.querySelector(".network-inspector-header")?.textContent).toContain(
     "Update required",
   );
   await act(async () => button("Update Host").click());
@@ -586,7 +669,7 @@ it("offers an explicit host update for an SSH machine missing workspace methods"
   });
 });
 
-it("turns a machine off without deleting its connection and keeps Remove in the menu", async () => {
+it("turns a machine off without deleting its connection and keeps Remove available", async () => {
   localStorage.removeItem("bycoda.disabledMachines");
   machines = [machine];
   await render();
@@ -597,18 +680,14 @@ it("turns a machine off without deleting its connection and keeps Remove in the 
   vi.mocked(invoke).mockClear();
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-checked")).toBe("false");
-  expect(container.querySelector("[data-machine-summary]")?.textContent).not.toContain("Disabled");
+  expect(container.querySelector(".network-inspector-header")?.textContent).toContain("Disabled");
   expect(localStorage.getItem("bycoda.disabledMachines")).toBe('["env"]');
   // Nothing was removed or revoked: the credential, routes and cache stay.
   const commands = vi.mocked(invoke).mock.calls.map(([command]) => command);
   expect(commands).not.toContain("remote_disconnect");
   expect(commands.some((command) => /revoke|forget|remove|delete/i.test(command))).toBe(false);
   expect(container.textContent).toContain("Home Mac");
-  await act(async () =>
-    (container.querySelector('[aria-label="Actions for Home Mac"]') as HTMLElement).click(),
-  );
-  expect(document.querySelector('[role="menuitem"]')).not.toBeNull();
-  expect(document.body.textContent).toContain("Remove connection…");
+  expect(button("Remove")).toBeTruthy();
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(localStorage.getItem("bycoda.disabledMachines")).toBe("[]");
@@ -677,7 +756,7 @@ it("keeps the open draft when the manual disclosure is clicked while closed view
 
 it("disables adding a machine while a setup is in progress, with Stop as the way out", async () => {
   await start();
-  expect(button("Add a computer").getAttribute("aria-disabled")).toBe("true");
+  expect(rootConnect().getAttribute("aria-disabled")).toBe("true");
   await act(async () => button("Stop").click());
   expect(invoke).toHaveBeenCalledWith("remote_ssh_cancel", { jobId: "setup" });
   state = { ...state, done: true, error: "Connection cancelled" };
@@ -830,7 +909,7 @@ it("shows a reconnect the machine refused on its row, with Pair again", async ()
     "Home Mac no longer accepts this computer. Pair again to reconnect.",
   );
   expect(button("Pair again")).toBeTruthy();
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.querySelector('.connections-settings > [role="alert"]')).toBeNull();
 });
 
 it("does not offer to revoke access a refusing machine no longer grants", async () => {
@@ -968,12 +1047,6 @@ it("clears edit state after reconnect succeeds so the next connection adds a mac
 it("keeps the other address when saving a new primary address", async () => {
   machines = [{ ...machine, ssh: { ...machine.ssh!, alternate: "me@tailnet" } }];
   await render();
-  // Route details sit behind the machine summary's routes disclosure.
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>("[data-machine-summary] button[aria-expanded]")!
-      .click(),
-  );
   expect(container.querySelector('[data-route="tailnet"]')?.textContent).toContain(
     "Backup address",
   );
@@ -996,11 +1069,6 @@ it("keeps the other address when saving a new primary address", async () => {
 it.each([false, true])("changes the backup from the route list (remove: %s)", async (remove) => {
   machines = [remove ? { ...machine, ssh: { ...machine.ssh!, alternate: "me@tailnet" } } : machine];
   await render();
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>("[data-machine-summary] button[aria-expanded]")!
-      .click(),
-  );
   await act(async () =>
     (remove
       ? container.querySelector<HTMLButtonElement>('button[aria-label="Edit backup address"]')!
@@ -1049,5 +1117,9 @@ it.each([
   await render();
   // A busy host (for example while this computer builds) keeps its last status.
   expect(Boolean(button("Reconnect"))).toBe(offline);
-  expect(container.querySelector("[data-machine-summary]")?.textContent).not.toContain("Offline");
+  expect(
+    /Offline|Reconnecting/.test(
+      container.querySelector(".network-inspector-header")?.textContent ?? "",
+    ),
+  ).toBe(offline);
 });

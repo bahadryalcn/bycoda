@@ -36,8 +36,12 @@ const native: MachineCandidate = {
 };
 const onAdd = vi.fn();
 const onPaired = vi.fn();
+const onUseConnectLink = vi.fn();
 
-async function render(candidates: MachineCandidate[] | "missing") {
+async function render(
+  candidates: MachineCandidate[] | "missing",
+  options?: { withConnectLink?: boolean },
+) {
   vi.mocked(invoke).mockImplementation(async (command) => {
     if (command === "discover_machine_candidates" && candidates !== "missing") return candidates;
     throw new Error("unknown command");
@@ -50,6 +54,7 @@ async function render(candidates: MachineCandidate[] | "missing") {
         busy: false,
         onAdd,
         onPaired,
+        ...(options?.withConnectLink ? { onUseConnectLink } : {}),
       }),
     );
   });
@@ -60,6 +65,7 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   onAdd.mockClear();
+  onUseConnectLink.mockClear();
   account.state = { phase: "signed-out" };
 });
 afterEach(() => {
@@ -273,4 +279,55 @@ it("shows every found machine, and a search field only for a long list", async (
 
   await type("nothing-like-this");
   expect(container.textContent).toContain("No matches");
+});
+
+it("lists LAN and Tailscale SSH-free direct candidates online with Use connect link and keeps Use account alongside it", async () => {
+  const caPin = `sha256/${"A".repeat(43)}=`;
+  account.state = { phase: "signed-in", deviceId: "me-1" };
+  vi.mocked(listOtherComputers).mockResolvedValue([studio] as never);
+  await render(
+    [
+      {
+        key: "env-lan",
+        name: "Workstation",
+        os: "windows",
+        online: true,
+        sources: ["lan"],
+        routes: [{ address: "192.168.1.22", kind: "lan" }],
+        directRoutes: [{ url: "https://192.168.1.22:3778", kind: "lan", caPin }],
+        environmentId: "env-lan",
+        alreadyAdded: false,
+      },
+      {
+        key: "env-1",
+        name: "Studio",
+        os: "windows",
+        online: true,
+        sources: ["lan"],
+        routes: [{ address: "100.64.0.12", kind: "tailscale" }],
+        directRoutes: [{ url: "https://100.64.0.12:3778", kind: "tailscale", caPin }],
+        environmentId: "env-1",
+        alreadyAdded: false,
+      },
+    ],
+    { withConnectLink: true },
+  );
+  expect(container.textContent).toContain("Workstation");
+  expect(container.textContent).toContain("LAN");
+  expect(container.textContent).toContain("Studio");
+  expect(container.textContent).not.toContain("Not reachable now");
+  // Neither candidate has an SSH route, so no disabled Add button is rendered.
+  expect(addButton()).toBeUndefined();
+  expect(accountButton()).toBeDefined();
+  const connectLinkButtons = [...container.querySelectorAll("button")].filter(
+    (b) => b.textContent === "Use connect link",
+  );
+  expect(connectLinkButtons).toHaveLength(2);
+  await act(async () => connectLinkButtons[1]!.click());
+  expect(onUseConnectLink).toHaveBeenCalledWith(
+    expect.objectContaining({
+      name: "Workstation",
+      directRoutes: [{ url: "https://192.168.1.22:3778", kind: "lan", caPin }],
+    }),
+  );
 });

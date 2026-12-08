@@ -374,6 +374,18 @@ function parseWorkspaceFileReference(href: string, cwd: string | undefined, deco
   }
   if (!looksLikeFilePath(value)) return undefined;
 
+  // A path in the other operating system's form cannot live on the cwd's machine: leave it
+  // unprefixed so cross-machine resolution can route it to a machine of that system.
+  const remoteWindows = remoteRoot ? hostWindowsPath(cwd!) : undefined;
+  if (remoteWindows === false && /^\/?[A-Za-z]:\//.test(value))
+    return { path: value.replace(/^\//, ""), navigation };
+  if (
+    remoteWindows === true &&
+    value.startsWith("/") &&
+    !value.startsWith("//") &&
+    !/^\/[A-Za-z]:\//.test(value)
+  )
+    return { path: value, navigation };
   if (/^[A-Za-z]:\//.test(value))
     return { path: remoteRoot ? `${remoteRoot}${value}` : value, navigation };
   if (remoteRoot && value.startsWith("//"))

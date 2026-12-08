@@ -448,11 +448,22 @@ it("scopes the gateway and treats upstream read annotations as unverified", asyn
   for (const discovery of [
     await s.hub(token, HUB_SEARCH, { query: readId }),
     await s.hub(token, HUB_DESCRIBE, { ids: [readId] }),
+    await s.hub(token, HUB_DESCRIBE, { ids: [readId], format: "typescript" }),
   ]) {
     const result = JSON.stringify(discovery.body.result);
     expect(result.includes(marker)).toBe(false);
     expect(result).toContain("[secret:FIXTURE]");
     expect(discovery.body.result.isError).toBeUndefined();
+  }
+  const tsDescribe = await s.hub(token, HUB_DESCRIBE, { ids: [readId], format: "typescript" });
+  expect(tsDescribe.body.result.structuredContent.data).toMatchObject({
+    encoding: "typescript",
+    content: expect.stringContaining("declare function look("),
+  });
+  for (const invalidIds of [[readId], [connection]]) {
+    const badFormat = await s.hub(token, HUB_DESCRIBE, { ids: invalidIds, format: "yaml" });
+    expect(badFormat.body.result.isError).toBe(true);
+    expect(badFormat.body.result.content[0].text).toContain("Invalid format");
   }
   expect(redact).toHaveBeenCalledWith(s.project.id, expect.anything());
   peek.mockResolvedValue({ tools: [{ name: "look", description: 42 }] });

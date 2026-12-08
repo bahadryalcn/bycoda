@@ -46,7 +46,7 @@ export type RailSectionId = (typeof RAIL_SECTION_IDS)[number];
 
 export const RAIL_SECTION_LABELS: Record<RailSectionId, string> = {
   "last-sessions": "All sessions",
-  "no-project": "No project",
+  "no-project": "Standalone chats",
   pinned: "Pinned",
   groups: "Groups",
   crews: "Crews",

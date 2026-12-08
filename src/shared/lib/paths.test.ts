@@ -224,6 +224,30 @@ describe("workspace file references", () => {
     expect(resolveWorkspacePath("remote://other/repo/app.ts", cwd)).toBeUndefined();
   });
 
+  it("never prefixes a path in the other operating system's form with the cwd's machine", () => {
+    const windows = "remote://pc/C:/Work/Repo";
+    const mac = "remote://mac/Users/dev/repo";
+    expect(resolveWorkspaceFileReference("/Users/dev/shop/app.ts:7", windows)).toEqual({
+      path: "/Users/dev/shop/app.ts",
+      navigation: { line: 7 },
+    });
+    expect(resolveWorkspacePath("C:/Work/Repo/a.ts", mac)).toBe("C:/Work/Repo/a.ts");
+    expect(resolveWorkspacePath("C:\\Work\\Repo\\a.ts", mac)).toBe("C:/Work/Repo/a.ts");
+    expect(resolveWorkspacePath("file:///C:/Work/a.ts", mac)).toBe("C:/Work/a.ts");
+    // The same operating system keeps the cwd's machine.
+    expect(resolveWorkspacePath("C:/Work/Repo/a.ts", windows)).toBe(
+      "remote://pc/C:/Work/Repo/a.ts",
+    );
+    expect(resolveWorkspacePath("/C:/Work/a.ts", windows)).toBe("remote://pc/C:/Work/a.ts");
+    expect(resolveWorkspacePath("//server/share/a.ts", windows)).toBe(
+      "remote://pc//server/share/a.ts",
+    );
+    expect(resolveWorkspacePath("/Users/dev/shop/app.ts", mac)).toBe(
+      "remote://mac/Users/dev/shop/app.ts",
+    );
+    expect(resolveWorkspacePath("/C:/Work/a.ts", "C:/repo")).toBe("C:/Work/a.ts");
+  });
+
   it.each([
     "file://localhost/%2Fhost/share/file.md",
     "file://localhost/%5Chost/share/file.md",

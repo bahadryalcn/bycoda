@@ -1532,7 +1532,7 @@ async function openCreate(page: Page, kind: "task" | "goal") {
 async function start(page: Page, kind: "task" | "goal", query = "") {
   const compose = kind === "goal" ? `${query ? "&" : "?"}compose` : "";
   await openTasks(page, fixture + query + compose);
-  await expect(page.getByRole("region", { name: "Work", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Workflows", exact: true })).toBeVisible();
   await openCreate(page, kind);
   return formDialog(page, `New ${kind === "goal" ? "plan" : "task"}`);
 }
@@ -1687,7 +1687,7 @@ test("task and epic controls stay inside a narrow viewport", async ({ page }, te
     await page.setViewportSize({ width, height: 900 });
     for (const kind of ["task", "goal"] as const) {
       await openTasks(page, fixture);
-      await expect(page.getByRole("region", { name: "Work", exact: true })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Workflows", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeEnabled();
       await expect(page.getByText("No task board", { exact: true })).toHaveCount(0);
       const metrics = page.getByRole("button", { name: "Compare accepted results", exact: true });

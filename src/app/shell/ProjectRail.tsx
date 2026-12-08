@@ -1,4 +1,4 @@
-import { AddProjectButton } from "./AddProjectButton";
+import { AddProjectButton, AddProjectSplitButton } from "./AddProjectButton";
 import { actionContentAttributes } from "../../shared/ui/ActionHost";
 import { Divider } from "../../shared/ui/Divider";
 import { Text } from "../../shared/ui/Text";
@@ -42,6 +42,7 @@ import {
   StandaloneChat,
   Pin,
   PinOff,
+  Plus,
   CircleAlert,
   Clock,
   FileDiff,
@@ -105,14 +106,13 @@ import { remotePath } from "../../features/connections/model/remoteProjects";
 import { foldLinkedProjects } from "../../features/projects/model/projectRepositories";
 import {
   railBackgroundColor,
-  resolveTabGroupColor,
+  resolveExplicitTabGroupColor,
   resolveTabGroupLabel,
-  resolveTabGroupMascot,
 } from "../../features/workspace/model/tabGroups";
 import {
   changeProjectGroupMembers,
   ProjectGroupRefusal,
-  projectGroupColor,
+  projectGroupExplicitColor,
   projectGroupIdForPath,
   projectGroupParentId,
   projectGroupWorkspaceRoot,
@@ -165,7 +165,6 @@ import { GroupGitPopover } from "../../features/projects/ui/GroupGitPopover";
 import {
   projectGitChange,
   projectGitChangeSpoken,
-  projectGitChangeSummary,
   projectGitCountLabel,
   projectGitDetailBucket,
   type ProjectGitChange,
@@ -197,7 +196,10 @@ import {
 } from "./useRailSections";
 import { commitProjectRailOrder, useProjectRailData } from "./useProjectRailData";
 import { useRetainedWhileClosing } from "./useRetainedWhileClosing";
-import { surfaceAttributes } from "../../shared/ui/Surface";
+import { useProjectRailFolderDrop } from "./useProjectRailFolderDrop";
+import { Surface, surfaceAttributes } from "../../shared/ui/Surface";
+
+const GLOBAL_RAIL_SECTIONS = new Set<RailSectionId>(["last-sessions", "no-project"]);
 
 /**
  * The wide rail is never dragged into a crushed layout: its minimum keeps the labelled layout
@@ -360,6 +362,8 @@ export function ProjectRail({
   });
   // Destructured: the compiler treats a direct `.setPaneRef` read as a ref access during render.
   const { setPaneRef: attachRailPane } = resize;
+  const railElRef = useRef<HTMLElement | null>(null);
+  useProjectRailFolderDrop({ railRef: railElRef, enabled: visible && !navigator });
   const {
     railOrder,
     pinnedPaths,
@@ -766,7 +770,7 @@ export function ProjectRail({
   );
   const shownSections = new Set<RailSectionId>(["projects"]);
   const showNoProject =
-    onOpenNoProject && t("No project").toLocaleLowerCase().includes(filterQuery);
+    onOpenNoProject && t("Standalone chats").toLocaleLowerCase().includes(filterQuery);
   if (showNoProject) shownSections.add("no-project");
   if (lastSessionsShown) shownSections.add("last-sessions");
   if (crewsShown) shownSections.add("crews");
@@ -913,6 +917,10 @@ export function ProjectRail({
     headerProps: { onKeyDown: onNoProjectKeyDown, ...noProjectHeaderProps },
     openMenu: openNoProjectSectionMenu,
   } = rail.drag("no-project");
+  const hasAnyProject =
+    allProjects.size > 0 ||
+    groupedProjectSections.ungroupedRemote.length > 0 ||
+    groupedProjectSections.grouped.length > 0;
   const noProjectSelected = cwd === "~" && !lastSessionsOpen && !searchOrPageActive;
   const sectionNodes: Record<RailSectionId, ReactNode> = {
     "last-sessions": recentSessions ? (
@@ -949,7 +957,7 @@ export function ProjectRail({
         data-rail-section-header=""
       >
         <ListRow
-          aria-label={t("No project")}
+          aria-label={t("Standalone chats")}
           aria-current={noProjectSelected ? "page" : undefined}
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
           data-rail-section-primary=""
@@ -966,11 +974,11 @@ export function ProjectRail({
             truncate
             className="@max-[140px]/rail:hidden"
           >
-            {t("No project")}
+            {t("Standalone chats")}
           </Text>
         </ListRow>
         <span className="contents @max-[140px]/rail:hidden">
-          <SectionMenuButton label={t("No project")} onOpen={openNoProjectSectionMenu} />
+          <SectionMenuButton label={t("Standalone chats")} onOpen={openNoProjectSectionMenu} />
         </span>
       </ActionHost>
     ) : null,
@@ -1017,6 +1025,7 @@ export function ProjectRail({
             collapsed={rail.collapsed.groups}
             onToggleCollapsed={() => rail.toggleCollapsed("groups")}
             onAddGroup={(x, y) => projectMenu.createGroup(x, y)}
+            className="@max-[140px]/rail:hidden"
           />
           <div
             hidden={rail.collapsed.groups}
@@ -1059,6 +1068,8 @@ export function ProjectRail({
             ? t("No projects found")
             : undefined
         }
+        showEmptyStarter={!filterQuery && !hasAnyProject}
+        showInlineAdd={!filterQuery && hasAnyProject}
         onAdd={onOpenProject}
         remoteOnly={groupedProjectSections.ungroupedRemote}
         onOpenSynced={onOpenSyncedProject}
@@ -1083,6 +1094,7 @@ export function ProjectRail({
       />
     ),
   };
+  const renderedSectionIds = rail.order.filter((id) => sectionNodes[id] != null);
   const liveStatus = showLiveAgents ? (
     <>
       {/* The status block is inset 7px (bycoda.css), the same column as the tools above. */}
@@ -1111,8 +1123,12 @@ export function ProjectRail({
   ) : null;
   const nav = (
     <nav
-      ref={attachRailPane}
+      ref={(el) => {
+        railElRef.current = el;
+        attachRailPane(el);
+      }}
       data-side-pane="rail"
+      data-external-drop-owner=""
       data-usage-guide="project-navigation"
       aria-label={t("Projects")}
       {...surfaceAttributes(
@@ -1194,9 +1210,33 @@ export function ProjectRail({
                 }}
                 className={`@max-[140px]/rail:[--control-padding-inline:0px] @max-[140px]/rail:[--control-padding-start:0px] @max-[140px]/rail:[--control-padding-end:0px] bycoda-project-ledger flex flex-1 flex-col overflow-y-auto overscroll-none pb-2 ${navigator ? "min-h-0" : "min-h-32 [@container_rail_(max-height:640px)]:flex-none [@container_rail_(max-height:640px)]:overflow-y-visible"}`}
               >
-                {rail.order.map((id) => (
-                  <Fragment key={id}>{sectionNodes[id]}</Fragment>
-                ))}
+                {renderedSectionIds.map((id, index) => {
+                  const nextId = renderedSectionIds[index + 1];
+                  const showSectionDivider =
+                    nextId !== undefined &&
+                    GLOBAL_RAIL_SECTIONS.has(id) &&
+                    !GLOBAL_RAIL_SECTIONS.has(nextId);
+                  return (
+                    <Fragment key={id}>
+                      {sectionNodes[id]}
+                      {showSectionDivider ? (
+                        <Divider
+                          decorative
+                          inset="sm"
+                          className="my-1.5 shrink-0 @max-[140px]/rail:hidden"
+                        />
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
+                {rail.collapsed.projects && !filterQuery ? (
+                  <div data-project-collapsed-add="" className="px-2 pt-1 @max-[140px]/rail:hidden">
+                    <AddProjectSplitButton
+                      onOpenFolder={onOpenProject}
+                      prominent={!hasAnyProject}
+                    />
+                  </div>
+                ) : null}
                 {navigator ? <div className="bycoda-rail-status">{liveStatus}</div> : null}
               </div>
             </ProjectMultiSelect>
@@ -1291,6 +1331,8 @@ function ProjectSection({
   nameCollisions,
   focusHint,
   emptyLabel,
+  showEmptyStarter = false,
+  showInlineAdd = false,
   onAdd,
   remoteOnly,
   onOpenSynced,
@@ -1320,6 +1362,8 @@ function ProjectSection({
   /** Rows show their full detail in the shared keyboard-focus hint (not inside the Projects flyout). */
   focusHint: boolean;
   emptyLabel?: string;
+  showEmptyStarter?: boolean;
+  showInlineAdd?: boolean;
   onAdd?: () => void;
   remoteOnly?: readonly RemoteOnlyProject[];
   onOpenSynced?: (projectId: string, name: string) => void | Promise<void>;
@@ -1346,8 +1390,10 @@ function ProjectSection({
   groupMascots: Record<string, string>;
 }) {
   useLocale();
+  const t = useT();
   const { setRef } = drag;
   const waiting = useContext(WaitingProjectsContext);
+  const itemCount = items.length + (remoteOnly?.length ?? 0);
   const headerWaiting =
     collapsed &&
     (items.some((item) => waiting.has(pathKey(item.path))) ||
@@ -1356,6 +1402,7 @@ function ProjectSection({
     <div ref={setRef} className={RAIL_SECTION_BLOCK} data-collapsed={collapsed || undefined}>
       <ProjectSectionHeader
         label={label}
+        count={collapsed ? itemCount : undefined}
         onAdd={onAdd}
         drag={drag}
         collapsed={collapsed}
@@ -1367,7 +1414,27 @@ function ProjectSection({
         data-reorder-fold-body
         className={`flex-col gap-0.5 ${collapsed ? "hidden" : "flex"}`}
       >
-        {items.length === 0 && emptyLabel ? (
+        {showEmptyStarter && onAdd ? (
+          <Surface
+            variant="page"
+            frame="pane"
+            borderStyle="dashed"
+            radius="row"
+            padding="none"
+            data-project-empty-starter=""
+            className="mx-1 mt-1 min-w-0 overflow-hidden @max-[140px]/rail:hidden"
+          >
+            <EmptyState
+              context="list"
+              inset="none"
+              kind="empty"
+              title={t("No projects yet")}
+              description={t("Open a folder or drop one here to start working with your code.")}
+              showDescription
+              extra={<AddProjectSplitButton onOpenFolder={onAdd} prominent />}
+            />
+          </Surface>
+        ) : items.length === 0 && emptyLabel ? (
           <EmptyState size="inline" context="list" description={emptyLabel} />
         ) : null}
         {items.map((item) => (
@@ -1395,6 +1462,30 @@ function ProjectSection({
         ))}
         {onOpenSynced && remoteOnly ? (
           <RemoteProjectSuggestions projects={remoteOnly} onOpen={onOpenSynced} />
+        ) : null}
+        {showInlineAdd && onAdd ? (
+          <Button
+            variant="item"
+            size="sm"
+            type="button"
+            motion="none"
+            startIcon={<Plus className="icon-sm" strokeWidth={1.75} />}
+            padding={{ inline: "md" }}
+            onClick={onAdd}
+            data-project-inline-add=""
+            className="w-full justify-start @max-[140px]/rail:hidden"
+          >
+            <Text
+              as="span"
+              size="secondary"
+              tone="secondary"
+              weight="medium"
+              leading="tight"
+              truncate
+            >
+              {t("Add project")}
+            </Text>
+          </Button>
         ) : null}
       </div>
     </div>
@@ -1590,20 +1681,24 @@ function RemoteProjectSuggestion({
 
 function ProjectSectionHeader({
   label,
+  count,
   drag,
   collapsed = false,
   waiting = false,
   onToggleCollapsed,
   onAdd,
   onAddGroup,
+  className,
 }: {
   label: string;
+  count?: number;
   drag: RailSectionDrag;
   collapsed?: boolean;
   waiting?: boolean;
   onToggleCollapsed?: () => void;
   onAdd?: () => void;
   onAddGroup?: (x: number, y: number) => void;
+  className?: string;
 }) {
   const t = useT();
   return (
@@ -1612,11 +1707,23 @@ function ProjectSectionHeader({
       drag={drag}
       collapsed={collapsed}
       onToggleCollapsed={onToggleCollapsed}
+      className={className}
       actions={
         <>
           {waiting ? <ProjectWaitingMark /> : null}
+          {count !== undefined ? (
+            <Badge
+              variant="count"
+              size="xs"
+              aria-hidden="true"
+              className="shrink-0 @max-[140px]/rail:hidden"
+            >
+              {count}
+            </Badge>
+          ) : null}
           {onAddGroup ? (
             <InlineAction
+              reveal="always"
               label={t("New project group")}
               motion="none"
               type="button"
@@ -1816,7 +1923,7 @@ function ProjectGroupSection({
         interactionOpen={overviewOpen}
         {...surfaceAttributes(
           { radius: "row" },
-          `project-reorder-item group relative flex items-stretch ${RAIL_DRAG_HANDLE}`,
+          `project-reorder-item group relative flex items-stretch @max-[140px]/rail:mx-auto @max-[140px]/rail:w-9 ${RAIL_DRAG_HANDLE}`,
         )}
         ground={railBackgroundColor(headerBackground)}
         aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
@@ -1855,15 +1962,12 @@ function ProjectGroupSection({
           type="button"
           expanded={expanded}
           restingIcon={
-            collapsed ? (
-              <ProjectMascot
-                project={group.id}
-                color={projectGroupColor(group)}
-                name={group.mascot ?? null}
-                className="size-3"
-                active={headerWorking}
-              />
-            ) : undefined
+            <ProjectMascot
+              project={group.name}
+              color={projectGroupExplicitColor(group)}
+              className="size-5"
+              active={headerWorking}
+            />
           }
           aria-label={
             locked
@@ -2230,11 +2334,10 @@ function ProjectCard({
   const multiSelected = multi?.selected.has(pathKey(item.path)) ?? false;
   const fallbackName = basename(item.path);
   const key = projectKey(item.path);
-  const seed = projectName(item.path);
   const name = resolveTabGroupLabel(key, groupLabels, fallbackName);
   const headerBackground = useRailBackground(key, "header");
   const logoPath = useProjectLogoPath(key, groupLogos, groupMascots);
-  const color = resolveTabGroupColor(key, groupColors, groupCustomColors, seed);
+  const explicitColor = resolveExplicitTabGroupColor(key, groupColors, groupCustomColors);
   // A row open on another machine's copy shows that machine and its checkout.
   const activeCopy = useContext(ActiveCopyContext);
   const waitingProjects = useContext(WaitingProjectsContext);
@@ -2279,7 +2382,11 @@ function ProjectCard({
   const hostLabel = machine ? machineLabel(machines, machine) : "";
   const context =
     !remote && isDuplicateProjectName(nameCollisions, name) ? parentFolderLabel(item.path) : "";
-  const changeSummary = change ? projectGitChangeSummary(change, t, format.formatNumber) : "";
+  let changeFilesLabel = "";
+  if (change && change.files > 0) {
+    const p0 = format.formatNumber(change.files, { maximumFractionDigits: 0 });
+    changeFilesLabel = change.files === 1 ? t("{p0} file", { p0 }) : t("{p0} files", { p0 });
+  }
   const cardAriaLabel = [
     machine
       ? t("{p0} on {p1}", { p0: name, p1: hostLabel })
@@ -2293,7 +2400,6 @@ function ProjectCard({
   ]
     .filter(Boolean)
     .join(", ");
-  const labelClassName = context ? "min-w-0 @max-[140px]/rail:hidden" : nameClassName;
   // The wide "+a -d" needs room: the compact indicator replaces it once the row itself is narrower than
   // this bucket (see projectRailRow.css). Fixed items sharing the row make the detail need more.
   const detailBucket = change
@@ -2316,7 +2422,7 @@ function ProjectCard({
       data-project-row=""
       {...surfaceAttributes(
         { radius: "row" },
-        "reorder-item project-reorder-item group relative flex cursor-default touch-none items-stretch",
+        "reorder-item project-reorder-item group relative flex cursor-default touch-none items-stretch @max-[140px]/rail:mx-auto @max-[140px]/rail:w-9",
       )}
       onPointerDown={(event) => {
         if (multi?.active || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -2402,14 +2508,18 @@ function ProjectCard({
         type="button"
         tooltip={name}
         tooltipDetails={[
-          <DescriptionList key="location" hideTerms size="sm" className="mt-1 gap-y-1.5">
+          <DescriptionList key="location" hideTerms size="sm" className="mt-1.5 gap-y-2">
             <DescriptionItem
               term={remote ? t("Machine") : t("Folder")}
               icon={
                 remote ? (
-                  <Server className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <Server
+                    className="icon-xs shrink-0 self-start mt-0.5"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                 ) : (
-                  <FolderTree className="icon-xs shrink-0" aria-hidden="true" />
+                  <FolderTree className="icon-xs shrink-0 self-start mt-0.5" aria-hidden="true" />
                 )
               }
             >
@@ -2428,7 +2538,7 @@ function ProjectCard({
                   </Text>
                 </>
               ) : (
-                <Text size="inherit" tone="inherit" className="min-w-0 wrap-anywhere" dir="auto">
+                <Text size="inherit" tone="secondary" className="min-w-0 wrap-anywhere" dir="auto">
                   {item.path}
                 </Text>
               )}
@@ -2436,15 +2546,36 @@ function ProjectCard({
             {change ? (
               <DescriptionItem
                 term={t("Changes")}
-                icon={<GitBranch className="icon-xs shrink-0" aria-hidden="true" />}
+                icon={
+                  <GitBranch className="icon-xs shrink-0 self-start mt-0.5" aria-hidden="true" />
+                }
               >
-                {t("{p0} uncommitted", { p0: changeSummary })}
+                <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 tabular-nums">
+                  {changeFilesLabel ? (
+                    <Text size="inherit" tone="secondary" className="whitespace-nowrap">
+                      {t("{p0} uncommitted", { p0: changeFilesLabel })}
+                    </Text>
+                  ) : null}
+                  {change.hasLines ? (
+                    <DiffStat
+                      additions={change.additions}
+                      deletions={change.deletions}
+                      weight="medium"
+                      className="whitespace-nowrap"
+                    />
+                  ) : null}
+                  {!changeFilesLabel && change.hasLines ? (
+                    <Text size="inherit" tone="secondary" className="whitespace-nowrap">
+                      {t("uncommitted changes")}
+                    </Text>
+                  ) : null}
+                </span>
               </DescriptionItem>
             ) : null}
             {muteStatus ? (
               <DescriptionItem
                 term={t("Notifications")}
-                icon={<BellOff className="icon-xs shrink-0" aria-hidden="true" />}
+                icon={<BellOff className="icon-xs shrink-0 self-start mt-0.5" aria-hidden="true" />}
               >
                 {muteStatus}
               </DescriptionItem>
@@ -2516,15 +2647,14 @@ function ProjectCard({
               {logoPath && !busy ? (
                 <ProjectLogoIcon
                   path={logoPath}
-                  className="size-4 rounded-sm"
-                  imageClassName="size-4"
+                  className="size-5 rounded-sm"
+                  imageClassName="size-5"
                 />
               ) : (
                 <ProjectMascot
-                  project={seed}
-                  color={color}
-                  name={resolveTabGroupMascot(key, groupMascots)}
-                  className="size-3.5"
+                  project={name}
+                  color={explicitColor}
+                  className="size-5"
                   active={busy}
                 />
               )}
@@ -2539,6 +2669,12 @@ function ProjectCard({
                 )}
               >
                 <StatusDot label={connectionStatus} tone={connectionTone} />
+              </span>
+            ) : null}
+            {change ? (
+              // Anchor the compact Git change dot to the icon box so it stays attached at any narrow width.
+              <span className="pointer-events-none absolute -end-1 -top-1 hidden @max-[140px]/rail:flex">
+                <StatusDot label={t("Changes")} aria-hidden />
               </span>
             ) : null}
           </div>
@@ -2561,21 +2697,10 @@ function ProjectCard({
           tone="inherit"
           weight={selected ? "medium" : "regular"}
           leading="tight"
-          className={labelClassName}
+          className={nameClassName}
         >
           {name}
         </Text>
-        {context ? (
-          <Text
-            size="caption"
-            tone="secondary"
-            leading="tight"
-            truncate
-            className="project-card-context min-w-0 flex-1 @max-[140px]/rail:hidden"
-          >
-            {context}
-          </Text>
-        ) : null}
         <span className="ms-auto flex min-w-0 shrink-0 items-center gap-1 @max-[140px]/rail:hidden">
           {muteStatus ? (
             <Text
@@ -2602,12 +2727,6 @@ function ProjectCard({
           ) : null}
         </span>
       </Button>
-      {change ? (
-        // The wrapper hides the dot outside the icon rail: StatusDot's own display beats `hidden`.
-        <span className="pointer-events-none absolute right-1.5 top-1.5 hidden @max-[140px]/rail:flex">
-          <StatusDot label={t("Changes")} aria-hidden />
-        </span>
-      ) : null}
       {!multi?.active ? (
         <>
           <InlineAction
@@ -2672,7 +2791,6 @@ function CompactLiveAgents({
   groupLabels,
   groupColors,
   groupCustomColors,
-  groupMascots,
 }: {
   agents: LiveAgent[];
   activeSessionId?: string;
@@ -2727,7 +2845,7 @@ function CompactLiveAgents({
           const seed = projectName(agent.cwd);
           const key = projectKey(agent.cwd);
           const project = resolveTabGroupLabel(key, groupLabels, seed);
-          const color = resolveTabGroupColor(key, groupColors, groupCustomColors, seed);
+          const explicitColor = resolveExplicitTabGroupColor(key, groupColors, groupCustomColors);
           const { state, label: activity, tone } = liveActivityStatus(agent, t);
           const parts = [agent.title, project, activity].filter(Boolean);
           return (
@@ -2750,10 +2868,9 @@ function CompactLiveAgents({
               className="relative grid w-full shrink-0 place-items-center"
             >
               <ProjectMascot
-                project={seed}
-                color={color}
-                name={resolveTabGroupMascot(key, groupMascots)}
-                className="size-3"
+                project={project}
+                color={explicitColor}
+                className="size-4"
                 active={state === "working"}
               />
               {tone === "warning" || tone === "danger" || tone === "success" ? (

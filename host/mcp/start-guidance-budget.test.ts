@@ -82,7 +82,9 @@ it("measures the start payload by role and transport", async () => {
         .filter(Boolean)
         .join("\n");
       const bykitLayer =
-        scenario === "advisor" ? "" : scenario === "child" ? BYKIT_CHILD_HINT : BYKIT_HINT;
+        scenario === "advisor"
+          ? ""
+          : formatBykitHint({ role: scenario === "child" ? "child" : "owner", harness });
       const layers = [hint, instructions, JSON.stringify(tools), skills, bykitLayer];
       const repeated = instructions.split("\n").filter((line) => line && hint.includes(line));
       expect(hint.length).toBeGreaterThan(0);
@@ -91,14 +93,16 @@ it("measures the start payload by role and transport", async () => {
       expect(layers[2].length).toBeLessThanOrEqual(coreCeiling);
       expect(tools).toHaveLength(3);
       expect(skills.length).toBeLessThanOrEqual(175);
+      expect(BYKIT_HINT.length).toBeLessThanOrEqual(220);
+      expect(BYKIT_CHILD_HINT.length).toBeLessThanOrEqual(185);
       for (const platform of ["win32", "darwin", "linux"] as const) {
         for (const rg of [true, false]) {
           expect(
-            formatBykitHint({ platform, role: "owner", nativeTools: { rg } }).length,
-          ).toBeLessThanOrEqual(320);
-          expect(
-            formatBykitHint({ platform, role: "child", nativeTools: { rg } }).length,
+            formatBykitHint({ platform, role: "owner", nativeTools: { rg }, harness }).length,
           ).toBeLessThanOrEqual(220);
+          expect(
+            formatBykitHint({ platform, role: "child", nativeTools: { rg }, harness }).length,
+          ).toBeLessThanOrEqual(185);
         }
       }
       rows.push(

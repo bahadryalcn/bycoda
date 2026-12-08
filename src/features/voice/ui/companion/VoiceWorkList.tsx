@@ -2,14 +2,12 @@ import { projectDisplayNameFrom, useProjectLabels } from "../../../projects/publ
 import { useTabGroupLogos } from "../../../projects/public/useTabGroupLogos";
 import { ProjectOptionIcon } from "../../../projects/public/ProjectOptionIcon";
 import {
-  resolveTabGroupColor,
-  resolveTabGroupMascot,
+  resolveExplicitTabGroupColor,
   useTabGroupColors,
   useTabGroupCustomColors,
-  useTabGroupMascots,
 } from "../../../workspace/public/tabGroups";
 import { t, useLocale } from "../../../../shared/i18n";
-import { projectKey, projectName } from "../../../../shared/lib/paths";
+import { projectKey } from "../../../../shared/lib/paths";
 import { HARNESS_TITLE } from "../../../../shared/model/harnessIdentity";
 import { Badge } from "../../../../shared/ui/Badge";
 import { CollectionRow } from "../../../../shared/ui/CollectionRow";
@@ -68,7 +66,6 @@ export function VoiceWorkList({
   const logos = useTabGroupLogos();
   const colors = useTabGroupColors();
   const customColors = useTabGroupCustomColors();
-  const mascots = useTabGroupMascots();
   if (!records.length) return null;
   const entries = uniqueVoiceWork(records);
   const at = now();
@@ -84,7 +81,9 @@ export function VoiceWorkList({
 
   const groups = (list: readonly VoiceWorkEntry[]) =>
     groupVoiceWork(list).map((group) => {
-      const seed = group.projectPath ? projectName(group.projectPath) : "";
+      const displayName = group.projectPath
+        ? projectDisplayNameFrom(group.projectPath, labels)
+        : "";
       const key = group.projectPath ? projectKey(group.projectPath) : "";
       return (
         <div key={group.key || "none"} data-voice-work-group={key} className="grid min-w-0 gap-0.5">
@@ -94,14 +93,13 @@ export function VoiceWorkList({
               icon={
                 <ProjectOptionIcon
                   project={key}
-                  seed={seed}
+                  seed={displayName}
                   logos={logos}
-                  mascot={resolveTabGroupMascot(key, mascots)}
-                  color={resolveTabGroupColor(key, colors, customColors, seed)}
+                  color={resolveExplicitTabGroupColor(key, colors, customColors)}
                 />
               }
             >
-              {projectDisplayNameFrom(group.projectPath, labels)}
+              {displayName}
             </SectionLabel>
           ) : null}
           <ul className="grid min-w-0">

@@ -379,18 +379,12 @@ afterEach(async () => {
   localStorage.clear();
 });
 
-async function show(
-  cwd = "/work/project",
-  target?: LinkedWorkItem,
-  onPullRequestsOnlyChange?: (value: boolean) => void,
-  pullRequestsOnly = false,
-) {
+async function show(cwd = "/work/project", target?: LinkedWorkItem, pullRequestsOnly = false) {
   await act(async () =>
     root.render(
       createElement(InboxView, {
         cwd,
         target,
-        onPullRequestsOnlyChange,
         pullRequestsOnly,
         recents: [],
         onAsk: async () => "session",
@@ -455,21 +449,14 @@ it("returns from the narrow detail view without clearing the selected item or li
   expect(scroller.scrollTop).toBe(420);
 });
 
-it("offers the pull-request mode inside Inbox and keeps the all-items route reachable", async () => {
-  const change = vi.fn();
-  await show("/work/project", undefined, change);
-  const toggle = () =>
-    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-      (button) => button.textContent === "Pull requests",
-    )!;
-  expect(toggle().getAttribute("aria-pressed")).toBe("false");
-  await act(async () => toggle().click());
-  expect(change).toHaveBeenLastCalledWith(true);
-  await show("/work/project", undefined, change, true);
-  expect(toggle().getAttribute("aria-pressed")).toBe("true");
-  expect(container.querySelector("h2")?.textContent).toBe("Inbox");
-  await act(async () => toggle().click());
-  expect(change).toHaveBeenLastCalledWith(false);
+it("does not show a redundant Pull requests toggle button in the Inbox header", async () => {
+  await show("/work/project");
+  const headerButtons = [
+    ...(container.querySelector("header")?.querySelectorAll<HTMLButtonElement>("button") ?? []),
+  ];
+  expect(headerButtons.some((button) => button.textContent?.trim() === "Pull requests")).toBe(
+    false,
+  );
 });
 
 it("switches GitHub lists by kind and retains the chosen row layout when Inbox reopens", async () => {
@@ -532,4 +519,27 @@ it("opens Pull requests for a saved legacy filter that hid issues", async () => 
   saveInboxFilters({ ...DEFAULT_INBOX_FILTERS, hiddenKinds: ["issue"] });
   await show();
   expect(selectTrigger(container, "GitHub").textContent).toBe("Pull requests");
+});
+
+it("defaults GitHub Inbox to 1 local project and open/draft status only", async () => {
+  read.mockClear();
+  await act(async () =>
+    root.render(
+      createElement(InboxView, {
+        cwd: "/work/alpha",
+        recents: [
+          { path: "/work/alpha", openedAt: 2 },
+          { path: "/work/beta", openedAt: 1 },
+        ],
+        onAsk: async () => "session",
+        onAskRestart: async () => "session",
+        onAskMount: () => {},
+        onOpenIntegrations: () => {},
+      }),
+    ),
+  );
+  expect(read).toHaveBeenCalled();
+  const [fetchedProjects, fetchedQuery] = read.mock.calls.at(-1)!;
+  expect(fetchedProjects.map((project: { path: string }) => project.path)).toEqual(["/work/alpha"]);
+  expect(fetchedQuery.state).toBe("open");
 });

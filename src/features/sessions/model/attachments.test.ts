@@ -172,12 +172,24 @@ describe("promptText", () => {
 });
 
 describe("titleFromPrompt with tokens", () => {
-  it("titles a message that only points at its files by their names", () => {
-    const image = attachment({ id: "a", name: "shot.png" });
+  it("strips attachment tokens from titles and falls back to file names when only tokens exist", () => {
+    const image = attachment({ id: "a", name: "shot.png", size: 749_568 });
+    const second = attachment({ id: "b", name: "second.png", size: 352_256 });
+    const [firstToken, secondToken] = attachmentTokens([image, second]);
     expect(titleFromPrompt("[image1]", "claude", [image])).toBe(
       titleFromPrompt("", "claude", [image]),
     );
-    expect(titleFromPrompt("fix [image1]", "claude", [image])).toContain("fix [image1]");
+    expect(titleFromPrompt(firstToken, "antigravity", [image])).toBe("antigravity · shot.png");
+    expect(
+      titleFromPrompt(`${firstToken}  Remove activity background`, "antigravity", [image]),
+    ).toBe("antigravity · Remove activity background");
+    expect(
+      titleFromPrompt(`${firstToken} ${secondToken}\nFix header alignment`, "antigravity", [
+        image,
+        second,
+      ]),
+    ).toBe("antigravity · Fix header alignment");
+    expect(titleFromPrompt("fix [image1] layout", "claude", [image])).toBe("claude · fix layout");
   });
 });
 

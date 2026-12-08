@@ -197,11 +197,13 @@ export function isGitStartTimeout(error: unknown): boolean {
  * the machine is not answering at all. */
 export function isTimeoutFailure(error: unknown): boolean {
   if (classifyRemoteError(error).kind !== "temporary") return false;
+  const text = remoteErrorText(error);
   return (
     error instanceof TimeoutError ||
     nativeConnectionFailureCode(error) === "RPC_WS_DEADLINE" ||
-    /\[RPC_TIMEOUT\]/.test(remoteErrorText(error)) ||
-    LOCAL_TIMEOUT.test(remoteErrorText(error))
+    failureCode(error, text) === "HOST_RPC_DEADLINE" ||
+    /\[RPC_TIMEOUT\]/.test(text) ||
+    LOCAL_TIMEOUT.test(text)
   );
 }
 
@@ -337,8 +339,18 @@ export function presentRemoteError(
     );
   if (isLocalHostUpdating(error))
     return t("The host on this computer is being updated. Try again when it finishes.");
-  if (classifyRemoteError(error).kind !== "unreachable")
+  if (isHostRestartFailure(error))
+    return t("The host on this computer is restarting. Try again in a moment.");
+  if (classifyRemoteError(error).kind !== "unreachable") {
+    const code = nativeConnectionFailureCode(error) ?? failureCode(error, remoteErrorText(error));
+    if (code === "RPC_WS_DETACHED")
+      return t("The connection was detached before this computer answered. Try again.");
+    if (code === "RPC_WS_CANCELLED" || code === "REQUEST_CANCELLED" || code === "RPC_CANCELLED")
+      return t("The request was cancelled before it finished. Try again.");
+    if (isTimeoutFailure(error))
+      return t("This computer didn’t answer in time. Try again in a moment.");
     return t("This computer is busy right now. Try again in a moment.");
+  }
   // A cause the user can fix (address, proxy, stopped Host, SSH sign-in) is named, since
   // waiting never clears it. Only a plain outage gets the wait advice; an action is never
   // replayed on its own, as it could apply twice.

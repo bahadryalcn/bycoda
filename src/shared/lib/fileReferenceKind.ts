@@ -45,7 +45,7 @@ const EXTENSION_KINDS: Record<Exclude<FileRefKind, "folder" | "other">, readonly
     "ts tsx mts cts js jsx mjs cjs py pyi rs go java kt kts swift c h cc cpp cxx hpp cs rb php sh bash zsh fish ps1 psm1 bat sql lua dart scala exs erl hs clj vue svelte astro css scss sass styl gradle graphql gql proto zig nim jl",
   ),
   markup: words("html htm xhtml xml xsl xslt jsp aspx ejs hbs pug"),
-  docs: words("md mdx markdown txt pdf doc docx rtf odt tex rst adoc epub ppt pptx odp"),
+  docs: words("md mdx markdown txt pdf doc docx udf eyp rtf odt tex rst adoc epub ppt pptx odp"),
   data: words(
     "json jsonc json5 jsonl ndjson yaml yml toml csv tsv xlsx xls ods ini cfg conf ipynb parquet sqlite plist",
   ),

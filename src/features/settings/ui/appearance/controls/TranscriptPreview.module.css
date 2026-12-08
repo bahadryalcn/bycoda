@@ -64,9 +64,10 @@
 
 .art {
   position: absolute;
-  inset: 0;
+  inset: calc(var(--preview-art-blur, 0px) * -1.5);
   z-index: -1;
   opacity: var(--preview-art-opacity, 1);
+  filter: blur(var(--preview-art-blur, 0px));
   background-size: cover;
   background-position: center;
   --preview-sample:

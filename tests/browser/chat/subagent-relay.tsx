@@ -337,7 +337,7 @@ function Fixture() {
             <ActivityDock
               sessionId="subagent-status-colors"
               harness="codex"
-              blocks={statusBlocks}
+              blocks={params.has("silent-overflow") ? [statusBlocks[0]] : statusBlocks}
               busy
               pendingQuestion={false}
               // `figures`: the provider reports sixteen subagents and four commands, most of them
@@ -348,6 +348,19 @@ function Fixture() {
                   : undefined
               }
               backgroundAgents={params.has("figures") ? 16 : undefined}
+              sessionSubagents={
+                params.has("silent-overflow")
+                  ? Array.from({ length: 38 }, (_, index) => ({
+                      blockId: `delegated:done-${index}`,
+                      sessionId: `done-${index}`,
+                      harness: (["claude", "codex", "opencode"] as const)[index % 3],
+                      name: `Completed ${index + 1}`,
+                      kind: "agent" as const,
+                      status: "done" as const,
+                      detail: "",
+                    }))
+                  : undefined
+              }
               delegatedAgents={
                 params.has("asks")
                   ? [
@@ -366,7 +379,7 @@ function Fixture() {
               visible
               atEnd
               onOpenAgent={(entry) => sheet.open(entry.blockId)}
-              onStopAll={async () => {}}
+              onStopAll={params.has("silent-overflow") ? undefined : async () => {}}
             />
           </div>
         </div>

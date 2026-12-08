@@ -114,6 +114,24 @@ test("session rows distinguish stopped, limited and failed turns", async ({ page
       const activity = page.locator("[data-live-agents-list]");
       await expect(activity.getByText("Stopped", { exact: true })).toBeVisible();
       await expect(activity.getByText("Usage limit reached", { exact: true })).toBeVisible();
+      const offsets = await activity.locator("[data-live-agent-status]").evaluateAll((badges) =>
+        badges.map((badge) => {
+          const content = badge.firstElementChild?.firstElementChild;
+          const badgeRect = badge.getBoundingClientRect();
+          const contentRect = content?.getBoundingClientRect();
+          if (!contentRect) return { text: badge.textContent ?? "", delta: Number.NaN };
+          const badgeCenter = badgeRect.top + badgeRect.height / 2;
+          const contentCenter = contentRect.top + contentRect.height / 2;
+          return {
+            text: badge.textContent?.trim() ?? "",
+            delta: Math.abs(contentCenter - badgeCenter),
+          };
+        }),
+      );
+      expect(offsets.length).toBeGreaterThanOrEqual(3);
+      for (const entry of offsets) {
+        expect(entry.delta, `vertical center offset for "${entry.text}"`).toBeLessThanOrEqual(1);
+      }
       await page.screenshot({ path: path.join(directory, `${theme}-${width}.png`) });
     }
   }
@@ -251,7 +269,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
       `/tests/browser/sessions/session-row-layout.html?projectless&${theme}${width === 1280 ? "&wide-workspace" : ""}`,
     );
     const header = page.locator("[data-workspace-header]");
-    const title = header.getByRole("heading", { name: "No project", exact: true, level: 2 });
+    const title = header.getByRole("heading", { name: "Standalone chats", exact: true, level: 2 });
     const split = header.getByRole("group", { name: "New session", exact: true });
     const create = split.getByRole("button", { name: "New session", exact: true });
     const choose = split.getByRole("button", { name: "Choose project", exact: true });
@@ -340,7 +358,10 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(page.getByLabel("Created sessions", { exact: true })).toHaveText("1");
     await pane.evaluate((element) => element.style.setProperty("width", "520px", "important"));
     await expect(header.getByRole("button", { name: "More actions", exact: true })).toBeHidden();
-    await expect(header.getByRole("button", { name: "View", exact: true })).toBeVisible();
+    await expect(
+      header.getByRole("button", { name: "Filter sessions", exact: true }),
+    ).toBeVisible();
+    await expect(header.getByRole("button", { name: "Layout", exact: true })).toBeVisible();
   });
 }
 for (const { theme, width } of themeByWidth([1280, 800])) {
@@ -970,7 +991,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const dialog = page.getByRole("dialog", { name: "New session in" });
     const search = dialog.getByRole("combobox", { name: "Search projects" });
     await expect(search).toBeFocused();
-    // Options: "No project" (default folder) plus the two fixture projects.
+    // Options: "Standalone chats" (default folder) plus the two fixture projects.
     await expect(dialog.getByRole("option")).toHaveCount(3);
     await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("0");
     const evidence = path.resolve("temp/verification/new-session-button");
@@ -1133,8 +1154,7 @@ test("All sessions applies the time filter to pinned and settled conversations",
   await expect(panel.getByText("Settled", { exact: true })).toBeVisible();
   const filter = {
     click: async () => {
-      await page.getByRole("button", { name: "View", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Filter sessions", exact: true }).click();
+      await page.getByRole("button", { name: "Filter sessions", exact: true }).click();
     },
   };
   await filter.click();
@@ -1160,7 +1180,7 @@ test("No project moves independently and keeps its new rail position after reloa
   const url = "/tests/browser/sessions/session-row-layout.html?wide&rail-header";
   await page.goto(url);
   const rail = page.locator(".bycoda-project-rail");
-  const noProject = rail.getByRole("button", { name: "No project", exact: true });
+  const noProject = rail.getByRole("button", { name: "Standalone chats", exact: true });
   const projects = rail.getByRole("button", { name: "Projects", exact: true });
   await expect(noProject).toBeVisible();
   const belowProjects = () =>
@@ -1177,7 +1197,7 @@ test("No project moves independently and keeps its new rail position after reloa
   await page.reload();
   await expect.poll(belowProjects).toBe(true);
   await noProject.click();
-  await expect(page.getByRole("heading", { name: "No project", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Standalone chats", exact: true })).toBeVisible();
 });
 
 for (const { theme, width } of themeByWidth([1280, 800])) {
@@ -1627,9 +1647,12 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     // All sessions opens ungrouped and newest first.
     await expect(rows.first()).toHaveAttribute("data-session-card", "row-multi");
     const openTool = async (name: string) => {
-      const view = page.getByRole("button", { name: "View", exact: true });
-      if (await view.isVisible()) await view.click();
-      else await page.getByRole("button", { name: "More actions", exact: true }).click();
+      const direct = page.getByRole("button", { name, exact: true });
+      if (await direct.isVisible()) {
+        await direct.click();
+        return;
+      }
+      await page.getByRole("button", { name: "More actions", exact: true }).click();
       await page.getByRole("menuitem", { name, exact: true }).click();
     };
     const heading = page.getByRole("heading", { name: "All sessions", exact: true });
@@ -1903,7 +1926,7 @@ test("All sessions rows lead with their project unless a project header names it
     page.locator(`[data-session-card="${id}"] [data-session-row-project]`);
   await page.goto(`${fixture}&global&group=none`);
   await expect(projectLine("row-working")).toHaveText(/^bycoda/);
-  await expect(projectLine("row-no-project")).toHaveText(/^No project/);
+  await expect(projectLine("row-no-project")).toHaveText(/^Standalone chats/);
   await expect(projectLine("row-long-project")).toContainText("customer-onboarding-platform");
   // Line 1 holds the time and actions; the branch sits below the title.
   await expect(projectLine("row-long")).toContainText(/59m|1h/);
@@ -1935,4 +1958,39 @@ test("All sessions rows lead with their project unless a project header names it
   await page.goto(fixture);
   await expect(page.locator('[data-session-card="row-working"]')).toBeVisible();
   await expect(page.locator("[data-session-row-project]")).toHaveCount(0);
+});
+
+test("session drag grouping shows compact drag chip, clean target ring, and folder tree guides", async ({
+  page,
+}) => {
+  const directory = path.resolve("temp/verification/session-drag-grouping");
+  await mkdir(directory, { recursive: true });
+  page.setDefaultTimeout(5000);
+  for (const theme of ["dark", "light"] as const) {
+    for (const width of [1280, 800] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/tests/browser/sessions/session-row-layout.html?virtual-folders&${theme}`);
+      const cards = page.locator("[data-session-card]");
+      // Drag a pinned session onto another pinned session (both visible below the folders).
+      const source = page.locator('[data-session-card="virtual-5"]');
+      const target = page.locator('[data-session-card="virtual-6"]');
+      await expect(source).toBeVisible();
+      await expect(target).toBeVisible();
+      const sBox = (await source.boundingBox())!;
+      const tBox = (await target.boundingBox())!;
+      await page.mouse.move(sBox.x + sBox.width / 2, sBox.y + sBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(tBox.x + tBox.width / 2, tBox.y + tBox.height / 2, { steps: 6 });
+      const chip = page.locator(".pointer-drag-chip");
+      await expect(chip).toBeVisible();
+      await expect(target).toHaveAttribute("data-drop-indicator", "group");
+      await expect(target.locator("[data-session-group-cue]")).toBeVisible();
+      await page.screenshot({
+        path: path.join(directory, `drag-group-${theme}-${width}.png`),
+      });
+      await page.mouse.up();
+      await expect(chip).toHaveCount(0);
+      await expect(cards.first()).toBeVisible();
+    }
+  }
 });

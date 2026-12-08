@@ -9,6 +9,8 @@ import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import { Check, Dices, RefreshCw } from "../../../../../shared/ui/icons";
 import { MediaToolbarButton } from "../../../../../shared/ui/MediaToolbar";
 import { Text } from "../../../../../shared/ui/Text";
+import { isLightScheme } from "../../../model/appearance";
+import { backdropStatsForLiveScene, imageContextForLook } from "../../../model/backdropAnalysis";
 import {
   libraryImageSrc,
   loadCurrentLibraryImageId,
@@ -16,6 +18,7 @@ import {
   type BackgroundLibraryImage,
 } from "../../../model/backgroundLibrary";
 import { saveLiveBackground } from "../../../model/liveBackground";
+import { calibrateLook } from "../../../model/lookCalibration";
 import {
   nextLiveBackgroundScene,
   type ThemeBackgroundMode,
@@ -34,7 +37,10 @@ import {
   startAppearanceJob,
   useAppearanceJobs,
 } from "../../../runtime/appearanceJobs";
-import { replaceSuggestions } from "../../../runtime/deliverAppearanceJob";
+import {
+  replaceSuggestions,
+  type LookCalibrationRecord,
+} from "../../../runtime/deliverAppearanceJob";
 import { useThemeGeneratorModel } from "./useThemeGeneratorModel";
 import { applyDrawnImageTuning, applyThemeSuggestion } from "./applyThemeSuggestion";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
@@ -117,6 +123,10 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
   const [imageFailure, setImageFailure] = useGeneratorState<string | null>("imageFailure", null);
   /** Image state per suggestion index; cleared when the suggestions change. */
   const [chipImages] = useGeneratorState<Record<number, ChipImage>>("chipImages", {});
+  const [lookCalibrations] = useGeneratorState<Record<number, LookCalibrationRecord>>(
+    "lookCalibrations",
+    {},
+  );
   const [selectedIndex, setSelectedIndex] = useGeneratorState<number | null>("selectedIndex", null);
   const [reviewIndex, setReviewIndex] = useGeneratorState<number | null>("reviewIndex", null);
   const [reviewPrompts] = useGeneratorState<Record<number, string>>("reviewPrompts", {});
@@ -164,10 +174,12 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
     );
 
   /** The last image stays on its card until the job store has saved a replacement. */
-  const startImage = (suggestion: ThemeSuggestion, index: number) => {
+  const startImage = (suggestion: ThemeSuggestion, index: number, invalidateSelection = false) => {
     const batch = session.batch();
     setImageFailure(null);
     if (isDrawing(index, batch)) return;
+    if (invalidateSelection) session.invalidateImageIntent();
+    const effectiveScheme = isLightScheme() ? "light" : "dark";
     startAppearanceJob(
       {
         kind: "image",
@@ -176,30 +188,42 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
           suggestion.imagePrompt ?? `${briefFor(index) || suggestion.name}, ${suggestion.accent}`,
         harness: choice.harness,
         model: choice.model,
+        modelSettings: choice.modelSettings,
+        providerAccountId: choice.providerAccountId,
         imageProvider,
+        imageContext: imageContextForLook(suggestion, effectiveScheme),
       },
-      { look: { batch, index } },
+      { look: { batch, index }, backgroundMode },
     );
   };
 
   /** Swaps the reviewed look to a background image (disabling any conflicting live scene). */
   const changeLookImage = (suggestion: ThemeSuggestion, index: number) => {
     const { liveIntensity: _liveIntensity, ...restBackground } = suggestion.background ?? {};
+    const savedPrompt = readGeneratorValue<Record<number, string>>("savedImagePrompts", {})[index];
     const updated: ThemeSuggestion = {
       ...suggestion,
+      ...(suggestion.imagePrompt || !savedPrompt ? {} : { imagePrompt: savedPrompt }),
       background: { ...restBackground, liveScene: "none" },
     };
     setSuggestions((current) =>
       current.map((entry, entryIndex) => (entryIndex === index ? updated : entry)),
     );
-    startImage(updated, index);
+    startImage(updated, index, true);
   };
 
-  /** Cycles the reviewed look to the next live background scene and clears any image conflict. */
+  /** Cycles the reviewed look to the next live background scene, clears image conflict and recalibrates chat. */
   const changeLookLiveBackground = (suggestion: ThemeSuggestion, index: number) => {
     const nextScene = nextLiveBackgroundScene(suggestion.background?.liveScene);
+    if (suggestion.imagePrompt) {
+      writeGeneratorValue<Record<number, string>>(
+        "savedImagePrompts",
+        (current) => ({ ...current, [index]: suggestion.imagePrompt! }),
+        {},
+      );
+    }
     const { imagePrompt: _imagePrompt, image: _image, ...rest } = suggestion;
-    const updated: ThemeSuggestion = {
+    const rawUpdated: ThemeSuggestion = {
       ...rest,
       background: {
         ...suggestion.background,
@@ -207,8 +231,23 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
         liveIntensity: suggestion.background?.liveIntensity ?? 35,
       },
     };
+    const calibrated = calibrateLook(rawUpdated, backdropStatsForLiveScene(nextScene), {
+      effectiveScheme: isLightScheme() ? "light" : "dark",
+      existingContrast: appearance.preferences?.contrast,
+      existingAccentReadability: appearance.preferences?.accentReadability,
+      allowHueShift: false,
+    });
+    const updated = calibrated.look;
     setSuggestions((current) =>
       current.map((entry, entryIndex) => (entryIndex === index ? updated : entry)),
+    );
+    writeGeneratorValue<Record<number, LookCalibrationRecord>>(
+      "lookCalibrations",
+      (current) => ({
+        ...current,
+        [index]: { adjustments: calibrated.adjustments, stats: calibrated.stats },
+      }),
+      {},
     );
     writeGeneratorValue<Record<number, ChipImage>>(
       "chipImages",
@@ -223,6 +262,11 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
     setImageFailure(null);
     if (selectedIndex === index) {
       session.invalidateImageIntent();
+      applyThemeSuggestion(appearance, updated, {
+        deferImageTuning: false,
+        hasBackgroundImage: false,
+        clearChatBackground: false,
+      });
       saveLiveBackground(nextScene);
       if (appearance.chatBackgroundPath) {
         appearance
@@ -243,8 +287,9 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
   };
 
   /**
-   * Apply the theme now; background images and live scenes are mutually exclusive.
-   * When a look does not use a background image, any active chat background image is cleared.
+   * One Apply per look: sets theme, and applies the look's drawn image and image tuning together
+   * when ready (or queues it if the image is currently drawing). Background images and live scenes
+   * stay mutually exclusive; a look without an image clears any active chat background image.
    */
   const choose = (suggestion: ThemeSuggestion, index: number) => {
     session.invalidateImageIntent();
@@ -256,7 +301,7 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
     const expectsImage =
       hasImage || backgroundMode === "image" || (backgroundMode === "auto" && withImage);
     applyThemeSuggestion(appearance, suggestion, {
-      deferImageTuning: expectsImage,
+      deferImageTuning: expectsImage && action !== "review",
       hasBackgroundImage: hasImage,
       clearChatBackground: false,
     });
@@ -264,7 +309,9 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
     session.select(index);
     setSelectedIndex(index);
     setImageFailure(null);
-    if (!expectsImage && appearance.chatBackgroundPath) {
+    if (image?.status === "done") {
+      applyCandidate(image.image, suggestion);
+    } else if (!expectsImage && appearance.chatBackgroundPath) {
       appearance
         .onClearChatBackground()
         .catch((error: unknown) => setImageFailure(themeSuggestionFailureDetail(error)));
@@ -394,7 +441,7 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
                       variant="ghost"
                       disabled={drawing}
                       disabledReason={t("Wait for the current operation to finish")}
-                      onClick={() => startImage(suggestion, index)}
+                      onClick={() => startImage(suggestion, index, true)}
                     >
                       {t("Change image")}
                     </Button>
@@ -419,7 +466,7 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
                       variant="ghost"
                       disabled={drawing}
                       disabledReason={t("Wait for the current operation to finish")}
-                      onClick={() => startImage(suggestion, index)}
+                      onClick={() => startImage(suggestion, index, true)}
                     >
                       {t("Generate image")}
                     </Button>
@@ -439,6 +486,18 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
           active={running}
           applied={selectedIndex === inspecting}
           imageDrawing={isDrawing(inspecting, batch, jobs)}
+          polishing={jobs.some(
+            (job) =>
+              job.refineOf?.batch === batch &&
+              job.refineOf.index === inspecting &&
+              isActiveJob(job),
+          )}
+          imageSrc={
+            chipImages[inspecting]?.status === "done"
+              ? libraryImageSrc(chipImages[inspecting]!.image)
+              : undefined
+          }
+          calibration={lookCalibrations[inspecting]}
           onChangeImage={() => changeLookImage(candidate, inspecting)}
           onChangeLiveBackground={() => changeLookLiveBackground(candidate, inspecting)}
           onApply={() => choose(candidate, inspecting)}
@@ -470,7 +529,7 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
                   label={t("Change image")}
                   disabled={isDrawing(previewIndex, batch, jobs)}
                   onClick={() => {
-                    startImage(previewLook, previewIndex);
+                    startImage(previewLook, previewIndex, true);
                     setPreview(null);
                   }}
                 >

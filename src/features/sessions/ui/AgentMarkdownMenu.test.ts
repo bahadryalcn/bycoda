@@ -34,6 +34,7 @@ vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
   revealPath: actions.revealPath,
   isLocalDirectory: actions.isLocalDirectory,
   statFiles: actions.statFiles,
+  statFilesSettled: actions.statFiles,
 }));
 
 const REVEAL_LABEL = IS_MAC

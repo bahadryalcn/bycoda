@@ -1,11 +1,12 @@
 import { errorText } from "../../../shared/lib/errors";
 
-export type DocumentKind = "pdf" | "docx" | "doc" | "spreadsheet" | "csv" | "tsv";
+export type DocumentKind = "pdf" | "docx" | "doc" | "udf" | "spreadsheet" | "csv" | "tsv";
 
 const KIND_BY_EXTENSION: Record<string, DocumentKind> = {
   ".pdf": "pdf",
   ".docx": "docx",
   ".doc": "doc",
+  ".udf": "udf",
   ".xlsx": "spreadsheet",
   ".xlsm": "spreadsheet",
   ".xls": "spreadsheet",
@@ -53,6 +54,7 @@ export type DocumentProblem =
         | "contentTooLarge"
         | "imagesTooLarge"
         | "notDocx"
+        | "notUdf"
         | "archiveIncomplete"
         | "archiveInconsistent"
         | "notWorkbook"

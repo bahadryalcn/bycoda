@@ -3,6 +3,7 @@ import { solidAccentPair } from "./accentContrast";
 import {
   accentForHue,
   ensureAccentContrast,
+  filterSuggestionInstalledFonts,
   hslToHex,
   normalizeThemeSuggestion,
   parseThemeSuggestions,
@@ -28,9 +29,9 @@ describe("normalizeThemeSuggestion", () => {
     expect(normalizeThemeSuggestion(valid)).toEqual({ ...valid, accent: "#8b5cf6" });
   });
   it("clamps hue and saturation to their ranges", () => {
-    expect(normalizeThemeSuggestion({ ...valid, hue: 400, saturation: 95 })).toMatchObject({
+    expect(normalizeThemeSuggestion({ ...valid, hue: 400, saturation: 140 })).toMatchObject({
       hue: 360,
-      saturation: 60,
+      saturation: 100,
     });
     expect(normalizeThemeSuggestion({ ...valid, hue: -20, saturation: -4 })).toMatchObject({
       hue: 0,
@@ -158,5 +159,28 @@ describe("optional Appearance fields", () => {
       imagePrompt: "   ",
     });
     expect(entry).toEqual({ ...base, accent: "#22c55e" });
+  });
+
+  it("accepts mesh gradients and filters uninstalled font families", () => {
+    const entry = normalizeThemeSuggestion({
+      ...base,
+      gradient: {
+        name: "Mesh",
+        type: "mesh",
+        angle: 120,
+        stops: ["#101820", "#203040", "#304050"],
+      },
+      interfaceFont: "GhostFont",
+      codeFont: "JetBrains Mono",
+      typography: { terminalFont: "MissingMono", codeSize: 14 },
+    })!;
+    expect(entry.gradient?.type).toBe("mesh");
+    const filtered = filterSuggestionInstalledFonts(entry, {
+      all: ["Inter", "JetBrains Mono"],
+      monospace: ["JetBrains Mono"],
+    });
+    expect(filtered.interfaceFont).toBeUndefined();
+    expect(filtered.codeFont).toBe("JetBrains Mono");
+    expect(filtered.typography).toEqual({ codeSize: 14 });
   });
 });

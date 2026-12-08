@@ -95,4 +95,5 @@ export const SETTINGS_SECTION_ORDER: readonly SettingsSectionId[] = [
   "tools",
   "policies",
   "archive",
+  "experimental",
 ];

@@ -68,10 +68,9 @@ export function sessionUnread(value: HostSession): boolean {
   );
 }
 
-export function sessionAttention(
+function changedBlockCandidates(
   input: HostSession,
   previous?: HostSession,
-  metadataWrite = false,
   changes?: BlockChanges,
   previousPositions?: ReadonlyMap<string, number>,
 ) {
@@ -98,24 +97,56 @@ export function sessionAttention(
     for (const block of candidates()) if (test(block)) return true;
     return false;
   };
-  const needsInput = sessionNeedsInput(input.session);
-  const newNeedsInput =
-    needsInput &&
-    (!previous ||
-      !sessionNeedsInput(previous.session) ||
-      input.session.pendingQuestion?.requestId !== previous.session.pendingQuestion?.requestId ||
-      input.session.pendingQuestion?.occurrenceId !==
-        previous.session.pendingQuestion?.occurrenceId ||
-      anyCandidate((block) => {
-        if (!block.approval || block.approval.decided) return false;
-        const old = oldBlock(block.id)?.approval;
-        return (
-          !old ||
-          !!old.decided ||
-          old.occurrenceId !== block.approval.occurrenceId ||
-          old.requestId !== block.approval.requestId
-        );
-      }));
+  return { oldBlock, anyCandidate };
+}
+
+/** True when `input` introduces a question or tool approval not already open in `previous`. */
+export function hasNewNeedsInput(
+  input: HostSession,
+  previous?: HostSession,
+  changes?: BlockChanges,
+  previousPositions?: ReadonlyMap<string, number>,
+): boolean {
+  if (!sessionNeedsInput(input.session)) return false;
+  if (
+    !previous ||
+    !sessionNeedsInput(previous.session) ||
+    input.session.pendingQuestion?.requestId !== previous.session.pendingQuestion?.requestId ||
+    input.session.pendingQuestion?.occurrenceId !== previous.session.pendingQuestion?.occurrenceId
+  )
+    return true;
+  const { oldBlock, anyCandidate } = changedBlockCandidates(
+    input,
+    previous,
+    changes,
+    previousPositions,
+  );
+  return anyCandidate((block) => {
+    if (!block.approval || block.approval.decided) return false;
+    const old = oldBlock(block.id)?.approval;
+    return (
+      !old ||
+      !!old.decided ||
+      old.occurrenceId !== block.approval.occurrenceId ||
+      old.requestId !== block.approval.requestId
+    );
+  });
+}
+
+export function sessionAttention(
+  input: HostSession,
+  previous?: HostSession,
+  metadataWrite = false,
+  changes?: BlockChanges,
+  previousPositions?: ReadonlyMap<string, number>,
+) {
+  const { oldBlock, anyCandidate } = changedBlockCandidates(
+    input,
+    previous,
+    changes,
+    previousPositions,
+  );
+  const newNeedsInput = hasNewNeedsInput(input, previous, changes, previousPositions);
   const activity =
     newNeedsInput ||
     (previous?.status === "running" && input.status !== "running") ||

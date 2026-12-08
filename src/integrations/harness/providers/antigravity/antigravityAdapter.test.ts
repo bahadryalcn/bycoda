@@ -10,6 +10,7 @@ const mock = vi.hoisted(() => ({
   transport: undefined as "acp" | "stream-json" | undefined,
   acp: vi.fn(async () => undefined),
   stream: vi.fn(async () => undefined),
+  text: vi.fn(async () => '{"title":"Remove activity background","workItem":null}'),
 }));
 
 vi.mock("../../core/child", () =>
@@ -28,6 +29,7 @@ vi.mock("./antigravity", () => ({
   antigravitySteerReady: vi.fn(() => false),
   cancelAntigravityTurn: vi.fn(async () => undefined),
   respondAntigravityApproval: vi.fn(),
+  respondAntigravityQuestion: vi.fn(),
   stopAntigravitySession: vi.fn(async () => undefined),
   forgetAntigravitySession: vi.fn(async () => undefined),
   bindAntigravitySession: vi.fn(),
@@ -40,6 +42,7 @@ vi.mock("./antigravityStream", () => ({
   bindAntigravityStreamSession: vi.fn(),
 }));
 vi.mock("./antigravityCatalog", () => ({ refreshAntigravityCatalog: vi.fn() }));
+vi.mock("./antigravityText", () => ({ runAntigravityTextPrompt: mock.text }));
 
 const { antigravityAdapter } = await import("./antigravityAdapter");
 const { setAntigravitySteerSupported } = await import("./antigravitySteer");
@@ -50,6 +53,7 @@ describe("antigravity adapter transport choice", () => {
   beforeEach(() => {
     mock.acp.mockClear();
     mock.stream.mockClear();
+    mock.text.mockClear();
   });
 
   it("uses ACP when the host reports it, or says nothing", async () => {
@@ -91,6 +95,15 @@ describe("antigravity adapter transport choice", () => {
       expect(mock.stream).not.toHaveBeenCalled();
     },
   );
+  it("generates session titles through runAntigravityTextPrompt", async () => {
+    const generated = await antigravityAdapter.generateTitle?.({
+      sessionId: "s",
+      cwd: "/repo",
+      message: "Remove the working indicator background",
+    });
+    expect(mock.text).toHaveBeenCalledOnce();
+    expect(generated).toEqual({ title: "Remove activity background", workItem: null });
+  });
 });
 
 describe("antigravity attachment support", () => {

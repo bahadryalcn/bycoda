@@ -13,6 +13,9 @@ import * as genericAcp from "../../src/integrations/harness/providers/generic-ac
 import * as antigravity from "../../src/integrations/harness/providers/antigravity/antigravity";
 import { antigravityAdapter } from "../../src/integrations/harness/providers/antigravity/antigravityAdapter";
 import { antigravitySteerOffered } from "./antigravity-transport";
+import { createAntigravityOutcomeWatcher } from "./antigravity-outcome";
+
+antigravity.setAntigravityOutcomeWatcher(createAntigravityOutcomeWatcher());
 import type {
   SendTurnInput,
   SteerTurnInput,
@@ -37,6 +40,7 @@ import {
   generatePiSessionTitle,
   generateOmpSessionTitle,
 } from "../../src/integrations/harness/providers/pi/piTitle";
+import { generateAntigravitySessionTitle } from "../../src/integrations/harness/providers/antigravity/antigravityTitle";
 import { PI_FLAVOR, OMP_FLAVOR } from "../../src/integrations/harness/providers/pi/piFlavor";
 import { respondQuestion as respondPiQuestion } from "../../src/integrations/harness/providers/pi/piFamily";
 import { readSkillPolicy } from "../skills/skill-policy";
@@ -242,7 +246,8 @@ const providers: Record<RemoteProvider, HostProvider> = {
     },
     bind: antigravityAdapter.bindSession!,
     approve: antigravity.respondAntigravityApproval,
-    answer: unsupportedQuestion,
+    answer: antigravity.respondAntigravityQuestion,
+    generateTitle: generateAntigravitySessionTitle,
   },
 };
 

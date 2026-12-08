@@ -18,7 +18,7 @@ import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 import { saveDisabledModels } from "../providers/disabled-models";
 import { saveDisabledProviders } from "../providers/disabled-providers";
-import { readBykitStatus, saveBykitEnabled } from "../bykit/bykit-hint";
+import { readBykitStatus, saveBykitAutoUpdate, saveBykitEnabled } from "../bykit/bykit-hint";
 import { readAgentDevicesEnabled, saveAgentDevicesEnabled } from "../devices/device-agent-access";
 import {
   readStallProfilesEnabled,
@@ -31,7 +31,7 @@ import {
 import { pruneRemovedAccountsFromSessions } from "./rpc-model-routing";
 
 async function readSettings(
-  { tasks, engine }: Pick<ServerBindings, "tasks" | "engine">,
+  { tasks, engine, bykitUpdater }: Pick<ServerBindings, "tasks" | "engine" | "bykitUpdater">,
   includeUsage: boolean,
 ) {
   const [settings, providerAccountStyles, stallProfiles, agentDevices, bykitStatus] =
@@ -40,7 +40,7 @@ async function readSettings(
       readProviderAccountStyles(engine.store),
       readStallProfilesEnabled(engine.store),
       readAgentDevicesEnabled(engine.store),
-      readBykitStatus(engine.store),
+      readBykitStatus(engine.store, { updater: bykitUpdater }),
     ]);
   return { ...settings, providerAccountStyles, stallProfiles, agentDevices, bykitStatus };
 }
@@ -54,6 +54,8 @@ export async function handleDevicesRpc(
     | "engine"
     | "mobileLan"
     | "mobileTailnet"
+    | "desktopTls"
+    | "lanDiscovery"
     | "tunnels"
     | "tunnelIngress"
     | "workspace"
@@ -69,6 +71,7 @@ export async function handleDevicesRpc(
     | "desktopSigningSecret"
     | "scopedDesktopCall"
     | "invalidateModelCatalog"
+    | "bykitUpdater"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
@@ -141,6 +144,8 @@ export async function handleDevicesRpc(
         dependencies.invalidateModelCatalog();
       if (request.params.bykitInstructions !== undefined)
         await saveBykitEnabled(dependencies.engine.store, request.params.bykitInstructions);
+      if (request.params.bykitAutoUpdate !== undefined)
+        await saveBykitAutoUpdate(dependencies.engine.store, request.params.bykitAutoUpdate);
       if (request.params.stallProfiles !== undefined)
         await saveStallProfilesEnabled(dependencies.engine.store, request.params.stallProfiles);
       if (request.params.agentDevices !== undefined)
@@ -152,6 +157,22 @@ export async function handleDevicesRpc(
         .tick()
         .catch((error) => console.warn("Task scheduler tick failed", error));
       break;
+    case "bykit.update.check": {
+      const check = await dependencies.bykitUpdater.checkAvailable();
+      const bykitStatus = await readBykitStatus(dependencies.engine.store, {
+        updater: dependencies.bykitUpdater,
+      });
+      request.result = { check, bykitStatus };
+      break;
+    }
+    case "bykit.update.install": {
+      const result = await dependencies.bykitUpdater.installUpdate();
+      const bykitStatus = await readBykitStatus(dependencies.engine.store, {
+        updater: dependencies.bykitUpdater,
+      });
+      request.result = { result, bykitStatus };
+      break;
+    }
     case "mobile.pairing.create":
       request.result = await dependencies.mobilePairing.create(request.token, request.params);
       break;
@@ -168,15 +189,21 @@ export async function handleDevicesRpc(
       );
       break;
     case "host.access.read":
-      request.result = await readHostAccess(dependencies.engine.store.environmentId, {
-        devices: async () =>
-          await (request.params.includeDevicePermissions === true
-            ? dependencies.engine.store.pairedDeviceDetails(request.token)
-            : dependencies.engine.store.pairedDevices(request.token)),
-        lan: async () => await dependencies.mobileLan.status(),
-        privateNetwork: async () => await dependencies.mobileTailnet.status(),
-        tunnels: async () => await dependencies.tunnels.status(),
-      });
+      request.result = await readHostAccess(
+        dependencies.engine.store.environmentId,
+        {
+          devices: async () =>
+            await (request.params.includeDevicePermissions === true ||
+            request.params.includeFileAccess === true
+              ? dependencies.engine.store.pairedDeviceDetails(request.token)
+              : dependencies.engine.store.pairedDevices(request.token)),
+          lan: async () => await dependencies.mobileLan.status(),
+          privateNetwork: async () => await dependencies.mobileTailnet.status(),
+          tunnels: async () => await dependencies.tunnels.status(),
+        },
+        undefined,
+        { includeFileAccess: request.params.includeFileAccess === true },
+      );
       break;
     case "devices.paired":
       if (
@@ -205,6 +232,22 @@ export async function handleDevicesRpc(
         throw new Error("Invalid paired device permission");
       request.result = {
         updated: await dependencies.engine.store.setDeviceManagement(
+          request.params.id,
+          request.token,
+          request.params.enabled,
+        ),
+      };
+      break;
+    case "devices.setFileAccess":
+      if (
+        Object.keys(request.params).some((key) => key !== "id" && key !== "enabled") ||
+        typeof request.params.id !== "string" ||
+        !/^[a-zA-Z0-9_-]{1,128}$/.test(request.params.id) ||
+        typeof request.params.enabled !== "boolean"
+      )
+        throw new Error("Invalid paired device permission");
+      request.result = {
+        updated: await dependencies.engine.store.setDeviceFileAccess(
           request.params.id,
           request.token,
           request.params.enabled,
@@ -258,6 +301,25 @@ export async function handleDevicesRpc(
           ? await dependencies.mobileTailnet.disable()
           : await dependencies.mobileLan.disable();
       break;
+    case "desktop.access.status":
+      request.result = await dependencies.desktopTls.status();
+      break;
+    case "desktop.access.setEnabled": {
+      if (
+        Object.keys(request.params).some((key) => key !== "enabled") ||
+        typeof request.params.enabled !== "boolean"
+      )
+        throw new Error("Invalid desktop access setting.");
+      const allowed = await dependencies.engine.store.db
+        .prepare("SELECT id FROM devices WHERE hash=? AND management>0")
+        .get(request.tokenHash);
+      if (!allowed) throw new Error("Device management permission required.");
+      const status = await dependencies.desktopTls.setEnabled(request.params.enabled);
+      // Discovery answers only while desktop access is on.
+      await dependencies.lanDiscovery.setEnabled(status.enabled);
+      request.result = status;
+      break;
+    }
     case "tunnels.status":
       request.result = await dependencies.tunnels.status();
       break;

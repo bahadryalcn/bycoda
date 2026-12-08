@@ -1,6 +1,7 @@
 import { useContext, useState, type ReactNode } from "react";
 import { t, useLocale } from "../../../../shared/i18n";
-import { isPausedMessagingProvider, MessagingProviderMark } from "../../../messaging";
+import { isMessagingProviderEnabled, MessagingProviderMark } from "../../../messaging";
+import { isInboxProviderEnabled, useExperimentalFeatures } from "../../model/experimentalFeatures";
 import { INBOX_PROVIDERS, inboxProviderMark } from "../InboxSettings";
 import { JiraSettings } from "../JiraSettings";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
@@ -70,21 +71,30 @@ const ALL_INTEGRATIONS: readonly Integration[] = [
   },
 ];
 
-export const INTEGRATIONS = ALL_INTEGRATIONS.filter((item) => !isPausedMessagingProvider(item.id));
+export function enabledIntegrations(): Integration[] {
+  return ALL_INTEGRATIONS.filter((item) =>
+    item.capability === "inbox"
+      ? isInboxProviderEnabled(item.id)
+      : isMessagingProviderEnabled(item.id),
+  );
+}
 
-const integrationFor = (id: string | null) => INTEGRATIONS.find((item) => item.id === id)?.id;
+const integrationFor = (integrations: readonly Integration[], id: string | null) =>
+  integrations.find((item) => item.id === id)?.id;
 
 /**
- * Every service at once, each as one row with its connection state; a row opens its settings in
- * place, one at a time. Opened rows stay mounted so their drafts survive closing and opening
- * another row. A Settings search or link that names a service opens that row.
+ * Every enabled service at once, each as one row with its connection state; a row opens its
+ * settings in place, one at a time. Opened rows stay mounted so their drafts survive closing and
+ * opening another row. A Settings search or link that names a service opens that row.
  */
 export function IntegrationsPage() {
   useLocale();
+  useExperimentalFeatures();
+  const integrations = enabledIntegrations();
   const revealed = useContext(RevealedSetting);
   const { summaries, refresh } = useServiceSummaries();
   const [selection, setSelection] = useState(() => {
-    const initial = integrationFor(revealed) ?? null;
+    const initial = integrationFor(integrations, revealed) ?? null;
     return { open: initial, revealed, visited: new Set(initial ? [initial] : []) };
   });
   let open = selection.open;
@@ -92,7 +102,7 @@ export function IntegrationsPage() {
   // Resolve an external Settings search before its scroll/focus effect runs.
   // Manual toggles remain independent until the search target changes.
   if (selection.revealed !== revealed) {
-    open = integrationFor(revealed) ?? open;
+    open = integrationFor(integrations, revealed) ?? open;
     visited = open && !visited.has(open) ? new Set([...visited, open]) : visited;
     setSelection({ open, revealed, visited });
   }
@@ -111,12 +121,12 @@ export function IntegrationsPage() {
     {
       id: "inbox",
       label: t("Inbox"),
-      items: INTEGRATIONS.filter((item) => item.capability === "inbox"),
+      items: integrations.filter((item) => item.capability === "inbox"),
     },
     {
       id: "messages",
       label: t("Messages"),
-      items: INTEGRATIONS.filter((item) => item.capability === "messages"),
+      items: integrations.filter((item) => item.capability === "messages"),
     },
   ].filter((group) => group.items.length > 0);
 

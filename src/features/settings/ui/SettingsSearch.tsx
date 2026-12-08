@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { t, useLocale, warmSourceMessages } from "../../../shared/i18n";
 import { ExpandingSearch } from "../../../shared/ui/ExpandingSearch";
 import { searchSettings, type SettingsSectionId } from "../model/settings";
+import { EXPERIMENTAL_FEATURE_IDS, useExperimentalFeatures } from "../model/experimentalFeatures";
 
 /** Jumps to any setting by name, including ones on another page. */
 export function SettingsSearch({
@@ -10,13 +11,17 @@ export function SettingsSearch({
   onReveal: (section: SettingsSectionId, settingId: string | null) => void;
 }) {
   const locale = useLocale();
+  const experimental = useExperimentalFeatures();
+  const experimentalKey = EXPERIMENTAL_FEATURE_IDS.map((id) => (experimental[id] ? "1" : "0")).join(
+    "",
+  );
   const [query, setQuery] = useState("");
   const revealFrame = useRef<number | null>(null);
   const matches = useMemo(() => {
     if (!query.trim()) return [];
     warmSourceMessages();
     return searchSettings(query);
-  }, [query, locale]);
+  }, [query, locale, experimentalKey]);
   const results = useMemo(
     () =>
       matches.map((result) => ({

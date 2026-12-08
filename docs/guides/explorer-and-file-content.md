@@ -11,8 +11,11 @@ restores the chosen width. The chosen width is remembered, and editors opened la
 start at it.
 
 Files opened from a conversation appear beside the conversation, with the viewer
-chosen for the format: rendered HTML, PDF and Markdown previews, or a source
-editor for text and code. Image links retain their image dialog; video links
+chosen for the format: rendered HTML, PDF, Word (`.docx`), UYAP UDF (`.udf`) and
+Markdown previews, or a source editor for text and code. `.docx` and `.udf`
+documents support direct inline editing and saving (`Mod+S`) right in the side
+pane; saving an electronically signed `.udf` warns before stripping the stale
+signature entry. Image links retain their image dialog; video links
 open a media dialog with playback controls. The conversation and its composer
 draft remain available. Opening a file beside the conversation again reuses its
 pane. File opens outside the conversation continue to follow the saved file-tab

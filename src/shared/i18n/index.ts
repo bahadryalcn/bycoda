@@ -9,6 +9,7 @@ import {
   type t,
 } from "./core";
 import { boundFormat, type BoundFormat } from "./boundFormat";
+import { localeDirection } from "./languages";
 export * from "./core";
 export type { BoundFormat } from "./boundFormat";
 export { dateTimeFormat, relativeTimeFormat } from "../lib/intl";
@@ -17,6 +18,14 @@ export { dateTimeFormat, relativeTimeFormat } from "../lib/intl";
 export function useLocale(domain?: LanguageDomain): Locale {
   useSyncExternalStore(subscribeLocale, localeRevision, () => 0);
   return getLocale(domain);
+}
+
+export function useLocaleDirection(): "ltr" | "rtl" {
+  return useSyncExternalStore(
+    subscribeLocale,
+    () => localeDirection(getLocale()),
+    () => "ltr",
+  );
 }
 
 /** Stable per-language translator for components compiled by React Compiler. */

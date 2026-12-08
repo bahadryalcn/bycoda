@@ -567,6 +567,18 @@ export function resolveTabGroupColor(
   customOverrides?: Record<string, string>,
   fallbackKey?: string,
 ): string {
+  return (
+    resolveExplicitTabGroupColor(project, overrides, customOverrides) ??
+    tabGroupColor(fallbackKey || project)
+  );
+}
+
+/** Only a user-chosen palette swatch or custom hex color; `undefined` when automatic. */
+export function resolveExplicitTabGroupColor(
+  project: string,
+  overrides?: Record<string, number>,
+  customOverrides?: Record<string, string>,
+): string | undefined {
   const custom = customOverrides?.[project];
   if (custom && HEX_COLOR_RE.test(custom)) return custom;
 
@@ -574,7 +586,7 @@ export function resolveTabGroupColor(
   if (index != null && index >= 0 && index < TAB_GROUP_COLORS.length) {
     return TAB_GROUP_COLORS[index];
   }
-  return tabGroupColor(fallbackKey || project);
+  return undefined;
 }
 
 export function resolveTabGroupCustomColor(

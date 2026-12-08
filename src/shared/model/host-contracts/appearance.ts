@@ -20,7 +20,30 @@ export const AppearanceBackgroundSuggestionSchema = z.strictObject({
   name: z.string().max(40),
   stops: z.array(HexColorSchema).min(2).max(3),
   angle: z.number().min(0).max(360),
-  type: z.enum(["linear", "radial", "solid"]),
+  type: z.enum(["linear", "radial", "mesh", "solid"]),
+});
+
+/** Theme context passed to background image generation so art matches the look's tone and palette. */
+export const AppearanceImageContextSchema = z.strictObject({
+  scheme: z.enum(["dark", "light"]),
+  canvas: HexColorSchema,
+  accent: HexColorSchema,
+  palette: z.array(HexColorSchema).max(3).optional(),
+});
+
+/** Measured backdrop characteristics from the real rendered asset, shared with review/refine. */
+export const AppearanceBackdropStatsSchema = z.strictObject({
+  kind: z.enum(["image", "live", "scene"]),
+  meanLuminance: z.number().min(0).max(1),
+  p10Luminance: z.number().min(0).max(1),
+  p90Luminance: z.number().min(0).max(1),
+  readingLuminance: z.number().min(0).max(1),
+  busyness: z.number().min(0).max(1),
+  readingBusyness: z.number().min(0).max(1),
+  dominantHue: z.number().min(0).max(360).optional(),
+  dominantChroma: z.number().min(0).max(1),
+  toneMismatch: z.boolean().optional(),
+  adjustments: z.array(z.string().max(120)).max(8).optional(),
 });
 
 /**
@@ -38,7 +61,7 @@ const AppearanceThemeFieldGroupSchema = z.record(
 export const AppearanceThemeSuggestionSchema = z.strictObject({
   name: z.string().min(1).max(40),
   hue: z.number().min(0).max(360),
-  saturation: z.number().min(0).max(60),
+  saturation: z.number().min(0).max(100),
   accent: HexColorSchema,
   scheme: z.enum(["system", "light", "dark"]).optional(),
   darkLightness: z.number().min(0).max(30).optional(),
@@ -66,6 +89,10 @@ export const AppearanceThemeReviewSchema = z.strictObject({
   feedback: z.string().max(500).optional(),
   /** JPEG of the generated sample only. No desktop or project content. */
   preview: z.string().min(4).max(180_000).optional(),
+  /** True for the automatic post-backdrop polish pass; replaces the look in place. */
+  auto: z.boolean().optional(),
+  /** Measured pixel/scene statistics for the active backdrop behind the sample. */
+  backdrop: AppearanceBackdropStatsSchema.optional(),
 });
 
 /** A text-only model writes one gradient for the workspace background; the Host validates it too. */
@@ -86,6 +113,7 @@ export const AppearanceCreateDesignParamsSchema = AppearanceThemeSuggestionsPara
   prompt: z.string().min(1).max(2000),
   previousSource: z.string().max(120_000).optional(),
   imageProvider: z.enum(["codex", "gemini"]).optional(),
+  imageContext: AppearanceImageContextSchema.optional(),
 });
 export const AppearanceCreateDesignResultSchema = z.strictObject({
   kind: z.enum(["image", "scene", "motion"]),
@@ -126,6 +154,8 @@ export const AppearanceJobSchema = z.strictObject({
   status: z.enum(["running", "done", "failed", "cancelled"]),
   /** This theme job reviewed an existing candidate. */
   revision: z.boolean().optional(),
+  /** Automatic self-verification polish pass triggered after a backdrop arrives. */
+  autoRefine: z.boolean().optional(),
   /** With `failed`: the Host stopped while it ran. Only the owner may start a new attempt. */
   interrupted: z.boolean().optional(),
   /** With `failed`: its saved files cannot be used. Only the owner may start a new attempt. */

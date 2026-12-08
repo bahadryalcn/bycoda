@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { WorkspaceControls, WORKSPACE_REFRESH_EVENT } from "./WorkspaceControls";
+import { setTitleBarOverflowMenu } from "./TitleBarActionsSlot";
 import { loadSoundsEnabled, saveSoundsEnabled } from "../../features/settings/model/sounds";
 
 vi.mock("@tauri-apps/api/window", () => ({
@@ -143,5 +144,54 @@ it("persists the sound toggle, follows Settings changes and retains state on fai
     await act(async () => root.unmount());
     host.remove();
     localStorage.clear();
+  }
+});
+
+it("merges the active session's overflow actions into the single title-bar More menu", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const onPick = vi.fn();
+  try {
+    setTitleBarOverflowMenu("session-1", () => ({
+      items: [
+        { kind: "item", id: "item:find", label: "Find in conversation" },
+        { kind: "sep" },
+        { kind: "item", id: "menu:open", label: "Open project in" },
+      ],
+      onPick,
+    }));
+    await act(async () =>
+      root.render(
+        createElement(WorkspaceControls, { mergeTitleBarOverflow: true, menuSide: "bottom" }),
+      ),
+    );
+    const more = host.querySelector<HTMLButtonElement>('[data-workspace-control="more"]')!;
+    await act(async () => more.click());
+    const menuItems = [...document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')].map(
+      (item) => item.getAttribute("aria-label"),
+    );
+    expect(menuItems).toEqual([
+      "Find in conversation",
+      "Open project in",
+      "Refresh current view",
+      "Sounds",
+      "Full screen",
+    ]);
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[role="menuitem"][aria-label="Open project in"]')!
+        .click(),
+    );
+    expect(onPick).toHaveBeenCalledWith("menu:open", more);
+    setTitleBarOverflowMenu("session-1", null);
+    await act(async () => more.click());
+    expect(
+      document.querySelector('[role="menuitem"][aria-label="Find in conversation"]'),
+    ).toBeNull();
+  } finally {
+    setTitleBarOverflowMenu("session-1", null);
+    await act(async () => root.unmount());
+    host.remove();
   }
 });

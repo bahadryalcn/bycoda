@@ -1089,6 +1089,160 @@ it("refuses a versioned save over a file changed since it was read and chains sa
   expect(await readFile(path, "utf8")).toBe("fourth");
 });
 
+it("tells a missing project file from a path the Host refuses to look at", async () => {
+  const { root, projects, commands } = await setup();
+  const cwd = projects[104].cwd;
+  await writeFile(join(cwd, "here.txt"), "here");
+  await mkdir(join(root, "outside"));
+  await writeFile(join(root, "outside", "notes.md"), "notes");
+  const paths = [
+    join(cwd, "here.txt"),
+    join(cwd, "gone.txt"),
+    join(cwd, "here.txt", "child"),
+    join(root, "outside", "notes.md"),
+  ];
+  const stats = (await commands.run("stat_files", { paths })) as {
+    path: string;
+    mtimeMs: number | null;
+    isDir: boolean;
+    unverified?: boolean;
+  }[];
+  expect(stats[0]).toMatchObject({ isDir: false });
+  expect(stats[0].mtimeMs).toEqual(expect.any(Number));
+  expect(stats[0].unverified).toBeUndefined();
+  // Proven absent inside a project: ENOENT and ENOTDIR stay plain misses.
+  expect(stats[1]).toEqual({ path: paths[1], mtimeMs: null, isDir: false });
+  expect(stats[2]).toEqual({ path: paths[2], mtimeMs: null, isDir: false });
+  // An existing file outside every project is not reported as missing.
+  expect(stats[3]).toEqual({ path: paths[3], mtimeMs: null, isDir: false, unverified: true });
+
+  const denied = Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+  const existing = vi.spyOn(workspace, "existingPath").mockRejectedValueOnce(denied);
+  try {
+    expect(await commands.run("stat_files", { paths: [paths[0]] })).toEqual([
+      { path: paths[0], mtimeMs: null, isDir: false, unverified: true },
+    ]);
+  } finally {
+    existing.mockRestore();
+  }
+});
+
+it("allows safe read-only access outside projects when readAllFiles is granted, while keeping writes and Host internals blocked", async () => {
+  const { root, commands } = await setup();
+  const outside = join(root, "outside-read");
+  await mkdir(outside, { recursive: true });
+  const note = join(outside, "report.md");
+  await writeFile(note, "line 1\nline 2\n");
+  // Simulate Host internal state next to attachmentDir (stateDir = root in setup()).
+  const secretsDir = join(root, "secrets");
+  await mkdir(secretsDir, { recursive: true });
+  const secretFile = join(secretsDir, "token.json");
+  await writeFile(secretFile, '{"secret":"top"}');
+  const dbFile = join(root, "host.sqlite");
+  await writeFile(dbFile, "sqlite-bytes");
+  const missingOutside = join(outside, "missing.md");
+
+  // Put outside file under a sibling temp directory outside stateDir (root IS stateDir in setup).
+  const externalDir = await mkdtemp(join(tmpdir(), "bycoda-read-all-"));
+  try {
+    const extNote = join(externalDir, "report.md");
+    const extMissing = join(externalDir, "nope.md");
+    await writeFile(extNote, "hello mac\nsecond line\n");
+
+    const granted = { readAllFiles: true };
+    expect(
+      await commands.run("read_text_file", { path: extNote }, "owner", undefined, granted),
+    ).toBe("hello mac\nsecond line\n");
+    expect(
+      await commands.run("read_binary_file", { path: extNote }, "owner", undefined, granted),
+    ).toBe(Buffer.from("hello mac\nsecond line\n").toString("base64"));
+    expect(
+      await commands.run(
+        "read_file_preview",
+        { path: extNote, maxLines: 1 },
+        "owner",
+        undefined,
+        granted,
+      ),
+    ).toEqual(["hello mac"]);
+    const info = (await commands.run(
+      "read_file_info",
+      { path: extNote },
+      "owner",
+      undefined,
+      granted,
+    )) as { size: number; version: string };
+    expect(info.size).toBe(Buffer.byteLength("hello mac\nsecond line\n"));
+    const chunk = (await commands.run(
+      "read_file_chunk",
+      { path: extNote, offset: 0, length: 5, version: info.version },
+      "owner",
+      undefined,
+      granted,
+    )) as { data: string; length: number };
+    expect(Buffer.from(chunk.data, "base64").toString("utf8")).toBe("hello");
+    const folder = (await commands.run(
+      "browse_dir",
+      { path: extNote, containing: true },
+      "owner",
+      undefined,
+      granted,
+    )) as { canOpenFiles: boolean };
+    expect(folder.canOpenFiles).toBe(true);
+
+    const stats = (await commands.run(
+      "stat_files",
+      { paths: [extNote, extMissing, secretFile, dbFile] },
+      "owner",
+      undefined,
+      granted,
+    )) as { path: string; mtimeMs: number | null; isDir: boolean; unverified?: boolean }[];
+    expect(stats[0]).toMatchObject({ path: extNote, isDir: false });
+    expect(stats[0].mtimeMs).toEqual(expect.any(Number));
+    expect(stats[1]).toEqual({ path: extMissing, mtimeMs: null, isDir: false });
+    // Host state files remain refused (unverified) and unreadable.
+    expect(stats[2]).toEqual({ path: secretFile, mtimeMs: null, isDir: false, unverified: true });
+    expect(stats[3]).toEqual({ path: dbFile, mtimeMs: null, isDir: false, unverified: true });
+    await expect(
+      commands.run("read_text_file", { path: secretFile }, "owner", undefined, granted),
+    ).rejects.toThrow(/outside this machine/);
+    await expect(
+      commands.run("read_binary_file", { path: dbFile }, "owner", undefined, granted),
+    ).rejects.toThrow(/outside this machine/);
+    await expect(
+      commands.run("read_text_file", { path: "//server/share/a.txt" }, "owner", undefined, granted),
+    ).rejects.toThrow(/outside this machine/);
+
+    // Mutations remain strictly project-scoped even when readAllFiles is granted.
+    await expect(
+      commands.run(
+        "write_text_file",
+        { path: extNote, content: "mutated" },
+        "owner",
+        undefined,
+        granted,
+      ),
+    ).rejects.toThrow(/outside this machine/);
+    await expect(
+      commands.run("delete_path", { path: extNote }, "owner", undefined, granted),
+    ).rejects.toThrow(/outside this machine/);
+    await expect(
+      commands.run(
+        "create_path",
+        { parent: externalDir, name: "new.txt", isDir: false },
+        "owner",
+        undefined,
+        granted,
+      ),
+    ).rejects.toThrow(/outside this machine/);
+    expect(await readFile(extNote, "utf8")).toBe("hello mac\nsecond line\n");
+    expect(note).toBeTruthy();
+    expect(missingOutside).toBeTruthy();
+  } finally {
+    await rm(externalDir, { recursive: true, force: true });
+  }
+});
+
 it("detects an external change between the versioned read and the save", async () => {
   const { projects, commands } = await setup();
   const path = join(projects[104].cwd, "doc.txt");

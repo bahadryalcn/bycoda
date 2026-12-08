@@ -9,6 +9,9 @@ import * as accounts from "./providers/provider-accounts";
 import { withMachineSkillPolicy, type HostProvider } from "./providers/providers";
 import { HostEngine, parseCommand } from "./engine";
 import { HostStore } from "./store";
+import { saveModelRouting } from "./model-routing/storage";
+import { EMPTY_MODEL_ROUTING } from "../src/shared/model/host-contracts/model-routing";
+import { attachmentTokens } from "../src/features/sessions/model/attachmentTokens";
 import { CLAUDE_WORKSPACE_GLOB } from "../src/shared/model/sessionApprovalGrant";
 import { cleanups, managedHistory, setup } from "./engine-support/engine.test-support";
 
@@ -4585,6 +4588,7 @@ describe("handoff context capacity", () => {
     await waitForTurnStart();
     expect(kit).toHaveBeenCalledWith(expect.anything(), undefined, undefined, undefined, {
       role: "owner",
+      harness: "codex",
     });
     expect(turns[0].input.launchInstructions).toBe(`${hint}\n${bykit.BYKIT_HINT}`);
     turns[0].finish();
@@ -4621,6 +4625,7 @@ describe("handoff context capacity", () => {
     await waitForTurnStart();
     expect(kit).toHaveBeenCalledWith(expect.anything(), undefined, undefined, undefined, {
       role: "child",
+      harness: "codex",
     });
     expect(turns[0].input.launchInstructions).toBe(`${hint}\n${bykit.BYKIT_CHILD_HINT}`);
     expect(turns[0].input.launchInstructions).not.toContain("Emir");
@@ -6933,4 +6938,101 @@ it.each([
     modelSettings: {},
   });
   expect(provider.generateTitle).toHaveBeenCalledWith(expect.objectContaining({ message }));
+});
+
+it("routes first-turn title generation through text.title and strips attachment tokens", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "bycoda-title-route-"));
+  const store = new HostStore(join(folder, "host.db"));
+  const antigravity: HostProvider = {
+    send: vi.fn(async () => {}),
+    cancel: vi.fn(async () => {}),
+    stop: vi.fn(async () => {}),
+    bind: vi.fn(),
+    approve: vi.fn(),
+    answer: vi.fn(),
+  };
+  const claude: HostProvider = {
+    send: vi.fn(async () => {}),
+    cancel: vi.fn(async () => {}),
+    stop: vi.fn(async () => {}),
+    bind: vi.fn(),
+    approve: vi.fn(),
+    answer: vi.fn(),
+    generateTitle: vi.fn(async () => ({
+      title: "Remove working indicator background",
+      workItem: null,
+    })),
+  };
+  const engine = new HostEngine(store, { antigravity, claude });
+  cleanups.push(async () => {
+    await engine.close();
+    await store.close();
+    rmSync(folder, { recursive: true, force: true });
+  });
+  await saveModelRouting(
+    store,
+    () => ({
+      ...EMPTY_MODEL_ROUTING,
+      roles: {
+        "text.title": {
+          kind: "fixed",
+          target: {
+            harness: "claude",
+            model: "claude:haiku",
+            modelSettings: { effort: "low" },
+          },
+        },
+      },
+    }),
+    0,
+    Date.now(),
+  );
+  const project = await engine.openProject(folder);
+  const fileId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const image = Buffer.from("image-bytes");
+  await writeAttachmentChunk(store, {
+    id: fileId,
+    offset: 0,
+    size: image.length,
+    data: image.toString("base64"),
+  });
+  const file = {
+    id: fileId,
+    name: "screen.png",
+    mimeType: "image/png",
+    kind: "image" as const,
+    size: image.length,
+  };
+  const [token] = attachmentTokens([file]);
+  const created = await engine.command({
+    type: "create",
+    commandId: "route-title-create",
+    projectId: project.id,
+    harness: "antigravity",
+    model: "antigravity:gemini-4-neon",
+    runtimeMode: "supervised",
+    firstTurn: {
+      type: "send",
+      commandId: "route-title-send",
+      sessionId: "",
+      text: `${token}  Remove working indicator background`,
+      attachments: [file],
+    },
+  });
+  // Before the async model reply lands, the fallback title already excludes `[Image 1 · …]`.
+  expect((await store.session(created.sessionId)).session.title).not.toContain("[Image");
+  await vi.waitFor(() => expect(claude.generateTitle).toHaveBeenCalledOnce());
+  expect(claude.generateTitle).toHaveBeenCalledWith(
+    expect.objectContaining({
+      sessionId: created.sessionId,
+      message: "Remove working indicator background",
+      model: "claude:haiku",
+      modelSettings: { effort: "low" },
+    }),
+  );
+  await vi.waitFor(async () =>
+    expect((await store.session(created.sessionId)).session.title).toBe(
+      "antigravity · Remove working indicator background",
+    ),
+  );
 });

@@ -18,20 +18,20 @@ pub(super) fn require_environment_enabled(environment_id: &str) -> Result<(), St
 
 /// Shared admission for ordinary and private native WebSocket transports.
 pub(super) fn native_route(
-    machine_id: &str,
-    environment_id: &str,
+    machine: &StoredMachine,
     endpoint: &str,
-    token: &str,
-    fingerprint: &str,
 ) -> Result<NativeRoute, WsFailure> {
+    let environment_id = &machine.environment_id;
+    let pin = machine.route_pin(endpoint);
     require_environment_enabled(environment_id)
         .map_err(|_| WsFailure::local("RPC_WS_DISABLED", "Machine connection is disabled"))?;
-    if crate::remote_routes::account_tunnel(endpoint).is_some() {
-        crate::remote_routes::verify_account_endpoint(
+    if crate::remote_routes::account_route_requires_proof(environment_id, endpoint) {
+        crate::remote_routes::verify_account_endpoint_with_pin(
             endpoint,
             environment_id,
-            token,
+            &machine.token,
             crate::remote_routes::IDENTITY_BUDGET,
+            pin,
         )
         .map_err(|_| {
             crate::remote_routes::retire_account_endpoint(environment_id, endpoint);
@@ -40,7 +40,24 @@ pub(super) fn native_route(
     }
     require_environment_enabled(environment_id)
         .map_err(|_| WsFailure::local("RPC_WS_DISABLED", "Machine connection is disabled"))?;
-    NativeRoute::new(machine_id, environment_id, endpoint, token, fingerprint)
+    let fingerprint = ws_fingerprint(machine);
+    match pin {
+        Some(pin) => NativeRoute::new_with_pin(
+            &machine.id,
+            environment_id,
+            endpoint,
+            &machine.token,
+            &fingerprint,
+            Some(pin),
+        ),
+        None => NativeRoute::new(
+            &machine.id,
+            environment_id,
+            endpoint,
+            &machine.token,
+            &fingerprint,
+        ),
+    }
 }
 
 /// Renderer synchronizes its saved device-local switch on startup and on changes.
@@ -72,6 +89,7 @@ pub(super) fn with_routes(
     routes.extend(
         crate::remote_routes::account_endpoints(&machine.environment_id)
             .into_iter()
+            .filter(|endpoint| endpoint != &machine.endpoint)
             .map(Some),
     );
     // A describe probe retries the saved route once per interval even while a tunnel answers, so
@@ -97,6 +115,8 @@ pub(super) fn with_routes(
                 || error.starts_with("Host returned HTTP 5")
                 || error.starts_with("RPC_WS_IDENTITY:")
                 || error.starts_with("RPC_WS_SSH:")
+                || error.starts_with("RPC_WS_TLS:")
+                || error == "Private network Host routes require a CA pin"
         });
         if failed {
             if let Some(endpoint) = &endpoint {
@@ -122,6 +142,45 @@ pub(super) fn with_routes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_failover_keeps_verified_routes_for_the_next_network_change() {
+        let machine: StoredMachine = serde_json::from_value(json!({
+            "id":"direct-route-wrapper", "name":"test", "endpoint":"https://192.168.1.10:3778",
+            "environmentId":"direct-route-wrapper-env", "token":"unused",
+            "tlsCaPin":"sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+        }))
+        .unwrap();
+        let tailscale = "https://100.70.0.10:3778";
+        let public = "https://public.tailnet.ts.net";
+        crate::remote_routes::replace_paired_endpoints(
+            &machine.environment_id,
+            vec![public.into(), tailscale.into()],
+        );
+        let mut attempts = Vec::new();
+        with_routes(&machine, "environment.describe", |endpoint| {
+            attempts.push(endpoint.map(str::to_owned));
+            if endpoint == Some(public) {
+                return Ok(json!({}));
+            }
+            Err("Machine is unreachable".into())
+        })
+        .unwrap();
+        assert_eq!(
+            attempts,
+            [None, Some(tailscale.into()), Some(public.into())]
+        );
+        assert_eq!(machine.route_pin(tailscale), machine.tls_ca_pin.as_deref());
+        assert_eq!(machine.route_pin(public), None);
+        assert_eq!(
+            crate::remote_routes::account_in_use(&machine.environment_id).as_deref(),
+            Some(public)
+        );
+        assert_eq!(
+            crate::remote_routes::account_endpoints(&machine.environment_id),
+            [tailscale, public]
+        );
+    }
     #[test]
     fn reconnect_exhausts_learned_routes_and_saved_route_but_effects_never_replay() {
         let machine: StoredMachine = serde_json::from_value(json!({
@@ -465,11 +524,5 @@ pub(super) fn native_ws_route(
         .as_ref()
         .map(|lease| lease.endpoint.as_str())
         .unwrap_or_else(|| account.as_deref().unwrap_or(&machine.endpoint));
-    native_route(
-        &machine.id,
-        &machine.environment_id,
-        endpoint,
-        &machine.token,
-        &ws_fingerprint(machine),
-    )
+    native_route(machine, endpoint)
 }

@@ -28,6 +28,27 @@ describe("appearance background image", () => {
     expect(prompt).toMatch(/no text/);
   });
 
+  it("guides tone, palette and reading-column calm when theme context is provided", () => {
+    const dark = backgroundImagePrompt("midnight sea", {
+      scheme: "dark",
+      canvas: "#000000",
+      accent: "#38bdf8",
+      palette: ["#0b132b", "#1c2541", "#38bdf8"],
+    });
+    expect(dark).toContain("Dark, low-key");
+    expect(dark).toContain("#000000");
+    expect(dark).toContain("#38bdf8");
+    expect(dark).toContain("central reading column");
+
+    const light = backgroundImagePrompt("morning paper", {
+      scheme: "light",
+      canvas: "#ffffff",
+      accent: "#2563eb",
+    });
+    expect(light).toContain("Bright, airy high-key");
+    expect(light).toContain("#ffffff");
+  });
+
   it("writes the chosen provider's image to a private file", async () => {
     const generate = vi.fn(async () => ({ bytes: png(), model: "native-default" }));
     const adapters: SocialImageAdapters = {

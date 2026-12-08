@@ -27,7 +27,7 @@ it("shows the presented sentence and keeps the raw transport text behind Details
   );
   try {
     const alert = container.querySelector('[role="alert"]')!;
-    expect(alert.textContent).toContain("This computer is busy right now");
+    expect(alert.textContent).toContain("This computer didn’t answer in time");
     expect(alert.textContent).not.toContain("RPC_TIMEOUT");
     expect(alert.querySelector('button[aria-haspopup="dialog"]')).not.toBeNull();
   } finally {

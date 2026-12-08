@@ -31,6 +31,11 @@ export class AcpSubagents {
     return !!this.parent(params);
   }
 
+  /** True while any child tool call or buffered child step has not yet settled. */
+  hasActive(): boolean {
+    return this.liveChildren.size > 0 || this.pending.size > 0;
+  }
+
   route(params: unknown, events: HarnessEvent[]): HarnessEvent[] {
     const parent = this.parent(params);
     if (!parent) {

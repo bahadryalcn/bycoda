@@ -1,10 +1,11 @@
 import { Text } from "../../shared/ui/Text";
 import { Button } from "../../shared/ui/Button";
-import { useLocale, useT } from "../../shared/i18n";
+import { useLocale, useLocaleDirection, useT } from "../../shared/i18n";
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import {
   Archive,
   ArrowLeft,
+  ArrowRight,
   AudioLines,
   Bot,
   Brain,
@@ -34,13 +35,14 @@ import {
   Smartphone,
   ListBullet,
   Server,
+  FlaskConical,
   type IconComponent,
 } from "../../shared/ui/icons";
 import { AccountRailRow } from "../../features/account";
 import { useLockOverscroll } from "../../shared/hooks/useLockOverscroll";
 import {
+  normalizeSettingsSection,
   settingsSectionsByGroup,
-  settingsSectionForAnchor,
   type SettingsSectionId,
 } from "../../features/settings/model/settings";
 
@@ -77,6 +79,7 @@ export const SETTINGS_SECTION_ICONS: Record<SettingsSectionId, IconComponent> = 
   worktrees: GitBranch,
   groupLock: Lock,
   archive: Archive,
+  experimental: FlaskConical,
 };
 
 type Props = {
@@ -88,7 +91,10 @@ type Props = {
 /** Body of the project rail while settings are open. */
 export function SettingsNav({ section: requestedSection, onSelect, onClose }: Props) {
   const t = useT();
-  const section = settingsSectionForAnchor(requestedSection) ?? requestedSection;
+  const rtl = useLocaleDirection() === "rtl";
+  const nextKey = rtl ? "ArrowLeft" : "ArrowRight";
+  const previousKey = rtl ? "ArrowRight" : "ArrowLeft";
+  const section = normalizeSettingsSection(requestedSection) ?? requestedSection;
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const rows = useRef(new Map<SettingsSectionId, HTMLButtonElement>());
   // Account is not a list group: it is the avatar row under the list.
@@ -103,7 +109,7 @@ export function SettingsNav({ section: requestedSection, onSelect, onClose }: Pr
   return (
     <>
       <div className="shrink-0 p-2">
-        <NavRow label={t("Back")} icon={ArrowLeft} onClick={onClose} />
+        <NavRow label={t("Back")} icon={rtl ? ArrowRight : ArrowLeft} onClick={onClose} />
       </div>
       <div
         ref={lockOverscroll}
@@ -136,9 +142,9 @@ export function SettingsNav({ section: requestedSection, onSelect, onClose }: Pr
                 onKeyDown={(event) => {
                   const index = sections.findIndex((candidate) => candidate.id === item.id);
                   let next = index;
-                  if (event.key === "ArrowDown" || event.key === "ArrowRight")
+                  if (event.key === "ArrowDown" || event.key === nextKey)
                     next = (index + 1) % sections.length;
-                  else if (event.key === "ArrowUp" || event.key === "ArrowLeft")
+                  else if (event.key === "ArrowUp" || event.key === previousKey)
                     next = (index - 1 + sections.length) % sections.length;
                   else if (event.key === "Home") next = 0;
                   else if (event.key === "End") next = sections.length - 1;

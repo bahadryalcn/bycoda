@@ -126,6 +126,7 @@ const LONG_RPC_DEADLINE_MS: Record<string, number> = {
   "projects.clone": 660_000,
   "browser.setup": 1_260_000,
   "devices.setup": 1_260_000,
+  "bykit.update.install": 240_000,
   generic_acp_install: 375_000,
 };
 /** `harness.command` runs quick probes and, as `update.run`, a provider's own updater. */
@@ -306,6 +307,7 @@ type Dependencies = Pick<
   | "sessionQueueService"
   | "attachmentOwnership"
   | "transcriptImageGrants"
+  | "attachmentUploadGrants"
   | "readSessionView"
   | "bindQuestionUpload"
   | "workspacePolicy"
@@ -324,6 +326,7 @@ type Dependencies = Pick<
   | "terminalLogs"
   | "devServersService"
   | "diagnostics"
+  | "bykitUpdater"
   | "mcpHub"
   | "browserRuntime"
   | "sharedBrowser"
@@ -347,6 +350,8 @@ type Dependencies = Pick<
   | "mobilePairing"
   | "mobileLan"
   | "mobileTailnet"
+  | "desktopTls"
+  | "lanDiscovery"
   | "tunnels"
   | "tunnelIngress"
   | "workspace"
@@ -536,7 +541,9 @@ const handlers: Record<
   "attachments.claims": handleSessionsRpc,
   "attachments.status": handleSessionsRpc,
   "attachments.upload": handleSessionsRpc,
+  "attachments.uploadGrant": handleSessionsRpc,
   "attachments.read": handleSessionsRpc,
+  "attachments.readGrant": handleSessionsRpc,
   "projects.workspacePolicy.get": handleProjectsRpc,
   "projects.workspacePolicy.update": handleProjectsRpc,
   "projects.list": handleProjectsRpc,
@@ -788,17 +795,22 @@ const handlers: Record<
   "devices.action": handleDevicesRpc,
   "host.settings.get": handleDevicesRpc,
   "host.settings.save": handleDevicesRpc,
+  "bykit.update.check": handleDevicesRpc,
+  "bykit.update.install": handleDevicesRpc,
   "mobile.pairing.create": handleDevicesRpc,
   "mobile.pairing.status": handleDevicesRpc,
   "mobile.pairing.cancel": handleDevicesRpc,
   "host.access.read": handleDevicesRpc,
   "devices.revokeOther": handleDevicesRpc,
   "devices.setManagement": handleDevicesRpc,
+  "devices.setFileAccess": handleDevicesRpc,
   "devices.applyRecovery": handleDevicesRpc,
   "devices.paired": handleDevicesRpc,
   "mobile.access.status": handleDevicesRpc,
   "mobile.access.enable": handleDevicesRpc,
   "mobile.access.disable": handleDevicesRpc,
+  "desktop.access.status": handleDevicesRpc,
+  "desktop.access.setEnabled": handleDevicesRpc,
   "tunnels.status": handleDevicesRpc,
   "tunnels.start": handleDevicesRpc,
   "tunnels.stop": handleDevicesRpc,

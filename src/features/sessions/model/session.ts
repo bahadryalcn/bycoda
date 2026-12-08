@@ -1000,9 +1000,14 @@ export function titleFromPrompt(
   harness: HarnessId,
   attachments: Attachment[] = [],
 ): string {
-  const firstLine = citationPlainText(prompt).trim().split(/\r?\n/)[0]?.trim() ?? "";
+  const cleaned = stripAttachmentTokens(citationPlainText(prompt), attachments);
+  const line =
+    cleaned
+      .trim()
+      .split(/\r?\n/)
+      .map((entry) => entry.replace(/\s+/g, " ").trim())
+      .find(Boolean) ?? "";
   // A message that only points at its attachments is titled by their names.
-  const line = stripAttachmentTokens(firstLine, attachments).trim() ? firstLine : "";
   const fromFiles =
     !line && attachments.length > 0
       ? attachments

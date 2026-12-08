@@ -8,6 +8,7 @@ import {
 import { pathKey } from "../../../shared/lib/paths";
 import { githubRepositoryFilterKey, hiddenGithubRepositories } from "./inboxRepositoryFilters";
 import { timeFilterStart, type SessionTimeFilter } from "../../sessions/model/sessionFilters";
+import { isInboxProviderEnabled } from "../../settings/public/experimentalFeatures";
 
 export type InboxTimeFilter = SessionTimeFilter;
 
@@ -31,6 +32,10 @@ export type InboxFilters = {
   hiddenKinds: InboxKind[];
   time: InboxTimeFilter;
   status: InboxStatusFilter;
+  /** GitHub status filter; omitted uses `DEFAULT_GITHUB_STATUS_FILTER` (open + draft only). */
+  githubStatus?: InboxStatusFilter;
+  /** True once the user explicitly changed GitHub repository selection. */
+  githubProjectsCustomized?: boolean;
 };
 
 /**
@@ -50,6 +55,18 @@ export const DEFAULT_INBOX_STATUS_FILTER: InboxStatusFilter = {
   closed: false,
   merged: false,
 };
+
+/** GitHub Inbox starts with only open and draft items (never closed or merged). */
+export const DEFAULT_GITHUB_STATUS_FILTER: InboxStatusFilter = {
+  open: true,
+  draft: true,
+  closed: false,
+  merged: false,
+};
+
+export function sameInboxStatusFilter(a: InboxStatusFilter, b: InboxStatusFilter): boolean {
+  return a.open === b.open && a.draft === b.draft && a.closed === b.closed && a.merged === b.merged;
+}
 
 export const DEFAULT_INBOX_FILTERS: InboxFilters = {
   assignedToMe: false,
@@ -81,10 +98,11 @@ export const INBOX_SOURCE_LABELS: Record<InboxSource, string> = {
 export function visibleInboxSources(connections: InboxSourceConnections): InboxSource[] {
   const sources: InboxSource[] = [];
   if (connections.github !== false) sources.push("github");
-  if (connections.linear !== false) sources.push("linear");
+  if (isInboxProviderEnabled("linear") && connections.linear !== false) sources.push("linear");
   if (connections.jira !== false) sources.push("jira");
-  if (connections.gitlab !== false) sources.push("gitlab");
-  if (connections.azuredevops !== false) sources.push("azuredevops");
+  if (isInboxProviderEnabled("gitlab") && connections.gitlab !== false) sources.push("gitlab");
+  if (isInboxProviderEnabled("azuredevops") && connections.azuredevops !== false)
+    sources.push("azuredevops");
   return sources;
 }
 
@@ -93,10 +111,11 @@ export function connectableInboxSources(
 ): ConnectableInboxSource[] {
   const sources: ConnectableInboxSource[] = [];
   if (connections.github === false) sources.push("github");
-  if (connections.linear === false) sources.push("linear");
+  if (isInboxProviderEnabled("linear") && connections.linear === false) sources.push("linear");
   if (connections.jira === false) sources.push("jira");
-  if (connections.gitlab === false) sources.push("gitlab");
-  if (connections.azuredevops === false) sources.push("azuredevops");
+  if (isInboxProviderEnabled("gitlab") && connections.gitlab === false) sources.push("gitlab");
+  if (isInboxProviderEnabled("azuredevops") && connections.azuredevops === false)
+    sources.push("azuredevops");
   return sources;
 }
 
@@ -208,6 +227,17 @@ export function loadInboxFilters(): InboxFilters {
         closed: parsed.status?.closed === true,
         merged: parsed.status?.merged === true,
       },
+      ...(parsed.githubStatus && typeof parsed.githubStatus === "object"
+        ? {
+            githubStatus: {
+              open: parsed.githubStatus.open === true,
+              draft: parsed.githubStatus.draft === true,
+              closed: parsed.githubStatus.closed === true,
+              merged: parsed.githubStatus.merged === true,
+            },
+          }
+        : {}),
+      ...(parsed.githubProjectsCustomized === true ? { githubProjectsCustomized: true } : {}),
     };
   } catch {
     return DEFAULT_INBOX_FILTERS;
@@ -242,9 +272,15 @@ export function hasActiveInboxFilters(
   /** Same for Jira projects. */
   hiddenJiraProjectIds: readonly string[] = [],
 ): boolean {
+  const effectiveStatus = effectiveInboxStatus(filters, source);
   const statusActive = isTrackerSource(source)
-    ? filters.status.open || filters.status.closed
-    : filters.status.open || filters.status.draft || filters.status.closed || filters.status.merged;
+    ? effectiveStatus.open || effectiveStatus.closed
+    : source === "github"
+      ? !sameInboxStatusFilter(effectiveStatus, DEFAULT_GITHUB_STATUS_FILTER)
+      : effectiveStatus.open ||
+        effectiveStatus.draft ||
+        effectiveStatus.closed ||
+        effectiveStatus.merged;
   return (
     filters.assignedToMe ||
     (source === "jira" && jiraActiveFilterCount(filters) > 0) ||
@@ -263,8 +299,8 @@ export function hasActiveInboxFilters(
 }
 
 /** No status box checked means "no restriction", so the fetch has to widen with it. */
-export function inboxFetchState(filters: InboxFilters): "open" | "all" {
-  const { open, draft, closed, merged } = filters.status;
+export function inboxFetchState(filters: InboxFilters, source?: InboxSource): "open" | "all" {
+  const { open, draft, closed, merged } = effectiveInboxStatus(filters, source);
   if (closed || merged) return "all";
   return open || draft ? "open" : "all";
 }
@@ -398,10 +434,23 @@ export function applyInboxFilters(
         filters.time,
         now,
       ),
-      statusFilterForSource(filters.status, source),
+      effectiveInboxStatus(filters, source),
     ),
     query,
   );
+}
+
+export function effectiveInboxStatus(
+  filters: InboxFilters,
+  source?: InboxSource,
+): InboxStatusFilter {
+  if (source === "github") {
+    if (filters.githubStatus) return filters.githubStatus;
+    const legacyAny =
+      filters.status.open || filters.status.draft || filters.status.closed || filters.status.merged;
+    return legacyAny ? filters.status : DEFAULT_GITHUB_STATUS_FILTER;
+  }
+  return statusFilterForSource(filters.status, source);
 }
 
 export function statusFilterForSource(

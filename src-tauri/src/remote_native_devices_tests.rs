@@ -27,6 +27,7 @@ impl Fixture {
             ssh: None,
             local_host: false,
             proof_seed: None,
+            tls_ca_pin: None,
         };
         let mut local = target.clone();
         local.id = "local-issuer".into();

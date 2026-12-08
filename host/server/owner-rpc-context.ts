@@ -9,6 +9,8 @@ export interface OwnerRpcRequest {
   domainContext: HostDomainContext;
   tokenHash: string;
   deviceKind?: "phone" | "desktop";
+  /** Whether the authenticated credential may read files outside registered projects. */
+  readAllFiles?: boolean;
   request: IncomingMessage;
   /**
    * This computer's own desktop credential, sent straight to the loopback listener with no

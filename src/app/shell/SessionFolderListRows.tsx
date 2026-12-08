@@ -26,6 +26,7 @@ export function SessionFolderListHeader({
   needsApproval,
   nameNode,
   menuOpen,
+  dropActive = false,
   onRenameCommit,
   onRenameCancel,
   onPointerDown,
@@ -45,6 +46,7 @@ export function SessionFolderListHeader({
   needsApproval: boolean;
   nameNode: ReactNode;
   menuOpen: boolean;
+  dropActive?: boolean;
   onRenameCommit: (name: string) => void;
   onRenameCancel: () => void;
   onPointerDown?: React.PointerEventHandler<HTMLButtonElement>;
@@ -63,6 +65,7 @@ export function SessionFolderListHeader({
       {...virtual}
       key={entry.folder.id}
       data-session-folder={entry.folder.id}
+      data-folder-depth={depth || undefined}
       data-folder-collapsed={expanded ? undefined : "true"}
       data-section-divided={topLevel ? "" : undefined}
       data-section-collapsed={expanded ? undefined : ""}
@@ -93,6 +96,7 @@ export function SessionFolderListHeader({
             nameNode={nameNode}
             sessions={entry.allSessions}
             expanded={expanded}
+            dropActive={dropActive}
             busy={busy}
             done={done}
             needsApproval={needsApproval}

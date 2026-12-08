@@ -9,6 +9,9 @@ import type { HostBykitStatus } from "../model/hostBykitStatus";
 const mockBykit = vi.hoisted(() => ({
   isTauri: vi.fn(() => false),
   loadHostBykitStatus: vi.fn<() => Promise<HostBykitStatus | null>>(),
+  checkHostBykitUpdate: vi.fn<() => Promise<HostBykitStatus | null>>(),
+  installHostBykitUpdate: vi.fn<() => Promise<HostBykitStatus | null>>(),
+  saveHostBykitAutoUpdate: vi.fn<(enabled: boolean) => Promise<HostBykitStatus | null>>(),
 }));
 
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
@@ -18,6 +21,9 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
 
 vi.mock("../model/hostBykitStatus", () => ({
   loadHostBykitStatus: () => mockBykit.loadHostBykitStatus(),
+  checkHostBykitUpdate: () => mockBykit.checkHostBykitUpdate(),
+  installHostBykitUpdate: () => mockBykit.installHostBykitUpdate(),
+  saveHostBykitAutoUpdate: (enabled: boolean) => mockBykit.saveHostBykitAutoUpdate(enabled),
 }));
 import {
   SettingsPageResetRegistry,
@@ -38,6 +44,9 @@ beforeEach(() => {
   localStorage.clear();
   mockBykit.isTauri.mockReturnValue(false);
   mockBykit.loadHostBykitStatus.mockReset();
+  mockBykit.checkHostBykitUpdate.mockReset();
+  mockBykit.installHostBykitUpdate.mockReset();
+  mockBykit.saveHostBykitAutoUpdate.mockReset();
 });
 afterEach(() => {
   localStorage.clear();
@@ -548,5 +557,142 @@ it("renders ready without version, unavailable, older Host null, and error state
     expect(failed.row.textContent).toContain("Host readiness could not be verified.");
   } finally {
     failed.dispose();
+  }
+});
+
+it("supports checking for updates, installing an update, and toggling auto-update with visible feedback", async () => {
+  mockBykit.isTauri.mockReturnValue(true);
+  mockBykit.loadHostBykitStatus.mockResolvedValueOnce({
+    available: true,
+    enabled: true,
+    source: "managed",
+    version: "0.4.6",
+    platform: "windows",
+    missingTools: ["jq"],
+    latestVersion: null,
+    updateAvailable: false,
+    autoUpdate: true,
+    checking: false,
+    updating: false,
+    updateError: null,
+    checkedAt: null,
+  });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(BykitSettingsPage)));
+    const statusRow = () => container.querySelector('[data-setting-id="bykit-status"]')!;
+    const autoRow = () => container.querySelector('[data-setting-id="bykit-auto-update"]')!;
+    const buttonByText = (label: string) =>
+      [...statusRow().querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+        button.textContent?.includes(label),
+      );
+    const autoToggle = () =>
+      autoRow().querySelector<HTMLButtonElement>(
+        '[role="switch"][aria-label="Automatically update bykit"]',
+      )!;
+
+    expect(statusRow().querySelector('[data-status="done"]')?.textContent).toContain(
+      "Ready · v0.4.6",
+    );
+    expect(autoToggle().getAttribute("aria-checked")).toBe("true");
+    expect(autoToggle().disabled).toBe(false);
+
+    // Turning off auto-update saves false to the Host.
+    mockBykit.saveHostBykitAutoUpdate.mockResolvedValueOnce({
+      available: true,
+      enabled: true,
+      source: "managed",
+      version: "0.4.6",
+      platform: "windows",
+      missingTools: ["jq"],
+      latestVersion: null,
+      updateAvailable: false,
+      autoUpdate: false,
+      checking: false,
+      updating: false,
+      updateError: null,
+      checkedAt: null,
+    });
+    await act(async () => autoToggle().click());
+    expect(mockBykit.saveHostBykitAutoUpdate).toHaveBeenCalledWith(false);
+    expect(autoToggle().getAttribute("aria-checked")).toBe("false");
+
+    // Manual update check finds v0.4.9 and surfaces the notice + Update button.
+    mockBykit.checkHostBykitUpdate.mockResolvedValueOnce({
+      available: true,
+      enabled: true,
+      source: "managed",
+      version: "0.4.6",
+      platform: "windows",
+      missingTools: ["jq"],
+      latestVersion: "0.4.9",
+      updateAvailable: true,
+      autoUpdate: false,
+      checking: false,
+      updating: false,
+      updateError: null,
+      checkedAt: 1_700_000_000_000,
+    });
+    await act(async () => buttonByText("Check for updates")!.click());
+    expect(mockBykit.checkHostBykitUpdate).toHaveBeenCalledTimes(1);
+    expect(statusRow().querySelector('[data-status="warning"]')?.textContent).toBe(
+      "v0.4.6 → v0.4.9",
+    );
+    expect(statusRow().textContent).toContain(
+      "bykit v0.4.9 is available. Automatic updates are off.",
+    );
+    expect(buttonByText("Update to v0.4.9")).toBeDefined();
+
+    // A failed install shows error feedback with a retry action.
+    mockBykit.installHostBykitUpdate.mockRejectedValueOnce(new Error("checksum mismatch"));
+    await act(async () => buttonByText("Update to v0.4.9")!.click());
+    expect(statusRow().textContent).toContain("Could not update bykit.");
+
+    // Retrying install succeeds and updates the badge + success message.
+    mockBykit.installHostBykitUpdate.mockResolvedValueOnce({
+      available: true,
+      enabled: true,
+      source: "managed",
+      version: "0.4.9",
+      platform: "windows",
+      missingTools: ["jq"],
+      latestVersion: "0.4.9",
+      updateAvailable: false,
+      autoUpdate: false,
+      checking: false,
+      updating: false,
+      updateError: null,
+      checkedAt: 1_700_000_005_000,
+    });
+    await act(async () => buttonByText("Try again")!.click());
+    expect(mockBykit.installHostBykitUpdate).toHaveBeenCalledTimes(2);
+    expect(statusRow().querySelector('[data-status="done"]')?.textContent).toBe("Ready · v0.4.9");
+    expect(statusRow().textContent).toContain("Updated bykit to v0.4.9.");
+    expect(buttonByText("Update to v0.4.9")).toBeUndefined();
+
+    // Checking when already current shows "Up to date".
+    mockBykit.checkHostBykitUpdate.mockResolvedValueOnce({
+      available: true,
+      enabled: true,
+      source: "managed",
+      version: "0.4.9",
+      platform: "windows",
+      missingTools: ["jq"],
+      latestVersion: "0.4.9",
+      updateAvailable: false,
+      autoUpdate: false,
+      checking: false,
+      updating: false,
+      updateError: null,
+      checkedAt: 1_700_000_010_000,
+    });
+    await act(async () => buttonByText("Check for updates")!.click());
+    expect(statusRow().textContent).toContain("Up to date");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
   }
 });

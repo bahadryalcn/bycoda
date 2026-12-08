@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { EmailAccountsSettings } from "./EmailAccountsSettings";
-import { INTEGRATIONS } from "./IntegrationsSettings";
+import { enabledIntegrations } from "./IntegrationsSettings";
+import { saveExperimentalFeature } from "../../model/experimentalFeatures";
 import { SlackSettings } from "./SlackSettings";
 import { TeamsSettings } from "./TeamsSettings";
 import { MessagingAccountsCard, type AccountFormProps } from "./MessagingAccountsCard";
@@ -184,11 +185,19 @@ it("applies a late form completion only to its original account", async () => {
   ).toBe(true);
 });
 
-it("lists only the messaging providers that are switched on", () => {
-  const ids = INTEGRATIONS.map((item) => item.id);
-  expect(ids).toEqual(expect.arrayContaining(["github", "email", "slack"]));
+it("lists only stable services by default and includes experimental providers when enabled", () => {
+  localStorage.clear();
+  expect(enabledIntegrations().map((item) => item.id)).toEqual(["github", "jira"]);
+  saveExperimentalFeature("messaging-email", true);
+  saveExperimentalFeature("messaging-slack", true);
+  saveExperimentalFeature("inbox-gitlab", true);
+  const ids = enabledIntegrations().map((item) => item.id);
+  expect(ids).toEqual(expect.arrayContaining(["github", "jira", "gitlab", "email", "slack"]));
   expect(ids).not.toContain("discord");
   expect(ids).not.toContain("teams");
+  expect(ids).not.toContain("linear");
+  expect(ids).not.toContain("azuredevops");
+  localStorage.clear();
 });
 
 it("keeps a rejected email draft, then lists the verified account", async () => {

@@ -228,6 +228,80 @@ describe("buildClaudeSpawnArgs", () => {
     });
     expect(args).toContain("--allow-dangerously-skip-permissions");
   });
+
+  it("merges the bykit PreToolUse Bash hook into --settings when active", () => {
+    const hookCommand = '"C:/Program Files/Bycoda/bin/bykit.exe" hook claude';
+    const args = buildClaudeSpawnArgs({
+      bykitHookCommand: hookCommand,
+    });
+    const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
+    expect(settings.hooks).toEqual({
+      PreToolUse: [
+        {
+          matcher: "Bash",
+          hooks: [{ type: "command", command: hookCommand }],
+        },
+      ],
+    });
+  });
+
+  it("preserves existing settings.hooks entries without mutation or duplication", () => {
+    const hookCommand = "'/opt/bycoda/bin/bykit' hook claude";
+    const existingSettings = {
+      hooks: {
+        SessionStart: [{ hooks: [{ type: "command" as const, command: "echo started" }] }],
+        PreToolUse: [
+          {
+            matcher: "Edit",
+            hooks: [{ type: "command" as const, command: "echo edit-check" }],
+          },
+        ],
+      },
+    };
+    const args = buildClaudeSpawnArgs({
+      settings: existingSettings,
+      bykitHookCommand: hookCommand,
+    });
+    const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
+    expect(settings.hooks.SessionStart).toEqual(existingSettings.hooks.SessionStart);
+    expect(settings.hooks.PreToolUse).toEqual([
+      existingSettings.hooks.PreToolUse[0],
+      {
+        matcher: "Bash",
+        hooks: [{ type: "command", command: hookCommand }],
+      },
+    ]);
+    // Caller settings object must remain untouched.
+    expect(existingSettings.hooks.PreToolUse).toHaveLength(1);
+
+    // Passing the same hook again does not duplicate it.
+    const deduped = buildClaudeSpawnArgs({
+      settings,
+      bykitHookCommand: hookCommand,
+    });
+    expect(JSON.parse(deduped[deduped.indexOf("--settings") + 1]).hooks.PreToolUse).toHaveLength(2);
+  });
+
+  it("never injects the bykit hook for isolated runs, disabled hooks, or absent bykit", () => {
+    const hookCommand = "'/opt/bycoda/bin/bykit' hook claude";
+    const isolated = buildClaudeSpawnArgs({
+      isolated: true,
+      bykitHookCommand: hookCommand,
+    });
+    expect(JSON.parse(isolated[isolated.indexOf("--settings") + 1]).hooks).toBeUndefined();
+    expect(JSON.parse(isolated[isolated.indexOf("--settings") + 1]).disableAllHooks).toBe(true);
+
+    const hooksDisabled = buildClaudeSpawnArgs({
+      settings: { disableAllHooks: true },
+      bykitHookCommand: hookCommand,
+    });
+    expect(
+      JSON.parse(hooksDisabled[hooksDisabled.indexOf("--settings") + 1]).hooks,
+    ).toBeUndefined();
+
+    const bykitOff = buildClaudeSpawnArgs({});
+    expect(JSON.parse(bykitOff[bykitOff.indexOf("--settings") + 1]).hooks).toBeUndefined();
+  });
 });
 
 describe("buildClaudeUserMessage", () => {

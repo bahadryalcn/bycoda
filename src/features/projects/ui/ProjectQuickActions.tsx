@@ -5,7 +5,8 @@ import {
 } from "../../../shared/ui/ButtonGroup";
 import { useT } from "../../../shared/i18n";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import {
   listExternalEditors,
@@ -68,6 +69,11 @@ const emptyAction = (): ProjectAction => ({
   command: "",
   url: "",
 });
+export type ProjectQuickActionsOverflow = {
+  items: readonly DropdownMenuItem[];
+  onPick: (id: string, anchor: HTMLElement | null) => void;
+};
+
 type ProjectQuickActionsProps = {
   cwd: string;
   actionsCwd?: string;
@@ -79,6 +85,11 @@ type ProjectQuickActionsProps = {
   overflowItems?: readonly ExpandingButtonGroupItem[];
   /** Structural control kept outside the action group, after a gap. */
   trailing?: ReactNode;
+  /**
+   * When provided, the parent hosts the overflow (`More actions`) menu inside its own single
+   * `...` trigger instead of rendering a second `...` button beside it.
+   */
+  onOverflowMenu?: (read: (() => ProjectQuickActionsOverflow) | null) => void;
 };
 
 export function ProjectQuickActions(props: ProjectQuickActionsProps) {
@@ -95,6 +106,7 @@ function ProjectQuickActionsFor({
   additionalItems = [],
   overflowItems = [],
   trailing,
+  onOverflowMenu,
 }: ProjectQuickActionsProps) {
   const t = useT();
   const [menu, setMenu] = useState<{
@@ -306,6 +318,7 @@ function ProjectQuickActionsFor({
     }
   };
   const onlyActions = !local && overflowItems.length === 0;
+  const hostOverflow = Boolean(onOverflowMenu);
   const items: readonly ExpandingButtonGroupItem[] = [
     ...(selected
       ? [
@@ -325,25 +338,33 @@ function ProjectQuickActionsFor({
         ]
       : []),
     ...additionalItems,
-    {
-      id: "more-actions",
-      label: onlyActions ? actionsLabel : t("More actions"),
-      icon: onlyActions ? actionsIcon : <MoreHorizontal className="icon-sm" strokeWidth={1.75} />,
-      render: (renderTrigger) =>
-        renderTrigger({
-          ref: moreTrigger,
-          "aria-haspopup": onlyActions && !selected ? "dialog" : "menu",
-          "aria-expanded": onlyActions && !selected ? undefined : menu != null,
-          onSelect: () => {
-            setError(null);
-            const anchor = moreTrigger.current;
-            if (!anchor) return;
-            if (menu) setMenu(null);
-            else if (onlyActions) openActions(anchor);
-            else setMenu({ kind: "more", anchor });
+    ...(hostOverflow
+      ? []
+      : [
+          {
+            id: "more-actions",
+            label: onlyActions ? actionsLabel : t("More actions"),
+            icon: onlyActions ? (
+              actionsIcon
+            ) : (
+              <MoreHorizontal className="icon-sm" strokeWidth={1.75} />
+            ),
+            render: (renderTrigger: (props: ExpandingButtonGroupTriggerProps) => ReactNode) =>
+              renderTrigger({
+                ref: moreTrigger,
+                "aria-haspopup": onlyActions && !selected ? "dialog" : "menu",
+                "aria-expanded": onlyActions && !selected ? undefined : menu != null,
+                onSelect: () => {
+                  setError(null);
+                  const anchor = moreTrigger.current;
+                  if (!anchor) return;
+                  if (menu) setMenu(null);
+                  else if (onlyActions) openActions(anchor);
+                  else setMenu({ kind: "more", anchor });
+                },
+              }),
           },
-        }),
-    },
+        ]),
   ];
   // The project menus open in place of this one, at the same trigger.
   const moreItems: ExplorerMenuItem[] = [
@@ -374,8 +395,8 @@ function ProjectQuickActionsFor({
         ]
       : []),
   ];
-  const pickMore = (id: string) => {
-    const anchor = menu?.anchor;
+  const pickMore = (id: string, explicitAnchor?: HTMLElement | null) => {
+    const anchor = explicitAnchor ?? menu?.anchor ?? null;
     if (id === "menu:actions" || id === "menu:open") {
       if (anchor && id === "menu:actions") openActions(anchor);
       else if (anchor) setMenu({ kind: "open", anchor });
@@ -387,9 +408,56 @@ function ProjectQuickActionsFor({
       .then(() => item?.onSelect?.())
       .catch(fail);
   };
+  const mergedMenuItems: DropdownMenuItem[] = [
+    ...overflowItems.map((item) => ({
+      kind: "item" as const,
+      id: `item:${item.id}`,
+      label: item.label,
+      icon: item.icon,
+      shortcut: item.shortcut ?? undefined,
+      disabled: item.disabled,
+      checked: item.active || undefined,
+    })),
+    ...(overflowItems.length ? [{ kind: "sep" as const }] : []),
+    {
+      kind: "item",
+      id: "menu:actions",
+      label: actionsLabel,
+      icon: actionsIcon,
+    },
+    ...(local
+      ? [
+          {
+            kind: "item" as const,
+            id: "menu:open",
+            label: t("Open project in"),
+            icon: <FolderOpen className="icon-sm" />,
+          },
+        ]
+      : []),
+  ];
+  const overflowSnapshotRef = useRef<ProjectQuickActionsOverflow>({
+    items: mergedMenuItems,
+    onPick: pickMore,
+  });
+  const overflowRegisterRef = useRef(onOverflowMenu);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the hosted title-bar overflow reader pointing at the latest items and handlers without re-rendering the title bar on every stream frame.
+  useLayoutEffect(() => {
+    overflowSnapshotRef.current = { items: mergedMenuItems, onPick: pickMore };
+    if (onOverflowMenu) overflowRegisterRef.current = onOverflowMenu;
+  });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- registers and unregisters this pane's overflow reader with the title bar's single `...` menu.
+  useEffect(() => {
+    if (!hostOverflow) return;
+    const register = overflowRegisterRef.current;
+    register?.(() => overflowSnapshotRef.current);
+    return () => {
+      (overflowRegisterRef.current ?? register)?.(null);
+    };
+  }, [hostOverflow]);
   return (
     <div
-      className="flex shrink-0 items-center gap-1"
+      className="flex shrink-0 items-center gap-1 empty:hidden"
       data-no-drag
       data-tauri-drag-region="false"
       // Portal menus still bubble through this React owner into the draggable header.

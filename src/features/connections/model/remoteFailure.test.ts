@@ -253,6 +253,22 @@ describe("presentRemoteError", () => {
     expect(presentRemoteError("RPC_WS_OVERLOAD: busy", { explicit: true })).toBe(
       "This computer is busy right now. Try again in a moment.",
     );
+    expect(
+      presentRemoteError("RPC_WS_DEADLINE: Host request deadline elapsed", { explicit: true }),
+    ).toBe("This computer didn’t answer in time. Try again in a moment.");
+    expect(
+      presentRemoteError("RPC_WS_DETACHED: Native consumer detached before host replied", {
+        explicit: true,
+      }),
+    ).toBe("The connection was detached before this computer answered. Try again.");
+    expect(
+      presentRemoteError("RPC_WS_CANCELLED: Host request was cancelled while awaiting reply", {
+        explicit: true,
+      }),
+    ).toBe("The request was cancelled before it finished. Try again.");
+    expect(presentRemoteError("HOST_STOPPING: Host is stopping.", { explicit: true })).toBe(
+      "The host on this computer is restarting. Try again in a moment.",
+    );
     expect(presentRemoteError("Permission denied", { explicit: true })).toBe("Permission denied");
   });
 
@@ -325,6 +341,7 @@ describe("isTimeoutFailure", () => {
   it.each([
     new Error("RPC_WS_DEADLINE: late"),
     Object.assign(new Error("late"), { code: "RPC_WS_DEADLINE" }),
+    "HOST_RPC_DEADLINE: slow",
     "Host rejected request: [RPC_TIMEOUT] slow",
     new TimeoutError("Host discovery", 5000),
   ])("is true for a deadline failure %#", (error) => {
@@ -377,7 +394,7 @@ describe("describeRemoteError", () => {
   // #1153: dialogs printed `String(reason)`, so a remote timeout read "Error: ... [RPC_TIMEOUT]".
   it("presents a transport failure and keeps the raw text for Details", () => {
     const view = describeRemoteError(new Error("The host request did not complete [RPC_TIMEOUT]"));
-    expect(view.message).toBe("This computer is busy right now. Try again in a moment.");
+    expect(view.message).toBe("This computer didn’t answer in time. Try again in a moment.");
     expect(view.details).toBe("The host request did not complete [RPC_TIMEOUT]");
   });
 

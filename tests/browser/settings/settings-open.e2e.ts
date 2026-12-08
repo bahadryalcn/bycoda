@@ -133,7 +133,9 @@ test("settings expose advanced controls without opening a menu", async ({ page }
               const providerSetup = ["#setting-antigravity-account", ".provider-cli-more"].find(
                 (selector) => details.matches(selector),
               );
-              return providerSetup ?? summary.textContent!.trim();
+              return (
+                providerSetup ?? summary.getAttribute("aria-label") ?? summary.textContent!.trim()
+              );
             })
             .sort(),
         ),
@@ -151,10 +153,10 @@ test("settings expose advanced controls without opening a menu", async ({ page }
       await expect(page.getByRole("tooltip")).toContainText(
         "You can still reconnect manually when this is off.",
       );
-      // Manual setup lives in the Add a computer dialog, on its address tab.
-      await form.getByRole("button", { name: "Add a computer", exact: true }).first().click();
-      const addDialog = page.getByRole("dialog", { name: "Add a computer", exact: true });
-      await addDialog.getByRole("tab", { name: "Enter address", exact: true }).click();
+      // Manual setup lives in the Computer tab of the Connect dialog.
+      await form.getByRole("button", { name: "Connect", exact: true }).first().click();
+      const addDialog = page.getByRole("dialog", { name: "Connect", exact: true });
+      await addDialog.getByText("Manual SSH or Host URL", { exact: true }).click();
       const machineForm = addDialog.getByRole("form", { name: "Add a computer", exact: true });
       const hostUrl = machineForm.getByRole("radio", { name: "Host URL", exact: true });
       await hostUrl.focus();

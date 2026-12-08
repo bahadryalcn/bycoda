@@ -63,6 +63,7 @@ const {
   bindClaudeSession,
   cancelClaudeTurn,
   compactClaudeContext,
+  configureClaudeBykitHook,
   respondClaudeApproval,
   respondClaudeQuestion,
   restoreClaudeTaskLists,
@@ -73,6 +74,8 @@ const {
   __claudeTestReset,
   nextOutputPollDelay,
 } = await import("./claude");
+const { acceptAgentDefaults } =
+  await import("../../../../features/settings/model/agentDefaultsStore");
 const { claudeWorkflowReferences, loadClaudeWorkflowArtifacts } =
   await import("./claudeWorkflowArtifacts");
 // Imports `claude.ts`, so it has to be loaded after the child mock like the rest.
@@ -4083,4 +4086,86 @@ it("parses a brace-heavy streamed Write input once on its original live tool", a
   }
   emit({ type: "result", subtype: "success", session_id: "sess_1" });
   await turn;
+});
+
+it("logs one startup phase timing debug line on the first turn send after a Claude launch", async () => {
+  const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+  try {
+    const first = await startTurn("s-timing");
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await first.turn;
+
+    const startupLines = debug.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.startsWith("[claude startup] "));
+    expect(startupLines).toHaveLength(1);
+    expect(startupLines[0]).toMatch(
+      /^\[claude startup\] session=s-timing bridgeLookupMs=\d+ prepareToolsMs=\d+ spawnMs=\d+ initializeMs=\d+ firstTurnSendMs=\d+ strictMcpConfig=(true|false)$/,
+    );
+
+    // A second turn on the same live Claude process does not emit another startup line.
+    const second = sendClaudeTurn({
+      sessionId: "s-timing",
+      cwd: "/repo",
+      model: "claude:claude-sonnet-5",
+      modelSettings: {},
+      runtimeMode: "supervised",
+      text: "follow up",
+      attachments: [],
+      onEvent: () => {},
+    });
+    await waitFor(() => parse().filter((m) => m.type === "user").length === 2, "second user turn");
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await second;
+    expect(
+      debug.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith("[claude startup] ")),
+    ).toHaveLength(1);
+  } finally {
+    debug.mockRestore();
+  }
+});
+
+it("injects the launch-time bykit hook only when enabled and Claude hooks are allowed", async () => {
+  let activeCommand: string | undefined = '"/opt/bycoda/bin/bykit" hook claude';
+  configureClaudeBykitHook(async () => activeCommand);
+  try {
+    const first = await startTurn("s-bykit-hook");
+    const firstArgs = spawned[spawned.length - 1];
+    const firstSettings = JSON.parse(firstArgs[firstArgs.indexOf("--settings") + 1]);
+    expect(firstSettings.hooks).toEqual({
+      PreToolUse: [
+        {
+          matcher: "Bash",
+          hooks: [{ type: "command", command: activeCommand }],
+        },
+      ],
+    });
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await first.turn;
+
+    // Turning bykit off respawns Claude without the hook in --settings.
+    activeCommand = undefined;
+    const second = await startTurn("s-bykit-hook");
+    const secondArgs = spawned[spawned.length - 1];
+    const secondSettings = JSON.parse(secondArgs[secondArgs.indexOf("--settings") + 1]);
+    expect(secondSettings.hooks).toBeUndefined();
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await second.turn;
+
+    // Disabling Claude hooks suppresses the bykit hook even when bykit is active.
+    activeCommand = '"/opt/bycoda/bin/bykit" hook claude';
+    acceptAgentDefaults({ agentDefaults: { version: 1, schemaVersion: 1, claudeHooks: false } });
+    const third = await startTurn("s-bykit-hook");
+    const thirdArgs = spawned[spawned.length - 1];
+    const thirdSettings = JSON.parse(thirdArgs[thirdArgs.indexOf("--settings") + 1]);
+    expect(thirdSettings.disableAllHooks).toBe(true);
+    expect(thirdSettings.hooks).toBeUndefined();
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await third.turn;
+  } finally {
+    acceptAgentDefaults({ agentDefaults: { version: 1, schemaVersion: 1, claudeHooks: true } });
+    configureClaudeBykitHook(undefined);
+  }
 });

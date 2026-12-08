@@ -154,3 +154,33 @@ it("does not let an old async completion settle a replacement request", async ()
   await expect(nextAnswer).resolves.toBe(false);
   expect(nextApprove).not.toHaveBeenCalled();
 });
+
+it("passes the approval option checkbox state to onConfirm", async () => {
+  const { host, read } = mount();
+  const approve = vi.fn().mockResolvedValue(undefined);
+  let answer!: Promise<boolean>;
+  act(() => {
+    answer = read().confirm({
+      title: "Allow this computer to connect?",
+      message: "MacBook, code 123456",
+      option: {
+        label: "Allow reading files outside projects",
+        description: "Editing stays inside projects.",
+        defaultChecked: true,
+      },
+      confirmLabel: "Allow",
+      cancelLabel: "Deny",
+      pendingLabel: "Connecting…",
+      onConfirm: approve,
+    });
+  });
+  const box = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  expect(box.checked).toBe(true);
+  await act(async () => box.click());
+  expect(box.checked).toBe(false);
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('[data-button-variant="primary"]')!.click(),
+  );
+  await expect(answer).resolves.toBe(true);
+  expect(approve).toHaveBeenCalledExactlyOnceWith(false);
+});

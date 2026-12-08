@@ -27,6 +27,8 @@ type SavedAuthority = {
 export type MobileTlsMaterial = {
   caCertificatePem: string;
   caSpkiPin: string;
+  /** `sha256/` of the CA certificate's DER; desktop clients pin the whole CA certificate. */
+  caCertPin: string;
   caGeneration: number;
   certificatePem: string;
   privateKeyPem: string;
@@ -37,6 +39,11 @@ export type MobileTlsMaterial = {
 export function mobileCaSpkiPin(certificatePem: string): string {
   const key = new X509Certificate(certificatePem).publicKey.export({ type: "spki", format: "der" });
   return `sha256/${createHash("sha256").update(key).digest("base64")}`;
+}
+
+/** Hash the CA certificate's full DER encoding, the pin desktop clients check on private TLS. */
+export function mobileCaCertPin(certificatePem: string): string {
+  return `sha256/${createHash("sha256").update(new X509Certificate(certificatePem).raw).digest("base64")}`;
 }
 const pem = (kind: string, bytes: ArrayBuffer) =>
   `-----BEGIN ${kind}-----\n${Buffer.from(bytes)
@@ -231,6 +238,7 @@ export class MobileTlsAuthority {
       const material: MobileTlsMaterial = {
         caCertificatePem: saved.caCertificatePem,
         caSpkiPin: mobileCaSpkiPin(saved.caCertificatePem),
+        caCertPin: mobileCaCertPin(saved.caCertificatePem),
         caGeneration: saved.caGeneration,
         certificatePem: `${certificate.toString("pem").trimEnd()}\n`,
         privateKeyPem: pem("PRIVATE KEY", await crypto.subtle.exportKey("pkcs8", keys.privateKey)),

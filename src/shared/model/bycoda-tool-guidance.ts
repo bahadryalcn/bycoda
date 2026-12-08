@@ -21,7 +21,7 @@ export function hubIndexesConnection(value: unknown): boolean {
 
 const DISCOVER = `Find bycoda tools with ${BYCODA_HUB_SEARCH}.`;
 // A model searches only for what it knows may exist, so the owner text names the domains once.
-const OWNER = `Ordinary coding needs no bycoda tools. For app work (sessions, tasks, notes, inbox, web pages, devices, dev servers, logs, images, visuals, MCP connections), search with ${BYCODA_HUB_SEARCH}, then run with ${BYCODA_HUB_CALL}.`;
+const OWNER = `Ordinary coding needs no bycoda tools. For app work (sessions, folders, projects, tasks, notes, inbox, web, devices, dev servers, logs, images, visuals, MCP), search with ${BYCODA_HUB_SEARCH}, then run with ${BYCODA_HUB_CALL}.`;
 
 /** Used by session hints and MCP initialization, including external clients. */
 export function bycodaToolGuidance(

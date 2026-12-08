@@ -39,11 +39,18 @@ import { isApprovalOccurrenceId } from "../../../../shared/model/approvalOccurre
 import {
   runNativeOutputWork,
   nativeOutputSink,
+  captureNativeOutputWorkEvent,
   retainNativeOutputEventOrigin,
   scheduleNativeOutputCallback,
   cancelNativeOutputCallback,
   type NativeOutputWork,
 } from "../../core/nativeOutputDelivery";
+import {
+  deliverQuestionReply,
+  showNextQueuedQuestion,
+  type QuestionDelivery,
+} from "../questionDelivery";
+import type { UserQuestionReply } from "../../../../shared/model/userQuestion";
 import { createRecyclingLifecycle } from "../../../../shared/lib/recyclingLifecycle";
 import { continueAfterFailure } from "../../../../shared/lib/promiseQueue";
 import { nativeModelId } from "../../../../features/sessions/model/models";
@@ -59,14 +66,24 @@ import {
 } from "../../core/exitDiagnostics";
 import { resolveAntigravityBinary, spawnChild, unwatchChild, watchChild } from "../../core/child";
 import {
-  autoPermissionOption,
-  asRecord,
-  eventsFromAcpUpdate,
-  extractModelConfigId,
+  antigravityElicitationForm,
+  antigravityElicitationResponse,
   antigravityModeId,
-  offeredModeIds,
   antigravityPromptBlocks,
   antigravitySpawnCwd,
+  antigravitySteersWithPrompt,
+  antigravityToolIsDaemon,
+  antigravityToolIsTerminal,
+  antigravityToolOutlivesPrompt,
+  antigravityUserInputQuestion,
+  antigravityUserInputResponse,
+  asRecord,
+  autoPermissionOption,
+  eventsFromAcpUpdate,
+  extractModelConfigId,
+  isAntigravityUsageUpdate,
+  isAntigravityUserInputRequest,
+  offeredModeIds,
   permissionOptionId,
   permissionRequestFromAcp,
   readConfigOptions,
@@ -92,6 +109,36 @@ import { createChildProcessHandle, type ChildProcessHandle } from "../../core/ch
 
 const retirements = createProviderRetirementLedger("antigravity.main", killChild);
 
+export type AntigravityTurnOutcome = { kind: "completed" } | { kind: "error"; message: string };
+
+export type AntigravityOutcomeCheck = (options: {
+  retired: boolean;
+}) => Promise<AntigravityTurnOutcome | undefined>;
+
+export type AntigravityOutcomeWatcher = (
+  acpSessionId: string,
+) => Promise<AntigravityOutcomeCheck | null>;
+
+let outcomeWatcher: AntigravityOutcomeWatcher | undefined;
+
+/** Host registers the read-only SQLite session log outcome watcher here. */
+export function setAntigravityOutcomeWatcher(watcher?: AntigravityOutcomeWatcher): void {
+  outcomeWatcher = watcher;
+}
+
+class PromptInactivityError extends Error {
+  constructor() {
+    super("Antigravity prompt inactivity timeout");
+  }
+}
+
+type OpenToolState = {
+  status?: string;
+  kind?: string;
+  title?: string;
+  isDaemon?: boolean;
+};
+
 type Live = {
   operation?: object;
   handle: ChildProcessHandle;
@@ -110,6 +157,8 @@ type Live = {
   agyCli: boolean;
   /** Spawned with `--dangerously-skip-permissions`; a turn that wants otherwise recycles. */
   skipPermissions: boolean;
+  /** True when the ACP server version (>= 1.5.0) steers a running turn via `session/prompt`. */
+  steersWithPrompt: boolean;
   /** True when the ACP server accepted `_meta.antigravity.systemPrompt.append` at session setup. */
   nativeSystemPrompt: boolean;
   launchInstructions?: string;
@@ -121,7 +170,12 @@ type Live = {
   planning: boolean;
   onEvent: (event: HarnessEvent) => void;
   approvals: Map<number, PendingApproval>;
+  questions: Map<number, ((reply: UserQuestionReply) => void) & QuestionDelivery>;
+  visibleQuestionId?: number;
+  openTools: Map<string, OpenToolState>;
   promptInFlight: boolean;
+  /** True while waiting on background commands/schedules or a detached follow-up reply after `session/prompt` returned. */
+  continuing: boolean;
   /** Native-output origin of the latest prompt or steer response. */
   responseScope: { work: NativeOutputWork | null };
   /** Responses of steer prompts joined into the running turn, settled in send order. */
@@ -129,8 +183,10 @@ type Live = {
   /** True while the owning turn may have state-changing requests in flight —
    *  a cancel here makes the transport indeterminate even mid-config. */
   turnActive: boolean;
-  stallNotified: boolean;
+  lastProgressAt: number;
   watchdog?: ReturnType<typeof setTimeout>;
+  onInactivityTimeout?: () => void;
+  postSettleNotify?: (signal?: "reply" | "usage" | "activity") => void;
 };
 
 type Resume = {
@@ -142,11 +198,16 @@ type Resume = {
 const INIT_TIMEOUT_MS = PROVIDER_STARTUP_TIMEOUT_MS;
 const SESSION_TIMEOUT_MS = 45_000;
 const CONTROL_TIMEOUT_MS = 15_000;
-// Antigravity answers session/prompt only after its post-turn work (trajectory
-// idle + external hooks) finishes, so a wedged server never resolves it. Silence
-// is ambiguous — a long quiet tool call is legitimate — so past this point we
-// surface a status note instead of killing the turn.
-const STALL_NOTIFY_MS = 120_000;
+// Antigravity can leave `session/prompt` open without updates when truly wedged.
+// Active tools, subagents, approvals, questions and host sleep pause this clock.
+export const ANTIGRAVITY_INACTIVITY_TIMEOUT_MS = 15 * 60_000;
+const INACTIVITY_SLICE_MS = 30_000;
+const HOST_SLEEP_TOLERANCE_MS = 15_000;
+// A non-daemon command or schedule may outlive `session/prompt`; 30 minutes leaves
+// long commands room while ensuring a dropped terminal update never hangs forever.
+export const ANTIGRAVITY_POST_SETTLE_HOLD_MS = 30 * 60_000;
+const POST_SETTLE_REPLY_IDLE_MS = 5_000;
+const OUTCOME_CHECK_TIMEOUT_MS = 5_000;
 
 function authHelp(): string {
   return t("Run `agy` once in Terminal to sign in.");
@@ -335,10 +396,16 @@ export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
   }
 }
 
-/** True only while an ACP prompt is in flight on a live session, so a follow-up can join it. */
+/** True only while an ACP prompt (or post-settle continuation) is in flight on a live session. */
 export function antigravitySteerReady(sessionId: string): boolean {
   const live = liveByThread.get(sessionId);
-  return !!live && live.promptInFlight && !live.cancelled && !live.muteUpdates;
+  return (
+    !!live &&
+    live.steersWithPrompt &&
+    (live.promptInFlight || live.continuing) &&
+    !live.cancelled &&
+    !live.muteUpdates
+  );
 }
 
 /**
@@ -381,6 +448,26 @@ export async function steerAntigravityTurn(input: SteerTurnInput): Promise<void>
       (error: unknown) => ({ error }),
     ),
   );
+  live.postSettleNotify?.("activity");
+}
+
+export function respondAntigravityQuestion(
+  sessionId: string,
+  requestId: number,
+  reply: UserQuestionReply,
+): boolean {
+  const live = liveByThread.get(sessionId);
+  const pending = live?.questions.get(requestId);
+  if (!live || !pending) return false;
+  deliverQuestionReply(
+    pending,
+    requestId,
+    reply,
+    live.onEvent,
+    () => live.questions.get(requestId) === pending && !live.cancelled && !live.muteUpdates,
+    () => pending(reply),
+  );
+  return true;
 }
 
 export function respondAntigravityApproval(
@@ -434,6 +521,8 @@ export async function cancelAntigravityTurn(
   // transport's state is indeterminate, so the next send must not reuse it.
   if (live.turnActive) live.stale = true;
   cancelPendingApprovals(live.approvals);
+  cancelPendingQuestions(live);
+  live.postSettleNotify?.("activity");
   // Unwind the local turn first: a blocked stdin must not keep the UI's send
   // promise (or this cancel) wedged. The wire notify is best-effort.
   live.acp.rejectPending(new Error("cancelled"), { keepNativeOutput: true });
@@ -515,41 +604,96 @@ export function bindAntigravitySession(threadId: string, acpSessionId: string, c
   resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
 }
 
+function cancelPendingQuestions(live: Live): void {
+  for (const resolve of live.questions.values()) resolve({ kind: "skipped" });
+  live.questions.clear();
+  live.visibleQuestionId = undefined;
+}
+
 /** Terminal settle for a retired transport: stop the clock and release waits. */
 function settleLive(live: Live): void {
   live.cancelled = true;
   live.muteUpdates = true;
   live.promptInFlight = false;
+  live.continuing = false;
+  live.openTools.clear();
+  clearInactivityWatchdog(live);
+  cancelPendingApprovals(live.approvals);
+  cancelPendingQuestions(live);
+  live.postSettleNotify?.("activity");
+}
+
+function clearInactivityWatchdog(live: Live): void {
+  live.onInactivityTimeout = undefined;
   if (live.watchdog) {
     cancelNativeOutputCallback(live.watchdog);
     live.watchdog = undefined;
   }
-  cancelPendingApprovals(live.approvals);
 }
 
 /**
- * Server silence is ambiguous — a quiet tool call and a wedged post-turn hook
- * look identical on the wire. Past STALL_NOTIFY_MS we only surface a status so
- * the user knows a stop-and-resend is the recovery path; nothing is killed.
- * Re-armed by any inbound traffic and after an approval resolves.
+ * Inactivity pauses whenever the agent is legitimately waiting on user input,
+ * a running/pending tool call, or a live subagent.
  */
-function noteActivity(live: Live): void {
-  live.stallNotified = false;
-  if (!live.promptInFlight) return;
-  if (live.watchdog) cancelNativeOutputCallback(live.watchdog);
+function inactivityPaused(live: Live): boolean {
+  if (live.approvals.size > 0 || live.questions.size > 0 || live.subagents.hasActive()) return true;
+  for (const tool of live.openTools.values()) {
+    if (!antigravityToolIsTerminal(tool.status)) return true;
+  }
+  return false;
+}
+
+function hasOutlivingBackgroundWork(live: Live): boolean {
+  if (live.subagents.hasActive()) return true;
+  for (const tool of live.openTools.values()) {
+    if (!antigravityToolIsTerminal(tool.status) && antigravityToolOutlivesPrompt(tool)) return true;
+  }
+  return false;
+}
+
+function scheduleInactivitySlice(live: Live): void {
+  if (!live.promptInFlight || live.cancelled || !live.onInactivityTimeout) return;
+  if (live.watchdog) {
+    cancelNativeOutputCallback(live.watchdog);
+    live.watchdog = undefined;
+  }
+  const sliceStartedAt = Date.now();
+  const remaining = live.lastProgressAt + ANTIGRAVITY_INACTIVITY_TIMEOUT_MS - sliceStartedAt;
+  const slice = Math.max(0, Math.min(remaining, INACTIVITY_SLICE_MS));
   live.watchdog = scheduleNativeOutputCallback(() => {
     live.watchdog = undefined;
     if (liveByThread.get(live.threadId) !== live) return;
-    if (!live.promptInFlight || live.approvals.size > 0) return;
-    if (live.stallNotified) return;
-    live.stallNotified = true;
-    live.onEvent({
-      type: "status",
-      text: t(
-        "Antigravity has been silent for two minutes. Its post-turn work may be stuck. Stop and resend to recover.",
-      ),
-    });
-  }, STALL_NOTIFY_MS);
+    if (!live.promptInFlight || live.cancelled || !live.onInactivityTimeout) return;
+    const now = Date.now();
+    // Host sleep is not agent silence: a short slice overrun means the machine slept.
+    if (now - sliceStartedAt > slice + HOST_SLEEP_TOLERANCE_MS) {
+      live.lastProgressAt = now;
+      scheduleInactivitySlice(live);
+      return;
+    }
+    if (inactivityPaused(live)) {
+      live.lastProgressAt = now;
+      scheduleInactivitySlice(live);
+      return;
+    }
+    if (live.lastProgressAt + ANTIGRAVITY_INACTIVITY_TIMEOUT_MS > now) {
+      scheduleInactivitySlice(live);
+      return;
+    }
+    const trigger = live.onInactivityTimeout;
+    live.onInactivityTimeout = undefined;
+    trigger();
+  }, slice);
+}
+
+/**
+ * Marks inbound wire activity so the inactivity deadline only counts true idle
+ * silence. Re-arms the slice timer when a prompt is in flight.
+ */
+function noteActivity(live: Live): void {
+  live.lastProgressAt = Date.now();
+  if (!live.promptInFlight || !live.onInactivityTimeout) return;
+  scheduleInactivitySlice(live);
 }
 
 /**
@@ -802,6 +946,7 @@ async function startLive(
       modeIds: offeredModeIds(setup),
       agyCli,
       skipPermissions,
+      steersWithPrompt: antigravitySteersWithPrompt(initResult),
       nativeSystemPrompt: Boolean(supportsSystemPromptAppend && input.launchInstructions?.trim()),
       launchInstructions: input.launchInstructions,
       muteUpdates: didLoad,
@@ -811,11 +956,14 @@ async function startLive(
       planning: input.intent === "plan",
       onEvent: input.onEvent,
       approvals: new Map(),
+      questions: new Map(),
+      openTools: new Map(),
       promptInFlight: false,
+      continuing: false,
       responseScope: { work: null },
       steers: [],
       turnActive: false,
-      stallNotified: false,
+      lastProgressAt: Date.now(),
     };
     liveRef.current = live;
     liveByThread.set(input.sessionId, live);
@@ -952,12 +1100,112 @@ function consumeResponse(live: Live) {
   };
 }
 
+async function runBoundedOutcomeCheck(
+  check: AntigravityOutcomeCheck | null,
+  retired: boolean,
+): Promise<AntigravityTurnOutcome | undefined> {
+  if (!check) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      check({ retired }).catch(() => undefined),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), OUTCOME_CHECK_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+/**
+ * Waits for background commands/schedules/subagents that outlive `session/prompt`,
+ * plus any detached follow-up reply Antigravity streams when they finish.
+ */
+async function waitForPostSettleContinuation(live: Live): Promise<void> {
+  live.continuing = true;
+  let sawPostSettleReply = false;
+  let replyEndedByUsage = false;
+  let lastSignalAt = Date.now();
+  let wake: (() => void) | null = null;
+  live.postSettleNotify = (signal) => {
+    lastSignalAt = Date.now();
+    if (signal === "reply") {
+      sawPostSettleReply = true;
+      replyEndedByUsage = false;
+    } else if (signal === "usage" && sawPostSettleReply) {
+      replyEndedByUsage = true;
+    }
+    const resolve = wake;
+    wake = null;
+    resolve?.();
+  };
+  try {
+    while (true) {
+      if (live.cancelled || liveByThread.get(live.threadId) !== live) return;
+      if (live.steers.length > 0) {
+        const outcome = await live.steers.shift()!;
+        if ("error" in outcome) throw outcome.error;
+        lastSignalAt = Date.now();
+        continue;
+      }
+      const backgroundOpen = hasOutlivingBackgroundWork(live);
+      const interactionOpen = live.approvals.size > 0 || live.questions.size > 0;
+      if (!backgroundOpen && !interactionOpen) {
+        if (!sawPostSettleReply || replyEndedByUsage) return;
+        const idleRemaining = lastSignalAt + POST_SETTLE_REPLY_IDLE_MS - Date.now();
+        if (idleRemaining <= 0) return;
+        await waitSlice(idleRemaining, (resolve) => {
+          wake = resolve;
+        });
+        continue;
+      }
+      const quietSince = lastSignalAt;
+      const holdRemaining = quietSince + ANTIGRAVITY_POST_SETTLE_HOLD_MS - Date.now();
+      if (!interactionOpen && holdRemaining <= 0) return;
+      const slice = Math.min(
+        interactionOpen ? INACTIVITY_SLICE_MS : Math.max(0, holdRemaining),
+        INACTIVITY_SLICE_MS,
+      );
+      const sliceStartedAt = Date.now();
+      await waitSlice(slice, (resolve) => {
+        wake = resolve;
+      });
+      // Host sleep is not background silence.
+      if (Date.now() - sliceStartedAt > slice + HOST_SLEEP_TOLERANCE_MS) {
+        lastSignalAt = Date.now();
+      }
+    }
+  } finally {
+    live.postSettleNotify = undefined;
+    live.continuing = false;
+  }
+}
+
+function waitSlice(ms: number, registerWake: (resolve: () => void) => void): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) cancelNativeOutputCallback(timer);
+      resolve();
+    };
+    const timer = scheduleNativeOutputCallback(finish, ms);
+    registerWake(finish);
+  });
+}
+
 async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Promise<void> {
   const responseScope: { work: NativeOutputWork | null } = { work: null };
   live.responseScope = responseScope;
   live.steers = [];
+  live.openTools.clear();
   const emitNative = (event: HarnessEvent) =>
     nativeOutputSink(responseScope.work, () => live.onEvent(event))();
+  const checkOutcome = outcomeWatcher
+    ? await outcomeWatcher(live.acpSessionId).catch(() => null)
+    : null;
   try {
     try {
       const needsPromptInstructions =
@@ -974,6 +1222,14 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
       const blocks = antigravityPromptBlocks(promptText, input.attachments);
       if (blocks.length === 0) return;
       live.promptInFlight = true;
+      live.lastProgressAt = Date.now();
+      let rejectInactivity!: (error: Error) => void;
+      const inactivityPromise = new Promise<never>((_, reject) => {
+        rejectInactivity = reject;
+      });
+      // Keep unhandled rejection away if the prompt finishes normally before inactivity fires.
+      inactivityPromise.catch(() => undefined);
+      live.onInactivityTimeout = () => rejectInactivity(new PromptInactivityError());
       nativeOutputSink(responseScope.work, noteActivity)(live);
       const response = acp.request(
         "session/prompt",
@@ -984,16 +1240,20 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
         ACP_PROMPT_TIMEOUT_MS,
         consumeResponse(live),
       );
+      // Avoid unhandled rejection if the inactivity timeout retires this transport before response settles.
+      void response.catch(() => undefined);
       input.onAccepted?.();
-      let result = await response;
+      let result = await Promise.race([response, inactivityPromise]);
       // A steer joins this turn: this request answers `end_turn` early while the
       // agent keeps working, and the last steer's response marks the real end.
       // Checking and clearing run without awaiting, so no steer slips in after.
       while (live.steers.length > 0) {
-        const outcome = await live.steers.shift()!;
+        const outcome = await Promise.race([live.steers.shift()!, inactivityPromise]);
         if ("error" in outcome) throw outcome.error;
         result = outcome.value;
       }
+      clearInactivityWatchdog(live);
+      live.promptInFlight = false;
       const stopReason = asRecord(result)?.stopReason;
       if (live.cancelled || stopReason === "cancelled") return;
       // A fulfilled request is not necessarily a normal end: refusals,
@@ -1005,10 +1265,45 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
         });
         return;
       }
+      if (hasOutlivingBackgroundWork(live)) {
+        await waitForPostSettleContinuation(live);
+        if (live.cancelled) return;
+      }
+      const nativeOutcome = await runBoundedOutcomeCheck(checkOutcome, false);
+      if (nativeOutcome?.kind === "error") {
+        emitNative({ type: "session.error", message: nativeOutcome.message });
+        return;
+      }
       emitNative({ type: "message.completed" });
       emitNative({ type: "reasoning.completed" });
     } catch (error) {
       if (live.cancelled) return;
+      if (error instanceof PromptInactivityError) {
+        live.stale = true;
+        clearInactivityWatchdog(live);
+        live.promptInFlight = false;
+        const nativeOutcome = await runBoundedOutcomeCheck(checkOutcome, true);
+        if (live.cancelled) return;
+        if (nativeOutcome?.kind === "completed") {
+          emitNative({ type: "message.completed" });
+          emitNative({ type: "reasoning.completed" });
+          if (liveByThread.get(live.threadId) === live) {
+            await teardownLive(live).catch(() => undefined);
+          }
+          return;
+        }
+        const message =
+          nativeOutcome?.kind === "error"
+            ? nativeOutcome.message
+            : t(
+                "Antigravity sent nothing for 15 minutes, so the turn was stopped and the agent will restart. Send a message to continue.",
+              );
+        emitNative({ type: "session.error", message });
+        if (liveByThread.get(live.threadId) === live) {
+          await teardownLive(live).catch(() => undefined);
+        }
+        return;
+      }
       const failure = antigravityError(error);
       emitNative({
         type: "session.error",
@@ -1017,11 +1312,10 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
       throw failure;
     } finally {
       live.promptInFlight = false;
+      live.continuing = false;
       live.steers = [];
-      if (live.watchdog) {
-        cancelNativeOutputCallback(live.watchdog);
-        live.watchdog = undefined;
-      }
+      live.openTools.clear();
+      clearInactivityWatchdog(live);
     }
   } finally {
     responseScope.work?.finish();
@@ -1039,15 +1333,46 @@ function handleNotification(live: Live, method: string, params: unknown) {
     live.modelConfigId = extractModelConfigId(live.configOptions);
   }
   if (live.muteUpdates) return;
-  for (const event of live.subagents.route(params, eventsFromAcpUpdate(params))) {
+  const isChild = live.subagents.isChild(params);
+  const isDaemon = !isChild && antigravityToolIsDaemon(params);
+  const routed = live.subagents.route(params, eventsFromAcpUpdate(params));
+  let sawReply = false;
+  for (const event of routed) {
+    if (!isChild && (event.type === "tool.started" || event.type === "tool.updated")) {
+      if (antigravityToolIsTerminal(event.status)) {
+        live.openTools.delete(event.callId);
+      } else {
+        const previous = live.openTools.get(event.callId);
+        live.openTools.set(event.callId, {
+          status: event.status ?? previous?.status,
+          kind: event.kind ?? previous?.kind,
+          title: event.title ?? previous?.title,
+          isDaemon: previous?.isDaemon || isDaemon,
+        });
+      }
+    }
+    if (event.type === "message.delta" || event.type === "reasoning.delta") sawReply = true;
     live.onEvent(event);
+  }
+  if (live.continuing) {
+    if (isAntigravityUsageUpdate(params)) live.postSettleNotify?.("usage");
+    else if (sawReply) live.postSettleNotify?.("reply");
+    else live.postSettleNotify?.("activity");
   }
 }
 
 async function handleRequest(live: Live, id: number, method: string, params: unknown) {
   return runNativeOutputWork(async (outputWork) => {
     if (method === "session/request_permission") {
-      await nativeOutputSink(outputWork, handlePermission)(live, id, params);
+      if (isAntigravityUserInputRequest(params)) {
+        await nativeOutputSink(outputWork, handleUserInputQuestion)(live, id, params);
+      } else {
+        await nativeOutputSink(outputWork, handlePermission)(live, id, params);
+      }
+      return;
+    }
+    if (method === "elicitation/create") {
+      await nativeOutputSink(outputWork, handleElicitation)(live, id, params);
       return;
     }
     // Propagate: the caller turns a failed response write into a transport
@@ -1060,6 +1385,111 @@ async function handleRequest(live: Live, id: number, method: string, params: unk
       }),
     )();
   });
+}
+
+async function handleUserInputQuestion(live: Live, id: number, params: unknown) {
+  return runNativeOutputWork(
+    async (outputWork) => {
+      const parsed = antigravityUserInputQuestion(params);
+      const active =
+        (live.promptInFlight || live.continuing) && !live.cancelled && !live.muteUpdates;
+      if (!parsed || !active) {
+        await nativeOutputSink(outputWork, () =>
+          live.acp.respond(id, { outcome: { outcome: "cancelled" } }),
+        )();
+        return;
+      }
+      const emitNative = nativeOutputSink(outputWork, (event: Parameters<Live["onEvent"]>[0]) =>
+        live.onEvent(event),
+      );
+      const event: Extract<HarnessEvent, { type: "question.asked" }> = {
+        type: "question.asked",
+        requestId: id,
+        title: parsed.title,
+        callId: parsed.callId,
+        questions: parsed.questions,
+        dismissAction: "cancel",
+      };
+      captureNativeOutputWorkEvent(outputWork, event);
+      const replyPromise = new Promise<UserQuestionReply>((resolve) => {
+        live.questions.set(
+          id,
+          Object.assign(resolve, {
+            event,
+            deliver: (reply: UserQuestionReply) =>
+              nativeOutputSink(outputWork, () =>
+                live.acp.respond(id, antigravityUserInputResponse(parsed, reply)),
+              )(),
+          }),
+        );
+      });
+      showNextQueuedQuestion(live);
+      const reply = await replyPromise;
+      live.questions.delete(id);
+      if (live.visibleQuestionId === id) live.visibleQuestionId = undefined;
+      nativeOutputSink(outputWork, noteActivity)(live);
+      emitNative({
+        type: "question.resolved",
+        requestId: id,
+        decision: live.cancelled || live.muteUpdates ? "cancelled" : reply.kind,
+        ...(reply.kind === "answered" ? { reply } : {}),
+      });
+      showNextQueuedQuestion(live);
+      live.postSettleNotify?.("activity");
+    },
+    { additionalInput: true },
+  );
+}
+
+async function handleElicitation(live: Live, id: number, params: unknown) {
+  return runNativeOutputWork(
+    async (outputWork) => {
+      const form = antigravityElicitationForm(params);
+      const active =
+        (live.promptInFlight || live.continuing) && !live.cancelled && !live.muteUpdates;
+      if (!form || !active) {
+        await nativeOutputSink(outputWork, () => live.acp.respond(id, { action: "cancel" }))();
+        return;
+      }
+      const emitNative = nativeOutputSink(outputWork, (event: Parameters<Live["onEvent"]>[0]) =>
+        live.onEvent(event),
+      );
+      const event: Extract<HarnessEvent, { type: "question.asked" }> = {
+        type: "question.asked",
+        requestId: id,
+        title: form.title,
+        questions: form.questions,
+        dismissAction: "cancel",
+      };
+      captureNativeOutputWorkEvent(outputWork, event);
+      const replyPromise = new Promise<UserQuestionReply>((resolve) => {
+        live.questions.set(
+          id,
+          Object.assign(resolve, {
+            event,
+            deliver: (reply: UserQuestionReply) =>
+              nativeOutputSink(outputWork, () =>
+                live.acp.respond(id, antigravityElicitationResponse(form, reply)),
+              )(),
+          }),
+        );
+      });
+      showNextQueuedQuestion(live);
+      const reply = await replyPromise;
+      live.questions.delete(id);
+      if (live.visibleQuestionId === id) live.visibleQuestionId = undefined;
+      nativeOutputSink(outputWork, noteActivity)(live);
+      emitNative({
+        type: "question.resolved",
+        requestId: id,
+        decision: live.cancelled || live.muteUpdates ? "cancelled" : reply.kind,
+        ...(reply.kind === "answered" ? { reply } : {}),
+      });
+      showNextQueuedQuestion(live);
+      live.postSettleNotify?.("activity");
+    },
+    { additionalInput: true },
+  );
 }
 
 async function handlePermission(live: Live, id: number, params: unknown) {
@@ -1081,8 +1511,9 @@ async function handlePermission(live: Live, id: number, params: unknown) {
       }
       const request = permissionRequestFromAcp(params);
       // Protocol replies always flow; UI events are gated on the turn still being
-      // live so a cancelled run cannot leave approval cards behind.
-      if (request.callId && live.promptInFlight && !live.cancelled && !live.muteUpdates) {
+      // live (including post-settle continuations) so a cancelled run cannot leave approval cards behind.
+      const turnRunning = live.promptInFlight || live.continuing;
+      if (request.callId && turnRunning && !live.cancelled && !live.muteUpdates) {
         emitNative({
           type: "tool.updated",
           callId: request.callId,
@@ -1094,12 +1525,7 @@ async function handlePermission(live: Live, id: number, params: unknown) {
       let optionId: string | null;
       let pending: PendingApproval | undefined;
       try {
-        if (
-          !live.promptInFlight ||
-          live.cancelled ||
-          live.muteUpdates ||
-          request.optionIds.length === 0
-        ) {
+        if (!turnRunning || live.cancelled || live.muteUpdates || request.optionIds.length === 0) {
           optionId = null;
         } else if (live.planning) {
           optionId = permissionOptionId(
@@ -1130,8 +1556,9 @@ async function handlePermission(live: Live, id: number, params: unknown) {
               preview: request.preview,
             });
             const decision = await pending.decision;
-            // The approval wait itself was the silence; restart the stall clock.
+            // The approval wait itself was the silence; restart the inactivity clock.
             nativeOutputSink(outputWork, noteActivity)(live);
+            live.postSettleNotify?.("activity");
             // Always close the card — even a cancelled/exited turn must not leave a
             // pending approval rendered as actionable.
             pending.report(decision);

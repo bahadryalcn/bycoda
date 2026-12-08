@@ -9,6 +9,7 @@ vi.mock("../../src/integrations/harness/core/register", () => ({
   }),
 }));
 vi.mock("../../src/integrations/harness/core/registry", () => ({
+  canAttachTextPromptImage: vi.fn((harness: string) => harness === "codex" || harness === "claude"),
   canRunHarnessTextPrompt: vi.fn((harness: string) => registry.registered && harness !== "pi"),
   runHarnessTextPrompt: vi.fn(),
 }));
@@ -39,14 +40,14 @@ describe("theme suggestion Host command", () => {
 
   it("returns only validated and clamped suggestions", async () => {
     const reply = JSON.stringify([
-      { name: "Kiln", hue: 25, saturation: 90, accent: "#F59E0B" },
+      { name: "Kiln", hue: 25, saturation: 140, accent: "#F59E0B" },
       { name: "Bad", hue: 20, saturation: 20, accent: "orange" },
       { name: "Fern", hue: 140, saturation: 30, accent: "#10b981" },
     ]);
     const run = vi.fn(async () => reply);
     const result = await generateThemeSuggestions(params, run);
     expect(result.suggestions).toEqual([
-      { name: "Kiln", hue: 25, saturation: 60, accent: "#f59e0b" },
+      { name: "Kiln", hue: 25, saturation: 100, accent: "#f59e0b" },
       { name: "Fern", hue: 140, saturation: 30, accent: "#10b981" },
     ]);
     expect(run).toHaveBeenCalledWith(
@@ -67,14 +68,14 @@ describe("theme suggestion Host command", () => {
         accent: "#2299ee",
         typography: { codeSize: 13, terminalSize: 40 },
         interface: { contrast: 75 },
-        image: { emptyOpacity: 0, sessionOpacity: 0, blur: 40 },
+        image: { emptyOpacity: 0, sessionOpacity: 0, blur: 99 },
       },
     ]);
     const { suggestions } = await generateThemeSuggestions(params, async () => reply);
     expect(suggestions[0]).toMatchObject({
       typography: { codeSize: 13, terminalSize: 15 },
       interface: { contrast: 115 },
-      image: { emptyOpacity: 30, sessionOpacity: 15, blur: 12 },
+      image: { emptyOpacity: 5, sessionOpacity: 5, blur: 40 },
     });
   });
 
@@ -201,13 +202,64 @@ it("passes the generated sample and keeps unaffected settings in the revision", 
   expect(run).toHaveBeenCalledWith(
     expect.objectContaining({
       previewImage: preview,
-      prompt: expect.stringMatching(/Inspect the attached render[\s\S]*Clearer text/),
+      prompt: expect.stringMatching(/Inspect the attached 1280x720 render[\s\S]*Clearer text/),
     }),
   );
   expect(suggestions[0]).toMatchObject({
     chat: { userMessageOpacity: 65, bodyInk: 98 },
     typography: { codeSize: 13 },
   });
+});
+
+it("allows a revision to switch an image look to a live scene and guards backdrop legibility", async () => {
+  const candidate = {
+    name: "Ocean",
+    scheme: "dark" as const,
+    hue: 210,
+    saturation: 30,
+    accent: "#38bdf8",
+    imagePrompt: "Deep ocean waves",
+    image: { scope: "all" as const, sessionOpacity: 20, emptyOpacity: 40, blur: 6 },
+    background: { liveScene: "none" as const },
+  };
+  const run = vi.fn(async () =>
+    JSON.stringify([
+      {
+        name: "Ocean",
+        hue: 210,
+        saturation: 30,
+        accent: "#38bdf8",
+        background: { liveScene: "silk", liveIntensity: 35 },
+        chat: { surface: "off", surfaceOpacity: 40, surfaceBlur: 10 },
+      },
+    ]),
+  );
+  const { suggestions } = await generateThemeSuggestions(
+    {
+      ...params,
+      review: {
+        candidate,
+        auto: true,
+        backdrop: {
+          kind: "live",
+          meanLuminance: 0.11,
+          p10Luminance: 0.03,
+          p90Luminance: 0.26,
+          readingLuminance: 0.12,
+          busyness: 0.1,
+          readingBusyness: 0.1,
+          dominantChroma: 0.14,
+        },
+      },
+    },
+    run,
+  );
+  expect(suggestions[0]?.imagePrompt).toBeUndefined();
+  expect(suggestions[0]?.image).toBeUndefined();
+  expect(suggestions[0]?.background?.liveScene).toBe("silk");
+  expect(suggestions[0]?.chat?.surface).toBe("reply");
+  expect(suggestions[0]?.chat?.surfaceOpacity).toBeGreaterThanOrEqual(80);
+  expect(suggestions[0]?.chat?.surfaceBlur).toBe(0);
 });
 
 it("retries once when the first reply holds no usable theme, then explains the reply", async () => {

@@ -47,7 +47,7 @@ export const RAIL_SECTION_LABEL = "text-ui-caption font-medium text-(--ui-text-s
  * so a closed rail stays a tight list of headers. Pass `data-collapsed` when closed.
  */
 export const RAIL_SECTION_BLOCK =
-  "reorder-item rail-reorder-block mb-(--ui-space-3) shrink-0 data-[collapsed]:mb-0.5";
+  "reorder-item rail-reorder-block mb-(--ui-space-3) shrink-0 data-[collapsed]:mb-0.5 @max-[140px]/rail:mb-1";
 
 /**
  * One header for every rail section. Anatomy, left to right: a flexible label track
@@ -68,6 +68,7 @@ export function RailSectionHeader({
   onLabelClick,
   labelClickLabel,
   selected = false,
+  className,
 }: {
   label: string;
   /** Present when the section can be reordered; adds the drag handle, shortcuts and options menu. */
@@ -85,6 +86,7 @@ export function RailSectionHeader({
   /** Accessible name of the label button, for example "Open Crews". */
   labelClickLabel?: string;
   selected?: boolean;
+  className?: string;
 }) {
   const collapsible = onToggleCollapsed != null;
   return (
@@ -117,7 +119,10 @@ export function RailSectionHeader({
         tabIndex: drag ? 0 : undefined,
         "aria-keyshortcuts": drag ? "Alt+ArrowUp Alt+ArrowDown" : undefined,
       }}
-      {...surfaceAttributes({ radius: "row" }, drag ? RAIL_DRAG_HANDLE : "")}
+      {...surfaceAttributes(
+        { radius: "row" },
+        [drag ? RAIL_DRAG_HANDLE : "", className].filter(Boolean).join(" "),
+      )}
       classNames={{
         count: "ms-auto ps-1",
         actions: "cursor-default",
@@ -211,7 +216,7 @@ export function useRailSections(shown: ReadonlySet<RailSectionId>) {
   const sectionName = (id: RailSectionId) =>
     ({
       "last-sessions": t("All sessions"),
-      "no-project": t("No project"),
+      "no-project": t("Standalone chats"),
       pinned: t("Pinned"),
       groups: t("Groups"),
       crews: t("Crews"),

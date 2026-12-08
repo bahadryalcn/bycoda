@@ -400,7 +400,7 @@ it("keeps a note's consecutive lines on their own lines", async () => {
   stored = { ...stored, body: "> first line\n> second line\n> third line" };
   await render();
 
-  const preview = container.querySelector<HTMLElement>('[data-streamdown="blockquote"]')!;
+  const preview = container.querySelector<HTMLElement>("[data-note-preview] blockquote")!;
   expect(preview.querySelector("p")?.innerHTML).toBe("first line<br>second line<br>third line");
 });
 
@@ -739,7 +739,7 @@ it("updates the split preview while the source is edited", async () => {
   expect(container.querySelector("h1")?.textContent).toContain("Live title");
 });
 
-it("opens in the Document view and edits a block with formatting, preserving other Markdown", async () => {
+it("opens in the Document view and edits continuously in-place, preserving other Markdown", async () => {
   stored = {
     ...stored,
     body: "# Heading\n\nKeep this text.\n\n```js\nconst unchanged = true;\n```",
@@ -747,71 +747,54 @@ it("opens in the Document view and edits a block with formatting, preserving oth
   await render();
   expect(tab("Document").getAttribute("aria-selected")).toBe("true");
   await act(async () => tab("Document").click());
-  const edit = [
-    ...container.querySelectorAll<HTMLButtonElement>("button[data-note-block-edit]"),
-  ][1];
-  await act(async () => edit.click());
-  const view = EditorView.findFromDOM(
-    container.querySelector<HTMLElement>(".note-active-block .cm-editor")!,
+  const editor = container.querySelector<HTMLElement>(
+    "[data-note-preview] [data-markdown-wysiwyg]",
   )!;
-  view.focus = () => {};
-  await act(async () => view.dispatch({ selection: { anchor: 0, head: 4 } }));
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[role="toolbar"] button[aria-label^="Bold"]')!
-      .click(),
-  );
-  expect(view.state.doc.toString()).toBe("**Keep** this text.");
-  // Block editing in the Document view never builds the Source editor; only the block's own editor exists.
-  const sourceEditors = [...container.querySelectorAll("[data-note-editor]")].filter(
-    (editor) => !editor.closest(".note-active-block, .note-writing-area"),
-  );
-  expect(sourceEditors).toHaveLength(0);
-  // Leaving block editing only returns to reading; the edit is saved by Ctrl+S/autosave.
-  await act(async () =>
-    [...container.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "Read document")!
-      .click(),
-  );
-  expect(container.querySelector(".note-active-block")).toBeNull();
+  expect(editor.getAttribute("contenteditable")).toBe("true");
+  // Continuous editing in Document view never builds the Source CodeMirror editor.
+  expect(container.querySelectorAll("[data-note-editor]")).toHaveLength(0);
+  const paragraph = editor.querySelector("p")!;
+  paragraph.innerHTML = "<strong>Keep</strong> this text.";
+  await act(async () => {
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   await act(async () => saveShortcut());
   expect(stored.body).toBe(
     "# Heading\n\n**Keep** this text.\n\n```js\nconst unchanged = true;\n```",
   );
-  expect(
-    container.querySelector('[data-note-preview] [data-streamdown="strong"]')?.textContent,
-  ).toBe("Keep");
+  expect(container.querySelector("[data-note-preview] strong")?.textContent).toBe("Keep");
 });
 
 it("starts writing inside an empty preview and saves the text", async () => {
   stored = { ...stored, body: "" };
   await render();
   await act(async () => tab("Document").click());
-  await act(async () => container.querySelector<HTMLButtonElement>(".note-add-block")!.click());
-  const view = EditorView.findFromDOM(
-    container.querySelector<HTMLElement>(".note-active-block .cm-editor")!,
+  const editor = container.querySelector<HTMLElement>(
+    "[data-note-preview] [data-markdown-wysiwyg]",
   )!;
-  await act(async () => view.dispatch({ changes: { from: 0, insert: "New note body" } }));
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>(".note-active-block button")!.click(),
-  );
-  expect(container.querySelector(".note-active-block")).toBeNull();
+  editor.innerHTML = "<p>New note body</p>";
+  await act(async () => {
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   await act(async () => saveShortcut());
   expect(stored.body).toBe("New note body");
 });
 
-it("appends a separate block and invalidates preview ranges after a source edit", async () => {
+it("appends a separate paragraph and syncs cleanly with source edits in Split mode", async () => {
   await render();
-  await act(async () => container.querySelector<HTMLButtonElement>(".note-add-block")!.click());
-  const block = EditorView.findFromDOM(
-    container.querySelector<HTMLElement>(".note-active-block .cm-editor")!,
+  const editor = container.querySelector<HTMLElement>(
+    "[data-note-preview] [data-markdown-wysiwyg]",
   )!;
-  await act(async () => block.dispatch({ changes: { from: 0, insert: "Second paragraph" } }));
+  const second = document.createElement("p");
+  second.textContent = "Second paragraph";
+  editor.appendChild(second);
+  await act(async () => {
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   // The first Split reveal builds the Source editor from the edited document.
   await act(async () => tab("Split").click());
   expect(editorView().state.doc.toString()).toBe("Keep this text.\n\nSecond paragraph");
   await act(async () => editorView().dispatch({ changes: { from: 0, to: 4, insert: "Changed" } }));
-  expect(container.querySelector(".note-active-block")).toBeNull();
   expect(container.querySelector("[data-note-preview]")?.textContent).toContain(
     "Changed this text.",
   );

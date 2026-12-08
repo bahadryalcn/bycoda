@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { newSession } from "../../src/features/sessions/model/session";
+import * as providerAccounts from "../providers/provider-accounts";
 import {
   validateConversationTool,
   validateSessionConversationTool,
@@ -219,5 +220,115 @@ it("fails closed at the visibility deadline and when authority is revoked", asyn
     expect(f.projectSessionList).not.toHaveBeenCalled();
   } finally {
     timeout.mockRestore();
+  }
+});
+
+it("validates sessions.start models with progressive provider-targeted catalog reads, enforces disabled policies, and checks providerAccountId", async () => {
+  let disabledProviders: string | undefined;
+  let disabledModels: string | undefined;
+  const models = vi.fn(async () => ({
+    models: {
+      claude: [
+        { id: "claude:opus-4-6", name: "Opus" },
+        { id: "claude:sonnet-4-6", name: "Sonnet" },
+      ],
+    },
+    errors: {},
+  }));
+  const command = vi.fn(async () => ({ sessionId: "started-1" }));
+  const assertAccount = vi
+    .spyOn(providerAccounts, "assertHostProviderAccount")
+    .mockImplementation(async (provider, id) => {
+      if (provider === "claude" && id === "claude-work") return id;
+      throw new Error("Provider account is not available on this Host");
+    });
+  try {
+    const f = fixture();
+    Object.assign(f.dependencies.engine, {
+      command,
+      withMessageAuthor: (_author: unknown, run: () => Promise<unknown>) => run(),
+    });
+    Object.assign(f.dependencies.engine.store, {
+      ready: Promise.resolve(),
+      db: {
+        withAuthorization: (_authorization: unknown, run: () => Promise<void>) => run(),
+        scope: <T>(run: () => Promise<T>) => run(),
+        exec: async () => undefined,
+        prepare: (sql: string) => ({
+          get: async (key?: string) => {
+            if (sql.includes("host_settings") && key === "disabledProviders") {
+              return disabledProviders ? { value: disabledProviders } : undefined;
+            }
+            if (sql.includes("host_settings") && key === "disabledModels") {
+              return disabledModels ? { value: disabledModels } : undefined;
+            }
+            return undefined;
+          },
+          all: async () => [],
+        }),
+      },
+    });
+    Object.assign(f.dependencies, { models });
+
+    // Cross-provider start with explicit providerAccountId uses progressive targeted catalog read.
+    const started = await f.dispatch("sessions.start", {
+      requestId: "req-1",
+      prompt: "Audit the build",
+      harness: "claude",
+      model: "claude:opus-4-6",
+      providerAccountId: "claude-work",
+    });
+    expect(started).toMatchObject({ delivery: "started", sessionId: "started-1" });
+    expect(models).toHaveBeenCalledWith("home", true, false, {
+      provider: "claude",
+      model: "claude:opus-4-6",
+    });
+    expect(assertAccount).toHaveBeenCalledWith("claude", "claude-work");
+    expect(command).toHaveBeenCalledWith(
+      expect.objectContaining({
+        harness: "claude",
+        model: "claude:opus-4-6",
+        providerAccountId: "claude-work",
+      }),
+    );
+
+    // Disabled model is rejected even when listed.
+    disabledModels = JSON.stringify(["claude:opus-4-6"]);
+    await expect(
+      f.dispatch("sessions.start", {
+        requestId: "req-2",
+        prompt: "Audit the build",
+        harness: "claude",
+        model: "claude:opus-4-6",
+      }),
+    ).rejects.toThrow("not one the owner enabled");
+
+    // Disabled provider is rejected without even invoking models().
+    disabledModels = undefined;
+    disabledProviders = JSON.stringify(["claude"]);
+    models.mockClear();
+    await expect(
+      f.dispatch("sessions.start", {
+        requestId: "req-3",
+        prompt: "Audit the build",
+        harness: "claude",
+        model: "claude:opus-4-6",
+      }),
+    ).rejects.toThrow("not one the owner enabled");
+    expect(models).not.toHaveBeenCalled();
+
+    // Unregistered account for the target harness is rejected.
+    disabledProviders = undefined;
+    await expect(
+      f.dispatch("sessions.start", {
+        requestId: "req-4",
+        prompt: "Audit the build",
+        harness: "claude",
+        model: "claude:opus-4-6",
+        providerAccountId: "missing-acct",
+      }),
+    ).rejects.toThrow("Provider account is not available on this Host");
+  } finally {
+    assertAccount.mockRestore();
   }
 });

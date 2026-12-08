@@ -29,6 +29,8 @@ export type SessionFolder = {
   parentId?: string;
   /** A top-level folder shown inside the pinned group. */
   pinned?: boolean;
+  /** Explicitly created folder kept visible even when empty. */
+  keepEmpty?: boolean;
 };
 
 /** Folders nest at most this deep, counting the top level as 1. */
@@ -60,7 +62,8 @@ export type SessionFolderTarget =
 export type SessionListDropTarget =
   | { kind: "folder"; id: string }
   | { kind: "pinned" }
-  | { kind: "insert"; id: string; place: "before" | "after"; dwell?: boolean }
+  | { kind: "ungroup" }
+  | { kind: "insert"; id: string; place: "before" | "after"; dwell?: boolean; noLine?: boolean }
   | { kind: "session"; id: string };
 
 export type SessionListEntry =
@@ -91,6 +94,7 @@ type StoredFolder = {
   ordered?: unknown;
   parentId?: unknown;
   pinned?: unknown;
+  keepEmpty?: unknown;
 };
 
 /** 1 for a top-level folder; unknown ids count as 0. */
@@ -151,7 +155,7 @@ export function mergeFolderSessionSummaries(
 }
 
 /**
- * Reminders always lead, followed by folders, pins, and loose sessions.
+ * Reminders always lead, followed by pins, custom folders, and loose sessions.
  * Reminder membership only changes this view, preserving saved folders/pins.
  */
 export function buildSessionList(
@@ -196,7 +200,7 @@ export function buildSessionList(
       const entry = folderEntry(child, path);
       return entry ? [entry] : [];
     });
-    if (members.length === 0 && children.length === 0) return null;
+    if (!folder.keepEmpty && members.length === 0 && children.length === 0) return null;
     return {
       kind: "folder",
       folder,
@@ -210,10 +214,6 @@ export function buildSessionList(
     const entry = folderEntry(folder, new Set());
     return entry ? [entry] : [];
   });
-  for (const entry of topLevel) {
-    if (!entry.folder.pinned) entries.push(entry);
-  }
-
   const remaining = ungrouped.filter((session) => !reminderIds.has(session.id));
   if (compareStatus) remaining.sort(compareStatus);
   const pinned = remaining.filter((session) => session.pinned);
@@ -225,6 +225,9 @@ export function buildSessionList(
       sessions: pinned,
       folders: pinnedFolders,
     });
+  }
+  for (const entry of topLevel) {
+    if (!entry.folder.pinned) entries.push(entry);
   }
   for (const session of remaining) {
     if (!session.pinned) entries.push({ kind: "session", session });
@@ -288,6 +291,28 @@ export function createFolderWithSessions(
     ...(parentId ? { parentId } : placement.pinned ? { pinned: true } : {}),
   };
   return { folders: removeEmpty([folder, ...next]), id };
+}
+
+/** Creates an explicitly kept folder with no sessions yet so users can drag items into it. */
+export function createEmptyFolder(
+  folders: SessionFolder[],
+  name?: string,
+  placement: { parentId?: string; pinned?: boolean; id?: string } = {},
+): { folders: SessionFolder[]; id: string } {
+  const parentId =
+    placement.parentId && folders.some((folder) => folder.id === placement.parentId)
+      ? placement.parentId
+      : undefined;
+  const id = placement.id ?? crypto.randomUUID();
+  const folder: SessionFolder = {
+    id,
+    name: name?.trim() || uniqueFolderName(folders),
+    sessionIds: [],
+    collapsed: false,
+    keepEmpty: true,
+    ...(parentId ? { parentId } : placement.pinned ? { pinned: true } : {}),
+  };
+  return { folders: [folder, ...folders], id };
 }
 
 /** Pins a top-level folder into the pinned group, or takes it back out. */
@@ -579,6 +604,9 @@ export function applySessionListDrop(
     return { folders };
   }
   if (target.kind === "pinned" || target.kind === "insert") return { folders };
+  if (target.kind === "ungroup") {
+    return { folders: removeSessionFromFolder(folders, draggedId) };
+  }
   if (target.kind === "folder") {
     const next = addSessionToFolder(folders, target.id, draggedId);
     return { folders: setFolderCollapsed(next, target.id, false) };
@@ -824,6 +852,7 @@ function parseFolder(value: unknown): SessionFolder | null {
     ...(icon ? { icon } : {}),
     ...(background ? { background } : {}),
     ...(rec.ordered === true ? { ordered: true } : {}),
+    ...(rec.keepEmpty === true ? { keepEmpty: true } : {}),
     ...(typeof rec.parentId === "string" && rec.parentId && rec.parentId !== rec.id
       ? { parentId: rec.parentId }
       : rec.pinned === true
@@ -896,6 +925,7 @@ function removeEmpty(folders: SessionFolder[]): SessionFolder[] {
     if (path.has(folder.id)) return false;
     const next = new Set(path).add(folder.id);
     const result =
+      folder.keepEmpty === true ||
       folder.sessionIds.length > 0 ||
       (childrenOf.get(folder.id) ?? []).some((child) => hasSessions(child, next));
     holds.set(folder.id, result);

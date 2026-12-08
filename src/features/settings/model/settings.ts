@@ -49,9 +49,18 @@ import { PRIVACY_SETTINGS_INDEX } from "./privacySettingsIndex";
 import { GENERAL_SETTINGS_INDEX } from "./generalSettingsIndex";
 import { TERMINAL_SETTINGS_INDEX } from "./terminalSettingsIndex";
 import {
+  enabledExperimentalIntegrationSettingsEntries,
   integrationsControlLabels,
   INTEGRATIONS_SETTINGS_INDEX,
 } from "./integrationsSettingsIndex";
+import { EXPERIMENTAL_SETTINGS_INDEX } from "./experimentalSettingsIndex";
+import {
+  experimentalFeatureForInboxProvider,
+  experimentalFeatureForMessagingProvider,
+  experimentalSettingId,
+  isExperimentalFeatureEnabled,
+  isSocialExperimentalEnabled,
+} from "./experimentalFeatures";
 const SECTION_KEY = "bycoda.settingsSection";
 export type { StreamingTextMode };
 export const loadStreamingTextMode = () => loadAgentDefault("streamingTextMode");
@@ -89,7 +98,8 @@ export type SettingsSectionId =
   | "inbox"
   | "worktrees"
   | "groupLock"
-  | "archive";
+  | "archive"
+  | "experimental";
 
 export type { SettingsGroupId };
 
@@ -200,12 +210,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "connections",
     group: "connections",
     get label() {
-      return t("Computers");
+      return t("Devices & sharing");
     },
     get description() {
-      return t("Manage your computers, phone access, and tunnels.");
+      return t("Manage connected computers, phones, routes, and shared links.");
     },
-    keywords: "ssh remote host machine server environment always on",
+    keywords:
+      "devices cihazlar sharing paylaşım computers bilgisayarlar network ağ mesh ssh remote host machine server environment phone device tunnel tailscale lan always on",
   },
   {
     id: "worktrees",
@@ -243,6 +254,20 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
       return t("Projects and conversations you have archived.");
     },
     keywords: "archived restore delete hidden",
+  },
+  {
+    id: "experimental",
+    group: "app",
+    get label() {
+      return t("Experimentals");
+    },
+    get description() {
+      return t(
+        "Try early features and additional Inbox connections. Disabled features stay hidden from the interface.",
+      );
+    },
+    keywords:
+      "experimental experimentals beta labs preview social media gitlab azure devops linear email slack discord teams deneysel",
   },
   {
     id: "chat",
@@ -695,11 +720,6 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
       id: "workspace-inbox",
       label: () => t("Inbox"),
       keywords: "inbox workspace navigation show hide gelen kutusu",
-    },
-    {
-      id: "workspace-social",
-      label: () => t("Social Media"),
-      keywords: "social media workspace navigation show hide sosyal medya",
     },
   ].map((item) => ({
     id: item.id,
@@ -1369,6 +1389,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   ...PRIVACY_SETTINGS_INDEX,
   ...TERMINAL_SETTINGS_INDEX,
   ...INTEGRATIONS_SETTINGS_INDEX,
+  ...EXPERIMENTAL_SETTINGS_INDEX,
 ];
 
 export type SettingsSearchResult = {
@@ -1379,21 +1400,41 @@ export type SettingsSearchResult = {
   label: string;
 };
 
+/** Normalizes retired section ids and tool tabs without reading storage. */
+export function normalizeSettingsSection(
+  section: SettingsSectionId | undefined,
+): SettingsSectionId | undefined {
+  return section === "models" || section === "work" || section === "bykit"
+    ? "providers"
+    : section === "inbox"
+      ? "integrations"
+      : toolSettingsTabForSection(section)
+        ? "tools"
+        : section;
+}
+
 /** A stable setting anchor follows its current category, including older callers. */
 export function settingsSectionForAnchor(
   section: SettingsSectionId | undefined,
   anchor?: string | null,
 ): SettingsSectionId | undefined {
   if (anchor?.startsWith("keybinding-")) return "keybindings";
+  if (anchor === "workspace-social") {
+    return isSocialExperimentalEnabled() ? "workspace" : "experimental";
+  }
+  const experimentalProviderFeature =
+    (anchor &&
+      (experimentalFeatureForInboxProvider(anchor) ??
+        experimentalFeatureForMessagingProvider(anchor))) ||
+    null;
+  if (experimentalProviderFeature) {
+    return isExperimentalFeatureEnabled(experimentalProviderFeature)
+      ? "integrations"
+      : "experimental";
+  }
   const target =
     (anchor && SETTINGS_INDEX.find((entry) => entry.id === anchor)?.section) || section;
-  return target === "models" || target === "work" || target === "bykit"
-    ? "providers"
-    : target === "inbox"
-      ? "integrations"
-      : toolSettingsTabForSection(target)
-        ? "tools"
-        : target;
+  return normalizeSettingsSection(target);
 }
 
 /** Default anchor for historical section-only links. */
@@ -1410,6 +1451,17 @@ export const keybindingSettingId = (command: string) => `keybinding-${encodeURIC
 export function settingsRevealAnchor(anchor: string | null): string | null {
   if (anchor === "quick-composer") return keybindingSettingId("App: Quick Composer");
   if (anchor === "show-archived") return "archived-conversations";
+  if (anchor === "workspace-social" && !isSocialExperimentalEnabled()) {
+    return experimentalSettingId("social");
+  }
+  if (anchor) {
+    const experimentalProviderFeature =
+      experimentalFeatureForInboxProvider(anchor) ??
+      experimentalFeatureForMessagingProvider(anchor);
+    if (experimentalProviderFeature && !isExperimentalFeatureEnabled(experimentalProviderFeature)) {
+      return experimentalSettingId(experimentalProviderFeature);
+    }
+  }
   return anchor;
 }
 
@@ -1543,6 +1595,19 @@ export function searchSettings(
 
   const entries: SettingsEntry[] = [
     ...SETTINGS_INDEX,
+    ...enabledExperimentalIntegrationSettingsEntries(),
+    ...(isSocialExperimentalEnabled()
+      ? [
+          {
+            id: "workspace-social",
+            section: "workspace" as const,
+            get label() {
+              return t("Social Media");
+            },
+            keywords: "social media workspace navigation show hide sosyal medya",
+          },
+        ]
+      : []),
     ...currentKeybindings().map((row) => ({
       id: keybindingSettingId(row.command),
       section: "keybindings" as const,

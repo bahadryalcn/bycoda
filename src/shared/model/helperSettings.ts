@@ -43,7 +43,11 @@ export function clearDefaultAccountId(
   accounts: readonly { id: string; isDefault?: boolean }[],
 ): string | undefined {
   const marked = accounts.filter((account) => account.isDefault);
-  return marked.length < 2 ? (marked[0]?.id ?? "default") : undefined;
+  if (marked.length > 1) return undefined;
+  if (marked.length === 1) return marked[0]!.id;
+  const managed = accounts.filter((account) => account.isDefault !== undefined);
+  if (managed.length) return managed.length === 1 ? managed[0]!.id : undefined;
+  return "default";
 }
 
 /**

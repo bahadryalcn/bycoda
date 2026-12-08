@@ -52,7 +52,7 @@ export function GlobalProjectScopeBar({
       : singleProject
         ? singleProject.label
         : activeCount === 1 && includesProjectless
-          ? t("No project")
+          ? t("Standalone chats")
           : t("{p0} projects", { p0: format.formatNumber(activeCount) });
 
   const startIcon = singleProject ? (
@@ -91,7 +91,7 @@ export function GlobalProjectScopeBar({
           {
             kind: "item" as const,
             id: `project:${PROJECTLESS_GROUP_KEY}`,
-            label: t("No project"),
+            label: t("Standalone chats"),
             icon: <StandaloneChat className="icon-xs shrink-0" strokeWidth={1.75} />,
             checked: includesProjectless,
           },

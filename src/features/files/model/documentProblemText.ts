@@ -35,6 +35,8 @@ export function describeDocumentProblem(problem: DocumentProblem): string {
       return t("Document images are too large to preview. Open it in the default app instead.");
     case "notDocx":
       return t("The document is not a readable DOCX archive.");
+    case "notUdf":
+      return t("The document is not a readable UYAP UDF archive.");
     case "archiveIncomplete":
       return t("The document archive is incomplete.");
     case "archiveInconsistent":

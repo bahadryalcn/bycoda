@@ -9,6 +9,7 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { TabStrip } from "../../../shared/ui/Tabs";
 import { TextField } from "../../../shared/ui/TextField";
 import {
+  Bot,
   CalendarDays,
   ChartBreakoutSquare,
   CheckList,
@@ -24,8 +25,8 @@ import { sprintProjectKey } from "../model/hostSprints";
 import { TaskToolbarFilters, type TaskToolbarFilterProps } from "./TaskToolbarFilters";
 import { TaskBoardProblem, type TaskBoardProblemProps } from "./TasksViewDialogs";
 
-/** Automations follows the workspace route. */
-export type TaskSection = "backlog" | "repeats" | "sprints";
+/** Automations and Crews follow the workspace routes. */
+export type TaskSection = "backlog" | "repeats" | "sprints" | "crews";
 /** The retained tab; "reports" is the former name of Sprints. */
 export type RetainedTaskSection = "backlog" | "sprints" | "reports";
 
@@ -146,11 +147,11 @@ export function TaskToolbar({
       data-compact-toolbar={!search.visible && !view.visible ? "" : undefined}
     >
       <Heading size="page" className="sr-only">
-        {t("Work")}
+        {t("Workflows")}
       </Heading>
       <div className="task-board-navigation">
         <TabStrip
-          label={t("Work sections")}
+          label={t("Workflows sections")}
           value={section}
           items={[
             {
@@ -173,10 +174,15 @@ export function TaskToolbar({
               label: t("Automations"),
               icon: <Clock aria-hidden className="icon-sm" />,
             },
+            {
+              value: "crews",
+              label: t("Crews"),
+              icon: <Bot aria-hidden className="icon-sm" />,
+            },
           ]}
           onValueChange={onSection}
         />
-        {section !== "repeats" ? (
+        {section !== "repeats" && section !== "crews" ? (
           <div className="task-board-commands">
             {select.visible ? (
               <Button
@@ -244,7 +250,7 @@ export function TaskToolbar({
           ) : null}
         </div>
       ) : null}
-      {menuAnchor && select.visible && section !== "repeats" ? (
+      {menuAnchor && select.visible && section !== "repeats" && section !== "crews" ? (
         <DropdownMenu
           anchor={menuAnchor}
           label={t("More actions")}

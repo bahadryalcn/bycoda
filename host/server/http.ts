@@ -79,6 +79,8 @@ export function createHttpRuntime(
     | "bulkHandler"
     | "transcriptImageHandler"
     | "transcriptImageGrants"
+    | "attachmentUploadHandler"
+    | "attachmentUploadGrants"
     | "mobilePairing"
     | "mobileIngressSecret"
     | "social"
@@ -141,6 +143,7 @@ export function createHttpRuntime(
     | "sharedBrowser"
     | "devServers"
     | "diagnostics"
+    | "bykitUpdater"
     | "nativeServicesService"
     | "managedWorkspaces"
     | "workspaceForOwnerRpc"
@@ -222,6 +225,8 @@ export function createHttpRuntime(
     | "bindQuestionUpload"
     | "mobileLan"
     | "mobileTailnet"
+    | "desktopTls"
+    | "lanDiscovery"
     | "tunnels"
     | "tunnelIngress"
     | "gitService"
@@ -306,6 +311,7 @@ export function createHttpRuntime(
       try {
         if (await dependencies.bulkHandler(request, response)) return;
         if (await dependencies.transcriptImageHandler(request, response)) return;
+        if (await dependencies.attachmentUploadHandler(request, response, disarmReceive)) return;
         if (await dependencies.mobilePairing.handle(request, response)) return;
         // Desktop native HTTP supplies credentials. This endpoint intentionally
         // accepts no browser origin and provides no permissive CORS escape hatch.
@@ -863,6 +869,7 @@ export function createHttpRuntime(
                   domainContext,
                   tokenHash,
                   deviceKind: deviceAuthority?.kind,
+                  readAllFiles: deviceAuthority?.readAllFiles === true,
                   request,
                   thisComputer:
                     ingress === "direct" &&
