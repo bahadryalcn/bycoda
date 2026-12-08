@@ -1719,9 +1719,7 @@ test("the access shield shows its name only off the default mode", async ({ page
     }));
   const check = async (mode: string) => {
     const state = await iconOnly();
-    expect(state.text, `access shield (${mode}) shows its name only off the default mode`).toBe(
-      state.name === "Supervised" ? "" : state.name,
-    );
+    expect(state.text, `access shield (${mode}) stays compact as an icon`).toBe("");
     expect(state.glyphs, `access shield (${mode}) shows its icon`).toBeGreaterThan(0);
     expect(state.name.length, `access shield (${mode}) keeps an accessible name`).toBeGreaterThan(
       0,

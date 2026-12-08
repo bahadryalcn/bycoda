@@ -802,7 +802,10 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const generate = page.getByRole("button", { name: "Generate themes", exact: true });
     await expect(generate).toBeEnabled();
     await generate.click();
-    await themeCard("Alpine").getByRole("button", { name: "Generate image" }).click();
+    // Delivering Alpine with an imagePrompt under Auto background auto-starts its image drawing.
+    await expect(
+      themeCard("Alpine").getByRole("button", { name: "Generate image" }),
+    ).toBeDisabled();
     await dialog.getByRole("tab", { name: /^Recent activity/ }).click();
     const activity = dialog.getByRole("group", { name: "Generation", exact: true });
     await expect(activity.getByRole("button", { name: "Cancel Meadow" })).toBeVisible();

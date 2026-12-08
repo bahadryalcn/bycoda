@@ -2332,7 +2332,6 @@ const TranscriptBlock = memo(function TranscriptBlock({
 }) {
   const t = useT();
   const replyRef = useRef<HTMLDivElement | null>(null);
-  const onPickChoice = useContext(TranscriptChoiceContext);
   if (block.role === "user") {
     if (block.author?.kind === "delegation")
       return <DelegationNoticeRow block={block} embedded={embedded} />;
@@ -2540,9 +2539,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
           onOpenFile={onOpenFile}
         />
       ) : null}
-      {parsedChoices ? (
-        <InlineChoiceList options={parsedChoices.options} onPick={onPickChoice} />
-      ) : null}
+      {parsedChoices ? <InlineChoiceList options={parsedChoices.options} /> : null}
     </div>
   );
 });

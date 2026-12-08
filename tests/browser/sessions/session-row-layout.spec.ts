@@ -1854,7 +1854,11 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       expect(await mounted(), `${step} keeps the list windowed`).toBeLessThan(200);
       await screenshot(step);
     }
-    // The list's last row is the oldest conversation of the last project, with nothing left to load.
+    // Each project group caps its visible tail until expanded; expanding the last project reveals its oldest conversation.
+    const lastTail = panel.locator("[data-global-project-tail]").last().getByRole("button");
+    await expect(lastTail).toBeVisible();
+    await lastTail.click();
+    await panel.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
     await expect(panel.locator('[data-session-card="paged-2999"]')).toBeVisible();
   });
 }

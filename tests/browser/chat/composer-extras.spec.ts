@@ -1319,9 +1319,9 @@ test("composer access keeps the icon button size when opened", async ({ page }) 
       }, width);
       await expect(access).toHaveAccessibleName("Full access");
       await expect(access.locator("span[aria-hidden] > svg")).toBeVisible();
-      // Off the default the mode earns its name; a narrow composer keeps the shield alone.
-      await expect(access).toHaveText("Full access");
-      await expect(label).toBeVisible({ visible: width >= 800 });
+      // The toolbar trigger stays icon-only at every width and carries warning tone on Full access.
+      await expect(access).toHaveText("");
+      await expect(label).toHaveCount(0);
       await expect(chevron).toBeHidden();
       // The ghost Button keeps a 1px transparent border: no visible outline at rest.
       await expect(access).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
@@ -1343,7 +1343,7 @@ test("composer access keeps the icon button size when opened", async ({ page }) 
       if (width >= 800) {
         await access.click();
         await expect(access).toHaveAttribute("aria-expanded", "true");
-        await expect(label).toBeVisible();
+        await expect(access).toHaveText("");
         await expect(chevron).toBeHidden();
         await expect(access).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
         expect(await access.boundingBox()).toEqual(accessBounds);

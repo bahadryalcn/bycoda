@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useT } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
@@ -6,6 +6,7 @@ import { Check } from "../../../shared/ui/icons";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import type { InlineChoiceOption } from "../model/inlineChoiceOptions";
+import { TranscriptChoiceContext } from "./TranscriptChoiceContext";
 
 /**
  * Renders a trailing plain-text option list (e.g. Antigravity's `[1] ... [2] ...` fallback) as
@@ -19,6 +20,8 @@ export function InlineChoiceList({
   onPick?: (text: string) => void;
 }) {
   const t = useT();
+  const contextPick = useContext(TranscriptChoiceContext);
+  const handlePick = onPick ?? contextPick;
   const [selectedIndex, setSelectedIndex] = useState<string | null>(null);
 
   return (
@@ -56,7 +59,7 @@ export function InlineChoiceList({
             </span>
           );
 
-          if (!onPick) {
+          if (!handlePick) {
             return (
               <div key={option.index} data-choice-index={option.index} className="px-3 py-2">
                 {body}
@@ -75,7 +78,7 @@ export function InlineChoiceList({
               data-choice-index={option.index}
               onClick={() => {
                 setSelectedIndex(option.index);
-                onPick(option.insertText);
+                handlePick(option.insertText);
               }}
             >
               {body}

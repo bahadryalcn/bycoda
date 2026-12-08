@@ -108,13 +108,10 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     );
     const card = page.locator(`section[aria-label="${title}"]`);
     const toolbarButtons = card.getByRole("button");
-    // Source, Open in panel, Expand and Reload preview.
+    // Source, Open in panel, Expand and Reload preview (inline visuals omit sandbox openActions).
     await expect(toolbarButtons).toHaveCount(4);
-    const restrictions = card.getByRole("img", { name: "Preview restrictions" });
-    await restrictions.hover();
-    await expect(page.getByRole("tooltip")).toContainText("external data requests");
-    await restrictions.click();
-    await expect(page.getByRole("dialog", { name: "Preview restrictions" })).toHaveCount(0);
+    await expect(card.getByRole("img", { name: "Preview restrictions" })).toHaveCount(0);
+    await card.hover();
     const positions = await toolbarButtons.evaluateAll((buttons) =>
       buttons.map((button) => button.getBoundingClientRect().top),
     );

@@ -342,12 +342,7 @@ export const CONVERSATION_TOOLS = {
     cursor: { type: "string", minLength: 1, maxLength: 200 },
     // No maximum: models often ask for 50 or 100, and a page size is only a hint, so the
     // handler caps it at 20 instead of failing the call.
-    limit: {
-      type: "integer",
-      minimum: 1,
-      description:
-        "Optional page size of at least 1; larger values are capped at 20. Omit to use the default; follow nextCursor for more.",
-    },
+    limit: { type: "integer", minimum: 1, description: "Capped at 20." },
   }),
   "tools.describe": object(
     {
@@ -367,12 +362,7 @@ export const CONVERSATION_TOOLS = {
   "tools.status": object({
     ids: { type: "array", minItems: 1, maxItems: 20, items: string },
     cursor: { type: "string", minLength: 1, maxLength: 200 },
-    limit: {
-      type: "integer",
-      minimum: 1,
-      description:
-        "Optional page size of at least 1; larger values are capped at 20. Omit to use the default; follow nextCursor for more.",
-    },
+    limit: { type: "integer", minimum: 1, description: "Capped at 20." },
   }),
   "tools.selfCheck": object({
     cursor: { type: "string", minLength: 1, maxLength: 200 },

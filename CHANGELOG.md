@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.53]
+
+### Added
+
+- Chat composer subagent activity now shows an overlapping provider avatar stack (full color for active runs, monochrome for finished runs, with `+N` overflow) and lets you click anywhere on the activity bar to open or close the docked subagent drawer.
+- Appearance generation supports auto-starting background image drawings for generated looks and swapping reviewed looks between live backgrounds and generated images.
+
+### Changed
+
+- Unified active and idle subagent lists in the standard docked panel above the composer: finished subagents show as a right-aligned monochrome stack beside `Working`, and idle sessions open the same docked history panel from the composer corner.
+- Inline visuals use a frameless layout with a compact floating hover toolbar, and the composer access control stays icon-only at all widths.
+
+### Fixed
+
+- Removing a provider account now cleans up stale references across local defaults, project overrides, Host model routing, and open sessions, including automatic reconciliation on startup.
+- Clamped oversized conversation-tool discovery limits (`limit`, `maxChars`), extended Host RPC timeouts for long `agents.wait` and owner-approval actions, and pre-approved `bycoda-conversation` MCP access for Codex advisors in Plan mode.
+- Avoided unnecessary transcript block re-renders during streaming by subscribing `InlineChoiceList` directly to `TranscriptChoiceContext`.
+
 ## [0.7.52]
 
 ### Added

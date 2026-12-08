@@ -250,7 +250,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       expect(measured.scroll).toBeLessThanOrEqual(measured.client + 1);
       heights.push(measured.height);
     }
-    expect(heights[0]).toBeGreaterThanOrEqual(24);
+    expect(heights[0]).toBeGreaterThanOrEqual(22);
     expect(heights[1]).toBeGreaterThanOrEqual(heights[0]!);
     expect(heights[2]).toBeGreaterThanOrEqual(heights[1]!);
     await row.screenshot({

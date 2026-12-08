@@ -273,6 +273,7 @@ it("retires an earlier-instance row whose PID is dead (ESRCH), unblocking turns,
 
   const summary = await reconcileShellOwnership(store, {
     platform: "linux",
+    currentPid: 9999,
     bootId: () => "boot-a",
     now: () => now,
     uptimeSeconds: () => 3600,
@@ -559,6 +560,7 @@ it("keeps blocking when a live process from an earlier instance cannot be verifi
   try {
     const summary = await reconcileShellOwnership(store, {
       platform: "linux",
+      currentPid: 9999,
       bootId: () => undefined,
       now: () => now,
       uptimeSeconds: () => 3600,
