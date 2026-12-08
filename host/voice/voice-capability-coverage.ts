@@ -52,6 +52,10 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
     remaining:
       "Real session control lease required. browser.annotation.* is owned by one coding session's annotation scope and the Room browser refuses it, so annotations stay session-only.",
   },
+  bykit: {
+    tools: [],
+    remaining: "Bykit update checks and installation stay in native owner settings.",
+  },
   commands: {
     tools: [
       "commands.dispatch",

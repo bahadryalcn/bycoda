@@ -38,7 +38,7 @@ function withExperimentalInboxProviders<T>(run: () => Promise<T>): Promise<T> {
 
 describe("native desktop inbox heartbeat runner", () => {
   afterEach(() => {
-    if ("localStorage" in globalThis) localStorage.clear();
+    globalThis.localStorage?.clear();
   });
 
   it("skips disabled experimental providers by default", async () => {
