@@ -451,7 +451,7 @@ function Fixture() {
       {sentPastedText.length ? <AgentTranscript visible blocks={sentPastedText} /> : null}
       <Composer
         onReorderQueuedMessages={queueVisual ? (ids) => setFixtureRows(ids) : undefined}
-        onEditQueuedMessage={pastedTextFixture ? () => {} : undefined}
+        onEditQueuedMessage={pastedTextFixture || queueVisual ? () => {} : undefined}
         // A steer the Host accepted: its row waits to steer the running turn.
         queuedSteerIds={queueVisual === "steering" ? ["queued"] : undefined}
         queuedMessages={

@@ -103,7 +103,7 @@ import {
   Undo2,
   X,
 } from "../../../shared/ui/icons";
-import { applyQueuedEdit, queuedEditDraft } from "../model/queuedMessageEdit";
+import { applyQueuedEdit, QUEUED_COMMANDS, queuedEditDraft } from "../model/queuedMessageEdit";
 import {
   memo,
   useCallback,
@@ -1298,11 +1298,12 @@ export const Composer = memo(function Composer({
     slashTrigger: slash?.trigger,
     slashQuery: slash?.query ?? "",
   });
-  const rankedSkills = canUseSessionFolders
-    ? slashInventory
-    : slashInventory.filter(
-        (skill) => skill.kind !== "builtin" || skill.name !== SESSION_FOLDER_COMMAND.name,
-      );
+  const [editingQueuedId, setEditingQueuedId] = useState<string | undefined>(undefined);
+  const rankedSkills = slashInventory.filter((skill) => {
+    if (skill.kind !== "builtin") return true;
+    if (editingQueuedId) return QUEUED_COMMANDS.has(skill.name);
+    return canUseSessionFolders || skill.name !== SESSION_FOLDER_COMMAND.name;
+  });
   const hasGroupToken = useDraftValue(
     draftText,
     (text) => skillGroups.length > 0 && expandSkillGroupTokens(text, skillGroups) !== text,
@@ -2203,7 +2204,6 @@ export const Composer = memo(function Composer({
     [publishDraft, syncHasText],
   );
 
-  const [editingQueuedId, setEditingQueuedId] = useState<string | undefined>(undefined);
   const editingQueuedMessage = editingQueuedId
     ? queuedMessages?.find((message) => message.id === editingQueuedId)
     : undefined;

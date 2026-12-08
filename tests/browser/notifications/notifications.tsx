@@ -187,7 +187,7 @@ Command: ${command}`,
     );
   };
   return (
-    <main data-session-body className="chat-pane-background flex h-dvh min-h-0 flex-col gap-2 p-4">
+    <main className="chat-pane-background flex h-dvh min-h-0 flex-col gap-2 p-4">
       <div className="flex gap-2">
         <Button onClick={() => setInChat((value) => !value)}>
           {inChat ? "Open settings" : "Open chat"}

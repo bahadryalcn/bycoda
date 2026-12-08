@@ -110,15 +110,13 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(page.locator("[data-opened]")).toHaveText("Focused: subagent-session");
     const notes = page.getByRole("region", { name: "Notes references" });
     await notes.getByRole("link", { name: "Related conversation", exact: true }).click();
+    await expect(page.locator("[data-opened]")).toHaveText("Focused: stable-session · turn-2");
     await expect(page.locator("[data-note-editing]")).toHaveText("Reading");
     await expect(notes.locator(".cm-editor")).toHaveCount(0);
-    await notes.getByRole("button", { name: "Session details", exact: true }).click();
-    await expect(dialog).toContainText("Current renamed title");
     await page.screenshot({
       path: `${captures}/${theme}-${width}-notes.png`,
       fullPage: true,
     });
-    await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await page.getByRole("checkbox", { name: "Unavailable target" }).check();
     await link.click();

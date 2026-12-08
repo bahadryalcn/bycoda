@@ -1483,6 +1483,7 @@ if (generationFixture) {
 seedProvidersFixture();
 if (generationFixture) {
   registerBuiltinHarnesses();
+  if (!seededJob) writeGeneratorValue("autoRefine", false, true);
   writeGeneratorValue("choice", { harness: "codex", model: "codex:auto" }, undefined);
   writeGeneratorValue("roleInitialized", true, false);
   writeGeneratorValue(

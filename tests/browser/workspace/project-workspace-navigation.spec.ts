@@ -628,6 +628,10 @@ test("Inbox review separates unread, draft, review and pending checks and restor
 test("compact rail centers group and social icons without wrapping labels", async ({
   page,
 }, testInfo) => {
+  await page.evaluate(() => {
+    localStorage.setItem("bycoda.experimental.social.v1", "true");
+    window.dispatchEvent(new Event("bycoda:experimental-social-change"));
+  });
   const rail = page.locator('[data-side-pane="rail"]');
   const social = rail.getByRole("button", {
     name: "Social Media",

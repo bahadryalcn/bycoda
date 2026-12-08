@@ -32,6 +32,13 @@ test.describe("Inbox audit", () => {
   // Neither theme nor width changes what this asserts, so it runs once.
   for (const theme of ["light"]) {
     test(`GitHub skips a missing checkout in ${theme}`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date("2026-11-14T12:00:00Z"));
+      await page.addInitScript(() => {
+        localStorage.setItem(
+          "bycoda.inboxFilters",
+          JSON.stringify({ githubProjectsCustomized: true }),
+        );
+      });
       await page.goto(
         `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&missingCheckout&theme=${theme}`,
       );
@@ -41,13 +48,17 @@ test.describe("Inbox audit", () => {
             const { jiraFixtureCalls } = window as unknown as {
               jiraFixtureCalls: { command: string; args: Record<string, unknown> }[];
             };
-            return jiraFixtureCalls.some(
-              ({ command, args }) =>
-                command === "git_github_repositories" && args.cwd === "G:/fixture/tradings",
-            );
+            return jiraFixtureCalls
+              .filter(({ command }) => command.startsWith("git_github_"))
+              .map(({ command, args }) => ({ command, cwd: args.cwd }));
           }),
         )
-        .toBe(true);
+        .toEqual(
+          expect.arrayContaining([
+            { command: "git_github_repositories", cwd: "G:/fixture/tradings" },
+            { command: "git_github_work_items", cwd: "G:/fixture/payment-service" },
+          ]),
+        );
       await expect(
         page.getByRole("button", { name: /issue #42: Keep payment form drafts/ }),
       ).toBeVisible();
@@ -149,6 +160,10 @@ test.describe("Inbox audit", () => {
     });
 
   test("pending provider keeps loading while another provider has items", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("bycoda.experimental.inbox-gitlab.v1", "true");
+      localStorage.setItem("bycoda.experimental.inbox-linear.v1", "true");
+    });
     await page.goto("/tests/browser/inbox/jira-board.html?inbox&pendingProvider=gitlab");
     await expect
       .poll(async () =>
@@ -173,6 +188,10 @@ test.describe("Inbox audit", () => {
 
   for (const provider of ["gitlab", "azuredevops"]) {
     test(`${provider} empty account-wide attention needs no project`, async ({ page }) => {
+      await page.addInitScript(
+        (id) => localStorage.setItem(`bycoda.experimental.inbox-${id}.v1`, "true"),
+        provider,
+      );
       await page.goto(`/tests/browser/inbox/jira-board.html?inbox&accountEmpty=${provider}`);
       await expect(
         page.getByText("No loaded items match these filters.", { exact: true }),

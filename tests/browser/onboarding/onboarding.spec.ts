@@ -111,8 +111,8 @@ test("saves workspace and appearance choices, finishes directly and can reopen",
   ).toHaveCount(0);
   await page.getByRole("button", { name: "Reopen setup" }).click();
   await expect(
-    dialog.locator(".onboarding-feature").filter({ hasText: "Social Media" }).getByRole("checkbox"),
-  ).not.toBeChecked();
+    dialog.locator(".onboarding-feature").filter({ hasText: "Social Media" }),
+  ).toHaveCount(0);
   await dialog.getByRole("button", { name: /2\s*Appearance/ }).click();
   await expect(dialog.locator("#onboarding-crew-star-wars")).toBeChecked();
   await expect(dialog.getByRole("radio", { name: "Light", exact: true })).toBeChecked();
@@ -418,7 +418,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`${fixture}?theme=${theme}`);
     const dialog = page.getByRole("dialog");
-    const feature = dialog.locator("label.onboarding-feature").filter({ hasText: "Social Media" });
+    const feature = dialog.locator("label.onboarding-feature").filter({ hasText: "Workflows" });
     const checkbox = feature.getByRole("checkbox");
     await expect(feature).toHaveAttribute("data-choice-appearance", "card");
     const box = (await feature.boundingBox())!;
@@ -529,7 +529,7 @@ test.describe("coarse onboarding controls", () => {
     await page.goto(`${fixture}?theme=dark`);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
     const dialog = page.getByRole("dialog");
-    const row = dialog.locator("label.onboarding-feature").filter({ hasText: "Social Media" });
+    const row = dialog.locator("label.onboarding-feature").filter({ hasText: "Workflows" });
     const check = row.getByRole("checkbox");
     await expect(check).toBeChecked();
     await row.tap();

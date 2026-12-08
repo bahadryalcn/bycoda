@@ -15,9 +15,8 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.screenshot({
       path: `temp/verification/owner-approval/batch-chat-${theme}-${width}.png`,
     });
-    const composer = page
-      .getByRole("region", { name: "Turn activity" })
-      .getByText("Needs your input", { exact: true });
+    const composer = page.getByRole("region", { name: "Turn activity" });
+    await expect(composer).toBeVisible();
     const bounds = (await card.boundingBox())!;
     expect(bounds.y + bounds.height).toBeLessThanOrEqual((await composer.boundingBox())!.y);
     await card.getByRole("button", { name: "Deny", exact: true }).click();
@@ -69,9 +68,8 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.goto(`/tests/browser/notifications/notifications.html?owner&theme=${theme}`);
     await page.getByRole("button", { name: "Request approval" }).click();
     const card = page.locator("[data-chat-column]").first();
-    const composer = page
-      .getByRole("region", { name: "Turn activity" })
-      .getByText("Needs your input", { exact: true });
+    const composer = page.getByRole("region", { name: "Turn activity" });
+    await expect(composer).toBeVisible();
     await card.getByText("Details", { exact: true }).click();
     const bounds = (await card.boundingBox())!;
     const composerBounds = (await composer.boundingBox())!;

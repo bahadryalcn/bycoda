@@ -215,7 +215,7 @@ export function OwnerApprovalChat({
       {chatRequests.length || chatSecrets.length ? (
         <div
           data-chat-column
-          className="mx-auto flex max-h-[min(100%,55cqb,22rem)] w-full min-w-0 max-w-4xl shrink-0 flex-col gap-2 overflow-y-auto overscroll-y-contain px-3 pb-2 [&>*]:shrink-0"
+          className="mx-auto flex max-h-[min(100%,55cqb,22rem)] w-full min-w-0 max-w-4xl shrink-0 flex-col gap-2 overflow-y-auto overscroll-y-contain px-3 pb-2 [margin-block-end:var(--transcript-dock-clearance,0px)] [&>*]:shrink-0"
         >
           {chatRequests.length ? <ChatApproval requests={chatRequests} /> : null}
           {chatSecrets.map((request) => (

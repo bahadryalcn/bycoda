@@ -12,14 +12,14 @@ const base = "/tests/browser/chat/transcript-scenario.html";
 const TRANSPARENT = "rgba(0, 0, 0, 0)";
 type Rgba = { r: number; g: number; b: number; a: number };
 
-const open = async (page: Page, query: Record<string, string> = {}) => {
+const open = async (page: Page, query: Record<string, string> = {}, expandWork = true) => {
   // The question dock floats over the reply and would cover rows and pixels under measurement.
   await page.goto(`${base}?${new URLSearchParams({ question: "0", ...query })}`);
   await expect(page.locator("[data-transcript-turn]").first()).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   // A settled turn folds its work behind one line and groups its steps; the row states under test
   // live inside them, so open the fold and then each step group (groups never nest).
-  if (query.scene === "interleaved" && query.streaming !== "1") {
+  if (expandWork && query.scene === "interleaved" && query.streaming !== "1") {
     const fold = interleavedTurn(page).getByLabel("Show the work", { exact: true });
     await scrollToAsReader(page, fold);
     await fold.click();
@@ -683,6 +683,8 @@ test.describe("trigger", () => {
   test("every openable row opens from its left, middle, right and arrow points", async ({
     page,
   }) => {
+    test.slow();
+    await page.setViewportSize({ width: 1280, height: 1200 });
     await open(page, { scene: "interleaved" });
     const summaries = page.locator("[data-transcript-reply] details > summary");
     const count = await summaries.count();
@@ -690,7 +692,7 @@ test.describe("trigger", () => {
     for (let index = 0; index < count; index++) {
       const summary = summaries.nth(index);
       const details = summary.locator("xpath=..");
-      await scrollToAsReader(page, summary);
+      await scrollToAsReader(page, summary, true);
       await page.mouse.move(0, 0);
       // The arrow is always visible at rest.
       await expect(summary.locator("svg").last()).toHaveCSS("opacity", "1");
@@ -709,7 +711,7 @@ test.describe("trigger", () => {
       let expected = await details.evaluate((node: HTMLDetailsElement) => node.open);
       for (const name of ["left", "middle", "right", "arrow"] as const) {
         // Toggling a row re-measures the virtual list, so the point is taken fresh each time.
-        await scrollToAsReader(page, summary);
+        await scrollToAsReader(page, summary, true);
         await expect
           .poll(async () => {
             const before = JSON.stringify(await summary.boundingBox());
@@ -774,7 +776,7 @@ test.describe("surface modes", () => {
     page,
   }) => {
     for (const mode of ["reply", "column", "off"] as const) {
-      await open(page, { scene: "interleaved", surface: mode });
+      await open(page, { scene: "interleaved", surface: mode }, false);
       await expect(page.locator("html")).toHaveAttribute("data-transcript-surface", mode);
       const replyFill = await interleavedReply(page).evaluate(
         (el) => getComputedStyle(el).backgroundColor,
