@@ -508,6 +508,7 @@ for (const width of [390, 1440]) {
 }
 
 test("automation templates, trigger list and scoped AI", async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem("bycoda.experimental.social.v1", "true"));
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto(`${PAGE}?empty`);
   await page.getByRole("button", { name: "New automation", exact: true }).click();

@@ -55,25 +55,28 @@ export function SessionNoteDocument({
   const previewViewRef = useRef<EditorView | null>(null);
   const previewRangeRef = useRef<{ from: number; to: number } | null>(null);
 
-  // Selection reads the editor on screen: the active Document block, else Source.
+  // The Document editor uses DOM selection; Source owns a CodeMirror selection.
   selectionRef.current = () => {
-    const view =
-      modeRef.current === "preview"
-        ? previewViewRef.current
-        : modeRef.current === "source"
-          ? editorViewRef.current
-          : null;
+    if (modeRef.current === "preview") {
+      const editor = detailRef.current?.querySelector("[data-markdown-wysiwyg]");
+      const selection = window.getSelection();
+      return editor?.contains(selection?.anchorNode ?? null) &&
+        editor.contains(selection?.focusNode ?? null)
+        ? (selection?.toString() ?? "")
+        : "";
+    }
+    const view = editorViewRef.current;
     const range = view?.state.selection.main;
     return view && range && !range.empty ? view.state.sliceDoc(range.from, range.to) : "";
   };
 
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- routes requested dock focus to the visible CodeMirror editor
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- routes requested dock focus to its visible editor
   useEffect(() => {
     if (!autoFocus || readOnly) return;
-    const view = visibleMode === "source" ? editorViewRef.current : previewViewRef.current;
-    view?.focus();
+    if (visibleMode === "source") editorViewRef.current?.focus();
+    else detailRef.current?.querySelector<HTMLElement>("[data-markdown-wysiwyg]")?.focus();
     onFocused();
-  }, [autoFocus, onFocused, readOnly, visibleMode]);
+  }, [autoFocus, detailRef, onFocused, readOnly, visibleMode]);
 
   const toolbarView: MutableRefObject<EditorView | null> =
     visibleMode === "preview" ? previewViewRef : editorViewRef;

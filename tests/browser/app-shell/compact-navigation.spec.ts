@@ -616,7 +616,10 @@ test("workspace picker contains its rendered children at narrow widths", async (
       await expect(picker.getByText("master", { exact: true })).toBeAttached();
       const next = hiddenRail
         ? header.locator("[data-sidebar-tool-row] button:visible").first()
-        : header.getByRole("button", { name: "More actions", exact: true });
+        : header.getByRole("button", {
+            name: width < 280 ? "More actions" : "Search sessions",
+            exact: true,
+          });
       await expect(next).toBeVisible();
       if (hiddenRail)
         await expect(header.getByRole("button", { name: /^Switch project/ })).toBeVisible();
@@ -651,7 +654,7 @@ test("workspace picker shortens long names in the middle, branch first", async (
   await installNavigationFixture(page);
   const header = page.locator("[data-workspace-header]");
   const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
-  const project = "clinic-platform-integration-hub";
+  const project = "clinic-platform-integration";
   const branch = "feature/rework-workspace-switcher-master";
   const label = (name: string) => picker.getByText(name, { exact: true }).locator("xpath=..");
   async function openPane(width: number) {
@@ -747,11 +750,10 @@ test("workspace picker uses spare header width before clipping names", async ({
     }
     await resize.blur();
     if (pane === "narrow") {
-      // A narrow pane (< 280px) folds the filter into "More actions"; the query stays applied and reopens.
-      await expect(search).toBeHidden();
-      await header.getByRole("button", { name: "More actions", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Search sessions", exact: true }).click();
+      // Keep the active field and query available when the pane narrows.
       await expect(search).toBeVisible();
+      await expect(search).toHaveValue("retained query");
+      await expect(header.getByRole("button", { name: "More actions", exact: true })).toBeVisible();
     }
     const bounds = (await header.boundingBox())!;
     const queryBounds = (await search.boundingBox())!;
@@ -943,9 +945,9 @@ test("expanded tool row and compact rail share tool order, including overflow", 
     expect(bounds.width).toBeGreaterThanOrEqual(28);
     rows.add(bounds.y);
   }
-  expect(rows.size).toBe(2);
-  await rail.evaluate((node) => {
-    node.style.width = "84px";
+  expect(rows.size).toBe(1);
+  const narrowRail = await page.addStyleTag({
+    content: '[data-side-pane="rail"] { width: 84px !important; }',
   });
   await expect(overflow).toBeVisible();
   await expect(overflow).toHaveAttribute("data-usage-guide-overflow", /rail-tasks/);
@@ -960,9 +962,8 @@ test("expanded tool row and compact rail share tool order, including overflow", 
   await expect(menu).toHaveCount(0);
   await expect(overflow).toBeFocused();
 
-  await rail.evaluate((node) => {
-    node.style.width = "360px";
-  });
+  await narrowRail.evaluate((style) => style.remove());
+  await page.addStyleTag({ content: '[data-side-pane="rail"] { width: 360px !important; }' });
   await expect(toolButtons).toHaveCount(canonical.length);
   await expect(overflow).toHaveCount(0);
   expect(await labels(toolButtons)).toEqual(canonical);
@@ -1557,17 +1558,13 @@ test("rail polish aligns sections and swaps row actions without losing identity"
         .locator('[data-project-group="product"] > [data-group-row] button[data-button-size="xs"]')
         .first();
       await expect(groupIcon).toHaveCSS("width", "24px");
-      const rail = page.locator('[data-side-pane="rail"]').first();
-      const originalWidth = await rail.evaluate((node) => (node as HTMLElement).style.width);
-      await rail.evaluate((node) => {
-        (node as HTMLElement).style.width = "128px";
+      const narrowRail = await page.addStyleTag({
+        content: '[data-side-pane="rail"] { width: 128px !important; }',
       });
       await expect(project).toHaveCSS("padding-inline-start", "0px");
       await expect(primary).toHaveCSS("padding-inline-start", "0px");
       await expect(primary).toHaveCSS("padding-inline-end", "0px");
-      await rail.evaluate((node, value) => {
-        (node as HTMLElement).style.width = value;
-      }, originalWidth);
+      await narrowRail.evaluate((style) => style.remove());
       await expect(project).toHaveCSS("padding-inline-start", "8px");
       const stats = project.locator("[data-project-git]");
       const options = project.locator("[data-project-options]");

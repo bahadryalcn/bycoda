@@ -244,6 +244,9 @@ export function useTranscriptFollow({
   );
 
   const jumpToBottom = useCallback(() => {
+    wheelHold.current = 0;
+    readerInput.current.until = 0;
+    readerInput.current.upTop = -Infinity;
     stickToBottom.current = true;
     distanceFromBottom.current = 0;
     setShowJump(false);
@@ -554,7 +557,7 @@ export function useTranscriptFollow({
       setShowJump(!isNearBottom(el));
     };
     const observer = new ResizeObserver(onResize);
-    observer.observe(inner);
+    observer.observe(inner, { box: "border-box" });
     observer.observe(el);
     onResize();
     return () => {

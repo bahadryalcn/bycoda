@@ -106,7 +106,8 @@ test("preserves appearance controls and supports keyboard navigation", async ({ 
   await page.keyboard.press("ArrowRight");
   const appearance = page.getByRole("dialog", { name: "Appearance", exact: true });
   await expect(appearance).toBeVisible();
-  await expect(appearance.getByRole("searchbox", { name: "Search project icons" })).toBeVisible();
+  await expect(appearance.getByText("Project icon", { exact: true })).toBeVisible();
+  await expect(appearance.getByRole("button", { name: "Change", exact: true })).toBeEnabled();
   await expect(appearance).toHaveAttribute("data-popover-side", "left");
   await page.keyboard.press("Escape");
   await expect(appearance).not.toBeVisible();

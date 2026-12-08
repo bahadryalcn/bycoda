@@ -36,6 +36,7 @@
   }
   .action {
     display: flex;
+    max-inline-size: 100%;
     flex-wrap: wrap;
     justify-content: center;
     gap: var(--space-3);

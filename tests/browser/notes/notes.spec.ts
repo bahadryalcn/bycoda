@@ -92,7 +92,7 @@ test("fills the note workspace and exposes each pane's remaining content", async
       .locator(".note-pane-scroll")
       .evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop),
   ).toBeLessThanOrEqual(2);
-  await expect(preview.getByRole("button", { name: "Add text", exact: true })).toBeInViewport();
+  await expect(preview.getByRole("textbox", { name: "Markdown document editor" })).toBeEditable();
   await page.getByRole("tab", { name: "Source", exact: true }).click();
   await expect(panes).toHaveCount(1);
   await page.getByRole("tab", { name: "Document", exact: true }).click();
@@ -464,17 +464,27 @@ test("groups and filters many notes, edits both panes, formats and saves preview
   await page.keyboard.type("\n\nSource input works.");
   await expect(page.locator("[data-note-preview]")).toContainText("Source input works.");
   await page.getByRole("tab", { name: "Document", exact: true }).click();
-  await page.locator("[data-note-preview] .note-preview-content").nth(1).click();
-  const block = page.locator(".note-active-block .cm-content");
-  await block.click();
-  await page.keyboard.press("ControlOrMeta+A");
-  await page.keyboard.type("Edited from preview");
-  await page.keyboard.press("ControlOrMeta+A");
-  await page.getByRole("button", { name: /^Bold/ }).click();
-  await page.getByRole("button", { name: "Read document", exact: true }).click();
-  await expect(page.locator('[data-note-preview] [data-streamdown="strong"]')).toHaveText(
-    "Edited from preview",
-  );
+  const documentEditor = page.getByRole("textbox", { name: "Markdown document editor" });
+  const paragraph = documentEditor.getByText("Source input works.", { exact: true });
+  await paragraph.evaluate((node) => {
+    (node.closest("[contenteditable]") as HTMLElement).focus();
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await page.keyboard.insertText("Edited from preview");
+  await documentEditor.getByText("Edited from preview", { exact: true }).evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+  });
+  await page.getByRole("button", { name: "Bold", exact: true }).click();
+  await expect(
+    documentEditor.locator("strong, b").filter({ hasText: "Edited from preview" }),
+  ).toHaveText("Edited from preview");
   await page.getByRole("tab", { name: "Split", exact: true }).click();
   await expect(source).toContainText("**Edited from preview**");
   await expect
@@ -708,15 +718,12 @@ test("compact notes refresh captures and tag filtering", async ({ page }) => {
       await page.screenshot({
         path: `temp/verification/notes-refresh/${theme}-${width}-document.png`,
       });
-      await page
-        .locator(".note-preview-content")
-        .filter({ hasText: "Write the launch summary here." })
-        .click();
-      await expect(page.locator(".note-active-block .cm-editor")).toBeVisible();
+      const editor = page.getByRole("textbox", { name: "Markdown document editor" });
+      await editor.getByText("Write the launch summary here.").click();
+      await expect(editor).toBeFocused();
       await page.screenshot({
         path: `temp/verification/notes-refresh/${theme}-${width}-editing.png`,
       });
-      await page.getByRole("button", { name: "Read document", exact: true }).click();
       // Tags are edited inline: "Add tag" reveals a focused input (with suggestions) and Escape folds it back.
       await page
         .locator(".note-detail-tags")
@@ -744,14 +751,14 @@ test("compact notes refresh captures and tag filtering", async ({ page }) => {
   }
 });
 
-test("exposes all formatting commands directly without an overflow menu", async ({ page }) => {
+test("exposes all source formatting commands directly without an overflow menu", async ({
+  page,
+}) => {
   await page.goto("/tests/browser/notes/notes.html");
   const toolbar = page.getByRole("toolbar", { name: "Markdown formatting", exact: true });
-  for (const mode of ["Document", "Source", "Split"]) {
+  for (const mode of ["Source", "Split"]) {
     await page.setViewportSize({ width: 1560, height: 900 });
     await page.getByRole("tab", { name: mode, exact: true }).click();
-    if (mode === "Document")
-      await page.locator("[data-note-preview] .note-preview-content").first().click();
     for (const width of [1280, 800]) {
       await page.setViewportSize({ width, height: 900 });
       for (const label of [
@@ -870,10 +877,13 @@ for (const { theme, width } of themeByWidth([800, 1280]))
       path: `temp/verification/notes-save-flow/empty-${theme}-${width}.png`,
     });
     await page.getByRole("button", { name: "New note", exact: true }).last().click();
-    const writingArea = page.getByRole("textbox", { name: "Note body", exact: true });
+    const writingArea = page.getByRole("textbox", {
+      name: "Markdown document editor",
+      exact: true,
+    });
     await expect(writingArea).toBeFocused();
     const bounds = await writingArea.boundingBox();
-    expect(bounds?.height).toBeGreaterThan(240);
+    expect(bounds?.height).toBeGreaterThan(220);
     await panel.getByRole("button", { name: "Add tag", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "Add note tag" })).toBeFocused();
     await writingArea.click({ position: { x: 36, y: 220 } });
@@ -902,7 +912,7 @@ test("new session note saves explicitly and leaves no false title recovery when 
   await page.goto("/tests/browser/notes/notes.html?panel&empty");
   await page.getByRole("button", { name: "New note", exact: true }).last().click();
   const panel = page.getByRole("complementary", { name: "Session notes" });
-  const editor = panel.getByRole("textbox", { name: "Note body", exact: true });
+  const editor = panel.getByRole("textbox", { name: "Markdown document editor", exact: true });
   await expect(editor).toBeFocused();
   await expect(panel.getByRole("button", { name: "Start writing" })).toHaveCount(0);
   const tags = panel.getByRole("textbox", { name: "Add note tag" });
