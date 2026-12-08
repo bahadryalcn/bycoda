@@ -33,7 +33,8 @@ export function hostMatrix(eventName, ref = "") {
   const full = isFullCrossOsEvent(eventName, ref);
   return [
     ...rows("ubuntu-latest", "all", 4),
-    ...(full ? rows("macos-latest", "integration", 2) : rows("macos-latest", "macos", 1)),
+    // Keep Apple Silicon coverage on a fixed runner image.
+    ...(full ? rows("macos-15", "integration", 2) : rows("macos-15", "macos", 1)),
     ...(full ? rows("windows-latest", "integration", 6) : rows("windows-latest", "windows", 3)),
   ];
 }
@@ -72,7 +73,7 @@ export const jobs = {
     variantsFor: hostVariantsFor,
     requiredFiles: ["temp/test-results/host-ci/results.json"],
   },
-  check: { gate: "native", variants: ["ubuntu-latest", "macos-latest", "windows-latest"] },
+  check: { gate: "native", variants: ["ubuntu-latest", "macos-15", "windows-latest"] },
   rpm: { gate: "rpm", variants: ["fedora:43", "almalinux:10"] },
   "rpm-clean-install": { gate: "rpm", variants: ["linux"] },
   scripts: {

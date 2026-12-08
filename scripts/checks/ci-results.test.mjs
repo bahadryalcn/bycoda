@@ -107,13 +107,13 @@ function passing(full = true, eventName = "push", ref = "") {
 
 const routineHost = [
   ...[1, 2, 3, 4].map((n) => `ubuntu-latest-${n}-of-4`),
-  "macos-latest-1-of-1",
+  "macos-15-1-of-1",
   ...[1, 2, 3].map((n) => `windows-latest-${n}-of-3`),
 ];
 const fullHost = [
   ...[1, 2, 3, 4].map((n) => `ubuntu-latest-${n}-of-4`),
-  "macos-latest-1-of-2",
-  "macos-latest-2-of-2",
+  "macos-15-1-of-2",
+  "macos-15-2-of-2",
   ...[1, 2, 3, 4, 5, 6].map((n) => `windows-latest-${n}-of-6`),
 ];
 const hostEvidence = (input) => input.evidence.filter((entry) => entry.job === "host");
@@ -160,7 +160,7 @@ test("routine PR/main events use platform-specific macOS/Windows shards; release
   ];
   assert.equal(evaluateResults(swappedRoutine).success, false);
   assert.throws(
-    () => validateEvidence({ ...hostEvidence(full)[0], variant: "macos-latest-2-of-1" }),
+    () => validateEvidence({ ...hostEvidence(full)[0], variant: "macos-15-2-of-1" }),
     /Unknown job variant/,
   );
 });
@@ -187,7 +187,7 @@ test("the workflow builds Host and Browser matrices from the rows whose evidence
           ? "all"
           : isFull
             ? "integration"
-            : row.os === "macos-latest"
+            : row.os === "macos-15"
               ? "macos"
               : "windows",
       );
