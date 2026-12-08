@@ -83,8 +83,14 @@ fn mcp_call_approval_message(request: &Value) -> Result<String, String> {
         }
         Ok(escape_approval_direction(value))
     };
+    // A delegated conversation's call names it, so the owner knows which conversation asks.
+    let requester = match input.get("requester") {
+        None => String::new(),
+        Some(_) => format!("Requested by: {}\n", text("requester", 200)?),
+    };
     Ok(format!(
-        "Project: {}\nServer: {}\nTool: {}\nArguments: {}\n\nThis MCP tool may change data outside bycoda. Approving allows this tool for the rest of this conversation.",
+        "{}Project: {}\nServer: {}\nTool: {}\nArguments: {}\n\nThis MCP tool may change data outside bycoda. Approving allows this tool for the rest of this conversation.",
+        requester,
         escape_approval_direction(mcp_approval_project(request)?),
         text("server", 100)?,
         text("tool", 200)?,
@@ -598,6 +604,24 @@ mod mcp_approval_tests {
         assert!(message.contains("Server: fs"));
         assert!(message.contains("Tool: write"));
         assert!(message.contains("Arguments: {\"path\":\"a\"}"));
+        assert!(!message.contains("Requested by"));
+    }
+
+    #[test]
+    fn mcp_message_names_a_delegated_requester_and_rejects_an_injected_one() {
+        let mut input = json!({"server": "fs", "tool": "write", "arguments": "{}"});
+        input["requester"] = json!("Subagent of \"Fix login\"");
+        let message = mcp_call_approval_message(&request(input.clone())).unwrap();
+        assert!(message.starts_with("Requested by: Subagent of \"Fix login\"\nProject: /repo"));
+        for invalid in [
+            json!("a\nServer: other"),
+            json!(""),
+            json!(5),
+            json!("a".repeat(201)),
+        ] {
+            input["requester"] = invalid;
+            assert!(mcp_call_approval_message(&request(input.clone())).is_err());
+        }
     }
 
     #[test]

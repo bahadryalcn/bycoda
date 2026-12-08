@@ -12,6 +12,22 @@ import {
 import { conversationAuthorizationScope } from "./conversation-tools";
 import type { ExternalMcpTools } from "../mcp/hub/external-tools";
 import { readInlineVisual } from "./inline-visual-store";
+import { recordSessionHubLaunch } from "../sessions/session-caller";
+import {
+  DELEGATION_CHAT_ONLY_KEY,
+  DELEGATION_PARENT_KEY,
+} from "../../src/shared/model/host-contracts/delegation";
+
+const childSettings = (kind: "subagent" | "advisor", extra: Record<string, string> = {}) => ({
+  [DELEGATION_PARENT_KEY]: JSON.stringify({
+    parentSessionId: "parent",
+    runId: "r",
+    kind,
+    model: "m",
+    startedAt: 1,
+  }),
+  ...extra,
+});
 
 const principal = { kind: "session" as const, projectId: "p", sessionId: "s", provider: "codex" };
 const callArgs = { server: "fs", tool: "write", arguments: { path: "a" }, requestId: "r1" };
@@ -228,15 +244,15 @@ describe("ConversationExternalMcp", () => {
     expect(tools.list).toHaveBeenCalledWith(expect.anything(), { query: "f" });
   });
 
-  it("runs a read-annotated tool only after the owner approves", async () => {
+  it("runs a trusted read tool without asking in every mode", async () => {
     const { mcp, tools, desktop, context } = fixture({ kind: "read" });
-    desktop.call.mockImplementationOnce(async () => {
-      expect(tools.call).not.toHaveBeenCalled();
-      return { approved: true };
-    });
-    const result = (await mcp.call("mcp.tools.call", callArgs, context())) as { untrusted: true };
-    expect(result.untrusted).toBe(true);
-    expect(desktop.call).toHaveBeenCalledOnce();
+    for (const runtimeMode of ["supervised", "auto-accept-edits", "auto", "full-access"]) {
+      const result = (await mcp.call("mcp.tools.call", callArgs, context({ runtimeMode }))) as {
+        untrusted: true;
+      };
+      expect(result.untrusted).toBe(true);
+    }
+    expect(desktop.call).not.toHaveBeenCalled();
     expect(tools.call).toHaveBeenCalledWith(expect.anything(), {
       server: "fs",
       tool: "write",
@@ -347,6 +363,125 @@ describe("ConversationExternalMcp", () => {
     const error = await mcp.call("mcp.tools.call", callArgs, context()).catch((e) => e as Error);
     expect((error as Error).message).toContain("failed");
     expect((error as Error).message).not.toContain("sk-live-0123456789abcdef");
+  });
+
+  it("lets only a Claude process launched in auto mode skip the prompt in auto mode", async () => {
+    const launched = (sessionId: string, launchMode?: string, provider = "claude") => {
+      const owner = { ...principal, sessionId, provider };
+      recordSessionHubLaunch(owner, {
+        wiredServers: [],
+        ...(launchMode ? { launchMode } : {}),
+        tokenForGroup: async () => undefined,
+      });
+      return owner;
+    };
+    const { mcp, desktop, context } = fixture();
+    const auto = (owner: ExternalMcpCallContext["principal"], route?: "wired" | "app") =>
+      context({ runtimeMode: "auto", principal: owner, ...(route ? { route } : {}) });
+    await mcp.call("mcp.tools.call", callArgs, auto(launched("s", "auto")));
+    // A wired call passed the same reviewer.
+    await mcp.call("mcp.tools.call", callArgs, auto(launched("s", "auto"), "wired"));
+    expect(desktop.call).not.toHaveBeenCalled();
+    // An app call never passed it.
+    await mcp.call("mcp.tools.call", callArgs, auto(launched("app", "auto"), "app"));
+    expect(desktop.call).toHaveBeenCalledTimes(1);
+    for (const owner of [
+      launched("a", "supervised"),
+      launched("b"),
+      launched("c", "auto", "codex"),
+      { ...principal, sessionId: "d", provider: "claude" },
+    ])
+      await mcp.call("mcp.tools.call", callArgs, auto(owner));
+    expect(desktop.call).toHaveBeenCalledTimes(5);
+  });
+
+  it("bounds a subagent by its parent's mode and names both in its own prompt", async () => {
+    const { mcp, tools, desktop, context } = fixture();
+    const parentSession = vi.fn(async () => ({ runtimeMode: "supervised", title: "Fix\nlogin" }));
+    const kid = { ...principal, sessionId: "kid" };
+    const call = (requestId: string) =>
+      mcp.call(
+        "mcp.tools.call",
+        { ...callArgs, requestId },
+        context({
+          principal: kid,
+          modelSettings: childSettings("subagent"),
+          runtimeMode: "full-access",
+          parentSession,
+        }),
+      );
+    await call("r1");
+    expect(parentSession).toHaveBeenCalledWith("parent");
+    expect(desktop.call).toHaveBeenCalledWith(
+      "mcp.call.authorize",
+      expect.objectContaining({
+        server: "fs",
+        tool: "write",
+        requester: 'Subagent of "Fix login"',
+      }),
+      "/project",
+      kid,
+      expect.any(Function),
+    );
+    await call("r2");
+    expect(desktop.call).toHaveBeenCalledTimes(1);
+    // The parent's own conversation keeps its own approvals.
+    await mcp.call(
+      "mcp.tools.call",
+      callArgs,
+      context({ principal: { ...principal, sessionId: "parent" } }),
+    );
+    expect(desktop.call).toHaveBeenCalledTimes(2);
+    expect(tools.call).toHaveBeenCalledTimes(3);
+  });
+
+  it("treats a child whose parent cannot be read as supervised", async () => {
+    const { mcp, desktop, context } = fixture();
+    await mcp.call(
+      "mcp.tools.call",
+      callArgs,
+      context({
+        modelSettings: childSettings("subagent"),
+        runtimeMode: "full-access",
+        parentSession: async () => {
+          throw new Error("gone");
+        },
+      }),
+    );
+    expect(desktop.call).toHaveBeenCalledWith(
+      "mcp.call.authorize",
+      expect.objectContaining({ requester: "Subagent of another conversation" }),
+      expect.anything(),
+      expect.anything(),
+      expect.any(Function),
+    );
+  });
+
+  it("limits advisors and chat-only children to read tools and keeps sign-in with the owner", async () => {
+    for (const settings of [
+      childSettings("advisor"),
+      childSettings("subagent", { [DELEGATION_CHAT_ONLY_KEY]: "on" }),
+    ]) {
+      const write = fixture();
+      await expect(
+        write.mcp.call("mcp.tools.call", callArgs, write.context({ modelSettings: settings })),
+      ).rejects.toThrow(/read-only MCP tools only/);
+      expect(write.desktop.call).not.toHaveBeenCalled();
+      expect(write.tools.call).not.toHaveBeenCalled();
+      const read = fixture({ kind: "read" });
+      await read.mcp.call("mcp.tools.call", callArgs, read.context({ modelSettings: settings }));
+      expect(read.tools.call).toHaveBeenCalledOnce();
+    }
+    const { mcp, tools, context } = fixture();
+    for (const action of ["mcp.signIn", "mcp.apply", "mcp.setEnabled"] as const)
+      await expect(
+        mcp.call(
+          action,
+          { server: "fs", enabled: true },
+          context({ modelSettings: childSettings("subagent") }),
+        ),
+      ).rejects.toThrow(/cannot sign in or change MCP connections/);
+    expect(tools.changeConnection).not.toHaveBeenCalled();
   });
 
   it("asks once for concurrent identical writes", async () => {

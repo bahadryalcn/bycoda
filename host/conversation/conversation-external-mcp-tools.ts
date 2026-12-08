@@ -12,6 +12,14 @@ import { DELEGATION_PARENT_KEY } from "../../src/shared/model/host-contracts/del
 import { sessionHubLaunch } from "../sessions/session-caller";
 import { storeInlineVisual } from "./inline-visual-store";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
+import {
+  CHILD_DENIED_MCP_ACTIONS,
+  mcpCallApproval,
+  mcpDelegation,
+  narrowerMode,
+  type McpCallRoute,
+  type McpDelegation,
+} from "../mcp/hub/approval-policy";
 
 /** On-demand access to the owner's external MCP servers; see feature-mcp. */
 const name = { type: "string", minLength: 1, maxLength: 100 };
@@ -108,6 +116,12 @@ export type ExternalMcpCallContext = {
   /** Read from the Host session row, never from tool input. */
   runtimeMode?: string;
   authorized: () => boolean | Promise<boolean>;
+  /** The route the call arrived on; the gateway when absent. */
+  route?: McpCallRoute;
+  /** The parent of a delegated child, read from the Host store: its mode bounds the child's. */
+  parentSession?: (
+    sessionId: string,
+  ) => Promise<{ runtimeMode?: string; title?: string } | undefined>;
 };
 
 const REVOKED = "Session authority revoked.";
@@ -133,6 +147,16 @@ export function formatExternalMcpResult(result: any) {
     ],
   };
 }
+/** Names a delegated child and its parent in the owner's prompt; the dialog refuses control text. */
+export function requesterLabel(delegation: McpDelegation, parentTitle: string | undefined) {
+  const role = delegation.kind === "advisor" ? "Advisor" : "Subagent";
+  const title = truncateGraphemes(
+    (parentTitle ?? "").replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim(),
+    120,
+  );
+  return title ? `${role} of "${title}"` : `${role} of another conversation`;
+}
+
 /** Errors can echo server output or credentials; keep them short and scrubbed. */
 const safe = (error: unknown) =>
   new Error(
@@ -159,6 +183,7 @@ export class ConversationExternalMcp {
     context: ExternalMcpCallContext,
   ): Promise<unknown> {
     const principal = context.principal;
+    const launch = sessionHubLaunch(context.principal);
     const ctx: Ctx = {
       // A thread keeps approvals and receipts apart per project scope.
       sessionId:
@@ -170,13 +195,26 @@ export class ConversationExternalMcp {
       cwd: context.cwd,
       modelSettings: context.modelSettings,
       runtimeMode: context.runtimeMode,
-      wiredServerNames: sessionHubLaunch(context.principal)?.wiredServers,
+      ...(launch?.launchMode ? { launchMode: launch.launchMode } : {}),
+      wiredServerNames: launch?.wiredServers,
       wiresHostedServers:
         principal.kind === "session" &&
         wiresHostedMcp(principal.provider, !!context.modelSettings?.[DELEGATION_PARENT_KEY]),
     };
     if (!(await context.authorized())) throw new Error(REVOKED);
     try {
+      const delegation =
+        principal.kind === "session" ? mcpDelegation(context.modelSettings) : undefined;
+      let requester: string | undefined;
+      if (delegation) {
+        if (CHILD_DENIED_MCP_ACTIONS.has(action))
+          throw new Error(
+            "A delegated conversation cannot sign in or change MCP connections. Ask the owner in the parent conversation.",
+          );
+        const parent = await this.parentOf(delegation, context);
+        ctx.runtimeMode = narrowerMode(context.runtimeMode, parent?.runtimeMode);
+        requester = requesterLabel(delegation, parent?.title);
+      }
       if (action === "mcp.list") {
         const result = await this.tools().connections(ctx);
         return await this.checked(context, result, (data) => ({
@@ -215,10 +253,16 @@ export class ConversationExternalMcp {
         });
         return await this.checked(context, result, untrusted);
       }
-      return await this.callTool(ctx, args, context);
+      return await this.callTool(ctx, args, context, delegation, requester);
     } catch (error) {
       throw safe(error);
     }
+  }
+
+  /** An unreadable parent bounds the child to Supervised. */
+  private async parentOf(delegation: McpDelegation, context: ExternalMcpCallContext) {
+    if (!delegation.parentSessionId || !context.parentSession) return undefined;
+    return await context.parentSession(delegation.parentSessionId).catch(() => undefined);
   }
 
   private async checked<T>(
@@ -234,13 +278,23 @@ export class ConversationExternalMcp {
     ctx: Ctx,
     args: Record<string, unknown>,
     context: ExternalMcpCallContext,
+    delegation: McpDelegation | undefined,
+    requester: string | undefined,
   ): Promise<unknown> {
     const server = String(args.server);
     const tool = String(args.tool);
-    // Resolve the tool in scope before approval. Upstream annotations cannot waive session approval.
-    await this.tools().classify(ctx, server, tool);
-    if (context.runtimeMode !== "full-access")
-      await this.requireApproval(ctx, server, tool, args, context);
+    // Resolve the tool in scope before approval. Only trusted, pinned read annotations count.
+    const access = await this.tools().classify(ctx, server, tool);
+    if (delegation?.readOnly && access !== "read")
+      throw new Error("This conversation can call read-only MCP tools only.");
+    const decision = mcpCallApproval({
+      mode: ctx.runtimeMode,
+      route: context.route ?? "gateway",
+      access,
+      provider: ctx.provider,
+      launchMode: ctx.launchMode,
+    });
+    if (decision === "ask") await this.requireApproval(ctx, server, tool, args, context, requester);
     if (!(await context.authorized())) throw new Error(REVOKED);
     const result = await this.tools().call(
       { ...ctx, mcpApps: this.dataDir !== undefined },
@@ -279,13 +333,15 @@ export class ConversationExternalMcp {
     tool: string,
     args: Record<string, unknown>,
     context: ExternalMcpCallContext,
+    requester: string | undefined,
   ) {
+    // Keyed by the calling session, so a child never reuses its parent's approvals.
     const key = `${server}\0${tool}`;
     if (this.approved.get(ctx.sessionId)?.has(key)) return;
     const flight = JSON.stringify([ctx.sessionId, key, args.arguments]);
     let pending = this.asking.get(flight);
     if (!pending) {
-      pending = this.ask(ctx, server, tool, args, context).finally(() =>
+      pending = this.ask(ctx, server, tool, args, context, requester).finally(() =>
         this.asking.delete(flight),
       );
       this.asking.set(flight, pending);
@@ -300,6 +356,7 @@ export class ConversationExternalMcp {
     tool: string,
     args: Record<string, unknown>,
     context: ExternalMcpCallContext,
+    requester: string | undefined,
   ): Promise<boolean> {
     const approved = await this.askOwner(
       "mcp.call.authorize",
@@ -307,6 +364,7 @@ export class ConversationExternalMcp {
         server,
         tool,
         arguments: scrubRuntimeLogText(JSON.stringify(args.arguments ?? {}), 2000),
+        ...(requester ? { requester } : {}),
       },
       context,
     );

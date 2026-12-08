@@ -161,6 +161,13 @@ export class McpToolCalls {
               modelSettings: session.modelSettings,
               runtimeMode: session.runtimeMode,
               authorized,
+              route: "wired",
+              parentSession: async (id) => {
+                const parent = await store.session(id);
+                // A parent is always in the child's project; anything else bounds the child.
+                if (parent.projectId !== projectId) return undefined;
+                return { runtimeMode: parent.session.runtimeMode, title: parent.session.title };
+              },
             },
           );
         },

@@ -168,7 +168,12 @@ export async function dispatchConversationTools(
                 (isPassiveManagedTool(tool) || tool.action === "agents.send"),
             )
           : undefined;
-      if (advisorCatalog && !advisorCatalog.some((tool) => tool.action === action))
+      // The MCP gateway itself limits an advisor to read tools (approval-policy.ts).
+      if (
+        advisorCatalog &&
+        !advisorCatalog.some((tool) => tool.action === action) &&
+        !isExternalMcpTool(action)
+      )
         throw new Error("Advisors can only read and message their parent.");
       if (role === "advisor" && action === "agents.send" && originalArgs.runId !== "parent")
         throw new Error("Advisors can message their parent only.");
@@ -407,6 +412,10 @@ export async function dispatchConversationTools(
           runtimeMode: own.runtimeMode,
           authorized: async () =>
             !!(await dependencies.conversationAccess.principalForToken(request.token)),
+          parentSession: async (id) => {
+            const { session } = await dependencies.featureMeta(id);
+            return { runtimeMode: session.runtimeMode, title: session.title };
+          },
         });
       } else if (isSecretTool(action))
         request.result = await dependencies.conversationSecrets.call(

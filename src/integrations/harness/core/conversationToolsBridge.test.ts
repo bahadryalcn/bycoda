@@ -9,6 +9,7 @@ import {
   conversationToolsSpawnArgs,
   externalMcpGeneration,
   hubPermissionScope,
+  hubServerScope,
 } from "./conversationToolsBridge";
 import { socialSpawnArgs } from "./socialBridge";
 
@@ -29,6 +30,41 @@ it("gets call permission from the Host and ignores an unscoped wrapper name", as
   expect(await hubPermissionScope("owner", "conversation_tools_call", input)).toBeUndefined();
   invoke.mockRejectedValueOnce(new Error("Authority revoked"));
   expect(await hubPermissionScope("owner", name, input)).toBeUndefined();
+});
+
+it("asks the Host whether an MCP tool or elicitation server is Hub-gated, never for built-ins", async () => {
+  invoke.mockClear();
+  invoke.mockResolvedValueOnce("host");
+  expect(await hubPermissionScope("s", "mcp__docs_v2__search", {})).toBe("host");
+  expect(invoke).toHaveBeenLastCalledWith("harness_hub_tool_scope", {
+    sessionId: "s",
+    toolName: "mcp__docs_v2__search",
+  });
+  invoke.mockResolvedValueOnce("host");
+  expect(await hubPermissionScope("s", "docs.v2:search", {})).toBe("host");
+  // An unexpected answer or a failed lookup keeps the provider's prompt.
+  invoke.mockResolvedValueOnce("allow");
+  expect(await hubPermissionScope("s", "mcp__docs__search", {})).toBeUndefined();
+  invoke.mockRejectedValueOnce(new Error("offline"));
+  expect(await hubPermissionScope("s", "mcp__docs__search", {})).toBeUndefined();
+  const calls = invoke.mock.calls.length;
+  for (const name of ["Bash", "Edit", "mcp__", "mcp__docs__", ":search"])
+    expect(hubPermissionScope("s", name, {})).toBeUndefined();
+  expect(invoke.mock.calls.length).toBe(calls);
+  invoke.mockResolvedValueOnce("host");
+  expect(await hubServerScope("s", "docs")).toBe("host");
+  expect(invoke).toHaveBeenLastCalledWith("harness_hub_tool_scope", {
+    sessionId: "s",
+    server: "docs",
+  });
+  // The gateway call relays a Host `host` answer as well.
+  invoke.mockResolvedValueOnce("host");
+  expect(
+    await hubPermissionScope("s", "mcp__bycoda-conversation__conversation_tools_call", {
+      id: "external:docs:search",
+      input: {},
+    }),
+  ).toBe("host");
 });
 
 it("checks exact server identity and separates pure describe from indexing", async () => {
@@ -104,39 +140,24 @@ describe("Provider conversation tool bridge", () => {
     ]);
   });
 
-  it("appends ext-mcp ACP stdio entries only for Bycoda-managed Hub-hosted servers", () => {
+  it("wires every Hub-hosted server as an ext-mcp ACP entry except ones the agent loads itself", () => {
+    const hosted = (name: string, sources: string[]) => ({
+      name,
+      codexName: name.replaceAll(".", "-"),
+      url: `http://127.0.0.1:4555/mcp/ext/${name}`,
+      kind: "http" as const,
+      sources,
+    });
     const withManaged = {
       ...bridge,
       externalMcp: {
+        native: { cursor: ["same-name"] },
         servers: [
-          {
-            name: "bycoda-linear-1234",
-            codexName: "bycoda-linear-1234",
-            url: "http://127.0.0.1:4555/mcp/ext/bycoda-linear-1234",
-            kind: "http" as const,
-            sources: ["bycoda"],
-          },
-          {
-            name: "bycoda-local-5678",
-            codexName: "bycoda-local-5678",
-            url: "http://127.0.0.1:4555/mcp/ext/bycoda-local-5678",
-            kind: "stdio" as const,
-            sources: ["bycoda-project"],
-          },
-          {
-            name: "inherited-stdio",
-            codexName: "inherited-stdio",
-            url: "http://127.0.0.1:4555/mcp/ext/inherited-stdio",
-            kind: "stdio" as const,
-            sources: ["user"],
-          },
-          {
-            name: "mixed-source",
-            codexName: "mixed-source",
-            url: "http://127.0.0.1:4555/mcp/ext/mixed-source",
-            kind: "http" as const,
-            sources: ["bycoda", "claude"],
-          },
+          hosted("bycoda-linear-1234", ["bycoda"]),
+          hosted("inherited.stdio", ["claude", "codex-project"]),
+          hosted("cursor-own", ["cursor"]),
+          hosted("cursor-repo", ["claude", "cursor-project"]),
+          hosted("same-name", ["claude"]),
           {
             name: "passthrough-http",
             codexName: "passthrough-http",
@@ -148,44 +169,46 @@ describe("Provider conversation tool bridge", () => {
               aliases: { claude: [], codex: [], opencode: [] },
             },
           },
-          {
-            name: "bycoda-social",
-            codexName: "bycoda-social",
-            url: "http://127.0.0.1:4555/mcp/ext/bycoda-social",
-            kind: "http" as const,
-            sources: ["bycoda"],
-          },
-          {
-            name: "empty-sources",
-            codexName: "empty-sources",
-            url: "http://127.0.0.1:4555/mcp/ext/empty-sources",
-            kind: "http" as const,
-            sources: [],
-          },
+          hosted("bycoda-social", ["bycoda"]),
+          hosted("empty-sources", []),
         ],
         disable: { claude: [], codex: [] },
       },
     };
-    expect(conversationToolsAcpServers(withManaged)).toEqual([
+    const names = (provider?: string) =>
+      conversationToolsAcpServers(withManaged, provider).map((server) => server.name);
+    const conversation = {
+      name: "bycoda-conversation",
+      command: bridge.command,
+      args: [...bridge.args, "conversation-mcp"],
+      env: [],
+    };
+    expect(conversationToolsAcpServers(withManaged, "grok")).toEqual([
+      conversation,
+      ...["bycoda-linear-1234", "inherited.stdio", "cursor-own", "cursor-repo", "same-name"].map(
+        (name) => ({
+          name,
+          command: bridge.command,
+          args: [...bridge.args, "ext-mcp", name],
+          env: [],
+        }),
+      ),
       {
-        name: "bycoda-conversation",
+        name: "empty-sources",
         command: bridge.command,
-        args: [...bridge.args, "conversation-mcp"],
-        env: [],
-      },
-      {
-        name: "bycoda-linear-1234",
-        command: bridge.command,
-        args: [...bridge.args, "ext-mcp", "bycoda-linear-1234"],
-        env: [],
-      },
-      {
-        name: "bycoda-local-5678",
-        command: bridge.command,
-        args: [...bridge.args, "ext-mcp", "bycoda-local-5678"],
+        args: [...bridge.args, "ext-mcp", "empty-sources"],
         env: [],
       },
     ]);
+    // Cursor loads its own and its repository's servers, and one of the same name.
+    expect(names("cursor")).toEqual([
+      "bycoda-conversation",
+      "bycoda-linear-1234",
+      "inherited.stdio",
+      "empty-sources",
+    ]);
+    // OpenCode gets the Hub servers through its inline configuration only.
+    expect(names("opencode")).toEqual(["bycoda-conversation"]);
   });
 
   it("clears cached bridge answers on demand and exposes externalMcpGeneration", async () => {

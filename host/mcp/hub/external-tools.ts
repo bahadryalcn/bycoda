@@ -15,6 +15,7 @@ import {
 } from "../../conversation/tool-schema-signature";
 import { scoreSearchDocument } from "../../conversation/tool-search";
 import { readAppView } from "./app-resource";
+import { mcpCallApproval, mcpToolAccess, ToolAccessPins } from "./approval-policy";
 import {
   INIT_PARAMS,
   MAX_HTTP_CACHE_ENTRIES,
@@ -55,6 +56,8 @@ export type ExternalMcpContext = {
   cwd?: string;
   modelSettings?: Readonly<Record<string, string>>;
   runtimeMode?: string;
+  /** Mode the session's provider process was launched with (Host launch record). */
+  launchMode?: string;
   wiresHostedServers?: boolean;
   wiredServerNames?: readonly string[];
   mcpApps?: boolean;
@@ -179,12 +182,6 @@ type Tool = {
   annotations?: Record<string, unknown>;
 };
 
-/** A tool runs without owner approval only when its server marks it read-only and not destructive. */
-const toolAccess = (tool: Tool | undefined): "read" | "write" =>
-  tool?.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true
-    ? "read"
-    : "write";
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 const baseSession = (sessionId: string) => sessionId.replace(/#\d+$/, "");
@@ -241,6 +238,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   >();
   private readonly httpPeeks = new Map<string, HubPeek>();
   private readonly indexing = new Map<string, Promise<HubPeek>>();
+  private readonly pins = new ToolAccessPins();
   /** Also forwards wired sessions' requests to the http connections the Hub hosts. */
   readonly http: McpHttpClient;
 
@@ -554,7 +552,16 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   /** Discovery reads metadata only. The model must explicitly describe a connection to index it. */
   async managedCatalog(ctx: ExternalMcpContext, readOnly: boolean, indexId?: string) {
     const { defs, cwd } = await this.visible(ctx);
-    const requiresOwnerApproval = !readOnly && ctx.runtimeMode !== "full-access";
+    // The same policy the call applies, so the catalog never promises a call without a prompt.
+    const requiresOwnerApproval = (access: "read" | "write") =>
+      !readOnly &&
+      mcpCallApproval({
+        mode: ctx.runtimeMode,
+        route: "gateway",
+        access,
+        provider: ctx.provider,
+        launchMode: ctx.launchMode,
+      }) === "ask";
     const policy =
       ctx.wiresHostedServers && !ctx.wiredServerNames
         ? await this.options.hub.loadingPolicy()
@@ -582,7 +589,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
           const seen = new Set<string>();
           const tools = sanitized.flatMap((tool, index) => {
             // Read grant visibility uses the annotation from the unredacted definition.
-            const access = toolAccess(discovered[index]);
+            const access = this.access(ctx, def, discovered[index]);
             if (
               (readOnly && access !== "read") ||
               !tool.name ||
@@ -592,7 +599,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
             )
               return [];
             seen.add(tool.name);
-            return [managedExternalTool(def.name, tool, access, requiresOwnerApproval)];
+            return [managedExternalTool(def.name, tool, access, requiresOwnerApproval(access))];
           });
           return { ...connection, indexed: !!peek, tools };
         } catch {
@@ -619,7 +626,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     const peek = (await this.options.hub.redactDiscovery?.(cwd, rawPeek)) ?? rawPeek;
     const tools = asTools(peek.tools);
     // Access classification uses unredacted annotations so redaction cannot downgrade write checks.
-    const accessByIndex = rawTools.map((item) => toolAccess(item));
+    const accessByIndex = rawTools.map((item) => this.access(ctx, def, item));
     if (input.tool !== undefined) {
       const idx = rawTools.findIndex((item) => item.name === input.tool);
       const tool = idx >= 0 ? tools[idx] : undefined;
@@ -691,7 +698,18 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   async classify(ctx: ExternalMcpContext, server: string, tool: string): Promise<"read" | "write"> {
     const { def, cwd } = await this.find(ctx, server);
     const peek = await this.snapshot(ctx, def, cwd);
-    return toolAccess(asTools(peek.tools).find((item) => item.name === tool));
+    return this.access(
+      ctx,
+      def,
+      asTools(peek.tools).find((item) => item.name === tool),
+    );
+  }
+
+  /** Trusted read annotations only, pinned to the first classification this session saw. */
+  private access(ctx: ExternalMcpContext, def: InventoryDefinition, tool: Tool | undefined) {
+    if (!tool) return "write" as const;
+    const access = mcpToolAccess(tool.annotations, def.sources);
+    return this.pins.pin(baseSession(ctx.sessionId), def.name, tool.name, access);
   }
 
   async call(

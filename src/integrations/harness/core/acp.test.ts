@@ -91,6 +91,65 @@ it("selects one-time permission only for Host-verified Hub reads", async () => {
   expect(original).toHaveBeenLastCalledWith(3, method, titleOnly, undefined);
   expect(mocks.respond).toHaveBeenCalledTimes(1);
 });
+
+it("allows a Host-gated MCP call without the agent's prompt only outside plan turns", async () => {
+  const original = vi.fn();
+  let planning = true;
+  new AcpClient(
+    createChildProcessHandle("session"),
+    { onRequest: original },
+    { provider: "cursor", hostGated: () => !planning },
+  );
+  const { onRequest } = mocks.captureHandlers.mock.calls[0][0];
+  const method = "session/request_permission";
+  const params = {
+    options: [{ kind: "allow_once", optionId: "once" }],
+    toolCall: { name: "linear.app:create_issue", rawInput: { title: "x" } },
+  };
+  mocks.hubScope.mockResolvedValue("host");
+  await onRequest(1, method, params);
+  expect(mocks.hubScope).toHaveBeenLastCalledWith("session", "linear.app:create_issue", {
+    title: "x",
+  });
+  expect(original).toHaveBeenCalledExactlyOnceWith(1, method, params, undefined);
+  planning = false;
+  await onRequest(2, method, params);
+  expect(mocks.respond).toHaveBeenCalledExactlyOnceWith(2, {
+    outcome: { outcome: "selected", optionId: "once" },
+  });
+  // An agent without the option keeps the plain path; one without a gate never auto-allows.
+  new AcpClient(createChildProcessHandle("other"), { onRequest: original });
+  await mocks.captureHandlers.mock.calls[1][0].onRequest(3, method, params);
+  expect(original).toHaveBeenLastCalledWith(3, method, params, undefined);
+  expect(mocks.respond).toHaveBeenCalledTimes(1);
+});
+
+it("does not wire Hub servers again for an agent that loads them itself", async () => {
+  mocks.conversationBridge.mockResolvedValue({
+    command: "host",
+    args: ["host.mjs"],
+    externalMcp: {
+      servers: [
+        { name: "docs", codexName: "docs", url: "u", kind: "http", sources: ["claude"] },
+        { name: "own", codexName: "own", url: "u", kind: "http", sources: ["grok"] },
+      ],
+      disable: { claude: [], codex: [] },
+    },
+  });
+  mocks.bridge.mockResolvedValue(null);
+  const names = async (provider?: string) => {
+    mocks.request.mockClear();
+    await new AcpClient(createChildProcessHandle("s"), {}, { provider }).request("session/new", {
+      cwd: "/repo",
+      mcpServers: [],
+    });
+    const sent = mocks.request.mock.calls[0][1] as { mcpServers: { name: string }[] };
+    return sent.mcpServers.map((server) => server.name);
+  };
+  expect(await names("grok")).toEqual(["bycoda-conversation", "docs"]);
+  expect(await names("opencode")).toEqual(["bycoda-conversation"]);
+  expect(await names()).toEqual(["bycoda-conversation", "docs", "own"]);
+});
 describe("Shared social access for all ACP providers", () => {
   it.each(["session/new", "session/load", "session/resume", "session/fork"])(
     "injects Conversation Tools metadata for %s without replacing existing servers",

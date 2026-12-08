@@ -1740,7 +1740,8 @@ async function handleEvent(live: Live, event: Record<string, unknown>): Promise<
           )();
           break;
         }
-        if (live.runtimeMode === "full-access") {
+        // Full access, or an MCP call the Host's own approval policy gates.
+        if (live.runtimeMode === "full-access" || hubScope === "host") {
           await nativeOutputSink(outputWork, () => live.client.replyPermission(id, "once"))();
           break;
         }

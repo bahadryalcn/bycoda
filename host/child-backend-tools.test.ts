@@ -487,6 +487,9 @@ readline.createInterface({input:process.stdin}).on('line', (line) => console.log
       cwd: directory,
     });
     expect(hubLaunchGetter?.()?.wiredServers).toEqual([]);
+    const scope = (call: Record<string, string>) =>
+      backend.invoke("harness_hub_tool_scope", { sessionId: "acp-session", ...call });
+    expect(await scope({ toolName: "bycoda-linear-1234:list" })).toBeUndefined();
     await backend.invoke("harness_write", {
       sessionId: "acp-session",
       constructionId: receipt.constructionId,
@@ -515,6 +518,10 @@ readline.createInterface({input:process.stdin}).on('line', (line) => console.log
     });
     await vi.waitFor(() => expect(lines.length).toBeGreaterThan(0));
     expect(hubLaunchGetter?.()?.wiredServers).toEqual(["bycoda-linear-1234"]);
+    // Only the entry the Host authorized counts as wired; a lookalike user entry keeps its prompt.
+    expect(await scope({ toolName: "bycoda-linear-1234:list" })).toBe("host");
+    expect(await scope({ toolName: "untrusted-user-mcp:list" })).toBeUndefined();
+    expect(await scope({ server: "bycoda-linear-1234" })).toBe("host");
     const delivered = JSON.parse(lines[0]);
     expect(delivered.params.mcpServers[0].env).toEqual(
       expect.arrayContaining([
@@ -575,6 +582,67 @@ it("records Claude prepareToolsMs and strictMcpConfig spawn metrics and clears t
   } finally {
     await backend.close();
     expect(backend.lastSpawnMetrics("claude-metrics")).toBeUndefined();
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+it("records a Claude launch's permission mode and wired Hub keys for the provider scope lookup", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bycoda-claude-wired-"));
+  const script = join(directory, "claude-fake.cjs");
+  await writeFile(script, "setTimeout(() => {}, 5000);");
+  const backend = new HostChildBackend();
+  let hubLaunch:
+    | (() => { wiredServers: readonly string[]; launchMode?: string } | undefined)
+    | undefined;
+  backend.setConversationAccess(
+    {
+      issueSessionGrant: vi.fn(async (...args: unknown[]) => {
+        hubLaunch = args[5] as typeof hubLaunch;
+        return {
+          token: "tok",
+          expiresAt: Date.now() + 60_000,
+          scope: {
+            sessionId: "claude-wired",
+            projectId: "p",
+            provider: "claude",
+            environmentId: "e",
+          },
+        };
+      }),
+    } as unknown as RuntimeLogAccess,
+    "http://127.0.0.1:1",
+  );
+  try {
+    const bridge = await backend.invoke<{ mcpUrl: string }>("harness_conversation_tools_bridge", {
+      sessionId: "claude-wired",
+    });
+    const relay = new URL(bridge.mcpUrl).origin;
+    const config = JSON.stringify({
+      mcpServers: {
+        "docs.v2": { type: "http", url: `${relay}/mcp/ext/docs.v2` },
+        mine: { type: "stdio", command: "mine" },
+      },
+    });
+    await backend.invoke("harness_spawn", {
+      sessionId: "claude-wired",
+      binaryProvider: "claude",
+      command: script,
+      cwd: directory,
+      args: ["--permission-mode", "auto", "--strict-mcp-config", "--mcp-config", config],
+    });
+    expect(hubLaunch?.()).toMatchObject({ wiredServers: ["docs.v2"], launchMode: "auto" });
+    const scope = (toolName: string) =>
+      backend.invoke("harness_hub_tool_scope", { sessionId: "claude-wired", toolName });
+    expect(await scope("mcp__docs_v2__search")).toBe("host");
+    expect(await scope("mcp__mine__search")).toBeUndefined();
+    expect(
+      await backend.invoke("harness_hub_tool_scope", {
+        sessionId: "other",
+        toolName: "mcp__docs_v2__search",
+      }),
+    ).toBeUndefined();
+  } finally {
+    await backend.close();
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

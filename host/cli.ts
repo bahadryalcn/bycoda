@@ -647,7 +647,6 @@ Connect another computer using an SSH forward to the loopback port.`);
     await import("../src/integrations/harness/core/conversationToolsBridge");
   const { McpHub } = await import("./mcp/hub/hub");
   const { memberMcpHub } = await import("./mcp/hub/member-hub");
-  const { crewMcpServers } = await import("./crews/crew-native-tools");
   const mcpHub = new McpHub({
     dataDir: dirname(store.attachmentDir),
     projectCwd: async (id) => (await store.project(id).catch(() => undefined))?.cwd,
@@ -669,7 +668,7 @@ Connect another computer using an SSH forward to the loopback port.`);
         if (error instanceof Error && /not found/i.test(error.message)) return undefined;
         throw error;
       });
-      return crewMcpServers(found?.session.modelSettings);
+      return found?.session.modelSettings;
     }),
   );
   let cleanup = async () => {

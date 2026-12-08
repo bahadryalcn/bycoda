@@ -65,6 +65,16 @@ export function formatPublication(
       disable[alias.provider].add(alias.name);
     }
   }
+  // Names an ACP agent loads from its own configuration: a Hub entry of the same name would clash.
+  const native = new Map<string, Set<string>>();
+  for (const { def } of connections)
+    for (const alias of def.aliases)
+      if (
+        alias.provider !== "claude" &&
+        alias.provider !== "codex" &&
+        alias.provider !== "opencode"
+      )
+        native.set(alias.provider, (native.get(alias.provider) ?? new Set()).add(alias.name));
   return {
     generation,
     servers,
@@ -73,6 +83,7 @@ export function formatPublication(
       codex: [...disable.codex],
       opencode: [...disable.opencode],
     },
+    native: Object.fromEntries([...native].map(([provider, names]) => [provider, [...names]])),
   };
 }
 

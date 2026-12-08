@@ -1,5 +1,10 @@
-import { DELEGATION_PARENT_KEY } from "../../../src/shared/model/host-contracts/delegation";
 import { crewMcpServers } from "../../crews/crew-native-tools";
+import {
+  CHILD_DENIED_MCP_ACTIONS,
+  mcpDelegation,
+  narrowerMode,
+  type McpDelegation,
+} from "../hub/approval-policy";
 import { agentToolAllowed, type AgentRole } from "../../delegation/tools";
 import {
   createManagedToolCatalog,
@@ -182,7 +187,8 @@ export class McpGrantScope {
     return undefined;
   }
 
-  /** A wired `/mcp/ext` server stays within the session's project, crew allowlist and launch. */
+  /** A wired `/mcp/ext` server stays within the session's project, crew allowlist and launch.
+   * A delegated child's launch carries only its parent's wired servers (member-hub.ts). */
   async allowServer(
     sessionId: string,
     projectId: string | undefined,
@@ -192,7 +198,6 @@ export class McpGrantScope {
     const session = await this.options.store.session(sessionId).catch(() => undefined);
     if (!session || session.projectId !== projectId) return false;
     const settings = session.session.modelSettings;
-    if (settings?.[DELEGATION_PARENT_KEY]) return false;
     const allow = crewMcpServers(settings);
     if (allow && !allow.includes(name)) return false;
     return sessionHubLaunch(principal)?.wiredServers.includes(name) === true;
@@ -217,6 +222,7 @@ export class McpGrantScope {
         ? await this.options.agentRole(roleSession.sessionId)
         : "owner";
     const profile = crewToolProfileOf(session?.modelSettings);
+    const delegation = sessionId ? mcpDelegation(session?.modelSettings) : undefined;
     const devicesEnabled = !sessionId || (await readAgentDevicesEnabled(this.options.store));
     const catalog = [...identities].flatMap(([group, identity]) => {
       if (!identity) return [];
@@ -229,6 +235,7 @@ export class McpGrantScope {
           const { action } = entry;
           if (hubInternalActions.has(action) || isExternalMcpTool(action)) return false;
           if (group !== "conversation") return true;
+          if (delegation && CHILD_DENIED_MCP_ACTIONS.has(action)) return false;
           if (!devicesEnabled && action.startsWith("devices.")) return false;
           if (principal?.kind === "assistant-thread") return assistantThreadToolAllowed(action);
           return (
@@ -247,27 +254,42 @@ export class McpGrantScope {
     const grant = conversation?.grant;
     let context: ExternalMcpContext | undefined;
     const projectId = principal?.projectId ?? grant?.projectId ?? roleSession?.projectId;
+    // Advisors and other reviewer children see read tools only, like an external read grant.
+    const readOnly = !!grant || role === "advisor" || !!delegation?.readOnly;
     if (
       includeExternal &&
       projectId &&
-      ((sessionId && role !== "advisor" && crewToolAllowed(profile, "mcp.tools.call")) ||
+      ((sessionId && crewToolAllowed(profile, "mcp.tools.call")) ||
         grant?.scopes.hub?.includes("read"))
     ) {
+      const launch = principal ? sessionHubLaunch(principal) : undefined;
       context = {
         projectId,
         sessionId: sessionId ?? `external_${grant!.id}`,
         provider: principal?.provider,
         cwd: (await this.options.store.project(projectId)).cwd,
         modelSettings: session?.modelSettings,
-        runtimeMode: session?.runtimeMode,
-        wiredServerNames: principal ? (sessionHubLaunch(principal)?.wiredServers ?? []) : [],
+        runtimeMode: delegation
+          ? narrowerMode(session?.runtimeMode, await this.parentMode(delegation, projectId))
+          : session?.runtimeMode,
+        ...(launch?.launchMode ? { launchMode: launch.launchMode } : {}),
+        wiredServerNames: principal ? (launch?.wiredServers ?? []) : [],
       };
     }
     const external = context
-      ? await hubGatewayTools(this.options.hub).managedCatalog(context, !!grant, indexId)
+      ? await hubGatewayTools(this.options.hub).managedCatalog(context, readOnly, indexId)
       : { tools: [], connections: [] };
     if (indexId && !context)
       throw new Error("Unknown MCP connection. Use conversation_tools_search.");
     return { tools: [...catalog, ...external.tools], connections: external.connections, projectId };
+  }
+
+  /** The parent's mode bounds a child's; an unreadable parent bounds it to Supervised. */
+  private async parentMode(delegation: McpDelegation, projectId: string) {
+    if (!delegation.parentSessionId) return undefined;
+    const parent = await this.options.store
+      .session(delegation.parentSessionId)
+      .catch(() => undefined);
+    return parent?.projectId === projectId ? parent.session.runtimeMode : undefined;
   }
 }

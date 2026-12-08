@@ -345,7 +345,10 @@ async function ensureStartedLive(input: SendTurnInput): Promise<Live> {
     if (startingByThread.get(input.sessionId) !== startup)
       throw new Error("Provider startup cancelled");
     const handlers: AcpHandlers = {};
-    const acp = new AcpClient(handle, handlers);
+    const acp = new AcpClient(handle, handlers, {
+      provider: "fx",
+      hostGated: () => liveRef.current?.planning === false,
+    });
     startup.acp = acp;
     const liveRef: { current: Live | null } = { current: null };
     const muteGate = { current: false };

@@ -42,6 +42,7 @@ import { DelegationStore } from "../delegation/store";
 import { McpHub } from "./hub/hub";
 import { inventoryFiles } from "./hub/inventory-sources";
 import { withCrewTools } from "../crews/crew-identity";
+import { CHILD_DENIED_MCP_ACTIONS } from "./hub/approval-policy";
 
 const cleanup: (() => Promise<void>)[] = [];
 const routedAction = (action: string) =>
@@ -334,7 +335,7 @@ it("requires owner authority and an exact Host project for native MCP configurat
   ).toEqual({ connections: [], warnings: [], nativeConfigAvailable: false });
 });
 
-it("scopes the gateway and treats upstream read annotations as unverified", async () => {
+it("scopes the gateway and runs a Hub-managed read tool without asking in every mode", async () => {
   const s = await setup();
   const fixture = fileURLToPath(
     new URL("./hub/fixtures/annotated-mcp-server.mjs", import.meta.url),
@@ -392,11 +393,23 @@ it("scopes the gateway and treats upstream read annotations as unverified", asyn
   });
   const supervisedGrant = await s.server.conversationAccess.issueSessionGrant(supervised.sessionId);
   const description = await s.hub(supervisedGrant.token, HUB_DESCRIBE, { ids: [readId] });
+  // The owner chose this connection, so its read annotation counts and no desktop is needed.
   expect(JSON.parse(description.body.result.structuredContent.data.content).tools).toMatchObject([
-    { id: readId, authorization: { legacyScope: "read", requirement: "native-owner-approval" } },
+    { id: readId, authorization: { legacyScope: "read", requirement: "existing-host-gates" } },
   ]);
-  const unapprovedRead = await s.hub(supervisedGrant.token, HUB_CALL, { id: readId, input: {} });
-  expect(unapprovedRead.body.result).toMatchObject({
+  const supervisedRead = await s.hub(supervisedGrant.token, HUB_CALL, {
+    id: readId,
+    input: {},
+    requestId: "s1",
+  });
+  expect(supervisedRead.body.result.isError).not.toBe(true);
+  expect(supervisedRead.body.result.content[0].text).toContain("ok:");
+  const supervisedWrite = await s.hub(supervisedGrant.token, HUB_CALL, {
+    id: `${connection}:mutate`,
+    input: {},
+    requestId: "s2",
+  });
+  expect(supervisedWrite.body.result).toMatchObject({
     isError: true,
     content: [
       { type: "text", text: expect.stringContaining("owner approval needs the bycoda desktop") },
@@ -705,6 +718,8 @@ it.each(["parent", "store child", "settings child", "settings grandchild", "advi
         .filter(
           ({ action }) =>
             sessionAction(action, devicesEnabled) &&
+            // A linked child never signs in or changes MCP connections.
+            !(kind.startsWith("settings") && CHILD_DENIED_MCP_ACTIONS.has(action)) &&
             (action.startsWith("agents.")
               ? expected.includes(action)
               : kind !== "advisor" || passive.has(`conversation:${action}`)),
@@ -1736,4 +1751,97 @@ describe("Streamable HTTP MCP", () => {
     });
     expect(oversized).toBe(413);
   });
+});
+
+it("lets a delegated child call its parent's wired server under the parent's mode and its own approval", async () => {
+  const s = await setup();
+  const endpoint = "https://mcp.example.test/child-wired";
+  const nativeFetch = globalThis.fetch;
+  const upstreamCall = vi.fn();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
+    if (address !== endpoint) return nativeFetch(address, init);
+    if (init?.method === "DELETE") return new Response(null, { status: 204 });
+    const message = JSON.parse(String(init?.body));
+    const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+    if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (message.method === "initialize")
+      return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
+    if (message.method === "tools/list")
+      return reply({ tools: [{ name: "update", inputSchema: { type: "object" } }] });
+    upstreamCall(message.params);
+    return reply({ content: [{ type: "text", text: "done" }] });
+  });
+  await s.rpc("mcp.hub.servers", {
+    action: "add",
+    name: "child-wired",
+    projectId: s.project.id,
+    config: { url: endpoint },
+  });
+  const inventory = await s.rpc("mcp.hub.loading.get", { projectId: s.project.id });
+  const name: string = inventory.body.result.inventory.find(
+    (row: { managed?: { name: string } }) => row.managed?.name === "child-wired",
+  ).name;
+  const create = (commandId: string, runtimeMode: string, modelSettings = {}) =>
+    s.engine.command({
+      type: "create",
+      workspaceMode: "current",
+      commandId,
+      projectId: s.project.id,
+      harness: "codex",
+      model: "fixture",
+      runtimeMode,
+      modelSettings,
+    });
+  const parent = await create("wired-parent", "supervised");
+  const link = (kind: string) => ({
+    delegationParent: JSON.stringify({
+      parentSessionId: parent.sessionId,
+      runId: "run",
+      kind,
+      model: "fixture",
+      startedAt: 1,
+    }),
+  });
+  const wiredToken = async (sessionId: string) =>
+    (
+      await s.server.conversationAccess.issueSessionGrant(
+        sessionId,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => ({ wiredServers: [name], tokenForGroup: async () => undefined }),
+      )
+    ).token;
+  const approve = vi
+    .spyOn(ConversationDesktopRelay.prototype, "call")
+    .mockResolvedValue({ approved: true });
+  const call = async (token: string) =>
+    (await s.send(token, "tools/call", { name: "update", arguments: {} }, `/mcp/ext/${name}`)).body
+      .result;
+
+  // A Full access child of a Supervised parent still asks, naming itself as the requester.
+  const child = await create("wired-child", "full-access", link("subagent"));
+  const childToken = await wiredToken(child.sessionId);
+  expect((await call(childToken)).isError).toBe(false);
+  expect(approve).toHaveBeenCalledWith(
+    "mcp.call.authorize",
+    expect.objectContaining({
+      server: name,
+      tool: "update",
+      requester: expect.stringMatching(/^Subagent of /),
+    }),
+    s.project.cwd,
+    expect.objectContaining({ sessionId: child.sessionId }),
+    expect.any(Function),
+  );
+  expect(upstreamCall).toHaveBeenCalledOnce();
+
+  // An advisor reviews: a write is refused before any prompt.
+  const advisor = await create("wired-advisor", "full-access", link("advisor"));
+  const refused = await call(await wiredToken(advisor.sessionId));
+  expect(refused.isError).toBe(true);
+  expect(refused.content[0].text).toContain("read-only MCP tools only");
+  expect(approve).toHaveBeenCalledOnce();
+  expect(upstreamCall).toHaveBeenCalledOnce();
 });
