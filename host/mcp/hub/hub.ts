@@ -28,7 +28,7 @@ import {
   projectMcpAccount,
   ProjectMcpCredentials,
 } from "./project-credentials";
-import { readRssBytes } from "./rss";
+import { HubMemoryWatch } from "./rss";
 import {
   inventoryFiles,
   placeholdersResolve,
@@ -40,7 +40,6 @@ import { formatPublication, isProjectScopedDefinition } from "./publication";
 
 type Rpc = Record<string, any>;
 
-const RSS_SAMPLE_MS = 10_000;
 /** The describe call is on the session spawn path; the web side re-fetches a hub-less answer. */
 export const EXTERNAL_MCP_WAIT_MS = 1_000;
 /** A served publication is refreshed in the background once it is this old. */
@@ -62,6 +61,12 @@ export type HubOptions = {
   idleMs?: Partial<Record<McpSharing, number>>;
   requestTimeoutMs?: number;
   stopGraceMs?: number;
+  /** A child over this resident memory on two consecutive samples is stopped. Defaults to `MEMORY_LIMIT_BYTES` (rss.ts). */
+  memoryLimitBytes?: number;
+  /** Test seam. Defaults to `RSS_SAMPLE_MS` (rss.ts). */
+  rssSampleMs?: number;
+  /** Test seam. Defaults to one OS query through `readRssBytes` (rss.ts). */
+  readRss?: (pids: number[]) => Promise<Map<number, number>>;
   /** User config files; defaults to the host user's own Claude and Codex files. */
   files?: InventoryFiles;
   /** Provider-account profile dirs; defaults to discovery on this Host. */
@@ -125,14 +130,13 @@ export class McpHub {
   private readonly adopted: AdoptedMcpServers;
   private readonly scan: McpInventory["scan"];
   private readonly connectionResets = new Set<() => void>();
-  private rss = new Map<number, number>();
-  private rssSampledAt = 0;
-  private rssSampling?: Promise<void>;
+  private readonly memory: HubMemoryWatch;
 
   constructor(private readonly options: HubOptions) {
     this.cacheStore = new HubCacheStore(options.dataDir);
     this.now = options.now ?? Date.now;
     this.capacity = new HubCapacity(this.children, options, this.now);
+    this.memory = new HubMemoryWatch(this.children, options, this.now);
     const discovered = new McpInventory(
       options.files ?? inventoryFiles(),
       Date.now,
@@ -535,6 +539,7 @@ export class McpHub {
             this.saveCache(cacheKey, await this.redactDiscovery(cwd, cache)),
           beforeStart: (starting, waitSignal) => this.capacity.reserve(starting, waitSignal),
           onCapacityChange: () => this.capacity.wake(),
+          onSpawn: () => this.memory.watch(),
         });
         this.children.set(key, child);
       }
@@ -671,9 +676,9 @@ export class McpHub {
     return cwd && this.discoveryRedactor ? await this.discoveryRedactor(cwd, value) : value;
   }
 
-  /** Sampling is bounded to one OS query per 10 s and never blocks the caller. */
+  /** Resident memory is the memory watch's last sample (one OS query per 10 s while a child
+   * runs), so reading status never waits on the OS. */
   async status() {
-    if (this.now() - this.rssSampledAt >= RSS_SAMPLE_MS) this.sampleRss();
     const running = [...this.children.values()].filter((child) => child.proc);
     const definitions = await this.inventory();
     return {
@@ -683,19 +688,22 @@ export class McpHub {
         const pid = child.proc?.pid;
         return {
           name: child.name,
-          scope:
-            child.scopeKey === "shared"
-              ? "shared"
-              : child.scopeKey.startsWith("project:")
-                ? "project"
-                : "session",
+          scope: scopeOf(child),
           pid,
-          rssBytes: pid !== undefined ? (this.rss.get(pid) ?? null) : null,
+          rssBytes: this.memory.rssOf(pid),
           pending: child.pendingCount,
           startedAt: child.startedAt ?? null,
         };
       }),
-      rssSampledAt: this.rssSampledAt || null,
+      rssSampledAt: this.memory.sampledAt || null,
+      memoryLimitBytes: this.memory.limitBytes,
+      /** Children stopped for staying over the limit; each restarts on its next call. */
+      memoryStops: this.memory.stops().map(({ child, rssBytes, at }) => ({
+        name: child.name,
+        scope: scopeOf(child),
+        rssBytes,
+        at,
+      })),
       inventory: {
         servers: definitions.length,
         stdio: definitions.filter((def) => def.kind === "stdio").length,
@@ -704,20 +712,6 @@ export class McpHub {
           .length,
       },
     };
-  }
-
-  private sampleRss(): void {
-    this.rssSampling ??= (async () => {
-      const pids = [...this.children.values()].flatMap((child) =>
-        child.proc?.pid !== undefined ? [child.proc.pid] : [],
-      );
-      this.rss = await readRssBytes(pids);
-      this.rssSampledAt = this.now();
-    })()
-      .catch(() => undefined)
-      .finally(() => {
-        this.rssSampling = undefined;
-      });
   }
 
   /**
@@ -918,6 +912,7 @@ export class McpHub {
     for (const reset of this.connectionResets) reset();
     // Waiters must not spawn after shutdown.
     this.capacity.close();
+    this.memory.close();
     const stopped = [...this.children.values(), ...this.released].map((child) =>
       child.stopForShutdown(),
     );
@@ -947,6 +942,13 @@ function launchKey(
     .digest("hex")
     .slice(0, 10);
 }
+
+const scopeOf = (child: McpChild) =>
+  child.scopeKey === "shared"
+    ? "shared"
+    : child.scopeKey.startsWith("project:")
+      ? "project"
+      : "session";
 
 const effectiveLaunchCwd = (def: InventoryDefinition, cwd?: string) =>
   def.cwd ?? (sharingOf(def) !== "shared" && cwd ? cwd : homedir());

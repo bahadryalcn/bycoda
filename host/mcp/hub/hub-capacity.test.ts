@@ -319,3 +319,91 @@ describe("MCP hub capacity", () => {
     expect(alive(pid)).toBe(false);
   });
 });
+
+describe("MCP hub memory limit", () => {
+  /** Fake OS query: every running child reads `bytes(sample)`, numbered from 1. */
+  const memoryReader = (bytes: (sample: number) => number) => {
+    const reader = {
+      samples: 0,
+      readRss: async (pids: number[]) => {
+        const value = bytes(++reader.samples);
+        return new Map(pids.map((pid) => [pid, value]));
+      },
+    };
+    return reader;
+  };
+
+  it("stops a child over the limit on two samples, fails its call with the reason and reports it", async () => {
+    const dir = tempDir();
+    let over = false;
+    const reader = memoryReader(() => (over ? 5_000 : 100));
+    const hub = hubWith(dir, [definition("fake-a", dir)], {
+      memoryLimitBytes: 1024,
+      rssSampleMs: 20,
+      readRss: reader.readRss,
+    });
+    const busy = hub.serve("fake-a", "s1", tool("hold"));
+    // Handshaken means the held call is in flight.
+    await until(async () => typeof (await hub.status()).children[0]?.startedAt === "number");
+    const [firstPid] = pids(dir, "fake-a");
+    const before = reader.samples;
+    over = true;
+
+    expect((await busy)?.error?.message).toBe(
+      "fake-a MCP request failed: fake-a MCP server stopped: exceeded the 1 KB memory limit",
+    );
+    expect(reader.samples - before).toBe(2);
+    await until(() => !alive(firstPid));
+    const status = await hub.status();
+    expect(status.running).toBe(0);
+    expect(status.memoryLimitBytes).toBe(1024);
+    expect(status.memoryStops).toEqual([
+      { name: "fake-a", scope: "session", rssBytes: 5_000, at: expect.any(Number) },
+    ]);
+    // With no process left the watch takes no further samples.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(reader.samples - before).toBe(2);
+
+    // Like an idle stop, the next call starts a fresh process.
+    over = false;
+    const again = await hub.serve("fake-a", "s1", tool("echo", { text: "again" }));
+    expect(again?.result.content[0].text).toMatch(/^again:\d+$/);
+    expect(pids(dir, "fake-a")).toHaveLength(2);
+    expect((await hub.status()).memoryStops).toHaveLength(1);
+  });
+
+  it("keeps a child whose memory crosses the limit on single samples only", async () => {
+    const dir = tempDir();
+    const reader = memoryReader((sample) => (sample % 2 ? 5_000 : 100));
+    const hub = hubWith(dir, [definition("fake-a", dir)], {
+      memoryLimitBytes: 1024,
+      rssSampleMs: 20,
+      readRss: reader.readRss,
+    });
+    await hub.serve("fake-a", "s1", tool("echo", { text: "a" }));
+    await until(() => reader.samples >= 5);
+
+    const status = await hub.status();
+    expect(status.running).toBe(1);
+    expect(status.memoryStops).toEqual([]);
+    expect(pids(dir, "fake-a")).toHaveLength(1);
+  });
+
+  it("keeps a child under the default 2 GiB limit and reports its sampled memory", async () => {
+    const dir = tempDir();
+    const reader = memoryReader(() => 100);
+    const hub = hubWith(dir, [definition("fake-a", dir)], {
+      rssSampleMs: 20,
+      readRss: reader.readRss,
+    });
+    await hub.serve("fake-a", "s1", tool("echo", { text: "a" }));
+    await until(() => reader.samples >= 3);
+
+    const status = await hub.status();
+    expect(status.memoryLimitBytes).toBe(2 * 1024 ** 3);
+    expect(status.running).toBe(1);
+    expect(status.children[0].rssBytes).toBe(100);
+    expect(status.rssSampledAt).toEqual(expect.any(Number));
+    expect(status.memoryStops).toEqual([]);
+  });
+});
