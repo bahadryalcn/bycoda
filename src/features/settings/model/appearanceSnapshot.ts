@@ -44,7 +44,9 @@ import {
   loadCrewSceneEnabled,
   loadCrewTheme,
   loadTabAnimationsEnabled,
+  loadWorkingMascot,
   type CrewTheme,
+  type WorkingMascot,
 } from "./settings";
 import { APPEARANCE_CHOICES, APPEARANCE_RANGES } from "./themeRanges";
 import { loadUiScale } from "./uiScale";
@@ -105,6 +107,7 @@ export type AppearanceSnapshot = {
   };
   motion?: {
     crewTheme?: CrewTheme;
+    workingMascot?: WorkingMascot;
     showCrew?: boolean;
     crewGrowth?: boolean;
     /** Only an explicit choice. Without one, applying the look leaves the owner's setting alone. */
@@ -156,6 +159,7 @@ export function captureAppearanceSnapshot(): AppearanceSnapshot {
     },
     motion: {
       crewTheme: loadCrewTheme(),
+      workingMascot: loadWorkingMascot(),
       showCrew: loadCrewSceneEnabled(),
       crewGrowth: loadCrewGrowthEnabled(),
       ...(motionChoice === undefined ? {} : { motionChoice }),
@@ -258,6 +262,7 @@ export function normalizeAppearanceSnapshot(input: unknown): AppearanceSnapshot 
   if (isRecord(raw.motion)) {
     const motion = {
       crewTheme: choice(APPEARANCE_CHOICES.crewTheme, raw.motion.crewTheme),
+      workingMascot: choice(APPEARANCE_CHOICES.workingMascot, raw.motion.workingMascot),
       showCrew: flag(raw.motion.showCrew),
       crewGrowth: flag(raw.motion.crewGrowth),
       tabAnimations: flag(raw.motion.tabAnimations),

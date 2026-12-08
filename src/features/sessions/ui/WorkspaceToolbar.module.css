@@ -16,8 +16,9 @@
   display: none;
 }
 
-/* The tools fold before the location truncates or New session loses its label. */
-@container workspace-pane (inline-size < 460px) {
+/* Keep Search, Filter and Layout inline until the pane hits the narrow 280px threshold.
+   New session already folds its label to icon-only at 26rem (416px), freeing room first. */
+@container workspace-pane (inline-size < 280px) {
   .inline {
     display: none;
   }

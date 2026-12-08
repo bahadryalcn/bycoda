@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useT } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
-import { projectKey, projectName, sameProjectPath } from "../../../shared/lib/paths";
+import { projectKey, sameProjectPath } from "../../../shared/lib/paths";
 import { StandaloneChat } from "../../../shared/ui/icons";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal } from "../../../shared/ui/Modal";
@@ -17,11 +17,9 @@ import { type RecentProject } from "../model/recents";
 import { projectDisplayNameFrom, useProjectLabels } from "../model/projectNames";
 import { PROJECT_WINDOW_THRESHOLD, ProjectOptionIcon } from "./ProjectOptionIcon";
 import {
-  resolveTabGroupColor,
-  resolveTabGroupMascot,
+  resolveExplicitTabGroupColor,
   useTabGroupColors,
   useTabGroupCustomColors,
-  useTabGroupMascots,
 } from "../../workspace/model/tabGroups";
 
 /** Sentinel cwd for a session without a project; see `useNewSessionActions`. */
@@ -65,18 +63,16 @@ export function NewSessionProjectDialog({
   const labels = useProjectLabels();
   const colors = useTabGroupColors();
   const customColors = useTabGroupCustomColors();
-  const mascots = useTabGroupMascots();
   const places = useProjectPlaces(projects.map(({ path }) => path));
   const choices = [
     {
       value: NO_PROJECT_CWD,
-      title: t("No project"),
+      title: t("Standalone chats"),
       icon: <StandaloneChat className="icon-sm" />,
       disabled: busy,
     },
     ...projects.map(({ path }) => {
       const key = projectKey(path);
-      const seed = projectName(path);
       const title = projectDisplayNameFrom(path, labels);
       const parsed = parseRemotePath(path);
       const place = places.placeOf(path);
@@ -95,10 +91,9 @@ export function NewSessionProjectDialog({
         icon: (
           <ProjectOptionIcon
             project={key}
-            seed={seed}
+            seed={title}
             logos={logos}
-            mascot={resolveTabGroupMascot(key, mascots)}
-            color={resolveTabGroupColor(key, colors, customColors, seed)}
+            color={resolveExplicitTabGroupColor(key, colors, customColors)}
           />
         ),
         disabled: busy,
@@ -127,7 +122,7 @@ export function NewSessionProjectDialog({
     loop: true,
     resetKey: query,
   });
-  // The "No project" option is always listed, so an empty list only means the
+  // The "Standalone chats" option is always listed, so an empty list only means the
   // query matched nothing; "No projects yet" would be false here.
   return (
     <Modal

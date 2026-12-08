@@ -34,7 +34,6 @@ import { minimalSetup } from "codemirror";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useColorScheme } from "../../../shared/hooks/useColorScheme";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
-import { isLightScheme } from "../../settings/public/appearance";
 import { loadAutosave, loadFormatOnSave, subscribeAutosave } from "../../settings/public/settings";
 import { formatProjectText } from "../../../shared/lib/format";
 import {
@@ -236,6 +235,7 @@ function StandardCodeMirrorEditor({
   onOpenFile,
   formatOnSave = true,
   toolbarTarget,
+  surfaceTheme,
 }: {
   path: string;
   cwd: string;
@@ -279,6 +279,8 @@ function StandardCodeMirrorEditor({
    * join; a `null` slot is still mounting. Undefined keeps the editor's own row.
    */
   toolbarTarget?: { stat: HTMLElement | null; nav: HTMLElement | null };
+  /** Optional per-file light/dark override so syntax highlighting follows the surface toggle. */
+  surfaceTheme?: "light" | "dark";
 }) {
   useLocale();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -324,6 +326,9 @@ function StandardCodeMirrorEditor({
   const carryRef = retainedState ?? localCarryRef;
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const colorScheme = useColorScheme();
+  const effectiveScheme = surfaceTheme ?? colorScheme;
+  const effectiveSchemeRef = useRef(effectiveScheme);
+  effectiveSchemeRef.current = effectiveScheme;
   const diffLayout = useResponsiveDiffLayout(hostRef);
   // Keep the editable result in the conflict-aware editor. Sources use their own
   // read-only panes; resolving the last block must not rebuild the result as a diff.
@@ -758,7 +763,7 @@ function StandardCodeMirrorEditor({
       EditorView.lineWrapping,
       editorWrappedIndent,
       language.of([]),
-      editorScheme.of(schemeExtensions(isLightScheme() ? "light" : "dark")),
+      editorScheme.of(schemeExtensions(effectiveSchemeRef.current)),
       editorReadability(path),
       editorTyping(path),
       editorAutocomplete,
@@ -912,7 +917,7 @@ function StandardCodeMirrorEditor({
           EditorView.lineWrapping,
           editorWrappedIndent,
           language.of([]),
-          editorScheme.of(schemeExtensions(isLightScheme() ? "light" : "dark")),
+          editorScheme.of(schemeExtensions(effectiveSchemeRef.current)),
         ],
         stage: () => onStageGitRef.current,
       });
@@ -1076,13 +1081,13 @@ function StandardCodeMirrorEditor({
 
   useEffect(() => {
     const reconfigure = {
-      effects: editorScheme.reconfigure(schemeExtensions(colorScheme)),
+      effects: editorScheme.reconfigure(schemeExtensions(effectiveScheme)),
     };
     applyExternalEditorUpdate(captureObserverRef.current, () => {
       viewRef.current?.dispatch(reconfigure);
       leftViewRef.current?.dispatch(reconfigure);
     });
-  }, [colorScheme]);
+  }, [effectiveScheme]);
 
   useEffect(() => {
     const view = viewRef.current;
@@ -1430,6 +1435,7 @@ function StandardCodeMirrorEditor({
         <ConflictLayoutFrame path={path} sources={conflictSources}>
           <div
             ref={hostRef}
+            dir="ltr"
             data-diff-layout={diffLayout ?? "inline"}
             data-editor-shown={shown}
             className="relative min-h-0 min-w-0 flex-1"

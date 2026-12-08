@@ -15,10 +15,10 @@ it("has no links when the portal is not configured", () => {
 
 it("builds the portal pages from the configured origin", () => {
   vi.stubEnv("VITE_BYCODA_ACCOUNT_PORTAL_URL", "https://portal.example.test/ignored/");
-  expect(securityUrl()).toBe("https://portal.example.test/security");
-  expect(deleteAccountUrl()).toBe("https://portal.example.test/delete");
-  expect(exportDataUrl()).toBe("https://portal.example.test/export");
-  expect(accountWebUrl()).toBe("https://portal.example.test/");
+  expect(securityUrl()).toBe("https://portal.example.test/security?lang=en");
+  expect(deleteAccountUrl()).toBe("https://portal.example.test/delete?lang=en");
+  expect(exportDataUrl()).toBe("https://portal.example.test/export?lang=en");
+  expect(accountWebUrl()).toBe("https://portal.example.test/?lang=en");
 });
 
 it("rejects insecure or malformed portal origins", () => {
@@ -27,5 +27,5 @@ it("rejects insecure or malformed portal origins", () => {
     expect(securityUrl(), bad).toBeNull();
   }
   vi.stubEnv("VITE_BYCODA_ACCOUNT_PORTAL_URL", "http://127.0.0.1:5000");
-  expect(securityUrl()).toBe("http://127.0.0.1:5000/security");
+  expect(securityUrl()).toBe("http://127.0.0.1:5000/security?lang=en");
 });

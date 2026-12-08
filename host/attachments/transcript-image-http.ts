@@ -18,6 +18,18 @@ export const TRANSCRIPT_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
   "image/svg+xml",
 ]);
 
+/** Safe MIME allowlist for streamed session attachments (non-SVG images or raw octet-stream). */
+export const SESSION_ATTACHMENT_STREAM_MIME_TYPES: ReadonlySet<string> = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "image/bmp",
+  "image/x-icon",
+  "application/octet-stream",
+]);
+
 export const TRANSCRIPT_IMAGE_ROUTE_PREFIX = "/transcript-image/";
 export const TRANSCRIPT_IMAGE_PATH_PATTERN = /^\/transcript-image\/([A-Za-z0-9_-]{32,128})$/;
 
@@ -27,9 +39,11 @@ const DEFAULT_MAX_GRANTS = 256;
 
 export interface TranscriptImageGrant {
   readonly grantId: string;
+  readonly kind: "path" | "attachment";
   readonly principalId: string;
   readonly sessionId: string;
   readonly rawPath: string;
+  readonly attachmentId?: string;
   readonly resolvedPath: string;
   readonly version: string;
   readonly size: number;
@@ -76,26 +90,48 @@ export class TranscriptImageGrants {
     this.timer.unref();
   }
 
-  issue(input: {
-    principalId: string;
-    sessionId: string;
-    rawPath: string;
-    resolvedPath: string;
-    version: string;
-    size: number;
-    mimeType: string;
-  }): IssuedTranscriptImageGrant | undefined {
+  issue(
+    input:
+      | {
+          kind?: "path";
+          principalId: string;
+          sessionId: string;
+          rawPath: string;
+          resolvedPath: string;
+          version: string;
+          size: number;
+          mimeType: string;
+        }
+      | {
+          kind: "attachment";
+          principalId: string;
+          sessionId: string;
+          attachmentId: string;
+          resolvedPath: string;
+          version: string;
+          size: number;
+          mimeType: string;
+        },
+  ): IssuedTranscriptImageGrant | undefined {
+    const kind = input.kind ?? "path";
+    const rawPath = kind === "path" ? (input as { rawPath: string }).rawPath : "";
+    const attachmentId =
+      kind === "attachment" ? (input as { attachmentId: string }).attachmentId : undefined;
+    const allowedMime =
+      kind === "attachment"
+        ? SESSION_ATTACHMENT_STREAM_MIME_TYPES.has(input.mimeType)
+        : TRANSCRIPT_IMAGE_MIME_TYPES.has(input.mimeType);
     if (
       this.closed ||
       !input.principalId ||
       !input.sessionId ||
-      !input.rawPath ||
+      (kind === "path" ? !rawPath : !attachmentId) ||
       !input.resolvedPath ||
       !input.version ||
       !Number.isSafeInteger(input.size) ||
       input.size <= 0 ||
       input.size > MAX_REMOTE_ATTACHMENT_BYTES ||
-      !TRANSCRIPT_IMAGE_MIME_TYPES.has(input.mimeType)
+      !allowedMime
     ) {
       return undefined;
     }
@@ -104,10 +140,12 @@ export class TranscriptImageGrants {
     const expiresAt = now + this.ttlMs;
     for (const existing of this.grants.values()) {
       if (
+        existing.kind === kind &&
         existing.principalId === input.principalId &&
         existing.sessionId === input.sessionId &&
         existing.resolvedPath === input.resolvedPath &&
-        existing.rawPath === input.rawPath &&
+        existing.rawPath === rawPath &&
+        existing.attachmentId === attachmentId &&
         existing.version === input.version &&
         existing.size === input.size &&
         existing.mimeType === input.mimeType
@@ -132,9 +170,11 @@ export class TranscriptImageGrants {
     const grantId = randomBytes(32).toString("base64url");
     this.grants.set(grantId, {
       grantId,
+      kind,
       principalId: input.principalId,
       sessionId: input.sessionId,
-      rawPath: input.rawPath,
+      rawPath,
+      ...(attachmentId ? { attachmentId } : {}),
       resolvedPath: input.resolvedPath,
       version: input.version,
       size: input.size,
@@ -294,7 +334,12 @@ export function createTranscriptImageHandler(options: {
         return true;
       }
       const grant = options.grants.lookup(principal, grantId);
-      if (!grant || !TRANSCRIPT_IMAGE_MIME_TYPES.has(grant.mimeType)) {
+      const validMime =
+        grant &&
+        (grant.kind === "attachment"
+          ? SESSION_ATTACHMENT_STREAM_MIME_TYPES.has(grant.mimeType)
+          : TRANSCRIPT_IMAGE_MIME_TYPES.has(grant.mimeType));
+      if (!grant || !validMime) {
         response.writeHead(404).end();
         return true;
       }
@@ -307,7 +352,18 @@ export function createTranscriptImageHandler(options: {
         response.writeHead(404).end();
         return true;
       }
-      if (!transcriptNamesPath(session.session.blocks, grant.rawPath)) {
+      const stillInSession =
+        grant.kind === "attachment"
+          ? Boolean(
+              grant.attachmentId &&
+              session.session.blocks.some(
+                (block) =>
+                  (block.id === grant.attachmentId && block.image) ||
+                  block.attachments?.some((file) => file.id === grant.attachmentId),
+              ),
+            )
+          : transcriptNamesPath(session.session.blocks, grant.rawPath);
+      if (!stillInSession) {
         options.grants.delete(grantId);
         response.writeHead(404).end();
         return true;

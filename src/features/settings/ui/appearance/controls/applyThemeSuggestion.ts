@@ -14,6 +14,7 @@ import {
   saveCrewTheme,
   saveStreamingTextMode,
   saveTabAnimationsEnabled,
+  saveWorkingMascot,
 } from "../../../model/settings";
 import { resolveImageTuning, resolveThemeTypography } from "../../../model/themeSuggestionFields";
 import { ensureAccentContrast, type ThemeSuggestion } from "../../../model/themeSuggestions";
@@ -27,11 +28,13 @@ import type { AppearanceSettings } from "../../useAppearanceSettings";
 /** Preference fields a suggestion sets, merged into the record in one write. */
 function preferenceChanges(
   suggestion: ThemeSuggestion,
-  currentCodeSize: number,
+  currentPreferences: AppearancePreferences,
+  includeImageLayer: boolean,
 ): Partial<AppearancePreferences> {
   const { interface: ui } = suggestion;
   const type =
-    suggestion.typography && resolveThemeTypography(suggestion.typography, currentCodeSize);
+    suggestion.typography &&
+    resolveThemeTypography(suggestion.typography, currentPreferences.codeSize);
   const changes: Partial<AppearancePreferences> = {
     ...(suggestion.canvas ? { canvasBackground: suggestion.canvas } : {}),
     ...(suggestion.interfaceFont ? { interfaceFont: suggestion.interfaceFont } : {}),
@@ -51,7 +54,11 @@ function preferenceChanges(
   if (type?.terminalLineHeight !== undefined) changes.terminalLineHeight = type.terminalLineHeight;
   if (ui?.contrast !== undefined) changes.contrast = ui.contrast;
   if (ui?.surfaceContrast !== undefined) changes.surfaceContrast = ui.surfaceContrast;
-  if (ui?.accentReadability) changes.accentReadability = ui.accentReadability;
+  if (
+    ui?.accentReadability &&
+    !(currentPreferences.accentReadability === "strong" && ui.accentReadability === "auto")
+  )
+    changes.accentReadability = ui.accentReadability;
   const chat = suggestion.chat;
   if (chat?.width) changes.chatWidth = chat.width;
   if (chat?.wordWrap !== undefined) changes.wordWrap = chat.wordWrap;
@@ -69,7 +76,8 @@ function preferenceChanges(
     const tone = chat?.[field];
     if (tone) changes[field] = tone;
   }
-  if (suggestion.image?.layer !== undefined) changes.chatBackgroundLayer = suggestion.image.layer;
+  if (includeImageLayer && suggestion.image?.layer !== undefined)
+    changes.chatBackgroundLayer = suggestion.image.layer;
   return changes;
 }
 
@@ -79,7 +87,7 @@ function applyInterface(
 ) {
   if (ui.uiScale !== undefined) appearance.onUiScale(ui.uiScale);
   if (ui.diffPalette) appearance.onDiffPalette(ui.diffPalette);
-  if (ui.glassBlur !== undefined) saveGlassBlur(ui.glassBlur);
+  if (ui.glassBlur !== undefined) saveGlassBlur(ui.glassBlur === "theme" ? null : ui.glassBlur);
   const row = {
     ...(ui.rowDensity ? { density: ui.rowDensity } : {}),
     ...(ui.showModel !== undefined ? { showModel: ui.showModel } : {}),
@@ -88,6 +96,7 @@ function applyInterface(
   if (Object.keys(row).length > 0) updateSessionListDisplay(row);
   const scrollbar = {
     ...(ui.scrollbarColor ? { color: ui.scrollbarColor } : {}),
+    ...(ui.scrollbarCustomColor ? { customColor: ui.scrollbarCustomColor } : {}),
     ...(ui.scrollbarSize ? { size: ui.scrollbarSize } : {}),
     ...(ui.scrollbarVisibility ? { visibility: ui.scrollbarVisibility } : {}),
     ...(ui.scrollbarStrength !== undefined ? { strength: ui.scrollbarStrength } : {}),
@@ -130,7 +139,7 @@ function applyBackground(
     appearance.onNewThreadBackgroundEffect(background.newThreadEffect);
 }
 
-/** Scope, opacity per view and blur of the chat background image. */
+/** Scope, opacity per view, blur and readability veil of the chat background image. */
 export function applyImageTuning(
   appearance: AppearanceSettings,
   image: NonNullable<ThemeSuggestion["image"]>,
@@ -140,6 +149,8 @@ export function applyImageTuning(
   if (image.sessionOpacity !== undefined)
     appearance.onChatBackgroundSessionOpacity(image.sessionOpacity);
   if (image.blur !== undefined) appearance.onChatBackgroundBlur(image.blur);
+  if (image.layer !== undefined && appearance.preferences)
+    appearance.onPreferences({ ...appearance.preferences, chatBackgroundLayer: image.layer });
 }
 
 /** Applied after a drawn image is in place: disables live scenes and tunes image readability. */
@@ -163,7 +174,7 @@ export function applyThemeSuggestion(
   appearance.onTint(suggestion.hue, suggestion.saturation);
   appearance.onAccentColor(ensureAccentContrast(suggestion.accent));
   if (suggestion.darkLightness !== undefined) appearance.onDarkLightness(suggestion.darkLightness);
-  const preferences = preferenceChanges(suggestion, appearance.preferences.codeSize);
+  const preferences = preferenceChanges(suggestion, appearance.preferences, !deferImageTuning);
   if (Object.keys(preferences).length > 0)
     appearance.onPreferences({ ...appearance.preferences, ...preferences });
   // A suggestion is a whole new look: without its own gradient, the previous look's gradient
@@ -204,6 +215,7 @@ export function applyThemeSuggestion(
   if (suggestion.image && !deferImageTuning) applyImageTuning(appearance, suggestion.image);
   const motion = suggestion.motion;
   if (motion?.crewTheme) saveCrewTheme(motion.crewTheme);
+  if (motion?.workingMascot) saveWorkingMascot(motion.workingMascot);
   if (motion?.showCrew !== undefined) saveCrewSceneEnabled(motion.showCrew);
   if (motion?.crewGrowth !== undefined) saveCrewGrowthEnabled(motion.crewGrowth);
   if (motion?.decorative !== undefined) saveDecorativeMotionEnabled(motion.decorative);

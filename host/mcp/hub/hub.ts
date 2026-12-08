@@ -640,7 +640,13 @@ export class McpHub {
     for (const reset of this.connectionResets) reset();
     this.generation++;
     this.publications.clear();
+    this.userPublications.clear();
     this.publishing.clear();
+    if (this.warmOrigin && !this.closing) {
+      const origin = this.warmOrigin;
+      // oxlint-disable-next-line bycoda/handled-background-promise -- refreshPublication swallows its own failures
+      void this.refreshPublication([origin, ""].join("\n"), origin, undefined);
+    }
   }
 
   refreshConfiguration(): void {
@@ -836,24 +842,21 @@ export class McpHub {
 
   /** What the app publishes to the harness. Launch details and credentials never leave the host. */
   async publication(endpoint: string, cwd?: string) {
-    // Every `[mcp_servers.*]` table, including disabled ones, is a name Codex already owns.
-    // A session's account is not known here, so each candidate config is considered.
-    const codexSets = await this.codexSets(cwd);
-    const codexNames = new Set(codexSets.flatMap((set) => [...set]));
-    const policy = await this.loadingPolicy();
-    const connections = await Promise.all(
-      (await this.inventory(cwd, true)).map(async (def) => {
-        const credential = await this.projectCredentialsFor(cwd, def);
-        return {
-          def,
-          enabled: def.profile?.enabled !== false,
-          hosted: await this.hubConnects(def, cwd),
-          // A project's own account must never fall back to a provider's global copy.
-          projectAccount:
-            !!cwd && (credential?.scope === "project" || (await this.oauthProjectScoped(def, cwd))),
-        };
-      }),
-    );
+    return (await this.publicationSnapshot(endpoint, cwd)).value;
+  }
+
+  private formatPublication(
+    endpoint: string,
+    connections: {
+      def: InventoryDefinition;
+      enabled: boolean;
+      hosted: boolean;
+      projectAccount: boolean;
+    }[],
+    codexSets: Set<string>[],
+    codexNames: ReadonlySet<string>,
+    policy: McpLoadingPolicy,
+  ) {
     // A hosted connection is served by the Hub under its own address, so launch details and
     // credentials stay here: on demand through the conversation tools, or wired into the
     // session when the loading policy says so. An http connection the Hub cannot reach itself
@@ -911,18 +914,79 @@ export class McpHub {
     };
   }
 
+  private async publicationSnapshot(endpoint: string, cwd?: string) {
+    // Every `[mcp_servers.*]` table, including disabled ones, is a name Codex already owns.
+    // A session's account is not known here, so each candidate config is considered.
+    const codexSets = await this.codexSets(cwd);
+    const codexNames = new Set(codexSets.flatMap((set) => [...set]));
+    const policy = await this.loadingPolicy();
+    const connections = await Promise.all(
+      (await this.inventory(cwd, true)).map(async (def) => {
+        const credential = await this.projectCredentialsFor(cwd, def);
+        return {
+          def,
+          enabled: def.profile?.enabled !== false,
+          hosted: await this.hubConnects(def, cwd),
+          // A project's own account must never fall back to a provider's global copy.
+          projectAccount:
+            !!cwd && (credential?.scope === "project" || (await this.oauthProjectScoped(def, cwd))),
+        };
+      }),
+    );
+    const value = this.formatPublication(endpoint, connections, codexSets, codexNames, policy);
+    if (!cwd) return { value, userScope: value };
+    const userConnections = await Promise.all(
+      connections
+        .filter(({ def }) => !isProjectScopedDefinition(def))
+        .map(async ({ def, enabled, hosted, projectAccount }) => {
+          const userSources = def.sources.filter((source) => !source.endsWith("-project"));
+          return {
+            def: {
+              ...def,
+              sources: userSources.length ? userSources : def.sources,
+              aliases: def.aliases.filter((alias) => alias.scope !== "project"),
+            },
+            enabled,
+            hosted: projectAccount ? await this.hubConnects(def, undefined) : hosted,
+            projectAccount: false,
+          };
+        }),
+    );
+    const userScope = this.formatPublication(
+      endpoint,
+      userConnections,
+      codexSets,
+      codexNames,
+      policy,
+    );
+    return { value, userScope };
+  }
+
   /** Published hub fragments by relay origin and project, refreshed off the request path. */
   private readonly publications = new Map<string, { value: unknown; at: number }>();
+  /** Latest user-scope publication per relay origin, used as an instant fallback for cold projects. */
+  private readonly userPublications = new Map<
+    string,
+    { value: unknown; at: number; exact: boolean }
+  >();
   private readonly publishing = new Map<string, Promise<unknown>>();
+  private warmOrigin?: string;
   private generation = 0;
 
   private refreshPublication(key: string, origin: string, cwd: string | undefined) {
     let pending = this.publishing.get(key);
     if (!pending) {
       const generation = this.generation;
-      pending = this.publication(origin, cwd)
-        .then((value) => {
-          if (generation === this.generation) this.publications.set(key, { value, at: this.now() });
+      pending = this.publicationSnapshot(origin, cwd)
+        .then(({ value, userScope }) => {
+          if (generation === this.generation) {
+            const at = this.now();
+            this.publications.set(key, { value, at });
+            const existingUser = this.userPublications.get(origin);
+            if (!cwd || !existingUser?.exact) {
+              this.userPublications.set(origin, { value: userScope, at, exact: !cwd });
+            }
+          }
           return value;
         })
         .catch(() => undefined)
@@ -937,28 +1001,57 @@ export class McpHub {
   /** Conversation bridge fragment; the relay origin is the endpoint the harness can reach.
    * The describe call sits on the session spawn path and is cut off by the desktop after
    * about two seconds, so a known publication is answered at once (and refreshed in the
-   * background when older than the inventory's 30 s re-stat window); only the very first
-   * request for an origin/project waits, and never longer than `externalMcpWaitMs`. */
+   * background when older than the inventory's 30 s re-stat window); a cold project on a
+   * known origin immediately receives the latest user-scope publication while its own
+   * project publication refreshes in the background, keeping strict MCP isolation active. */
   async externalMcp(
     mcpUrl: string | undefined,
     projectId?: string,
   ): Promise<{ externalMcp: unknown } | undefined> {
     const match = /^(.*)\/mcp\/conversation$/.exec(mcpUrl ?? "");
     if (!match) return undefined;
+    const origin = match[1];
     const cwd = projectId
       ? await this.options.projectCwd?.(projectId).catch(() => undefined)
       : undefined;
-    const key = [match[1], cwd ?? ""].join("\n");
+    const key = [origin, cwd ?? ""].join("\n");
     const known = this.publications.get(key);
     if (known) {
       if (this.now() - known.at > PUBLICATION_REFRESH_MS)
         // oxlint-disable-next-line bycoda/handled-background-promise -- refreshPublication swallows its own failures
-        void this.refreshPublication(key, match[1], cwd);
+        void this.refreshPublication(key, origin, cwd);
       return known.value ? { externalMcp: known.value } : undefined;
     }
+    if (cwd) {
+      const fallback =
+        this.publications.get([origin, ""].join("\n")) ?? this.userPublications.get(origin);
+      if (fallback?.value) {
+        // oxlint-disable-next-line bycoda/handled-background-promise -- refreshPublication swallows its own failures
+        void this.refreshPublication(key, origin, cwd);
+        return { externalMcp: fallback.value };
+      }
+    }
     let timer: number | undefined;
+    const projectPending = this.refreshPublication(key, origin, cwd);
+    const userWarmPending = cwd ? this.publishing.get([origin, ""].join("\n")) : undefined;
+    const candidate = userWarmPending
+      ? new Promise<unknown>((resolve) => {
+          let settled = false;
+          let remaining = 2;
+          const finish = (value: unknown) => {
+            if (settled) return;
+            remaining--;
+            if (value !== undefined || remaining === 0) {
+              settled = true;
+              resolve(value);
+            }
+          };
+          void projectPending.then(finish, () => finish(undefined));
+          void userWarmPending.then(finish, () => finish(undefined));
+        })
+      : projectPending;
     const externalMcp = await Promise.race([
-      this.refreshPublication(key, match[1], cwd),
+      candidate,
       new Promise<undefined>((resolve) => {
         timer = setTimeout(resolve, this.options.externalMcpWaitMs ?? EXTERNAL_MCP_WAIT_MS);
       }),
@@ -968,7 +1061,18 @@ export class McpHub {
 
   /** Runs the first discovery off the request path so the first describe finds it warm. */
   warm(port: number): void {
-    this.externalMcp(`http://127.0.0.1:${port}/mcp/conversation`).catch(() => undefined);
+    this.warmOrigin = `http://127.0.0.1:${port}`;
+    this.externalMcp(`${this.warmOrigin}/mcp/conversation`).catch(() => undefined);
+  }
+
+  /** Pre-warms a project's publication off the request path once the Host port is known. */
+  warmProject(cwd: string | undefined): void {
+    const origin = this.warmOrigin;
+    if (!origin || !cwd) return;
+    const key = [origin, cwd].join("\n");
+    if (this.publications.has(key)) return;
+    // oxlint-disable-next-line bycoda/handled-background-promise -- refreshPublication swallows its own failures
+    void this.refreshPublication(key, origin, cwd);
   }
 
   /** Resolves once every server has exited or had its process tree killed. */
@@ -985,6 +1089,15 @@ export class McpHub {
     this.wakeWaiters();
     await Promise.all(stopped);
   }
+}
+
+function isProjectScopedDefinition(def: InventoryDefinition): boolean {
+  return (
+    def.profile?.scope === "project" ||
+    def.overridesGlobal === true ||
+    def.source.endsWith("-project") ||
+    (def.sources.length > 0 && def.sources.every((source) => source.endsWith("-project")))
+  );
 }
 
 function providerOnlyConnection(def: InventoryDefinition) {

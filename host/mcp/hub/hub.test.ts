@@ -4,6 +4,11 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  parseExternalMcp,
+  withExternalMcpArgs,
+} from "../../../src/integrations/harness/core/externalMcpLaunch";
+import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
 import { McpHub, sharingOf } from "./hub";
 import type { InventoryDefinition } from "./inventory";
 
@@ -701,6 +706,163 @@ describe("MCP hub describe budget and warm-up", () => {
     await vi.waitFor(() => expect(calls).toBe(1));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(calls).toBe(1);
+  });
+
+  it("answers a cold project on a known origin with user-scope publication so Claude keeps --strict-mcp-config", async () => {
+    const dir = tempDir();
+    const projectACwd = join(dir, "project-a");
+    const projectBCwd = join(dir, "project-b");
+    const global = definition("user-srv", dir);
+    const projectAOnly: InventoryDefinition = {
+      ...definition("proj-a-only", dir),
+      source: "claude-project",
+      sources: ["claude-project"],
+    };
+    const projectBOnly: InventoryDefinition = {
+      ...definition("proj-b-only", dir),
+      source: "claude-project",
+      sources: ["claude-project"],
+    };
+    let resolveProjectB!: (defs: InventoryDefinition[]) => void;
+    const projectBDeferred = new Promise<InventoryDefinition[]>((resolve) => {
+      resolveProjectB = resolve;
+    });
+    const hub = new McpHub({
+      policy: async () => ({ version: 1, mode: "always", direct: [] }),
+      dataDir: dir,
+      files: noUserFiles(dir),
+      accountDirs: noAccounts,
+      externalMcpWaitMs: 30,
+      projectCwd: async (projectId) =>
+        projectId === "p-a" ? projectACwd : projectId === "p-b" ? projectBCwd : undefined,
+      inventory: async (cwd) => {
+        if (cwd === projectACwd) return [global, projectAOnly];
+        if (cwd === projectBCwd) return await projectBDeferred;
+        return [global];
+      },
+    });
+    try {
+      // Warm origin through project A (which has a project-scoped server).
+      const fromA = (await hub.externalMcp(url, "p-a")) as {
+        externalMcp: { servers: { name: string }[] };
+      };
+      expect(fromA.externalMcp.servers.map((server) => server.name)).toEqual([
+        "user-srv",
+        "proj-a-only",
+      ]);
+
+      // Cold project B whose discovery is slow must immediately receive a user-scope publication
+      // without leaking project A's project-scoped server, and Claude must get --strict-mcp-config.
+      const started = monotonicNow();
+      const firstB = await hub.externalMcp(url, "p-b");
+      expect(elapsedSince(started)).toBeLessThan(25);
+      expect(firstB).toBeDefined();
+      const parsed = parseExternalMcp(firstB?.externalMcp);
+      expect(parsed).toBeDefined();
+      expect(parsed!.servers.map((server) => server.name)).toEqual(["user-srv"]);
+      const claudeArgv = withExternalMcpArgs(
+        "claude",
+        [
+          "--print",
+          "--mcp-config",
+          JSON.stringify({ mcpServers: { "bycoda-conversation": { url } } }),
+        ],
+        parsed!,
+      );
+      expect(claudeArgv).toContain("--strict-mcp-config");
+
+      // Background refresh for project B lands and subsequent calls see project B's own server.
+      resolveProjectB([global, projectBOnly]);
+      await vi.waitFor(async () => {
+        const refreshed = (await hub.externalMcp(url, "p-b")) as {
+          externalMcp: { servers: { name: string }[] };
+        };
+        expect(refreshed.externalMcp.servers.map((server) => server.name)).toEqual([
+          "user-srv",
+          "proj-b-only",
+        ]);
+      });
+    } finally {
+      await hub.shutdown();
+    }
+  });
+
+  it("pre-warms a newly opened project key off the request path", async () => {
+    const dir = tempDir();
+    const projectCwd = join(dir, "opened-project");
+    const global = definition("user-srv", dir);
+    const projectOnly: InventoryDefinition = {
+      ...definition("opened-only", dir),
+      source: "claude-project",
+      sources: ["claude-project"],
+    };
+    const seenCwds: (string | undefined)[] = [];
+    const hub = new McpHub({
+      policy: async () => ({ version: 1, mode: "always", direct: [] }),
+      dataDir: dir,
+      files: noUserFiles(dir),
+      accountDirs: noAccounts,
+      projectCwd: async (projectId) => (projectId === "opened" ? projectCwd : undefined),
+      inventory: async (cwd) => {
+        seenCwds.push(cwd);
+        return cwd === projectCwd ? [global, projectOnly] : [global];
+      },
+    });
+    try {
+      hub.warm(4321);
+      hub.warmProject(projectCwd);
+      await vi.waitFor(() => expect(seenCwds).toContain(projectCwd));
+      const result = (await hub.externalMcp(url, "opened")) as {
+        externalMcp: { servers: { name: string }[] };
+      };
+      expect(result.externalMcp.servers.map((server) => server.name)).toEqual([
+        "user-srv",
+        "opened-only",
+      ]);
+    } finally {
+      await hub.shutdown();
+    }
+  });
+
+  it("uses an in-flight warm(port) publication when a cold project scan is still slow, and re-warms after resetPublications", async () => {
+    const dir = tempDir();
+    const projectCwd = join(dir, "cold-boot-project");
+    const global = definition("user-srv", dir);
+    let resolveWarm!: (defs: InventoryDefinition[]) => void;
+    const warmDeferred = new Promise<InventoryDefinition[]>((resolve) => {
+      resolveWarm = resolve;
+    });
+    let globalCalls = 0;
+    const hub = new McpHub({
+      policy: async () => ({ version: 1, mode: "always", direct: [] }),
+      dataDir: dir,
+      files: noUserFiles(dir),
+      accountDirs: noAccounts,
+      externalMcpWaitMs: 250,
+      projectCwd: async (projectId) => (projectId === "cold-boot" ? projectCwd : undefined),
+      inventory: async (cwd) => {
+        if (cwd === projectCwd) return new Promise(() => undefined);
+        globalCalls += 1;
+        return globalCalls === 1 ? await warmDeferred : [global];
+      },
+    });
+    try {
+      // Host boot warm is still in flight when the first cold project arrives.
+      hub.warm(4321);
+      const pendingProject = hub.externalMcp(url, "cold-boot");
+      resolveWarm([global]);
+      const published = await pendingProject;
+      expect(published).toBeDefined();
+      const parsed = parseExternalMcp(published?.externalMcp);
+      expect(parsed?.servers.map((server) => server.name)).toEqual(["user-srv"]);
+      expect(withExternalMcpArgs("claude", ["--print"], parsed!)).toContain("--strict-mcp-config");
+
+      // After resetPublications, the warmed origin refreshes in the background automatically.
+      hub.resetPublications();
+      await vi.waitFor(() => expect(globalCalls).toBe(2));
+    } finally {
+      await hub.shutdown();
+    }
   });
 
   it("imports a discovered server into managed servers with one action and stores manual OAuth secrets in vault", async () => {

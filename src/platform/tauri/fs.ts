@@ -1560,6 +1560,8 @@ export type FileMtime = {
   path: string;
   mtimeMs: number | null;
   isDir?: boolean;
+  /** The machine refused to look (outside its projects, no permission): absence is not proven. */
+  unverified?: boolean;
 };
 
 /**

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { QuickProjectIcon, loadQuickProjectAppearance } from "./QuickProjectIcon";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { projectMascot } from "../../projects/model/projectMascots";
+import { resolveProjectMonogram } from "../../projects/model/projectMonogram";
 
 vi.mock("../../projects/model/projectLogos", () => ({
   projectLogoSrc: (path: string | null) => (path ? `asset://${path}` : null),
@@ -38,11 +39,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("renders a mascot instead of trying to load a project directory as an image", () => {
+it("renders a monogram instead of trying to load a project directory as an image", () => {
   render();
   expect(container.querySelector("img")).toBeNull();
   expect(container.querySelector("svg path")?.getAttribute("d")).toBe(
-    projectMascot(projectName(path)).restPath,
+    resolveProjectMonogram(projectName(path)).shapePath,
   );
 });
 

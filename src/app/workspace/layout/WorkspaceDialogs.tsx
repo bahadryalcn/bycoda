@@ -29,6 +29,7 @@ import { AddRemoteProjectDialog } from "../../../features/connections/ui/AddRemo
 import { AddProjectToMachineHost } from "../../../features/connections/ui/AddProjectToMachineHost";
 import { MachineFolderPickerHost } from "../../../features/connections/ui/MachineFolderPickerHost";
 import { ProjectNameConflictDialog } from "../../../features/projects/ui/ProjectNameConflictDialog";
+import { CloneRepositoryHost } from "../../../features/projects/ui/CloneRepositoryHost";
 import {
   projectNameError,
   type AutoNamedProject,
@@ -217,6 +218,7 @@ function WorkspacePickerDialogsComponent({
       ) : null}
       <MachineFolderPickerHost />
       <AddProjectToMachineHost />
+      <CloneRepositoryHost />
       {nameConflicts[0] ? (
         <ProjectNameConflictDialog
           key={nameConflicts[0].path}

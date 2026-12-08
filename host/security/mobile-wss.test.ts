@@ -562,3 +562,147 @@ it("bounds pending upgrades and releases ingress admission after an upstream tim
   await anotherAccepted;
   expect(await another).toBe(503);
 });
+
+it("proxies POST /attachment-upload/:grantId and GET /transcript-image/:grantId with strict security boundaries", async () => {
+  const folder = await directory();
+  const authority = new MobileTlsAuthority(join(folder, "mobile-ca.json"), ENVIRONMENT);
+  const material = await authority.issue(["127.0.0.1"]);
+  const receivedUploads: Array<{ url?: string; body: Buffer; contentType?: string }> = [];
+  const imagePayload = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5]);
+  const binaryPayload = Buffer.from("binary-doc-bytes");
+  const grantId = "a".repeat(43);
+
+  const core = createHttpServer((request, response) => {
+    if (request.method === "POST" && request.url === `/attachment-upload/${grantId}`) {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.once("end", () => {
+        const body = Buffer.concat(chunks);
+        receivedUploads.push({
+          url: request.url,
+          body,
+          contentType: request.headers["content-type"],
+        });
+        const json = Buffer.from(JSON.stringify({ offset: body.length }), "utf8");
+        response
+          .writeHead(200, {
+            "Content-Type": "application/json",
+            "Content-Length": json.length,
+          })
+          .end(json);
+      });
+      return;
+    }
+    if (request.method === "GET" && request.url === `/transcript-image/${grantId}`) {
+      response
+        .writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "Content-Length": binaryPayload.length,
+        })
+        .end(binaryPayload);
+      return;
+    }
+    response.writeHead(404).end();
+  });
+  await new Promise<void>((done) => core.listen(0, "127.0.0.1", done));
+  cleanups.push(async () => {
+    core.closeAllConnections();
+    await new Promise<void>((done) => core.close(() => done()));
+  });
+
+  const gateway = createMobileWssGateway({
+    address: "127.0.0.1",
+    getPort: () => (core.address() as AddressInfo).port,
+    material,
+  });
+  await new Promise<void>((done) => gateway.listen(0, "127.0.0.1", done));
+  cleanups.push(async () => {
+    gateway.closeAllConnections();
+    await new Promise<void>((done) => gateway.close(() => done()));
+  });
+  const port = (gateway.address() as AddressInfo).port;
+
+  const send = (
+    path: string,
+    options: { method?: string; headers?: Record<string, string>; body?: Buffer } = {},
+  ) =>
+    new Promise<{ status: number; bytes: Buffer; contentType?: string }>((done, reject) => {
+      const call = httpsRequest(
+        {
+          hostname: "127.0.0.1",
+          port,
+          path,
+          method: options.method ?? "GET",
+          ca: material.caCertificatePem,
+          rejectUnauthorized: true,
+          servername: "",
+          agent: false,
+          headers: { Authorization: `Bearer ${TOKEN}`, ...options.headers },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c: Buffer) => chunks.push(c));
+          res.on("error", reject);
+          res.on("end", () =>
+            done({
+              status: res.statusCode!,
+              bytes: Buffer.concat(chunks),
+              contentType: res.headers["content-type"],
+            }),
+          );
+        },
+      );
+      call.on("error", reject);
+      if (options.body) call.write(options.body);
+      call.end();
+    });
+
+  // Valid binary upload succeeds end-to-end.
+  const uploaded = await send(`/attachment-upload/${grantId}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "Content-Length": String(imagePayload.length),
+    },
+    body: imagePayload,
+  });
+  expect(uploaded.status).toBe(200);
+  expect(JSON.parse(uploaded.bytes.toString("utf8"))).toEqual({ offset: imagePayload.length });
+  expect(receivedUploads).toHaveLength(1);
+  expect(receivedUploads[0]!.body.equals(imagePayload)).toBe(true);
+
+  // Wrong Content-Type, Origin, wrong method, and POST /ws-bulk remain blocked with 403.
+  const wrongMime = await send(`/attachment-upload/${grantId}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Content-Length": "2" },
+    body: Buffer.from("{}"),
+  });
+  expect(wrongMime.status).toBe(403);
+
+  const withOrigin = await send(`/attachment-upload/${grantId}`, {
+    method: "POST",
+    headers: {
+      Origin: "https://evil.invalid",
+      "Content-Type": "application/octet-stream",
+      "Content-Length": "2",
+    },
+    body: Buffer.from("ab"),
+  });
+  expect(withOrigin.status).toBe(403);
+
+  const getUpload = await send(`/attachment-upload/${grantId}`, { method: "GET" });
+  expect(getUpload.status).toBe(403);
+
+  const postBulk = await send("/ws-bulk/test?offset=0", {
+    method: "POST",
+    headers: { "Content-Type": "application/octet-stream", "Content-Length": "2" },
+    body: Buffer.from("ab"),
+  });
+  expect(postBulk.status).toBe(403);
+
+  // Session attachment binary download over /transcript-image/:grantId with application/octet-stream succeeds.
+  const downloaded = await send(`/transcript-image/${grantId}`, { method: "GET" });
+  expect(downloaded.status).toBe(200);
+  expect(downloaded.contentType).toBe("application/octet-stream");
+  expect(downloaded.bytes.equals(binaryPayload)).toBe(true);
+});

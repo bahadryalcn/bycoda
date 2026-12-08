@@ -5,6 +5,7 @@ import {
 } from "../../features/assistant/model/assistantClient";
 import { useKeybindingShortcut } from "../../features/settings/model/useKeybindingShortcut";
 import { useWorkspaceFeatures } from "../../features/settings/model/workspaceFeatures";
+import { useExperimentalFeature } from "../../features/settings/public/experimentalFeatures";
 import { SOCIAL_PANEL_EVENT } from "../../features/social/model/socialNavigation";
 import { SocialBusyContext } from "../../features/social/ui/socialContext";
 import { useT } from "../../shared/i18n";
@@ -17,8 +18,8 @@ import {
   Inbox,
   MoreHorizontal,
   Server,
-  Sparkles,
   StickyNote,
+  VoiceRoom,
 } from "../../shared/ui/icons";
 import type { ToolId } from "../model/toolWindows";
 import { RailToolGroup, type RailTool } from "./RailToolGroup";
@@ -67,6 +68,7 @@ export function useSidebarTools({
 }: SidebarToolOptions): SidebarTool[] {
   const t = useT();
   const features = useWorkspaceFeatures();
+  const socialExperimental = useExperimentalFeature("social");
   const socialBusy = useContext(SocialBusyContext);
   const assistantLabel = useAssistantRoomLabel();
   const inboxShortcut = useKeybindingShortcut(inboxCommand);
@@ -112,7 +114,7 @@ export function useSidebarTools({
       label: t("Social Media"),
       icon: Globe,
       active: socialActive,
-      available: features.social || socialActive,
+      available: socialExperimental && (features.social || socialActive),
       disabledReason: socialBusy
         ? t("Wait for the current Social Media action to finish.")
         : undefined,
@@ -122,7 +124,7 @@ export function useSidebarTools({
     },
     {
       id: "tasks",
-      label: t("Work"),
+      label: t("Workflows"),
       icon: DashboardSquare,
       active: tasksActive,
       available: features.tasks || tasksActive,
@@ -134,7 +136,7 @@ export function useSidebarTools({
     {
       id: "assistant",
       label: assistantLabel,
-      icon: Sparkles,
+      icon: VoiceRoom,
       active: assistantActive,
       available: true,
       guide: "rail-assistant",

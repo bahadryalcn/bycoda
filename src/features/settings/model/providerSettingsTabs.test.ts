@@ -31,6 +31,7 @@ it("opens chat and subagent defaults inside Defaults for existing model links", 
     "image-models",
     "bykit-instructions",
     "bykit-status",
+    "bykit-auto-update",
   ])
     expect(providersTabForSetting(id)).toBe("defaults");
 });

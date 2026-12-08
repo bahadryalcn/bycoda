@@ -581,7 +581,9 @@ it("renders assigned projects in persistent collapsible groups", async () => {
   expect(group.getAttribute("style")).toBeNull();
   expect(group.querySelector("[data-project-group-items]")?.classList).toContain("p-1");
   expect(group.querySelector("[data-button-chevron]")).not.toBeNull();
-  expect(group.querySelector("[data-button-resting-icon]")).toBeNull();
+  expect(
+    group.querySelector("[data-button-resting-icon]")?.getAttribute("data-action-content"),
+  ).toBe("rest");
 
   act(() => header.click());
   // Closing rows stay mounted until height has animated to zero, but are inert.
@@ -697,8 +699,12 @@ it("creates, styles, assigns, and deletes a group from the rail", async () => {
 
   act(() => button("Side projects group options").click());
   act(() => button("Appearance").click());
-  act(() => button("Project icon: Database / Analytics").click());
-  expect(loadProjectGroups()[0].mascot).toBe("orbit");
+  expect(
+    document
+      .querySelector("[data-project-icon-preview] svg[data-project-monogram]")
+      ?.getAttribute("data-project-monogram"),
+  ).toBe("SP");
+  expect(document.querySelector('[aria-label="Project icon: Database / Analytics"]')).toBeNull();
   act(() => button("Delete").click());
   await act(async () => {
     button("Delete group").click();

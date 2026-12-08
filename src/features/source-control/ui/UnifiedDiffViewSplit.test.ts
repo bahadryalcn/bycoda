@@ -81,8 +81,10 @@ describe("UnifiedDiffView layouts", () => {
   });
 
   it("renders a replacement as paired before and after cells", async () => {
+    container.dir = "rtl";
     localStorage.setItem("bycoda.diffLayout", "split");
     await render(model(lines("a", "xold", "yold", "b"), lines("a", "pnew", "b")));
+    expect(container.querySelector("[data-diff-body]")?.getAttribute("dir")).toBe("ltr");
     const [before, after] = Array.from(
       container.querySelectorAll(".overflow-x-auto.overscroll-x-none"),
     ).map((node) => node.textContent ?? "");

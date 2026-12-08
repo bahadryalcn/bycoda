@@ -1,18 +1,13 @@
 import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
+import { Divider } from "../../../shared/ui/Divider";
 import { t, useLocale } from "../../../shared/i18n";
+import { buildIdentity } from "../../../shared/model/build-info";
 import { invoke } from "@tauri-apps/api/core";
-import {
-  RemoteReconnectGroup,
-  RevealedSetting,
-} from "../../settings/public/ConnectionRecoverySettings";
-import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Modal } from "../../../shared/ui/Modal";
 import { Surface } from "../../../shared/ui/Surface";
 import "./connections-settings.css";
-import { EmptyState } from "../../../shared/ui/EmptyState";
-import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { SshSetupPromptForm } from "./SshSetupPromptForm";
 import { SshSetupProgress } from "./SshSetupProgress";
 import { useConnectionRequestInbox } from "./useConnectionRequestInbox";
@@ -21,8 +16,6 @@ import { sshSetupSuccessNotice } from "../model/hostLifecycleMode";
 import { useMachineProbes } from "./useMachineProbes";
 import { RemoteOutboxNotice } from "./RemoteOutboxNotice";
 import { LocalHostUpdateNotice } from "./LocalHostUpdateNotice";
-import { PairedDevicesPanel } from "./PairedDevicesPanel";
-import { ExternalTunnelsPanel } from "./ExternalTunnelsPanel";
 import { RemoteDataStatus } from "./RemoteDataStatus";
 import {
   EMPTY_SSH_DRAFT,
@@ -32,18 +25,14 @@ import {
   type SshAddressField,
   type SshDraft,
 } from "./MachineForm";
-import { MachineRow } from "./MachineRow";
-import { MACHINE_SEARCH_FROM } from "./machineListSearch";
-import { AddComputerDialog } from "./AddComputerDialog";
 import type { SshAddPlan } from "../model/machineCandidates";
 import { SearchInput } from "../../../shared/ui/SearchInput";
-import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { UpdateImpact } from "./UpdateImpact";
 import { confirmInApp } from "../../../shared/model/appConfirm";
 import { RemoveMachineDialog } from "./RemoveMachineDialog";
 import { errorText } from "../../../shared/lib/errors";
 import { sanitizeConnectionError } from "../model/remoteConnection";
-import { useContext, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Plus } from "../../../shared/ui/icons";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import {
@@ -62,45 +51,91 @@ import {
 import { syncNow } from "../../sync/model/syncClient";
 import { removeMachine } from "../model/removeMachine";
 import { notifyRemoteRecovered, recordRemoteConnection } from "../model/remoteHealth";
-import { machineLabel } from "../model/machineIdentity";
 import type { RemoteMachine } from "../model/protocol";
+import { isSignedIn, useAccountState } from "../../account";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { StatusDot } from "../../../shared/ui/StatusDot";
+import { Text } from "../../../shared/ui/Text";
+import {
+  ConnectSchemePairingError,
+  createLocalConnectScheme,
+  redeemConnectScheme,
+  type ConnectSchemeFeedback,
+} from "../model/connectSchemePairing";
+import { connectionProblem } from "../model/connectionReason";
+import type { ConnectSchemePayload } from "../model/connectScheme";
+import { loadDisabledMachines, subscribeDisabledMachines } from "../model/machineEnabled";
+import { machineStatus, reconnectingEndsIn } from "../model/machineSummary";
+import { buildNetworkMesh, type MeshPhoneNode, type MeshShareNode } from "../model/networkMesh";
+import { revokePairedDevice } from "../model/pairedDevices";
+import { isPairingRefused } from "../model/remoteConnection";
+import { readRemoteConnection, subscribeChanges } from "../model/remoteHealth";
+import { isReconnecting, subscribeReconnecting } from "../model/remoteReconnect";
+import {
+  loadRemoteAutoReconnect,
+  subscribeRemoteAutoReconnect,
+} from "../../settings/public/settings";
+import { useNetworkMeshData } from "./useNetworkMeshData";
+import { NetworkAdvancedSection } from "./network/NetworkAdvancedSection";
+import { NetworkListView } from "./network/NetworkListView";
+import { NetworkMeshCanvas } from "./network/NetworkMeshCanvas";
+import { NetworkNodeInspector } from "./network/NetworkNodeInspector";
+import { UnifiedConnectModal, type UnifiedConnectTab } from "./network/UnifiedConnectModal";
+import type { TunnelOverview } from "../../../integrations/external-tunnels";
+import { externalTunnelApi, readTunnelOverview } from "../model/externalTunnelController";
+import { ComputerDevices } from "./PairedDevicesPanel";
+import { entryKey } from "./usePairedDevices";
+import { useTunnelDrafts } from "./TunnelStartForm";
+import type { TunnelSession } from "./useTunnelSession";
+import { isLocalSyncMachine } from "../model/localSync";
+import "./network/network-view.css";
 
 export function ConnectionsSettings() {
   useLocale();
-  const revealed = useContext(RevealedSetting);
-  const [lastReveal, setLastReveal] = useState<string | null>(null);
-  const [view, setView] = useState("machines");
-  const [visited, setVisited] = useState<string[]>(["machines"]);
-  if (lastReveal !== revealed) {
-    setLastReveal(revealed);
-    const next =
-      revealed === "connections-phone"
-        ? "phone"
-        : revealed === "connections-sharing"
-          ? "tunnels"
-          : revealed === "remote-machines" ||
-              revealed === "remote-auto-reconnect" ||
-              revealed === "remote-media"
-            ? "machines"
-            : null;
-    if (next) {
-      setView(next);
-      setVisited((current) => (current.includes(next) ? current : [...current, next]));
-    }
-  }
   const { machines, loaded, loading, error: loadError, refresh } = useRemoteMachines();
   const [query, setQuery] = useState("");
-  const needle = query.trim().toLowerCase();
-  const shownMachines = needle
-    ? machines.filter((machine) =>
-        [machine.name, machine.endpoint, machine.ssh?.target, machine.ssh?.alternate].some(
-          (value) => value?.toLowerCase().includes(needle),
-        ),
-      )
-    : machines;
-  const [adding, setAdding] = useState(false);
+  const [view, setView] = useState("flow");
+  const [kind, setKind] = useState("all");
+  const [selected, setSelected] = useState<string | null>();
+  const [connect, setConnect] = useState<{ tab: UnifiedConnectTab; machineId?: string }>();
+  const account = useAccountState();
+  const mesh = useNetworkMeshData(
+    machines,
+    true,
+    isSignedIn(account) ? account.context.user.id : null,
+  );
+  const disabledSnapshot = useSyncExternalStore(subscribeDisabledMachines, () =>
+    JSON.stringify(loadDisabledMachines()),
+  );
+  const disabledMachines = new Set<string>(JSON.parse(disabledSnapshot));
+  useSyncExternalStore(subscribeChanges, () =>
+    JSON.stringify(machines.map((machine) => readRemoteConnection(machine.environmentId))),
+  );
+  const reconnectingSnapshot = useSyncExternalStore(subscribeReconnecting, () =>
+    JSON.stringify(
+      machines
+        .filter((machine) => isReconnecting(machine.environmentId))
+        .map((machine) => machine.id),
+    ),
+  );
+  const reconnectingMachines = new Set<string>(JSON.parse(reconnectingSnapshot));
+  const autoReconnect = useSyncExternalStore(subscribeRemoteAutoReconnect, loadRemoteAutoReconnect);
+  const [scheme, setScheme] = useState<
+    Awaited<ReturnType<typeof createLocalConnectScheme>> & { environmentId: string }
+  >();
+  const [schemeError, setSchemeError] = useState<ConnectSchemeFeedback>();
+  const [pairError, setPairError] = useState<ConnectSchemeFeedback>();
+  const [schemePending, setSchemePending] = useState(false);
+  const [pairPending, setPairPending] = useState(false);
+  const schemeOperation = useRef(false);
+  const [shareAction, setShareAction] = useState<{ id: string; kind: "start" | "stop" }>();
+  const shareOperation = useRef(false);
+  const cleanupOperation = useRef(false);
+  const shareDraftFor = useTunnelDrafts();
+  const [tunnelAction, setTunnelAction] = useState<{ machineId: string; action: string }>();
   // The machine whose definition the form edits; none when it adds one.
   const [editing, setEditing] = useState<RemoteMachine>();
+  const adding = Boolean(connect || editing);
   const [addDraft, setAddDraft] = useState<SshDraft>(EMPTY_SSH_DRAFT);
   const [editDraft, setEditDraft] = useState<SshDraft>(EMPTY_SSH_DRAFT);
   const [addressField, setAddressField] = useState<SshAddressField>();
@@ -116,6 +151,7 @@ export function ConnectionsSettings() {
   const [stoppingJob, setStoppingJob] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const setActionError = (reason: unknown) => setError(sanitizeConnectionError(errorText(reason)));
   const [retryMachine, setRetryMachine] = useState<RemoteMachine>();
   const [notice, setNotice] = useState("");
   const { status, setStatus, needsUpdate, versions } = useMachineProbes(machines, busy);
@@ -123,11 +159,6 @@ export function ConnectionsSettings() {
   const [removing, setRemoving] = useState<string>();
   const [revoking, setRevoking] = useState(false);
   const [removeMode, setRemoveMode] = useState<"revoke" | "local">("local");
-  const [detailMachine, setDetailMachine] = useState<string>();
-  const [rowMenu, setRowMenu] = useState<{
-    machine: RemoteMachine;
-    anchor: HTMLElement;
-  }>();
   // The URL drafts live here so they survive switching method and closing the form.
   const [method, setMethod] = useState<MachineMethod>("ssh");
   const [url, setUrl] = useState("http://127.0.0.1:3776");
@@ -152,7 +183,7 @@ ${next.error}`
             : next.error,
         );
       } else if (next.machine) {
-        setAdding(false);
+        setConnect(undefined);
         setEditing(undefined);
         const submitted = submittedAddDraft.current;
         if (submitted)
@@ -222,7 +253,6 @@ ${next.error}`
         submitting.current = false;
       }
     }
-    setView("machines");
     // A found machine brings its own address, so the form is skipped.
     const fields = plan
       ? {
@@ -242,10 +272,11 @@ ${next.error}`
     setNotice("");
     clearSnapshot();
     setConnectionName(machine?.name ?? (fields.name.trim() || fields.target.trim()));
+    if (machine) setSelected(`computer:${machine.id}`);
     setRemoving(undefined);
     // The connection shows its progress and prompts on the page, so the add dialog closes;
     // a typed address keeps its draft until the connection succeeds.
-    setAdding(false);
+    setConnect(undefined);
     setEditing(undefined);
     setRetryMachine(machine);
     setUpdatingMachine(upgrade ? machine?.id : undefined);
@@ -296,14 +327,13 @@ ${next.error}`
     void connectMachine("", url, token)
       .then((machine) => {
         setToken("");
-        setAdding(false);
+        setConnect(undefined);
         setNotice(t("{p0} is connected.", { p0: machine.name }));
       })
       .catch((reason) => setError(sanitizeConnectionError(errorText(reason))))
       .finally(() => setBusy(false));
   };
   const startEdit = (machine: RemoteMachine, field?: SshAddressField) => {
-    setView("machines");
     setEditing(machine);
     setAddressField(field);
     setEditDraft({
@@ -311,24 +341,24 @@ ${next.error}`
       alternate: "",
       ...draftFromMachine(machine),
     });
-    setAdding(true);
+    setConnect(undefined);
     setError("");
     setNotice("");
     setRemoving(undefined);
     clearSnapshot();
   };
   const closeForm = () => {
-    setAdding(false);
+    setConnect(undefined);
     setEditing(undefined);
     setAddressField(undefined);
     setEditDraft(EMPTY_SSH_DRAFT);
   };
-  const startAdd = () => {
+  const startAdd = (tab: UnifiedConnectTab = "computer", machineId?: string) => {
     closeForm();
-    setView("machines");
     // A reopened form starts on SSH again; the URL and token drafts are kept.
     setMethod("ssh");
-    setAdding(true);
+    setPairError(undefined);
+    setConnect({ tab, machineId });
     clearSnapshot();
     setError("");
     setNotice("");
@@ -360,7 +390,7 @@ ${next.error}`
     machines,
     busy,
     // Other views send "add a machine" here; the add dialog opens on the found computers.
-    onAdd: startAdd,
+    onAdd: () => startAdd(),
     onEdit: startEdit,
     onReconnect: (machine) => void begin(machine),
   });
@@ -440,303 +470,590 @@ ${next.error}`
       onCancel={closeForm}
     />
   ) : null;
+  const enabledByMachineId = Object.fromEntries(
+    machines.map((machine) => [machine.id, !disabledMachines.has(machine.environmentId)]),
+  );
+  const [now, setNow] = useState(Date.now);
+  const nextGraceEndsIn = machines.reduce<number | undefined>((soonest, machine) => {
+    const endsIn = reconnectingEndsIn(readRemoteConnection(machine.environmentId), now);
+    if (endsIn === undefined) return soonest;
+    return soonest === undefined ? endsIn : Math.min(soonest, endsIn);
+  }, undefined);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Wakes the Network view when a machine's reconnecting grace ends so its status transitions cleanly to Offline.
+  useEffect(() => {
+    if (nextGraceEndsIn === undefined) return;
+    const timer = setTimeout(() => setNow(Date.now()), nextGraceEndsIn + 50);
+    return () => clearTimeout(timer);
+  }, [nextGraceEndsIn]);
+  const statusByMachineId = Object.fromEntries(
+    machines.map((machine) => [
+      machine.id,
+      machineStatus({
+        enabled: enabledByMachineId[machine.id],
+        connection: readRemoteConnection(machine.environmentId),
+        reconnecting: reconnectingMachines.has(machine.id),
+        autoReconnect,
+        probed: status[machine.id],
+        now,
+      }),
+    ]),
+  );
+  const graph = buildNetworkMesh({ machines, ...mesh, enabledByMachineId, statusByMachineId });
+  const local = graph.computers.find((node) => node.isLocal);
+  const currentScheme =
+    scheme && local && scheme.environmentId === local.machine.environmentId ? scheme : undefined;
+  const needle = query.trim().toLowerCase();
+  const matches = (nodeKind: string, values: (string | null | undefined)[]) =>
+    (kind === "all" || kind === nodeKind) &&
+    (!needle || values.some((value) => value?.toLowerCase().includes(needle)));
+  const computers = graph.computers.filter((node) =>
+    matches("computer", [
+      node.name,
+      node.machine.endpoint,
+      node.machine.ssh?.target,
+      node.machine.ssh?.alternate,
+      ...node.routes.map((route) => route.address),
+    ]),
+  );
+  const phones = graph.phones.filter((node) =>
+    matches("phone", [node.name, ...node.hostLinks.map((link) => link.machineName)]),
+  );
+  const shares = graph.shares.filter((node) =>
+    matches("share", [node.title, node.machineName, node.providerLabel, node.publicUrl]),
+  );
+  const nodes = [...computers, ...phones, ...shares];
+  const nodeIds = new Set(nodes.map((node) => node.id));
+  const visibleGraph = {
+    ...graph,
+    computers,
+    phones,
+    shares,
+    nodesById: Object.fromEntries(nodes.map((node) => [node.id, node])),
+    edges: graph.edges.filter((edge) => nodeIds.has(edge.fromId) && nodeIds.has(edge.toId)),
+  };
+  const selectedNode =
+    selected === null
+      ? undefined
+      : (nodes.find((node) => node.id === selected) ??
+        computers.find((node) => !node.isLocal) ??
+        nodes[0]);
+  const selectedMachine = selectedNode?.kind === "computer" ? selectedNode.machine : undefined;
+  const selectedVersion = selectedMachine ? versions[selectedMachine.id] : undefined;
+  const selectedHealth = selectedMachine
+    ? readRemoteConnection(selectedMachine.environmentId)
+    : undefined;
+  const canPairAgain = Boolean(
+    selectedMachine?.ssh && selectedHealth && isPairingRefused(selectedHealth),
+  );
+  const connectionNotice =
+    selectedNode?.kind === "computer" && !selectedNode.isLocal && !canPairAgain
+      ? selectedNode.status === "connected" && status[selectedNode.machine.id] === "provider"
+        ? t("Install a supported provider on the host.")
+        : selectedNode.status === "offline" || selectedNode.status === "reconnecting"
+          ? selectedHealth?.error
+          : undefined
+      : undefined;
+  const filtered = Boolean(needle) || kind !== "all";
+  const resetFilter = () => {
+    setQuery("");
+    setKind("all");
+  };
+  const generateScheme = async () => {
+    if (!local || schemeOperation.current) return;
+    schemeOperation.current = true;
+    setSchemePending(true);
+    setSchemeError(undefined);
+    try {
+      let overview: TunnelOverview | undefined;
+      try {
+        const latest = await externalTunnelApi(local.machine).status(true);
+        overview = readTunnelOverview(latest, local.machine.environmentId);
+      } catch {
+        // Tunnel status may be unavailable offline or on Hosts without tunnels;
+        // desktop.access.status can still provide direct LAN / Tailscale routes.
+      }
+      const created = await createLocalConnectScheme(local.machine, overview);
+      setScheme({ ...created, environmentId: local.machine.environmentId });
+    } catch (reason) {
+      setSchemeError(
+        reason instanceof ConnectSchemePairingError
+          ? { title: reason.message }
+          : connectionProblem(t("Could not create a connect link."), reason),
+      );
+    } finally {
+      schemeOperation.current = false;
+      setSchemePending(false);
+    }
+  };
+  const pairScheme = async (payload: ConnectSchemePayload) => {
+    if (schemeOperation.current || busy) return;
+    schemeOperation.current = true;
+    setPairPending(true);
+    setPairError(undefined);
+    try {
+      const connected = await redeemConnectScheme(payload, {
+        localEnvironmentId: local?.machine.environmentId,
+        deviceName: local?.name ?? t("This computer"),
+      });
+      closeForm();
+      setSelected(`computer:${connected.id}`);
+      setNotice(t("{p0} is connected.", { p0: connected.name }));
+    } catch (reason) {
+      setPairError(
+        reason instanceof ConnectSchemePairingError
+          ? { title: reason.message }
+          : connectionProblem(t("Could not connect with this link."), reason),
+      );
+    } finally {
+      schemeOperation.current = false;
+      setPairPending(false);
+    }
+  };
+  const cleanupDuplicates = async (phone: MeshPhoneNode) => {
+    if (cleanupOperation.current) return;
+    const duplicates = phone.hostLinks.flatMap((link) => {
+      const machine = machines.find((entry) => entry.id === link.machineId);
+      return machine && link.canRevoke
+        ? link.duplicateDevices.map((device) => ({ machine, device }))
+        : [];
+    });
+    if (!duplicates.length) return;
+    cleanupOperation.current = true;
+    try {
+      const approved = await confirmInApp({
+        title: t("Revoke duplicate phone access?"),
+        message: t("Revoke {p0} duplicate credentials: {p1}", {
+          p0: duplicates.length,
+          p1: duplicates
+            .map(({ machine, device }) => `${device.name} (${machine.name})`)
+            .join(", "),
+        }),
+        confirmLabel: t("Revoke"),
+        tone: "danger",
+      });
+      if (!approved || !alive.current) return;
+      setError("");
+      setNotice("");
+      let revoked = 0;
+      for (const { machine, device } of duplicates) {
+        try {
+          await revokePairedDevice(machine, device);
+          revoked++;
+        } catch {
+          // Keep processing the approved credentials if one Host rejects a revocation.
+        }
+      }
+      const failed = duplicates.length - revoked;
+      await mesh.refreshPairedAfterChange();
+      if (failed) {
+        setError(
+          t("Revoked {p0} duplicate credentials. {p1} could not be revoked.", {
+            p0: revoked,
+            p1: failed,
+          }),
+        );
+      } else {
+        setNotice(t("Revoked {p0} duplicate credentials.", { p0: duplicates.length }));
+      }
+    } finally {
+      cleanupOperation.current = false;
+    }
+  };
+  const changeShare = async (share: MeshShareNode, action: "start" | "stop") => {
+    if (shareOperation.current) return;
+    shareOperation.current = true;
+    setShareAction({ id: share.id, kind: action });
+    setError("");
+    setNotice("");
+    try {
+      const ok =
+        action === "stop"
+          ? await mesh.tunnelActions.stop(share.machineId, share.tunnel.id)
+          : await mesh.tunnelActions.start(share.machineId, {
+              provider: share.tunnel.provider,
+              target: share.tunnel.target,
+              ...(share.targetKind === "dev-server" ? { localUrl: share.tunnel.localUrl } : {}),
+            });
+      if (!ok) setError(t("Could not change this share. Check the computer and try again."));
+    } finally {
+      shareOperation.current = false;
+      setShareAction(undefined);
+    }
+  };
+  const shareSessionFor = (machine: RemoteMachine): TunnelSession => {
+    const { statesByMachineId, start, stop, credential, stopAutomatic } = mesh.tunnelActions;
+    const state = statesByMachineId[machine.id] ?? ({ phase: "loading", pending: false } as const);
+    return {
+      state,
+      overview: state.overview,
+      ready: state.phase === "ready" && !state.pending,
+      action: tunnelAction?.machineId === machine.id ? tunnelAction.action : null,
+      remoteName: isLocalSyncMachine(machine) ? undefined : machine.name,
+      controller: {
+        start: (input) => start(machine.id, input),
+        stop: (id) => stop(machine.id, id),
+        credential: (token) => credential(machine.id, token),
+        stopAutomatic: () => stopAutomatic(machine.id),
+        refresh: async () => {
+          await mesh.refreshTunnels(machine.id);
+        },
+      },
+      run: async (action, work) => {
+        if (state.pending) return false;
+        setTunnelAction({ machineId: machine.id, action });
+        try {
+          return await work();
+        } finally {
+          setTunnelAction(undefined);
+        }
+      },
+    };
+  };
+  const startRemove = (machine: RemoteMachine) => {
+    closeForm();
+    setRetryMachine(undefined);
+    setError("");
+    setNotice("");
+    setRemoveMode("local");
+    setRemoving(machine.id);
+  };
+  const pairPhone = (machine: RemoteMachine) => startAdd("phone", machine.id);
+  const deviceChanged = () => void mesh.refreshPairedAfterChange().catch(() => undefined);
+  const localLanHost = (() => {
+    const endpoint = mesh.localAccess.lan?.endpoint;
+    if (!endpoint) return undefined;
+    try {
+      return new URL(endpoint).hostname;
+    } catch {
+      return endpoint;
+    }
+  })();
+  const firstPhoneWithDuplicates = graph.phones.find((phone) =>
+    phone.hostLinks.some((link) => link.duplicateDevices.length > 0),
+  );
+  const actionDisabledReason =
+    busy || revoking ? t("Wait for the current action to finish.") : undefined;
   return (
     <div
       id="setting-remote-machines"
       data-setting-id="remote-machines"
-      className="connections-settings flex flex-col gap-5"
+      className="connections-settings flex flex-col gap-4"
     >
       <RemoteOutboxNotice />
       <LocalHostUpdateNotice />
-      <Tabs
-        value={view}
-        onValueChange={(next) => {
-          setView(next);
-          setVisited((previous) => (previous.includes(next) ? previous : [...previous, next]));
-        }}
-      >
-        <TabList label={t("Connections")}>
-          <Tab value="machines">{t("Computers")}</Tab>
-          <Tab value="phone">{t("Devices")}</Tab>
-          <Tab value="tunnels">{t("Sharing")}</Tab>
-        </TabList>
-        <TabPanel value="machines" keepMounted tabIndex={-1} className="connections-view">
-          <SectionLabel
-            as="h2"
-            count={shownMachines.length || undefined}
-            actions={
-              <Button
-                variant="primary"
-                disabled={busy || revoking}
-                disabledReason={
-                  busy || revoking ? t("Wait for the current action to finish.") : undefined
-                }
-                aria-haspopup="dialog"
-                onClick={startAdd}
-              >
-                <Plus aria-hidden className="icon-sm" />
-                {t("Add a computer")}
-              </Button>
-            }
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SegmentedControl
+          label={t("Network view")}
+          value={view}
+          onValueChange={setView}
+          options={[
+            { value: "flow", label: t("Flow") },
+            { value: "list", label: t("List") },
+          ]}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="ghost"
+            disabled={busy || revoking}
+            disabledReason={actionDisabledReason}
+            onClick={() => startAdd()}
           >
-            {t("Your computers")}
-          </SectionLabel>
-          {loadError ? (
-            <RemoteDataStatus
-              label={t("machines")}
-              state={{ phase: "error", error: loadError }}
-              onRefresh={refresh}
+            {t("Copy connect link")}
+          </Button>
+          <Button
+            variant="primary"
+            disabled={busy || revoking}
+            disabledReason={actionDisabledReason}
+            aria-haspopup="dialog"
+            onClick={() => startAdd()}
+          >
+            <Plus aria-hidden className="icon-sm" />
+            {t("Connect")}
+          </Button>
+        </div>
+      </div>
+      <div className="network-status-bar">
+        <div className="network-status-items">
+          <span className="network-status-item">
+            <StatusDot
+              tone={mesh.localAccess.lan?.state === "ready" ? "success" : "muted"}
+              hollow={mesh.localAccess.lan?.state !== "ready"}
             />
-          ) : null}
-          {/* Search earns its row only once the list is long enough to scan. */}
-          {machines.length > MACHINE_SEARCH_FROM || query ? (
-            <SearchInput
-              standalone
-              appearance="field"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              textSize="secondary"
-              placeholder={t("Search computers")}
-              aria-label={t("Search computers")}
+            <Text size="caption" tone="muted">
+              {localLanHost && mesh.localAccess.lan?.state === "ready"
+                ? t("LAN {p0}", { p0: localLanHost })
+                : mesh.localAccess.lan
+                  ? t("LAN unavailable")
+                  : t("LAN")}
+            </Text>
+          </span>
+          <span className="network-status-item">
+            <StatusDot
+              tone={mesh.localAccess.tailscale?.state === "ready" ? "success" : "muted"}
+              hollow={mesh.localAccess.tailscale?.state !== "ready"}
             />
-          ) : null}
-          {busy && jobId && (
-            <SshSetupProgress
-              ref={progress}
-              name={connectionName}
-              job={job}
-              stopping={stoppingJob === jobId}
-              onStop={() => {
-                setStoppingJob(jobId);
-                void cancel(jobId).catch((reason) => {
-                  setStoppingJob(undefined);
-                  setError(sanitizeConnectionError(errorText(reason)));
-                });
-              }}
-              prompt={
-                job?.prompt ? (
-                  <SshSetupPromptForm key={job.prompt.id} prompt={job.prompt} onRespond={respond} />
-                ) : null
-              }
-            />
+            <Text size="caption" tone="muted">
+              {mesh.localAccess.tailscale
+                ? mesh.localAccess.tailscale.state === "ready"
+                  ? t("Tailscale ready")
+                  : t("Tailscale unavailable")
+                : t("Tailscale")}
+            </Text>
+          </span>
+          <Text size="caption" tone="muted">
+            {[
+              t("Computers: {p0}", { p0: graph.summary.computerCount }),
+              t("Phones: {p0}", { p0: graph.summary.phoneCount }),
+              t("Active shares: {p0}", { p0: graph.summary.activeShareCount }),
+            ].join(" · ")}
+          </Text>
+        </div>
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={busy || revoking}
+          disabledReason={actionDisabledReason}
+          onClick={() => startAdd("share")}
+        >
+          {t("Share a link")}
+        </Button>
+      </div>
+      {firstPhoneWithDuplicates && graph.summary.duplicateCredentialCount > 0 ? (
+        <Alert
+          tone="warning"
+          action={{
+            label: t("Clean up stale keys ({p0})", {
+              p0: graph.summary.duplicateCredentialCount,
+            }),
+            onClick: () => void cleanupDuplicates(firstPhoneWithDuplicates).catch(setActionError),
+          }}
+        >
+          {t(
+            "Older duplicate credentials were found on your network. Clean them up to keep only the active key.",
           )}
-          {error && !adding && !removing && !errorShownOnRow ? (
-            <Alert
-              tone="danger"
-              title={!busy && retryMachine ? retryMachine.name : undefined}
-              action={
-                !busy && retryMachine
-                  ? { label: t("Retry connection"), onClick: () => void begin(retryMachine) }
-                  : undefined
-              }
-              secondaryAction={
-                !busy && retryMachine
-                  ? { label: t("Edit name and address…"), onClick: () => startEdit(retryMachine) }
-                  : undefined
-              }
-              extra={
-                errorParts.cause ? (
-                  <ErrorDetails title={errorParts.reason} detail={errorParts.cause} />
-                ) : undefined
-              }
-            >
-              {errorParts.reason}
-            </Alert>
-          ) : null}
-          {notice && (
-            <Alert tone="success" onDismiss={() => setNotice("")}>
-              {notice}
-            </Alert>
-          )}
-          <section aria-label={t("Your computers")}>
-            <div className="connections-management-grid">
-              {shownMachines.length > 0 ? (
-                <Surface variant="card" padding="none" dividers="card" className="min-w-0">
-                  {shownMachines.map((machine) => (
-                    <MachineRow
-                      key={machine.id}
-                      machine={machine}
-                      machines={machines}
-                      probed={status[machine.id]}
-                      version={versions[machine.id]}
-                      needsUpdate={Boolean(needsUpdate[machine.id])}
-                      showDetails={detailMachine === machine.id}
-                      editing={editing?.id === machine.id}
-                      busy={busy}
-                      revoking={revoking}
-                      menuOpen={rowMenu?.machine.id === machine.id}
-                      onUpdateHost={() => void begin(machine, true)}
-                      onReconnect={() => void begin(machine)}
-                      onPairAgain={() => pairAgain(machine)}
-                      onEditAddress={(field) => startEdit(machine, field)}
-                      onSyncNow={() => void syncNow(machine.id)}
-                      onToggleDetails={() =>
-                        setDetailMachine((current) =>
-                          current === machine.id ? undefined : machine.id,
-                        )
-                      }
-                      onToggleMenu={(anchor) =>
-                        setRowMenu(
-                          rowMenu?.machine.id === machine.id ? undefined : { machine, anchor },
-                        )
-                      }
-                    />
-                  ))}
-                </Surface>
-              ) : loaded && !loading && !loadError ? (
-                needle ? (
-                  <EmptyState
-                    size="inline"
-                    kind="filtered"
-                    description={t("No matches")}
-                    onReset={() => setQuery("")}
-                  />
-                ) : (
-                  <EmptyState
-                    kind="empty"
-                    illustration={false}
-                    title={t("No computers yet")}
-                    description={t("Add a computer to open its projects and sessions from here.")}
-                  />
-                )
-              ) : (
-                <div>{loading ? <LoadingText /> : null}</div>
-              )}
-              <div>
-                <RemoteReconnectGroup />
-              </div>
+        </Alert>
+      ) : null}
+      {loadError ? (
+        <RemoteDataStatus
+          label={t("machines")}
+          state={{ phase: "error", error: loadError }}
+          onRefresh={refresh}
+        />
+      ) : null}
+      {busy && jobId && (
+        <SshSetupProgress
+          ref={progress}
+          name={connectionName}
+          job={job}
+          stopping={stoppingJob === jobId}
+          onStop={() => {
+            setStoppingJob(jobId);
+            void cancel(jobId).catch((reason) => {
+              setStoppingJob(undefined);
+              setError(sanitizeConnectionError(errorText(reason)));
+            });
+          }}
+          prompt={
+            job?.prompt ? (
+              <SshSetupPromptForm key={job.prompt.id} prompt={job.prompt} onRespond={respond} />
+            ) : null
+          }
+        />
+      )}
+      {error && !adding && !removing && !errorShownOnRow ? (
+        <Alert
+          tone="danger"
+          title={!busy && retryMachine ? retryMachine.name : undefined}
+          action={
+            !busy && retryMachine
+              ? { label: t("Retry connection"), onClick: () => void begin(retryMachine) }
+              : undefined
+          }
+          secondaryAction={
+            !busy && retryMachine
+              ? { label: t("Edit name and address…"), onClick: () => startEdit(retryMachine) }
+              : undefined
+          }
+          extra={
+            errorParts.cause ? (
+              <ErrorDetails title={errorParts.reason} detail={errorParts.cause} />
+            ) : undefined
+          }
+        >
+          {errorParts.reason}
+        </Alert>
+      ) : null}
+      {notice && (
+        <Alert tone="success" onDismiss={() => setNotice("")}>
+          {notice}
+        </Alert>
+      )}
+      <Surface variant="card" padding="none">
+        <div className="network-workspace">
+          <div className="network-toolbar">
+            <div className="network-toolbar-search">
+              <SearchInput
+                standalone
+                appearance="field"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t("Filter mesh…")}
+                aria-label={t("Filter mesh…")}
+              />
             </div>
-          </section>
-          {editing && view === "machines" ? (
-            <Modal
-              title={
-                addressField
-                  ? sshAddressTitle(addressField, Boolean(editing.ssh?.alternate))
-                  : t("Edit {p0}", { p0: editing.name })
-              }
-              size="md"
-              closeDisabled={busy}
-              onClose={closeForm}
-            >
-              {machineForm}
-            </Modal>
-          ) : null}
-          {adding && !editing && view === "machines" ? (
-            <AddComputerDialog
-              saved={machines}
-              busy={busy || revoking}
-              form={machineForm}
-              initialView={addDraft.target.trim() || method === "url" ? "manual" : "found"}
-              onAdd={(plan) => void begin(undefined, false, false, plan)}
-              onPaired={() => {
-                closeForm();
-                void refresh();
-              }}
-              onClose={closeForm}
-            />
-          ) : null}
-          {rowMenu ? (
-            <DropdownMenu
-              anchor={rowMenu.anchor}
-              label={t("Actions for {p0}", {
-                p0: machineLabel(machines, rowMenu.machine),
-              })}
-              items={[
-                { kind: "item", id: "sync", label: t("Sync now") },
-                { kind: "item", id: "details", label: t("Connection details") },
-                ...(rowMenu.machine.ssh
-                  ? [
-                      {
-                        kind: "item" as const,
-                        id: "reconnect",
-                        label: t("Reconnect"),
-                      },
-                      {
-                        kind: "item" as const,
-                        id: "edit",
-                        label: t("Edit name and address…"),
-                      },
-                      { kind: "sep" as const },
-                    ]
-                  : []),
+            <SegmentedControl
+              label={t("Filter by connection type")}
+              value={kind}
+              onValueChange={setKind}
+              options={[
                 {
-                  kind: "item" as const,
-                  id: "remove",
-                  label: t("Remove connection…"),
-                  danger: true,
+                  value: "all",
+                  label: t("All"),
+                  accessory:
+                    graph.summary.computerCount +
+                    graph.summary.phoneCount +
+                    graph.summary.totalShareCount,
                 },
+                {
+                  value: "computer",
+                  label: t("Computers"),
+                  accessory: graph.summary.computerCount,
+                },
+                { value: "phone", label: t("Phones"), accessory: graph.summary.phoneCount },
+                { value: "share", label: t("Shared"), accessory: graph.summary.totalShareCount },
               ]}
-              onClose={() => setRowMenu(undefined)}
-              onPick={(id) => {
-                const machine = rowMenu.machine;
-                setRowMenu(undefined);
-                if (id === "sync") void syncNow(machine.id);
-                else if (id === "details")
-                  setDetailMachine((current) => (current === machine.id ? undefined : machine.id));
-                else if (id === "reconnect") void begin(machine);
-                else if (id === "edit") startEdit(machine);
-                else if (id === "remove") {
-                  closeForm();
-                  setRetryMachine(undefined);
-                  setError("");
-                  setNotice("");
-                  setRemoveMode("local");
-                  setRemoving(machine.id);
-                }
-              }}
+            />
+          </div>
+          <Divider />
+          {!loaded && loading ? (
+            <div className="p-4">
+              <LoadingText />
+            </div>
+          ) : view === "flow" && (!filtered || nodes.length) ? (
+            <NetworkMeshCanvas
+              graph={visibleGraph}
+              selectedNodeId={selectedNode?.id ?? null}
+              onSelectNode={setSelected}
+              showAllShares={kind === "share"}
+            />
+          ) : (
+            <NetworkListView
+              graph={visibleGraph}
+              selectedNodeId={selectedNode?.id ?? null}
+              onSelectNode={setSelected}
+              busy={busy || revoking}
+              onPairPhone={pairPhone}
+              onCleanupPhoneDuplicates={cleanupDuplicates}
+              onStopShare={(share) => void changeShare(share, "stop").catch(setActionError)}
+              stoppingShareId={shareAction?.kind === "stop" ? shareAction.id : undefined}
+              filtered={filtered}
+              onResetFilter={resetFilter}
+            />
+          )}
+          {selectedNode ? (
+            <NetworkNodeInspector
+              key={selectedNode.id}
+              node={selectedNode}
+              machines={machines}
+              onClose={() => setSelected(null)}
+              busy={busy || revoking}
+              localNetworkHint={mesh.localAccess.lan?.networkHint}
+              localConnectScheme={currentScheme}
+              localConnectSchemeLoading={schemePending}
+              localConnectSchemeError={schemeError}
+              onGenerateConnectScheme={() => void generateScheme().catch(setActionError)}
+              onPairPhone={pairPhone}
+              version={selectedVersion === buildIdentity?.buildId ? undefined : selectedVersion}
+              needsUpdate={selectedMachine && needsUpdate[selectedMachine.id]}
+              canPairAgain={canPairAgain}
+              connectionNotice={connectionNotice}
+              canReconnect={selectedMachine && status[selectedMachine.id] === "offline"}
+              onSyncNow={(machine) => void syncNow(machine.id).catch(setActionError)}
+              onReconnect={(machine) => void begin(machine).catch(setActionError)}
+              onPairAgain={pairAgain}
+              onUpdateHost={(machine) => void begin(machine, true).catch(setActionError)}
+              onEditMachine={startEdit}
+              onRemoveMachine={startRemove}
+              onCleanupPhoneDuplicates={cleanupDuplicates}
+              onDevicesChanged={deviceChanged}
+              onStopShare={(share) => void changeShare(share, "stop").catch(setActionError)}
+              onStartShare={(share) => void changeShare(share, "start").catch(setActionError)}
+              stoppingShareId={shareAction?.kind === "stop" ? shareAction.id : undefined}
+              startingShareId={shareAction?.kind === "start" ? shareAction.id : undefined}
             />
           ) : null}
-          {removingMachine ? (
-            <RemoveMachineDialog
-              machine={removingMachine}
-              mode={removeMode}
-              revoking={revoking}
-              error={error}
-              onModeChange={setRemoveMode}
-              onCancel={() => {
-                setRemoving(undefined);
-                setError("");
-              }}
-              onConfirm={(revoke) => void remove(removingMachine, revoke)}
-            />
-          ) : null}
-        </TabPanel>
-        {visited.includes("phone") ? (
-          <TabPanel
-            id="setting-connections-phone"
-            data-setting-id="connections-phone"
-            value="phone"
-            keepMounted
-            tabIndex={-1}
-            className="connections-view"
-          >
-            <PairedDevicesPanel
-              active={view === "phone"}
-              machines={machines}
-              loaded={loaded}
-              loading={loading}
-              onRefresh={refresh}
-            />
-          </TabPanel>
-        ) : null}
-        {visited.includes("tunnels") ? (
-          <TabPanel
-            id="setting-connections-sharing"
-            data-setting-id="connections-sharing"
-            value="tunnels"
-            keepMounted
-            tabIndex={-1}
-            className="connections-view"
-          >
-            <ExternalTunnelsPanel
-              machines={machines}
-              loaded={loaded}
-              loading={loading}
-              active={view === "tunnels"}
-            />
-          </TabPanel>
-        ) : null}
-      </Tabs>
+        </div>
+      </Surface>
+      <NetworkAdvancedSection
+        localMachine={local?.machine}
+        managedDevices={machines.map((machine) => (
+          <ComputerDevices
+            key={entryKey(machine)}
+            machine={machine}
+            entry={mesh.pairedEntries[entryKey(machine)]}
+            onChanged={deviceChanged}
+            onRetry={() => void mesh.retryPaired().catch(setActionError)}
+          />
+        ))}
+      />
+      {editing ? (
+        <Modal
+          title={
+            addressField
+              ? sshAddressTitle(addressField, Boolean(editing.ssh?.alternate))
+              : t("Edit {p0}", { p0: editing.name })
+          }
+          size="md"
+          closeDisabled={busy}
+          onClose={closeForm}
+        >
+          {machineForm}
+        </Modal>
+      ) : null}
+      {removingMachine ? (
+        <RemoveMachineDialog
+          machine={removingMachine}
+          mode={removeMode}
+          revoking={revoking}
+          error={error}
+          onModeChange={setRemoveMode}
+          onCancel={() => {
+            setRemoving(undefined);
+            setError("");
+          }}
+          onConfirm={(revoke) => void remove(removingMachine, revoke)}
+        />
+      ) : null}
+      {connect && !editing ? (
+        <UnifiedConnectModal
+          machines={machines}
+          busy={busy || revoking}
+          initialTab={connect.tab}
+          initialMachineId={connect.machineId}
+          onClose={closeForm}
+          onPairConnectScheme={pairScheme}
+          pairingConnectScheme={pairPending}
+          pairConnectSchemeError={pairError}
+          localConnectScheme={currentScheme}
+          localConnectSchemeLoading={schemePending}
+          localConnectSchemeError={schemeError}
+          onGenerateConnectScheme={
+            local ? () => void generateScheme().catch(setActionError) : undefined
+          }
+          onAddDiscovered={(plan) =>
+            void begin(undefined, false, false, plan).catch(setActionError)
+          }
+          onPairedDiscovered={() => {
+            closeForm();
+            refresh();
+          }}
+          machineForm={machineForm}
+          defaultManualOpen={Boolean(addDraft.target.trim()) || method === "url"}
+          onPhonePaired={deviceChanged}
+          shareDraftFor={(machine) => shareDraftFor(entryKey(machine))}
+          shareSessionFor={shareSessionFor}
+        />
+      ) : null}
     </div>
   );
 }

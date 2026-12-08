@@ -207,6 +207,10 @@ import {
 } from "./workspace/sessions/useSessionPersistence";
 import { useSessionPersistenceFlush } from "./workspace/sessions/useSessionPersistenceFlush";
 import { registerBuiltinHarnesses } from "../integrations/harness";
+import {
+  buildOrganizeWorkspacePrompt,
+  type OrganizeWorkspaceRequest,
+} from "../features/sessions/model/organizeWorkspacePrompt";
 import { withProjectlessKey } from "../features/sessions/model/recentSessions";
 import {
   loadRecents,
@@ -1067,6 +1071,20 @@ function Workspace({
     setSidebarTab("sessions");
     setNewListedSessionRequest((request) => request + 1);
   }, [lastSessionsOpen, onNewInProject, setSessionSidebarOpen, setSidebarTab]);
+
+  const onOrganizeWithAi = (request: OrganizeWorkspaceRequest) => {
+    const prompt = buildOrganizeWorkspacePrompt(request);
+    const localVisible = visibleRecents.find((entry) => !isRemoteProjectPath(entry.path));
+    const targetCwd =
+      request.scope === "project" && request.projectCwd && request.projectCwd !== "~"
+        ? request.projectCwd
+        : projectCwd && projectCwd !== "~" && !isRemoteProjectPath(projectCwd)
+          ? projectCwd
+          : (localVisible?.path ?? "~");
+    const sessionId = targetCwd !== "~" ? onNewSessionForProject(targetCwd) : onNewInProject();
+    if (!sessionId) return;
+    void submitAfterProjectSyncRef.current?.(sessionId, prompt, []);
+  };
 
   useAddNoteToChatListener(onAddNoteToChat);
 
@@ -3157,6 +3175,7 @@ function Workspace({
     onRemoveProject: onRemoveProject,
     onRenameProjectFolder: onRenameProjectFolder,
     onNew: onNew,
+    onOrganizeWithAi: onOrganizeWithAi,
     onNewTerminal: onNewTerminal,
     onSearch: onOpenSearch,
     onOpenInbox: onOpenInbox,
@@ -3364,6 +3383,7 @@ function Workspace({
                       onRemoveProject={sidebarActions.onRemoveProject}
                       onRenameProjectFolder={sidebarActions.onRenameProjectFolder}
                       onNew={sidebarActions.onNew}
+                      onOrganizeWithAi={sidebarActions.onOrganizeWithAi}
                       openSessions={openProjectSessions}
                       onNewTerminal={sidebarActions.onNewTerminal}
                       onSearch={sidebarActions.onSearch}

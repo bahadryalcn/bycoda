@@ -102,21 +102,29 @@ export function PhoneAccountConnect() {
       describeHost: describeLocalHost,
       onError: report,
     });
+    const desktopReadAllFiles = new Map<string, boolean>();
     const handle = createPairRequestHandler({
       api,
       approve: async (request) => {
         const machine = await localMachine();
         if (!machine?.environmentId) throw new Error("This computer's Host is unavailable.");
-        await approvePairRequest(request, {
-          api,
-          desktopDeviceId: deviceId,
-          environmentId: machine.environmentId,
-          createPairingCode: () =>
-            createAccountPairingCode(machine, undefined, {
-              requester: request.requesterKind === "desktop" ? "desktop" : "phone",
-              tunnelEndpoint: () => publishedTunnelEndpoint(machine),
-            }),
-        });
+        const readAllFiles =
+          request.requesterKind === "desktop" ? desktopReadAllFiles.get(request.id) : undefined;
+        try {
+          await approvePairRequest(request, {
+            api,
+            desktopDeviceId: deviceId,
+            environmentId: machine.environmentId,
+            createPairingCode: () =>
+              createAccountPairingCode(machine, undefined, {
+                requester: request.requesterKind === "desktop" ? "desktop" : "phone",
+                ...(readAllFiles !== undefined ? { readAllFiles } : {}),
+                tunnelEndpoint: () => publishedTunnelEndpoint(machine),
+              }),
+          });
+        } finally {
+          desktopReadAllFiles.delete(request.id);
+        }
       },
       ask: (request, approve) =>
         confirmRef.current({
@@ -142,10 +150,25 @@ export function PhoneAccountConnect() {
                     p2: pairRequestCode(request),
                   },
                 ),
+          ...(request.requesterKind === "desktop"
+            ? {
+                option: {
+                  label: t("Allow reading files outside projects"),
+                  description: t(
+                    "Lets this computer view files and previews anywhere on this machine. Editing stays inside projects.",
+                  ),
+                  defaultChecked: true,
+                },
+              }
+            : {}),
           confirmLabel: t("Allow"),
           cancelLabel: t("Deny"),
           pendingLabel: t("Connecting…"),
-          onConfirm: approve,
+          onConfirm: (allowReadAll) => {
+            if (request.requesterKind === "desktop")
+              desktopReadAllFiles.set(request.id, allowReadAll);
+            return approve();
+          },
         }),
       onError: report,
     });

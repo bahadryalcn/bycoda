@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { saveExperimentalFeature } from "../../settings/public/experimentalFeatures";
 import {
   applyInboxFilters,
   filterInboxByJira,
@@ -6,7 +7,9 @@ import {
   jiraFilterOptions,
   loadInboxFilters,
   saveInboxFilters,
+  DEFAULT_GITHUB_STATUS_FILTER,
   DEFAULT_INBOX_FILTERS,
+  effectiveInboxStatus,
   filterInboxByKind,
   filterInboxByLinearProject,
   filterInboxByProject,
@@ -563,6 +566,40 @@ describe("inboxFetchState", () => {
       }),
     ).toBe("all");
   });
+
+  it("defaults GitHub Inbox to open and draft only (excluding closed and merged)", () => {
+    expect(effectiveInboxStatus(DEFAULT_INBOX_FILTERS, "github")).toEqual(
+      DEFAULT_GITHUB_STATUS_FILTER,
+    );
+    expect(inboxFetchState(DEFAULT_INBOX_FILTERS, "github")).toBe("open");
+    expect(hasActiveInboxFilters(DEFAULT_INBOX_FILTERS, "github")).toBe(false);
+    const items = [
+      item({ number: 1, updatedAt: "2026-11-12T10:00:00Z", state: "open" }),
+      item({
+        number: 2,
+        updatedAt: "2026-11-12T10:00:00Z",
+        kind: "pr",
+        state: "open",
+        draft: true,
+      }),
+      item({ number: 3, updatedAt: "2026-11-12T10:00:00Z", state: "closed" }),
+      item({ number: 4, updatedAt: "2026-11-12T10:00:00Z", kind: "pr", state: "merged" }),
+    ];
+    expect(
+      applyInboxFilters(items, DEFAULT_INBOX_FILTERS, "", Date.now(), "github").map(
+        (entry) => entry.number,
+      ),
+    ).toEqual([1, 2]);
+    const withClosed = {
+      ...DEFAULT_INBOX_FILTERS,
+      githubStatus: { ...DEFAULT_GITHUB_STATUS_FILTER, closed: true },
+    };
+    expect(inboxFetchState(withClosed, "github")).toBe("all");
+    expect(hasActiveInboxFilters(withClosed, "github")).toBe(true);
+    expect(
+      applyInboxFilters(items, withClosed, "", Date.now(), "github").map((entry) => entry.number),
+    ).toEqual([1, 2, 3]);
+  });
 });
 
 describe("pruneInboxFilters", () => {
@@ -575,35 +612,21 @@ describe("pruneInboxFilters", () => {
   });
 });
 
+function withAllExperimentalInboxProviders<T>(run: () => T): T {
+  mockLocalStorage();
+  saveExperimentalFeature("inbox-linear", true);
+  saveExperimentalFeature("inbox-gitlab", true);
+  saveExperimentalFeature("inbox-azuredevops", true);
+  try {
+    return run();
+  } finally {
+    localStorage.clear();
+  }
+}
+
 describe("visibleInboxSources", () => {
-  it("drops sources that are known to be disconnected", () => {
-    expect(
-      visibleInboxSources({
-        github: false,
-        linear: false,
-        jira: false,
-        gitlab: false,
-        azuredevops: false,
-      }),
-    ).toEqual([]);
-    expect(
-      visibleInboxSources({
-        github: true,
-        linear: false,
-        jira: false,
-        gitlab: false,
-        azuredevops: false,
-      }),
-    ).toEqual(["github"]);
-    expect(
-      visibleInboxSources({
-        github: false,
-        linear: true,
-        jira: true,
-        gitlab: false,
-        azuredevops: false,
-      }),
-    ).toEqual(["linear", "jira"]);
+  it("hides experimental providers by default and keeps GitHub and Jira", () => {
+    mockLocalStorage();
     expect(
       visibleInboxSources({
         github: true,
@@ -612,111 +635,166 @@ describe("visibleInboxSources", () => {
         gitlab: true,
         azuredevops: true,
       }),
-    ).toEqual(["github", "linear", "jira", "gitlab", "azuredevops"]);
+    ).toEqual(["github", "jira"]);
+    expect(
+      connectableInboxSources({
+        github: false,
+        linear: false,
+        jira: false,
+        gitlab: false,
+        azuredevops: false,
+      }),
+    ).toEqual(["github", "jira"]);
   });
 
-  it("keeps unresolved sources visible so tabs do not flash away", () => {
-    expect(
-      visibleInboxSources({
-        github: null,
-        linear: null,
-        jira: null,
-        gitlab: null,
-        azuredevops: null,
-      }),
-    ).toEqual(["github", "linear", "jira", "gitlab", "azuredevops"]);
-  });
+  it("drops sources that are known to be disconnected", () =>
+    withAllExperimentalInboxProviders(() => {
+      expect(
+        visibleInboxSources({
+          github: false,
+          linear: false,
+          jira: false,
+          gitlab: false,
+          azuredevops: false,
+        }),
+      ).toEqual([]);
+      expect(
+        visibleInboxSources({
+          github: true,
+          linear: false,
+          jira: false,
+          gitlab: false,
+          azuredevops: false,
+        }),
+      ).toEqual(["github"]);
+      expect(
+        visibleInboxSources({
+          github: false,
+          linear: true,
+          jira: true,
+          gitlab: false,
+          azuredevops: false,
+        }),
+      ).toEqual(["linear", "jira"]);
+      expect(
+        visibleInboxSources({
+          github: true,
+          linear: true,
+          jira: true,
+          gitlab: true,
+          azuredevops: true,
+        }),
+      ).toEqual(["github", "linear", "jira", "gitlab", "azuredevops"]);
+    }));
+
+  it("keeps unresolved sources visible so tabs do not flash away", () =>
+    withAllExperimentalInboxProviders(() => {
+      expect(
+        visibleInboxSources({
+          github: null,
+          linear: null,
+          jira: null,
+          gitlab: null,
+          azuredevops: null,
+        }),
+      ).toEqual(["github", "linear", "jira", "gitlab", "azuredevops"]);
+    }));
 });
 
 describe("connectableInboxSources", () => {
-  it("offers only the sources confirmed to be disconnected", () => {
-    expect(
-      connectableInboxSources({
-        github: true,
-        linear: false,
-        jira: false,
-        gitlab: true,
-        azuredevops: true,
-      }),
-    ).toEqual(["linear", "jira"]);
-    expect(
-      connectableInboxSources({
-        github: false,
-        linear: false,
-        jira: false,
-        gitlab: false,
-        azuredevops: false,
-      }),
-    ).toEqual(["github", "linear", "jira", "gitlab", "azuredevops"]);
-  });
+  it("offers only the sources confirmed to be disconnected", () =>
+    withAllExperimentalInboxProviders(() => {
+      expect(
+        connectableInboxSources({
+          github: true,
+          linear: false,
+          jira: false,
+          gitlab: true,
+          azuredevops: true,
+        }),
+      ).toEqual(["linear", "jira"]);
+      expect(
+        connectableInboxSources({
+          github: false,
+          linear: false,
+          jira: false,
+          gitlab: false,
+          azuredevops: false,
+        }),
+      ).toEqual(["github", "linear", "jira", "gitlab", "azuredevops"]);
+    }));
 
-  it("offers nothing while the checks are unresolved", () => {
-    expect(
-      connectableInboxSources({
-        github: null,
-        linear: null,
-        jira: null,
-        gitlab: null,
-        azuredevops: null,
-      }),
-    ).toEqual([]);
-  });
+  it("offers nothing while the checks are unresolved", () =>
+    withAllExperimentalInboxProviders(() => {
+      expect(
+        connectableInboxSources({
+          github: null,
+          linear: null,
+          jira: null,
+          gitlab: null,
+          azuredevops: null,
+        }),
+      ).toEqual([]);
+    }));
 });
 
 describe("resolveInboxSource", () => {
-  it("falls back to the first visible source when the selection disconnects", () => {
-    expect(
-      resolveInboxSource("linear", {
-        github: true,
-        linear: false,
-        jira: false,
-        gitlab: true,
-        azuredevops: false,
-      }),
-    ).toBe("github");
-    expect(
-      resolveInboxSource("github", {
-        github: false,
-        linear: false,
-        jira: false,
-        gitlab: true,
-        azuredevops: false,
-      }),
-    ).toBe("gitlab");
-  });
+  it("falls back to the first visible source when the selection disconnects", () =>
+    withAllExperimentalInboxProviders(() => {
+      expect(
+        resolveInboxSource("linear", {
+          github: true,
+          linear: false,
+          jira: false,
+          gitlab: true,
+          azuredevops: false,
+        }),
+      ).toBe("github");
+      expect(
+        resolveInboxSource("github", {
+          github: false,
+          linear: false,
+          jira: false,
+          gitlab: true,
+          azuredevops: false,
+        }),
+      ).toBe("gitlab");
+    }));
 
-  it("keeps GitHub as an internal fallback when every source is disconnected", () => {
-    expect(
-      resolveInboxSource("linear", {
-        github: false,
-        linear: false,
-        jira: false,
-        gitlab: false,
-        azuredevops: false,
-      }),
-    ).toBe("github");
-  });
+  it("keeps GitHub as an internal fallback when every source is disconnected", () =>
+    withAllExperimentalInboxProviders(() => {
+      expect(
+        resolveInboxSource("linear", {
+          github: false,
+          linear: false,
+          jira: false,
+          gitlab: false,
+          azuredevops: false,
+        }),
+      ).toBe("github");
+    }));
 
-  it("leaves a still-visible selection alone", () => {
-    expect(
-      resolveInboxSource("linear", {
-        github: false,
-        linear: true,
-        jira: true,
-        gitlab: false,
-        azuredevops: false,
-      }),
-    ).toBe("linear");
-    expect(
-      resolveInboxSource("github", {
-        github: true,
-        linear: false,
-        jira: false,
-        gitlab: false,
-        azuredevops: false,
-      }),
-    ).toBe("github");
-  });
+  it("leaves a still-visible selection alone", () =>
+    withAllExperimentalInboxProviders(() => {
+      expect(
+        resolveInboxSource("linear", {
+          github: false,
+          linear: true,
+          jira: true,
+          gitlab: false,
+          azuredevops: false,
+        }),
+      ).toBe("linear");
+      expect(
+        resolveInboxSource("github", {
+          github: true,
+          linear: false,
+          jira: false,
+          gitlab: false,
+          azuredevops: false,
+        }),
+      ).toBe("github");
+    }));
 });
 
 function mockLocalStorage() {

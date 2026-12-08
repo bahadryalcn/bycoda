@@ -2518,10 +2518,11 @@ it("disables a second scan and opens the steward's suggestions in Work items", a
   expect(container.textContent).not.toContain("Created by me");
 });
 
-it("switches between Work items, Sprints and Automations", async () => {
+it("switches between Work items, Sprints, Automations and Crews", async () => {
   host([], CAPABILITIES, [], [steward()]);
-  const changes: boolean[] = [];
-  const view = (repeatsOpen: boolean) =>
+  const repeatChanges: boolean[] = [];
+  const crewChanges: boolean[] = [];
+  const view = (repeatsOpen: boolean, crewsOpen = false) =>
     act(async () =>
       root.render(
         createElement(TasksView, {
@@ -2530,28 +2531,40 @@ it("switches between Work items, Sprints and Automations", async () => {
           onClose: vi.fn(),
           onOpenBackgroundSession: vi.fn(),
           repeatsOpen,
-          onRepeatsChange: (open: boolean) => changes.push(open),
+          onRepeatsChange: (open: boolean) => repeatChanges.push(open),
           repeats: createElement("p", { "data-repeats-slot": "" }, "Automation list"),
+          crewsOpen,
+          onCrewsChange: (open: boolean) => crewChanges.push(open),
+          crews: createElement("p", { "data-crews-slot": "" }, "Crews directory"),
         }),
       ),
     );
-  await view(false);
+  await view(false, false);
   const tabs = () =>
     Array.from(container.querySelectorAll('[role="tab"]'), (tab) => tab.textContent?.trim());
-  expect(tabs()).toEqual(["Work items", "Sprints", "Automations"]);
+  expect(tabs()).toEqual(["Work items", "Sprints", "Automations", "Crews"]);
   expect(container.querySelector("[data-repeats-slot]")).toBeNull();
+  expect(container.querySelector("[data-crews-slot]")).toBeNull();
   await pickAction(container, "Automations");
   // The workspace owns the route; the view asks for it and waits.
-  expect(changes).toEqual([true]);
-  await view(true);
+  expect(repeatChanges).toEqual([true]);
+  await view(true, false);
   expect(container.querySelector("[data-repeats-slot]")?.textContent).toBe("Automation list");
   expect(stewardCard()).toBeTruthy();
   // The toolbar's task actions belong to the other tabs.
   expect(button(container.querySelector("header.task-board-toolbar")!, "More actions")).toBe(
     undefined,
   );
+  await pickAction(container, "Crews");
+  expect(repeatChanges).toEqual([true, false]);
+  expect(crewChanges).toEqual([true]);
+  await view(false, true);
+  expect(container.querySelector("[data-crews-slot]")?.textContent).toBe("Crews directory");
+  expect(button(container.querySelector("header.task-board-toolbar")!, "More actions")).toBe(
+    undefined,
+  );
   await pickAction(container, "Sprints");
-  expect(changes).toEqual([true, false]);
+  expect(crewChanges).toEqual([true, false]);
 });
 
 it("opens a steward form with auto-start off and warns when it is turned on", async () => {

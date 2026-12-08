@@ -30,6 +30,7 @@ import { conversationVisibleProjects } from "../conversation/conversation-visibl
 import { ownedByOtherWork } from "../sessions/session-owner";
 import { readDisabledModels } from "../providers/disabled-models";
 import { readDisabledProviders } from "../providers/disabled-providers";
+import { assertHostProviderAccount } from "../providers/provider-accounts";
 import { applyDisabledModels } from "../domains/models/disabled-models";
 import { buildLocalSessionLink } from "../../src/features/sessions/model/localSessionReference";
 import {
@@ -359,20 +360,26 @@ export async function dispatchConversationTools(
             reachable: visibleProjects.require,
             owned: (starter) => ownedByOtherWork(dependencies.engine.store, starter),
             offered: async (harness, model) => {
+              // An unreadable provider list offers nothing here: this picks a model unasked.
+              const [off, disabled] = await Promise.all([
+                readDisabledProviders(dependencies.engine.store),
+                readDisabledModels(dependencies.engine.store),
+              ]);
+              if (off?.includes(harness)) return false;
               // Asked only after the destination project passed its reachability check.
               const catalog = applyDisabledModels(
                 await dependencies.models(
                   typeof args.projectId === "string" ? args.projectId : projectId,
+                  true,
+                  false,
+                  { provider: harness, model },
                 ),
-                await readDisabledModels(dependencies.engine.store),
+                disabled,
               );
-              // An unreadable provider list offers nothing here: this picks a model unasked.
-              const off = await readDisabledProviders(dependencies.engine.store);
-              return (
-                !off?.includes(harness) &&
-                !!catalog.models[harness]?.some((candidate) => candidate.id === model)
-              );
+              return !!catalog.models[harness]?.some((candidate) => candidate.id === model);
             },
+            assertAccount: (harness, providerAccountId) =>
+              assertHostProviderAccount(harness, providerAccountId),
             create: (command, author) =>
               dependencies.engine.withMessageAuthor(author, () =>
                 dependencies.engine.command(command),

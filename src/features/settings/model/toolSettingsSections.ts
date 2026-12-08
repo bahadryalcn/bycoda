@@ -188,6 +188,14 @@ export const TOOL_SETTINGS_INDEX: SettingsEntry[] = [
     get label() {
       return t("Host bykit status");
     },
-    keywords: "bykit host status readiness version profile bundled path",
+    keywords: "bykit host status readiness version profile bundled path update",
+  },
+  {
+    id: "bykit-auto-update",
+    section: "providers",
+    get label() {
+      return t("Automatically update bykit");
+    },
+    keywords: "bykit auto update cli releases notify background",
   },
 ];

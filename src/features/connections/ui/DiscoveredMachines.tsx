@@ -25,6 +25,7 @@ import type { RemoteMachine } from "../model/protocol";
 const sourceLabel = (source: CandidateSource) =>
   ({
     account: t("Account"),
+    lan: t("LAN"),
     tailscale: t("Tailscale"),
     "ssh-config": t("SSH config"),
     "known-hosts": t("Known hosts"),
@@ -44,6 +45,7 @@ function CandidateRow({
   showSource,
   onAdd,
   onPair,
+  onUseConnectLink,
 }: {
   machine: DiscoveredMachine;
   busy: boolean;
@@ -51,9 +53,11 @@ function CandidateRow({
   showSource: boolean;
   onAdd: (plan: SshAddPlan) => void;
   onPair: (plan: AccountPairPlan) => void;
+  onUseConnectLink?: (machine: DiscoveredMachine) => void;
 }) {
   const plan = sshAddPlan(machine);
   const pair = accountPairPlan(machine);
+  const hasDirect = Boolean(machine.directRoutes?.length && onUseConnectLink);
   const sources = [...new Set(machine.sources.map((source) => sourceLabel(source)))];
   if (machine.group === "shared") sources.unshift(t("Shared with you"));
   return (
@@ -74,7 +78,17 @@ function CandidateRow({
           {t("Use account")}
         </Button>
       ) : null}
-      {plan || !pair ? (
+      {hasDirect ? (
+        <Button
+          stableWidth
+          variant="secondary"
+          disabled={busy}
+          onClick={() => onUseConnectLink?.(machine)}
+        >
+          {t("Use connect link")}
+        </Button>
+      ) : null}
+      {plan || (!pair && !hasDirect) ? (
         <Button
           stableWidth
           variant="secondary"
@@ -83,7 +97,7 @@ function CandidateRow({
             !plan && !pair
               ? machine.sources.includes("account")
                 ? t(
-                    "Computers connect to each other over HTTPS. On that computer, turn on Let my signed-in devices find this computer under Devices, then choose Create link under Sharing and share Remote access. Or add it by its SSH address.",
+                    "On that computer, open Devices & sharing and enable Let my signed-in devices find this computer. Choose Share a link and share Remote access, or add the computer by its SSH address.",
                   )
                 : t("This computer has no SSH address to set it up from here yet.")
               : busy
@@ -92,7 +106,7 @@ function CandidateRow({
           }
           onClick={() => plan && onAdd(plan)}
         >
-          {pair ? t("Connect via SSH") : t("Add")}
+          {pair || hasDirect ? t("Connect via SSH") : t("Add")}
         </Button>
       ) : null}
     </div>
@@ -120,9 +134,11 @@ function groupBySource(machines: DiscoveredMachine[]) {
 function matches(machine: DiscoveredMachine, query: string) {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  return [machine.name, ...machine.routes.map((route) => route.address)].some((value) =>
-    value?.toLowerCase().includes(needle),
-  );
+  return [
+    machine.name,
+    ...machine.routes.map((route) => route.address),
+    ...(machine.directRoutes ?? []).map((route) => route.url),
+  ].some((value) => value?.toLowerCase().includes(needle));
 }
 
 /**
@@ -136,6 +152,7 @@ export function DiscoveredMachines({
   busy,
   onAdd,
   onPaired,
+  onUseConnectLink,
 }: {
   saved: RemoteMachine[];
   /** The list is visible; it refreshes only then. */
@@ -144,6 +161,8 @@ export function DiscoveredMachines({
   onAdd: (plan: SshAddPlan) => void;
   /** An account-paired machine was saved; the caller refreshes its machine list. */
   onPaired: () => void;
+  /** A machine discovered with direct LAN/Tailscale Host routes can be paired via a connect link. */
+  onUseConnectLink?: (machine: DiscoveredMachine) => void;
 }) {
   useLocale();
   const [pairing, setPairing] = useState<AccountPairPlan | null>(null);
@@ -176,6 +195,7 @@ export function DiscoveredMachines({
       showSource={showSource}
       onAdd={onAdd}
       onPair={setPairing}
+      onUseConnectLink={onUseConnectLink}
     />
   );
   return (

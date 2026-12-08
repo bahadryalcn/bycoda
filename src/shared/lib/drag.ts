@@ -369,6 +369,128 @@ export function createDragPreview(
   return preview;
 }
 
+const DRAG_CHIP_ICONS = {
+  session:
+    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+  folder:
+    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
+} as const;
+
+export type DragChipOptions = {
+  title: string;
+  kind: "session" | "folder";
+  count?: number;
+};
+
+/**
+ * Compact floating drag chip that tracks the pointer without obscuring drop targets beneath it.
+ * Used for both session and folder drags so every sidebar drag shares one visual language.
+ */
+export function createDragChip(
+  options: DragChipOptions,
+  pointer: { clientX: number; clientY: number },
+): DragPreview {
+  activePreview?.dispose();
+  const element = document.createElement("div");
+  element.className = "pointer-drag-chip";
+  element.dataset.dragPreview = "";
+  element.dataset.dragKind = options.kind;
+  element.setAttribute("aria-hidden", "true");
+
+  const icon = document.createElement("span");
+  icon.className = "pointer-drag-chip-icon";
+  icon.innerHTML = DRAG_CHIP_ICONS[options.kind];
+
+  const title = document.createElement("span");
+  title.className = "pointer-drag-chip-title";
+  title.textContent = options.title;
+
+  element.append(icon, title);
+  if (options.count && options.count > 1) {
+    const count = document.createElement("span");
+    count.className = "pointer-drag-chip-count";
+    count.textContent = String(options.count);
+    element.append(count);
+  }
+
+  document.body.append(element);
+
+  const placeAt = (point: { clientX: number; clientY: number }) => {
+    const width = element.offsetWidth || 160;
+    const height = element.offsetHeight || 28;
+    const x = Math.max(8, Math.min(point.clientX + 14, window.innerWidth - width - 8));
+    const y = Math.max(8, Math.min(point.clientY + 18, window.innerHeight - height - 8));
+    element.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  };
+  placeAt(pointer);
+  void element.getBoundingClientRect();
+  element.dataset.lifted = "true";
+
+  let label: HTMLElement | null = null;
+  let labelText = "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let done = false;
+
+  const preview: DragPreview = {
+    move(point, state) {
+      if (done) return;
+      const action = state?.action ?? "move";
+      element.dataset.action = action;
+      setDragCursor(action === "blocked" ? "not-allowed" : action === "window" ? "alias" : "move");
+      const text =
+        state?.label ??
+        (action === "blocked"
+          ? t("Cannot drop here")
+          : action === "window"
+            ? t("Move to another window")
+            : "");
+      if (text !== labelText) {
+        labelText = text;
+        if (!text) {
+          label?.remove();
+          label = null;
+        } else {
+          if (!label) {
+            label = document.createElement("span");
+            label.className = "pointer-drag-preview-label";
+            element.append(label);
+          }
+          label.textContent = text;
+        }
+      }
+      placeAt(point);
+    },
+    settleTo(_target, onDone) {
+      if (done) return;
+      window.clearTimeout(timer);
+      const { ms } = motionDuration();
+      if (ms === 0) {
+        preview.dispose();
+        onDone?.();
+        return;
+      }
+      delete element.dataset.lifted;
+      element.style.opacity = "0";
+      timer = setTimeout(
+        () => {
+          preview.dispose();
+          onDone?.();
+        },
+        Math.min(ms, 120),
+      );
+    },
+    dispose() {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      element.remove();
+      if (activePreview === preview) activePreview = null;
+    },
+  };
+  activePreview = preview;
+  return preview;
+}
+
 /**
  * Opens a gap in a list while one of its items is dragged: the source item collapses to nothing and
  * the item next to the insertion point gets padding the size of the source, so the neighbours (and

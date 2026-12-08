@@ -38,6 +38,8 @@ export async function handleFilesRpc(
           request.params.command,
           request.params.args,
           request.tokenHash,
+          undefined,
+          { readAllFiles: request.readAllFiles === true },
         )) ?? null;
       break;
 

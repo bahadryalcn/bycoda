@@ -42,6 +42,8 @@ export type AppearanceJobPlacement = {
   /** A drawing for one card of the suggestion list `batch`. */
   look?: { batch: number; index: number };
   revisionOf?: { batch: number };
+  /** Automatic post-backdrop verification pass that replaces `index` in place. */
+  refineOf?: { batch: number; index: number };
   /** The project whose background the studio was opened for. */
   project?: string;
   /** Upfront background strategy requested for a theme generation job. */
@@ -238,6 +240,7 @@ export function startAppearanceJob(
       prompt: request.prompt,
       ...(request.kind === "image" ? { imageProvider: request.imageProvider ?? "codex" } : {}),
       ...(request.review ? { revision: true } : {}),
+      ...(request.review?.auto ? { autoRefine: true } : {}),
       startedAt: Date.now(),
       ...placement,
       phase: "running",
@@ -560,6 +563,7 @@ export function retryAppearanceJob(job: AppearanceJobView): boolean {
     look: job.look,
     project: job.project,
     revisionOf: job.revisionOf,
+    refineOf: job.refineOf,
     backgroundMode: job.backgroundMode,
   });
   return true;

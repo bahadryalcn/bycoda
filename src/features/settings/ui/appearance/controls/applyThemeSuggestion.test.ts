@@ -7,6 +7,7 @@ import {
   loadDecorativeMotionEnabled,
   noteDisplayRefreshRate,
 } from "../../../model/decorativeMotion";
+import { loadGlassBlur } from "../../../model/glassBlur";
 import { loadInteractionTint } from "../../../model/interactionTint";
 import {
   loadLiveBackground,
@@ -18,6 +19,7 @@ import {
   loadCrewTheme,
   loadCrewSceneEnabled,
   loadTabAnimationsEnabled,
+  loadWorkingMascot,
 } from "../../../model/settings";
 import { normalizeThemeSuggestion } from "../../../model/themeSuggestions";
 import { loadWorkingIndicator } from "../../../model/workingIndicator";
@@ -264,24 +266,48 @@ describe("applyThemeSuggestion", () => {
     );
     expect(fns.onChatBackgroundScope).toHaveBeenCalledWith("empty");
     expect(fns.onChatBackgroundEmptyOpacity).toHaveBeenCalledWith(50);
-    expect(fns.onChatBackgroundSessionOpacity).toHaveBeenCalledWith(15);
+    expect(fns.onChatBackgroundSessionOpacity).toHaveBeenCalledWith(10);
     expect(fns.onChatBackgroundBlur).toHaveBeenCalledWith(8);
     expect(loadCrewTheme()).toBe("lotr");
     expect(loadCrewSceneEnabled()).toBe(false);
     expect(loadTabAnimationsEnabled()).toBe(false);
   });
+
+  it("applies custom scrollbar color, theme glass blur, working mascot and preserves stronger accent readability", () => {
+    const { appearance, fns } = mockAppearance();
+    appearance.preferences = { ...APPEARANCE_DEFAULTS, accentReadability: "strong" };
+    applyThemeSuggestion(
+      appearance,
+      suggest({
+        interface: {
+          accentReadability: "auto",
+          glassBlur: "theme",
+          scrollbarColor: "custom",
+          scrollbarCustomColor: "#38bdf8",
+        },
+        motion: { workingMascot: "star-wars" },
+      }),
+    );
+    expect(fns.onPreferences).not.toHaveBeenCalled();
+    expect(loadGlassBlur()).toBeNull();
+    expect(loadScrollbarStyle()).toMatchObject({ color: "custom", customColor: "#38bdf8" });
+    expect(loadWorkingMascot()).toBe("star-wars");
+  });
 });
 
 describe("applyDrawnImageTuning", () => {
-  it("keeps a generated image visible when the model asks for faint, heavily blurred art", () => {
+  it("clamps extreme image tuning values to slider bounds", () => {
     const { appearance, fns } = mockAppearance();
     applyDrawnImageTuning(
       appearance,
-      suggest({ image: { emptyOpacity: 5, sessionOpacity: 5, blur: 40 } }),
+      suggest({ image: { emptyOpacity: 0, sessionOpacity: 0, blur: 99, layer: false } }),
     );
-    expect(fns.onChatBackgroundEmptyOpacity).toHaveBeenCalledWith(30);
-    expect(fns.onChatBackgroundSessionOpacity).toHaveBeenCalledWith(15);
-    expect(fns.onChatBackgroundBlur).toHaveBeenCalledWith(12);
+    expect(fns.onChatBackgroundEmptyOpacity).toHaveBeenCalledWith(5);
+    expect(fns.onChatBackgroundSessionOpacity).toHaveBeenCalledWith(5);
+    expect(fns.onChatBackgroundBlur).toHaveBeenCalledWith(40);
+    expect(fns.onPreferences).toHaveBeenCalledWith(
+      expect.objectContaining({ chatBackgroundLayer: false }),
+    );
   });
 
   it("shows a drawn image in every thread with readable defaults", () => {

@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import type { AddressInfo } from "node:net";
-import { MobileTlsAuthority, mobileCaSpkiPin } from "./mobile-tls";
+import { MobileTlsAuthority, mobileCaCertPin, mobileCaSpkiPin } from "./mobile-tls";
 
 const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
@@ -53,9 +53,14 @@ it("pins CA DER SPKI and renews a leaf without changing paired trust", async () 
   });
   expect(first.caSpkiPin).toBe(`sha256/${createHash("sha256").update(key).digest("base64")}`);
   expect(mobileCaSpkiPin(first.certificatePem)).not.toBe(first.caSpkiPin);
+  const der = new X509Certificate(first.caCertificatePem).raw;
+  expect(first.caCertPin).toBe(`sha256/${createHash("sha256").update(der).digest("base64")}`);
+  expect(mobileCaCertPin(first.caCertificatePem)).toBe(first.caCertPin);
+  expect(first.caCertPin).not.toBe(first.caSpkiPin);
   now += 30 * 86_400_000;
   const renewed = await authority.issue(["127.0.0.1"]);
   expect(renewed.caSpkiPin).toBe(first.caSpkiPin);
+  expect(renewed.caCertPin).toBe(first.caCertPin);
   expect(renewed.certificatePem).not.toBe(first.certificatePem);
   const bootstrap = await authority.bootstrap("127.0.0.1", 5001);
   expect(bootstrap.endpoint).toBe("wss://127.0.0.1:5001/ws");

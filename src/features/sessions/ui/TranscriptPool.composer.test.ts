@@ -116,13 +116,11 @@ it("keeps real composer text, attachment, edit mode and queued content while its
   await act(async () =>
     host.querySelector<HTMLButtonElement>('[aria-label="Edit queued message"]')!.click(),
   );
-  const queueEditor = document.querySelector<HTMLTextAreaElement>(
-    '[aria-label="Queued message text"]',
-  )!;
-  expect(queueEditor).not.toBeNull();
+  expect(host.querySelector("[data-composer-editing-queued]")).not.toBeNull();
+  expect(textarea.value).toBe("unsent queued task");
   await act(async () => {
-    queueEditor.value = "unsaved queue edit";
-    queueEditor.dispatchEvent(new Event("input", { bubbles: true }));
+    textarea.value = "unsaved queue edit";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
   });
   vi.useFakeTimers();
   await render(false);
@@ -131,12 +129,18 @@ it("keeps real composer text, attachment, edit mode and queued content while its
   expect(host.querySelector('[data-transcript-probe="draft"]')).toBeNull();
   await render(true);
   expect(host.querySelector("textarea")).toBe(textarea);
-  expect(textarea.value).toBe("unfinished edit plus unsent changes");
-  expect(host.querySelector('[data-attachment-name="review.png"]')).toBe(attachment);
-  expect(editing).toHaveBeenLastCalledWith(true);
-  expect(document.querySelector('[aria-label="Queued message text"]')).toBe(queueEditor);
-  expect(queueEditor.value).toBe("unsaved queue edit");
+  expect(host.querySelector("[data-composer-editing-queued]")).not.toBeNull();
+  expect(textarea.value).toBe("unsaved queue edit");
   expect(host.textContent).toContain("unsent queued task");
   expect(queuedMessages[0].text).toBe("unsent queued task");
+  await act(async () => {
+    const cancel = [
+      ...host.querySelectorAll<HTMLButtonElement>("[data-composer-queued-edit-actions] button"),
+    ].find((b) => b.textContent?.includes("Cancel"))!;
+    cancel.click();
+  });
+  expect(textarea.value).toBe("unfinished edit plus unsent changes");
+  expect(host.querySelector('[data-attachment-name="review.png"]')).not.toBeNull();
+  expect(editing).toHaveBeenLastCalledWith(true);
   expect(onSubmit).not.toHaveBeenCalled();
 });

@@ -158,7 +158,10 @@ export function useSessionSelection({
     visibleIds: readonly string[],
     fallbackAnchor?: string,
   ): boolean => {
-    const additive = event.ctrlKey || event.metaKey || state.mode;
+    // Once selection checkboxes are visible (via Select mode, Ctrl/Cmd+Click, or Shift+Click),
+    // plain clicks toggle cards in/out of the selection instead of wiping it.
+    const additive =
+      event.ctrlKey || event.metaKey || state.mode || (state.ids.size > 0 && !state.contextual);
     if (event.shiftKey) {
       setState((current) => {
         const kept = current.anchor && visibleIds.includes(current.anchor) ? current.anchor : null;

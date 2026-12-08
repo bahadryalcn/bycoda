@@ -11,7 +11,7 @@ import { runUpdateFlow } from "../../model/updater";
 import { HiddenDictationIndicator } from "../../../features/voice/ui/HiddenDictationIndicator";
 import { TerminalControls, UsageFooter } from "../../shell/UsageFooter";
 import { WorkspaceControls } from "../../shell/WorkspaceControls";
-import { useTitleBarControlsSlot } from "../../shell/TitleBarActionsSlot";
+import { useTitleBarControlsSlot, useTitleBarOverflowSlot } from "../../shell/TitleBarActionsSlot";
 import { useSidebarUsageHost } from "../../shell/SidebarUsageSlot";
 import { Portal } from "../../../shared/ui/Portal";
 import { useT } from "../../../shared/i18n";
@@ -92,6 +92,7 @@ function WorkspaceFooterComponent({
   // With a title bar that spans the window, the controls live at its trailing edge and usage
   // beside the navigation, so the band below is on screen only for a prompt or a reminder.
   const controlsSlot = useTitleBarControlsSlot();
+  const overflowSlot = useTitleBarOverflowSlot();
   const usageHost = useSidebarUsageHost();
   const [bellFallback, setBellFallback] = useState<HTMLSpanElement | null>(null);
   // These views show no conversation: usage and the terminal controls leave with it.
@@ -126,15 +127,14 @@ function WorkspaceFooterComponent({
     projectTerminalVisible: dockVisible,
     tools: conversationTools ? { ...conversationTools, onOpenFile } : undefined,
   } satisfies ComponentProps<typeof TerminalControls>;
-  const controls = (
-    <WorkspaceControls
-      canRefresh={
-        inboxViewOpen ||
-        (settingsOpen
-          ? settingsSection === "providers" || settingsSection === "usage"
-          : !searchViewOpen && !notesViewOpen && !serversViewOpen && !automationsViewOpen)
-      }
-    />
+  const canRefresh =
+    inboxViewOpen ||
+    (settingsOpen
+      ? settingsSection === "providers" || settingsSection === "usage"
+      : !searchViewOpen && !notesViewOpen && !serversViewOpen && !automationsViewOpen);
+  const controls = <WorkspaceControls canRefresh={canRefresh} />;
+  const titleBarControls = (
+    <WorkspaceControls canRefresh={canRefresh} mergeTitleBarOverflow menuSide="bottom" />
   );
   const prompts = (
     <>
@@ -202,7 +202,17 @@ function WorkspaceFooterComponent({
               <TerminalControls {...terminalProps} />
             </>
           )}
-          {controls}
+          {overflowSlot ? null : (
+            <>
+              {titleBarControls}
+              {devBadge}
+            </>
+          )}
+        </Portal>
+      ) : null}
+      {controlsSlot && overflowSlot ? (
+        <Portal target={overflowSlot}>
+          {titleBarControls}
           {devBadge}
         </Portal>
       ) : null}

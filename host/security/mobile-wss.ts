@@ -11,9 +11,11 @@ import { isIP } from "node:net";
 import type { Duplex } from "node:stream";
 import { WS_LIMITS, WS_SUBPROTOCOL } from "../../src/shared/model/host-contracts";
 import {
+  SESSION_ATTACHMENT_STREAM_MIME_TYPES,
   TRANSCRIPT_IMAGE_MIME_TYPES,
   TRANSCRIPT_IMAGE_PATH_PATTERN,
 } from "../attachments/transcript-image-http";
+import { ATTACHMENT_UPLOAD_PATH_PATTERN } from "../attachments/attachment-upload-http";
 import { MAX_REMOTE_ATTACHMENT_BYTES } from "../attachments/attachments";
 import { TUNNEL_ERROR_HEADER, TUNNEL_SUBPROTOCOL } from "../dev-servers/dev-server-tunnel";
 import type { MobileTlsMaterial } from "./mobile-tls";
@@ -40,6 +42,7 @@ const singular = new Set([
   DEVICE_PROOF_HEADER.toLowerCase(),
   "authorization",
   "origin",
+  "content-type",
   "content-length",
   "transfer-encoding",
   "connection",
@@ -122,7 +125,7 @@ export function createMobileWssGateway(options: MobileWssOptions) {
   });
   server.maxConnections = ceiling;
 
-  function valid(request: IncomingMessage): boolean {
+  function validBase(request: IncomingMessage): boolean {
     const active = server.address();
     return (
       !closing &&
@@ -134,9 +137,24 @@ export function createMobileWssGateway(options: MobileWssOptions) {
       uniqueHeaders(request) &&
       token.test(request.headers.authorization ?? "") &&
       validProof(request) &&
-      request.headers["transfer-encoding"] === undefined &&
+      request.headers["transfer-encoding"] === undefined
+    );
+  }
+  function valid(request: IncomingMessage): boolean {
+    return (
+      validBase(request) &&
       (request.headers["content-length"] === undefined || request.headers["content-length"] === "0")
     );
+  }
+  function validAttachmentUploadLength(request: IncomingMessage): number | null {
+    if (!validBase(request)) return null;
+    if (request.headers["content-type"] !== "application/octet-stream") return null;
+    const raw = request.headers["content-length"];
+    if (typeof raw !== "string" || !/^(0|[1-9][0-9]{0,8})$/.test(raw)) return null;
+    const length = Number(raw);
+    return Number.isSafeInteger(length) && length >= 0 && length <= MAX_REMOTE_ATTACHMENT_BYTES
+      ? length
+      : null;
   }
   function port(): number {
     const value = options.getPort();
@@ -193,6 +211,151 @@ export function createMobileWssGateway(options: MobileWssOptions) {
   server.on("connect", (_request, socket) => rejectSocket(socket, 403));
 
   server.on("request", (request, response) => {
+    const uploadMatch =
+      request.method === "POST" && ATTACHMENT_UPLOAD_PATH_PATTERN.test(request.url ?? "");
+    if (uploadMatch) {
+      const uploadLength = validAttachmentUploadLength(request);
+      if (uploadLength === null) {
+        deny(request, response, 403);
+        return;
+      }
+      if (overCapacity.has(request.socket) || pending >= limits.maxPending) {
+        deny(request, response, 429);
+        return;
+      }
+      let internalPort: number;
+      try {
+        internalPort = port();
+      } catch {
+        deny(request, response, 503);
+        return;
+      }
+      pending++;
+      const done = release();
+      const upstream = httpRequest({
+        hostname: "127.0.0.1",
+        port: internalPort,
+        path: request.url,
+        method: "POST",
+        agent: false,
+        headers: {
+          Host: `127.0.0.1:${internalPort}`,
+          Authorization: request.headers.authorization!,
+          ...proofHeader(request),
+          ...(options.ingressSecret ? { "X-Bycoda-Mobile-Ingress": options.ingressSecret } : {}),
+          "Content-Type": "application/octet-stream",
+          "Content-Length": String(uploadLength),
+          "Accept-Encoding": "identity",
+        },
+      });
+      let forwarding = true;
+      const failUpload = (status: number, extraHeaders?: Record<string, string>) => {
+        forwarding = false;
+        upstream.destroy();
+        if (!response.headersSent && !response.destroyed) {
+          response
+            .writeHead(status, {
+              "Cache-Control": "no-store",
+              "X-Content-Type-Options": "nosniff",
+              Connection: "close",
+              ...extraHeaders,
+            })
+            .end(() => request.socket.destroy());
+        } else {
+          if (!response.destroyed) response.destroy();
+          request.destroy();
+        }
+      };
+      upstream.on("socket", track);
+      upstream.once("close", done);
+      upstream.setTimeout(30_000, () => upstream.destroy());
+      response.once("close", () => {
+        if (!response.writableEnded) {
+          forwarding = false;
+          upstream.destroy();
+        }
+      });
+      upstream.on("error", () => {
+        failUpload(503);
+      });
+      upstream.once("response", (reply) => {
+        const status = reply.statusCode ?? 502;
+        const length = Number(reply.headers["content-length"]);
+        const contentType = reply.headers["content-type"];
+        if (status !== 200) {
+          reply.resume();
+          const authStage: Record<string, string> | undefined =
+            status === 401 && typeof reply.headers["x-bycoda-auth-stage"] === "string"
+              ? { "X-Bycoda-Auth-Stage": reply.headers["x-bycoda-auth-stage"] }
+              : undefined;
+          failUpload(status >= 400 && status <= 599 ? status : 502, authStage);
+          return;
+        }
+        if (
+          contentType !== "application/json" ||
+          !Number.isSafeInteger(length) ||
+          length < 2 ||
+          length > 65_536
+        ) {
+          reply.destroy();
+          failUpload(502);
+          return;
+        }
+        response.writeHead(200, {
+          "Content-Type": "application/json",
+          "Content-Length": length,
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        });
+        let replyBytes = 0;
+        reply.on("data", (chunk: Buffer) => {
+          replyBytes += chunk.length;
+          if (replyBytes > length) {
+            reply.destroy();
+            response.destroy();
+          }
+        });
+        reply.once("end", () => {
+          if (replyBytes !== length) response.destroy();
+        });
+        reply.on("error", () => response.destroy());
+        reply.pipe(response);
+      });
+
+      let received = 0;
+      request.on("data", (chunk: Buffer) => {
+        if (!forwarding || upstream.destroyed) return;
+        received += chunk.length;
+        if (received > uploadLength) {
+          failUpload(413);
+          return;
+        }
+        if (!upstream.write(chunk)) {
+          request.pause();
+          upstream.once("drain", () => {
+            if (forwarding && !request.destroyed && !upstream.destroyed) request.resume();
+          });
+        }
+      });
+      request.once("end", () => {
+        if (!forwarding || upstream.destroyed) return;
+        if (received !== uploadLength) {
+          failUpload(400);
+          return;
+        }
+        upstream.end();
+      });
+      request.on("error", () => {
+        forwarding = false;
+        upstream.destroy();
+      });
+      request.once("aborted", () => {
+        forwarding = false;
+        upstream.destroy();
+      });
+      return;
+    }
+
     const bulkMatch = bulkPath.exec(request.url ?? "");
     const imageMatch =
       !bulkMatch &&
@@ -235,13 +398,16 @@ export function createMobileWssGateway(options: MobileWssOptions) {
         Host: `127.0.0.1:${internalPort}`,
         Authorization: request.headers.authorization!,
         ...proofHeader(request),
+        ...(imageMatch && options.ingressSecret
+          ? { "X-Bycoda-Mobile-Ingress": options.ingressSecret }
+          : {}),
         ...ifNoneMatch,
         "Accept-Encoding": "identity",
       },
     });
     upstream.on("socket", track);
     upstream.once("close", done);
-    upstream.setTimeout(limits.handshakeTimeoutMs, () => upstream.destroy());
+    upstream.setTimeout(imageMatch ? 30_000 : limits.handshakeTimeoutMs, () => upstream.destroy());
     response.once("close", () => upstream.destroy());
     upstream.on("error", () => {
       if (!response.destroyed) {
@@ -277,7 +443,9 @@ export function createMobileWssGateway(options: MobileWssOptions) {
       }
       const contentType = reply.headers["content-type"];
       const validType = imageMatch
-        ? typeof contentType === "string" && TRANSCRIPT_IMAGE_MIME_TYPES.has(contentType)
+        ? typeof contentType === "string" &&
+          (TRANSCRIPT_IMAGE_MIME_TYPES.has(contentType) ||
+            SESSION_ATTACHMENT_STREAM_MIME_TYPES.has(contentType))
         : contentType === "application/octet-stream";
       const maxLength = imageMatch ? MAX_REMOTE_ATTACHMENT_BYTES : WS_LIMITS.streamChunkBytes;
       if (!validType || !Number.isSafeInteger(length) || length < 1 || length > maxLength) {

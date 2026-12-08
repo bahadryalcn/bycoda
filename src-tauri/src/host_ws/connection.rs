@@ -192,6 +192,8 @@ async fn connect(
         .max_frame_size(Some(contracts.limit("maxMessageBytes")))
         .max_write_buffer_size(contracts.limit("maxSocketQueuedBytes"));
     let phases = HandshakePhases::new(contracts);
+    let connector = crate::remote::pinned_tls::ws_connector(shared.route.tls_ca_pin())
+        .map_err(|_| ("authentication", true))?;
     let stream = within(
         shared,
         generation,
@@ -207,7 +209,7 @@ async fn connect(
         phases.upgrade,
         async {
             let (mut socket, response) =
-                client_async_tls_with_config(request, stream, Some(config), None)
+                client_async_tls_with_config(request, stream, Some(config), connector)
                     .await
                     .map_err(|error| upgrade_error(&error))?;
             if response
@@ -312,6 +314,62 @@ async fn negotiate(
         }
     }
     Err(("unavailable", false))
+}
+
+#[derive(Clone, Copy)]
+enum ExpiryPhase {
+    Pending,
+    LateResult,
+    LateBulkResult,
+    SubscriptionWaiter,
+}
+
+fn expiry_failure(
+    shared: &Shared,
+    request: &Request,
+    now: Instant,
+    phase: ExpiryPhase,
+) -> Option<(&'static str, &'static str)> {
+    if !shared.active(&request.consumer) {
+        return Some((
+            "RPC_WS_DETACHED",
+            match phase {
+                ExpiryPhase::Pending => "Native consumer detached before host replied",
+                ExpiryPhase::LateResult => "Host result arrived after native consumer detached",
+                ExpiryPhase::LateBulkResult => {
+                    "Host bulk result arrived after native consumer detached"
+                }
+                ExpiryPhase::SubscriptionWaiter => {
+                    "Native consumer detached before subscription registered"
+                }
+            },
+        ));
+    }
+    if shared.cancelled(&request.id) {
+        return Some((
+            "RPC_WS_CANCELLED",
+            match phase {
+                ExpiryPhase::Pending => "Host request was cancelled while awaiting reply",
+                ExpiryPhase::LateResult => "Host result arrived after request cancellation",
+                ExpiryPhase::LateBulkResult => {
+                    "Host bulk result arrived after request cancellation"
+                }
+                ExpiryPhase::SubscriptionWaiter => "Subscription registration was cancelled",
+            },
+        ));
+    }
+    if now >= request.deadline {
+        return Some((
+            "RPC_WS_DEADLINE",
+            match phase {
+                ExpiryPhase::Pending => "Host request deadline elapsed",
+                ExpiryPhase::LateResult => "Host result arrived after request deadline",
+                ExpiryPhase::LateBulkResult => "Host bulk result arrived after request deadline",
+                ExpiryPhase::SubscriptionWaiter => "Subscription registration deadline elapsed",
+            },
+        ));
+    }
+    None
 }
 
 fn settle(request: Request, generation: u64, sent: bool, code: &str, message: &str) {
@@ -1066,26 +1124,19 @@ impl SubscriptionWork {
             })
         });
         self.effects(shared, contracts, generation, cohort_expiry)?;
+        let now = Instant::now();
         let expired: Vec<_> = self
             .waiters
             .iter()
-            .filter(|(_, request)| {
-                Instant::now() >= request.deadline
-                    || !shared.active(&request.consumer)
-                    || shared.cancelled(&request.id)
+            .filter_map(|(member, request)| {
+                expiry_failure(shared, request, now, ExpiryPhase::SubscriptionWaiter)
+                    .map(|reason| (member.clone(), reason))
             })
-            .map(|(member, _)| member.clone())
             .collect();
-        for member in expired {
+        for (member, (code, message)) in expired {
             self.bindings.remove(&member);
             if let Some(request) = self.waiters.remove(&member) {
-                settle(
-                    request,
-                    generation,
-                    false,
-                    "RPC_WS_DEADLINE",
-                    "Subscription registration deadline elapsed or consumer detached",
-                );
+                settle(request, generation, false, code, message);
                 if let Ok(effects) = self.union.close(&member) {
                     self.effects(shared, contracts, generation, effects)?;
                 }
@@ -1259,16 +1310,15 @@ async fn serve(
             cause = "stopped".into();
             break ("unavailable", false);
         }
+        let now = Instant::now();
         let expired: Vec<_> = pending
             .iter()
-            .filter(|(_, request)| {
-                Instant::now() >= request.deadline
-                    || !shared.active(&request.consumer)
-                    || shared.cancelled(&request.id)
+            .filter_map(|(id, request)| {
+                expiry_failure(shared, request, now, ExpiryPhase::Pending)
+                    .map(|reason| (id.clone(), reason))
             })
-            .map(|(id, _)| id.clone())
             .collect();
-        for id in expired {
+        for (id, (code, message)) in expired {
             if let Some(request) = pending.remove(&id) {
                 // Best-effort query cancellation is a separate control attempt. No
                 // mutation is undone and no durable command is replayed here.
@@ -1284,13 +1334,7 @@ async fn serve(
                     )
                     .await;
                 }
-                settle(
-                    request,
-                    generation,
-                    true,
-                    "RPC_WS_DEADLINE",
-                    "Host request deadline elapsed or native consumer detached",
-                );
+                settle(request, generation, true, code, message);
             }
         }
         if let Err(failure) = subscriptions.maintenance(shared, contracts, generation) {
@@ -1440,8 +1484,10 @@ async fn serve(
             completion = bulk_rx.recv() => {
                 let Some((id, result)) = completion else { continue; };
                 let Some(request) = pending.remove(&id) else { continue; };
-                if Instant::now() >= request.deadline || !shared.active(&request.consumer) || shared.cancelled(&request.id) {
-                    settle(request, generation, true, "RPC_WS_DEADLINE", "Host bulk result arrived after cancellation or deadline");
+                if let Some((code, message)) =
+                    expiry_failure(shared, &request, Instant::now(), ExpiryPhase::LateBulkResult)
+                {
+                    settle(request, generation, true, code, message);
                     continue;
                 }
                 match result.and_then(bulk::Resolved::parts) {
@@ -1520,8 +1566,10 @@ async fn serve(
                             }
                             continue;
                         }; // Late/cancelled replies never enter a newer attempt.
-                        if Instant::now() >= request.deadline || !shared.active(&request.consumer) || shared.cancelled(&request.id) {
-                            settle(request, generation, true, "RPC_WS_DEADLINE", "Host result arrived after the request deadline or cancellation"); continue;
+                        if let Some((code, message)) =
+                            expiry_failure(shared, &request, Instant::now(), ExpiryPhase::LateResult)
+                        {
+                            settle(request, generation, true, code, message); continue;
                         }
                         if value.get("error").is_some() {
                             let category = value["error"]["data"]["category"].as_str().unwrap_or("internal");

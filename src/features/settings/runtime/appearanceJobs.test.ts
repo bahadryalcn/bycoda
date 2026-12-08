@@ -48,7 +48,10 @@ vi.mock("../../projects/public/chatBackground", () => ({
   saveChatBackgroundFrom: async (path: string) => `/stored${path}`,
   validateChatBackgroundMedia: async () => undefined,
 }));
-vi.mock("../model/backgroundLibrary", () => ({ addBackgroundLibraryImage: media.add }));
+vi.mock("../model/backgroundLibrary", () => ({
+  addBackgroundLibraryImage: media.add,
+  libraryImageSrc: (image: { path: string }) => image.path,
+}));
 
 const jobs = await import("./appearanceJobs");
 const drafts = await import("./designDrafts");

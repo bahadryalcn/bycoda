@@ -113,3 +113,70 @@ it("checks again at every step of an approved operation", async () => {
   expect(await run()).toBe(false);
   expect(await ownerApproved()).toBe(true);
 });
+
+it("covers safe folder/session styling and batches, while refusing deletes and cross-project targets", async () => {
+  for (const kind of [
+    "folderColor",
+    "folderIcon",
+    "folderBackground",
+    "sessionName",
+    "sessionPin",
+  ]) {
+    expect(await covers({ ...folder(), input: { change: { kind } } })).toBe(true);
+  }
+  for (const kind of ["folderDelete", "groupDelete"]) {
+    expect(await covers({ ...folder(), input: { change: { kind } } })).toBe(false);
+  }
+
+  // Batch of safe folder/session changes is covered.
+  expect(
+    await covers({
+      ...folder(),
+      input: {
+        change: {
+          kind: "batch",
+          changes: [
+            { kind: "folderCreate", ref: "f1", name: "Bugs", sessionIds: ["s1"] },
+            { kind: "folderColor", folderId: "$ref:f1", color: 2 },
+            { kind: "folderIcon", folderId: "$ref:f1", icon: "weave" },
+            {
+              kind: "folderBackground",
+              folderId: "$ref:f1",
+              value: { color: "#112233", opacity: 20 },
+            },
+            { kind: "sessionName", sessionId: "s1", name: "Renamed" },
+            { kind: "sessionPin", sessionId: "s1", pinned: true },
+          ],
+        },
+      },
+    }),
+  ).toBe(true);
+
+  // Batch with folderDelete, groupDelete, project change, nested batch, empty, >200, or cross-project target is NOT covered.
+  const rejectedBatches = [
+    [],
+    Array.from({ length: 201 }, () => ({ kind: "folderName", folderId: "f1", name: "X" })),
+    [
+      { kind: "folderCreate", name: "A", sessionIds: ["s1"] },
+      { kind: "folderDelete", folderId: "f1" },
+    ],
+    [
+      { kind: "folderName", folderId: "f1", name: "A" },
+      { kind: "groupDelete", groupId: "g1" },
+    ],
+    [
+      { kind: "folderName", folderId: "f1", name: "A" },
+      { kind: "projectName", name: "X" },
+    ],
+    [{ kind: "batch", changes: [{ kind: "folderName", folderId: "f1", name: "A" }] }],
+    [{ kind: "folderCreate", name: "A", sessionIds: ["s1"], targetProjectCwd: "/other-project" }],
+  ];
+  for (const changes of rejectedBatches) {
+    expect(
+      await covers({
+        ...folder(),
+        input: { change: { kind: "batch", changes } },
+      }),
+    ).toBe(false);
+  }
+});

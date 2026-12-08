@@ -506,7 +506,7 @@ describe("reconnect failures", () => {
     const result = await reconnectRemoteMachine("env");
     expect(result).toEqual({
       ok: false,
-      error: "This computer is busy right now. Try again in a moment.",
+      error: "This computer didn’t answer in time. Try again in a moment.",
     });
   });
 

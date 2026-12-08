@@ -82,6 +82,18 @@ export type ClaudeMappedLine = {
   };
 };
 
+export type ClaudeHookCommand = {
+  type: "command";
+  command: string;
+};
+
+export type ClaudeHookMatcherEntry = {
+  matcher?: string;
+  hooks: ClaudeHookCommand[];
+};
+
+export type ClaudeCliHooks = Record<string, ClaudeHookMatcherEntry[]>;
+
 export type ClaudeCliSettings = {
   skillOverrides?: Record<string, "off">;
   env?: Record<string, string>;
@@ -92,6 +104,7 @@ export type ClaudeCliSettings = {
   autoCompactEnabled?: boolean;
   /** Tokens, 100000–1000000; Claude Code caps it at the model's window. */
   autoCompactWindow?: number;
+  hooks?: ClaudeCliHooks;
 };
 
 export function stringField(
@@ -258,6 +271,35 @@ function normalizeImageMime(mime: string): string {
   return mime;
 }
 
+/**
+ * Merges a launch-time `bykit hook claude` PreToolUse hook into inline `--settings` JSON
+ * without mutating caller settings or duplicating an existing entry. Claude Code merges
+ * `--settings` hooks additively with user/project/local settings files.
+ */
+function mergeClaudeBykitHook(
+  existing: ClaudeCliHooks | undefined,
+  command: string | undefined,
+): ClaudeCliHooks | undefined {
+  if (!command) return existing;
+  const preToolUse = existing?.PreToolUse ?? [];
+  const alreadyPresent = preToolUse.some(
+    (entry) =>
+      entry.matcher === "Bash" &&
+      entry.hooks.some((hook) => hook.type === "command" && hook.command === command),
+  );
+  if (alreadyPresent) return existing;
+  return {
+    ...existing,
+    PreToolUse: [
+      ...preToolUse,
+      {
+        matcher: "Bash",
+        hooks: [{ type: "command", command }],
+      },
+    ],
+  };
+}
+
 export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
   const args = ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json"];
   if (input.chrome !== undefined && !input.isolated)
@@ -284,8 +326,17 @@ export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
   }
   if (input.advisor === "off") env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL = "1";
   if (input.leanContext) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
+  const bykitHook =
+    !input.isolated &&
+    input.settings?.disableAllHooks !== true &&
+    typeof input.bykitHookCommand === "string" &&
+    input.bykitHookCommand.trim()
+      ? input.bykitHookCommand.trim()
+      : undefined;
+  const hooks = mergeClaudeBykitHook(input.settings?.hooks, bykitHook);
   const settings: ClaudeCliSettings = {
     ...input.settings,
+    ...(hooks ? { hooks } : {}),
     ...(input.disabledSkills?.length
       ? {
           skillOverrides: Object.fromEntries(

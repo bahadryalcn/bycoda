@@ -53,7 +53,9 @@ describe("ProviderSignInDialog", () => {
       ),
     );
     await act(async () => button("Sign in to Claude Code").click());
-    expect(auth.loginHarness).toHaveBeenCalledWith("claude", "account-work");
+    expect(auth.loginHarness).toHaveBeenCalledWith("claude", "account-work", undefined, {
+      createProfile: true,
+    });
   });
   it("reports successful onboarding sign-in with setup-specific guidance", async () => {
     const signedIn = vi.fn();

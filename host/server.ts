@@ -21,6 +21,7 @@ import { createDevicesRuntime } from "./server/devices";
 import { createEnvironmentRuntime } from "./server/environment";
 import { createGitRuntime } from "./server/git";
 import { createHttpRuntime } from "./server/http";
+import { registerTunnelAllowedHosts } from "./transport/ws/server-helpers";
 import { bootPhase } from "./server/boot-phases";
 import { createLifecycleRuntime } from "./server/lifecycle";
 import { createManagementRuntime } from "./server/management";
@@ -165,6 +166,8 @@ export async function createHostServer(
       persistenceService: () => nativeRuntime.persistenceService,
       tunnels: () => mobileRuntime.tunnels,
       mobileTailnet: () => mobileRuntime.mobileTailnet,
+      desktopTls: () => mobileRuntime.desktopTls,
+      lanDiscovery: () => mobileRuntime.lanDiscovery,
       featureClaims: () => workspacesRuntime.featureClaims,
       projectsService: () => sessionServicesRuntime.projectsService,
       workspacePolicy: () => workspacesRuntime.workspacePolicy,
@@ -248,6 +251,7 @@ export async function createHostServer(
       controls: () => controls,
       bulkHandler: () => subscriptionsRuntime.bulkHandler,
       transcriptImageHandler: () => subscriptionsRuntime.transcriptImageHandler,
+      attachmentUploadHandler: () => subscriptionsRuntime.attachmentUploadHandler,
       mobilePairing: () => mobileRuntime.mobilePairing,
       httpTokenHashes: () => subscriptionsRuntime.httpTokenHashes,
       nativeDevicesOwner: () => nativeRuntime.nativeDevicesOwner,
@@ -302,6 +306,7 @@ export async function createHostServer(
       subscriptionHub: () => subscriptionsRuntime.subscriptionHub,
       bulkTransfers: () => subscriptionsRuntime.bulkTransfers,
       transcriptImageGrants: () => subscriptionsRuntime.transcriptImageGrants,
+      attachmentUploadGrants: () => subscriptionsRuntime.attachmentUploadGrants,
       closing: () => httpRuntime.closing,
       websocket: () => websocketRuntime.websocket,
       unsubscribeChanges: () => () => {
@@ -414,6 +419,15 @@ export async function createHostServer(
   const registryRuntime = createRegistryRuntime(dependencies);
   const subscriptionsRuntime = createSubscriptionsRuntime(dependencies);
   const httpRuntime = createHttpRuntime(dependencies);
+  registerTunnelAllowedHosts(httpRuntime.server, () =>
+    mobileRuntime.desktopTls.proofOrigins().flatMap((origin) => {
+      try {
+        return [new URL(origin).host.toLowerCase()];
+      } catch {
+        return [];
+      }
+    }),
+  );
   const websocketRuntime = createWebsocketRuntime(dependencies);
   const lifecycleRuntime = createRuntimeSlot<Awaited<ReturnType<typeof createLifecycleRuntime>>>();
   await bootPhase("runtime-recovery", () =>

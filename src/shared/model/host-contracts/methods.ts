@@ -178,15 +178,16 @@ const control = (
   paramsSchema,
   resultSchema,
 });
+/** Healthy slow Host reads (git, files, session sync, queue, project browse) must outlive the 12 s default. */
+const SLOW_READ_RESPONSE_TIMEOUT_MS = 30_000;
 const queueOperation = (paramsSchema: z.ZodType): HostRpcMethodDefinition => ({
   ...control(paramsSchema, SharedSessionQueueSchema),
   admissionTimeoutMs: QUEUE_COMMAND_ADMISSION_TIMEOUT_MS,
+  responseTimeoutMs: SLOW_READ_RESPONSE_TIMEOUT_MS,
   // Polling get also mutates leases. It must not exhaust Stop/receipt capacity.
   cost: "read",
   requiredCapability: "transport.ws.queue.v2",
 });
-/** Healthy slow Host reads (git, files, session sync, project browse) must outlive the 12 s default. */
-const SLOW_READ_RESPONSE_TIMEOUT_MS = 30_000;
 /** Outlasts the phone's 120 s wait for an assistant reply, so the client, not the socket, decides. */
 export const ASSISTANT_REQUEST_RESPONSE_TIMEOUT_MS = 150_000;
 const GIT_ACTION_RESPONSE_TIMEOUT_MS = 600_000;

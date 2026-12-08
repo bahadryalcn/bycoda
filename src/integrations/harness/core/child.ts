@@ -36,6 +36,12 @@ import {
   type ConfigurableBinaryProvider,
 } from "../../../features/providers/model/providerBinaryPaths";
 
+/** Per-session startup measurements captured by the Host child backend for debug telemetry. */
+export type ChildSpawnMetrics = {
+  prepareToolsMs: number;
+  strictMcpConfig: boolean;
+};
+
 /** Process I/O is supplied by the desktop or a headless host. Provider
  * protocols never need to know which process owns their children. */
 export interface ChildBackend {
@@ -43,6 +49,8 @@ export interface ChildBackend {
   listen<T>(event: string, handler: (event: { payload: T }) => void): Promise<UnlistenFn>;
   /** Maps live provider child PIDs to their logical session IDs, when hosted in Node. */
   activeSessionPids?(): ReadonlyMap<number, string>;
+  /** Most recent Host spawn phase timings for a session, when hosted in Node. */
+  lastSpawnMetrics?(sessionId: string): ChildSpawnMetrics | undefined;
 }
 
 let backend: ChildBackend | undefined;
@@ -63,6 +71,11 @@ export function hasHeadlessChildBackend(): boolean {
 /** Live provider child PIDs mapped to their logical session IDs, when available. */
 export function activeChildSessionPids(): ReadonlyMap<number, string> {
   return backend?.activeSessionPids?.() ?? new Map();
+}
+
+/** Most recent Host spawn phase timings for a session, when available. */
+export function lastChildSpawnMetrics(sessionId: string): ChildSpawnMetrics | undefined {
+  return backend?.lastSpawnMetrics?.(sessionId);
 }
 
 /** Providers run only in the Host process, which configures its backend at startup. */

@@ -14,6 +14,7 @@ import {
 export { githubRepo, githubRepositories } from "./githubRepositories";
 import { pathKey } from "../../../shared/lib/paths";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
+import { isInboxProviderEnabled } from "../../settings/public/experimentalFeatures";
 import { INBOX_VISIBLE_POLL_MS } from "./inboxPolling";
 import { clearKnownInboxItems } from "./inboxSeen";
 import {
@@ -1188,7 +1189,7 @@ async function fetchInboxItems(
   const only = query.onlyProviders;
   const skipped = async (): Promise<ProviderRead> => ({ items: [] });
   const scoped = (provider: InboxProvider, work: () => Promise<ProviderRead>) =>
-    !only || only.includes(provider) ? work : skipped;
+    isInboxProviderEnabled(provider) && (!only || only.includes(provider)) ? work : skipped;
   const jobs: [InboxProvider, () => Promise<ProviderRead>][] = [
     ["github", scoped("github", fetchGithub)],
     ["linear", scoped("linear", fetchLinear)],

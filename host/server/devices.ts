@@ -1,6 +1,9 @@
 import { dirname } from "node:path";
 import { activeChildSessionPids } from "../../src/integrations/harness/core/child";
-import { configureClaudeChromeAccess } from "../../src/integrations/harness/providers/claude/claude";
+import {
+  configureClaudeBykitHook,
+  configureClaudeChromeAccess,
+} from "../../src/integrations/harness/providers/claude/claude";
 import { BrowserProfiles } from "../browser/browser-profiles";
 import type { PlaywrightLauncher } from "../browser/browser-profile-import";
 import { BrowserRuntime } from "../browser/browser-runtime";
@@ -17,6 +20,8 @@ import { RuntimeLogMonitors } from "../execution/runtime-log-monitors";
 import { RuntimeLogsService } from "../execution/runtime-logs";
 import { RuntimeLogWaiter } from "../execution/runtime-log-wait";
 import { RuntimeTerminalLogs } from "../execution/runtime-terminal-logs";
+import { readBykitAutoUpdate } from "../bykit/bykit-hint";
+import { resolveBykitHookCommand } from "../bykit/bykit-hook";
 import { setManagedBykitDataDir } from "../bykit/bykit-path";
 import { BykitUpdater } from "../bykit/bykit-updater";
 import { HeadlessPages } from "../headless/headless-pages";
@@ -89,7 +94,11 @@ export function createDevicesRuntime(
   void sharedBrowser.recordings.pruneStale().catch(() => undefined);
   const conversationPreviews = new ConversationPreviewWorkflow();
   setManagedBykitDataDir(featureDirectory);
-  const bykitUpdater = new BykitUpdater({ dataDir: featureDirectory });
+  configureClaudeBykitHook(() => resolveBykitHookCommand(dependencies.engine.store, "claude"));
+  const bykitUpdater = new BykitUpdater({
+    dataDir: featureDirectory,
+    readAutoUpdate: () => readBykitAutoUpdate(dependencies.engine.store).catch(() => true),
+  });
   const headlessPages = new HeadlessPages();
   const devServers = new DevServersService({
     runtimeLogs,

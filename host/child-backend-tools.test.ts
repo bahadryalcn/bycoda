@@ -529,3 +529,52 @@ readline.createInterface({input:process.stdin}).on('line', (line) => console.log
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+
+it("records Claude prepareToolsMs and strictMcpConfig spawn metrics and clears them on close", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bycoda-claude-metrics-"));
+  const script = join(directory, "claude-fake.cjs");
+  await writeFile(script, "setTimeout(() => {}, 5000);");
+  const backend = new HostChildBackend();
+  const scope = {
+    sessionId: "claude-metrics",
+    projectId: "project",
+    provider: "claude",
+    environmentId: "env",
+  };
+  backend.setConversationAccess(
+    {
+      issueSessionGrant: vi.fn(async () => ({
+        token: "tok",
+        expiresAt: Date.now() + 60_000,
+        scope,
+      })),
+    } as unknown as RuntimeLogAccess,
+    "http://127.0.0.1:1",
+  );
+  try {
+    await backend.invoke("harness_spawn", {
+      sessionId: "claude-metrics",
+      binaryProvider: "claude",
+      command: script,
+      cwd: directory,
+      args: ["--print", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'],
+    });
+    const metrics = backend.lastSpawnMetrics("claude-metrics");
+    expect(metrics).toBeDefined();
+    expect(metrics!.prepareToolsMs).toBeGreaterThanOrEqual(0);
+    expect(metrics!.strictMcpConfig).toBe(true);
+
+    await backend.invoke("harness_spawn", {
+      sessionId: "claude-metrics-non-strict",
+      binaryProvider: "claude",
+      command: script,
+      cwd: directory,
+      args: ["--print"],
+    });
+    expect(backend.lastSpawnMetrics("claude-metrics-non-strict")?.strictMcpConfig).toBe(false);
+  } finally {
+    await backend.close();
+    expect(backend.lastSpawnMetrics("claude-metrics")).toBeUndefined();
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});

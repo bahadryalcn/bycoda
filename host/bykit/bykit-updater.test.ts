@@ -235,4 +235,109 @@ describe("BykitUpdater", () => {
     });
     expect(linuxArmFetcher).not.toHaveBeenCalled();
   });
+
+  it("checks release metadata in checkAvailable without downloading archives and reports current/behind/unknown", async () => {
+    const dataDir = tempDir("bykit-check-");
+    const hostFolder = makeHostBundle("0.3.5", "bundled-0.3.5");
+    const requestedUrls: string[] = [];
+    let releaseTag = "v0.4.0";
+    let failNext = false;
+
+    const fetcher: typeof fetch = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (failNext) return new Response("rate limited", { status: 429 });
+      if (url.endsWith("/releases/latest")) return Response.json({ tag_name: releaseTag });
+      throw new Error(`Unexpected download during checkAvailable: ${url}`);
+    };
+
+    const updater = new BykitUpdater({ dataDir, hostFolder, fetcher, enabled: false });
+    const behind = await updater.checkAvailable();
+    expect(behind.status).toBe("behind");
+    expect(behind.currentVersion).toBe("0.3.5");
+    expect(behind.latestVersion).toBe("0.4.0");
+    expect(typeof behind.checkedAt).toBe("number");
+    expect(requestedUrls).toHaveLength(1);
+    expect(requestedUrls[0]).toMatch(/\/releases\/latest$/);
+    expect(updater.status()).toMatchObject({
+      latestVersion: "0.4.0",
+      updateAvailable: true,
+      checking: false,
+      updating: false,
+      updateError: null,
+    });
+
+    releaseTag = "v0.3.5";
+    const current = await updater.checkAvailable();
+    expect(current.status).toBe("current");
+    expect(updater.status().updateAvailable).toBe(false);
+
+    failNext = true;
+    const unknown = await updater.checkAvailable();
+    expect(unknown.status).toBe("unknown");
+    expect(unknown.error).toContain("HTTP 429");
+    expect(updater.status().updateError).toContain("HTTP 429");
+  });
+
+  it("deduplicates concurrent installUpdate calls and honors readAutoUpdate on scheduled checks", async () => {
+    const dataDir = tempDir("bykit-policy-");
+    const hostFolder = makeHostBundle("0.3.5", "bundled-0.3.5");
+    const { assetName, bytes, sha256 } = makeArchive("release-0.4.0");
+    const requestedUrls: string[] = [];
+    let autoUpdate = false;
+    let releaseSumsGate!: () => void;
+    const sumsGate = new Promise<void>((resolve) => {
+      releaseSumsGate = resolve;
+    });
+
+    const fetcher: typeof fetch = async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url.endsWith("/releases/latest")) return Response.json({ tag_name: "v0.4.0" });
+      if (url.endsWith("/SHA256SUMS")) {
+        await sumsGate;
+        return new Response(`${sha256}  ${assetName}\n`);
+      }
+      if (url.endsWith(`/${assetName}`)) return new Response(new Uint8Array(bytes));
+      return new Response("not found", { status: 404 });
+    };
+
+    const updater = new BykitUpdater({
+      dataDir,
+      hostFolder,
+      fetcher,
+      enabled: false,
+      readAutoUpdate: async () => autoUpdate,
+    });
+
+    // Scheduled check with autoUpdate=false checks metadata only and never downloads the archive.
+    const notifyOnly = await updater.runScheduledCheck();
+    expect(notifyOnly).toMatchObject({ status: "behind", latestVersion: "0.4.0" });
+    expect(requestedUrls.some((url) => url.endsWith(`/${assetName}`))).toBe(false);
+    expect(managedBykitVersion(dataDir)).toBe("0.3.5");
+    expect(updater.status().updateAvailable).toBe(true);
+
+    // Two concurrent installUpdate calls share one in-flight download.
+    const first = updater.installUpdate();
+    const second = updater.installUpdate();
+    await vi.waitFor(() => {
+      expect(updater.status().updating).toBe(true);
+    });
+    releaseSumsGate();
+    const [r1, r2] = await Promise.all([first, second]);
+    expect(r1).toEqual({ updated: true, version: "0.4.0", reason: "updated" });
+    expect(r2).toEqual(r1);
+    expect(requestedUrls.filter((url) => url.endsWith(`/${assetName}`))).toHaveLength(1);
+    expect(updater.status()).toMatchObject({
+      latestVersion: "0.4.0",
+      updateAvailable: false,
+      updating: false,
+      updateError: null,
+    });
+
+    // Scheduled check with autoUpdate=true delegates to installUpdate and reports up-to-date.
+    autoUpdate = true;
+    const autoResult = await updater.runScheduledCheck();
+    expect(autoResult).toEqual({ updated: false, version: "0.4.0", reason: "up-to-date" });
+  });
 });

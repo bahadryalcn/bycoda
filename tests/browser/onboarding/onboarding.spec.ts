@@ -72,7 +72,7 @@ test("saves workspace and appearance choices, finishes directly and can reopen",
   await expect(dialog.getByRole("heading", { name: "Workspace", level: 3 })).toBeVisible();
   await dialog
     .locator(".onboarding-feature")
-    .filter({ hasText: "Social Media" })
+    .filter({ hasText: "Notes" })
     .getByRole("checkbox")
     .uncheck();
   await expect(dialog.getByRole("heading", { name: "Workspace", level: 3 })).toBeInViewport();

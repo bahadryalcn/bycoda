@@ -7,6 +7,8 @@ import type { RemoteMachine } from "./protocol";
 export type AccountPairingOptions = {
   /** Who asked. Only a computer may be given the published https tunnel route in place of a phone listener. */
   requester?: "desktop" | "phone";
+  /** Whether the newly paired device may read files outside registered projects. */
+  readAllFiles?: boolean;
   /** The Host's published https tunnel origin, read when neither Tailscale nor LAN access is ready. */
   tunnelEndpoint?: () => Promise<string | undefined>;
 };
@@ -40,7 +42,11 @@ export async function createAccountPairingCode(
   }
   if (access?.state !== "ready")
     throw new Error("Phone access is not set up. Open Connect your phone first.");
-  const created = await api.create(machine, options.requester ?? "phone");
+  const created = await api.create(
+    machine,
+    options.requester ?? "phone",
+    options.readAllFiles !== undefined ? { readAllFiles: options.readAllFiles } : undefined,
+  );
   return {
     code: phonePairingCode(machine, access, created),
     cancel: () => api.cancel(machine, created.pairingId),

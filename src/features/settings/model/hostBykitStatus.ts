@@ -13,6 +13,13 @@ export interface HostBykitStatus {
   version: string | null;
   platform: HostBykitPlatform;
   missingTools: HostBykitProbedTool[];
+  latestVersion?: string | null;
+  updateAvailable?: boolean;
+  autoUpdate?: boolean;
+  checking?: boolean;
+  updating?: boolean;
+  updateError?: string | null;
+  checkedAt?: number | null;
 }
 
 function isHostBykitSource(value: unknown): value is HostBykitSource {
@@ -27,7 +34,14 @@ function isHostBykitProbedTool(value: unknown): value is HostBykitProbedTool {
   return value === "rg" || value === "jq" || value === "sqlite3";
 }
 
-/** Validates the optional `bykitStatus` object returned by `host.settings.get`. */
+function optionalStringOrNull(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") return undefined;
+  return value.trim() || null;
+}
+
+/** Validates the optional `bykitStatus` object returned by `host.settings.get` and update RPCs. */
 export function parseHostBykitStatus(value: unknown): HostBykitStatus | null {
   if (!value || typeof value !== "object") return null;
   const candidate = (value as { bykitStatus?: unknown }).bykitStatus;
@@ -40,6 +54,14 @@ export function parseHostBykitStatus(value: unknown): HostBykitStatus | null {
   if (!Array.isArray(raw.missingTools) || !raw.missingTools.every(isHostBykitProbedTool)) {
     return null;
   }
+  const latestVersion = optionalStringOrNull(raw.latestVersion);
+  const updateError = optionalStringOrNull(raw.updateError);
+  const checkedAt =
+    raw.checkedAt === null
+      ? null
+      : typeof raw.checkedAt === "number" && Number.isFinite(raw.checkedAt)
+        ? raw.checkedAt
+        : undefined;
   return {
     available: raw.available,
     enabled: raw.enabled,
@@ -47,15 +69,54 @@ export function parseHostBykitStatus(value: unknown): HostBykitStatus | null {
     version,
     platform: raw.platform,
     missingTools: [...raw.missingTools],
+    ...(latestVersion !== undefined ? { latestVersion } : {}),
+    ...(typeof raw.updateAvailable === "boolean" ? { updateAvailable: raw.updateAvailable } : {}),
+    ...(typeof raw.autoUpdate === "boolean" ? { autoUpdate: raw.autoUpdate } : {}),
+    ...(typeof raw.checking === "boolean" ? { checking: raw.checking } : {}),
+    ...(typeof raw.updating === "boolean" ? { updating: raw.updating } : {}),
+    ...(updateError !== undefined ? { updateError } : {}),
+    ...(checkedAt !== undefined ? { checkedAt } : {}),
   };
+}
+
+async function localHost(): Promise<RemoteMachine> {
+  const machine = await invoke<RemoteMachine | null>("local_host_connect");
+  if (!machine) throw new Error("bycoda Host on this computer is not running.");
+  return machine;
 }
 
 /** Reads verified bykit readiness from this computer's Host; returns `null` on older Hosts. */
 export async function loadHostBykitStatus(): Promise<HostBykitStatus | null> {
-  const machine = await invoke<RemoteMachine | null>("local_host_connect");
-  if (!machine) throw new Error("bycoda Host on this computer is not running.");
+  const machine = await localHost();
   const response = await remoteRequest<unknown>(machine.id, "host.settings.get", {
     includeUsage: false,
   });
+  return parseHostBykitStatus(response);
+}
+
+/** Checks GitHub for a newer bykit release on this computer's Host without downloading it. */
+export async function checkHostBykitUpdate(): Promise<HostBykitStatus | null> {
+  const machine = await localHost();
+  const response = await remoteRequest<unknown>(machine.id, "bykit.update.check", {});
+  return parseHostBykitStatus(response);
+}
+
+/** Downloads, verifies SHA-256, and installs the latest bykit release on this computer's Host. */
+export async function installHostBykitUpdate(): Promise<HostBykitStatus | null> {
+  const machine = await localHost();
+  const response = await remoteRequest<unknown>(machine.id, "bykit.update.install", {});
+  return parseHostBykitStatus(response);
+}
+
+/** Persists the Host's automatic bykit update policy and returns the refreshed status. */
+export async function saveHostBykitAutoUpdate(enabled: boolean): Promise<HostBykitStatus | null> {
+  const machine = await localHost();
+  const response = await remoteRequest<unknown>(
+    machine.id,
+    "host.settings.save",
+    { bykitAutoUpdate: enabled, includeUsage: false },
+    false,
+    true,
+  );
   return parseHostBykitStatus(response);
 }

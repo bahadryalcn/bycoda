@@ -65,6 +65,14 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## CI
 
+### Mobile theme generation differs across platforms
+
+- **What happened:** Windows and Linux emitted different final digits for
+  some OKLCH color values. The committed CSS matched the Windows output
+  and the Linux theme check failed.
+- **Rule:** Round color channels consistently before writing the generated CSS.
+  Keep the byte-for-byte check, and regenerate the CSS when theme inputs change.
+
 ### Staged lint timed out on the sidebar
 
 - **What happened:** A broad UI change spent minutes reading indexed blobs on Windows.

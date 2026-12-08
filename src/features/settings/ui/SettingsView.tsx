@@ -79,6 +79,7 @@ import { TerminalPage } from "./TerminalSettings";
 import { ProvidersSection } from "./ProvidersSection";
 import { ProviderDecisionModels } from "./ProviderDecisionModels";
 import { ArchivePage } from "./ArchiveSettings";
+import { ExperimentalPage } from "./ExperimentalSettings";
 import { ToolSettingsPage } from "./ToolSettings";
 import { SHOW_EXCLUDED_FILES_DEFAULT } from "../model/appearance";
 
@@ -698,6 +699,7 @@ export function SettingsView({
                             onDeleteProject={onDeleteProject}
                           />
                         ) : null}
+                        {section === "experimental" ? <ExperimentalPage /> : null}
                       </div>
                     </ScrollArea>
                   </SettingsPageResetRegistry.Provider>

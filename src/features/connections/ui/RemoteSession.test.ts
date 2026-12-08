@@ -4065,6 +4065,18 @@ it("creates a direct remote session with its selected Host account", async () =>
   );
 });
 
+it("creates a direct remote session on the Host's default named account even without clicking the picker", async () => {
+  offerRemoteAccounts();
+  await renderRemoteProbe(true, shell());
+  await vi.waitFor(() => expect(remoteOverrides.onSubmit).toBeTypeOf("function"));
+  await act(async () =>
+    expect(remoteOverrides.onSubmit!("shell", "Start on default", [])).toBe(true),
+  );
+  await vi.waitFor(() =>
+    expect(commands[0]).toMatchObject({ type: "create", providerAccountId: "remote-work" }),
+  );
+});
+
 it("keeps model changes available on an older remote Host without account switching", async () => {
   offerRemoteAccounts();
   accountSwitchSupported = false;
@@ -4936,6 +4948,38 @@ it("uses one connection recovery for blocked conversation and queue reads withou
     "Retain the saved queue",
   ]);
   expect(commands).toEqual([]);
+});
+
+it("keeps a timed-out shared queue read quiet through its full grace window before showing the timeout notice", async () => {
+  sharedQueueSupported = true;
+  openExistingChat();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    if (
+      command === "remote_request" &&
+      (input as { method?: string } | undefined)?.method === "sessions.queue.get"
+    ) {
+      throw new Error(
+        "RPC_WS_DEADLINE: Host request deadline elapsed. The operation outcome is unknown; refresh state before retrying.",
+      );
+    }
+    return original(command, input);
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await renderRemoteProbe();
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(document.body.textContent).not.toContain(
+      "Could not load queued messages. Sending is held",
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(16_000));
+    expect(document.body.textContent).toContain("Could not load queued messages. Sending is held");
+    expect(document.body.textContent).toContain(
+      "This computer didn’t answer in time. Try again in a moment.",
+    );
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("refreshes without remounting the composer or clearing its draft", async () => {

@@ -501,3 +501,183 @@ it("supports projectPin, groupMove by groupId, groupDelete, folderDelete, sessio
     message: "Use personal, work, or null for tag",
   });
 });
+
+it("lists visible unlocked projects in allProjects and excludes locked projects", async () => {
+  rememberProject("/private");
+  privacy.lockedProjects.add(pathKey("/private"));
+  const f = fixture();
+  await f.patch({ kind: "projectName", name: "Alpha Label" });
+  const snapshot = await f.patch({ kind: "projectPin", pinned: true });
+  expect(snapshot.allProjects.map((row) => row.cwd)).toEqual(["/alpha", "/beta"]);
+  expect(snapshot.allProjects[0]).toMatchObject({
+    cwd: "/alpha",
+    name: "Alpha Label",
+    customName: "Alpha Label",
+    groupId: null,
+    pinned: true,
+    appearance: expect.objectContaining({ customLogo: false }),
+  });
+  expect(snapshot.allProjects[1]).toMatchObject({
+    cwd: "/beta",
+    customName: "",
+    groupId: null,
+    pinned: false,
+  });
+  expect(snapshot.allProjects.some((row) => row.cwd === "/private")).toBe(false);
+});
+
+it("applies a batch with inline folder styling, session renames, and $ref resolution", async () => {
+  const f = fixture();
+  const snapshot = await f.patch({
+    kind: "batch",
+    changes: [
+      {
+        kind: "folderCreate",
+        ref: "parent-f",
+        name: "Triage",
+        sessionIds: ["s1"],
+        color: "#4455AA",
+        icon: "weave",
+        background: { color: "#112233", opacity: 25 },
+      },
+      {
+        kind: "folderCreate",
+        ref: "child-f",
+        name: "Sub",
+        sessionIds: ["s2"],
+        parentId: "$ref:parent-f",
+        color: 4,
+      },
+      { kind: "folderName", folderId: "$ref:parent-f", name: "Triage Ready" },
+      {
+        kind: "folderMove",
+        folderId: "$ref:child-f",
+        target: { kind: "beside", id: "$ref:parent-f", place: "before" },
+      },
+      {
+        kind: "folderMove",
+        folderId: "$ref:child-f",
+        target: { kind: "into", id: "$ref:parent-f" },
+      },
+      { kind: "folderOrder", folderIds: ["$ref:parent-f", "child-f"] },
+      { kind: "sessionName", sessionId: "s1", name: "Auth crash" },
+      { kind: "sessionPin", sessionId: "s2", pinned: true },
+    ],
+  });
+  const parent = snapshot.folders.find((row) => row.name === "Triage Ready")!;
+  const child = snapshot.folders.find((row) => row.name === "Sub")!;
+  expect(parent).toMatchObject({
+    sessionIds: ["s1"],
+    color: "#4455aa",
+    icon: "weave",
+    background: { color: "#112233", opacity: 25 },
+  });
+  expect(child).toMatchObject({
+    parentId: parent.id,
+    sessionIds: ["s2"],
+    color: 4,
+  });
+  expect(snapshot.folders.map((row) => row.id)).toEqual([parent.id, child.id]);
+  expect(snapshot.sessions.find((row) => row.id === "s1")?.title).toBe("Auth crash");
+  expect(snapshot.sessions.find((row) => row.id === "s2")?.pinned).toBe(true);
+});
+
+it("supports inline groupCreate styling and cross-project targetProjectCwd in a batch while rejecting locked or invalid targets", async () => {
+  rememberProject("/gamma");
+  rememberProject("/locked");
+  privacy.lockedProjects.add(pathKey("/locked"));
+  saveProjectRailOrder(["/alpha", "/beta", "/gamma"]);
+  const f = fixture();
+
+  const snapshot = await f.patch({
+    kind: "batch",
+    changes: [
+      {
+        kind: "groupCreate",
+        ref: "work-g",
+        name: "Client Work",
+        color: "#336699",
+        icon: "weave",
+        tag: "work",
+      },
+      { kind: "projectName", targetProjectCwd: "/beta", name: "Beta Renamed" },
+      { kind: "projectGroup", targetProjectCwd: "/beta", groupId: "$ref:work-g" },
+      { kind: "projectColor", targetProjectCwd: "/beta", color: "#12AB34" },
+      { kind: "projectIcon", targetProjectCwd: "/beta", icon: "weave" },
+      { kind: "projectTag", targetProjectCwd: "/beta", tag: "personal" },
+      {
+        kind: "railBackground",
+        target: "project",
+        targetProjectCwd: "/beta",
+        part: "header",
+        value: { color: "#223344", opacity: 40 },
+      },
+      { kind: "projectPin", targetProjectCwd: "/gamma", pinned: true },
+      { kind: "projectPin", targetProjectCwd: "/gamma", pinned: false },
+      { kind: "projectMove", targetProjectCwd: "/gamma", step: "up" },
+    ],
+  });
+
+  const createdGroup = snapshot.groups.find((row) => row.name === "Client Work")!;
+  expect(createdGroup).toMatchObject({
+    color: "#336699",
+    icon: "weave",
+    tag: "work",
+  });
+  const beta = snapshot.allProjects.find((row) => row.cwd === "/beta")!;
+  expect(beta).toMatchObject({
+    name: "Beta Renamed",
+    customName: "Beta Renamed",
+    groupId: createdGroup.id,
+    pinned: false,
+    appearance: {
+      color: "#12ab34",
+      icon: "weave",
+      tag: "personal",
+      railBackground: { header: { color: "#223344", opacity: 40 } },
+    },
+  });
+  // /gamma moved above /alpha among ungrouped peers (/beta is in work-g).
+  expect(loadProjectRailOrder()).toEqual(["/gamma", "/beta", "/alpha"]);
+  // Current project (/alpha) remained untouched by /beta edits.
+  expect(snapshot.groupId).toBeNull();
+  expect(snapshot.customName).toBe("");
+
+  // Reject locked, unknown, and remote targetProjectCwd.
+  for (const [index, targetProjectCwd] of [
+    "/locked",
+    "/unknown",
+    "remote://host/project",
+  ].entries()) {
+    const refused = (await f.control(f.context, "organization.patch", {
+      expectedRevision: snapshot.revision,
+      operationId: `bad-target-${index}`,
+      change: { kind: "projectName", targetProjectCwd, name: "Nope" },
+    })) as ProjectOrganizationStatus;
+    expect(refused).toEqual({
+      state: "failed",
+      message: "Project is unavailable or private",
+    });
+  }
+
+  // Reject empty batch, nested batch, over-limit batch, and unknown $ref.
+  for (const [index, change] of [
+    { kind: "batch", changes: [] },
+    {
+      kind: "batch",
+      changes: [{ kind: "batch", changes: [{ kind: "projectPin", pinned: true }] }],
+    },
+    {
+      kind: "batch",
+      changes: Array.from({ length: 201 }, () => ({ kind: "projectPin", pinned: false })),
+    },
+    { kind: "batch", changes: [{ kind: "folderName", folderId: "$ref:missing", name: "X" }] },
+  ].entries()) {
+    const refused = (await f.control(f.context, "organization.patch", {
+      expectedRevision: snapshot.revision,
+      operationId: `bad-batch-${index}`,
+      change,
+    })) as ProjectOrganizationStatus;
+    expect(refused.state).toBe("failed");
+  }
+});

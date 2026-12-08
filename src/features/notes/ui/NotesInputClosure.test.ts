@@ -482,26 +482,23 @@ it("keeps ordinary unregistered Skills-style Markdown editing and callback seman
   );
 });
 
-it("gates the actual editable preview range without rewriting its unsupported neighbours", async () => {
+it("gates the actual document editor without rewriting unsupported Markdown", async () => {
   await render();
-  const edit = host.querySelector<HTMLElement>("[data-note-preview] [data-note-block-edit]")!;
-  await act(async () => edit.click());
-  const view = EditorView.findFromDOM(
-    host.querySelector<HTMLElement>("[data-note-preview] .cm-editor")!,
-  )!;
-  const original = view.state.doc.toString();
+  const editor = host.querySelector<HTMLElement>("[data-note-preview] [data-markdown-wysiwyg]")!;
+  const original = editor.innerHTML;
   const gate = close();
   const data = await gate.capture();
-  act(() =>
-    view.dispatch({ changes: { from: 0, insert: "closed range mutation" }, filter: false }),
-  );
-  expect(view.state.doc.toString()).toBe(original);
+  act(() => {
+    editor.prepend("closed document mutation");
+    editor.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  });
+  expect(editor.innerHTML).toBe(original);
   expect(stored.body).toContain("```custom\r\nopaque block");
   expect(data.snapshots.find((row) => row.snapshot.noteId === stored.id)?.snapshot.inputs).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
-        inputKind: "preview-range",
-        active: expect.objectContaining({ from: 0 }),
+        inputKind: "wysiwyg-document",
+        readOnly: true,
       }),
     ]),
   );

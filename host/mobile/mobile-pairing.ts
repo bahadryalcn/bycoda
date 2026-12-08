@@ -50,6 +50,7 @@ export type MobilePairingStore = {
     proofKey: DeviceProofBinding,
     /** Absent when the client offered neither a valid earlier-key proof nor an install ID. */
     replacement?: DeviceReplacement,
+    options?: { readAllFiles?: boolean },
   ) => { id: string; token: string } | Promise<{ id: string; token: string }>;
   transaction?<T>(action: () => T | Promise<T>): T | Promise<T>;
 };
@@ -62,6 +63,7 @@ type Pairing = {
   state: "pending" | "paired" | "cancelled";
   suggestedName: string;
   kind: "phone" | "desktop";
+  readAllFiles?: boolean;
   claimHash?: string;
   /** Thumbprint of the key the issued credential is bound to; a retry must present the same one. */
   proofJkt?: string;
@@ -148,6 +150,9 @@ export class MobilePairing {
     if (!expiresAtIso) throw new MobilePairingError(INVALID_TICKET);
     const expiryTimer = setTimeout(() => this.remove(id), MOBILE_PAIRING_TTL_MS);
     expiryTimer.unref();
+    if (input.readAllFiles !== undefined && typeof input.readAllFiles !== "boolean") {
+      throw new MobilePairingError("Invalid file access permission.");
+    }
     const entry: Pairing = {
       id,
       issuerHash,
@@ -156,6 +161,7 @@ export class MobilePairing {
       state: "pending",
       suggestedName: name,
       kind: input.kind === "desktop" ? "desktop" : "phone",
+      ...(input.readAllFiles !== undefined ? { readAllFiles: input.readAllFiles } : {}),
       expiryTimer,
     };
     this.pairings.set(id, entry);
@@ -291,12 +297,22 @@ export class MobilePairing {
     };
     let issued: { id: string; token: string };
     try {
-      issued = await this.store.issueDevice(
-        name,
-        entry.kind,
-        proofKey,
-        ...(replacement.jkt || replacement.installId ? [replacement] : []),
-      );
+      const hasReplacement = Boolean(replacement.jkt || replacement.installId);
+      issued =
+        entry.readAllFiles !== undefined
+          ? await this.store.issueDevice(
+              name,
+              entry.kind,
+              proofKey,
+              hasReplacement ? replacement : undefined,
+              { readAllFiles: entry.readAllFiles },
+            )
+          : await this.store.issueDevice(
+              name,
+              entry.kind,
+              proofKey,
+              ...(hasReplacement ? [replacement] : []),
+            );
       if (
         this.closed ||
         this.pairings.get(entry.id) !== entry ||

@@ -8,9 +8,8 @@ import {
   loadTabGroupCustomColors,
   loadTabGroupLogos,
   loadTabGroupMascots,
-  resolveTabGroupColor,
+  resolveExplicitTabGroupColor,
   resolveTabGroupLogo,
-  resolveTabGroupMascot,
 } from "../../workspace/model/tabGroups";
 
 export function loadQuickProjectAppearance() {
@@ -56,8 +55,8 @@ export function QuickProjectIcon({
   return (
     <ProjectMascot
       project={seed}
-      name={resolveTabGroupMascot(key, appearance.mascots)}
-      color={resolveTabGroupColor(key, appearance.colors, appearance.customColors, seed)}
+      name={appearance.mascots[key]}
+      color={resolveExplicitTabGroupColor(key, appearance.colors, appearance.customColors)}
       className={className}
     />
   );

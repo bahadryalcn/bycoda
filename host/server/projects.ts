@@ -33,7 +33,7 @@ import { ConversationStewardTools } from "../conversation/conversation-steward-t
 import { ConversationTaskQueueTools } from "../conversation/conversation-task-queue-tools";
 import { branchCache } from "../git/git-actions";
 import { GitWatches } from "../git/git-watch";
-import { ModelCatalogCache } from "../providers/model-catalog-cache";
+import { ModelCatalogCache, type ModelCatalogReadOptions } from "../providers/model-catalog-cache";
 import { CodexCatalogStore, codexCatalogIdentity } from "../providers/codex-catalog-store";
 import { CodexCatalogSignedOut } from "../../src/integrations/harness/providers/codex/codexCatalog";
 import { TranscriptPages } from "../sessions/transcriptPage";
@@ -135,6 +135,7 @@ export function createProjectsRuntime(
     projectId?: unknown,
     progressive = false,
     force = false,
+    options?: ModelCatalogReadOptions,
   ): Promise<HostModelCatalog> => {
     const catalog = await catalogs.read(
       typeof projectId === "string"
@@ -142,6 +143,7 @@ export function createProjectsRuntime(
         : homedir(),
       progressive,
       force,
+      options,
     );
     return Object.keys(runtimeModeLimits).length
       ? { ...catalog, runtimeModeLimits: { ...runtimeModeLimits } }

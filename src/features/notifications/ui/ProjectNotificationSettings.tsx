@@ -34,14 +34,12 @@ import {
   updateNotificationPreferences,
   type NotificationCategory,
 } from "../model/notificationPreferences";
-import { pathKey, projectKey, projectName } from "../../../shared/lib/paths";
+import { pathKey, projectKey } from "../../../shared/lib/paths";
 import {
   useTabGroupColors,
   useTabGroupCustomColors,
-  useTabGroupMascots,
-  resolveTabGroupColor,
+  resolveExplicitTabGroupColor,
   useResolvedTabGroupLogos,
-  resolveTabGroupMascot,
 } from "../../workspace/model/tabGroups";
 import type { RecentProject } from "../../projects/model/recents";
 
@@ -113,7 +111,6 @@ export function ProjectNotificationSettings({
   const groupLogos = useTabGroupLogos();
   const groupColors = useTabGroupColors();
   const groupCustomColors = useTabGroupCustomColors();
-  const groupMascots = useTabGroupMascots();
   const [error, setError] = useState<CategoryError | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [selecting, setSelecting] = useState(false);
@@ -344,7 +341,6 @@ export function ProjectNotificationSettings({
               {visibleProjects.map((project, index) => {
                 const path = projectPathOf(project);
                 const key = path ? projectKey(path) : null;
-                const seed = path ? projectName(path) : project.name;
                 const logoPath = key ? (resolvedLogos[key] ?? null) : null;
                 const categories = NOTIFICATION_CATEGORIES.filter((category) => {
                   if (project.kind === "linear" || project.kind === "jira")
@@ -413,15 +409,13 @@ export function ProjectNotificationSettings({
                               />
                             ) : key ? (
                               <ProjectMascot
-                                project={seed}
-                                color={resolveTabGroupColor(
+                                project={project.name}
+                                color={resolveExplicitTabGroupColor(
                                   key,
                                   groupColors,
                                   groupCustomColors,
-                                  seed,
                                 )}
-                                name={resolveTabGroupMascot(key, groupMascots)}
-                                className="icon-xs"
+                                className="icon-sm"
                               />
                             ) : (
                               <Folder className="icon-md" tone="secondary" aria-hidden="true" />

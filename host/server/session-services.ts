@@ -47,6 +47,7 @@ export function createSessionServicesRuntime(
     | "sessionQueues"
     | "attachmentOwnership"
     | "localSessionReference"
+    | "mcpHub"
   >,
 ) {
   const projectsService = createProjectsService({
@@ -92,6 +93,7 @@ export function createSessionServicesRuntime(
         );
         // Assistant, crew and remote clients all create a project as a new folder.
         await initializeEmptyProjectRepository(project.cwd);
+        dependencies.mcpHub?.warmProject(project.cwd);
         return project;
       },
     },

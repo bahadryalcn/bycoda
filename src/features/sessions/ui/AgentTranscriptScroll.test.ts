@@ -584,3 +584,50 @@ it("keeps following when a wheel gesture is consumed by a code scroller", () => 
   act(() => observer.resize());
   expect(geometry.top).toBe(700);
 });
+
+describe("bounded activity and work-fold scroll windows", () => {
+  it("bounds settled opened activity groups with Show more / Show less and wraps expanded work folds", () => {
+    const blocks: Block[] = [
+      { id: "user", role: "user", text: "Check mobile files" },
+      ...Array.from({ length: 6 }, (_, index) => ({
+        id: `read-${index}`,
+        role: "tool" as const,
+        text: `Read /repo/file-${index}.ts`,
+        tool: { callId: `read-${index}`, kind: "read" as const, status: "completed" as const },
+      })),
+      { id: "reply", role: "assistant", text: "All files checked." },
+    ];
+    act(() => root.render(createElement(AgentTranscript, { blocks, busy: false })));
+
+    // Open the settled turn's outer work fold first.
+    const foldToggle = container.querySelector<HTMLElement>('summary[aria-label="Show the work"]');
+    expect(foldToggle).not.toBeNull();
+    act(() => foldToggle!.click());
+    expect(container.querySelector(".zen-fold-window")).not.toBeNull();
+
+    // Open the settled inner activity phase group.
+    const phaseSummary = container.querySelector<HTMLElement>(
+      'summary[aria-label^="Show the steps for"]',
+    );
+    expect(phaseSummary).not.toBeNull();
+    act(() => phaseSummary!.click());
+
+    expect(container.querySelector(".zen-phase-live")).not.toBeNull();
+    const showMore = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Show more",
+    );
+    expect(showMore).toBeDefined();
+
+    // Expanding in full removes the bounded phase window and offers Show less.
+    act(() => showMore!.click());
+    expect(container.querySelector(".zen-phase-live")).toBeNull();
+    const showLess = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Show less",
+    );
+    expect(showLess).toBeDefined();
+
+    // Collapsing back restores the bounded inner scroll window.
+    act(() => showLess!.click());
+    expect(container.querySelector(".zen-phase-live")).not.toBeNull();
+  });
+});

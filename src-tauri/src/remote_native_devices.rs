@@ -124,14 +124,8 @@ impl NativeDeviceChannel {
             state
                 .native_device_ws
                 .capture_device(
-                    account_routes::native_route(
-                        &selection.machine.id,
-                        &selection.machine.environment_id,
-                        &selection.endpoint,
-                        &selection.machine.token,
-                        &ws_fingerprint(&selection.machine),
-                    )
-                    .map_err(native_ws_failure)?,
+                    account_routes::native_route(&selection.machine, &selection.endpoint)
+                        .map_err(native_ws_failure)?,
                 )
                 .map_err(native_ws_failure)?
         };
@@ -144,6 +138,10 @@ impl NativeDeviceChannel {
         issuer.admit_device(&channel, |_| Ok(()))?;
         let descriptor = rpc_until(
             &channel.selection.endpoint,
+            channel
+                .selection
+                .machine
+                .route_pin(&channel.selection.endpoint),
             &channel.selection.machine.token,
             Some(&channel.selection.machine.environment_id),
             "environment.describe",
@@ -270,6 +268,7 @@ impl NativeDeviceChannel {
         issuer.admit_device(self, |_| Ok(()))?;
         let value = rpc_until(
             &self.selection.endpoint,
+            self.selection.machine.route_pin(&self.selection.endpoint),
             &self.selection.machine.token,
             Some(&self.selection.machine.environment_id),
             method,

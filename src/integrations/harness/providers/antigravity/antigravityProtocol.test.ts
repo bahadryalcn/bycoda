@@ -455,4 +455,71 @@ describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, mode
       [],
     );
   });
+
+  it("classifies tools that outlive session/prompt and version-gated steering", () => {
+    expect(protocol.antigravityToolOutlivesPrompt({ kind: "execute", title: "Run command" })).toBe(
+      true,
+    );
+    expect(
+      protocol.antigravityToolOutlivesPrompt({
+        kind: "execute",
+        title: "Dev server",
+        isDaemon: true,
+      }),
+    ).toBe(false);
+    expect(protocol.antigravityToolOutlivesPrompt({ kind: "other", title: "Run schedule" })).toBe(
+      true,
+    );
+    expect(protocol.antigravityToolOutlivesPrompt({ kind: "read", title: "Read file" })).toBe(
+      false,
+    );
+    expect(protocol.antigravitySteersWithPrompt({ agentInfo: { version: "1.5.8" } })).toBe(true);
+    expect(protocol.antigravitySteersWithPrompt({ agentInfo: { version: "1.4.2" } })).toBe(false);
+  });
+
+  it("parses native interaction_* questions and elicitation/create forms", () => {
+    const interactionParams = {
+      toolCall: { toolCallId: "interaction_42", title: "Pick target?" },
+      options: [
+        { optionId: "opt-a", name: "Option A" },
+        { optionId: "opt-b", name: "Option B" },
+      ],
+    };
+    expect(protocol.isAntigravityUserInputRequest(interactionParams)).toBe(true);
+    const parsed = protocol.antigravityUserInputQuestion(interactionParams)!;
+    expect(parsed.questions[0].options).toEqual([
+      { id: "opt-a", label: "Option A", literal: true },
+      { id: "opt-b", label: "Option B", literal: true },
+    ]);
+    expect(
+      protocol.antigravityUserInputResponse(parsed, {
+        kind: "answered",
+        answers: { interaction_42: ["opt-b"] },
+        custom: {},
+      }),
+    ).toEqual({ outcome: { outcome: "selected", optionId: "opt-b" } });
+
+    const form = protocol.antigravityElicitationForm({
+      mode: "form",
+      message: "1 question",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          q1: {
+            type: "string",
+            title: "Which approach?",
+            enum: ["fast", "safe"],
+          },
+        },
+      },
+    })!;
+    expect(form.questions[0].prompt).toBe("Which approach?");
+    expect(
+      protocol.antigravityElicitationResponse(form, {
+        kind: "answered",
+        answers: { q1: ["safe"] },
+        custom: {},
+      }),
+    ).toEqual({ action: "accept", content: { q1: "safe" } });
+  });
 });

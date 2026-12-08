@@ -63,7 +63,10 @@ describe("managed tool discovery", () => {
       "read",
       true,
     );
-    expect(searchHubTools([external]).tools[0]).toMatchObject({ describe: external.id });
+    expect(searchHubTools([external]).tools[0]).toMatchObject({
+      describe: external.id,
+      signature: expect.stringContaining("read("),
+    });
     let page = describeManagedTools([external], { ids: [external.id] });
     let document = page.content;
     while (page.nextCursor) {
@@ -439,5 +442,109 @@ it("reports reply execution, cancellation and idempotency", () => {
     effects: ["execution", "local-state"],
     cancellation: ["conversation:agents.cancel"],
     retry: { mode: "same-request" },
+  });
+});
+
+describe("TypeScript describe format and parameter-aware search", () => {
+  it("renders compact TypeScript contracts and isolates cursors by format", () => {
+    const external = managedExternalTool(
+      "github",
+      {
+        name: "create_pull_request",
+        description: "Create a pull request in a repository",
+        inputSchema: {
+          type: "object",
+          required: ["owner", "repo", "title"],
+          properties: {
+            owner: { type: "string", description: "Repository owner" },
+            repo: { type: "string", description: "Repository name" },
+            title: { type: "string", description: "Pull request title" },
+            draft: { type: "boolean" },
+            milestone: { type: "integer" },
+          },
+          additionalProperties: false,
+        },
+      },
+      "write",
+      true,
+    );
+    const tsPage = describeManagedTools([external], {
+      ids: [external.id],
+      format: "typescript",
+    });
+    const jsonPage = describeManagedTools([external], {
+      ids: [external.id],
+      format: "json",
+    });
+    expect(tsPage.encoding).toBe("typescript");
+    expect(tsPage.content).toContain(`// id: ${external.id}`);
+    expect(tsPage.content).toContain("declare function create_pull_request(input:");
+    expect(tsPage.content).toContain("owner: string;");
+    expect(tsPage.content).toContain("milestone?: number");
+    expect(tsPage.totalChars).toBeLessThan(jsonPage.totalChars);
+    expect(() =>
+      describeManagedTools([external], { ids: [external.id], format: "yaml" as never }),
+    ).toThrow(/Invalid format/);
+    const chunkedJson = describeManagedTools([external], {
+      ids: [external.id],
+      format: "json",
+      maxChars: 256,
+    });
+    expect(() =>
+      describeManagedTools([external], {
+        ids: [external.id],
+        format: "typescript",
+        cursor: chunkedJson.nextCursor!,
+      }),
+    ).toThrow(/different query/);
+  });
+
+  it("finds tools by parameter names, prefixes, and synonyms while ranking identity first", () => {
+    const tools = [
+      managedExternalTool(
+        "github",
+        {
+          name: "open_item",
+          description: "Open a tracker entry",
+          inputSchema: {
+            type: "object",
+            properties: { milestone: { type: "string" }, repository: { type: "string" } },
+          },
+        },
+        "write",
+        true,
+      ),
+      managedExternalTool(
+        "github",
+        {
+          name: "list_pull_requests",
+          description: "List open pull requests",
+          inputSchema: { type: "object", properties: { repository: { type: "string" } } },
+        },
+        "read",
+        false,
+      ),
+    ];
+    expect(searchManagedTools(tools, { query: "milestone" }).tools.map((t) => t.name)).toEqual([
+      "open_item",
+    ]);
+    expect(searchManagedTools(tools, { query: "repo" }).tools).toHaveLength(2);
+    expect(searchManagedTools(tools, { query: "pr" }).tools[0]?.name).toBe("list_pull_requests");
+    expect(searchManagedTools(tools, { query: "listPullRequests" }).tools[0]?.name).toBe(
+      "list_pull_requests",
+    );
+  });
+
+  it("marks unsupported catalog entries as unsupported in typescript format and sanitizes IDs", () => {
+    const [unsupported] = createManagedToolCatalog("conversation", [
+      tool("browser.runAnything", false),
+    ]);
+    const ts = describeManagedTools([unsupported], {
+      ids: [unsupported.id, "bad\nid"],
+      format: "typescript",
+    });
+    expect(ts.content).toContain("// id: conversation:browser.runAnything | unsupported");
+    expect(ts.content).toContain("// id: bad id | unsupported");
+    expect(ts.content).not.toContain("declare function");
   });
 });

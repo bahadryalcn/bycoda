@@ -22,7 +22,8 @@
   overflow: clip;
 }
 .body {
-  display: block;
+  display: inline-flex;
+  align-items: center;
   min-inline-size: 0;
   max-inline-size: 100%;
 }
@@ -30,6 +31,7 @@
   overflow: clip;
 }
 .body[data-morphing] > .content {
+  flex-shrink: 0;
   inline-size: max-content;
   max-inline-size: none;
   white-space: nowrap;
@@ -39,6 +41,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
+  min-inline-size: 0;
   max-inline-size: 100%;
 }
 .label,
@@ -125,7 +128,4 @@
 .count.sm {
   min-inline-size: 1ch;
   min-block-size: 0;
-}
-.count .body {
-  display: flex;
 }

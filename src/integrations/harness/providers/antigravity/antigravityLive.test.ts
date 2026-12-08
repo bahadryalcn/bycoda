@@ -683,14 +683,15 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     expect(mock.sent.filter((m) => m.method === "session/prompt")).toHaveLength(1);
   });
 
-  it("flags a wedged prompt after two quiet minutes and recovers on resend", async () => {
+  it("stays quiet past two minutes, retires after 15 truly idle minutes and recovers on resend", async () => {
     vi.useFakeTimers();
     try {
       const turn = provider.send(input);
       await flush();
       expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(true);
-      // Traffic resets the silence clock.
-      await vi.advanceTimersByTimeAsync(119_000);
+      // No spammy 2-minute silence warning; traffic resets the 15-minute clock.
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(events.some((e) => e.type === "status")).toBe(false);
       childListener()(
         JSON.stringify({
           jsonrpc: "2.0",
@@ -700,16 +701,14 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
           },
         }),
       );
-      await vi.advanceTimersByTimeAsync(119_000);
-      expect(events.some((e) => e.type === "status")).toBe(false);
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(
-        events.filter((e) => e.type === "status" && /silent for two minutes/i.test(e.text)),
-      ).toHaveLength(1);
-      // A pending approval is waiting on the user, not a stalled server: the
-      // next turn after cancel must recycle onto a fresh transport.
-      await provider.cancel("thread");
+      await vi.advanceTimersByTimeAsync(14 * 60_000);
+      expect(events.some((e) => e.type === "session.error")).toBe(false);
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
       await turn;
+      expect(
+        events.filter((e) => e.type === "session.error" && /15 minutes/i.test(e.message)),
+      ).toHaveLength(1);
+      // Next send recycles cleanly onto a fresh transport and resumes the session.
       vi.useRealTimers();
       mock.autoPrompt = true;
       await provider.send({ ...input, text: "recover" });
@@ -720,7 +719,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     }
   });
 
-  it("keeps a quiet prompt pending past the former 30 minute wall-clock cap", async () => {
+  it("keeps a prompt running past 30 minutes while an open tool call is active", async () => {
     vi.useFakeTimers();
     try {
       const turn = provider.send(input);
@@ -730,7 +729,37 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       );
       await flush();
       expect(mock.sent.some((m) => m.method === "session/prompt")).toBe(true);
+      // An active tool call pauses the inactivity clock indefinitely.
+      childListener()(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            update: {
+              sessionUpdate: "tool_call",
+              toolCallId: "bench-1",
+              title: "Run benchmark",
+              kind: "execute",
+              status: "in_progress",
+            },
+          },
+        }),
+      );
       await vi.advanceTimersByTimeAsync(31 * 60_000);
+      expect(events.some((e) => e.type === "session.error")).toBe(false);
+      childListener()(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId: "bench-1",
+              status: "completed",
+            },
+          },
+        }),
+      );
       finishPrompt();
       expect(await outcome).toBeUndefined();
       expect(events.some((e) => e.type === "session.error")).toBe(false);
@@ -738,6 +767,176 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("recovers a silent retired prompt as completed or surfaces native DB errors via outcome watcher", async () => {
+    vi.useFakeTimers();
+    try {
+      agy.setAntigravityOutcomeWatcher(
+        async () =>
+          async ({ retired }) =>
+            retired ? { kind: "completed" } : undefined,
+      );
+      const first = provider.send(input);
+      await flush();
+      await vi.advanceTimersByTimeAsync(16 * 60_000);
+      await first;
+      expect(events.some((e) => e.type === "session.error")).toBe(false);
+      expect(events).toContainEqual({ type: "message.completed" });
+
+      // Normal end_turn with hidden ERROR_MESSAGE step surfaces the real upstream error.
+      events.length = 0;
+      agy.setAntigravityOutcomeWatcher(async () => async () => ({
+        kind: "error",
+        message: "Quota exceeded for model",
+      }));
+      vi.useRealTimers();
+      mock.autoPrompt = true;
+      await provider.send({ ...input, text: "next" });
+      expect(events).toContainEqual({
+        type: "session.error",
+        message: "Quota exceeded for model",
+      });
+      expect(events.some((e) => e.type === "message.completed")).toBe(false);
+    } finally {
+      agy.setAntigravityOutcomeWatcher(undefined);
+      vi.useRealTimers();
+    }
+  });
+
+  it("handles native interaction_* questions and elicitation/create forms", async () => {
+    const turn = provider.send(input);
+    await waitPrompt();
+    // 1. interaction_* permission request becomes a question.asked prompt.
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 201,
+        method: "session/request_permission",
+        params: {
+          toolCall: { toolCallId: "interaction_1", title: "Choose branch?" },
+          options: [
+            { optionId: "main", name: "main" },
+            { optionId: "dev", name: "dev" },
+          ],
+        },
+      }),
+    );
+    await vi.waitFor(() => expect(events.some((e) => e.type === "question.asked")).toBe(true));
+    expect(
+      agy.respondAntigravityQuestion("thread", 201, {
+        kind: "answered",
+        answers: { interaction_1: ["dev"] },
+        custom: {},
+      }),
+    ).toBe(true);
+    await vi.waitFor(() =>
+      expect(mock.sent.find((m) => m.id === 201)?.result).toEqual({
+        outcome: { outcome: "selected", optionId: "dev" },
+      }),
+    );
+
+    // 2. elicitation/create form request also routes through question.asked.
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 202,
+        method: "elicitation/create",
+        params: {
+          mode: "form",
+          message: "1 question",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              choice: { type: "string", title: "Deploy now?", enum: ["yes", "no"] },
+            },
+          },
+        },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(events.filter((e) => e.type === "question.asked")).toHaveLength(2),
+    );
+    expect(
+      agy.respondAntigravityQuestion("thread", 202, {
+        kind: "answered",
+        answers: { choice: ["yes"] },
+        custom: {},
+      }),
+    ).toBe(true);
+    await vi.waitFor(() =>
+      expect(mock.sent.find((m) => m.id === 202)?.result).toEqual({
+        action: "accept",
+        content: { choice: "yes" },
+      }),
+    );
+    finishPrompt();
+    await turn;
+    expect(events).toContainEqual({ type: "message.completed" });
+  });
+
+  it("defers finalization while a non-daemon background command outlives session/prompt", async () => {
+    const turn = provider.send(input);
+    await waitPrompt();
+    // Agent starts a non-daemon command, then session/prompt answers end_turn early.
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "bg-cmd-1",
+            title: "Run tests",
+            kind: "execute",
+            status: "in_progress",
+          },
+        },
+      }),
+    );
+    finishPrompt();
+    await flush();
+    // Turn must stay open while the background command is still running.
+    expect(events.some((e) => e.type === "message.completed")).toBe(false);
+
+    // Detached wake finishes command, streams follow-up reply, and sends usage_update.
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          update: {
+            sessionUpdate: "tool_call_update",
+            toolCallId: "bg-cmd-1",
+            status: "completed",
+          },
+        },
+      }),
+    );
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "Tests passed!" },
+          },
+        },
+      }),
+    );
+    childListener()(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          update: { sessionUpdate: "usage_update", used: 1200, window: 200_000 },
+        },
+      }),
+    );
+    await turn;
+    expect(events).toContainEqual({ type: "message.delta", text: "Tests passed!" });
+    expect(events).toContainEqual({ type: "message.completed" });
   });
 
   it("settles a pending approval and the turn when the process exits", async () => {

@@ -72,7 +72,11 @@ export function TranscriptPreview({
         style={
           {
             "--preview-art": `url("${image}")`,
-            "--preview-art-opacity": appearance.chatBackgroundSessionOpacity,
+            "--preview-art-opacity":
+              appearance.preferences.chatBackgroundLayer === false
+                ? 1
+                : appearance.chatBackgroundSessionOpacity,
+            "--preview-art-blur": `${appearance.chatBackgroundBlur}px`,
           } as CSSProperties
         }
       />

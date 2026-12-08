@@ -6,6 +6,10 @@ import {
   createTranscriptImageHandler,
 } from "../attachments/transcript-image-http";
 import {
+  AttachmentUploadGrants,
+  createAttachmentUploadHandler,
+} from "../attachments/attachment-upload-http";
+import {
   HostBulkTransfers,
   automationBulkDeleteKeys,
   createHostBulkHandler,
@@ -57,12 +61,15 @@ export function createSubscriptionsRuntime(
     | "modelsService"
     | "catalogs"
     | "accountPlatform"
+    | "attachmentOwnership"
+    | "bindQuestionUpload"
   >,
 ) {
   const bulkTransfers = new HostBulkTransfers({
     environmentId: dependencies.engine.store.environmentId,
   });
   const transcriptImageGrants = new TranscriptImageGrants();
+  const attachmentUploadGrants = new AttachmentUploadGrants();
   const previousTaskDelete = dependencies.tasks.onDelete;
   const taskDeleted: NonNullable<typeof dependencies.tasks.onDelete> = (task) => {
     for (const key of taskBulkDeleteKeys(task)) bulkTransfers.invalidate(key);
@@ -128,6 +135,15 @@ export function createSubscriptionsRuntime(
         authorized,
       }),
     proof: (request, token) => dependencies.deviceProofGate(request, token),
+  });
+  const attachmentUploadHandler = createAttachmentUploadHandler({
+    grants: attachmentUploadGrants,
+    store: dependencies.engine.store,
+    authenticate: authenticateDevice,
+    proof: (request, token) => dependencies.deviceProofGate(request, token),
+    bindQuestionUpload: (principalId, params) =>
+      dependencies.bindQuestionUpload(principalId, params),
+    attachmentOwnership: dependencies.attachmentOwnership,
   });
   // Sender state of tail streams (newest page first, compact deltas), per principal and session.
   const streamDeltas = new StreamDeltaEncoder();
@@ -522,6 +538,7 @@ export function createSubscriptionsRuntime(
   return {
     bulkTransfers,
     transcriptImageGrants,
+    attachmentUploadGrants,
     previousTaskDelete,
     taskDeleted,
     previousEpicDelete,
@@ -539,6 +556,7 @@ export function createSubscriptionsRuntime(
     authenticateDevice,
     bulkHandler,
     transcriptImageHandler,
+    attachmentUploadHandler,
     subscriptionHub,
     streamProjects,
     streamProjectVersions,

@@ -152,6 +152,9 @@
   .root[data-compact-rail] .mark:has(.icon):not([data-swap]) .chevron {
     display: none;
   }
+  .root[data-compact-rail] .actions {
+    margin-inline-start: 0;
+  }
 }
 
 /* One anatomy for rail captions, disclosure headers, split navigation headers

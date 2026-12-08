@@ -125,6 +125,8 @@ export async function createLifecycleRuntime(
     | "attachmentOwnership"
     | "mobileLan"
     | "mobileTailnet"
+    | "desktopTls"
+    | "lanDiscovery"
     | "social"
     | "liveStream"
     | "controls"
@@ -154,6 +156,7 @@ export async function createLifecycleRuntime(
     | "subscriptionHub"
     | "bulkTransfers"
     | "transcriptImageGrants"
+    | "attachmentUploadGrants"
     | "browserRuntime"
     | "localVoice"
     | "voiceRelays"
@@ -272,6 +275,12 @@ export async function createLifecycleRuntime(
         step("attachment-ownership", () => dependencies.attachmentOwnership.start()),
         step("mobile-lan", () => dependencies.mobileLan.start()),
         step("mobile-tailnet", () => dependencies.mobileTailnet.start()),
+        step("desktop-tls", async () => {
+          await dependencies.desktopTls.start();
+          await dependencies.lanDiscovery.setEnabled(
+            (await dependencies.desktopTls.status()).enabled,
+          );
+        }),
         step("automatic-tunnel", () => dependencies.tunnels.boot()),
         step("social", () => dependencies.social.start()),
         step("bykit-updater", () => dependencies.bykitUpdater.start()),
@@ -330,6 +339,7 @@ export async function createLifecycleRuntime(
         dependencies.subscriptionHub.close();
         dependencies.bulkTransfers.close();
         dependencies.transcriptImageGrants.close();
+        dependencies.attachmentUploadGrants.close();
       });
       drain("retention", () => dependencies.managed.retention.stop());
       drain("queueDrainer", async () => await dependencies.queueDrainer.close());
@@ -374,6 +384,8 @@ export async function createLifecycleRuntime(
       drain("mobilePairing", () => dependencies.mobilePairing.close());
       drain("mobileLan", async () => await dependencies.mobileLan.close());
       drain("mobileTailnet", async () => await dependencies.mobileTailnet.close());
+      drain("lanDiscovery", async () => await dependencies.lanDiscovery.close());
+      drain("desktopTls", async () => await dependencies.desktopTls.close());
       drain("conversationDesktop", () => dependencies.conversationDesktop.close());
       drain("hostNotes", async () => await dependencies.hostNotes.close());
       drain("social", async () => await dependencies.social.stop());

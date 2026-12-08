@@ -3,6 +3,7 @@ import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { WorkspaceToolPanels, type WorkspaceToolPanelsProps } from "./WorkspaceToolPanels";
+import { saveExperimentalFeature } from "../../../features/settings/public/experimentalFeatures";
 import { ToolHeader } from "../../shell/ToolNavigation";
 import { routeWindowDestination } from "../../model/windowNavigation";
 
@@ -91,12 +92,16 @@ it.each([false, true])(
     const tabs = () => [...rootNode.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
     try {
       await act(async () => root.render(createElement(Workspace)));
+      expect(tabs().some((tab) => tab.textContent === "Social Media")).toBe(false);
+      await act(async () => {
+        saveExperimentalFeature("social", true);
+      });
       expect(
         rootNode.querySelector("[data-inbox-project]")?.getAttribute("data-inbox-project"),
       ).toBe("/repo");
       for (const label of [
         "Notes",
-        "Work",
+        "Workflows",
         "Social Media",
         "Room · Emir",
         "Inbox",
@@ -127,9 +132,10 @@ it.each([false, true])(
         kind: "tool",
         tool: "inbox",
         cwd: "/repo",
-        grouped: false,
+        grouped: true,
       });
     } finally {
+      localStorage.clear();
       await act(async () => root.unmount());
       rootNode.remove();
       vi.unstubAllGlobals();

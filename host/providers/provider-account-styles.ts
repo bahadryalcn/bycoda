@@ -129,6 +129,7 @@ export function applyProviderAccountStyles<
         color?: string;
         kind?: ProviderAccountKind;
         derivedKind?: "personal" | "work";
+        duplicateOf?: string;
       }[]
     >
   >,
@@ -139,14 +140,33 @@ export function applyProviderAccountStyles<
     if (!accounts) continue;
     result[provider] = accounts.map((account) => {
       const style = styles[provider]?.[account.id];
-      if (!style) return account;
+      if (!style) {
+        const aliasId = account.id === "default" ? account.duplicateOf : undefined;
+        const alias = aliasId ? styles[provider]?.[aliasId] : undefined;
+        if (!alias) return account;
+        return {
+          ...account,
+          ...(alias.label ? { label: alias.label } : {}),
+          ...(alias.color && aliasId
+            ? {
+                color: providerAccountColorValue({
+                  provider,
+                  id: aliasId,
+                  color: alias.color as never,
+                }),
+              }
+            : {}),
+        };
+      }
       return {
         ...account,
         ...(style.isDefault !== undefined ? { isDefault: style.isDefault } : {}),
         ...(style.duplicateOf ? { duplicateOf: style.duplicateOf } : {}),
         kind: style.kind,
         derivedKind: style.derivedKind,
-        ...(style.label && account.id !== "default" ? { label: style.label } : {}),
+        ...(style.label && (account.id !== "default" || style.label !== "Default account")
+          ? { label: style.label }
+          : {}),
         ...(style.color
           ? {
               color: providerAccountColorValue({

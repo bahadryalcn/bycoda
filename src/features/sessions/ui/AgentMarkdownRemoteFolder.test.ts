@@ -17,6 +17,7 @@ const actions = vi.hoisted(() => ({
 vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../platform/tauri/fs")>()),
   ...actions,
+  statFilesSettled: actions.statFiles,
 }));
 let root: Root;
 let container: HTMLDivElement;
@@ -77,7 +78,10 @@ it("browses a Windows build folder outside projects and keeps its files out of t
       return { path, parent: directory, canOpenFiles: false, entries: [] };
     throw new Error("Not a directory");
   });
-  await render("[Installer](C:/Users/alice/.bycoda-build/packages/bycoda.exe)");
+  await render(
+    "[Installer](C:/Users/alice/.bycoda-build/packages/bycoda.exe)",
+    "remote://env/C:/repo",
+  );
   await revealFromMenu();
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
   expect(actions.browseDirectory).toHaveBeenCalledWith(`${directory}/bycoda.exe`, true);
@@ -109,7 +113,7 @@ it("does not navigate above a remote Windows drive root", async () => {
     canOpenFiles: false,
     entries: [],
   });
-  await render("[Drive](C:/)");
+  await render("[Drive](C:/)", "remote://env/C:/repo");
   await act(async () => container.querySelector("a")!.click());
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
   const parent = dialog.querySelector<HTMLButtonElement>('[aria-label="Parent folder"]')!;
@@ -131,12 +135,12 @@ afterEach(() => {
   container.remove();
   vi.unstubAllGlobals();
 });
-async function render(text: string) {
+async function render(text: string, cwd = "remote://env/repo") {
   await act(async () =>
     root.render(
       createElement(AgentMarkdown, {
         text,
-        cwd: "remote://env/repo",
+        cwd,
         onOpenFile,
       }),
     ),

@@ -87,7 +87,7 @@ function TunnelShareActions({ tunnel, publicUrl }: { tunnel: ExternalTunnel; pub
 }
 
 /** Opens the validated Tailscale admin page where Funnel is enabled. */
-function ApprovalAction({ url }: { url: string }) {
+export function ApprovalAction({ url }: { url: string }) {
   const [failed, setFailed] = useState(false);
   return (
     <div className="external-tunnel-actions">

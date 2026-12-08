@@ -5,6 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProjectRail } from "./ProjectRail";
 import { savePinnedProjects } from "../../features/projects/model/recents";
 import { OPEN_PROJECT_CHANGES_EVENT } from "../../features/projects/model/groupGit";
+import { OPEN_CODE_WORKSPACE_EVENT } from "../../features/projects/model/codeWorkspace";
+import { OPEN_REMOTE_PROJECT_EVENT } from "../../features/connections/model/connections";
+import { CLONE_REPOSITORY_EVENT } from "../../features/projects/model/cloneRepository";
 import { applyRemoteGroupRecords } from "../../features/sync/model/syncGroups";
 import { applyRemoteProjectRecords } from "../../features/sync/model/syncProjects";
 import {
@@ -130,7 +133,7 @@ it.each(["panel", "navigator"] as const)(
         }),
       ),
     );
-    const row = host.querySelector<HTMLButtonElement>('button[aria-label="No project"]')!;
+    const row = host.querySelector<HTMLButtonElement>('button[aria-label="Standalone chats"]')!;
     expect(row.getAttribute("aria-current")).toBe("page");
     await act(async () => row.click());
     expect(onOpenNoProject).toHaveBeenCalledOnce();
@@ -422,4 +425,116 @@ it("keeps workspace Changes reachable from the row menu when shortcuts cannot fi
   } finally {
     window.removeEventListener(OPEN_PROJECT_CHANGES_EVENT, opened);
   }
+});
+
+it("keeps rail add actions visible at rest and adapts project-add controls across empty, populated, collapsed and filtered states", async () => {
+  saveProjectGroups([]);
+  saveProjectGroupAssignments({});
+  const onOpenProject = vi.fn();
+  const mount = (props: Partial<Parameters<typeof ProjectRail>[0]> = {}) =>
+    act(async () =>
+      root.render(
+        createElement(ProjectRail, {
+          cwd: "~",
+          recents: [],
+          onSelectProject: select,
+          onOpenProject,
+          ...props,
+        }),
+      ),
+    );
+
+  // 0 projects, expanded: header '+' is always visible (no hover-only data-action-reveal) and starter renders.
+  await mount();
+  expect(
+    host.querySelector('[data-side-pane="rail"]')?.hasAttribute("data-external-drop-owner"),
+  ).toBe(true);
+  const headerAdd = host.querySelector<HTMLButtonElement>('button[aria-label="Open project"]')!;
+  expect(headerAdd.hasAttribute("data-action-reveal")).toBe(false);
+  const starter = host.querySelector("[data-project-empty-starter]")!;
+  expect(starter).not.toBeNull();
+  expect(starter.textContent).toContain("No projects yet");
+  expect(host.querySelector("[data-project-inline-add]")).toBeNull();
+  expect(host.querySelector("[data-project-collapsed-add]")).toBeNull();
+
+  // Primary split button opens the folder picker in one click.
+  const openFolder = starter.querySelector<HTMLButtonElement>('[data-split-part="primary"]')!;
+  await act(async () => openFolder.click());
+  expect(onOpenProject).toHaveBeenCalledTimes(1);
+
+  // Split menu dispatches workspace, remote-machine and Git clone events.
+  const onWorkspace = vi.fn();
+  const onRemote = vi.fn();
+  const onClone = vi.fn();
+  window.addEventListener(OPEN_CODE_WORKSPACE_EVENT, onWorkspace);
+  window.addEventListener(OPEN_REMOTE_PROJECT_EVENT, onRemote);
+  window.addEventListener(CLONE_REPOSITORY_EVENT, onClone);
+  try {
+    const more = starter.querySelector<HTMLButtonElement>(
+      'button[aria-label="More ways to open a project"]',
+    )!;
+    await act(async () => more.click());
+    const workspaceItem = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((item) => item.textContent?.includes("Open VS Code workspace"))!;
+    await act(async () => workspaceItem.click());
+    expect(onWorkspace).toHaveBeenCalledTimes(1);
+
+    await act(async () => more.click());
+    const remoteItem = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (item) => item.textContent?.includes("Open folder on a machine"),
+    )!;
+    await act(async () => remoteItem.click());
+    expect(onRemote).toHaveBeenCalledTimes(1);
+
+    await act(async () => more.click());
+    const cloneItem = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (item) => item.textContent?.includes("Clone Git repository"),
+    )!;
+    await act(async () => cloneItem.click());
+    expect(onClone).toHaveBeenCalledTimes(1);
+  } finally {
+    window.removeEventListener(OPEN_CODE_WORKSPACE_EVENT, onWorkspace);
+    window.removeEventListener(OPEN_REMOTE_PROJECT_EVENT, onRemote);
+    window.removeEventListener(CLONE_REPOSITORY_EVENT, onClone);
+  }
+
+  // Collapse Projects: collapsed split CTA stays reachable even when every section is collapsed.
+  const projectsToggle = [
+    ...host.querySelectorAll<HTMLButtonElement>("button[aria-expanded]"),
+  ].find((button) => button.textContent === "Projects")!;
+  await act(async () => projectsToggle.click());
+  const collapsedAdd = host.querySelector("[data-project-collapsed-add]")!;
+  expect(collapsedAdd).not.toBeNull();
+  await act(async () =>
+    collapsedAdd.querySelector<HTMLButtonElement>('[data-split-part="primary"]')!.click(),
+  );
+  expect(onOpenProject).toHaveBeenCalledTimes(2);
+
+  // Expand again and populate with a project + group: starter disappears, inline add appears, group '+' stays visible.
+  await act(async () => projectsToggle.click());
+  saveProjectGroups([{ id: "team", name: "Team", collapsed: false }]);
+  await mount({
+    cwd: "G:/alpha",
+    recents: [{ path: "G:/alpha", openedAt: 1 }],
+  });
+  expect(host.querySelector("[data-project-empty-starter]")).toBeNull();
+  expect(host.querySelector("[data-project-collapsed-add]")).toBeNull();
+  const groupAdd = host.querySelector<HTMLButtonElement>('button[aria-label="New project group"]')!;
+  expect(groupAdd.hasAttribute("data-action-reveal")).toBe(false);
+  const inlineAdd = host.querySelector<HTMLButtonElement>("[data-project-inline-add]")!;
+  expect(inlineAdd).not.toBeNull();
+  await act(async () => inlineAdd.click());
+  expect(onOpenProject).toHaveBeenCalledTimes(3);
+
+  // Active search filter hides add chrome and preserves the "No projects found" inline empty state.
+  await mount({
+    cwd: "G:/alpha",
+    recents: [{ path: "G:/alpha", openedAt: 1 }],
+    projectFilter: "zzz",
+  });
+  expect(host.querySelector("[data-project-empty-starter]")).toBeNull();
+  expect(host.querySelector("[data-project-inline-add]")).toBeNull();
+  expect(host.querySelector("[data-project-collapsed-add]")).toBeNull();
+  expect(host.textContent).toContain("No projects found");
 });

@@ -1,5 +1,6 @@
 import { loadRemoteCapabilities, remoteRequest } from "./connections";
 import type { RemoteMachine } from "./protocol";
+import { errorText } from "../../../shared/lib/errors";
 
 /** One credential a Host accepts: a paired phone, a desktop, or this desktop itself. */
 export type PairedDevice = {
@@ -11,6 +12,7 @@ export type PairedDevice = {
   pairedAt?: number;
   lastSeenAt?: number;
   canManageDevices?: boolean;
+  canReadAllFiles?: boolean;
   isLocalDesktop?: boolean;
 };
 
@@ -55,6 +57,9 @@ export function readPairedDevices(value: unknown): { devices: PairedDevice[]; tr
       ...(lastSeenAt !== undefined ? { lastSeenAt } : {}),
       ...(typeof entry.canManageDevices === "boolean"
         ? { canManageDevices: entry.canManageDevices }
+        : {}),
+      ...(typeof entry.canReadAllFiles === "boolean"
+        ? { canReadAllFiles: entry.canReadAllFiles }
         : {}),
       ...(typeof entry.isLocalDesktop === "boolean"
         ? { isLocalDesktop: entry.isLocalDesktop }
@@ -106,6 +111,54 @@ export async function revokePairedDevice(machine: RemoteMachine, device: PairedD
   if (result?.revoked !== true) throw new Error("This device was already removed.");
 }
 
+const lastActive = (device: PairedDevice) => device.lastSeenAt ?? device.pairedAt ?? 0;
+
+/**
+ * Older credentials of a device that paired again under the same name and kind and were not used
+ * after the newest one was paired: left behind by pairings that predate automatic replacement.
+ * The name is no identity, so a same-named device that was active since then is kept, and this
+ * desktop's own credential and the Host's local desktop are never returned.
+ */
+export function findStaleDuplicateDevices(devices: PairedDevice[]): PairedDevice[] {
+  const groups = new Map<string, PairedDevice[]>();
+  for (const device of devices) {
+    const key = `${device.kind ?? "unknown"}\n${device.name.trim().toLowerCase()}`;
+    groups.set(key, [...(groups.get(key) ?? []), device]);
+  }
+  return [...groups.values()].flatMap((group) => {
+    if (group.length < 2) return [];
+    const [newest, ...older] = [...group].sort(
+      (a, b) =>
+        Number(b.isCurrent) - Number(a.isCurrent) ||
+        lastActive(b) - lastActive(a) ||
+        (b.pairedAt ?? 0) - (a.pairedAt ?? 0),
+    );
+    const since = newest.pairedAt ?? newest.lastSeenAt ?? Infinity;
+    return older.filter(
+      (device) => !device.isCurrent && !device.isLocalDesktop && lastActive(device) < since,
+    );
+  });
+}
+
+/** Revokes each one in turn; a failure is reported and the rest still run. */
+export async function revokeStaleDuplicateDevices(
+  machine: RemoteMachine,
+  duplicates: PairedDevice[],
+): Promise<{ revoked: string[]; failed: Array<{ device: PairedDevice; error: string }> }> {
+  const revoked: string[] = [];
+  const failed: Array<{ device: PairedDevice; error: string }> = [];
+  for (const device of duplicates) {
+    try {
+      if (device.isLocalDesktop) throw new Error("The host's own desktop is never revoked here.");
+      await revokePairedDevice(machine, device);
+      revoked.push(device.id);
+    } catch (error) {
+      failed.push({ device, error: errorText(error) });
+    }
+  }
+  return { revoked, failed };
+}
+
 export async function setPairedDeviceManagement(
   machine: RemoteMachine,
   device: PairedDevice,
@@ -114,6 +167,22 @@ export async function setPairedDeviceManagement(
   const result = await remoteRequest<{ updated?: unknown }>(
     machine.id,
     "devices.setManagement",
+    { id: device.id, enabled },
+    false,
+    true,
+    machine.environmentId,
+  );
+  return result?.updated === true;
+}
+
+export async function setPairedDeviceFileAccess(
+  machine: RemoteMachine,
+  device: PairedDevice,
+  enabled: boolean,
+) {
+  const result = await remoteRequest<{ updated?: unknown }>(
+    machine.id,
+    "devices.setFileAccess",
     { id: device.id, enabled },
     false,
     true,

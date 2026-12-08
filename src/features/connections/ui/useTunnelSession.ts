@@ -65,4 +65,9 @@ export function useTunnelSession(machine: RemoteMachine, active: boolean) {
   };
 }
 
-export type TunnelSession = ReturnType<typeof useTunnelSession>;
+export type TunnelSession = Omit<ReturnType<typeof useTunnelSession>, "controller"> & {
+  controller: Pick<
+    ExternalTunnelController,
+    "start" | "stop" | "refresh" | "credential" | "stopAutomatic"
+  >;
+};

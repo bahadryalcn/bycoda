@@ -18,7 +18,12 @@ import {
   useAppearanceJobs,
   type AppearanceJobView,
 } from "../../../runtime/appearanceJobs";
-import { presentReviewedThemes, replaceSuggestions } from "../../../runtime/deliverAppearanceJob";
+import {
+  presentReviewedThemes,
+  replaceLookInPlace,
+  replaceSuggestions,
+} from "../../../runtime/deliverAppearanceJob";
+import { generatorSession } from "./themeGeneratorSession";
 import { draftReplaceable, openDraft, readDraftSlot } from "../../../runtime/designDrafts";
 import { useAppearanceSettings } from "../../useAppearanceSettings";
 import { DesignEditor } from "./DesignEditor";
@@ -91,7 +96,14 @@ export function DesignStudio({
     setError(null);
     const content = await loadAppearanceResult(job.jobId);
     if (content.suggestions) {
-      if (job.revision) presentReviewedThemes(job.jobId, content.suggestions, job.prompt);
+      if (
+        job.refineOf &&
+        job.refineOf.batch === generatorSession.batch() &&
+        content.suggestions[0]
+      ) {
+        replaceLookInPlace(job.refineOf.index, content.suggestions[0]);
+        writeGeneratorValue("reviewIndex", job.refineOf.index, null);
+      } else if (job.revision) presentReviewedThemes(job.jobId, content.suggestions, job.prompt);
       else replaceSuggestions(content.suggestions, job.prompt);
       fillPrompt(job.prompt);
       setStudioKind("themes");

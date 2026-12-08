@@ -142,3 +142,11 @@ Owner decision, 2026-12-04, superseding the 2026-11-28 seven-day project-grouped
 The owner asked for a flat All sessions view with optional project and status grouping, reviewed the plan, and approved it.
 
 All sessions defaults to the flat Inbox (`groupBy: "none"`) across all time (`time: "all"`), ordering Pinned, Active (actionable status first), Working (background-running or waiting conversations; returns to Active on approval/failure/interruption), Snoozed (upcoming reminders) and Settled. Project (`groupBy: "project"`, where working conversations stay inside their own project and project headers offer `+` New session) and Status grouping remain available in View. Active conversations load without per-project scroll spinners; only the Settled shelf pages on demand with an initial 10-row tail and explicit Show more / Show less controls whose expansion persists across project scope changes. A compact project-scope filter narrows All sessions to one or more projects (single-project scope makes New session start directly in that project), middle-click toggles settle/un-settle on settleable rows, and holding Alt reveals `1`–`9` jump hints (`Alt+1`–`Alt+9`) without conflicting with `Cmd/Ctrl+1`–`9` tab switching.
+
+## Pinned stays above custom folders
+
+Owner decision, 2026-12-08:
+
+> pinned en üstte olması gerekiyor ama klasörler üstte kalıyor
+
+In project session lists (`buildSessionList`), the Pinned group (pinned folders and pinned sessions) sits above unpinned custom folders, followed by ungrouped active sessions and the Settled shelf; due reminders still lead when present.

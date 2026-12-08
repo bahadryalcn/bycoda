@@ -42,6 +42,7 @@ import {
   useWorkspaceFeatures,
   workspaceFeatureSettings,
 } from "../../settings/model/workspaceFeatures";
+import { useExperimentalFeature } from "../../settings/public/experimentalFeatures";
 import { workspaceFeatureChoices } from "../../settings/ui/WorkspaceFeatureSettings";
 /** The default palette, shown in the mode tiles before the user changes it in Settings. */
 const { className: CHOICE_FRAME_CLASS, ...CHOICE_FRAME_DATA } = surfaceAttributes({
@@ -129,6 +130,7 @@ export function OnboardingWorkspace() {
       setPowerPending(false);
     }
   };
+  useExperimentalFeature("social");
   const features = useWorkspaceFeatures();
   const keepAwake = useSyncExternalStore(
     subscribeKeepAwakeEnabled,

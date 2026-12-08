@@ -446,6 +446,32 @@ it("clamps resized viewports below min and allows keyboard reset", async () => {
   expect(separator.getAttribute("aria-valuemin")).toBe("150");
 });
 
+it.each(["ltr", "rtl"] as const)(
+  "resizes with physical keys and pointer deltas in %s",
+  async (direction) => {
+    let sash: ReturnType<typeof useDragResize>["sashProps"] | null = null;
+    function Example() {
+      const resize = useDragResize({ min: 200, max: () => 600, initial: 400, defaultWidth: 400 });
+      sash = resize.sashProps;
+      return createElement(
+        "div",
+        { ref: resize.setPaneRef, style: { direction } },
+        createElement(Sash, { ...resize.sashProps, label: "Resize" }),
+      );
+    }
+    await act(async () => root.render(createElement(Example)));
+    const pane = container.firstElementChild as HTMLElement;
+    await key(pane.querySelector('[role="separator"]')!, "ArrowRight");
+    expect(pane.style.width).toBe(direction === "rtl" ? "390px" : "410px");
+    await act(async () => {
+      sash!.onResizeStart();
+      sash!.onResize(20);
+      sash!.onResizeEnd(20, { cancelled: false, moved: true, keyboard: false });
+    });
+    expect(pane.style.width).toBe(direction === "rtl" ? "370px" : "430px");
+  },
+);
+
 it("keeps the live Sash drag width when the container resizes mid-drag", async () => {
   let sash: ReturnType<typeof useDragResize>["sashProps"] | null = null;
   function Example() {

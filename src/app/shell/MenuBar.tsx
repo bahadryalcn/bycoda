@@ -1,7 +1,7 @@
 import { surfaceAttributes } from "../../shared/ui/Surface";
 import { Text } from "../../shared/ui/Text";
 import { Button } from "../../shared/ui/Button";
-import { useT } from "../../shared/i18n";
+import { useLocaleDirection, useT } from "../../shared/i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -115,6 +115,9 @@ const MemoMenuBar = memo(function MenuBar({
   layout,
 }: Props) {
   const t = useT();
+  const rtl = useLocaleDirection() === "rtl";
+  const nextMenuKey = rtl ? "ArrowLeft" : "ArrowRight";
+  const previousMenuKey = rtl ? "ArrowRight" : "ArrowLeft";
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [activeMenu, setActiveMenu] = useState<MenuKey | null>(null);
@@ -645,13 +648,13 @@ const MemoMenuBar = memo(function MenuBar({
     const target = e.target instanceof Element ? e.target : null;
     const menu = target?.closest('[role="menu"]');
     if (menu) {
-      if (!activeMenu || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
-      // A submenu owns Left (close it) and Right; a row that opens a submenu owns Right.
+      if (!activeMenu || (e.key !== nextMenuKey && e.key !== previousMenuKey)) return;
+      // A submenu owns horizontal navigation. A branch row opens toward the inline end.
       if (menu.id.endsWith("-submenu")) return;
       const row = document.getElementById(menu.getAttribute("aria-activedescendant") ?? "");
-      if (e.key === "ArrowRight" && row?.hasAttribute("aria-haspopup")) return;
+      if (e.key === nextMenuKey && row?.hasAttribute("aria-haspopup")) return;
       e.preventDefault();
-      moveToMenu(activeMenu, e.key === "ArrowRight" ? "next" : "previous");
+      moveToMenu(activeMenu, e.key === nextMenuKey ? "next" : "previous");
       return;
     }
     const key = target?.closest<HTMLElement>("[data-menubar-key]")?.dataset.menubarKey as
@@ -660,10 +663,10 @@ const MemoMenuBar = memo(function MenuBar({
     if (!key || e.defaultPrevented) return;
     const button = target?.closest<HTMLElement>("[data-menubar-key]");
     switch (e.key) {
-      case "ArrowRight":
+      case nextMenuKey:
         moveToMenu(key, "next");
         break;
-      case "ArrowLeft":
+      case previousMenuKey:
         moveToMenu(key, "previous");
         break;
       case "Home":

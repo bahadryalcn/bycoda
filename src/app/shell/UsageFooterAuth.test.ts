@@ -207,7 +207,9 @@ describe("UsageFooter provider authentication", () => {
     await act(async () => button("work").click());
     expect(button("Claude Code usage details").textContent).toContain("work");
     await act(async () => button("Sign in to Claude Code").click());
-    expect(auth.loginHarness).toHaveBeenCalledWith("claude", "account-work");
+    expect(auth.loginHarness).toHaveBeenCalledWith("claude", "account-work", undefined, {
+      createProfile: true,
+    });
   });
 
   it("reuses usage on remount and supports manual Refresh", async () => {

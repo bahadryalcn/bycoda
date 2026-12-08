@@ -30,6 +30,25 @@ const CREDENTIAL_PARAMETERS = new Set([
   "code",
 ]);
 
+/**
+ * Claude's stdout fallback URL redirects to Anthropic's manual copy-paste code screen
+ * ("Paste code here if prompted >"), which cannot complete because Bycoda has no stdin code
+ * prompt while `claude auth login` already opens the direct localhost OAuth browser flow itself.
+ */
+const MANUAL_CODE_OAUTH_HOSTS = new Set([
+  "claude.ai",
+  "platform.claude.com",
+  "console.anthropic.com",
+]);
+const LOCAL_CALLBACK = /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i;
+
+function isManualPasteOauthUrl(url: URL): boolean {
+  if (!MANUAL_CODE_OAUTH_HOSTS.has(url.hostname.toLowerCase())) return false;
+  if (!url.pathname.toLowerCase().startsWith("/oauth/authorize")) return false;
+  const redirect = url.searchParams.get("redirect_uri");
+  return !redirect || !LOCAL_CALLBACK.test(redirect);
+}
+
 function safeSignInUrl(candidate: string): string | undefined {
   const text = candidate.replace(TRAILING_PUNCTUATION, "");
   if (!text || text.length > MAX_URL_LENGTH) return undefined;
@@ -40,6 +59,7 @@ function safeSignInUrl(candidate: string): string | undefined {
     return undefined;
   }
   if (url.protocol !== "https:" || url.username || url.password) return undefined;
+  if (isManualPasteOauthUrl(url)) return undefined;
   for (const name of url.searchParams.keys()) {
     if (CREDENTIAL_PARAMETERS.has(name.toLowerCase())) return undefined;
   }
@@ -79,6 +99,10 @@ export function signInInstructionsKey(harness: string, accountId?: string): stri
 
 /** Offer a CLI output line. The first link and the first code of a run are kept. */
 export function offerSignInInstructionLine(key: string, line: string): void {
+  if (/\bpaste code\b/i.test(stripAnsi(line))) {
+    clearSignInInstructions(key);
+    return;
+  }
   const found = parseSignInInstructionLine(line);
   if (!found) return;
   const existing = current.get(key);

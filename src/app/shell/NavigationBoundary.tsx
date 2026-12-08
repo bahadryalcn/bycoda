@@ -22,7 +22,8 @@ type NavigationName =
   | "Inbox"
   | "Notes"
   | "Social Media"
-  | "Work";
+  | "Work"
+  | "Workflows";
 
 /** A pending page must not hide the workspace's navigation and session tree. */
 export function NavigationBoundary({
@@ -48,7 +49,8 @@ export function NavigationBoundary({
     Inbox: t("Inbox"),
     Notes: t("Notes"),
     "Social Media": t("Social Media"),
-    Work: t("Work"),
+    Work: t("Workflows"),
+    Workflows: t("Workflows"),
   };
   const label = labels[name];
   // The one h1 of a routed screen: the route's name. Visible titles inside are h2 and below.

@@ -23,6 +23,7 @@ import {
   APPEARANCE_RANGES,
   THEME_HUE_MAX,
   THEME_HUE_MIN,
+  THEME_SATURATION_MAX,
   THEME_SATURATION_MIN,
 } from "./themeRanges";
 
@@ -109,8 +110,8 @@ function optionalThemeFields(value: Record<string, unknown>): Partial<ThemeSugge
 }
 
 export const THEME_SUGGESTION_COUNT = 3;
-/** Generated tints stay muted; the tone slider can still go higher by hand. */
-export const THEME_SUGGESTION_SATURATION_MAX = 60;
+/** Generated tints share the slider's full saturation range; calibration protects readability. */
+export const THEME_SUGGESTION_SATURATION_MAX = THEME_SATURATION_MAX;
 export const THEME_SUGGESTION_NAME_MAX = 40;
 const ACCENT_PATTERN = /^#[0-9a-f]{6}$/i;
 const RANDOM_NAMES = [
@@ -388,6 +389,45 @@ export type ThemeSuggestionArea =
   | "chat"
   | "typography"
   | "motion";
+
+/**
+ * Drops font families that are not installed on this desktop so missing fonts do not silently
+ * fall back to the platform default. `"System"` is always valid.
+ */
+export function filterSuggestionInstalledFonts(
+  suggestion: ThemeSuggestion,
+  installed: { all: readonly string[]; monospace: readonly string[] } | undefined,
+): ThemeSuggestion {
+  if (!installed || (installed.all.length === 0 && installed.monospace.length === 0))
+    return suggestion;
+  const all = new Set(["system", ...installed.all.map((family) => family.toLowerCase())]);
+  const mono = new Set(["system", ...installed.monospace.map((family) => family.toLowerCase())]);
+  const keepAll = (name: string | undefined) =>
+    name && all.has(name.toLowerCase()) ? name : undefined;
+  const keepMono = (name: string | undefined) =>
+    name && mono.has(name.toLowerCase()) ? name : undefined;
+  let next: ThemeSuggestion = suggestion;
+  const interfaceFont = keepAll(suggestion.interfaceFont);
+  const codeFont = keepMono(suggestion.codeFont);
+  if (interfaceFont !== suggestion.interfaceFont || codeFont !== suggestion.codeFont) {
+    const { interfaceFont: _i, codeFont: _c, ...rest } = next;
+    next = {
+      ...rest,
+      ...(interfaceFont ? { interfaceFont } : {}),
+      ...(codeFont ? { codeFont } : {}),
+    };
+  }
+  if (next.typography?.terminalFont !== undefined) {
+    const terminalFont = keepMono(next.typography.terminalFont);
+    if (terminalFont !== next.typography.terminalFont) {
+      const { terminalFont: _t, ...restType } = next.typography;
+      const typography = terminalFont ? { ...restType, terminalFont } : restType;
+      const { typography: _old, ...rest } = next;
+      next = Object.keys(typography).length > 0 ? { ...rest, typography } : rest;
+    }
+  }
+  return next;
+}
 
 export function suggestionAreas(suggestion: ThemeSuggestion): ThemeSuggestionArea[] {
   const areas: ThemeSuggestionArea[] = ["theme"];

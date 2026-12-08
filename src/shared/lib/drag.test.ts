@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   announceDrag,
   clearDropFeedback,
+  createDragChip,
   createDragPreview,
   createListGap,
   clearDropIndicator,
@@ -162,6 +163,28 @@ describe("drag preview", () => {
     expect(copy.querySelector(".pointer-drag-preview-label")).toBeNull();
     preview.settleTo(null);
     expect(document.querySelector(".pointer-drag-preview")).toBeNull();
+  });
+
+  it("creates a compact drag chip with title, optional multi-select count, and inline action label", () => {
+    const chip = createDragChip(
+      { title: "Benchmark Coding Agents", kind: "session", count: 3 },
+      { clientX: 40, clientY: 60 },
+    );
+    const el = document.querySelector<HTMLElement>(".pointer-drag-chip")!;
+    expect(el).not.toBeNull();
+    expect(el.dataset.dragKind).toBe("session");
+    expect(el.getAttribute("aria-hidden")).toBe("true");
+    expect(el.querySelector(".pointer-drag-chip-title")?.textContent).toBe(
+      "Benchmark Coding Agents",
+    );
+    expect(el.querySelector(".pointer-drag-chip-count")?.textContent).toBe("3");
+    chip.move({ clientX: 80, clientY: 90 }, { label: "Release to group" });
+    expect(el.querySelector(".pointer-drag-preview-label")?.textContent).toBe("Release to group");
+    chip.move({ clientX: 80, clientY: 90 }, { action: "blocked" });
+    expect(el.dataset.action).toBe("blocked");
+    expect(el.querySelector(".pointer-drag-preview-label")?.textContent).toBe("Cannot drop here");
+    chip.dispose();
+    expect(document.querySelector(".pointer-drag-chip")).toBeNull();
   });
 });
 

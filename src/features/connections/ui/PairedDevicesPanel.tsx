@@ -23,6 +23,7 @@ import { isLocalSyncMachine, LOCAL_SYNC_MACHINE_NAME } from "../model/localSync"
 import { accountDeviceAccess } from "../model/accountDeviceAccess";
 import {
   revokePairedDevice,
+  setPairedDeviceFileAccess,
   setPairedDeviceManagement,
   type PairedDevice,
 } from "../model/pairedDevices";
@@ -99,6 +100,8 @@ function DeviceRow({
   const settings = useConfirmedPreferences();
   const canEdit = !device.isCurrent && canRevoke;
   const permission = device.canManageDevices;
+  const fileAccess = device.canReadAllFiles;
+  const fileAccessKey = `${device.id}:files`;
   const now = wallClockNow();
   const activity =
     device.lastSeenAt !== undefined
@@ -120,8 +123,24 @@ function DeviceRow({
       description={activity}
       descriptionVisible={Boolean(activity)}
       descriptionTone="muted"
-      feedback={settings.feedback(device.id)}
+      feedback={settings.feedback(device.id) ?? settings.feedback(fileAccessKey)}
     >
+      {canEdit && fileAccess !== undefined ? (
+        <Switch
+          label={t("Read all files")}
+          checked={fileAccess}
+          disabled={settings.pending(fileAccessKey)}
+          onCheckedChange={(enabled) =>
+            settings.commit(fileAccessKey, {
+              write: async () => {
+                const updated = await setPairedDeviceFileAccess(machine, device, enabled);
+                onRevoked();
+                return updated;
+              },
+            })
+          }
+        />
+      ) : null}
       {canEdit && permission !== undefined ? (
         <Switch
           label={t("Manage devices")}
@@ -157,7 +176,7 @@ function DeviceRow({
   );
 }
 
-function ComputerDevices({
+export function ComputerDevices({
   machine,
   entry,
   onChanged,

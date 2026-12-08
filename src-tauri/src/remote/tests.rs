@@ -434,6 +434,7 @@ fn device_http_outcomes_preserve_admitted_uncertainty_without_reclassifying_deni
         });
         let error = super::rpc_timed(
             &endpoint,
+            None,
             "fixture-token",
             Some("fixture-env"),
             method,
@@ -483,6 +484,7 @@ fn compatibility_deadline_expiry_rejects_before_any_http_connection() {
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let error = super::rpc_until(
         &endpoint,
+        None,
         "fixture",
         Some("env"),
         "projects.list",
@@ -516,6 +518,7 @@ fn oversized_canonical_writes_select_http_before_dispatch_and_keep_body_identiti
         ssh: None,
         local_host: false,
         proof_seed: None,
+        tls_ca_pin: None,
     };
     let requests = [
         (
@@ -629,6 +632,7 @@ fn ws_capability_is_bound_to_authenticated_identity_and_native_route() {
         ssh: None,
         local_host: false,
         proof_seed: None,
+        tls_ca_pin: None,
     };
     assert!(!state.ws_enabled(&machine));
     state.observe_ws_capability(
@@ -662,6 +666,7 @@ fn old_http_host_without_ws_capability_stays_on_compatibility_transport() {
         ssh: None,
         local_host: false,
         proof_seed: None,
+        tls_ca_pin: None,
     };
     state.observe_ws_capability(
         &machine,
@@ -683,6 +688,7 @@ fn authenticated_subset_ws_capabilities_are_recognized_from_the_native_registry(
         ssh: None,
         local_host: false,
         proof_seed: None,
+        tls_ca_pin: None,
     };
     for capability in [
         "transport.ws.sessions.v2",
@@ -723,6 +729,7 @@ fn unknown_subset_discovery_keeps_http_without_opening_or_reconnecting_a_socket(
         ssh: None,
         local_host: false,
         proof_seed: None,
+        tls_ca_pin: None,
     };
     let state = super::RemoteConnections::default();
     for capabilities in [
@@ -1147,6 +1154,8 @@ fn host_tools_methods_are_allowed_but_unknown_methods_are_not() {
         "devices.list",
         "devices.paired",
         "devices.revokeOther",
+        "devices.setManagement",
+        "devices.setFileAccess",
         "host.access.read",
         "devices.boot",
         "devices.capture",
@@ -1154,6 +1163,8 @@ fn host_tools_methods_are_allowed_but_unknown_methods_are_not() {
         "mobile.access.status",
         "mobile.access.enable",
         "mobile.access.disable",
+        "desktop.access.status",
+        "desktop.access.setEnabled",
         "tunnels.status",
         "tunnels.start",
         "tunnels.stop",
@@ -1634,6 +1645,7 @@ fn rpc_body_read_failures_retain_transport_diagnostics() {
         });
         let error = super::rpc_timed(
             &endpoint,
+            None,
             "request-secret",
             Some("env"),
             method,
@@ -2014,6 +2026,7 @@ fn only_automatic_loopback_links_count_as_local_sync() {
         ssh: None,
         local_host: false,
         proof_seed: None,
+        tls_ca_pin: None,
     };
     let name = "This computer (local sync)";
     assert!(is_local_sync(&local("http://127.0.0.1:3774"), name));
@@ -2088,6 +2101,7 @@ fn saved(id: &str, target: &str) -> StoredMachine {
             identity_file: None,
         }),
         proof_seed: None,
+        tls_ca_pin: None,
     }
 }
 
@@ -2318,6 +2332,7 @@ fn public_machine_metadata_never_contains_the_token() {
         ssh: None,
         local_host: false,
         proof_seed: None,
+        tls_ca_pin: None,
     };
     let value = serde_json::to_string(&stored.public()).unwrap();
     assert!(!value.contains("secret"));
@@ -2355,6 +2370,18 @@ fn uncertain_host_error_over_ws_keeps_unknown_outcome_text() {
     assert!(text.starts_with("RPC_WS_REMOTE: "), "{text}");
     assert!(!text.contains(".."), "{text}");
     assert!(!text.starts_with("Host rejected request:"), "{text}");
+    assert!(
+        text.ends_with(". The operation outcome is unknown; refresh state before retrying."),
+        "{text}"
+    );
+
+    let mut command_unknown = WsFailure::local("RPC_WS_DEADLINE", "Host request deadline elapsed");
+    command_unknown.uncertain = true;
+    command_unknown.command_id = Some("cmd-1".into());
+    assert_eq!(
+        super::native_ws_failure(command_unknown),
+        "RPC_WS_DEADLINE: Host request deadline elapsed. The operation outcome is unknown; reconcile its command receipt before retrying."
+    );
 }
 
 #[test]
@@ -2419,6 +2446,7 @@ fn local_link_record(id: &str, environment_id: &str, token: &str) -> StoredMachi
         ssh: None,
         local_host: true,
         proof_seed: None,
+        tls_ca_pin: None,
     }
 }
 
@@ -2632,6 +2660,7 @@ fn missing_credential_key_recovers_metadata_and_allows_disconnect_and_re_pairing
         ssh: None,
         local_host: true,
         proof_seed: Some(seed.clone()),
+        tls_ca_pin: None,
     };
     let mut remote_keep = saved("remote-keep", "owner@keep");
     remote_keep.proof_seed = Some(seed.clone());

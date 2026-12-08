@@ -23,6 +23,7 @@ import {
   TranscriptVirtualization,
   TranscriptVirtualizationContext,
   useTranscriptActiveBlocksVersion,
+  useTranscriptRevealTarget,
 } from "./transcriptVirtualization";
 import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
 import { DelegationNoticeRow, SessionMessageAuthor } from "./SessionMessageAuthor";
@@ -181,6 +182,7 @@ import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { useTranscriptLayout } from "../hooks/useTranscriptLayout";
 import { useTranscriptAnchor } from "../hooks/useTranscriptAnchor";
 import { useTranscriptSelection } from "../hooks/useTranscriptSelection";
+import { useVerticalScrollFade } from "../hooks/useVerticalScrollFade";
 import type { TranscriptLayout } from "../../settings";
 import { AgentMarkdown } from "./AgentMarkdown";
 import { ReplySectionNav } from "./ReplySectionNav";
@@ -200,6 +202,8 @@ import {
   isActivityBlock,
   isProseBlock,
   hasTurnCopyText,
+  needsApproval,
+  toolCallState,
   turnCopyText,
   settledWorkSummaryLine,
   type TurnItem,
@@ -1507,20 +1511,32 @@ const Turn = memo(function Turn({
   const workRows = foldWork.map(({ entry, index }, offset) =>
     itemRow(entry, index, true, offset === foldWork.length - 1),
   );
+  const workNeedsAttention = foldWork.some(({ entry }) =>
+    itemBlocks(entry).some(
+      (block) =>
+        needsApproval(block) || (block.role === "tool" && toolCallState(block) === "rejected"),
+    ),
+  );
   const virtualRows = items.flatMap((item, itemIndex): TranscriptVirtualRow[] => {
     const inFold = !!fold && itemIndex >= fold.start && itemIndex <= fold.end;
     if (inFold) {
       if (itemIndex !== fold.start) return [];
       return [
         lineRow,
-        rowCache.row("work-details", [workOpen, ...workRows], () => ({
+        rowCache.row("work-details", [workOpen, workNeedsAttention, ...workRows], () => ({
           id: "work-details",
           blockIds: workRows.flatMap((row) => row.blockIds),
           pinned: workRows.some((row) => row.pinned),
           estimate: workOpen ? undefined : 0,
           render: () => (
             <TurnRow folded={!workOpen}>
-              {() => <TranscriptVirtualRows rows={workRows} listId={`turn:${turnId}:work`} />}
+              {() => (
+                <WorkFoldWindow
+                  rows={workRows}
+                  listId={`turn:${turnId}:work`}
+                  needsAttention={workNeedsAttention}
+                />
+              )}
             </TurnRow>
           ),
         })),
@@ -3028,6 +3044,33 @@ function TurnRow({
        * padding survives a 0fr track and every folded row leaves a gap. */}
       <div>
         <div className="pb-1">{typeof children === "function" ? children() : children}</div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Bounds an expanded turn work fold to an inner scroll window when it spans
+ * many phases or notes, keeping the outer transcript compact without borders.
+ */
+function WorkFoldWindow({
+  rows,
+  listId,
+  needsAttention,
+}: {
+  rows: readonly TranscriptVirtualRow[];
+  listId: string;
+  needsAttention: boolean;
+}) {
+  const reveal = useTranscriptRevealTarget();
+  const revealed = !!reveal && rows.some((row) => row.blockIds.includes(reveal));
+  const bounded = !revealed && !needsAttention;
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  useVerticalScrollFade(scroller, bounded, rows.length);
+  return (
+    <div ref={setScroller} className={bounded ? "zen-fold-window" : undefined}>
+      <div className={bounded ? "pe-2" : undefined}>
+        <TranscriptVirtualRows rows={rows} listId={listId} />
       </div>
     </div>
   );

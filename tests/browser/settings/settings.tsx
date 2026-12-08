@@ -1152,6 +1152,9 @@ mockIPC(
       if (command === "local_host_bundle_status") return { state: "current" };
       if (command === "remote_request") {
         const machine = machines.find((entry) => entry.id === args.machineId)!;
+        // No Pi endpoint has answered yet. Opening Network also polls device and tunnel status.
+        if (statusFixture && machine.id === "fixture-pi")
+          throw "RPC_WS_OVERLOAD: Host read capacity is busy; retry later.";
         if (args.method === "mobile.access.status") {
           const mode = (args.params as { mode?: string })?.mode ?? "lan";
           // `?phone=unavailable`: the LAN listener could not bind; several adapters exist.
@@ -1253,9 +1256,6 @@ mockIPC(
               (statusDescribeCalls[machine.id] ?? 0) + 1);
             if (machine.id === "fixture-office") throw "Machine is unreachable";
             if (machine.id === "fixture-garage" && calls > 1) throw "Machine is unreachable";
-            // A busy host proves nothing either way: the machine stays "Connecting".
-            if (machine.id === "fixture-pi")
-              throw "RPC_WS_OVERLOAD: Host read capacity is busy; retry later.";
           }
           return {
             environmentId: machine.environmentId,
@@ -1595,6 +1595,7 @@ function Fixture() {
       {open ? (
         <SettingsView
           section={section}
+          anchor={params.get("anchor")}
           cwd={remoteMcpProject?.key ?? "/fixture/settings-project"}
           sessions={[]}
           recents={[{ path: "/fixture/settings-project", openedAt: 1 }]}

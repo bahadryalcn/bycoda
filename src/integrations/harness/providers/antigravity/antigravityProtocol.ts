@@ -15,6 +15,11 @@ import type {
   RuntimeMode,
   ToolPreview,
 } from "../../../../features/sessions/model/session";
+import type {
+  UserQuestion,
+  UserQuestionOption,
+  UserQuestionReply,
+} from "../../../../shared/model/userQuestion";
 import { normalizeTaskListStatus } from "../../../../features/sessions/model/taskList";
 import type { ApprovalDecision, HarnessEvent } from "../../core/types";
 import {
@@ -593,6 +598,296 @@ function sumNumbers(rec: Record<string, unknown>, keys: string[]): number | unde
     found = true;
   }
   return found ? total : undefined;
+}
+
+const ANTIGRAVITY_SCHEDULE_TITLES = new Set(["Run schedule", "Running schedule"]);
+const TERMINAL_TOOL_STATUSES = new Set(["completed", "failed", "error", "cancelled", "canceled"]);
+
+export function antigravityToolIsTerminal(status: string | undefined): boolean {
+  return !!status && TERMINAL_TOOL_STATUSES.has(status.toLowerCase());
+}
+
+/**
+ * Antigravity keeps a non-daemon command or a `schedule` wake running after
+ * `session/prompt` resolves, then wakes on its own to stream the follow-up reply.
+ */
+export function antigravityCommandOutlivesPrompt(tool: {
+  kind?: string;
+  title?: string;
+  isDaemon?: boolean;
+}): boolean {
+  if (tool.title && ANTIGRAVITY_SCHEDULE_TITLES.has(tool.title)) return false;
+  return tool.kind === "execute" && tool.isDaemon !== true;
+}
+
+export function antigravityToolOutlivesPrompt(tool: {
+  kind?: string;
+  title?: string;
+  isDaemon?: boolean;
+}): boolean {
+  if (tool.title && ANTIGRAVITY_SCHEDULE_TITLES.has(tool.title)) return true;
+  return antigravityCommandOutlivesPrompt(tool);
+}
+
+/** True when an ACP tool update's rawInput explicitly marks it as a long-lived daemon. */
+export function antigravityToolIsDaemon(params: unknown): boolean {
+  const rec = asRecord(params);
+  const update = asRecord(rec?.update) ?? rec;
+  const tool = asRecord(update?.toolCall) ?? asRecord(update?.tool_call) ?? update;
+  const input =
+    asRecord(update?.rawInput) ??
+    asRecord(tool?.rawInput) ??
+    asRecord(update?.raw_input) ??
+    asRecord(tool?.raw_input) ??
+    asRecord(update?.input) ??
+    asRecord(tool?.input);
+  return input?.IsDaemon === true || input?.isDaemon === true || input?.is_daemon === true;
+}
+
+/** `agy acp` >= 1.5.0 steers a running turn with a second `session/prompt`; 1.4 queues it. */
+export function antigravitySteersWithPrompt(initializeResult: unknown): boolean {
+  const version = stringField(asRecord(asRecord(initializeResult)?.agentInfo) ?? {}, "version");
+  if (!version) return true;
+  const match = /^(?:v|agy_acp_server_)?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  if (!match) return true;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return major > 1 || (major === 1 && minor >= 5);
+}
+
+/** True when a `session/update` notification carries usage/token fields (marks end of a reply). */
+export function isAntigravityUsageUpdate(params: unknown): boolean {
+  const rec = asRecord(params);
+  const update = asRecord(rec?.update) ?? rec;
+  if (!update) return false;
+  const kind = String(update.sessionUpdate ?? update.session_update ?? update.type ?? "");
+  if (kind === "usage_update") return true;
+  return usageFromUpdate(update).length > 0;
+}
+
+/** Native Antigravity questions share `session/request_permission` with `interaction_` ids. */
+export function isAntigravityUserInputRequest(params: unknown): boolean {
+  const request = permissionRequestFromAcp(params);
+  return !!request.callId && request.callId.startsWith("interaction_");
+}
+
+export function antigravityUserInputQuestion(
+  params: unknown,
+): { title: string; callId: string; questions: UserQuestion[]; optionIds: string[] } | null {
+  const rec = asRecord(params);
+  const request = permissionRequestFromAcp(params);
+  if (!request.callId || !request.callId.startsWith("interaction_")) return null;
+  const rawOptions = Array.isArray(rec?.options) ? rec.options : [];
+  if (rawOptions.length === 0) return null;
+  const seen = new Set<string>();
+  const options: UserQuestionOption[] = [];
+  for (const item of rawOptions) {
+    const option = asRecord(item);
+    const id = stringField(option ?? {}, "optionId") ?? stringField(option ?? {}, "option_id");
+    if (!id || seen.has(id)) return null;
+    seen.add(id);
+    const label = stringField(option ?? {}, "name") ?? stringField(option ?? {}, "label") ?? id;
+    options.push({ id, label, literal: true });
+  }
+  const prompt = request.title.trim() || "Choose an option.";
+  return {
+    title: prompt,
+    callId: request.callId,
+    optionIds: [...seen],
+    questions: [
+      {
+        id: request.callId,
+        header: "Question",
+        prompt,
+        multiSelect: false,
+        allowCustom: false,
+        options,
+      },
+    ],
+  };
+}
+
+export function antigravityUserInputResponse(
+  question: { callId: string; optionIds: string[]; questions: UserQuestion[] },
+  reply: UserQuestionReply,
+): { outcome: { outcome: "selected"; optionId: string } | { outcome: "cancelled" } } {
+  if (reply.kind !== "answered") return { outcome: { outcome: "cancelled" } };
+  const selected = reply.answers[question.callId]?.[0];
+  if (selected && question.optionIds.includes(selected)) {
+    return { outcome: { outcome: "selected", optionId: selected } };
+  }
+  const match = selected
+    ? question.questions[0].options.find((opt) => opt.label === selected)
+    : undefined;
+  return match
+    ? { outcome: { outcome: "selected", optionId: match.id } }
+    : { outcome: { outcome: "cancelled" } };
+}
+
+export type AntigravityElicitationForm = {
+  title: string;
+  questions: UserQuestion[];
+  fields: { key: string; kind: "string" | "boolean" | "enum" | "multi" }[];
+};
+
+function enumChoicesFromSchema(schema: Record<string, unknown>): UserQuestionOption[] {
+  const fromList = (values: unknown[], names?: unknown[]): UserQuestionOption[] =>
+    values.flatMap((value, index) =>
+      typeof value === "string"
+        ? [
+            {
+              id: value,
+              label: typeof names?.[index] === "string" && names[index] ? names[index] : value,
+              literal: true,
+            },
+          ]
+        : [],
+    );
+  if (Array.isArray(schema.enum)) {
+    return fromList(schema.enum, Array.isArray(schema.enumNames) ? schema.enumNames : undefined);
+  }
+  const union = Array.isArray(schema.oneOf)
+    ? schema.oneOf
+    : Array.isArray(schema.anyOf)
+      ? schema.anyOf
+      : undefined;
+  if (union) {
+    return union.flatMap((entry) => {
+      const rec = asRecord(entry);
+      if (typeof rec?.const !== "string") return [];
+      return [
+        {
+          id: rec.const,
+          label: stringField(rec, "title") ?? rec.const,
+          description: stringField(rec, "description"),
+          literal: true,
+        },
+      ];
+    });
+  }
+  return [];
+}
+
+/** Parses Antigravity `elicitation/create` (`mode: "form"`) requests such as `ask_question`. */
+export function antigravityElicitationForm(params: unknown): AntigravityElicitationForm | null {
+  const rec = asRecord(params);
+  if (rec?.mode !== "form") return null;
+  const schema = asRecord(rec.requestedSchema);
+  const properties = asRecord(schema?.properties);
+  if (!properties) return null;
+  const entries = Object.entries(properties);
+  if (entries.length === 0) return null;
+  const questions: UserQuestion[] = [];
+  const fields: AntigravityElicitationForm["fields"] = [];
+  for (let index = 0; index < entries.length; index++) {
+    const [key, rawField] = entries[index];
+    const field = asRecord(rawField);
+    if (!field) continue;
+    const fieldTitle = stringField(field, "title");
+    const fieldDescription = stringField(field, "description");
+    // agy's ask_question puts each question in its field's title and a count in the message.
+    const prompt = fieldDescription || fieldTitle || key;
+    const header =
+      entries.length > 1
+        ? `Question ${index + 1}`
+        : fieldTitle && fieldDescription
+          ? fieldTitle
+          : "Question";
+    if (field.type === "boolean") {
+      fields.push({ key, kind: "boolean" });
+      questions.push({
+        id: key,
+        header,
+        prompt,
+        multiSelect: false,
+        allowCustom: false,
+        options: [
+          { id: "true", label: "Yes", literal: true },
+          { id: "false", label: "No", literal: true },
+        ],
+      });
+      continue;
+    }
+    if (field.type === "array") {
+      const items = asRecord(field.items);
+      const options = items ? enumChoicesFromSchema(items) : [];
+      if (options.length === 0) continue;
+      fields.push({ key, kind: "multi" });
+      questions.push({
+        id: key,
+        header,
+        prompt,
+        multiSelect: true,
+        allowCustom: false,
+        options,
+      });
+      continue;
+    }
+    const enumOptions = enumChoicesFromSchema(field);
+    if (enumOptions.length > 0) {
+      fields.push({ key, kind: "enum" });
+      questions.push({
+        id: key,
+        header,
+        prompt,
+        multiSelect: false,
+        allowCustom: true,
+        options: enumOptions,
+      });
+      continue;
+    }
+    if (field.type === "string" || field.type === undefined) {
+      fields.push({ key, kind: "string" });
+      questions.push({
+        id: key,
+        header,
+        prompt,
+        multiSelect: false,
+        allowCustom: true,
+        preserveCustomWhitespace: true,
+        options: [],
+      });
+    }
+  }
+  if (questions.length === 0) return null;
+  const title = stringField(rec, "message") ?? questions[0].prompt;
+  return { title, questions, fields };
+}
+
+export function antigravityElicitationResponse(
+  form: AntigravityElicitationForm,
+  reply: UserQuestionReply,
+): { action: "accept"; content: Record<string, unknown> } | { action: "cancel" } {
+  if (reply.kind !== "answered") return { action: "cancel" };
+  const content: Record<string, unknown> = {};
+  for (let index = 0; index < form.fields.length; index++) {
+    const field = form.fields[index];
+    const question = form.questions[index];
+    const selected = reply.answers[field.key] ?? [];
+    const custom = reply.custom?.[field.key];
+    if (field.kind === "boolean") {
+      if (selected[0] === "true") content[field.key] = true;
+      else if (selected[0] === "false") content[field.key] = false;
+    } else if (field.kind === "multi") {
+      if (selected.length > 0) content[field.key] = selected;
+    } else if (field.kind === "enum") {
+      const value =
+        selected.length > 0
+          ? selected[0] === "__custom__"
+            ? custom?.trim()
+            : selected[0]
+          : custom?.trim();
+      if (value) content[field.key] = value;
+    } else {
+      const value =
+        custom ??
+        (selected[0]
+          ? (question.options.find((opt) => opt.id === selected[0])?.label ?? selected[0])
+          : undefined);
+      if (value !== undefined && value !== "") content[field.key] = value;
+    }
+  }
+  return Object.keys(content).length > 0 ? { action: "accept", content } : { action: "cancel" };
 }
 
 export { asRecord } from "../../../../shared/lib/records";

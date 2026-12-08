@@ -1,36 +1,30 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import de from "../../../../shared/i18n/locales/de.json";
 import en from "../../../../shared/i18n/locales/en.json";
-import es from "../../../../shared/i18n/locales/es.json";
-import fr from "../../../../shared/i18n/locales/fr.json";
-import ja from "../../../../shared/i18n/locales/ja.json";
-import pt from "../../../../shared/i18n/locales/pt.json";
-import tr from "../../../../shared/i18n/locales/tr.json";
-import zhCN from "../../../../shared/i18n/locales/zh-CN.json";
-import { LANGUAGES, type Locale } from "../../../../shared/i18n/languages";
+import { LANGUAGES } from "../../../../shared/i18n/languages";
 import { RECORDED_ACTION_IDS, recordedActionLabel } from "./recordedActionLabels";
-
-// Typed per locale, so adding a supported language without a catalog fails to compile.
-const catalogs: Record<Locale, Record<string, string>> = {
-  tr,
-  en,
-  de,
-  fr,
-  es,
-  pt,
-  "zh-CN": zhCN,
-  ja,
-};
 
 // English is the source locale, so each label is also its own catalog key.
 const labels = [...RECORDED_ACTION_IDS.map(recordedActionLabel), recordedActionLabel("unknown.id")];
 
+function readCatalog(locale: string): Record<string, string> {
+  return JSON.parse(
+    readFileSync(
+      new URL(`../../../../shared/i18n/locales/${locale}.json`, import.meta.url),
+      "utf8",
+    ),
+  ) as Record<string, string>;
+}
+
 describe("recorded action labels locale parity", () => {
   it("translates every recorded action label in every supported locale", () => {
     const missing: string[] = [];
-    for (const { value: locale } of LANGUAGES)
-      for (const label of labels)
-        if (!catalogs[locale][label]?.trim()) missing.push(`${locale}: ${label}`);
+    for (const { value: locale } of LANGUAGES) {
+      const base =
+        locale === "es-419" ? readCatalog("es") : locale === "pt-BR" ? readCatalog("pt") : {};
+      const catalog = { ...base, ...readCatalog(locale) };
+      for (const label of labels) if (!catalog[label]?.trim()) missing.push(`${locale}: ${label}`);
+    }
     expect(missing).toEqual([]);
   });
 

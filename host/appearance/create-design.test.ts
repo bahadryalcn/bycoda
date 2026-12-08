@@ -4,6 +4,7 @@ vi.mock("../../src/integrations/harness/core/register", () => ({
   registerBuiltinHarnesses: vi.fn(),
 }));
 vi.mock("../../src/integrations/harness/core/registry", () => ({
+  canAttachTextPromptImage: () => true,
   canRunHarnessTextPrompt: () => true,
   runHarnessTextPrompt: vi.fn(),
 }));

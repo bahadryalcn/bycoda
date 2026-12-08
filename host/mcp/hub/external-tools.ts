@@ -14,6 +14,11 @@ import { McpHttpSessions, type McpHttpConnection } from "./http-sessions";
 import { permitsPrivateHeaders } from "./project-credentials";
 import { redactSecretValues } from "../../secrets/secret-redact";
 import { externalConnectionId, managedExternalTool } from "../../conversation/tool-management";
+import {
+  extractSchemaPropertyNames,
+  formatToolSignature,
+} from "../../conversation/tool-schema-signature";
+import { scoreSearchDocument } from "../../conversation/tool-search";
 import { appResourceHtml, appResourceUri } from "./app-resource";
 import { openSystemBrowser } from "../../dev-servers/dev-server-browser";
 
@@ -21,6 +26,10 @@ export const MAX_LIST_SERVERS = 100;
 export const MAX_DESCRIBE_TOOLS = 60;
 export const MAX_INSTRUCTIONS = 2_000;
 export const MAX_SCHEMA_BYTES = 16 * 1024;
+const MAX_SUMMARY_SIGNATURE_CHARS = 240;
+const MAX_SIGNATURE_CHARS = 4_096;
+const MAX_INDEXED_TOOLS_PER_SERVER = 200;
+const MAX_INDEXED_DESCRIPTION_CHARS = 300;
 export const MAX_ARGUMENT_BYTES = 256 * 1024;
 export const MAX_RESULT_GRAPHEMES = 32_000;
 const MAX_STRUCTURED_BYTES = 128 * 1024;
@@ -86,7 +95,12 @@ type McpConnectionReceipt = {
   operation: McpConnectionChange["operation"] | "unchanged";
 };
 
-export type ToolSummary = { name: string; description: string; access: "read" | "write" };
+export type ToolSummary = {
+  name: string;
+  description: string;
+  access: "read" | "write";
+  signature: string;
+};
 /** `opened` and `waiting` mean the owner still has to finish on the provider's page. */
 export type SignInResult = {
   server: string;
@@ -108,6 +122,7 @@ export type ToolDescription = {
   name: string;
   description: string;
   access: "read" | "write";
+  signature: string;
   annotations?: Record<string, unknown>;
   inputSchema?: unknown;
   /** Set instead of `inputSchema` when the schema exceeds the cap. */
@@ -425,13 +440,17 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       ctx.wiresHostedServers && !ctx.wiredServerNames
         ? await this.options.hub.loadingPolicy()
         : undefined;
-    const query = input.query?.trim().toLowerCase();
-    const entries: ServerEntry[] = [];
+    const query = input.query?.trim();
+    const candidates: Array<{ entry: ServerEntry; exact: boolean; score: number; order: number }> =
+      [];
     for (const def of defs) {
       const hosted = (await this.options.hub.hubConnects?.(def, cwd)) ?? def.kind === "stdio";
       if (!hosted && !def.aliases.some((alias) => alias.provider === ctx.provider)) continue;
       const credential = await this.options.hub.projectCredentialsFor?.(cwd, def);
-      const peek = await this.cached(def, cwd, credential);
+      const rawPeek = await this.cached(def, cwd, credential);
+      const peek = rawPeek
+        ? ((await this.options.hub.redactDiscovery?.(cwd, rawPeek)) ?? rawPeek)
+        : undefined;
       const privateHttp =
         def.kind === "http" &&
         (credential || (await this.options.hub.oauthProjectScoped?.(def, cwd)));
@@ -451,11 +470,42 @@ export class HubExternalMcpTools implements ExternalMcpTools {
             : "on-demand",
         auth: credential ? "project-credentials" : await this.authOf(def, cwd),
       };
-      if (query && !`${entry.name} ${entry.summary}`.toLowerCase().includes(query)) continue;
-      entries.push(entry);
-      if (entries.length >= MAX_LIST_SERVERS) break;
+      if (query) {
+        const cachedToolText = Array.isArray(peek?.tools)
+          ? peek.tools.slice(0, MAX_INDEXED_TOOLS_PER_SERVER).flatMap((item) => {
+              if (!isRecord(item) || typeof item.name !== "string") return [];
+              const nameText = truncateGraphemes(item.name, 200, "");
+              const desc =
+                typeof item.description === "string"
+                  ? truncateGraphemes(item.description, MAX_INDEXED_DESCRIPTION_CHARS, "")
+                  : "";
+              return [desc ? `${nameText} ${desc}` : nameText];
+            })
+          : [];
+        const match = scoreSearchDocument(query, {
+          exactKeys: [entry.name],
+          identity: entry.name,
+          prose: [entry.summary, ...cachedToolText].join(" "),
+          fallbackText: `${entry.name} ${entry.summary}`,
+        });
+        if (!match.exact && match.score === 0) continue;
+        candidates.push({
+          entry,
+          exact: match.exact,
+          score: match.score,
+          order: candidates.length,
+        });
+      } else {
+        candidates.push({ entry, exact: false, score: 0, order: candidates.length });
+        if (candidates.length >= MAX_LIST_SERVERS) break;
+      }
     }
-    return { servers: entries };
+    if (query) {
+      candidates.sort(
+        (a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || a.order - b.order,
+      );
+    }
+    return { servers: candidates.slice(0, MAX_LIST_SERVERS).map(({ entry }) => entry) };
   }
 
   /** Refresh and report only metadata, even when a connection is disabled or provider-only. */
@@ -652,10 +702,15 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     input: { server: string; tool?: string; query?: string },
   ): Promise<ServerDescription | ToolDescription> {
     const { def, cwd } = await this.find(ctx, input.server);
-    const peek = await this.snapshot(ctx, def, cwd);
+    const rawPeek = await this.snapshot(ctx, def, cwd);
+    const rawTools = asTools(rawPeek.tools);
+    const peek = (await this.options.hub.redactDiscovery?.(cwd, rawPeek)) ?? rawPeek;
     const tools = asTools(peek.tools);
+    // Access classification uses unredacted annotations so redaction cannot downgrade write checks.
+    const accessByIndex = rawTools.map((item) => toolAccess(item));
     if (input.tool !== undefined) {
-      const tool = tools.find((item) => item.name === input.tool);
+      const idx = rawTools.findIndex((item) => item.name === input.tool);
+      const tool = idx >= 0 ? tools[idx] : undefined;
       if (!tool) throw new Error(`Unknown tool "${input.tool}" on ${def.name}.`);
       const json = JSON.stringify(tool.inputSchema ?? {});
       const fits = json.length <= MAX_SCHEMA_BYTES;
@@ -663,29 +718,58 @@ export class HubExternalMcpTools implements ExternalMcpTools {
         server: def.name,
         name: tool.name,
         description: tool.description ?? "",
-        access: toolAccess(tool),
+        access: accessByIndex[idx] ?? "write",
+        signature: formatToolSignature(tool.name, tool.inputSchema, {
+          includeDescriptions: true,
+          maxChars: MAX_SIGNATURE_CHARS,
+        }),
         ...(tool.annotations ? { annotations: tool.annotations } : {}),
         ...(fits
           ? { inputSchema: tool.inputSchema ?? {} }
           : { schemaText: truncateGraphemes(json, MAX_SCHEMA_BYTES), schemaTruncated: true }),
       };
     }
-    const query = input.query?.trim().toLowerCase();
+    const query = input.query?.trim();
+    const indexed = tools.map((tool, order) => ({
+      tool,
+      access: accessByIndex[order] ?? "write",
+      order,
+    }));
     const matching = query
-      ? tools.filter((tool) =>
-          `${tool.name} ${tool.description ?? ""}`.toLowerCase().includes(query),
-        )
-      : tools;
+      ? indexed
+          .map((item) => {
+            const boundedDesc = truncateGraphemes(
+              item.tool.description ?? "",
+              MAX_INDEXED_DESCRIPTION_CHARS,
+              "",
+            );
+            const match = scoreSearchDocument(query, {
+              exactKeys: [item.tool.name],
+              identity: item.tool.name,
+              parameters: extractSchemaPropertyNames(item.tool.inputSchema),
+              prose: boundedDesc,
+              fallbackText: `${item.tool.name} ${boundedDesc}`,
+            });
+            return { ...item, exact: match.exact, score: match.score };
+          })
+          .filter(({ exact, score }) => exact || score > 0)
+          .sort(
+            (a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || a.order - b.order,
+          )
+      : indexed;
     return {
       server: def.name,
       summary: summaryOf(peek, def.name),
       ...(peek.instructions
         ? { instructions: truncateGraphemes(peek.instructions, MAX_INSTRUCTIONS) }
         : {}),
-      tools: matching.slice(0, MAX_DESCRIBE_TOOLS).map((tool) => ({
+      tools: matching.slice(0, MAX_DESCRIBE_TOOLS).map(({ tool, access }) => ({
         name: tool.name,
         description: truncateGraphemes(tool.description ?? "", 200),
-        access: toolAccess(tool),
+        access,
+        signature: formatToolSignature(tool.name, tool.inputSchema, {
+          maxChars: MAX_SUMMARY_SIGNATURE_CHARS,
+        }),
       })),
       toolCount: tools.length,
       truncated: matching.length > MAX_DESCRIBE_TOOLS,
@@ -966,12 +1050,13 @@ export class HubExternalMcpTools implements ExternalMcpTools {
         ...(typeof init.instructions === "string" ? { instructions: init.instructions } : {}),
         tools: asTools(listed),
       };
+      const redacted = (await this.options.hub.redactDiscovery?.(cwd, peek)) ?? peek;
       if (def.kind === "http") {
-        this.httpPeeks.set(key, (await this.options.hub.redactDiscovery?.(cwd, peek)) ?? peek);
+        this.httpPeeks.set(key, redacted);
         if (this.httpPeeks.size > MAX_HTTP_CACHE_ENTRIES)
           this.httpPeeks.delete(this.httpPeeks.keys().next().value!);
       }
-      return this.httpPeeks.get(key) ?? peek;
+      return this.httpPeeks.get(key) ?? redacted;
     } finally {
       await rpc.close?.();
     }

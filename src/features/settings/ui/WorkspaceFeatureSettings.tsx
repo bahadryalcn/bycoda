@@ -6,14 +6,20 @@ import {
   workspaceFeatureSettings,
   type WorkspaceFeatureId,
 } from "../model/workspaceFeatures";
+import { isSocialExperimentalEnabled, useExperimentalFeature } from "../model/experimentalFeatures";
 import { Row, Toggle, useConfirmedPreferences } from "../../../shared/ui/settings";
 
 /** The workspace tools a user can show or hide, translated for the current language. */
 export function workspaceFeatureChoices() {
-  return [
+  const choices: {
+    id: WorkspaceFeatureId;
+    label: string;
+    description: string;
+    icon: typeof Globe;
+  }[] = [
     {
       id: "tasks",
-      label: t("Work"),
+      label: t("Workflows"),
       description: t("Plan work, repeat it on a schedule and follow your agents' progress."),
       icon: DashboardSquare,
     },
@@ -29,18 +35,16 @@ export function workspaceFeatureChoices() {
       description: t("Keep project notes and reusable context close by."),
       icon: StickyNote,
     },
-    {
+  ];
+  if (isSocialExperimentalEnabled()) {
+    choices.push({
       id: "social",
       label: t("Social Media"),
       description: t("Manage social accounts, drafts and conversations."),
       icon: Globe,
-    },
-  ] satisfies {
-    id: WorkspaceFeatureId;
-    label: string;
-    description: string;
-    icon: typeof Globe;
-  }[];
+    });
+  }
+  return choices;
 }
 
 export function WorkspaceToolsHelp() {
@@ -58,6 +62,7 @@ export function WorkspaceToolsHelp() {
 
 export function WorkspaceFeatureSettings() {
   useLocale();
+  useExperimentalFeature("social");
   const features = useWorkspaceFeatures();
   const { commit, pending, feedback } = useConfirmedPreferences();
   const save = (id: WorkspaceFeatureId, next: boolean) => {

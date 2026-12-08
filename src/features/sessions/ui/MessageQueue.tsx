@@ -135,12 +135,18 @@ export function MessageQueue({
   steerSupported = false,
   account: conversationAccount,
   onEdit,
+  onStartEdit,
+  editingId: controlledEditingId,
   onEditingChange,
   onReorder,
   onSteer,
   onResume,
 }: Omit<MessageQueueProps, "onEdit"> & {
   onEdit?: (messageId: string, text: string, attachments: Attachment[]) => boolean | void;
+  /** When set, editing happens inline in the parent composer instead of opening a modal dialog. */
+  onStartEdit?: (message: QueuedMessage) => void;
+  /** Controlled id of the queued message currently being edited inline. */
+  editingId?: string;
 }) {
   const t = useT();
   // The account lists live in storage; the string snapshot keeps the subscription value-stable.
@@ -367,6 +373,7 @@ export function MessageQueue({
     );
   };
   const [editingId, setEditingId] = useState<string>();
+  const activeEditingId = controlledEditingId ?? editingId;
   const onEditingChangeRef = useRef(onEditingChange);
   const editingIdRef = useRef(editingId);
   useLayoutEffect(() => {
@@ -436,6 +443,10 @@ export function MessageQueue({
     });
   const startEdit = (message: QueuedMessage) => {
     if (!queueOwner.canMutate()) return;
+    if (onStartEdit) {
+      onStartEdit(message);
+      return;
+    }
     setEditingId(message.id);
     onEditingChange?.(message.id);
   };
@@ -775,7 +786,8 @@ export function MessageQueue({
                 ref={(node) => sortable.setItemRef(message.id, node)}
                 as="div"
                 size="caption"
-                tone="inherit"
+                tone={activeEditingId === message.id ? "accent" : "inherit"}
+                data-queue-editing={activeEditingId === message.id ? "true" : undefined}
                 {...actionDragAttributes(
                   { appearance: "lifted" },
                   "reorder-item grid min-h-8 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5 ps-1",
@@ -997,7 +1009,7 @@ export function MessageQueue({
           <InlineError inset="row">{activeFeedback.text}</InlineError>
         ) : null}
       </div>
-      {editingMessage ? (
+      {!onStartEdit && editingMessage ? (
         <QueuedMessageEditDialog
           key={editingMessage.id}
           parentSessionId={parentSessionId}

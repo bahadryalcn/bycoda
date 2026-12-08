@@ -3,6 +3,7 @@ import type { HostStore } from "../store";
 import {
   bundledBykitPath,
   bundledBykitVersion,
+  compareBykitVersions,
   managedBykitPath,
   managedBykitVersion,
 } from "./bykit-path";
@@ -40,10 +41,17 @@ export const BYKIT_CHILD_HINT = formatBykitHint({ role: "child" });
 const LOOKUP_DEADLINE_MS = 1_500;
 const CACHE_MS = 60_000;
 const SETTING_KEY = "bykitInstructions";
+const AUTO_UPDATE_SETTING_KEY = "bykitAutoUpdate";
 
 type Lookup = (command: string) => Promise<string | undefined>;
 type SettingsStore = Pick<HostStore, "ready" | "db">;
 let cached: { at: number; found: boolean } | undefined;
+let cacheEpoch = 0;
+
+/** Monotonic counter bumped by `resetBykitCache()` so sibling caches stay in sync without cycles. */
+export function bykitCacheEpoch(): number {
+  return cacheEpoch;
+}
 
 function settingsTable(store: SettingsStore) {
   return store.db.exec(
@@ -73,6 +81,32 @@ export async function saveBykitEnabled(store: SettingsStore, raw: unknown): Prom
         "INSERT INTO host_settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
       )
       .run(SETTING_KEY, String(raw));
+  });
+  return raw;
+}
+
+/** Whether the Host installs verified bykit updates automatically; on by default. */
+export async function readBykitAutoUpdate(store: SettingsStore): Promise<boolean> {
+  await store.ready;
+  return store.db.scope(async () => {
+    await settingsTable(store);
+    const row = await store.db
+      .prepare("SELECT value FROM host_settings WHERE key=?")
+      .get(AUTO_UPDATE_SETTING_KEY);
+    return row?.value !== "false";
+  });
+}
+
+export async function saveBykitAutoUpdate(store: SettingsStore, raw: unknown): Promise<boolean> {
+  if (typeof raw !== "boolean") throw new Error("bykitAutoUpdate must be true or false.");
+  await store.ready;
+  await store.db.scope(async () => {
+    await settingsTable(store);
+    await store.db
+      .prepare(
+        "INSERT INTO host_settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      )
+      .run(AUTO_UPDATE_SETTING_KEY, String(raw));
   });
   return raw;
 }
@@ -110,6 +144,7 @@ export async function bykitHint(
     platform?: NodeJS.Platform;
     role?: BykitHintRole;
     nativeTools?: Partial<BykitNativeTools>;
+    harness?: string;
   },
 ): Promise<string> {
   // An unreadable setting must not block the turn; the switch defaults to on.
@@ -124,7 +159,17 @@ export async function bykitHint(
     platform: options?.platform,
     role: options?.role,
     nativeTools,
+    harness: options?.harness,
   });
+}
+
+export interface BykitStatusUpdateInfo {
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  checking: boolean;
+  updating: boolean;
+  updateError: string | null;
+  checkedAt: number | null;
 }
 
 /** Snapshot of bykit availability, source, version, OS profile and missing native CLI tools. */
@@ -139,11 +184,12 @@ export async function readBykitStatus(
     bundledPath?: () => string | undefined;
     bundledVersion?: () => string | undefined;
     nativeTools?: Partial<BykitNativeTools>;
+    updater?: { status(): BykitStatusUpdateInfo };
   },
 ): Promise<BykitStatusSnapshot> {
   const active = (options?.bundledPath ?? bundledBykitPath)();
   const managed = (options?.managedPath ?? managedBykitPath)();
-  const [enabled, tools, onPath] = await Promise.all([
+  const [enabled, tools, onPath, autoUpdate] = await Promise.all([
     readBykitEnabled(store).catch(() => true),
     options?.nativeTools
       ? Promise.resolve<BykitNativeTools>({
@@ -156,6 +202,7 @@ export async function readBykitStatus(
     active
       ? Promise.resolve(false)
       : bykitAvailable(options?.lookup, options?.now, () => undefined),
+    options?.updater ? readBykitAutoUpdate(store).catch(() => true) : Promise.resolve(undefined),
   ]);
   let source: BykitSource;
   let version: string | null = null;
@@ -174,6 +221,12 @@ export async function readBykitStatus(
     source = "none";
   }
   const missingTools = PROBED_NATIVE_TOOLS.filter((tool) => !tools[tool]);
+  const update = options?.updater?.status();
+  const updateAvailable = update
+    ? update.latestVersion !== null && version !== null
+      ? compareBykitVersions(update.latestVersion, version) > 0
+      : update.updateAvailable
+    : undefined;
   return {
     available: source !== "none",
     enabled,
@@ -181,10 +234,22 @@ export async function readBykitStatus(
     version,
     platform: bykitPlatformProfile(options?.platform),
     missingTools,
+    ...(update
+      ? {
+          latestVersion: update.latestVersion,
+          updateAvailable,
+          autoUpdate,
+          checking: update.checking,
+          updating: update.updating,
+          updateError: update.updateError,
+          checkedAt: update.checkedAt,
+        }
+      : {}),
   };
 }
 
 export function resetBykitCache() {
+  cacheEpoch += 1;
   cached = undefined;
   resetNativeToolsCache();
 }

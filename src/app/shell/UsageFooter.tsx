@@ -27,6 +27,7 @@ import {
   type RateLimitProvider,
 } from "../../features/providers/model/rateLimits";
 import {
+  clearCachedRateLimits,
   getCachedRateLimits,
   setCachedRateLimits,
 } from "../../features/providers/model/rateLimitsCache";
@@ -67,6 +68,7 @@ import {
 import {
   providerAccountExistsIn,
   defaultProviderAccountIdIn,
+  refreshProviderAccountChoices,
   sessionProviderAccountIdIn,
   type ProviderAccountProvider,
 } from "../../features/providers/model/providerAccounts";
@@ -257,40 +259,40 @@ export function UsageFooter({
     [],
   );
 
-  const reconnectProvider = useCallback(
-    async (provider: RateLimitProvider, accountId: string) => {
-      while (inflight.current) await inflight.current;
-      setRefreshing(true);
-      const operation = (async () => {
-        try {
-          await (accountId === "default"
-            ? loginHarness(provider)
-            : loginHarness(provider, accountId));
-          const value = await loadRateLimits(provider, accountId, true);
-          if (value.status !== "ok") {
-            throw new Error(
-              value.error || `${HARNESS_TITLE[provider]} sign-in could not be verified`,
-            );
-          }
-        } catch (error) {
-          const message = error instanceof Error ? error.message : t("Could not complete sign-in");
-          setCachedRateLimits(
-            provider,
-            accountId,
-            errorRateLimits(provider, message, getCachedRateLimits(provider, accountId)),
+  const reconnectProvider = useCallback(async (provider: RateLimitProvider, accountId: string) => {
+    while (inflight.current) await inflight.current;
+    setRefreshing(true);
+    const operation = (async () => {
+      try {
+        await (accountId === "default"
+          ? loginHarness(provider)
+          : loginHarness(provider, accountId, undefined, { createProfile: true }));
+        clearCachedRateLimits(provider, accountId);
+        const value = await loadRateLimits(provider, accountId, true);
+        if (providerAccountSignedOut(value)) {
+          throw new Error(
+            value.error || `${HARNESS_TITLE[provider]} sign-in could not be verified`,
           );
-          throw error;
         }
-      })();
-      const tracked = operation.finally(() => {
-        inflight.current = null;
-        setRefreshing(false);
-      });
-      inflight.current = tracked.catch(() => undefined);
-      await tracked;
-    },
-    [t],
-  );
+      } catch (error) {
+        const message = providerAccountErrorText(error, "signIn");
+        setCachedRateLimits(
+          provider,
+          accountId,
+          errorRateLimits(provider, message, getCachedRateLimits(provider, accountId)),
+        );
+        throw error;
+      } finally {
+        refreshProviderAccountChoices();
+      }
+    })();
+    const tracked = operation.finally(() => {
+      inflight.current = null;
+      setRefreshing(false);
+    });
+    inflight.current = tracked.catch(() => undefined);
+    await tracked;
+  }, []);
 
   const reconnectClaude = useCallback(
     () => reconnectProvider("claude", claudeAccountId),
@@ -721,7 +723,6 @@ export function TerminalControls({
     : (onNewTerminal ?? onShowTerminal);
   return (
     <>
-      {tools ? <ConversationToolsButton tools={tools} /> : null}
       {terminals.length > 0 ? (
         <RunningTerminalChip
           terminals={terminals}
@@ -750,8 +751,15 @@ export function TerminalControls({
           <Terminal className="icon-sm" aria-hidden />
         </Button>
       ) : null}
+      {tools ? <ConversationToolsButton tools={tools} /> : null}
     </>
   );
+}
+
+function loginAccount(harness: HarnessId, accountId?: string): Promise<void> {
+  return accountId && accountId !== "default"
+    ? loginHarness(harness, accountId, undefined, { createProfile: true })
+    : loginHarness(harness, accountId);
 }
 
 function SessionChip({
@@ -779,7 +787,8 @@ function SessionChip({
     setLoginState("running");
     setLoginError(null);
     try {
-      await loginHarness(session.harness, session.providerAccountId);
+      await loginAccount(session.harness, session.providerAccountId);
+      refreshProviderAccountChoices();
       setOpen(false);
       setLoginState("complete");
     } catch (error) {

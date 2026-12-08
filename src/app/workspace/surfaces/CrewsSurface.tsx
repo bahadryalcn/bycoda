@@ -8,7 +8,8 @@ import { WindowControls } from "../../shell/WindowControls";
 
 export type CrewsSurfaceProps = {
   cwd: string;
-  onClose: () => void;
+  embedded?: boolean;
+  onClose?: () => void;
   onToggleSidebar?: () => void;
   besideRail?: boolean;
   compactRail?: boolean;
@@ -18,19 +19,22 @@ export type CrewsSurfaceProps = {
 
 /** The app's window chrome around the Crews page, as the Social view does for its header. */
 export function CrewsSurface({
+  embedded = false,
   besideRail,
   compactRail,
   onClose,
   onToggleSidebar,
   ...page
 }: CrewsSurfaceProps) {
+  const grouped = !!useContext(ToolNavigationContext)?.active;
+  if (embedded) return <CrewsPage {...page} embedded />;
   const chromeInset = !besideRail ? true : compactRail ? "compact" : false;
-  const leading = besideRail ? null : (
-    <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
-  );
+  const leading =
+    besideRail || !onClose ? null : (
+      <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
+    );
   const trailing = IS_MAC ? null : <WindowControls />;
   // With the grouped tool navigation the tool tabs take the page title's place, as in other tools.
-  const grouped = !!useContext(ToolNavigationContext)?.active;
   return (
     <CrewsPage
       {...page}

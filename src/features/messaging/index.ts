@@ -5,7 +5,8 @@ export type * as messagingProviderMarkApi from "./public/MessagingProviderMark";
 export * from "./model/messagingApi";
 export type * from "./model/messagingTypes";
 export {
-  ENABLED_MESSAGING_PROVIDERS,
+  ALL_MESSAGING_PROVIDERS,
+  enabledMessagingProviders,
   isMessagingProviderEnabled,
   isPausedMessagingProvider,
 } from "./model/messagingProviders";

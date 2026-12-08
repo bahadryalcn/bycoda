@@ -26,6 +26,15 @@ it("names a default account only when there is exactly one", () => {
       { id: "work", isDefault: true },
     ]),
   ).toBeUndefined();
+  // When managed accounts exist without the default (e.g. default signed out), never pick unmanaged "default".
+  expect(clearDefaultAccountId([{ id: "default" }, { id: "work", isDefault: false }])).toBe("work");
+  expect(
+    clearDefaultAccountId([
+      { id: "default" },
+      { id: "work", isDefault: false },
+      { id: "team", isDefault: false },
+    ]),
+  ).toBeUndefined();
 });
 
 it("reads a helper without an account as one account, or as none", () => {

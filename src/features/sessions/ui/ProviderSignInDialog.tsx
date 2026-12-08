@@ -2,6 +2,10 @@ import { useT } from "../../../shared/i18n";
 import { useState } from "react";
 import { loginHarness } from "../../../integrations/harness/core/auth";
 import { HARNESS_TITLE, type HarnessId } from "../model/session";
+import {
+  DEFAULT_PROVIDER_ACCOUNT_ID,
+  refreshProviderAccountChoices,
+} from "../../providers/public/providerAccounts";
 import { providerAccountErrorTextWith } from "../../providers/public/providerAccountError";
 import { Modal } from "../../../shared/ui/Modal";
 import { ProviderSignInPanel, type ProviderSignInState } from "./ProviderSignInPanel";
@@ -39,8 +43,13 @@ export function ProviderSignInDialog({
 
   const signIn = () => {
     setAttempt({ key: ownerKey, state: "running", error: null });
-    void loginHarness(harness, accountId).then(
+    const run =
+      accountId && accountId !== DEFAULT_PROVIDER_ACCOUNT_ID
+        ? loginHarness(harness, accountId, undefined, { createProfile: true })
+        : loginHarness(harness, accountId);
+    void run.then(
       () => {
+        refreshProviderAccountChoices();
         setAttempt({ key: ownerKey, state: "complete", error: null });
         onSignedIn?.();
       },

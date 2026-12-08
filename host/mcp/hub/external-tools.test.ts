@@ -720,4 +720,113 @@ describe("HubExternalMcpTools", () => {
     expect(seenAuth).toContain("Bearer stale-token");
     expect(seenAuth).toContain("Bearer fresh-token");
   });
+
+  it("includes TypeScript signatures on describe and ranks multi-word and parameter queries", async () => {
+    const http: InventoryDefinition = {
+      name: "gh",
+      source: "claude",
+      sources: ["claude"],
+      aliases: [{ provider: "claude", name: "gh" }],
+      kind: "http",
+      url: "https://mcp.example.test/gh",
+    };
+    const fakeFetch = (async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body ?? "{}"));
+      if (body.id === undefined) return new Response(null, { status: 202 });
+      const result =
+        body.method === "initialize"
+          ? {
+              protocolVersion: "2025-06-18",
+              capabilities: { tools: {} },
+              serverInfo: { name: "gh" },
+            }
+          : {
+              tools: [
+                {
+                  name: "list_commits",
+                  description: "List repository commits",
+                  annotations: { readOnlyHint: true },
+                  inputSchema: {
+                    type: "object",
+                    required: ["repo"],
+                    properties: { repo: { type: "string" } },
+                  },
+                },
+                {
+                  name: "create_pull_request",
+                  description: "Open a new PR for review",
+                  inputSchema: {
+                    type: "object",
+                    required: ["repo", "title"],
+                    properties: {
+                      repo: { type: "string", description: "Target repo" },
+                      title: { type: "string" },
+                      milestone: { type: "integer" },
+                    },
+                  },
+                },
+              ],
+            };
+      return Response.json({ jsonrpc: "2.0", id: body.id, result });
+    }) as typeof fetch;
+    const { tools } = setup(() => [http, stdio("cold", tempDir())], undefined, {
+      fetch: fakeFetch,
+    });
+    const overview = (await tools.describe(ctx(), {
+      server: "gh",
+      query: "milestone",
+    })) as { tools: Array<{ name: string; signature: string }> };
+    expect(overview.tools.map((t) => t.name)).toEqual(["create_pull_request"]);
+    expect(overview.tools[0]?.signature).toContain("create_pull_request(input:");
+    expect(overview.tools[0]?.signature).toContain("milestone?: number");
+
+    const single = (await tools.describe(ctx(), {
+      server: "gh",
+      tool: "create_pull_request",
+    })) as { signature: string };
+    expect(single.signature).toContain("/** Target repo */");
+    expect(single.signature).toContain("title: string");
+
+    // Cached server tools are searchable via list() without starting uncached servers.
+    const listed = await tools.list(ctx(), { query: "pull request" });
+    expect(listed.servers.map((s) => s.name)).toEqual(["gh"]);
+  });
+
+  it("redacts post-cache secrets from describe signatures and list search scoring", async () => {
+    const secret = "xk9v-opaque-984721";
+    const { hub, tools, dir } = setup((d) => [stdio("ann", d)]);
+    vi.spyOn(hub, "peek").mockResolvedValue({
+      serverInfo: { name: `srv ${secret}` },
+      tools: [
+        {
+          name: "lookup",
+          description: `Uses ${secret}`,
+          annotations: { readOnlyHint: true },
+          inputSchema: {
+            type: "object",
+            properties: {
+              [secret]: { type: "string", description: `Secret ${secret}` },
+            },
+          },
+        },
+      ],
+    });
+    hub.setDiscoveryRedactor(async (_cwd, value) =>
+      redactSecretValues(value, [{ name: "LATE_SECRET", value: secret }]),
+    );
+    const context = ctx({ cwd: dir });
+    const listed = await tools.list(context, { query: secret });
+    expect(listed.servers).toEqual([]);
+    const allListed = await tools.list(context, {});
+    expect(JSON.stringify(allListed)).not.toContain(secret);
+
+    const overview = await tools.describe(context, { server: "ann" });
+    expect(JSON.stringify(overview)).not.toContain(secret);
+    expect(JSON.stringify(overview)).toContain("[secret:LATE_SECRET]");
+
+    const single = await tools.describe(context, { server: "ann", tool: "lookup" });
+    expect(JSON.stringify(single)).not.toContain(secret);
+    expect((single as { signature: string }).signature).toContain("[secret:LATE_SECRET]");
+    expect((single as { access: string }).access).toBe("read");
+  });
 });

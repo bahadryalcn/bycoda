@@ -5,6 +5,7 @@
 export const THEME_HUE_MIN = 0;
 export const THEME_HUE_MAX = 360;
 export const THEME_SATURATION_MIN = 0;
+export const THEME_SATURATION_MAX = 100;
 
 /**
  * Numeric limits of the appearance settings a generated theme may set. The settings models read
@@ -56,10 +57,11 @@ export const APPEARANCE_CHOICES = {
     "code-rain",
   ],
   crewTheme: ["classic", "star-wars", "lotr", "matrix"],
+  workingMascot: ["follow-crew", "off", "classic", "star-wars", "lotr", "matrix"],
   rowDensity: ["compact", "standard", "detailed"],
   terminalWeight: [300, 400, 500, 600, 700],
   terminalLineHeight: [1, 1.15, 1.35, 1.5],
-  scrollbarColor: ["auto", "neutral", "theme"],
+  scrollbarColor: ["auto", "neutral", "theme", "custom"],
   scrollbarSize: ["extra-thin", "thin", "medium", "large", "xlarge"],
   scrollbarVisibility: ["hover", "always"],
   tintSource: ["neutral", "theme", "accent"],

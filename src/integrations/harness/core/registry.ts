@@ -1005,6 +1005,14 @@ export function steerHarnessTurn(request: SteerTurnInput & { harness: HarnessId 
 export const TURN_INACTIVITY_WARNING_MS = 10 * 60_000;
 export const TURN_INACTIVITY_STATUS_KEY = "turn-inactivity";
 
+const TERMINAL_WATCHDOG_TOOL_STATUSES = new Set([
+  "completed",
+  "failed",
+  "error",
+  "cancelled",
+  "canceled",
+]);
+
 /** Events after which the silence is the user's (or background work's), not the provider's. */
 function turnWaitsOutsideProvider(event: HarnessEvent): boolean {
   return (
@@ -1017,10 +1025,10 @@ function turnWaitsOutsideProvider(event: HarnessEvent): boolean {
 
 /**
  * Per-turn inactivity watchdog: armed when the provider is entered, reset by
- * every provider event, disarmed while the turn waits on the user. On expiry
- * it posts one keyed status row and stays quiet until the provider speaks
- * again, which clears the row. It is the UI's existing status row, not a new
- * surface, and it leaves the turn running.
+ * every provider event, disarmed while the turn waits on the user or an open
+ * tool call. On expiry it posts one keyed status row and stays quiet until
+ * the provider speaks again, which clears the row. It is the UI's existing
+ * status row, not a new surface, and it leaves the turn running.
  */
 function createTurnWatchdog(
   harness: HarnessId,
@@ -1030,6 +1038,7 @@ function createTurnWatchdog(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let warned = false;
   let generation = 0;
+  const openTools = new Set<string>();
   const clear = () => {
     generation++;
     if (timer !== undefined) clearTimeout(timer);
@@ -1071,10 +1080,22 @@ function createTurnWatchdog(
         warned = false;
         notify("");
       }
-      if (turnWaitsOutsideProvider(event)) clear();
+      if (event.type === "tool.started") {
+        openTools.add(event.callId);
+      } else if (event.type === "tool.updated") {
+        if (event.status && TERMINAL_WATCHDOG_TOOL_STATUSES.has(event.status.toLowerCase())) {
+          openTools.delete(event.callId);
+        } else {
+          openTools.add(event.callId);
+        }
+      } else if (event.type === "message.completed") {
+        openTools.clear();
+      }
+      if (turnWaitsOutsideProvider(event) || openTools.size > 0) clear();
       else arm();
     },
     stop() {
+      openTools.clear();
       clear();
       if (warned) {
         warned = false;
@@ -1523,6 +1544,11 @@ export async function warmupHarnessText(
 export function canRunHarnessTextPrompt(harness: HarnessId): boolean {
   const adapter = getHarness(harness);
   return adapter?.live === true && adapter.runTextPrompt != null;
+}
+
+/** Providers whose `runTextPrompt` forwards an attached JPEG preview image. */
+export function canAttachTextPromptImage(harness: HarnessId): boolean {
+  return harness === "codex" || harness === "claude";
 }
 
 function stopTextPrompt(adapter: HarnessAdapter): Promise<void> {

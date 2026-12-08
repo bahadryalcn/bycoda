@@ -1,15 +1,21 @@
+import { isMessagingExperimentalEnabled } from "../../settings/public/experimentalFeatures";
 import { isKnownMessagingProvider } from "./messageThreads";
 import type { MessagingProvider } from "./messagingTypes";
 
-/**
- * Providers users can connect. Discord and Microsoft Teams are paused; add them back here to
- * offer them again. Accounts saved earlier keep working in Messages either way.
- */
-export const ENABLED_MESSAGING_PROVIDERS: readonly MessagingProvider[] = ["email", "slack"];
+export const ALL_MESSAGING_PROVIDERS: readonly MessagingProvider[] = [
+  "email",
+  "slack",
+  "discord",
+  "teams",
+];
+
+/** Messaging providers currently turned on in Settings → Experimentals. */
+export const enabledMessagingProviders = (): MessagingProvider[] =>
+  ALL_MESSAGING_PROVIDERS.filter((provider) => isMessagingExperimentalEnabled(provider));
 
 export const isMessagingProviderEnabled = (provider: string): boolean =>
-  (ENABLED_MESSAGING_PROVIDERS as readonly string[]).includes(provider);
+  isKnownMessagingProvider(provider) && isMessagingExperimentalEnabled(provider);
 
-/** A known messaging provider that is not offered right now; other ids are not messaging. */
+/** A known messaging provider that is not enabled right now; other ids are not messaging. */
 export const isPausedMessagingProvider = (id: string): boolean =>
   isKnownMessagingProvider(id) && !isMessagingProviderEnabled(id);

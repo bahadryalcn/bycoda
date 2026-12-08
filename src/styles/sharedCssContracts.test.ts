@@ -40,3 +40,13 @@ it("does not select settings rows through ids", () => {
     expect(css, file).not.toMatch(/#(setting|appearance-topic)-[\w-]+/);
   }
 });
+
+it("keeps badge bodies flex-centered so status labels never sit on a block baseline strut", () => {
+  const css = read("src/shared/ui/arc/badge/badge.module.css");
+  const bodyRule = /^\.body\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";
+  expect(bodyRule).toContain("display: inline-flex");
+  expect(bodyRule).toContain("align-items: center");
+  const morphContentRule =
+    /^\.body\[data-morphing\]\s*>\s*\.content\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";
+  expect(morphContentRule).toContain("flex-shrink: 0");
+});

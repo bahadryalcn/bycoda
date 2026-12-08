@@ -11,9 +11,13 @@
   row-gap: var(--description-gap-y);
   min-inline-size: 0;
   margin: 0;
-  container-type: inline-size;
   font-size: var(--ui-font-body);
   line-height: var(--ui-leading-body);
+}
+/* Keep inline-size containment off auto-repeating grids: WebKit collapses repeat(auto-fit, ...)
+   tracks to 0px when combined with container-type: inline-size. */
+.root:not(.auto) {
+  container-type: inline-size;
 }
 .sm {
   --description-gap-x: var(--ui-space-2, 0.5rem);

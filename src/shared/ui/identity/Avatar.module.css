@@ -70,11 +70,19 @@
   filter: grayscale(1);
   opacity: 0.6;
 }
-.avatar[data-avatar-stack-overflow] {
+.avatar[data-avatar-stack-overflow],
+.avatar[data-avatar-stack-overflow][data-surface-radius] {
+  inline-size: auto;
+  min-inline-size: var(--avatar-size);
+  border-radius: var(--radius-pill);
   background: var(--ui-surface-inset);
   border: 1px solid var(--ui-border-default);
   box-shadow: 0 0 0 1.5px var(--ui-surface-floating);
 }
-.avatar[data-avatar-stack-overflow] .face {
+.avatar[data-avatar-stack-overflow] .face,
+.avatar[data-avatar-stack-overflow] .face[data-surface-radius] {
+  padding-inline: var(--ui-space-1);
+  border-radius: var(--radius-pill);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }

@@ -14,8 +14,7 @@
   min-inline-size: 0;
 }
 @container tool-navigation (inline-size < 48rem) {
-  .tool-navigation[data-tool-picker] > .tool-tabs,
-  .tool-action-label {
+  .tool-navigation[data-tool-picker] > .tool-tabs {
     display: none;
   }
   .tool-picker {

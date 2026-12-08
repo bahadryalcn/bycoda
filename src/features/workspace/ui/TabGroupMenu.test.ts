@@ -276,3 +276,21 @@ it("does not take focus on open and saves a typed name on blur or Enter", () => 
   });
   expect(onRename).toHaveBeenCalledWith("private", "Renamed");
 });
+
+it("cycles the automatic project icon look when clicking Change without closing the menu", () => {
+  localStorage.clear();
+  const onClose = vi.fn();
+  renderMenu(vi.fn(), { onClose, mascotProject: "bycoda", label: "bycoda" });
+  const icon = () =>
+    document.querySelector<SVGSVGElement>(
+      "[data-project-icon-preview] svg[data-project-monogram]",
+    )!;
+  const beforeShape = icon().getAttribute("data-project-monogram-shape");
+  const beforeMode = icon().getAttribute("data-project-monogram-mode");
+
+  act(() => button("Change").click());
+
+  expect(icon().getAttribute("data-project-monogram-shape")).not.toBe(beforeShape);
+  expect(icon().getAttribute("data-project-monogram-mode")).not.toBe(beforeMode);
+  expect(onClose).not.toHaveBeenCalled();
+});

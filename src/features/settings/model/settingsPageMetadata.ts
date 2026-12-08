@@ -25,6 +25,7 @@ export const AUTOMATIC_SAVE_SECTIONS: readonly string[] = [
   "dictation",
   "notifications",
   "terminal",
+  "experimental",
 ];
 
 const SETTINGS_PRESENTATION: Record<SettingsSectionId, SettingsPresentation> = {
@@ -59,6 +60,7 @@ const SETTINGS_PRESENTATION: Record<SettingsSectionId, SettingsPresentation> = {
   keybindings: "wide",
   skills: "workspace",
   archive: "bounded",
+  experimental: "bounded",
   worktrees: "wide",
 };
 

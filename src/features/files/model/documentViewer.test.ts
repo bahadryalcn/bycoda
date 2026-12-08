@@ -15,6 +15,8 @@ describe("documentKind", () => {
     expect(documentKind("/w/spec.pdf")).toBe("pdf");
     expect(documentKind("/w/Report.DOCX")).toBe("docx");
     expect(documentKind("/w/old.doc")).toBe("doc");
+    expect(documentKind("/w/dilekce.udf")).toBe("udf");
+    expect(documentKind("C:\\Isler\\İtiraz.UDF")).toBe("udf");
     expect(documentKind("/w/book.xlsx")).toBe("spreadsheet");
     expect(documentKind("/w/macro.xlsm")).toBe("spreadsheet");
     expect(documentKind("C:\\w\\legacy.xls")).toBe("spreadsheet");

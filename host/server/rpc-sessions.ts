@@ -3,8 +3,11 @@ import { sessionWorkCwd, type LinkedWorkItem } from "../../src/features/sessions
 import { SYNC_PUSH_MAX_OPS, type SyncOp } from "../../src/features/sync/model/syncProtocol";
 import { SafeCounterSchema } from "../../src/shared/model/host-contracts/schemas";
 import {
+  attachmentPath,
   attachmentUploadStatus,
+  MAX_REMOTE_ATTACHMENT_BYTES,
   readAttachmentChunk,
+  resolveSessionAttachmentForStream,
   writeAttachmentChunk,
 } from "../attachments/attachments";
 import { measure, syncDbTiming } from "../diagnostics/perf-metrics";
@@ -61,6 +64,7 @@ export async function handleSessionsRpc(
     | "sessionQueueService"
     | "attachmentOwnership"
     | "transcriptImageGrants"
+    | "attachmentUploadGrants"
     | "readSessionView"
     | "bindQuestionUpload"
     | "scopedDesktopCall"
@@ -731,6 +735,32 @@ export async function handleSessionsRpc(
       request.result = uploaded;
       break;
     }
+    case "attachments.uploadGrant": {
+      const attachmentId = String(request.params.id ?? "");
+      attachmentPath(dependencies.engine.store, attachmentId);
+      const size = request.params.size;
+      if (
+        !Number.isSafeInteger(size) ||
+        Number(size) < 0 ||
+        Number(size) > MAX_REMOTE_ATTACHMENT_BYTES
+      ) {
+        throw new Error("Invalid attachment size");
+      }
+      await dependencies.bindQuestionUpload(request.tokenHash, request.params);
+      await dependencies.attachmentOwnership.touch(request.token, request.params);
+      const issued = dependencies.attachmentUploadGrants.issue({
+        principalId: request.tokenHash,
+        attachmentId,
+        size: Number(size),
+        ownershipParams: request.params,
+      });
+      if (!issued) throw new Error("Unable to issue attachment upload grant");
+      request.result = {
+        uploadPath: issued.uploadPath,
+        expiresAt: issued.expiresAt,
+      };
+      break;
+    }
     case "attachments.read":
       // Resolve against the transcript a page reads, with its authority checks.
       request.result = await readAttachmentChunk(
@@ -744,6 +774,36 @@ export async function handleSessionsRpc(
           }),
       );
       break;
+    case "attachments.readGrant": {
+      const streamInfo = await resolveSessionAttachmentForStream(
+        dependencies.engine.store,
+        request.params,
+        (sessionId) => dependencies.sessionService.attachmentView(sessionId, request.domainContext),
+      );
+      if (!streamInfo) {
+        request.result = { streamPath: undefined, size: 0 };
+        break;
+      }
+      const issued = dependencies.transcriptImageGrants.issue({
+        kind: "attachment",
+        principalId: request.tokenHash,
+        sessionId: streamInfo.sessionId,
+        attachmentId: streamInfo.attachmentId,
+        resolvedPath: streamInfo.resolvedPath,
+        version: streamInfo.version,
+        size: streamInfo.size,
+        mimeType: streamInfo.mimeType,
+      });
+      if (!issued) throw new Error("Unable to issue attachment read grant");
+      request.result = {
+        streamPath: issued.streamPath,
+        size: streamInfo.size,
+        mimeType: streamInfo.mimeType,
+        version: streamInfo.version,
+        expiresAt: issued.expiresAt,
+      };
+      break;
+    }
     case "events.read": {
       if (!Number.isSafeInteger(request.params.after) || Number(request.params.after) < 0)
         throw new Error("Invalid event cursor");

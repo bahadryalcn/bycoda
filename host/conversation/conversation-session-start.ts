@@ -24,6 +24,7 @@ const schema = z.strictObject({
     .refine((value) => !!value.trim()),
   harness: SessionProviderSchema.optional(),
   model: z.string().min(1).max(200).optional(),
+  providerAccountId: z.string().min(1).max(80).optional(),
   runtimeMode: SessionRuntimeModeSchema.optional(),
 });
 
@@ -35,7 +36,7 @@ export const isSessionStartTool = (action: string): action is SessionStartTool =
   Object.hasOwn(SESSION_START_TOOLS, action);
 export const describeSessionStartTool = (action: string): string | undefined =>
   action === "sessions.start"
-    ? "Start a new conversation and send prompt as its first message. It runs under its project's workspace policy. Omit projectId to use this project, or choose one from sessions.projects.list. It starts with no transcript, so write a complete brief. Without model it uses this conversation's provider and model; model (with harness for another provider) picks one listed by providers.status. runtimeMode may lower its access. Use sessions.read for progress or sessions.message to follow up. Keep requestId when retrying."
+    ? "Start a new conversation and send prompt as its first message. It runs under its project's workspace policy. Omit projectId to use this project, or choose one from sessions.projects.list. It starts with no transcript, so write a complete brief. Without model it uses this conversation's provider and model; model (with harness for another provider) picks one listed by providers.status, and optional providerAccountId selects a registered account for that harness. runtimeMode may lower its access. Use sessions.read for progress or sessions.message to follow up. Keep requestId when retrying."
     : undefined;
 
 type CreateCommand = {
@@ -57,6 +58,11 @@ export type SessionStartPorts = {
   owned(starter: HostSession): Promise<boolean>;
   /** Whether the owner has this provider and model turned on. */
   offered(harness: HostSession["session"]["harness"], model: string): Promise<boolean>;
+  /** Validates an explicit providerAccountId against the target harness's registered accounts. */
+  assertAccount?(
+    harness: HostSession["session"]["harness"],
+    providerAccountId: string,
+  ): Promise<string | undefined>;
   /** Creates the conversation and sends its first message as one accepted command. */
   create(command: CreateCommand, author: SessionMessageAuthor): Promise<{ sessionId: string }>;
   link(sessionId: string): Promise<string | undefined>;
@@ -109,6 +115,14 @@ export async function startSession(
     throw new Error(
       "That model is not one the owner enabled. Read providers.status for the enabled ones.",
     );
+  let providerAccountId: string | undefined;
+  if (input.providerAccountId !== undefined) {
+    if (!ports.assertAccount) throw new Error("Provider account selection is unavailable.");
+    providerAccountId = await ports.assertAccount(harness, input.providerAccountId);
+  } else if (harness === session.harness && session.providerAccountId) {
+    // The starter's account belongs to its provider; another provider uses its default one.
+    providerAccountId = session.providerAccountId;
+  }
   const commandId = `session_start_${createHash("sha256")
     .update(JSON.stringify([principal.projectId, principal.sessionId, input.requestId]))
     .digest("hex")}`;
@@ -128,10 +142,7 @@ export async function startSession(
       commandId,
       projectId,
       harness,
-      // The starter's account belongs to its provider; another provider uses its default one.
-      ...(harness === session.harness && session.providerAccountId
-        ? { providerAccountId: session.providerAccountId }
-        : {}),
+      ...(providerAccountId ? { providerAccountId } : {}),
       model,
       // Effort and the like are per model: another model starts with its defaults.
       modelSettings: {

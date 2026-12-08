@@ -1,12 +1,65 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   executeDesktopInboxOperation,
   runDesktopLiveTick,
   type DesktopInboxRunner,
 } from "./desktopLive";
 import { readRemoteInboxList, REMOTE_INBOX_LIST_FRESH_MS } from "./desktopInboxOperation";
+import { saveExperimentalFeature } from "../../settings/public/experimentalFeatures";
+
+function withExperimentalInboxProviders<T>(run: () => Promise<T>): Promise<T> {
+  const data = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", {
+    value: {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        data.set(key, value);
+      },
+      removeItem: (key: string) => {
+        data.delete(key);
+      },
+      clear: () => {
+        data.clear();
+      },
+      key: (index: number) => [...data.keys()][index] ?? null,
+      get length() {
+        return data.size;
+      },
+    },
+    configurable: true,
+  });
+  saveExperimentalFeature("inbox-gitlab", true);
+  saveExperimentalFeature("inbox-azuredevops", true);
+  saveExperimentalFeature("inbox-linear", true);
+  return run().finally(() => {
+    data.clear();
+  });
+}
 
 describe("native desktop inbox heartbeat runner", () => {
+  afterEach(() => {
+    globalThis.localStorage?.clear();
+  });
+
+  it("skips disabled experimental providers by default", async () => {
+    const invoke = vi.fn().mockResolvedValue({ connected: true });
+    const result = await executeDesktopInboxOperation(
+      { action: "providers" },
+      { invoke, list: vi.fn() },
+    );
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+      "git_github_status",
+      "jira_status",
+    ]);
+    expect(result).toEqual([
+      { provider: "github", connected: true },
+      { provider: "gitlab", connected: false },
+      { provider: "azuredevops", connected: false },
+      { provider: "linear", connected: false },
+      { provider: "jira", connected: true },
+    ]);
+  });
+
   it("dispatches Jira images only through the native approval permit", async () => {
     const invoke = vi.fn().mockResolvedValue({ outcome: "submitted" });
     const permit = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -37,21 +90,22 @@ describe("native desktop inbox heartbeat runner", () => {
       deadline,
     });
   });
-  it("reuses existing provider commands and returns only connection state", async () => {
-    const invoke = vi.fn().mockResolvedValue({ connected: true, token: "never-forward" });
-    const result = await executeDesktopInboxOperation(
-      { action: "providers" },
-      { invoke, list: vi.fn() },
-    );
-    expect(invoke.mock.calls.map(([command]) => command)).toEqual([
-      "git_github_status",
-      "gitlab_status",
-      "azure_devops_status",
-      "linear_status",
-      "jira_status",
-    ]);
-    expect(JSON.stringify(result)).not.toContain("never-forward");
-  });
+  it("reuses existing provider commands and returns only connection state", async () =>
+    withExperimentalInboxProviders(async () => {
+      const invoke = vi.fn().mockResolvedValue({ connected: true, token: "never-forward" });
+      const result = await executeDesktopInboxOperation(
+        { action: "providers" },
+        { invoke, list: vi.fn() },
+      );
+      expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+        "git_github_status",
+        "gitlab_status",
+        "azure_devops_status",
+        "linear_status",
+        "jira_status",
+      ]);
+      expect(JSON.stringify(result)).not.toContain("never-forward");
+    }));
   it("limits discovery to the requested providers", async () => {
     const list = vi.fn().mockResolvedValue({
       items: [{ provider: "jira" }, { provider: "linear" }],
@@ -78,25 +132,26 @@ describe("native desktop inbox heartbeat runner", () => {
     );
     expect(result).toEqual({ items: [{ provider: "jira" }], errors: { jira: "slow" } });
   });
-  it("keeps the filter dimensions the phone's Inbox filters use on each listed item", async () => {
-    const jira = {
-      provider: "jira",
-      teamId: "10001",
-      teamName: "Platform",
-      assignees: [{ login: "Ada", accountId: "acc-1" }],
-    };
-    const linear = { provider: "linear", teamId: "t1", projectId: "p1", projectName: "Launch" };
-    const list = vi.fn().mockResolvedValue({ items: [jira, linear], errors: {} });
-    const result = await executeDesktopInboxOperation(
-      {
-        action: "list",
-        projects: [{ path: "/project" }],
-        query: { assignedToMe: false, state: "all", search: "" },
-      },
-      { invoke: vi.fn(), list },
-    );
-    expect(result).toEqual({ items: [jira, linear], errors: {} });
-  });
+  it("keeps the filter dimensions the phone's Inbox filters use on each listed item", async () =>
+    withExperimentalInboxProviders(async () => {
+      const jira = {
+        provider: "jira",
+        teamId: "10001",
+        teamName: "Platform",
+        assignees: [{ login: "Ada", accountId: "acc-1" }],
+      };
+      const linear = { provider: "linear", teamId: "t1", projectId: "p1", projectName: "Launch" };
+      const list = vi.fn().mockResolvedValue({ items: [jira, linear], errors: {} });
+      const result = await executeDesktopInboxOperation(
+        {
+          action: "list",
+          projects: [{ path: "/project" }],
+          query: { assignedToMe: false, state: "all", search: "" },
+        },
+        { invoke: vi.fn(), list },
+      );
+      expect(result).toEqual({ items: [jira, linear], errors: {} });
+    }));
   it("passes only the owner's explicit refresh on, never as a provider query field", async () => {
     const list = vi.fn().mockResolvedValue({ items: [], errors: {} });
     await executeDesktopInboxOperation(
@@ -109,7 +164,7 @@ describe("native desktop inbox heartbeat runner", () => {
     );
     expect(list).toHaveBeenCalledWith(
       [{ path: "/project" }],
-      { assignedToMe: true, state: "all", search: "x" },
+      { assignedToMe: true, state: "all", search: "x", onlyProviders: ["github", "jira"] },
       { refresh: true },
     );
   });

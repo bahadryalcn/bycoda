@@ -65,6 +65,7 @@ import {
 } from "./settings";
 import { ALT, IS_LINUX, IS_MAC, MOD, SHIFT } from "../../../platform/tauri/platform";
 import { NOTES_PANEL_COMMAND } from "../../notes/notesPanel";
+import { saveExperimentalFeature } from "./experimentalFeatures";
 
 const MODEL_CONTROLS_KEY = "bycoda.modelControls";
 const LEGACY_EFFORT_VISIBLE_KEY = "bycoda.composerEffortVisible";
@@ -785,6 +786,17 @@ describe("settings navigation", () => {
     ).toBe(true);
   });
 
+  it.each(["devices", "sharing", "network", "computers", "bilgisayar"])(
+    "finds Devices & sharing when searching for %s",
+    (query) => {
+      expect(searchSettings(query)).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ section: "connections", sectionLabel: "Devices & sharing" }),
+        ]),
+      );
+    },
+  );
+
   it("lists each main destination under exactly one settings area", () => {
     const groups = settingsSectionsByGroup();
     expect(groups.map((group) => group.id)).toEqual([
@@ -800,8 +812,8 @@ describe("settings navigation", () => {
     ]);
     expect(groups[0]?.sections.map((section) => section.id)).toEqual(["account"]);
     const ids = groups.flatMap((group) => group.sections.map((section) => section.id));
-    expect(ids).toHaveLength(24);
-    expect(new Set(ids).size).toBe(24);
+    expect(ids).toHaveLength(25);
+    expect(new Set(ids).size).toBe(25);
     expect([...ids].sort()).toEqual(SETTINGS_SECTIONS.map((section) => section.id).sort());
     for (const group of groups) {
       expect(group.sections.every((section) => section.group === group.id)).toBe(true);
@@ -847,7 +859,13 @@ describe("settings navigation", () => {
     const byGroup = Object.fromEntries(
       settingsSectionsByGroup().map((group) => [group.id, group.sections.map((s) => s.id)]),
     );
-    expect(byGroup.app).toEqual(["general", "appearance", "keybindings", "archive"]);
+    expect(byGroup.app).toEqual([
+      "general",
+      "appearance",
+      "keybindings",
+      "archive",
+      "experimental",
+    ]);
     expect(byGroup.conversation).toEqual(["chat", "voice", "dictation", "notifications"]);
     expect(byGroup.models).toEqual(["providers", "decisionModels", "usage"]);
     expect(byGroup.tools).toEqual(["skills", "mcp", "tools"]);
@@ -862,6 +880,33 @@ describe("settings navigation", () => {
     for (const entry of SETTINGS_INDEX) {
       expect(sections.has(entry.section), entry.id).toBe(true);
     }
+  });
+
+  it("routes experimental providers to Experimentals while disabled and to Services once enabled", () => {
+    mockLocalStorage();
+    expect(settingsSectionForAnchor("integrations", "gitlab")).toBe("experimental");
+    expect(settingsSectionForAnchor("integrations", "slack")).toBe("experimental");
+    expect(settingsSectionForAnchor("workspace", "workspace-social")).toBe("experimental");
+    expect(
+      searchSettings("GitLab").some(
+        (result) => result.section === "integrations" && result.settingId === "gitlab",
+      ),
+    ).toBe(false);
+    expect(
+      searchSettings("GitLab").some(
+        (result) =>
+          result.section === "experimental" && result.settingId === "experimental-inbox-gitlab",
+      ),
+    ).toBe(true);
+
+    saveExperimentalFeature("inbox-gitlab", true);
+    expect(settingsSectionForAnchor("integrations", "gitlab")).toBe("integrations");
+    expect(
+      searchSettings("GitLab").some(
+        (result) => result.section === "integrations" && result.settingId === "gitlab",
+      ),
+    ).toBe(true);
+    saveExperimentalFeature("inbox-gitlab", false);
   });
 
   it.each([

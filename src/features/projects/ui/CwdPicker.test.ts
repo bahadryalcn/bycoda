@@ -107,7 +107,7 @@ it.each([
     const trigger = host.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
     await act(async () => trigger.click());
     const row = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
-      (node) => node !== trigger && node.textContent?.includes("No project"),
+      (node) => node !== trigger && node.textContent?.includes("Standalone chats"),
     );
     expect(!!row).toBe(offered);
     if (row) await act(async () => row.click());

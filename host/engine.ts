@@ -131,6 +131,9 @@ import {
   startHandoffDelivery,
 } from "../src/features/sessions/model/handoff";
 import { isVisionImage } from "../src/features/sessions/model/attachmentPrompt";
+import { stripAttachmentTokens } from "../src/features/sessions/model/attachmentTokens";
+import { hostModelRoutingService } from "./model-routing/runtime";
+import { readModelRouting } from "./model-routing/storage";
 import { usageLimitAfterTargetChange } from "../src/features/sessions/model/usageLimit";
 import { LeaseHeldError } from "./execution/lease-held";
 import { HostDomainRefusalError, refuseHost } from "./domains/context";
@@ -1027,6 +1030,8 @@ export class HostEngine {
   private recoveryWork = new Map<string, Promise<void>>();
   /** File-history captures of turns that already settled; shutdown waits for them. */
   private fileHistoryCaptures = new Set<Promise<unknown>>();
+  /** Pending first-turn title routing lookups; shutdown waits before closing SQL. */
+  private titleRoutingWork = new Set<Promise<void>>();
   /** Warm lightweight providers still belong to this engine and drain at shutdown. */
   private retainedProviders = new Map<string, Set<HostProvider>>();
   /** Original turn receipts retained for an explicit Host-to-desktop transfer. */
@@ -1226,7 +1231,10 @@ export class HostEngine {
         (role) => this.runtimeToolCapabilities?.(session, role) ?? Promise.resolve({}),
       ),
       bykitRole
-        ? bykitHint(this.store, undefined, undefined, undefined, { role: bykitRole })
+        ? bykitHint(this.store, undefined, undefined, undefined, {
+            role: bykitRole,
+            harness: session.harness,
+          })
         : Promise.resolve(""),
       child ? Promise.resolve("") : Promise.resolve(this.ownerInstructions?.() ?? ""),
     ]);
@@ -4020,9 +4028,11 @@ export class HostEngine {
                       nativeCommand,
                     );
                     if (firstTurn && command.type === "send") {
+                      const cleanedTitleText =
+                        stripAttachmentTokens(titleText, attachments).trim() || titleText;
                       this.generateFirstTurnNames(
                         current,
-                        titleText,
+                        cleanedTitleText,
                         placeholderTitle && !givenTitle,
                       );
                     }
@@ -5489,6 +5499,7 @@ export class HostEngine {
     provider: HostProvider,
     effect: (context: HarnessOperationContext) => Promise<T>,
     apply: (result: T) => Promise<void>,
+    harness: RemoteProvider = value.session.harness,
   ): void {
     if (this.closing) return;
     const parentId = value.session.id;
@@ -5500,7 +5511,7 @@ export class HostEngine {
     try {
       hostRun = this.runWriters.reserve({
         owner,
-        sessionId: `host.text.${value.session.harness}`,
+        sessionId: `host.text.${harness}`,
         runId: randomUUID(),
         auxiliary: true,
         authorityGeneration: generation,
@@ -5534,10 +5545,7 @@ export class HostEngine {
       let failure: unknown;
       let result: T | undefined;
       try {
-        await activity.start(
-          () => this.executionActivity(value, "provider"),
-          value.session.harness,
-        );
+        await activity.start(() => this.executionActivity(value, "provider"), harness);
         if (!this.closing) {
           executed = true;
           result = await effect(context);
@@ -5587,56 +5595,125 @@ export class HostEngine {
     void work.catch((error) => console.debug("[bycoda] retained provider hint", error));
   }
 
+  private async resolveFirstTurnTitleTarget(value: HostSession): Promise<
+    | {
+        harness: RemoteProvider;
+        provider: HostProvider;
+        model?: string;
+        modelSettings?: Record<string, string>;
+        providerAccountId?: string;
+      }
+    | undefined
+  > {
+    if (this.closing) return undefined;
+    try {
+      const routing = await readModelRouting(this.store);
+      if (this.closing) return undefined;
+      if (routing.roles["text.title"]) {
+        const resolution = await hostModelRoutingService(this.store).resolve({
+          role: "text.title",
+        });
+        if (this.closing) return undefined;
+        if (resolution.ok) {
+          const routedHarness = resolution.target.harness as RemoteProvider;
+          const routedProvider = this.providers[routedHarness];
+          if (routedProvider?.generateTitle) {
+            return {
+              harness: routedHarness,
+              provider: routedProvider,
+              model: resolution.target.model,
+              modelSettings: resolution.target.modelSettings,
+              providerAccountId: resolution.target.providerAccountId,
+            };
+          }
+        }
+      }
+    } catch (error) {
+      console.debug("[bycoda] title model routing fallback", error);
+    }
+    const fallback = this.providers[value.session.harness];
+    if (!fallback?.generateTitle) return undefined;
+    return {
+      harness: value.session.harness,
+      provider: fallback,
+      providerAccountId: value.session.providerAccountId,
+    };
+  }
+
   private generateFirstTurnNames(
     value: HostSession,
     message: string,
     generateTitle: boolean,
   ): void {
     const provider = this.provider(value.session.harness);
-    const { id, cwd, harness, title } = value.session;
-    if (generateTitle && provider.generateTitle) {
-      const generate = provider.generateTitle;
-      this.backgroundProviderWork(
-        value,
-        provider,
-        async (operationContext) => {
-          const workspace = await this.managedWorkspace(value);
-          await this.store.assertAuthority(id, value.authorityGeneration);
-          await this.runWriters.setExecutionCwd(operationContext.hostRun!, workspace?.path ?? cwd);
-          if (this.closing) return null;
-          return await generate.call(provider, {
-            sessionId: id,
-            cwd: workspace?.path ?? cwd,
-            message,
-            providerAccountId: value.session.providerAccountId,
-            operationContext,
-          });
-        },
-        async (generated) => {
-          if (this.closing || !generated) return;
-          return this.sessionScope(id, async () => {
-            if (this.closing) return;
+    const { id, cwd, title } = value.session;
+    if (generateTitle) {
+      const runTitle = (target: {
+        harness: RemoteProvider;
+        provider: HostProvider;
+        model?: string;
+        modelSettings?: Record<string, string>;
+        providerAccountId?: string;
+      }) => {
+        const generate = target.provider.generateTitle;
+        if (!generate || this.closing) return;
+        this.backgroundProviderWork(
+          value,
+          target.provider,
+          async (operationContext) => {
+            const workspace = await this.managedWorkspace(value);
             await this.store.assertAuthority(id, value.authorityGeneration);
-            if (this.rewinding.has(id)) return;
-            await this.flush(id);
-            const current = await this.store.session(id);
-            await this.managedWorkspace(current);
-            if (current.session.title !== title) return;
-            const saved = await this.save(
-              {
-                ...current,
-                session: {
-                  ...current.session,
-                  title: formatSessionTitle(harness, generated.title),
-                },
-              },
-              { type: "session.generatedTitle" },
+            await this.runWriters.setExecutionCwd(
+              operationContext.hostRun!,
+              workspace?.path ?? cwd,
             );
-            const live = this.live.get(id);
-            if (live) live.value = saved;
-          });
-        },
-      );
+            if (this.closing) return null;
+            return await generate.call(target.provider, {
+              sessionId: id,
+              cwd: workspace?.path ?? cwd,
+              message,
+              ...(target.model ? { model: target.model } : {}),
+              ...(target.modelSettings ? { modelSettings: target.modelSettings } : {}),
+              providerAccountId: target.providerAccountId,
+              operationContext,
+            });
+          },
+          async (generated) => {
+            if (this.closing || !generated) return;
+            return this.sessionScope(id, async () => {
+              if (this.closing) return;
+              await this.store.assertAuthority(id, value.authorityGeneration);
+              if (this.rewinding.has(id)) return;
+              await this.flush(id);
+              const current = await this.store.session(id);
+              await this.managedWorkspace(current);
+              if (current.session.title !== title) return;
+              const saved = await this.save(
+                {
+                  ...current,
+                  session: {
+                    ...current.session,
+                    title: formatSessionTitle(current.session.harness, generated.title),
+                  },
+                },
+                { type: "session.generatedTitle" },
+              );
+              const live = this.live.get(id);
+              if (live) live.value = saved;
+            });
+          },
+          target.harness,
+        );
+      };
+      const routingWork = this.resolveFirstTurnTitleTarget(value)
+        .then((target) => {
+          if (target) runTitle(target);
+        })
+        .catch((error) => console.debug("[bycoda] title routing failed", error))
+        .finally(() => {
+          this.titleRoutingWork.delete(routingWork);
+        });
+      this.titleRoutingWork.add(routingWork);
     }
     const managedId = value.session.workspaceId;
     const renameManaged = this.managedTurns?.renameBranch?.bind(this.managedTurns);
@@ -6946,6 +7023,7 @@ export class HostEngine {
     );
     await join(originals.map(([, active]) => active.done));
     await join([...this.fileHistoryCaptures]);
+    await join([...this.titleRoutingWork]);
     await join(this.recoveryWork.values());
     await join([this.operations.drain()]);
     await join([this.providerActivities.drain()]);

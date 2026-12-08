@@ -139,3 +139,28 @@ it("prunes an anchor without a selection and clears contextual selection when th
   expect(selection.contextSelection).toBe(false);
   expect(selection.selectedOrderedIds).toEqual([]);
 });
+
+it("keeps adding to multi-selection on plain clicks once checkboxes are visible", () => {
+  const all = ["a", "b", "c"];
+  const plain = { shiftKey: false, ctrlKey: false, metaKey: false };
+  act(() => root.render(createElement(Probe, { ids: all, keyText: all.join(",") })));
+  act(() => selection.clear());
+  act(() => {
+    selection.select("a", { ...plain, ctrlKey: true }, all);
+  });
+  expect(selection.selectedOrderedIds).toEqual(["a"]);
+  // Plain click while selection checkboxes are visible adds "b" instead of wiping "a".
+  act(() => {
+    selection.select("b", plain, all);
+  });
+  expect(selection.selectedOrderedIds).toEqual(["a", "b"]);
+  // Clicking "a" again unchecks it; unchecking the last item clears selection.
+  act(() => {
+    selection.select("a", plain, all);
+  });
+  expect(selection.selectedOrderedIds).toEqual(["b"]);
+  act(() => {
+    selection.select("b", plain, all);
+  });
+  expect(selection.selectedOrderedIds).toEqual([]);
+});

@@ -3,7 +3,13 @@ import { numberFormat } from "./numberFormat";
 import english from "./en-overrides.json";
 import { NATIVE_LABEL_KEYS } from "./nativeLabelKeys";
 
-import { isLocale, resolveLocale, type Locale, type LanguagePreference } from "./languages";
+import {
+  isLocale,
+  localeDirection,
+  resolveLocale,
+  type Locale,
+  type LanguagePreference,
+} from "./languages";
 export { LANGUAGES, isLocale, resolveLocale } from "./languages";
 export type { Locale, LanguagePreference } from "./languages";
 export const LANGUAGE_STORAGE_KEY = "bycoda.language";
@@ -41,11 +47,58 @@ const loaders: Record<Exclude<Locale, "en">, () => Promise<{ default: Catalog }>
   es: async () => ({
     default: JSON.parse((await import("./locales/es.json?raw")).default) as Catalog,
   }),
+  "es-419": async () => {
+    const [base, regional] = await Promise.all([
+      loadCatalog("es"),
+      import("./locales/es-419.json?raw"),
+    ]);
+    return { default: { ...base, ...JSON.parse(regional.default) } };
+  },
   pt: async () => ({
     default: JSON.parse((await import("./locales/pt.json?raw")).default) as Catalog,
   }),
+  "pt-BR": async () => {
+    const [base, regional] = await Promise.all([
+      loadCatalog("pt"),
+      import("./locales/pt-BR.json?raw"),
+    ]);
+    return { default: { ...base, ...JSON.parse(regional.default) } };
+  },
   "zh-CN": async () => ({
     default: JSON.parse((await import("./locales/zh-CN.json?raw")).default) as Catalog,
+  }),
+  "zh-Hant": async () => ({
+    default: JSON.parse((await import("./locales/zh-Hant.json?raw")).default) as Catalog,
+  }),
+  pl: async () => ({
+    default: JSON.parse((await import("./locales/pl.json?raw")).default) as Catalog,
+  }),
+  hi: async () => ({
+    default: JSON.parse((await import("./locales/hi.json?raw")).default) as Catalog,
+  }),
+  it: async () => ({
+    default: JSON.parse((await import("./locales/it.json?raw")).default) as Catalog,
+  }),
+  id: async () => ({
+    default: JSON.parse((await import("./locales/id.json?raw")).default) as Catalog,
+  }),
+  ar: async () => ({
+    default: JSON.parse((await import("./locales/ar.json?raw")).default) as Catalog,
+  }),
+  vi: async () => ({
+    default: JSON.parse((await import("./locales/vi.json?raw")).default) as Catalog,
+  }),
+  uk: async () => ({
+    default: JSON.parse((await import("./locales/uk.json?raw")).default) as Catalog,
+  }),
+  ru: async () => ({
+    default: JSON.parse((await import("./locales/ru.json?raw")).default) as Catalog,
+  }),
+  ko: async () => ({
+    default: JSON.parse((await import("./locales/ko.json?raw")).default) as Catalog,
+  }),
+  nl: async () => ({
+    default: JSON.parse((await import("./locales/nl.json?raw")).default) as Catalog,
   }),
   ja: async () => ({
     default: JSON.parse((await import("./locales/ja.json?raw")).default) as Catalog,
@@ -101,7 +154,7 @@ function notify() {
   searchLocale = undefined;
   if (typeof document !== "undefined") {
     document.documentElement.lang = locale;
-    document.documentElement.dir = "ltr";
+    document.documentElement.dir = localeDirection(locale);
   }
   for (const listener of listeners) listener();
   if (

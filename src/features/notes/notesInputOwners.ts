@@ -542,7 +542,7 @@ export class NoteInputOwner {
     const tracked =
       snapshot.inputKind === "codemirror" && typeof snapshot.textBytes === "number"
         ? snapshot.textBytes
-        : snapshot.inputKind === "preview-range"
+        : snapshot.inputKind === "preview-range" || snapshot.inputKind === "wysiwyg-document"
           ? [sourceSize, previousSourceSize].find((sized) => sized?.text === text)?.bytes
           : undefined;
     const bytes = tracked ?? privateEncoder.encode(text).byteLength;

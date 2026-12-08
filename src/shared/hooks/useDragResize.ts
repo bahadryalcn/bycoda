@@ -105,13 +105,18 @@ export function useDragResize({
 
   // Shared `Sash` wiring: the Sash reports signed deltas; this hook owns the width.
   const sashStart = useRef<number | null>(null);
-  const sign = direction === "left" ? -1 : 1;
+  const sashSign = useRef(1);
   const onResizeStart = () => {
     sashStart.current = widthRef.current;
+    const rtl =
+      axis === "horizontal" &&
+      paneRef.current &&
+      getComputedStyle(paneRef.current).direction === "rtl";
+    sashSign.current = (direction === "left" ? -1 : 1) * (rtl ? -1 : 1);
   };
   const onResize = (delta: number) => {
     const base = sashStart.current ?? widthRef.current;
-    apply(clamp(base + delta * sign));
+    apply(clamp(base + delta * sashSign.current));
   };
   const onResizeEnd = (delta: number, info: SashEndInfo) => {
     const base = sashStart.current;
@@ -122,7 +127,7 @@ export function useDragResize({
     }
     const threshold = collapseBelowRef.current;
     if (!info.keyboard && base !== null && threshold !== undefined && onCollapseRef.current) {
-      if (base + delta * sign < threshold) {
+      if (base + delta * sashSign.current < threshold) {
         apply(base);
         onCollapseRef.current();
         return;

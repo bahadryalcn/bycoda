@@ -953,6 +953,46 @@ describe("harness registry", () => {
     );
   });
 
+  it("pauses the inactivity watchdog while a tool call is still running", async () => {
+    vi.useFakeTimers();
+    let emit!: (event: HarnessEvent) => void;
+    let finish!: () => void;
+    const sendTurn = vi.fn((input: SendTurnInput) => {
+      emit = input.onEvent;
+      return new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    });
+    registerHarness(stub("claude", { sendTurn }));
+    const onEvent = vi.fn();
+    const turn = sendHarnessTurn({
+      harness: "claude",
+      sessionId: "tool-turn",
+      cwd: "/tmp",
+      model: "claude:test",
+      runtimeMode: "supervised",
+      text: "run long command",
+      onEvent,
+    });
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    emit({ type: "tool.started", callId: "c1", title: "Benchmark", kind: "execute" });
+    await vi.advanceTimersByTimeAsync(TURN_INACTIVITY_WARNING_MS * 3);
+    expect(
+      onEvent.mock.calls
+        .map(([event]) => event as HarnessEvent)
+        .filter((event) => event.type === "status" && event.key === TURN_INACTIVITY_STATUS_KEY),
+    ).toEqual([]);
+    emit({ type: "tool.updated", callId: "c1", status: "completed" });
+    await vi.advanceTimersByTimeAsync(TURN_INACTIVITY_WARNING_MS);
+    expect(
+      onEvent.mock.calls
+        .map(([event]) => event as HarnessEvent)
+        .filter((event) => event.type === "status" && event.key === TURN_INACTIVITY_STATUS_KEY),
+    ).toHaveLength(1);
+    finish();
+    await turn;
+  });
+
   it("does not count silence while the turn waits on the user", async () => {
     vi.useFakeTimers();
     let emit!: (event: HarnessEvent) => void;

@@ -35,7 +35,11 @@ import {
   type ReactNode,
 } from "react";
 import { Portal } from "../../../shared/ui/Portal";
-import { useTitleBarActionsSlot } from "../../../app/shell/TitleBarActionsSlot";
+import {
+  setTitleBarOverflowMenu,
+  useTitleBarActionsSlot,
+  useTitleBarControlsSlot,
+} from "../../../app/shell/TitleBarActionsSlot";
 import { Composer } from "./Composer";
 import { DeliveryProgressNotice } from "./DeliveryProgressNotice";
 import { RewoundHistoryDisclosure } from "./RewoundHistoryDisclosure";
@@ -159,6 +163,7 @@ import { PooledTranscript, type TranscriptPool } from "./TranscriptPool";
 import { branchBlockedReason as branchBlockedReasonOf } from "../model/conversationBranch";
 import type { TranscriptBranch } from "./transcriptBranchContext";
 import { syncPaneBackground } from "../../../shared/lib/paneBackground";
+import { observeResize } from "../../../shared/lib/observeResize";
 import {
   clearTranscriptJump,
   peekTranscriptJump,
@@ -1290,6 +1295,28 @@ const LocalSessionPane = memo(function LocalSessionPane({
     blocked: !!session.pendingQuestion || editingLastTurn || btw.open,
   });
   useComposerReadingMotion(composerDockedRef, dockComposer, composerReading);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep --transcript-dock-clearance synced with the floating composer dock's ResizeObserver.
+  useEffect(() => {
+    const scope = transcriptScope.current;
+    if (!scope) return;
+    const dock = dockComposer ? composerDockedRef.current : null;
+    if (!dock) {
+      scope.style.removeProperty("--transcript-dock-clearance");
+      return;
+    }
+    const sync = (height: number) => {
+      scope.style.setProperty("--transcript-dock-clearance", `${Math.ceil(height)}px`);
+    };
+    sync(dock.getBoundingClientRect().height);
+    const stop = observeResize(dock, (entry) => {
+      const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+      sync(height);
+    });
+    return () => {
+      stop();
+      scope.style.removeProperty("--transcript-dock-clearance");
+    };
+  }, [dockComposer, composerDockedRef]);
   // Typing never re-renders this pane: the hook commits only presence and the consumed
   // seed, and hands the latest text to the closure snapshot on demand.
   const {
@@ -2092,6 +2119,15 @@ const LocalSessionPane = memo(function LocalSessionPane({
     paneHeaderSurface.className,
   );
   const titleBarSlot = useTitleBarActionsSlot();
+  const titleBarControlsSlot = useTitleBarControlsSlot();
+  const mergeOverflowIntoTitleBar = Boolean(
+    !hasPaneHeader &&
+    !embedded &&
+    !hideSessionToolbar &&
+    visible &&
+    titleBarSlot &&
+    titleBarControlsSlot,
+  );
   const notesShortcut = useKeybindingShortcut(NOTES_PANEL_COMMAND);
   const closeShortcut = useKeybindingShortcut("Pane: Close");
   const lifecycle = useSessionLifecycleActions({
@@ -2146,6 +2182,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
       shortcutsEnabled={focused}
       additionalItems={paneActions}
       overflowItems={overflowActions}
+      onOverflowMenu={
+        mergeOverflowIntoTitleBar ? (read) => setTitleBarOverflowMenu(session.id, read) : undefined
+      }
       trailing={
         hasPaneHeader ? (
           <Button
@@ -2582,8 +2621,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
                 )}
               </ReadHostTranscript>
               {showJumpToBottom ? (
-                // z-30: in-pane overlay above the transcript; no in-pane layer scale exists, so the literal stays.
-                <div className="pointer-events-none absolute inset-x-0 bottom-2 z-(--layer-pane-sheet) flex justify-center">
+                // z-30: in-pane overlay above the transcript; sits above the floating composer dock.
+                <div className="session-jump-to-bottom pointer-events-none absolute inset-x-0 z-(--layer-pane-sheet) flex justify-center">
                   <Button
                     className="pointer-events-auto"
                     variant="secondary"

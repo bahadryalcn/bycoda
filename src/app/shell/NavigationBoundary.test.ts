@@ -131,10 +131,10 @@ it("localizes the route name in the loading header and copy", async () => {
       ),
     );
     await act(async () => vi.advanceTimersByTimeAsync(550));
-    expect(container.querySelector("h1")!.textContent).toBe("İş");
+    expect(container.querySelector("h1")!.textContent).toBe("İş Akışları");
     expect(container.textContent).toContain("Yükleniyor…");
     expect(container.textContent).not.toContain("Loading…");
-    expect(container.textContent).not.toContain("Work");
+    expect(container.textContent).not.toContain("Workflows");
   } finally {
     await setLanguagePreference("en");
   }
@@ -160,7 +160,7 @@ it("names the routed screen with its one h1 and keeps inner titles below it", as
     ),
   );
   expect(container.querySelectorAll("h1")).toHaveLength(1);
-  expect(container.querySelector("h1")!.textContent).toBe("Work");
+  expect(container.querySelector("h1")!.textContent).toBe("Workflows");
   expect([...container.querySelectorAll("h2,h3,h4")].map((node) => node.tagName)).toEqual([
     "H2",
     "H2",

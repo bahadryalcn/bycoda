@@ -110,16 +110,7 @@ impl NativeServiceChannel {
     ) -> Arc<Self> {
         let caller = state
             .native_service_ws
-            .capture_service(
-                account_routes::native_route(
-                    &machine.id,
-                    &machine.environment_id,
-                    &machine.endpoint,
-                    &machine.token,
-                    &ws_fingerprint(&machine),
-                )
-                .unwrap(),
-            )
+            .capture_service(account_routes::native_route(&machine, &machine.endpoint).unwrap())
             .unwrap();
         Arc::new(Self {
             selection: Some(Selection {
@@ -176,14 +167,8 @@ impl NativeServiceChannel {
             let caller = state
                 .native_service_ws
                 .capture_service(
-                    account_routes::native_route(
-                        &machine.id,
-                        &machine.environment_id,
-                        &machine.endpoint,
-                        &machine.token,
-                        &ws_fingerprint(&machine),
-                    )
-                    .map_err(native_ws_failure)?,
+                    account_routes::native_route(&machine, &machine.endpoint)
+                        .map_err(native_ws_failure)?,
                 )
                 .map_err(native_ws_failure)?;
             (
@@ -213,14 +198,16 @@ impl NativeServiceChannel {
         let descriptor = match deadline {
             Some(deadline) => rpc_until(
                 &machine.endpoint,
+                machine.route_pin(&machine.endpoint),
                 &machine.token,
                 Some(&machine.environment_id),
                 "environment.describe",
                 json!({}),
                 deadline,
             )?,
-            None => rpc(
+            None => rpc_with_pin(
                 &machine.endpoint,
+                machine.route_pin(&machine.endpoint),
                 &machine.token,
                 Some(&machine.environment_id),
                 "environment.describe",
@@ -322,14 +309,8 @@ impl NativeServiceChannel {
             state
                 .native_service_ws
                 .capture_peer_service(
-                    account_routes::native_route(
-                        &selection.machine.id,
-                        &selection.machine.environment_id,
-                        &selection.endpoint,
-                        &selection.machine.token,
-                        &ws_fingerprint(&selection.machine),
-                    )
-                    .map_err(native_ws_failure)?,
+                    account_routes::native_route(&selection.machine, &selection.endpoint)
+                        .map_err(native_ws_failure)?,
                 )
                 .map_err(native_ws_failure)?
         };
@@ -345,8 +326,9 @@ impl NativeServiceChannel {
             .selection
             .as_ref()
             .ok_or("Social authority unavailable")?;
-        let descriptor = rpc(
+        let descriptor = rpc_with_pin(
             &selection.endpoint,
+            selection.machine.route_pin(&selection.endpoint),
             &selection.machine.token,
             Some(&selection.machine.environment_id),
             "environment.describe",
@@ -562,6 +544,7 @@ impl NativeServiceChannel {
             .ok_or("Native helper fixture cannot perform RPC")?;
         let value = rpc_until(
             &selection.endpoint,
+            selection.machine.route_pin(&selection.endpoint),
             &selection.machine.token,
             Some(&selection.machine.environment_id),
             legacy_method(method, wire),
@@ -714,6 +697,7 @@ impl NativeServiceChannel {
             .ok_or("Native helper profile is unavailable")?;
         let value = rpc_until(
             &selection.endpoint,
+            selection.machine.route_pin(&selection.endpoint),
             &selection.machine.token,
             Some(&selection.machine.environment_id),
             method,
@@ -733,7 +717,7 @@ impl NativeServiceChannel {
         let broker = crate::host_ws::native_profile::NativeProfileBroker::default();
         let caller = broker
             .capture_service(
-                account_routes::native_route(
+                NativeRoute::new(
                     "fixture",
                     "fixture-environment",
                     "http://127.0.0.1:3774",
@@ -876,20 +860,12 @@ mod tests {
                 ssh: None,
                 local_host: true,
                 proof_seed: None,
+                tls_ca_pin: None,
             };
             write(&path, std::slice::from_ref(&machine)).unwrap();
             let broker = NativeProfileBroker::default();
             let caller = broker
-                .capture_service(
-                    account_routes::native_route(
-                        &machine.id,
-                        &machine.environment_id,
-                        &endpoint,
-                        &machine.token,
-                        "fixture-principal",
-                    )
-                    .unwrap(),
-                )
+                .capture_service(account_routes::native_route(&machine, &endpoint).unwrap())
                 .unwrap();
             let channel = Arc::new(NativeServiceChannel {
                 selection: Some(Selection {

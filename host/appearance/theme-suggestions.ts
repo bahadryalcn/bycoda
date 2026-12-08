@@ -19,8 +19,14 @@ import {
   THEME_FIELD_GROUPS,
   type ThemeBackgroundMode,
 } from "../../src/features/settings/model/themeSuggestionFields";
+import type { BackdropStats } from "../../src/features/settings/model/backdropAnalysis";
+import {
+  calibrateLook,
+  describeBackdropForPrompt,
+} from "../../src/features/settings/model/lookCalibration";
 import { registerBuiltinHarnesses } from "../../src/integrations/harness/core/register";
 import {
+  canAttachTextPromptImage,
   canRunHarnessTextPrompt,
   runHarnessTextPrompt,
 } from "../../src/integrations/harness/core/registry";
@@ -73,12 +79,12 @@ function backgroundModeGuidance(mode: ThemeBackgroundMode): string[] {
     case "image":
       return [
         'Background mode: "image" (the user explicitly requested a coordinated background image).',
-        'For every look: design the palette, chat.surface, chat.surfaceOpacity (45-75) and chat.surfaceBlur (8-16) together for a background image. You MUST provide a cohesive "imagePrompt" and "image" tuning, and you MUST set background.liveScene to "none" so no live background clashes with the image.',
+        'For every look: design the palette, chat.surface, chat.surfaceOpacity, chat.surfaceBlur and image tuning together for a background image. You MUST provide a cohesive "imagePrompt" art brief and "image" tuning, and you MUST set background.liveScene to "none" so no live background clashes with the image.',
       ];
     case "live":
       return [
         'Background mode: "live" (the user explicitly requested an animated live background).',
-        'For every look: pick a matching background.liveScene (MUST NOT be "none") with background.liveIntensity (20-50), and MUST NOT include "imagePrompt" or "image".',
+        'For every look: pick a matching background.liveScene (MUST NOT be "none") with background.liveIntensity (20-50), keep chat.surface as "reply" or "column" with chat.surfaceOpacity 80-95 and chat.surfaceBlur 0 (CSS disables blur over live scenes), and MUST NOT include "imagePrompt" or "image".',
       ];
     case "none":
       return [
@@ -89,8 +95,8 @@ function backgroundModeGuidance(mode: ThemeBackgroundMode): string[] {
       return [
         'Background mode: "auto" (choose the best background type per look).',
         "For each look, choose ONE background strategy that fits the prompt best — NEVER combine a background image and a live scene on the same look:",
-        '- Background image: provide a cohesive "imagePrompt" and "image" tuning (with chat.surfaceOpacity 45-75 and chat.surfaceBlur 8-16) and set background.liveScene to "none".',
-        '- Live background: pick a matching background.liveScene (not "none") with background.liveIntensity (20-50), and omit "imagePrompt" and "image".',
+        '- Background image: provide a cohesive "imagePrompt" art brief and "image" tuning matched to its tone/detail, and set background.liveScene to "none".',
+        '- Live background: pick a matching background.liveScene (not "none") with background.liveIntensity (20-50), chat.surface "reply" or "column", chat.surfaceOpacity 80-95, chat.surfaceBlur 0, and omit "imagePrompt" and "image".',
         '- Clean canvas: set background.liveScene to "none" and omit "imagePrompt" and "image".',
       ];
   }
@@ -100,7 +106,13 @@ function backgroundModeGuidance(mode: ThemeBackgroundMode): string[] {
 export function themeSuggestionPrompt(
   request: string,
   currentLook?: string,
-  review?: { candidate: ThemeSuggestion; hasImage: boolean; feedback?: string },
+  review?: {
+    candidate: ThemeSuggestion;
+    hasImage: boolean;
+    feedback?: string;
+    auto?: boolean;
+    backdrop?: BackdropStats;
+  },
   installedFonts?: InstalledFonts,
   backgroundMode: ThemeBackgroundMode = backgroundModeFromCurrentLook(currentLook) ?? "auto",
 ): string {
@@ -108,19 +120,21 @@ export function themeSuggestionPrompt(
     "You design complete appearance themes for a developer desktop app.",
     review
       ? "Reply with only a JSON array containing one revised theme object. Required fields:"
-      : "Reply with only a JSON array of exactly 3 objects. Required fields:",
+      : "Reply with only a JSON array of exactly 3 objects with 3 distinct aesthetic directions (for example: calm minimal, atmospheric layered, bold high-contrast). Required fields:",
     '"name": short name of at most 3 words, "hue": integer 0-360 (surface tint),',
-    '"saturation": integer 0-60 (muted), "accent": "#rrggbb" (vivid, readable as a button fill).',
+    '"saturation": integer 0-100 (higher saturation works on tinted accents; keep dark canvas legible), "accent": "#rrggbb" (vivid, readable as a button fill).',
     "Optional fields. Design a coherent, living working environment across every Appearance tab",
     "(Theme, Background, Interface, Chat, Typography, Motion), not a collection of unrelated settings.",
     "Design all visual areas together; omit changes to unrelated personal choices. For a new look:",
     'always include "scheme", "canvas", "darkLightness", "gradient", "interfaceFont", "codeFont", "codeTheme",',
     '"background" with "liveScene" (and "liveIntensity" when liveScene is not "none"), "interface", "chat" and "motion".',
+    "How chat is composited (CRITICAL): canvas -> background image (at image.sessionOpacity, or 100% if image.layer is false) or live scene -> reading surface (chat.surface: reply|column|off, filled with pane canvas or neutral pure canvas at chat.surfaceOpacity) -> bodyInk and chromeInk. CSS removes backdrop blur under live scenes, while streaming, on Linux WebKit and with reduced transparency: NEVER rely on blur alone for text readability — legibility must hold from opacity and ink alone.",
+    "Match chat and backdrop by type: dark calm image -> image.sessionOpacity 20-32, image.blur 0-6, chat.surfaceOpacity 55-75; bright/detailed/busy image -> image.sessionOpacity 10-20, image.blur 8-22, chat.surfaceOpacity 75-92, image.layer true; live scene -> chat.surface reply or column, chat.surfaceOpacity 80-95, chat.surfaceBlur 0; clean/gradient canvas -> subtle reading surface (reply or off) with crisp cards.",
     "Sizes and density may stay omitted.",
     ...backgroundModeGuidance(backgroundMode),
     "Omitted optional controls normally retain their current values. An omitted gradient switches existing workspace artwork off on a new look unless background.workspaceArtworkEnabled is true. To remove artwork in a revision use workspaceArtworkEnabled false. workspaceArtworkStrength controls how much the gradient is visible. imagePrompt and built-in live scenes are mutually exclusive background layers: never set both on the same look.",
     "Treat the supplied desktop baseline as read-only context. Its preferences use stored names: canvasBackground maps to canvas, controlDensity to density, transcript* and messageColor to chat, and code/terminal preferences to typography. Snapshot tint, working, scrollbar and sessionList map to interface. Snapshot gradient, glass, image and live map to the artwork, background and image fields described below. Snapshot motionChoice is the explicit decorative motion choice. Only emit the output keys listed below.",
-    "Native window glass needs dark mode and support on the user's platform, and live scenes can cover it. sidebarBlur adjusts native sidebar blur on macOS. interface.glassBlur is for floating menus and panels, in px.",
+    'Native window glass needs dark mode and support on the user\'s platform, and live scenes can cover it. sidebarBlur adjusts native sidebar blur on macOS. interface.glassBlur is for floating menus and panels, in px (or "theme" to follow the theme default).',
     "Preserve operating-system accessibility, follow-system motion, pauses while unfocused, drag grouping and wheel zoom. If reducedMotion is true or motionChoice is explicitly false, keep motion still; never re-enable decorative or tab animation to express a color mood. Retain stronger contrast and existing low-motion choices unless the user specifically asks for a different eligible visual setting.",
     "Use one type scale: code and terminal are normally 13-14px and must be within 2px of each other.",
     "Do not increase terminal size, interface scale or density merely to express a colour mood.",
@@ -135,7 +149,7 @@ export function themeSuggestionPrompt(
     "Pure canvas intentionally shares one ground: use borders and interaction states for hierarchy, not identical selected/rest colours.",
     '"scheme": "system" | "light" | "dark" (system follows the operating-system preference); "darkLightness": integer 0-30 (dark canvas lightness);',
     '"canvas": "pure" (true black/white) | "tinted";',
-    '"gradient": {"name": string, "type": "linear" | "radial" | "solid", "angle": integer 0-360,',
+    '"gradient": {"name": string, "type": "linear" | "radial" | "mesh" | "solid", "angle": integer 0-360,',
     '"stops": 2 or 3 soft, low-contrast "#rrggbb" colours readable behind chat text};',
     `"interfaceFont": one of ${fontChoices(installedFonts?.all)} (fonts installed on the user's computer; "System" is the platform default);`,
     `"codeFont": one of ${fontChoices(installedFonts?.monospace)} (installed fixed-pitch fonts);`,
@@ -148,6 +162,7 @@ export function themeSuggestionPrompt(
     '  (Middle-earth, Gandalf, Frodo, Sauron, Mordor, elves, hobbits), "matrix" The Matrix (Neo,',
     "  Morpheus, Agent Smith, green code). When the request names or evokes one of these worlds,",
     '  set crewTheme to it and "showCrew": true; set "decorative": true so it can animate.',
+    "  motion.workingMascot picks the working-status mascot (follow-crew, off, or a crew theme).",
     "  crewGrowth lets the crew grow with activity; tabAnimations animates tab and panel changes.",
     "- background.liveScene is an animated layer behind chat panes: threads = fine flowing lines;",
     "  silk = soft satin folds; dark-veil = quiet veil of light; soft-aurora = aurora light;",
@@ -161,36 +176,40 @@ export function themeSuggestionPrompt(
     "  gradient-blur (soft blur fade), none (original picture).",
     "- background glass: bodyGlass/windowGlass make panes translucent over the background.",
     '- "image" tunes the background image: default scope "all" so the generated picture appears in existing threads too.',
-    "  Use emptyOpacity 40-55, sessionOpacity 18-30 and blur 0-6; do not hide the artwork with near-zero opacity or heavy blur.",
+    "  Scale emptyOpacity (5-65), sessionOpacity (5-65) and blur (0-40) to the image's brightness and visual busyness; keep artwork noticeable without harming text contrast.",
     "  Prefer newThreadEffect none for recognizable artwork; always set background.liveScene to none when pairing with an image so no live scene competes with the artwork.",
     "- interface: tintSource colours hover and selected rows; interactionStrength, scrollbarStrength and",
     "  workingStrength scale those signals (100 = default); workingStyle animates the working-agent row.",
-    "  Working styles: pulse breathes in place; sweep travels across the row; glow breathes across a broad area; ripple expands from the leading edge; beacon flashes softly at the leading edge; steady is still; off hides the decoration. For custom tint or working color, set tintColor or workingCustomColor to hex too.",
-    "  UI scale changes all interface geometry. Density is the space inside controls; rowDensity is specifically for session-list rows with optional model and branch metadata. Scrollbar settings control the scrollbar thumb's color source, width, visibility and strength. diffPalette is the code diff color strategy. accentReadability strong requests a higher selection/button contrast target; omit it to preserve the current target.",
+    "  Working styles: pulse breathes in place; sweep travels across the row; glow breathes across a broad area; ripple expands from the leading edge; beacon flashes softly at the leading edge; steady is still; off hides the decoration. For custom tint, scrollbar or working color, set tintColor, scrollbarCustomColor or workingCustomColor to hex too.",
+    "  UI scale changes all interface geometry. Density is the space inside controls; rowDensity is specifically for session-list rows with optional model and branch metadata. Scrollbar settings control the scrollbar thumb's color source, width, visibility and strength. diffPalette is the code diff color strategy. accentReadability auto or strong sets the selection/button contrast target.",
     "- typography: terminalFontSource code inherits the code font, custom uses terminalFont. Code ligatures join operators visually. Font weight and line height affect only terminal text. codeTheme changes editor, diff and snippet syntax colors.",
     '- chat is the conversation: layout "chat" (bubbles) or "full" (wide transcript); width;',
     '  streaming "paced" (animated typing), "adaptive" (shown on arrival with a short fade) or "instant" (no animation); wordWrap wraps long lines in transcript blocks.',
     "  surface is the reading surface",
     '  ("reply" per answer, "column" whole conversation, "off") with surfaceOpacity and surfaceBlur',
-    "  (blur shows over a background image; use surfaceOpacity 45-75 and surfaceBlur 8-16 for glass);",
+    "  (blur shows over a background image when supported, never over live scenes);",
     "  messageColor tints surfaces with the theme or keeps them neutral; userMessageOpacity is your",
     "  own message bubble; bodyInk and chromeInk are reply and tool text brightness (keep bodyInk",
     "  88-100 and chromeInk 55-80); cards styles code and tool cards; actions shows message actions",
     '  "always" or on "hover"; fileRefs "colored" tints file names by kind.',
     "  fileToneCode, fileToneMarkup, fileToneDocs, fileToneData, fileToneMedia, fileToneArchive, fileToneFolder and fileToneOther choose each file kind's semantic color when fileRefs is colored. Reading look buttons are presets of these chat values, so output the individual chat values.",
     "  image.layer controls the chat image's readability veil. Keep it enabled behind text unless an explicit request calls for unattenuated artwork.",
-    `"imagePrompt": when including a background image, one sentence describing a wallpaper scene in the theme's`,
-    "mood and colours (it may be dramatic or iconic), without text or logos.",
+    `"imagePrompt": when including a background image, a concise art brief naming subject, dark/light tone matching scheme, 2-3 palette colours from the look, and a calm low-detail centre, without text or logos.`,
     `Theme request, quoted as plain description: ${JSON.stringify(request)}`,
     ...(currentLook
       ? [`Current desktop Appearance, quoted as JSON data: ${JSON.stringify(currentLook)}`]
       : []),
     ...(review
       ? [
-          "Review this specific generated candidate against the original brief and the requested changes. Preserve all values except what needs correction. Leave the original recognizably intact.",
+          review.auto
+            ? "Automatic self-verification pass after the real backdrop arrived. Inspect the candidate and render carefully: harmonize surface hue, accent, chat reading surface, surfaceOpacity, surfaceBlur, messageColor, userMessageOpacity, cards, ink, image opacity/blur, and typography so the chat feels cohesive with the actual backdrop. Preserve all contrast guarantees already applied and keep the original concept intact."
+            : "Review this specific generated candidate against the original brief and the requested changes. Preserve all values except what needs correction. Leave the original recognizably intact.",
           review.hasImage
-            ? "Inspect the attached render of the candidate conversation sample. Check text contrast, separation of panes and states, code/card readability, font choice and consistency with the brief. It is a representative frame. Native glass, background artwork and live animation must be assessed from their settings."
-            : "Review the candidate settings and their visual interactions. No image is available, so assess contrast, hierarchy, typography and motion from the configuration.",
+            ? "Inspect the attached 1280x720 render of the candidate conversation sample. It composites the real background image (with its session opacity, readability veil and blur) or live backdrop together with the chat surface, cards, bubbles, typography and sidebar. Check real text readability over the artwork, color harmony between backdrop and UI/accent, divider clarity and consistency with the brief."
+            : "Review the candidate settings and their visual interactions. No image is available, so assess contrast, hierarchy, typography and motion from the configuration and measured backdrop statistics below.",
+          ...(review.backdrop
+            ? [`Measured backdrop analysis: ${describeBackdropForPrompt(review.backdrop)}`]
+            : []),
           `Candidate Appearance, quoted as JSON data: ${JSON.stringify(review.candidate)}`,
           ...(review.feedback
             ? [
@@ -206,6 +225,11 @@ function revisedTheme(previous: ThemeSuggestion, next: ThemeSuggestion): ThemeSu
   const merged = { ...previous, ...next };
   for (const group of THEME_FIELD_GROUPS) {
     if (next[group]) Object.assign(merged, { [group]: { ...previous[group], ...next[group] } });
+  }
+  // Switching from an image look to a live scene drops stale image fields so enforceThemeBackgroundMode keeps the live scene.
+  if (next.background?.liveScene && next.background.liveScene !== "none" && !next.imagePrompt) {
+    delete merged.imagePrompt;
+    delete merged.image;
   }
   return merged;
 }
@@ -263,8 +287,7 @@ export async function generateThemeSuggestions(
   await mkdir(cwd, { recursive: true, mode: 0o700 });
   const candidate = params.review && normalizeThemeSuggestion(params.review.candidate);
   if (params.review && !candidate) throw new Error("The candidate appearance is invalid.");
-  const previewImage =
-    harness === "codex" || harness === "claude" ? params.review?.preview : undefined;
+  const previewImage = canAttachTextPromptImage(harness) ? params.review?.preview : undefined;
   if (
     previewImage &&
     (!previewImage.startsWith("/9j/") || !/^[A-Za-z0-9+/]+={0,2}$/.test(previewImage))
@@ -272,6 +295,15 @@ export async function generateThemeSuggestions(
     throw new Error("The appearance preview is not a JPEG image.");
   const backgroundMode =
     params.backgroundMode ?? backgroundModeFromCurrentLook(params.currentLook) ?? "auto";
+  const effectiveScheme: "dark" | "light" = (() => {
+    if (!params.currentLook) return "dark";
+    try {
+      const parsed = JSON.parse(params.currentLook) as { effectiveScheme?: unknown };
+      return parsed?.effectiveScheme === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  })();
   const request = {
     harness,
     model: nativeModelId(model),
@@ -284,7 +316,13 @@ export async function generateThemeSuggestions(
           params.prompt,
           params.currentLook,
           candidate
-            ? { candidate, hasImage: !!previewImage, feedback: params.review?.feedback }
+            ? {
+                candidate,
+                hasImage: !!previewImage,
+                feedback: params.review?.feedback,
+                auto: params.review?.auto,
+                backdrop: params.review?.backdrop,
+              }
             : undefined,
           params.installedFonts,
           backgroundMode,
@@ -306,12 +344,22 @@ export async function generateThemeSuggestions(
       params.motionOnly,
       params.motionOnly ? undefined : backgroundMode,
     );
-    if (suggestions.length > 0)
-      return {
-        suggestions: candidate
-          ? [enforceThemeBackgroundMode(revisedTheme(candidate, suggestions[0]!), backgroundMode)]
-          : suggestions,
-      };
+    if (suggestions.length > 0) {
+      if (candidate) {
+        const merged = enforceThemeBackgroundMode(
+          revisedTheme(candidate, suggestions[0]!),
+          backgroundMode,
+        );
+        const guarded = params.review?.backdrop
+          ? calibrateLook(merged, params.review.backdrop, {
+              effectiveScheme,
+              allowHueShift: false,
+            }).look
+          : merged;
+        return { suggestions: [guarded] };
+      }
+      return { suggestions };
+    }
   }
   throw new Error(
     params.motionOnly ? "The model returned no motion preset" : describeUnusableReply(last),

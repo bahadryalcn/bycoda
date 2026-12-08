@@ -3,6 +3,8 @@ import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatSessionTitle } from "../../features/sessions/model/session";
+import { loadSessionFolders } from "../../features/sessions/model/sessionFolders";
+import { toast } from "../../shared/ui/ToastRegion";
 import { Sidebar } from "./Sidebar";
 
 vi.mock("../../features/source-control/hooks/useProjectDiffStats", () => ({
@@ -79,6 +81,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => window.dispatchEvent(new Event("blur")));
   act(() => root.unmount());
+  toast.dismissAll();
   container.remove();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -143,11 +146,10 @@ describe("sidebar view tabs without dragging", () => {
   });
 });
 
-describe("session drag preview and gap", () => {
+describe("session drag chip and indicators", () => {
   function card(id: string) {
     return container.querySelector<HTMLElement>(`[data-session-card="${id}"]`)!;
   }
-  const item = (id: string) => card(id).closest("li")!;
   function pointer(target: EventTarget, type: string, x: number, y: number) {
     const event = new Event(type, { bubbles: true });
     Object.assign(event, {
@@ -164,8 +166,8 @@ describe("session drag preview and gap", () => {
   }
   // The list is measured from layout, which happy-dom does not have: give the scroller and the
   // dragged and target cards boxes (target card at y 100-140, dragged card 44px tall).
-  function startDrag(overId: string) {
-    const source = card("one");
+  function startDrag(overId: string, sourceId = "one") {
+    const source = card(sourceId);
     const over = card(overId);
     Object.assign(source, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
     vi.spyOn(source, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 44));
@@ -182,81 +184,166 @@ describe("session drag preview and gap", () => {
     return over;
   }
 
-  it("lifts a copy of the card, opens a gap instead of a line or badge, and clears on Escape", async () => {
+  it("shows a compact drag chip, draws before/after lines on reorderable rows, and clears on Escape", async () => {
+    props.sessions = [
+      { ...session("one"), pinned: true },
+      { ...session("two"), pinned: true },
+      session("three"),
+    ];
     await render();
-    startDrag("two");
-    expect(document.querySelectorAll(".pointer-drag-preview")).toHaveLength(1);
-    expect(document.querySelector(".pointer-drag-preview [data-session-card]")).toBeNull();
+    const over = startDrag("two");
+    expect(document.querySelectorAll(".pointer-drag-chip")).toHaveLength(1);
+    expect(document.querySelector(".pointer-drag-chip [data-session-card]")).toBeNull();
     expect(document.querySelector(".pointer-drop-hint")).toBeNull();
-    // Upper quarter of the target card: the gap opens above it and nothing is drawn on the card.
+    // Upper edge of a reorderable (pinned) target card draws a clean before line and opens a slot.
     pointer(window, "pointermove", 20, 104);
-    expect(item("two").style.getPropertyValue("padding-block-start")).toBe("44px");
-    expect(item("one").style.getPropertyValue("height")).toBe("0px");
-    expect(document.querySelector("[data-drop-indicator]")).toBeNull();
+    expect(over.getAttribute("data-drop-indicator")).toBe("before");
+    expect(over.closest("li")!.style.getPropertyValue("padding-block-start")).toBe("44px");
     expect(document.querySelector(".pointer-drag-preview-label")).toBeNull();
-    // Lower quarter: the gap moves below it.
+    // Lower edge moves the line and slot to after.
     pointer(window, "pointermove", 20, 136);
-    expect(item("two").style.getPropertyValue("padding-block-start")).toBe("0px");
-    expect(item("two").style.getPropertyValue("padding-block-end")).toBe("44px");
-    // Over its own slot nothing opens.
+    expect(over.getAttribute("data-drop-indicator")).toBe("after");
+    expect(over.closest("li")!.style.getPropertyValue("padding-block-end")).toBe("44px");
+    // Over its own slot clears the indicator and slot.
     pointer(window, "pointermove", 20, 20);
+    expect(document.querySelector("[data-drop-indicator]")).toBeNull();
     act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
-    expect(document.querySelector(".pointer-drag-preview")).toBeNull();
-    expect(item("one").getAttribute("style") ?? "").not.toContain("height");
-    expect(item("two").getAttribute("style") ?? "").not.toContain("padding-block");
+    expect(document.querySelector(".pointer-drag-chip")).toBeNull();
+    expect(over.closest("li")!.getAttribute("style") ?? "").not.toContain("padding-block");
     expect(document.documentElement.classList.contains("is-grabbing")).toBe(false);
   });
 
-  it("contains the preview at list edges, follows resize, and clears an invalid target", async () => {
+  it("drags all multi-selected sessions together, dims them, ignores selected targets, and groups them all", async () => {
+    vi.useFakeTimers();
     await render();
-    startDrag("two");
-    const scroller = container.querySelector<HTMLElement>(".sidebar-session-scroll")!;
-    const rect = vi.mocked(scroller.getBoundingClientRect);
-    rect.mockReturnValue(new DOMRect(10, 20, 120, 100));
-    pointer(window, "pointermove", 125, 119);
-    const preview = document.querySelector<HTMLElement>("[data-drag-preview]")!;
-    expect(preview.style.getPropertyValue("--drag-preview-width")).toBe("120px");
-    expect(preview.style.transform).toBe("translate3d(10px, 76px, 0)");
-    pointer(window, "pointermove", 1, 10);
-    expect(preview.style.transform).toBe("translate3d(10px, 20px, 0)");
-    expect(Number.parseFloat(item("two").style.getPropertyValue("padding-block-start")) || 0).toBe(
-      0,
-    );
-    pointer(window, "pointerup", 1, 10);
-    expect(document.querySelector("[data-drop-indicator]")).toBeNull();
-    expect(props.onSelectSession).not.toHaveBeenCalled();
+    // Ctrl+Click first session, then plain-click second session (checkboxes are now visible).
+    act(() => {
+      card("one").dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }),
+      );
+    });
+    act(() => {
+      card("two").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(container.querySelector("[data-session-bulk-bar]")?.textContent).toContain("2 selected");
+
+    const one = card("one");
+    const two = card("two");
+    const three = card("three");
+    Object.assign(one, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
+    vi.spyOn(one, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 44));
+    vi.spyOn(two, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 50, 200, 44));
+    vi.spyOn(three, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 200, 44));
+    vi.spyOn(
+      container.querySelector<HTMLElement>(".sidebar-session-scroll")!,
+      "getBoundingClientRect",
+    ).mockReturnValue(new DOMRect(0, 0, 300, 600));
+
+    pointer(one, "pointerdown", 20, 10);
+    // Moving over the other selected card ("two") treats it as self (no bogus target).
+    pointer(window, "pointermove", 20, 70);
+    expect(document.querySelector(".pointer-drag-chip-count")?.textContent).toBe("2");
+    expect(one.className).toContain("opacity-35");
+    expect(two.className).toContain("opacity-35");
+    expect(two.getAttribute("data-drop-indicator")).toBeNull();
+
+    // Moving onto unselected "three" and dwelling groups all 3 sessions together.
+    pointer(window, "pointermove", 20, 120);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(three.getAttribute("data-drop-indicator")).toBe("group");
+    pointer(window, "pointerup", 20, 120);
+    const folders = loadSessionFolders(CWD);
+    expect(folders).toHaveLength(1);
+    expect(folders[0].sessionIds).toEqual(expect.arrayContaining(["one", "two", "three"]));
   });
 
-  it("closes the gap and frames the card as a group target after the dwell, saying it on the copy", async () => {
+  it("does not draw a fake reorder line on loose rows and arms grouping cleanly after dwell", async () => {
     vi.useFakeTimers();
     await render();
     const over = startDrag("two");
-    // Just above the middle of the card: still a gap, now counting down to grouping.
-    pointer(window, "pointermove", 20, 119);
-    expect(item("two").style.getPropertyValue("padding-block-start")).toBe("44px");
+    // Loose rows sort by recency: no fake before/after reorder line, only the dwell countdown.
+    pointer(window, "pointermove", 20, 104);
+    expect(over.getAttribute("data-drop-indicator")).toBeNull();
     expect(document.querySelector('[data-session-dwell="waiting"]')).not.toBeNull();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000);
+      await vi.advanceTimersByTimeAsync(250);
     });
     expect(over.getAttribute("data-drop-indicator")).toBe("group");
-    expect(item("two").style.getPropertyValue("padding-block-start")).toBe("0px");
     expect(document.querySelector('[data-session-dwell="ready"]')).not.toBeNull();
+    expect(document.querySelector("[data-session-group-cue]")).not.toBeNull();
     expect(document.querySelector(".pointer-drag-preview-label")?.textContent).toBe(
       "Release to group",
     );
     expect(container.textContent).not.toContain("Release to group");
     act(() => window.dispatchEvent(new Event("pointercancel")));
     expect(document.querySelector("[data-drop-indicator]")).toBeNull();
-    expect(document.querySelector(".pointer-drag-preview")).toBeNull();
+    expect(document.querySelector(".pointer-drag-chip")).toBeNull();
   });
 
-  it("removes the copy and the gap when the session list unmounts mid-drag", async () => {
+  it("groups on drop and exposes an Undo toast action that restores the previous folders", async () => {
+    vi.useFakeTimers();
+    const toastSpy = vi.spyOn(toast, "show");
+    await render();
+    startDrag("two");
+    pointer(window, "pointermove", 20, 120);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    pointer(window, "pointerup", 20, 120);
+    expect(loadSessionFolders(CWD)).toHaveLength(1);
+    const lastCall = toastSpy.mock.calls.at(-1)?.[0];
+    expect(lastCall?.id).toBe("session-folder-undo");
+    expect(lastCall?.action?.label).toBe("Undo");
+    act(() => {
+      lastCall?.action?.onClick();
+    });
+    expect(loadSessionFolders(CWD)).toHaveLength(0);
+  });
+
+  it("shows an explicit ungroup drop zone while dragging a foldered session and spring-opens closed folders", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem(
+      "bycoda.sessionFolders",
+      JSON.stringify({
+        [CWD]: [
+          { id: "work", name: "Work", sessionIds: ["one"], collapsed: false },
+          { id: "closed", name: "Closed", sessionIds: ["two"], collapsed: true },
+        ],
+      }),
+    );
+    await render();
+    const source = card("one");
+    const closedFolder = container.querySelector<HTMLElement>('[data-session-folder="closed"]')!;
+    Object.assign(source, { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
+    vi.spyOn(source, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 44));
+    vi.spyOn(closedFolder, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 200, 32));
+    vi.spyOn(
+      container.querySelector<HTMLElement>(".sidebar-session-scroll")!,
+      "getBoundingClientRect",
+    ).mockReturnValue(new DOMRect(0, 0, 300, 600));
+    pointer(source, "pointerdown", 20, 10);
+    pointer(window, "pointermove", 20, 115);
+    expect(container.querySelector("[data-session-ungroup-zone]")).not.toBeNull();
+    expect(
+      closedFolder.querySelector("[data-folder-row]")?.hasAttribute("data-folder-spring-open"),
+    ).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(loadSessionFolders(CWD).find((f) => f.id === "closed")?.collapsed).toBe(false);
+    act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    expect(container.querySelector("[data-session-ungroup-zone]")).toBeNull();
+  });
+
+  it("removes the drag chip when the session list unmounts mid-drag", async () => {
     await render();
     startDrag("two");
     pointer(window, "pointermove", 20, 104);
-    expect(document.querySelector(".pointer-drag-preview")).not.toBeNull();
+    expect(document.querySelector(".pointer-drag-chip")).not.toBeNull();
     act(() => root.unmount());
-    expect(document.querySelector(".pointer-drag-preview")).toBeNull();
+    expect(document.querySelector(".pointer-drag-chip")).toBeNull();
     expect(document.querySelector("[data-drop-indicator]")).toBeNull();
     root = createRoot(container);
   });
@@ -296,26 +383,32 @@ describe("session folder drag indicator", () => {
     return handle;
   }
 
-  it("draws the landing mark through the shared indicator, names the folder once, and clears on Escape", async () => {
+  it("draws the landing mark through the shared indicator, uses the compact drag chip, and clears on Escape", async () => {
     await renderWithFolders();
     const over = folderRow("work");
     dragFolder("later", over, 120);
     expect(folder("later").getAttribute("data-dragging")).toBe("true");
     expect(over.getAttribute("data-drop-indicator")).toBe("inside");
     expect(document.querySelectorAll("[data-drop-indicator]")).toHaveLength(1);
-    expect(document.querySelectorAll(".pointer-drop-hint")).toHaveLength(1);
-    const badge = document.querySelector(".pointer-drop-hint");
-    expect(badge?.querySelector(".pointer-drop-hint-subject")?.textContent).toBe("Later");
-    expect(badge?.textContent).toBe("LaterRelease to add to the folder");
+    expect(document.querySelectorAll(".pointer-drag-chip")).toHaveLength(1);
+    const chip = document.querySelector(".pointer-drag-chip");
+    expect(chip?.querySelector(".pointer-drag-chip-title")?.textContent).toBe("Later");
+    expect(chip?.querySelector(".pointer-drag-preview-label")?.textContent).toBe(
+      "Release to add to the folder",
+    );
     expect(document.querySelector("[data-folder-drop]")).toBeNull();
-    // The top edge of a folder header places the dragged folder before it, as a line on the folder.
+    // The top edge of a folder header places the dragged folder before it, and the bottom edge
+    // places it after even when the target folder is expanded.
     emit(window, "pointermove", 102);
     expect(folder("work").getAttribute("data-drop-indicator")).toBe("before");
     expect(over.getAttribute("data-drop-indicator")).toBeNull();
     expect(document.querySelectorAll("[data-drop-indicator]")).toHaveLength(1);
+    emit(window, "pointermove", 136);
+    expect(folder("work").getAttribute("data-drop-indicator")).toBe("after");
+    expect(over.getAttribute("data-drop-indicator")).toBeNull();
     act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
     expect(document.querySelector("[data-drop-indicator]")).toBeNull();
-    expect(document.querySelector(".pointer-drop-hint")).toBeNull();
+    expect(document.querySelector(".pointer-drag-chip")).toBeNull();
     expect(document.querySelector("[data-folder-dragging]")).toBeNull();
     expect(document.querySelector("[data-session-folder][data-dragging]")).toBeNull();
     expect(document.documentElement.classList.contains("is-grabbing")).toBe(false);
@@ -326,10 +419,15 @@ describe("session folder drag indicator", () => {
     const over = folderRow("work");
     dragFolder("work", over, 120);
     expect(over.getAttribute("data-drop-indicator")).toBe("blocked");
-    expect(document.querySelector(".pointer-drop-hint")?.textContent).toBe("WorkCannot drop here");
+    const chip = document.querySelector<HTMLElement>(".pointer-drag-chip");
+    expect(chip?.dataset.action).toBe("blocked");
+    expect(chip?.querySelector(".pointer-drag-chip-title")?.textContent).toBe("Work");
+    expect(chip?.querySelector(".pointer-drag-preview-label")?.textContent).toBe(
+      "Cannot drop here",
+    );
     act(() => window.dispatchEvent(new Event("blur")));
     expect(document.querySelector("[data-drop-indicator]")).toBeNull();
-    expect(document.querySelector(".pointer-drop-hint")).toBeNull();
+    expect(document.querySelector(".pointer-drag-chip")).toBeNull();
   });
 
   it("clears the folder mark when the sidebar unmounts mid-drag", async () => {
@@ -342,7 +440,7 @@ describe("session folder drag indicator", () => {
     expect(source.hasAttribute("data-dragging")).toBe(false);
     expect(source.hasAttribute("data-folder-dragging")).toBe(false);
     expect(document.querySelector("[data-drop-indicator]")).toBeNull();
-    expect(document.querySelector(".pointer-drop-hint")).toBeNull();
+    expect(document.querySelector(".pointer-drag-chip")).toBeNull();
     root = createRoot(container);
   });
 

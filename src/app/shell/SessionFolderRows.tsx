@@ -34,6 +34,7 @@ export function FolderRow({
   showCount = true,
   issue,
   draft = false,
+  dropActive = false,
   onPointerDown,
   onToggle,
   onContextMenu,
@@ -53,6 +54,8 @@ export function FolderRow({
   issue?: "failed" | "interrupted" | "usage-limited";
   /** A listed session holds an unsent draft; marked while the group is folded. */
   draft?: boolean;
+  /** A dragged item hovers this folder header, so its icon opens in anticipation. */
+  dropActive?: boolean;
   expanded: boolean;
   busy: boolean;
   done: boolean;
@@ -143,7 +146,7 @@ export function FolderRow({
                 color={accent}
                 className="icon-sm"
               />
-            ) : expanded ? (
+            ) : expanded || dropActive ? (
               <FolderOpen className="icon-sm" strokeWidth={1.75} />
             ) : (
               <Folder className="icon-sm" strokeWidth={1.75} />

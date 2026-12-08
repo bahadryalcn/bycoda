@@ -12,6 +12,7 @@ import { type ReactNode } from "react";
 import type { InboxItem, InboxKind } from "../model/githubTasks";
 import {
   DEFAULT_INBOX_FILTERS,
+  effectiveInboxStatus,
   hasActiveInboxFilters,
   isTrackerSource,
   jiraFilterOptions,
@@ -55,6 +56,8 @@ type Props = {
   hiddenJiraProjectIds: string[];
   source: InboxSource;
   filters: InboxFilters;
+  /** True while GitHub Inbox is using its automatic single-repository default selection. */
+  defaultGithubScope?: boolean;
   onChange: (filters: InboxFilters) => void;
   /** Shared with Settings → Inbox → Linear; narrows the fetch, not just the list. */
   onLinearTeamsChange: (ids: string[]) => void;
@@ -129,6 +132,7 @@ export function InboxFiltersMenu({
   hiddenJiraProjectIds,
   source,
   filters,
+  defaultGithubScope = false,
   onChange,
   onLinearTeamsChange,
   onJiraProjectsChange,
@@ -159,12 +163,24 @@ export function InboxFiltersMenu({
     onChange({ ...filters, time });
   };
 
+  const status = effectiveInboxStatus(filters, source);
   const toggleStatus = (key: keyof InboxFilters["status"]) => {
-    onChange({
-      ...filters,
-      status: { ...filters.status, [key]: !filters.status[key] },
-    });
+    const nextStatus = { ...status, [key]: !status[key] };
+    onChange(
+      source === "github"
+        ? { ...filters, githubStatus: nextStatus }
+        : { ...filters, status: nextStatus },
+    );
   };
+  const showClearFilters =
+    hasActiveInboxFilters(
+      defaultGithubScope ? { ...filters, hiddenProjects: [] } : filters,
+      source,
+      hiddenLinearTeamIds,
+      hiddenJiraProjectIds,
+    ) ||
+    (source === "github" && Boolean(filters.githubProjectsCustomized)) ||
+    codeHostProjectsActive;
 
   return (
     <Popover
@@ -188,8 +204,7 @@ export function InboxFiltersMenu({
         <Text size={source === "jira" ? "body" : "caption"} tone="secondary" weight="medium">
           {t("Filter inbox")}
         </Text>
-        {hasActiveInboxFilters(filters, source, hiddenLinearTeamIds, hiddenJiraProjectIds) ||
-        codeHostProjectsActive ? (
+        {showClearFilters ? (
           <Button
             variant="ghost"
             size="sm"
@@ -233,25 +248,25 @@ export function InboxFiltersMenu({
             <div className="grid grid-cols-2 gap-x-4 gap-y-2">
               <FilterItem
                 label={t("Open")}
-                checked={filters.status.open}
+                checked={status.open}
                 onClick={() => toggleStatus("open")}
               />
               <FilterItem
                 label={t("Closed")}
-                checked={filters.status.closed}
+                checked={status.closed}
                 onClick={() => toggleStatus("closed")}
               />
               {!tracker ? (
                 <FilterItem
                   label={t("Draft")}
-                  checked={filters.status.draft}
+                  checked={status.draft}
                   onClick={() => toggleStatus("draft")}
                 />
               ) : null}
               {!tracker ? (
                 <FilterItem
                   label={t("Merged")}
-                  checked={filters.status.merged}
+                  checked={status.merged}
                   onClick={() => toggleStatus("merged")}
                 />
               ) : null}
@@ -397,7 +412,11 @@ export function InboxFiltersMenu({
                     values,
                     filters.hiddenProjects,
                   );
-                  onChange({ ...filters, hiddenProjects: next });
+                  onChange({
+                    ...filters,
+                    hiddenProjects: next,
+                    ...(source === "github" ? { githubProjectsCustomized: true } : {}),
+                  });
                 }}
               />
             </div>

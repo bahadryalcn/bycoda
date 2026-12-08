@@ -1,0 +1,549 @@
+/* Layout and SVG topology styling for the unified Network view.
+ * Appearance ownership (typography, frames, shadows, interaction states, motion) stays
+ * with shared components and semantic tokens; only layout, spacing tokens and SVG strokes/fills
+ * live here. */
+
+.network-workspace {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  container-type: inline-size;
+}
+
+.network-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2) var(--ui-space-3);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  min-inline-size: 0;
+}
+
+.network-toolbar-search {
+  flex: 1 1 11rem;
+  max-inline-size: 16rem;
+  min-inline-size: 0;
+}
+
+.network-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2) var(--ui-space-4);
+  min-inline-size: 0;
+}
+
+.network-status-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2) var(--ui-space-4);
+  min-inline-size: 0;
+}
+
+.network-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
+}
+
+/* ── Full-mesh topology canvas ───────────────────────────────────────────── */
+
+.network-mesh-frame {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.network-mesh-viewport {
+  position: relative;
+  inline-size: 100%;
+  block-size: 21.5rem;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.network-mesh-viewport[data-panning="true"] {
+  cursor: grabbing;
+}
+
+@container (max-width: 34rem) {
+  .network-mesh-viewport {
+    block-size: 18rem;
+  }
+}
+
+.network-mesh-svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  user-select: none;
+}
+
+.network-mesh-controls {
+  position: absolute;
+  inset-block-end: var(--ui-space-2);
+  inset-inline-end: var(--ui-space-2);
+  z-index: 2;
+}
+
+.network-mesh-controls-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-1);
+}
+
+.network-mesh-dot {
+  fill: var(--ui-pane-border);
+}
+
+.network-mesh-col-heading {
+  fill: var(--ui-text-muted);
+}
+
+/* Edges */
+.network-mesh-edge {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+  stroke: var(--ui-card-border);
+}
+
+.network-mesh-edge[data-state="active"] {
+  stroke: var(--ui-tone-success-fg);
+  stroke-width: 2;
+}
+
+.network-mesh-edge[data-state="standby"] {
+  stroke: var(--ui-text-muted);
+  stroke-width: 1.25;
+  opacity: 0.65;
+}
+
+.network-mesh-edge[data-state="public"] {
+  stroke: var(--ui-tone-warning-fg);
+  stroke-width: 1.75;
+}
+
+.network-mesh-edge[data-state="blocked"] {
+  stroke: var(--ui-tone-danger-fg);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 3;
+}
+
+.network-mesh-edge[data-state="offline"] {
+  stroke: var(--ui-text-disabled);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 4;
+}
+
+.network-mesh-edge[data-dimmed="true"],
+.network-mesh-edge-label[data-dimmed="true"] {
+  opacity: 0.24;
+}
+
+.network-mesh-edge-label-bg {
+  fill: var(--color-background-base);
+  stroke: var(--ui-pane-border);
+  stroke-width: 0.75;
+}
+
+.network-mesh-edge-label-bg[data-state="active"] {
+  stroke: var(--ui-tone-success-border);
+}
+
+.network-mesh-edge-label-bg[data-state="public"] {
+  stroke: var(--ui-tone-warning-border);
+}
+
+.network-mesh-edge-label-bg[data-state="blocked"] {
+  stroke: var(--ui-tone-danger-border);
+}
+
+.network-mesh-edge-label-text {
+  fill: var(--ui-text-secondary);
+}
+
+.network-mesh-edge-label-text[data-state="active"] {
+  fill: var(--ui-tone-success-fg);
+}
+
+.network-mesh-edge-label-text[data-state="public"] {
+  fill: var(--ui-tone-warning-fg);
+}
+
+.network-mesh-edge-label-text[data-state="blocked"] {
+  fill: var(--ui-tone-danger-fg);
+}
+
+.network-mesh-edge-label-text[data-state="offline"] {
+  fill: var(--ui-text-muted);
+}
+
+/* Interactive SVG nodes */
+.network-mesh-node {
+  cursor: pointer;
+}
+
+.network-mesh-node[data-dimmed="true"] {
+  opacity: 0.28;
+}
+
+.network-mesh-node-box {
+  fill: var(--color-background-base);
+  stroke: var(--ui-card-border);
+  stroke-width: 1;
+}
+
+.network-mesh-node[data-state="public"] .network-mesh-node-box {
+  stroke: var(--ui-tone-warning-border);
+}
+
+.network-mesh-node[data-state="blocked"] .network-mesh-node-box {
+  stroke: var(--ui-tone-danger-border);
+}
+
+.network-mesh-node[data-state="offline"] .network-mesh-node-box {
+  stroke-dasharray: 4 3;
+}
+
+.network-mesh-node[data-selected="true"] .network-mesh-node-box {
+  fill: var(--ui-surface-selected);
+  stroke: var(--ui-tone-accent-fg);
+  stroke-width: 1.5;
+  stroke-dasharray: none;
+}
+
+.network-mesh-node:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus-ring-color);
+}
+
+.network-mesh-node-icon {
+  fill: none;
+  stroke: var(--ui-text-muted);
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.network-mesh-node[data-selected="true"] .network-mesh-node-icon {
+  stroke: var(--color-content);
+}
+
+.network-mesh-node-title {
+  fill: var(--color-content);
+}
+
+.network-mesh-node-meta {
+  fill: var(--ui-text-muted);
+}
+
+.network-mesh-node-status {
+  fill: var(--ui-text-secondary);
+}
+
+.network-mesh-node-status[data-state="active"] {
+  fill: var(--ui-tone-success-fg);
+}
+
+.network-mesh-node-status[data-state="public"] {
+  fill: var(--ui-tone-warning-fg);
+}
+
+.network-mesh-node-status[data-state="blocked"] {
+  fill: var(--ui-tone-danger-fg);
+}
+
+.network-mesh-node-dot {
+  fill: var(--ui-text-muted);
+}
+
+.network-mesh-node-dot[data-state="active"] {
+  fill: var(--ui-tone-success-fg);
+}
+
+.network-mesh-node-dot[data-state="public"] {
+  fill: var(--ui-tone-warning-fg);
+}
+
+.network-mesh-node-dot[data-state="blocked"] {
+  fill: var(--ui-tone-danger-fg);
+}
+
+.network-mesh-node-dot[data-state="offline"] {
+  fill: none;
+  stroke: var(--ui-text-muted);
+  stroke-width: 1.25;
+}
+
+.network-mesh-port {
+  fill: var(--color-background-base);
+  stroke: var(--ui-card-border);
+  stroke-width: 1.25;
+}
+
+.network-mesh-port[data-state="active"] {
+  stroke: var(--ui-tone-success-fg);
+}
+
+.network-mesh-port[data-state="public"] {
+  stroke: var(--ui-tone-warning-fg);
+}
+
+.network-mesh-port[data-state="blocked"] {
+  stroke: var(--ui-tone-danger-fg);
+}
+
+/* Legend footer */
+.network-mesh-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2) var(--ui-space-4);
+  padding: var(--ui-space-2) var(--ui-space-3);
+}
+
+.network-mesh-legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-3);
+}
+
+.network-mesh-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+}
+
+.network-mesh-legend-swatch {
+  display: block;
+  inline-size: 1rem;
+  block-size: 0.5rem;
+  flex-shrink: 0;
+}
+
+.network-mesh-legend-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+/* ── Unified list view ───────────────────────────────────────────────────── */
+
+.network-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+  padding: var(--ui-space-3);
+  min-inline-size: 0;
+}
+
+.network-list-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.network-list-row {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+}
+
+.network-list-primary {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: flex-start;
+  min-inline-size: 0;
+  text-align: start;
+}
+
+.network-list-primary-inner {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-3);
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.network-list-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
+  flex: 1 1 0;
+}
+
+.network-list-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.network-list-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-1) var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.network-list-action {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+/* ── Flat hairline inline inspector ──────────────────────────────────────── */
+
+.network-inspector-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+  min-inline-size: 0;
+}
+
+.network-inspector-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.network-inspector-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+  flex: 1 1 12rem;
+}
+
+.network-inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+}
+
+.network-inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.network-inspector-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2) var(--ui-space-3);
+  padding-block: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.network-inspector-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
+  flex: 1 1 12rem;
+}
+
+.network-inspector-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.network-inspector-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ui-space-4);
+  text-align: center;
+}
+
+/* ── Unified connect modal ───────────────────────────────────────────────── */
+
+.network-connect-modal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+  min-inline-size: 0;
+}
+
+.network-connect-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+  padding-block-start: var(--ui-space-3);
+  min-inline-size: 0;
+}
+
+.network-connect-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.network-connect-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.network-connect-field {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+}
+
+.network-connect-preview-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+/* ── Direct network settings section ─────────────────────────────────────── */
+
+.network-advanced {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+  min-inline-size: 0;
+}
+
+.network-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+  min-inline-size: 0;
+}
+
+.network-advanced-anchor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-4);
+  min-inline-size: 0;
+}

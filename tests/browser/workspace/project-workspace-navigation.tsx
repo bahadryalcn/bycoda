@@ -78,6 +78,12 @@ if (nestedWorkspaces) {
     "g:/docs/api": "docs",
   });
 }
+const emptyProjects = new URLSearchParams(location.search).has("empty-projects");
+if (emptyProjects) {
+  saveProjectGroups([]);
+  saveProjectGroupAssignments({});
+  savePinnedProjects([]);
+}
 const syncedWorkspace = new URLSearchParams(location.search).has("synced-workspace");
 const syncedRoot = "remote://windows/G:/wallet";
 const syncedChild = `${syncedRoot}/mobile`;
@@ -160,18 +166,28 @@ function ShellLayoutFixture() {
         <div className="flex min-h-0 flex-1">
           <ProjectRail
             visible
-            cwd={syncedWorkspace ? selected : selected === "~" ? "~" : "G:/wallet/api"}
+            cwd={
+              emptyProjects
+                ? "~"
+                : syncedWorkspace
+                  ? selected
+                  : selected === "~"
+                    ? "~"
+                    : "G:/wallet/api"
+            }
             recents={
-              syncedWorkspace
-                ? [syncedRoot, syncedChild].map((path) => ({ path, openedAt: 1 }))
-                : Array.from({ length: 18 }, (_, index) => ({
-                    path: `G:/project-${index}`,
-                    openedAt: 1,
-                  }))
+              emptyProjects
+                ? []
+                : syncedWorkspace
+                  ? [syncedRoot, syncedChild].map((path) => ({ path, openedAt: 1 }))
+                  : Array.from({ length: 18 }, (_, index) => ({
+                      path: `G:/project-${index}`,
+                      openedAt: 1,
+                    }))
             }
             onSelectProject={setSelected}
             onOpenNoProject={() => setSelected("~")}
-            onOpenProject={() => {}}
+            onOpenProject={() => setSelected("open-project")}
             onSelectAgent={setSelected}
             onOpenServers={() => {}}
             onOpenNotes={() => {}}

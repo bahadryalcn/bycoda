@@ -2,9 +2,16 @@ import type { Computer } from "@bycoda/account-contracts";
 import type { AccountPairPlan } from "./accountDesktopPairing";
 import type { RemoteMachine } from "./protocol";
 
-export type CandidateSource = "account" | "tailscale" | "ssh-config" | "known-hosts" | "servers";
+export type CandidateSource =
+  | "account"
+  | "lan"
+  | "tailscale"
+  | "ssh-config"
+  | "known-hosts"
+  | "servers";
 export type CandidateRouteKind = "lan" | "tailscale" | "tunnel" | "name";
 export type CandidateRoute = { address: string; kind: CandidateRouteKind };
+export type DirectRoute = { url: string; kind: string; caPin?: string };
 
 /** One machine the desktop could add. The Rust `discover_machine_candidates` command returns the same shape. */
 export type MachineCandidate = {
@@ -14,6 +21,7 @@ export type MachineCandidate = {
   online?: boolean;
   sources: CandidateSource[];
   routes: CandidateRoute[];
+  directRoutes?: DirectRoute[];
   environmentId?: string;
   sshUser?: string;
   alreadyAdded: boolean;
@@ -32,11 +40,18 @@ export const ACCOUNT_ONLINE_WINDOW_MS = 15 * 60_000;
 
 const SOURCE_RANK: Record<CandidateSource, number> = {
   account: 0,
+  lan: 1,
   tailscale: 1,
   "ssh-config": 2,
   "known-hosts": 2,
   servers: 2,
 };
+
+function directRouteRank(kind: string): number {
+  if (kind === "lan") return 0;
+  if (kind === "tailscale") return 1;
+  return 2;
+}
 
 /** `user@host:port` or a URL down to its lower-case host. */
 export function hostOf(address: string): string {
@@ -115,13 +130,20 @@ export function candidateFromComputer(
  */
 function identityTokens(candidate: MachineCandidate): string[] {
   const tokens: string[] = [];
-  if (candidate.environmentId) tokens.push(`env:${candidate.environmentId}`);
+  const push = (token: string) => {
+    if (!tokens.includes(token)) tokens.push(token);
+  };
+  if (candidate.environmentId) push(`env:${candidate.environmentId}`);
   for (const route of candidate.routes)
-    if (route.kind === "tailscale") tokens.push(`ts:${hostOf(route.address)}`);
+    if (route.kind === "tailscale") push(`ts:${hostOf(route.address)}`);
+  for (const route of candidate.directRoutes ?? [])
+    if (route.kind === "tailscale") push(`ts:${hostOf(route.url)}`);
   for (const route of candidate.routes)
-    if (route.kind === "lan") tokens.push(`lan:${hostOf(route.address)}`);
+    if (route.kind === "lan") push(`lan:${hostOf(route.address)}`);
+  for (const route of candidate.directRoutes ?? [])
+    if (route.kind === "lan") push(`lan:${hostOf(route.url)}`);
   for (const route of candidate.routes)
-    if (route.kind === "name") tokens.push(`ssh:${hostOf(route.address)}`);
+    if (route.kind === "name") push(`ssh:${hostOf(route.address)}`);
   return tokens;
 }
 
@@ -131,7 +153,7 @@ function mergeOnline(a: boolean | undefined, b: boolean | undefined): boolean | 
 }
 
 function mergeInto(target: DiscoveredMachine, next: MachineCandidate): void {
-  const fromAccount = next.sources.includes("account");
+  const sshSource = next.sources.some((source) => source !== "account" && source !== "lan");
   target.os ??= next.os;
   target.online = mergeOnline(target.online, next.online);
   target.environmentId ??= next.environmentId;
@@ -142,9 +164,21 @@ function mergeInto(target: DiscoveredMachine, next: MachineCandidate): void {
     if (!target.sources.includes(source)) target.sources.push(source);
   for (const route of next.routes) {
     if (!target.routes.some((entry) => entry.address === route.address)) target.routes.push(route);
-    const ssh = !fromAccount && route.kind !== "tunnel";
+    const ssh = sshSource && route.kind !== "tunnel";
     if (ssh && !target.sshRoutes.some((entry) => entry.address === route.address))
       target.sshRoutes.push(route);
+  }
+  if (next.directRoutes?.length) {
+    target.directRoutes ??= [];
+    for (const route of next.directRoutes) {
+      const existingIndex = target.directRoutes.findIndex((entry) => entry.url === route.url);
+      if (existingIndex === -1) {
+        target.directRoutes.push({ ...route });
+      } else if (!target.directRoutes[existingIndex]!.caPin && route.caPin) {
+        target.directRoutes[existingIndex] = { ...route };
+      }
+    }
+    target.directRoutes.sort((a, b) => directRouteRank(a.kind) - directRouteRank(b.kind));
   }
   // A machine that is also an account computer is not "shared" noise.
   if (target.sources.includes("account") && target.group === "shared") delete target.group;
@@ -152,7 +186,10 @@ function mergeInto(target: DiscoveredMachine, next: MachineCandidate): void {
 
 function isSaved(candidate: MachineCandidate, saved: RemoteMachine[]): boolean {
   if (candidate.alreadyAdded) return true;
-  const hosts = new Set(candidate.routes.map((route) => hostOf(route.address)));
+  const hosts = new Set([
+    ...candidate.routes.map((route) => hostOf(route.address)),
+    ...(candidate.directRoutes ?? []).map((route) => hostOf(route.url)),
+  ]);
   return saved.some((machine) => {
     if (candidate.environmentId && machine.environmentId === candidate.environmentId) return true;
     return [machine.ssh?.target, machine.ssh?.alternate, machine.endpoint]

@@ -6,7 +6,16 @@ import { AgentMarkdown } from "./AgentMarkdown";
 
 const copy = vi.hoisted(() => vi.fn(async (_text: string) => {}));
 vi.mock("../../../platform/tauri/clipboard", () => ({ copyText: copy }));
+const macReport = "/Users/kraba/projects/app/report.md";
+const macReportUnverified = "/Users/kraba/Downloads/report.md";
+const macReportOffline = "/Users/kraba/offline/report.md";
+vi.mock("../../files/public/crossMachinePath", () => ({
+  isForeignOsLocalPath: (path: string) => path.startsWith("/Users/kraba/"),
+  resolveCrossMachinePath: async (path: string) =>
+    path === macReport || path === macReportUnverified ? `remote://mac-env${path}` : path,
+}));
 const existingPaths = new Set([
+  `remote://mac-env${macReport}`,
   "G:/My Projects/ayşe/özet.md",
   "G:/My Projects/ayşe",
   "/repo/My Project/özet.md",
@@ -16,20 +25,27 @@ const existingPaths = new Set([
   "G:/Projects/app/output/previews/pacing-character.html",
   "remote://mac/Users/me/My Project/özet.htm",
   "G:/My Project/Türkçe/özet.md",
-  ...["html", "pdf", "docx"].map(
+  "G:/Isler/Güncel/A25-Y3 Ek Bilirkişi Raporuna İtiraz v5 07.12.26.udf",
+  "G:/Isler/Güncel/imza.p7s",
+  ...["html", "pdf", "docx", "udf"].map(
     (extension) =>
       `G:/Projects/Acme/UI DEVELOPMENTS/ui-tests/investor-deck/Acme-Observer-Yatirimci-Sunumu.${extension}`,
   ),
 ]);
-vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../platform/tauri/fs")>()),
-  statFiles: async (paths: string[]) =>
+vi.mock("../../../platform/tauri/fs", async (importOriginal) => {
+  const statFiles = async (paths: string[]) =>
     paths.map((path) => ({
       path,
       mtimeMs: existingPaths.has(path) ? 1 : null,
       isDir: path === "/repo/src" || path === "G:/My Projects/ayşe",
-    })),
-}));
+      unverified: path === `remote://mac-env${macReportUnverified}` || undefined,
+    }));
+  return {
+    ...(await importOriginal<typeof import("../../../platform/tauri/fs")>()),
+    statFiles,
+    statFilesSettled: statFiles,
+  };
+});
 
 describe("markdown file navigation", () => {
   let root: Root;
@@ -114,6 +130,35 @@ describe("markdown file navigation", () => {
     expect(container.querySelector('[aria-label="Open containing folder"]')).toBeNull();
     await act(async () => container.querySelector<HTMLAnchorElement>("a")!.click());
     expect(onOpenFile).toHaveBeenCalledWith("/repo/missing-verification-file.ts", undefined);
+  });
+
+  it.each([macReport, macReportUnverified])(
+    "opens a Mac report from a Windows session via links and inline code: %s",
+    async (path) => {
+      vi.stubGlobal("IntersectionObserver", undefined);
+      await render(`[Report](${path}) and \`${path}\``, "G:/Projects/app");
+
+      const links = container.querySelectorAll<HTMLElement>('a, code[role="link"]');
+      expect(links).toHaveLength(2);
+      expect(container.querySelector("[data-file-reference-missing]")).toBeNull();
+      for (const [index, link] of Array.from(links).entries()) {
+        await act(async () => link.click());
+        expect(onOpenFile).toHaveBeenNthCalledWith(index + 1, `remote://mac-env${path}`, undefined);
+      }
+    },
+  );
+
+  it("keeps an unresolved Mac path clickable without marking it missing", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    await render(`[Report](${macReportOffline}) and \`${macReportOffline}\``, "G:/Projects/app");
+
+    const links = container.querySelectorAll<HTMLElement>('a, code[role="link"]');
+    expect(links).toHaveLength(2);
+    expect(container.querySelector("[data-file-reference-missing]")).toBeNull();
+    for (const [index, link] of Array.from(links).entries()) {
+      await act(async () => link.click());
+      expect(onOpenFile).toHaveBeenNthCalledWith(index + 1, macReportOffline, undefined);
+    }
   });
 
   it.each(["html", "pdf", "docx"])(
@@ -449,5 +494,52 @@ describe("markdown file navigation", () => {
     expect(links[0].querySelector(".file-ref-location")?.textContent).toBe("· L31");
     expect(links[1].querySelector(".file-ref-label")?.textContent).toBe("LocalMedia.tsx");
     expect(links[1].querySelector(".file-ref-location")?.textContent).toBe("· L42");
+  });
+
+  it("opens and offers context-menu actions for inline .udf filenames with spaces and Unicode", async () => {
+    await render(
+      "Dosyalar (`G:/Isler/Güncel/`):\n- `A25-Y3 Ek Bilirkişi Raporuna İtiraz v5 07.12.26.udf`",
+      "G:/Isler",
+    );
+    const links = [...container.querySelectorAll<HTMLElement>('code[role="link"]')];
+    const udfLink = links.find((el) => el.textContent?.includes(".udf"));
+    expect(udfLink).toBeDefined();
+    await act(async () => udfLink!.click());
+    expect(onOpenFile).toHaveBeenCalledWith(
+      "G:/Isler/Güncel/A25-Y3 Ek Bilirkişi Raporuna İtiraz v5 07.12.26.udf",
+      undefined,
+    );
+    expect(copy).not.toHaveBeenCalled();
+
+    await act(async () => {
+      udfLink!.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: 20,
+          clientY: 20,
+        }),
+      );
+    });
+    const menu = document.querySelector('[role="menu"]');
+    expect(menu).not.toBeNull();
+    expect(menu?.textContent).toContain("Copy path");
+  });
+
+  it("promotes unlisted-extension bare filenames confirmed in message context while keeping unknown identifiers as code", async () => {
+    await render(
+      "Klasör `G:/Isler/Güncel/`: `imza.p7s` hazır, `images.generate` kod olarak kalır.",
+      "G:/Isler",
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const links = [...container.querySelectorAll<HTMLElement>('code[role="link"]')];
+    const p7sLink = links.find((el) => el.textContent?.includes("imza.p7s"));
+    expect(p7sLink).toBeDefined();
+    expect(links.some((el) => el.textContent?.includes("images.generate"))).toBe(false);
+    await act(async () => p7sLink!.click());
+    expect(onOpenFile).toHaveBeenCalledWith("G:/Isler/Güncel/imza.p7s", undefined);
   });
 });

@@ -1,4 +1,5 @@
 import { memo, type ComponentProps } from "react";
+import { useCrewsPageOpen } from "../../../features/crews/model/crewsPage";
 import type { WorkspaceTab } from "../../../features/workspace/model/layout";
 import { pickTextHarness } from "../../../integrations/harness";
 import type { useWorkspaceNavigation } from "../../hooks/useWorkspaceNavigation";
@@ -68,6 +69,7 @@ export const WorkspaceSidebar = memo(
     ...props
   }: WorkspaceSidebarProps) {
     // Full-window tools hide the session sidebar without changing its open preference.
+    const crewsOpen = useCrewsPageOpen();
     const assistantRoomOpen = automationsViewOpen && auxiliaryTool === "assistant";
     const fullWindowToolOpen =
       assistantRoomOpen || (automationsViewOpen && auxiliaryTool === "conversation-tools");
@@ -87,8 +89,9 @@ export const WorkspaceSidebar = memo(
         selectedCommitSha={activeTab ? selectedCommitSha(activeTab) : undefined}
         textHarness={pickTextHarness(activeHarness)}
         onOpenNotes={props.notesEnabled ? onOpenNotes : undefined}
-        // Work covers both of its routes: work items/sprints and Repeats.
-        tasksActive={automationsViewOpen && !socialBoardShown && !auxiliaryTool}
+        serversActive={props.serversActive && !crewsOpen}
+        // Workflows covers its routes: work items/sprints, Repeats and Crews.
+        tasksActive={(automationsViewOpen && !socialBoardShown && !auxiliaryTool) || crewsOpen}
         socialActive={automationsViewOpen && socialBoardShown && !auxiliaryTool}
         assistantActive={assistantRoomOpen}
       />

@@ -13,10 +13,22 @@ type ChoiceSpec<T extends string | number> = {
   kind: "choice";
   values: readonly T[];
 };
+type NumberOrChoiceSpec<T extends string> = {
+  kind: "number-or-choice";
+  min: number;
+  max: number;
+  values: readonly T[];
+};
 type FlagSpec = { kind: "flag" };
 type FontSpec = { kind: "font" };
 type ColorSpec = { kind: "color" };
-type FieldSpec = NumberSpec | ChoiceSpec<string | number> | FlagSpec | FontSpec | ColorSpec;
+type FieldSpec =
+  | NumberSpec
+  | ChoiceSpec<string | number>
+  | NumberOrChoiceSpec<string>
+  | FlagSpec
+  | FontSpec
+  | ColorSpec;
 
 type FieldValue<S> = S extends NumberSpec
   ? number
@@ -26,7 +38,9 @@ type FieldValue<S> = S extends NumberSpec
       ? string
       : S extends ChoiceSpec<infer T>
         ? T
-        : never;
+        : S extends NumberOrChoiceSpec<infer T>
+          ? number | T
+          : never;
 type GroupValues<G> = { [K in keyof G]?: FieldValue<G[K]> };
 
 const number = (min: number, max: number): NumberSpec => ({
@@ -36,6 +50,16 @@ const number = (min: number, max: number): NumberSpec => ({
 });
 const choice = <T extends string | number>(values: readonly T[]): ChoiceSpec<T> => ({
   kind: "choice",
+  values,
+});
+const numberOrChoice = <T extends string>(
+  min: number,
+  max: number,
+  values: readonly T[],
+): NumberOrChoiceSpec<T> => ({
+  kind: "number-or-choice",
+  min,
+  max,
   values,
 });
 const flag: FlagSpec = { kind: "flag" };
@@ -96,14 +120,15 @@ export const THEME_FIELD_SPECS = {
       RANGES.contrast.max,
     ),
     surfaceContrast: number(RANGES.surfaceContrast.min, RANGES.surfaceContrast.max),
-    // Generated themes can strengthen contrast. Existing stronger choices are preserved.
-    accentReadability: choice(["strong"] as const),
-    glassBlur: number(RANGES.glassBlur.min, RANGES.glassBlur.max),
+    // Generated themes can choose auto or strong; applying preserves a stronger stored choice.
+    accentReadability: choice(["auto", "strong"] as const),
+    glassBlur: numberOrChoice(RANGES.glassBlur.min, RANGES.glassBlur.max, ["theme"] as const),
     diffPalette: choice(CHOICES.diffPalette),
     rowDensity: choice(CHOICES.rowDensity),
     showModel: flag,
     showBranch: flag,
     scrollbarColor: choice(CHOICES.scrollbarColor),
+    scrollbarCustomColor: color,
     scrollbarSize: choice(CHOICES.scrollbarSize),
     scrollbarVisibility: choice(CHOICES.scrollbarVisibility),
     tintSource: choice([...CHOICES.tintSource, "custom"] as const),
@@ -156,13 +181,14 @@ export const THEME_FIELD_SPECS = {
   },
   image: {
     scope: choice(CHOICES.chatBackgroundScope),
-    emptyOpacity: percent(RANGES.chatBackgroundOpacity, 0.3),
-    sessionOpacity: percent(RANGES.chatBackgroundOpacity, 0.15),
-    blur: number(RANGES.chatBackgroundBlur.min, Math.min(12, RANGES.chatBackgroundBlur.max)),
+    emptyOpacity: percent(RANGES.chatBackgroundOpacity),
+    sessionOpacity: percent(RANGES.chatBackgroundOpacity),
+    blur: number(RANGES.chatBackgroundBlur.min, RANGES.chatBackgroundBlur.max),
     layer: flag,
   },
   motion: {
     crewTheme: choice(CHOICES.crewTheme),
+    workingMascot: choice(CHOICES.workingMascot),
     showCrew: flag,
     crewGrowth: flag,
     decorative: flag,
@@ -203,6 +229,10 @@ function sanitizeField(spec: FieldSpec, value: unknown): string | number | boole
       return (spec.values as readonly unknown[]).includes(value)
         ? (value as string | number)
         : undefined;
+    case "number-or-choice":
+      if (typeof value === "number" && Number.isFinite(value))
+        return Math.min(spec.max, Math.max(spec.min, Math.round(value)));
+      return (spec.values as readonly unknown[]).includes(value) ? (value as string) : undefined;
     case "flag":
       return typeof value === "boolean" ? value : undefined;
     case "font":
@@ -237,6 +267,8 @@ function describeSpec(spec: FieldSpec): string {
       return `${spec.min}-${spec.max}`;
     case "choice":
       return spec.values.map((value) => JSON.stringify(value)).join("|");
+    case "number-or-choice":
+      return `${spec.min}-${spec.max}|${spec.values.map((value) => JSON.stringify(value)).join("|")}`;
     case "flag":
       return "true|false";
     case "font":

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { AgentMarkdown } from "./AgentMarkdown";
 import { TranscriptSessionId } from "./TranscriptSessionId";
 import { clearRemoteImageCache } from "../model/linkPreview";
@@ -11,6 +11,20 @@ const invokeMock = vi.fn();
 const mediaFolder = "C:/Users/owner/Pictures/Chat captures";
 const mediaFiles = new Set(["Ekran görüntüsü.png", "Demo clip.mp4", "Voice note.mp3"]);
 const remoteRead = vi.hoisted(() => vi.fn());
+const localPlatform = vi.hoisted(() => ({ windows: false }));
+vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../platform/tauri/platform")>()),
+  get IS_WIN() {
+    return localPlatform.windows;
+  },
+  get IS_LINUX() {
+    return !localPlatform.windows;
+  },
+  IS_MAC: false,
+}));
+afterEach(() => {
+  localPlatform.windows = false;
+});
 const transcriptImage = vi.hoisted(() => ({
   open: vi.fn(
     async (_file: string, _sessionId: string): Promise<{ url: string; lease: string }> => {
@@ -31,26 +45,30 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   convertFileSrc: (path: string) => `asset:${path}`,
   invoke: (...args: unknown[]) => invokeMock(...args),
 }));
-vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../platform/tauri/fs")>()),
-  readBinaryFile: async () => {
-    throw new Error("Host rejected request: Path is outside this machine’s projects");
-  },
-  remoteTranscriptImageStreamUrl: transcriptImage.open,
-  releaseRemoteMediaLease: transcriptImage.release,
-  prepareLocalFile: async (path: string) => {
-    if (mediaFiles.has(path.split("/").at(-1) ?? "") && !path.startsWith(`${mediaFolder}/`)) {
-      throw new Error("Not a file");
-    }
-    return path;
-  },
-  statFiles: async (paths: string[]) =>
+vi.mock("../../../platform/tauri/fs", async (importOriginal) => {
+  const statFiles = async (paths: string[]) =>
     paths.map((path) => ({
       path,
       mtimeMs: path.startsWith("/repo/") || path.startsWith(`${mediaFolder}/`) ? 1 : null,
       isDir: path === mediaFolder,
-    })),
-}));
+    }));
+  return {
+    ...(await importOriginal<typeof import("../../../platform/tauri/fs")>()),
+    readBinaryFile: async () => {
+      throw new Error("Host rejected request: Path is outside this machine’s projects");
+    },
+    remoteTranscriptImageStreamUrl: transcriptImage.open,
+    releaseRemoteMediaLease: transcriptImage.release,
+    prepareLocalFile: async (path: string) => {
+      if (mediaFiles.has(path.split("/").at(-1) ?? "") && !path.startsWith(`${mediaFolder}/`)) {
+        throw new Error("Not a file");
+      }
+      return path;
+    },
+    statFiles,
+    statFilesSettled: statFiles,
+  };
+});
 
 it.each(["stream", "legacy"] as const)(
   "shows five connected Windows images inline via %s",
@@ -139,6 +157,7 @@ it.each([
 });
 
 it("previews image, video and audio from a folder named once in the reply", async () => {
+  localPlatform.windows = true;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("IntersectionObserver", undefined);
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -189,6 +208,7 @@ it.each([
   ["![fractal](G:/repo/out/fractal.jpg)", "asset:G:/repo/out/fractal.jpg"],
   ["![shot](/repo/out/shot.webp)", "asset:/repo/out/shot.webp"],
 ] as const)("shows a local Markdown image: %s", async (text, src) => {
+  localPlatform.windows = src.startsWith("asset:G:/");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("IntersectionObserver", undefined);
   const container = document.createElement("div");

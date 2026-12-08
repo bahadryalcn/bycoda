@@ -48,12 +48,14 @@ export function usableHostAccounts<T extends CatalogAccount>(
   accounts: readonly T[],
   activeAccountId?: string,
 ): T[] {
-  const hasNamedDefault = accounts.some(({ id, isDefault }) => id !== "default" && isDefault);
+  const hasManagedNamed = accounts.some(
+    ({ id, isDefault }) => id !== "default" && isDefault !== undefined,
+  );
   const hasMarkedDefault = accounts.some(({ isDefault }) => isDefault);
   const seen = new Set<string>();
   return accounts.filter(({ id, isDefault, status }) => {
     const activeReady = id === activeAccountId && status === "ready";
-    if (id === "default" && isDefault === undefined && hasNamedDefault && !activeReady)
+    if (id === "default" && isDefault === undefined && hasManagedNamed && !activeReady)
       return false;
     if (seen.has(id)) return false;
     const usable =

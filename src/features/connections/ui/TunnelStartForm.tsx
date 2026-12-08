@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { t } from "../../../shared/i18n";
 import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
@@ -25,6 +25,38 @@ export function useTunnelDraft(initialLocalUrl = "3000") {
   return { provider, setProvider, target, setTarget, localUrl, setLocalUrl, token, setToken };
 }
 export type TunnelDraft = ReturnType<typeof useTunnelDraft>;
+
+type TunnelDraftValues = Pick<TunnelDraft, "provider" | "target" | "localUrl" | "token">;
+const emptyTunnelDraft: TunnelDraftValues = {
+  provider: "cloudflare",
+  target: "dev-server",
+  localUrl: "3000",
+  token: "",
+};
+
+export function useTunnelDrafts() {
+  const [drafts, setDrafts] = useState<Record<string, TunnelDraftValues>>({});
+  return (key: string): TunnelDraft => {
+    const setter =
+      <Field extends keyof TunnelDraftValues>(
+        field: Field,
+      ): Dispatch<SetStateAction<TunnelDraftValues[Field]>> =>
+      (value) => {
+        setDrafts((previous) => {
+          const draft = previous[key] ?? emptyTunnelDraft;
+          const next = typeof value === "function" ? value(draft[field]) : value;
+          return { ...previous, [key]: { ...draft, [field]: next } };
+        });
+      };
+    return {
+      ...(drafts[key] ?? emptyTunnelDraft),
+      setProvider: setter("provider"),
+      setTarget: setter("target"),
+      setLocalUrl: setter("localUrl"),
+      setToken: setter("token"),
+    };
+  };
+}
 
 /** Whether the draft can start now, and the submit that starts it. */
 export function useTunnelStart(session: TunnelSession, draft: TunnelDraft, onStarted?: () => void) {

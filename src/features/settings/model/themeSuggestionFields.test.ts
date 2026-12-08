@@ -49,7 +49,7 @@ describe("sanitizeThemeGroup", () => {
         sessionOpacity: 0,
         blur: 99,
       }),
-    ).toEqual({ emptyOpacity: 65, sessionOpacity: 15, blur: 12 });
+    ).toEqual({ emptyOpacity: 65, sessionOpacity: 5, blur: 40 });
   });
 
   it("keeps accessibility guards tighter than the sliders", () => {
@@ -67,9 +67,25 @@ describe("sanitizeThemeGroup", () => {
       sidebarOpacity: 70,
       mainOpacity: 70,
     });
-    expect(sanitizeThemeGroup("interface", { accentReadability: "auto" })).toBeUndefined();
+    expect(sanitizeThemeGroup("interface", { accentReadability: "auto" })).toEqual({
+      accentReadability: "auto",
+    });
     expect(sanitizeThemeGroup("interface", { accentReadability: "strong" })).toEqual({
       accentReadability: "strong",
+    });
+    expect(
+      sanitizeThemeGroup("interface", {
+        glassBlur: "theme",
+        scrollbarColor: "custom",
+        scrollbarCustomColor: "#AABBCC",
+      }),
+    ).toEqual({
+      glassBlur: "theme",
+      scrollbarColor: "custom",
+      scrollbarCustomColor: "#aabbcc",
+    });
+    expect(sanitizeThemeGroup("motion", { workingMascot: "matrix" })).toEqual({
+      workingMascot: "matrix",
     });
   });
 
@@ -168,12 +184,12 @@ describe("normalizeThemeSuggestion groups", () => {
 });
 
 describe("image tuning", () => {
-  it("also guards cached suggestions drawn after the model validation step", () => {
-    expect(resolveImageTuning({ emptyOpacity: 5, sessionOpacity: 0, blur: 40 })).toEqual({
+  it("clamps cached suggestions to slider bounds", () => {
+    expect(resolveImageTuning({ emptyOpacity: 0, sessionOpacity: 0, blur: 99 })).toEqual({
       scope: "all",
-      emptyOpacity: 30,
-      sessionOpacity: 15,
-      blur: 12,
+      emptyOpacity: 5,
+      sessionOpacity: 5,
+      blur: 40,
     });
   });
   it("falls back to readable defaults and lets the model override", () => {

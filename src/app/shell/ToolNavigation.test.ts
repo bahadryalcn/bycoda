@@ -13,6 +13,7 @@ import {
 import type { ToolId, WorkspaceToolId } from "../model/toolWindows";
 import { routeWindowDestination } from "../model/windowNavigation";
 import { preloadToolSurface } from "../workspace/surfaces/lazySurfaces";
+import { saveExperimentalFeature } from "../../features/settings/public/experimentalFeatures";
 
 vi.mock("../workspace/surfaces/lazySurfaces", () => ({ preloadToolSurface: vi.fn() }));
 const ssh = vi.hoisted(() => ({ intents: [] as { id: string }[] }));
@@ -38,6 +39,7 @@ const roots: ReturnType<typeof createRoot>[] = [];
 afterEach(async () => {
   for (const root of roots.splice(0)) await act(() => root.unmount());
   document.body.innerHTML = "";
+  localStorage.clear();
   ssh.intents = [];
   vi.clearAllMocks();
   vi.mocked(routeWindowDestination).mockResolvedValue(false);
@@ -49,7 +51,6 @@ async function mount(
   active: WorkspaceToolId = "tasks",
   includeServers = false,
   includeAuxiliaryTools = false,
-  includeCrews = false,
   onOpenSshReviews?: () => void,
 ) {
   const container = document.createElement("div");
@@ -70,7 +71,6 @@ async function mount(
             onSelect,
             includeServers,
             includeAuxiliaryTools,
-            includeCrews,
           },
         },
         h(
@@ -87,15 +87,7 @@ async function mount(
 it("opens the Servers workspace review dialog without reselecting its tab", async () => {
   ssh.intents = [{ id: "pending" }];
   const openReviews = vi.fn();
-  const { container, onSelect } = await mount(
-    true,
-    true,
-    "servers",
-    true,
-    false,
-    false,
-    openReviews,
-  );
+  const { container, onSelect } = await mount(true, true, "servers", true, false, openReviews);
   const button = container.querySelector<HTMLButtonElement>(
     'button[aria-label="Pending SSH reviews"]',
   );
@@ -124,16 +116,28 @@ it("preloads a tool on pointer and keyboard intent without navigating", async ()
 
 it("includes Servers in the main workspace and offers the combined tools window", async () => {
   const { container, onSelect } = await mount(true, true, "servers", true);
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(5);
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(4);
+  expect(container.textContent).not.toContain("Social Media");
   const selected = container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!;
   expect(selected.textContent).toBe("Servers");
   expect(container.querySelector('[aria-label="Open in new window"]')).not.toBeNull();
-  expect(container.querySelector('[aria-label="Open all tools in one window"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label="Open all tools in one window"]')).toBeNull();
+  await act(() =>
+    selected.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
+  );
+  expect(onSelect).toHaveBeenCalledWith("tasks");
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it("shows Social Media in ToolNavigation only when enabled in Experimentals", async () => {
+  saveExperimentalFeature("social", true);
+  const { container, onSelect } = await mount(true, true, "servers", true);
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(5);
+  const selected = container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!;
   await act(() =>
     selected.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
   );
   expect(onSelect).toHaveBeenCalledWith("social");
-  expect(invoke).not.toHaveBeenCalled();
 });
 
 it.each([false, true])(
@@ -142,9 +146,7 @@ it.each([false, true])(
     vi.mocked(routeWindowDestination).mockResolvedValueOnce(existing);
     const { container } = await mount(true, true, "servers", true);
     await act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Open all tools in one window"]')!
-        .click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Open in new window"]')!.click(),
     );
     const destination = { tool: "servers", cwd: "/repo", grouped: true };
     expect(routeWindowDestination).toHaveBeenCalledWith({ kind: "tool", ...destination });
@@ -154,6 +156,7 @@ it.each([false, true])(
 );
 
 it("hands keyboard focus to the header of the newly visible retained tool", async () => {
+  saveExperimentalFeature("social", true);
   function Workspace() {
     const [active, onSelect] = useState<WorkspaceToolId>("servers");
     return h(
@@ -186,13 +189,13 @@ it("hands keyboard focus to the header of the newly visible retained tool", asyn
 it("shows only the selected tool in an individual window and offers the combined window", async () => {
   const { container } = await mount(true, false);
   expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
-  expect(container.querySelector('[role="tab"]')?.textContent).toBe("Work");
-  expect(container.querySelector('[aria-label="Open all tools in one window"]')).not.toBeNull();
+  expect(container.querySelector('[role="tab"]')?.textContent).toBe("Workflows");
+  expect(container.querySelector('[aria-label="Open in new window"]')).not.toBeNull();
 });
 
 it("offers the tools with keyboard navigation and respects disabled Notes", async () => {
   const { container, onSelect } = await mount(false);
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(3);
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(2);
   const tab = container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!;
   await act(() =>
     tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
@@ -201,21 +204,12 @@ it("offers the tools with keyboard navigation and respects disabled Notes", asyn
   expect(document.activeElement?.textContent).toBe("Inbox");
 });
 
-it("opens a separate tool or a combined tool window with the current project", async () => {
+it("opens all tools in one window with the current project from a single button", async () => {
   const { container } = await mount();
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(4);
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(3);
+  expect(container.querySelector('[aria-label="Open all tools in one window"]')).toBeNull();
   await act(() =>
     container.querySelector<HTMLButtonElement>('[aria-label="Open in new window"]')!.click(),
-  );
-  expect(invoke).toHaveBeenLastCalledWith("open_tool_window", {
-    tool: "tasks",
-    cwd: "/repo",
-    grouped: false,
-  });
-  await act(() =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Open all tools in one window"]')!
-      .click(),
   );
   expect(invoke).toHaveBeenLastCalledWith("open_tool_window", {
     tool: "tasks",
@@ -234,47 +228,33 @@ it("reports a rejected native window and permits retry", async () => {
   expect(button.disabled).toBe(false);
 });
 
-it.each([false, true])(
-  "shows progress only on the initiating window action (grouped=%s)",
-  async (grouped) => {
-    let resolve!: () => void;
-    vi.mocked(invoke).mockReturnValueOnce(
-      new Promise<void>((done) => {
-        resolve = done;
-      }),
-    );
-    const { container } = await mount();
-    const single = container.querySelector<HTMLButtonElement>('[aria-label="Open in new window"]')!;
-    const combined = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Open all tools in one window"]',
-    )!;
-    const selected = grouped ? combined : single;
-    const other = grouped ? single : combined;
-    selected.focus();
-    await act(async () => {
-      selected.click();
-      selected.click();
-    });
-    expect(invoke).toHaveBeenCalledTimes(1);
-    expect(selected.getAttribute("aria-busy")).toBe("true");
-    expect(other.hasAttribute("aria-busy")).toBe(false);
-    expect(other.getAttribute("aria-disabled")).toBe("true");
-    await act(async () => other.click());
-    expect(invoke).toHaveBeenCalledTimes(1);
-    expect(document.activeElement).toBe(selected);
-    await act(async () => resolve());
-    expect(selected.hasAttribute("aria-busy")).toBe(false);
-    expect(other.disabled).toBe(false);
-  },
-);
+it("shows progress and prevents duplicate clicks while the combined tools window is opening", async () => {
+  let resolve!: () => void;
+  vi.mocked(invoke).mockReturnValueOnce(
+    new Promise<void>((done) => {
+      resolve = done;
+    }),
+  );
+  const { container } = await mount();
+  const button = container.querySelector<HTMLButtonElement>('[aria-label="Open in new window"]')!;
+  button.focus();
+  await act(async () => {
+    button.click();
+    button.click();
+  });
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(button.getAttribute("aria-busy")).toBe("true");
+  expect(document.activeElement).toBe(button);
+  await act(async () => resolve());
+  expect(button.hasAttribute("aria-busy")).toBe(false);
+  expect(button.disabled).toBe(false);
+});
 
 it("reveals the existing combined tools window instead of opening a duplicate", async () => {
   vi.mocked(routeWindowDestination).mockResolvedValueOnce(true);
   const { container } = await mount();
   await act(() =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Open all tools in one window"]')!
-      .click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Open in new window"]')!.click(),
   );
   expect(routeWindowDestination).toHaveBeenCalledWith({
     kind: "tool",
@@ -317,7 +297,7 @@ it("retains edits between tool tabs and suspends hidden listeners", async () => 
 
 it("lists workspace tools without a standalone Terminal in a grouped window", async () => {
   const { container, onSelect } = await mount(true, true, "inbox", true, true);
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(7);
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(6);
   expect(container.textContent).not.toContain("Terminal");
   for (const label of ["Servers", "Conversation tools", "Emir's Room"]) {
     // Tabs are named by their visible label; the hint rides in the shared tooltip.
@@ -334,28 +314,32 @@ it("lists workspace tools without a standalone Terminal in a grouped window", as
   ]);
 });
 
-it("shows the Automations route as Work, lists Crews after it and opens Repeats in a window", async () => {
-  const { container, onSelect } = await mount(true, true, "automations", false, false, true);
+it("maps Automations and Crews routes into Workflows without a standalone Crews tab", async () => {
+  const { container } = await mount(true, true, "automations");
   const tabs = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   const names = tabs.map((tab) => tab.textContent);
   expect(names).not.toContain("Automations");
-  expect(container.querySelector('[aria-selected="true"]')!.textContent).toBe("Work");
-  expect(names.indexOf("Crews")).toBe(names.indexOf("Work") + 1);
+  expect(names).not.toContain("Crews");
+  expect(container.querySelector('[aria-selected="true"]')!.textContent).toBe("Workflows");
   await act(() =>
     container.querySelector<HTMLButtonElement>('[aria-label="Open in new window"]')!.click(),
   );
   expect(invoke).toHaveBeenLastCalledWith("open_tool_window", {
     tool: "automations",
     cwd: "/repo",
-    grouped: false,
+    grouped: true,
   });
-  await act(() => tabs[names.indexOf("Crews")]!.click());
-  expect(onSelect).toHaveBeenCalledWith("crews");
 });
 
-it("marks Crews active and hides the window actions on the Crews page", async () => {
+it("marks Workflows active on the Crews route and opens Workflows in a combined window", async () => {
   const { container } = await mount(true, true, "crews");
-  expect(container.querySelector('[aria-selected="true"]')!.textContent).toBe("Crews");
-  expect(container.querySelector('[aria-label="Open in new window"]')).toBeNull();
-  expect(container.querySelector('[aria-label="Open all tools in one window"]')).toBeNull();
+  expect(container.querySelector('[aria-selected="true"]')!.textContent).toBe("Workflows");
+  await act(() =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Open in new window"]')!.click(),
+  );
+  expect(invoke).toHaveBeenLastCalledWith("open_tool_window", {
+    tool: "tasks",
+    cwd: "/repo",
+    grouped: true,
+  });
 });

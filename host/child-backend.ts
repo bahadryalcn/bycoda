@@ -35,7 +35,8 @@ import { homedir, tmpdir } from "node:os";
 import { GenericAcpService } from "./providers/generic-acp";
 import type { GenericAcpConfig } from "../src/features/providers/model/genericAcp";
 import { saveHostGeneratedImage, deleteHostGeneratedImages } from "./files/generated-images";
-import type { ChildBackend } from "../src/integrations/harness/core/child";
+import type { ChildBackend, ChildSpawnMetrics } from "../src/integrations/harness/core/child";
+import { elapsedSince, monotonicNow } from "../src/shared/lib/time/timestamps";
 import {
   isHarnessConstructionId,
   requireHarnessProcessReceipt,
@@ -134,6 +135,7 @@ export class HostChildBackend implements ChildBackend {
   private readonly toolRelay = new SessionToolsRelay();
   private readonly preparedTools = new Map<string, ToolPreparation>();
   private readonly activeTools = new Map<string, ToolPreparation>();
+  private readonly spawnMetrics = new Map<string, ChildSpawnMetrics>();
   private readonly socialEnvironments = new Map<string, NodeJS.ProcessEnv>();
   private readonly runtimeLogEnvironments = new Map<string, NodeJS.ProcessEnv>();
   private readonly conversationEnvironments = new Map<string, NodeJS.ProcessEnv>();
@@ -175,6 +177,11 @@ export class HostChildBackend implements ChildBackend {
       if (child.pid && child.pid > 0) map.set(child.pid, logicalSessionId(id));
     }
     return map;
+  }
+
+  /** Most recent Claude startup measurements captured during `startOwned`. */
+  lastSpawnMetrics(sessionId: string): ChildSpawnMetrics | undefined {
+    return this.spawnMetrics.get(sessionId);
   }
   private readonly constructions = new ProviderConstructions((child) =>
     this.processLifecycles.completion(child),
@@ -942,6 +949,7 @@ export class HostChildBackend implements ChildBackend {
       const toolFreePi =
         args.binaryProvider === "pi" &&
         ["--no-tools", "--no-extensions", "--no-mcp"].every((flag) => launchArgs.includes(flag));
+      const prepareToolsStart = monotonicNow();
       for (const group of sessionless || toolFreePi
         ? []
         : (["social", "conversation", "runtime-logs"] as const)) {
@@ -959,6 +967,7 @@ export class HostChildBackend implements ChildBackend {
           Object.assign(env, opencodeLaunchEnv(published, launchArgs[0] === "acp" ? 2 : 1));
         }
       }
+      const prepareToolsMs = Math.round(elapsedSince(prepareToolsStart));
       Object.assign(env, opencodeCompactionEnv(env.OPENCODE_CONFIG_CONTENT, autoCompact));
       const conversationGranted = !!env.BYCODA_CONVERSATION_TOKEN;
       const provider = args.binaryProvider;
@@ -968,6 +977,12 @@ export class HostChildBackend implements ChildBackend {
         !sessionless &&
         (await this.desktopControlEnabled?.(id));
       const providerArgs = conversationGranted ? launchArgs : withoutConversationBridge(launchArgs);
+      if (provider === "claude" && !sessionless) {
+        this.spawnMetrics.set(id, {
+          prepareToolsMs,
+          strictMcpConfig: providerArgs.includes("--strict-mcp-config"),
+        });
+      }
       if (conversationGranted) {
         const preparation = tools;
         tools.hubLaunch = {
@@ -1596,6 +1611,7 @@ export class HostChildBackend implements ChildBackend {
   }
 
   private async killCurrent(id: string): Promise<void> {
+    this.spawnMetrics.delete(id);
     const child = this.children.get(id);
     if (!child) {
       this.releaseActiveTools(id);
@@ -1656,6 +1672,7 @@ export class HostChildBackend implements ChildBackend {
     clearInterval(this.grantPruning);
     this.starts.clear();
     this.pendingStarts.clear();
+    this.spawnMetrics.clear();
     for (const tools of this.preparedTools.values()) this.retireTools(tools);
     this.preparedTools.clear();
     for (const id of this.activeTools.keys()) this.releaseActiveTools(id);

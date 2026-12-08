@@ -65,14 +65,7 @@ impl NativeGatewayChannel {
         machine: StoredMachine,
         websocket: bool,
     ) -> Arc<Self> {
-        let route = account_routes::native_route(
-            &machine.id,
-            &machine.environment_id,
-            &machine.endpoint,
-            &machine.token,
-            &ws_fingerprint(&machine),
-        )
-        .unwrap();
+        let route = account_routes::native_route(&machine, &machine.endpoint).unwrap();
         Arc::new(Self {
             selection: Selection {
                 store: state.store.clone(),
@@ -136,14 +129,8 @@ impl NativeGatewayChannel {
             tunnel,
         };
         let caller = selection.with_current(|| {
-            let route = account_routes::native_route(
-                &selection.machine.id,
-                &selection.machine.environment_id,
-                &selection.endpoint,
-                &selection.machine.token,
-                &ws_fingerprint(&selection.machine),
-            )
-            .map_err(native_ws_failure)?;
+            let route = account_routes::native_route(&selection.machine, &selection.endpoint)
+                .map_err(native_ws_failure)?;
             state
                 .native_gateway_ws
                 .capture_gateway(route)
@@ -155,8 +142,12 @@ impl NativeGatewayChannel {
             websocket: false,
         };
         channel.admit(&[])?;
-        let descriptor = rpc(
+        let descriptor = rpc_with_pin(
             &channel.selection.endpoint,
+            channel
+                .selection
+                .machine
+                .route_pin(&channel.selection.endpoint),
             &channel.selection.machine.token,
             Some(&channel.selection.machine.environment_id),
             "environment.describe",
@@ -247,6 +238,7 @@ impl NativeGatewayChannel {
         self.admit(&[])?;
         let value = rpc_until(
             &self.selection.endpoint,
+            self.selection.machine.route_pin(&self.selection.endpoint),
             &self.selection.machine.token,
             Some(&self.selection.machine.environment_id),
             method,

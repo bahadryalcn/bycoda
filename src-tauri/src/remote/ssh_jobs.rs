@@ -11,6 +11,33 @@ fn check_expected_host(expected: Option<&str>, environment_id: &str) -> Result<(
     }
 }
 
+/// The key of the credential this computer already holds for the Host it is pairing with over
+/// SSH: the saved entry of the found account computer, else one on the same SSH address. The
+/// Host only retires a credential of its own bound to that key, so an entry whose address now
+/// answers as another Host names nothing there.
+fn earlier_seed(
+    machines: &[StoredMachine],
+    target: &SshTarget,
+    expected_environment_id: Option<&str>,
+) -> Option<device_proof::Seed> {
+    let same_address = |machine: &StoredMachine| {
+        machine.ssh.as_ref().is_some_and(|ssh| {
+            ssh.port == target.port
+                && std::iter::once(&ssh.target)
+                    .chain(ssh.alternate.iter())
+                    .any(|address| address.eq_ignore_ascii_case(&target.target))
+        })
+    };
+    let expected = |machine: &StoredMachine| {
+        expected_environment_id.is_some_and(|id| machine.environment_id == id)
+    };
+    machines
+        .iter()
+        .filter(|machine| expected(machine))
+        .chain(machines.iter().filter(|machine| same_address(machine)))
+        .find_map(proof_binding::replaceable_seed)
+}
+
 pub(super) fn start_ssh_job(
     app: AppHandle,
     target: SshTarget,
@@ -101,6 +128,20 @@ pub(super) fn start_ssh_job(
                     .ok_or("Host did not report a valid port")?;
                 job.step("pair", "Pairing this desktop with the host…");
                 let seed = device_proof::generate_seed()?;
+                let replaces_key = {
+                    let state = app.state::<RemoteConnections>();
+                    let _guard = state
+                        .store
+                        .lock()
+                        .map_err(|_| "Connection store is locked")?;
+                    earlier_seed(
+                        &read_shared(&store_path(&app)?)?,
+                        &target,
+                        expected_environment_id.as_deref(),
+                    )
+                    .map(|seed| device_proof::public_x(&seed))
+                    .transpose()?
+                };
                 let pair = remote_ssh::run_script(
                     &dial,
                     platform,
@@ -108,6 +149,7 @@ pub(super) fn start_ssh_job(
                         platform,
                         &remote_ssh::device_name(),
                         &device_proof::public_x(&seed)?,
+                        replaces_key.as_deref(),
                     ),
                     &job,
                     &askpass,
@@ -142,6 +184,7 @@ pub(super) fn start_ssh_job(
                     ssh: Some(target.clone()),
                     local_host: false,
                     proof_seed: Some(key.encoded_seed()),
+                    tls_ca_pin: None,
                 }
             };
             job.step("open", "Opening the secure connection…");
@@ -276,7 +319,7 @@ pub(super) fn start_ssh_job(
 
 #[cfg(test)]
 mod tests {
-    use super::check_expected_host;
+    use super::*;
 
     #[test]
     fn a_found_computer_must_answer_with_its_own_identity() {
@@ -286,5 +329,64 @@ mod tests {
             check_expected_host(Some("env-a"), "env-b").unwrap_err(),
             "This address belongs to a different computer"
         );
+    }
+
+    fn saved(environment_id: &str, target: &str, local_host: bool, seed: u8) -> StoredMachine {
+        StoredMachine {
+            id: format!("id-{environment_id}"),
+            name: "Machine".into(),
+            endpoint: format!("ssh://{target}"),
+            environment_id: environment_id.into(),
+            token: "token".into(),
+            ssh: Some(SshTarget {
+                target: target.into(),
+                identity_file: None,
+                port: None,
+                remote_port: 3776,
+                alternate: None,
+                host_key_alias: None,
+            }),
+            local_host,
+            proof_seed: Some(device_proof::encode_seed(&[seed; 32])),
+            tls_ca_pin: None,
+        }
+    }
+
+    #[test]
+    fn pairing_again_names_the_key_already_held_for_that_host() {
+        let target = saved("env-new", "Box.Example", false, 0).ssh.unwrap();
+        let machines = vec![
+            saved("env-a", "other.example", false, 1),
+            saved("env-b", "box.example", false, 2),
+        ];
+        // Same SSH address.
+        assert_eq!(earlier_seed(&machines, &target, None), Some([2; 32]));
+        // The found account computer wins over the address.
+        assert_eq!(
+            earlier_seed(&machines, &target, Some("env-a")),
+            Some([1; 32])
+        );
+        // Nothing held: no `--replaces-key`.
+        let elsewhere = saved("env-new", "new.example", false, 0).ssh.unwrap();
+        assert_eq!(earlier_seed(&machines, &elsewhere, None), None);
+        // The local host's own link and a credential without a key are never named.
+        let mut keyless = saved("env-c", "box.example", false, 3);
+        keyless.proof_seed = None;
+        let local = saved("env-d", "box.example", true, 4);
+        assert_eq!(earlier_seed(&[keyless, local], &target, None), None);
+    }
+
+    #[test]
+    fn the_pair_command_carries_the_replaced_key_only_when_one_is_held() {
+        for platform in [
+            remote_ssh::HostPlatform::Unix,
+            remote_ssh::HostPlatform::Windows,
+        ] {
+            let with = remote_ssh::pairing_script(platform, "Laptop", "new-key", Some("old-key"));
+            assert!(with.contains("--proof-key 'new-key' --replaces-key 'old-key' --json"));
+            let without = remote_ssh::pairing_script(platform, "Laptop", "new-key", None);
+            assert!(!without.contains("--replaces-key"));
+            assert!(without.contains("--proof-key 'new-key' --json"));
+        }
     }
 }

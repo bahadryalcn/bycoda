@@ -3,6 +3,7 @@ import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { TranscriptVirtualRows, type TranscriptVirtualElement } from "./TranscriptVirtualRows";
 import { useTranscriptRevealTarget } from "./transcriptVirtualization";
 import { useFollowBottom } from "../hooks/useFollowBottom";
+import { useVerticalScrollFade } from "../hooks/useVerticalScrollFade";
 import {
   handoffPhaseOf,
   subscribeHandoffPhase,
@@ -201,8 +202,9 @@ function sameActivity(a: ActivityPhasesProps, b: ActivityPhasesProps): boolean {
  * rail. The group stays folded, live or settled, until you open it: the header
  * already says what is running, and the steps are detail most turns never need.
  * A step still waiting on you keeps the group open regardless.
- * While live, an opened body stays a short scrolling window pinned to the
- * newest step; after the turn settles an opened group is full height again.
+ * An opened group stays a short scrolling window — pinned to the newest step
+ * while live, and scrollable from the top once settled — until the reader
+ * explicitly asks to expand it in full.
  */
 type ActivityPhaseGroupProps = {
   phase: ActivityPhase;
@@ -257,15 +259,17 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
     if (!revealed && override !== true) setOverride(true);
   }
   const open = waiting || revealed || override === true;
-  // An opened live group is a short window on its newest step until the reader asks for all of it.
+  // An opened group stays a short scrolling window until the reader asks for all of it,
+  // whether live or settled, so long tool trails never stretch the outer transcript.
   const [full, setFull] = useRetainedDisclosure<boolean>(`phase-full:${phase.id}`, false);
-  const liveWindow = open && active && !full && !revealed && !needsAttention;
-  const [liveScroller, setLiveScroller] = useState<HTMLDivElement | null>(null);
+  const boundedWindow = open && !full && !revealed && !needsAttention;
+  const [phaseScroller, setPhaseScroller] = useState<HTMLDivElement | null>(null);
   // A step's own growth is followed by the hook's resize observer; the layout
   // pass is only needed when a step arrives, so a rebuilt array is not a trigger.
   const lastStepId = phase.steps[phase.steps.length - 1]?.id;
   const followKey = `${phase.steps.length}:${lastStepId ?? ""}`;
-  useFollowBottom(liveScroller, active && open, followKey, NEAR_BOTTOM_PX, true);
+  useFollowBottom(phaseScroller, active && boundedWindow, followKey, NEAR_BOTTOM_PX, true);
+  useVerticalScrollFade(phaseScroller, boundedWindow, followKey);
   // Steps already here when the group mounted, or that landed while it was
   // folded, are history: only a step you watch arrive gets the entrance.
   const settled = useRef<Set<Block["id"]> | null>(null);
@@ -379,7 +383,7 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
         <div className="zen-phase-body" data-open={open}>
           {open ? (
             <>
-              <div ref={setLiveScroller} className={liveWindow ? "zen-phase-live" : undefined}>
+              <div ref={setPhaseScroller} className={boundedWindow ? "zen-phase-live" : undefined}>
                 <div className="flex min-w-0 flex-col">
                   {headline ? (
                     <div className="zen-phase-step py-1">
@@ -441,10 +445,16 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
           ) : null}
         </div>
       </Disclosure>
-      {liveWindow && phase.steps.length > 3 ? (
-        <Button variant="link" motion="none" onClick={() => setFull(true)}>
-          {t("Show more")}
-        </Button>
+      {open && !revealed && !needsAttention && phase.steps.length > 3 ? (
+        boundedWindow ? (
+          <Button variant="link" motion="none" onClick={() => setFull(true)}>
+            {t("Show more")}
+          </Button>
+        ) : full ? (
+          <Button variant="link" motion="none" onClick={() => setFull(false)}>
+            {t("Show less")}
+          </Button>
+        ) : null
       ) : null}
     </div>
   );

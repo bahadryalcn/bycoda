@@ -22,6 +22,7 @@ pub(crate) mod device_proof;
 mod proof_binding;
 pub(crate) use proof_binding::PairingKey;
 pub(crate) mod host_proof;
+pub(crate) mod pinned_tls;
 pub(crate) mod pooled_agent;
 pub(crate) mod protocol;
 pub(crate) mod response_limit;
@@ -207,6 +208,8 @@ struct StoredMachine {
     /// beside `token` and replaced or removed with it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     proof_seed: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_ca_pin: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -222,6 +225,12 @@ pub struct Machine {
 }
 
 impl StoredMachine {
+    fn route_pin(&self, endpoint: &str) -> Option<&str> {
+        self.tls_ca_pin
+            .as_deref()
+            .filter(|_| crate::remote_routes::route_uses_pin(endpoint))
+    }
+
     fn seed(&self) -> Option<device_proof::Seed> {
         self.proof_seed
             .as_deref()
@@ -247,6 +256,7 @@ fn same_request_route(started: &StoredMachine, current: &StoredMachine) -> bool 
         && started.environment_id == current.environment_id
         && started.endpoint == current.endpoint
         && started.token == current.token
+        && started.tls_ca_pin == current.tls_ca_pin
         && serde_json::to_value(&started.ssh).ok() == serde_json::to_value(&current.ssh).ok()
 }
 
@@ -257,7 +267,8 @@ fn ws_fingerprint(machine: &StoredMachine) -> String {
         machine.environment_id,
         machine.endpoint,
         machine.token,
-        machine.ssh
+        machine.ssh,
+        machine.tls_ca_pin
     ]))
     .expect("serializable native route");
     format!("{:x}", Sha256::digest(bytes))
@@ -269,7 +280,7 @@ pub(crate) fn public_inventory_machine(record: &Value) -> Result<Machine, String
         .map_err(|_| "Remote connection store is invalid".into())
 }
 
-fn endpoint(value: &str) -> Result<String, String> {
+pub(crate) fn endpoint(value: &str) -> Result<String, String> {
     let url = url::Url::parse(value.trim()).map_err(|_| "Enter a valid host URL")?;
     let host = url.host_str().ok_or("Host URL has no hostname")?;
     let loopback = host == "localhost"
@@ -285,10 +296,24 @@ fn endpoint(value: &str) -> Result<String, String> {
         || url.query().is_some()
         || url.fragment().is_some()
         || url.path() != "/"
+        || url.port() == Some(0)
     {
         return Err("Host URL must contain only the scheme, hostname, and port".into());
     }
     Ok(url.as_str().trim_end_matches('/').to_string())
+}
+
+pub(crate) fn validate_route_pin(origin: &str, ca_pin: Option<&str>) -> Result<(), String> {
+    if crate::remote_routes::route_uses_pin(origin) && ca_pin.is_none() {
+        return Err("Private network Host routes require a CA pin".into());
+    }
+    if let Some(pin) = ca_pin {
+        if !(origin.starts_with("https://") || origin.starts_with("wss://")) {
+            return Err("A Host CA pin requires TLS".into());
+        }
+        pinned_tls::parse_ca_pin(pin)?;
+    }
+    Ok(())
 }
 
 struct CachedMachines {
@@ -478,6 +503,10 @@ pub(crate) fn rpc_agent() -> ureq::Agent {
     RPC_AGENT.get()
 }
 
+pub(crate) fn rpc_agent_for(ca_pin: Option<&str>) -> Result<ureq::Agent, String> {
+    ca_pin.map_or_else(|| Ok(rpc_agent()), pooled_agent::pinned_agent)
+}
+
 const DEFAULT_RPC_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// The renderer abandons a run-lease acquire after 4 s (`RUN_LEASE_ACQUIRE_TIMEOUT_MS`).
 const INTERACTIVE_LEASE_RPC_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
@@ -629,6 +658,8 @@ fn rpc_timeout(method: &str, params: &Value) -> std::time::Duration {
         "git.generateText" => std::time::Duration::from_secs(130),
         "sessions.sideQuestion" => std::time::Duration::from_secs(160),
         "projects.clone" => std::time::Duration::from_secs(630),
+        // Verified bykit archive download (120 s) + extraction (60 s) + release metadata (20 s).
+        "bykit.update.install" => std::time::Duration::from_secs(210),
         // Tool calls may await an existing native owner approval dialog.
         "voice.tools.call" => std::time::Duration::from_secs(250),
         "devices.boot" => std::time::Duration::from_secs(240),
@@ -700,6 +731,7 @@ pub(crate) enum HostStreamError {
 /// Preserves account-route checks, tunnel identity verification, Bearer auth and DPoP proof.
 pub(crate) fn stream_authenticated_get(
     endpoint: &str,
+    ca_pin: Option<&str>,
     token: &str,
     environment_id: Option<&str>,
     path: &str,
@@ -715,14 +747,23 @@ pub(crate) fn stream_authenticated_get(
     if token.is_empty() {
         return Err(HostStreamError::Status(401));
     }
+    self::endpoint(endpoint)
+        .and_then(|origin| validate_route_pin(&origin, ca_pin))
+        .map_err(|_| HostStreamError::Unavailable)?;
     let started = std::time::Instant::now();
     let mut verified = None;
     if let Some(environment_id) = environment_id {
         account_routes::require_environment_enabled(environment_id)
             .map_err(|_| HostStreamError::Unavailable)?;
-        if crate::remote_routes::account_tunnel(endpoint).is_some() {
-            crate::remote_routes::verify_account_endpoint(endpoint, environment_id, token, timeout)
-                .map_err(|_| HostStreamError::Unavailable)?;
+        if crate::remote_routes::account_route_requires_proof(environment_id, endpoint) {
+            crate::remote_routes::verify_account_endpoint_with_pin(
+                endpoint,
+                environment_id,
+                token,
+                timeout,
+                ca_pin,
+            )
+            .map_err(|_| HostStreamError::Unavailable)?;
             verified = Some(environment_id);
         }
     }
@@ -730,7 +771,8 @@ pub(crate) fn stream_authenticated_get(
         .checked_sub(started.elapsed())
         .filter(|left| !left.is_zero())
         .ok_or(HostStreamError::Unavailable)?;
-    let mut request = rpc_agent()
+    let mut request = rpc_agent_for(ca_pin)
+        .map_err(|_| HostStreamError::Unavailable)?
         .get(&format!("{endpoint}{path}"))
         .timeout(remaining)
         .set("Authorization", &format!("Bearer {token}"))
@@ -757,12 +799,32 @@ fn rpc(
     method: &str,
     params: Value,
 ) -> Result<Value, String> {
+    rpc_with_pin(endpoint, None, token, environment_id, method, params)
+}
+
+fn rpc_with_pin(
+    endpoint: &str,
+    ca_pin: Option<&str>,
+    token: &str,
+    environment_id: Option<&str>,
+    method: &str,
+    params: Value,
+) -> Result<Value, String> {
     let timeout = rpc_timeout(method, &params);
-    rpc_timed(endpoint, token, environment_id, method, params, timeout)
+    rpc_timed(
+        endpoint,
+        ca_pin,
+        token,
+        environment_id,
+        method,
+        params,
+        timeout,
+    )
 }
 
 fn rpc_until(
     endpoint: &str,
+    ca_pin: Option<&str>,
     token: &str,
     environment_id: Option<&str>,
     method: &str,
@@ -774,11 +836,20 @@ fn rpc_until(
         .filter(|t| !t.is_zero())
         .ok_or("Host operation deadline elapsed before compatibility dispatch")?;
     let timeout = remaining.min(rpc_timeout(method, &params));
-    rpc_timed(endpoint, token, environment_id, method, params, timeout)
+    rpc_timed(
+        endpoint,
+        ca_pin,
+        token,
+        environment_id,
+        method,
+        params,
+        timeout,
+    )
 }
 
 fn rpc_timed(
     endpoint: &str,
+    ca_pin: Option<&str>,
     token: &str,
     environment_id: Option<&str>,
     method: &str,
@@ -787,6 +858,8 @@ fn rpc_timed(
 ) -> Result<Value, String> {
     const UNVERIFIED: &str =
         "Machine is unreachable. Account route identity could not be verified.";
+    let origin = self::endpoint(endpoint)?;
+    validate_route_pin(&origin, ca_pin)?;
     let started = std::time::Instant::now();
     let mut verified = None;
     if let Some(environment_id) = environment_id {
@@ -796,11 +869,17 @@ fn rpc_timed(
         return Err(authorization_failure(method, 401, None));
     }
     if let Some(environment_id) = environment_id {
-        if crate::remote_routes::account_tunnel(endpoint).is_some() {
+        if crate::remote_routes::account_route_requires_proof(environment_id, &origin) {
             // The proof counts against this call's deadline, and a fresh one for the
             // same route, machine and credential is reused instead of repeated.
-            crate::remote_routes::verify_account_endpoint(endpoint, environment_id, token, timeout)
-                .map_err(|_| UNVERIFIED)?;
+            crate::remote_routes::verify_account_endpoint_with_pin(
+                &origin,
+                environment_id,
+                token,
+                timeout,
+                ca_pin,
+            )
+            .map_err(|_| UNVERIFIED)?;
             verified = Some(environment_id);
         }
     }
@@ -808,7 +887,15 @@ fn rpc_timed(
         .checked_sub(started.elapsed())
         .filter(|left| !left.is_zero())
         .ok_or(UNVERIFIED)?;
-    let result = rpc_exchange(endpoint, token, environment_id, method, params, timeout);
+    let result = rpc_exchange(
+        &origin,
+        ca_pin,
+        token,
+        environment_id,
+        method,
+        params,
+        timeout,
+    );
     if let (Some(environment_id), Err(error)) = (verified, &result) {
         // Only an answer from the Host itself keeps the proof; any other failure
         // makes the next call prove the route again.
@@ -821,6 +908,7 @@ fn rpc_timed(
 
 fn rpc_exchange(
     endpoint: &str,
+    ca_pin: Option<&str>,
     token: &str,
     environment_id: Option<&str>,
     method: &str,
@@ -830,11 +918,14 @@ fn rpc_exchange(
     if let Some(environment_id) = environment_id {
         account_routes::require_environment_enabled(environment_id)?;
     }
+    let pinned_agent = ca_pin.map(pooled_agent::pinned_agent).transpose()?;
     let payload = json!({ "version": 1, "environmentId": environment_id, "method": method, "params": params }).to_string();
     let exchange = transport_health::Exchange::new(endpoint, environment_id, method, timeout);
     let response = exchange.send(|timeout| {
         // Per attempt: waiting for a restarting Host can outlast a client's pool age.
-        let mut request = rpc_agent()
+        let mut request = pinned_agent
+            .clone()
+            .unwrap_or_else(rpc_agent)
             .post(&format!("{endpoint}/rpc"))
             .timeout(timeout)
             .set("Authorization", &format!("Bearer {token}"))
@@ -1294,17 +1385,12 @@ fn machine_rpc_for_consumer(
                     .as_ref()
                     .map(|lease| lease.endpoint.as_str())
                     .unwrap_or_else(|| account_endpoint.unwrap_or(&machine.endpoint));
+                let pin = machine.route_pin(endpoint);
                 let response = if let Some((app, consumer)) =
                     consumer.filter(|_| state.ws_request_compatible(machine, method, &params))
                 {
-                    let route = account_routes::native_route(
-                        &machine.id,
-                        &machine.environment_id,
-                        endpoint,
-                        &machine.token,
-                        &ws_fingerprint(machine),
-                    )
-                    .map_err(|error| error.to_string())?;
+                    let route = account_routes::native_route(machine, endpoint)
+                        .map_err(|error| error.to_string())?;
                     let ws_reply = || {
                         with_current_ws_machine(app, state, machine, || {
                             state.ws.begin_request(
@@ -1331,8 +1417,9 @@ fn machine_rpc_for_consumer(
                     };
                     // Compatibility fallbacks reuse the same params, so a durable commandId is unchanged.
                     let http = || {
-                        rpc(
+                        rpc_with_pin(
                             endpoint,
+                            pin,
                             &machine.token,
                             Some(&machine.environment_id),
                             method,
@@ -1362,8 +1449,9 @@ fn machine_rpc_for_consumer(
                         }
                     }
                 } else {
-                    rpc(
+                    rpc_with_pin(
                         endpoint,
+                        pin,
                         &machine.token,
                         Some(&machine.environment_id),
                         method,
@@ -1447,8 +1535,9 @@ fn http_never_reached_owner(error: &str) -> bool {
 fn native_ws_failure(error: WsFailure) -> String {
     if error.uncertain {
         return format!(
-            "{}. The operation outcome is unknown; reconcile its command receipt before retrying.",
-            error.to_string().trim_end_matches('.')
+            "{}{}",
+            error.to_string().trim_end_matches('.'),
+            error.uncertain_suffix()
         );
     }
     if error.code == "RPC_WS_REMOTE" {
@@ -1531,7 +1620,18 @@ pub async fn remote_connect(
 ) -> Result<Machine, String> {
     crate::harness::run_blocking("remote_connect", move || {
         let state = app.state::<RemoteConnections>();
-        connect_host(app.clone(), state, name, url, token, false, None)
+        connect_host(
+            app.clone(),
+            state,
+            name,
+            crate::remote_routes::PairedEndpoint {
+                endpoint: url,
+                ca_pin: None,
+            },
+            token,
+            ConnectMode::Existing,
+            None,
+        )
     })
     .await
 }
@@ -1545,7 +1645,18 @@ pub(crate) fn local_host_pair(
     token: String,
     key: PairingKey,
 ) -> Result<Machine, String> {
-    connect_host(app, state, name, url, token, true, Some(key))
+    connect_host(
+        app,
+        state,
+        name,
+        crate::remote_routes::PairedEndpoint {
+            endpoint: url,
+            ca_pin: None,
+        },
+        token,
+        ConnectMode::Local,
+        Some(key),
+    )
 }
 
 fn normalize_device_token(token: &str) -> Result<String, String> {
@@ -1561,8 +1672,19 @@ fn normalize_device_token(token: &str) -> Result<String, String> {
 }
 
 /// Verifies a fresh pairing with the Host and returns its descriptor and identity.
-fn describe_for_pairing(endpoint: &str, token: &str) -> Result<(Value, String), String> {
-    let descriptor = rpc(endpoint, token, None, "environment.describe", json!({}))?;
+fn describe_for_pairing(
+    endpoint: &str,
+    token: &str,
+    ca_pin: Option<&str>,
+) -> Result<(Value, String), String> {
+    let descriptor = rpc_with_pin(
+        endpoint,
+        ca_pin,
+        token,
+        None,
+        "environment.describe",
+        json!({}),
+    )?;
     if let Some(message) = protocol::protocol_mismatch(&descriptor) {
         return Err(message.into());
     }
@@ -1575,20 +1697,29 @@ fn describe_for_pairing(endpoint: &str, token: &str) -> Result<(Value, String), 
     Ok((descriptor, environment_id))
 }
 
+#[derive(Clone, PartialEq)]
+enum ConnectMode {
+    Existing,
+    Local,
+    Direct(Option<String>),
+}
+
 fn connect_host(
     app: AppHandle,
     state: State<'_, RemoteConnections>,
     name: String,
-    url: String,
+    route: crate::remote_routes::PairedEndpoint,
     token: String,
-    local_host: bool,
+    mode: ConnectMode,
     key: Option<PairingKey>,
 ) -> Result<Machine, String> {
-    let endpoint = endpoint(&url)?;
+    let endpoint = endpoint(&route.endpoint)?;
+    let local_host = mode == ConnectMode::Local;
     let token = normalize_device_token(&token)?;
     // The credential was issued bound to this key: sign the verification and everything after.
     let _signing = key.as_ref().map(|key| key.sign_for(&token));
-    let (descriptor, environment_id) = describe_for_pairing(&endpoint, &token)?;
+    let (descriptor, environment_id) =
+        describe_for_pairing(&endpoint, &token, route.ca_pin.as_deref())?;
     if key
         .as_ref()
         .is_some_and(|key| key.environment_id != environment_id)
@@ -1622,12 +1753,16 @@ fn connect_host(
         endpoint,
         environment_id,
         token,
-        ssh: if local_host {
-            None
-        } else {
+        ssh: if mode == ConnectMode::Existing {
             existing.and_then(|m| m.ssh.clone())
+        } else {
+            None
         },
         proof_seed: key.map(|key| key.encoded_seed()),
+        tls_ca_pin: match mode {
+            ConnectMode::Direct(pin) => pin,
+            _ => route.ca_pin,
+        },
     };
     machines.retain(|m| m.id != id);
     machines.push(machine.clone());
@@ -1911,6 +2046,7 @@ fn apply_local_repair(
         ssh: None,
         local_host: true,
         proof_seed,
+        tls_ca_pin: None,
     };
     machines.push(machine.clone());
     Ok(machine)
@@ -1940,7 +2076,7 @@ pub(crate) fn replace_local_pairing(
             .clone()
     };
     let _signing = key.sign_for(&token);
-    let (descriptor, environment_id) = describe_for_pairing(&endpoint, &token)?;
+    let (descriptor, environment_id) = describe_for_pairing(&endpoint, &token, None)?;
     if key.environment_id != environment_id {
         return Err("Host identity changed".into());
     }

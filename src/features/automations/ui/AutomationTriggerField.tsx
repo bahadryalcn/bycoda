@@ -11,6 +11,10 @@ import type { RemoteMachine } from "../../connections/public/protocol";
 import { describeRemoteError } from "../../connections/public/remoteFailure";
 import { useProviderConnections } from "../../inbox/public/providerConnections";
 import {
+  isInboxProviderEnabled,
+  useExperimentalFeatures,
+} from "../../settings/public/experimentalFeatures";
+import {
   MAX_LOCAL_TRIGGERS,
   withAddedTrigger,
   withHostTrigger,
@@ -55,6 +59,7 @@ export function AutomationTriggerField({
   onChange: (draft: AutomationDraft) => void;
 }) {
   useLocale();
+  const experimental = useExperimentalFeatures();
   const { connections: providerConnected } = useProviderConnections();
   const capabilities = useHostCapabilities(machine);
   const hostTriggers = capabilities.data?.includes(HOST_TRIGGERS_CAPABILITY) === true;
@@ -68,18 +73,24 @@ export function AutomationTriggerField({
     // instead of inferring revocation. Host validation still gates the trigger.
     return providerConnected[kind] === true;
   };
+  const categoryEnabled = (kind: AutomationTriggerKind) => {
+    if (kind === "social") return experimental.social;
+    if (kind === "time" || kind === "tasks") return true;
+    return isInboxProviderEnabled(kind);
+  };
   const options: SearchableSelectOption[] = [
-    ...TRIGGER_CATEGORIES.filter((category) => !background || category.value === "time").flatMap(
-      (category) =>
-        TRIGGER_EVENTS[category.value].map((event) => ({
-          value: `${category.value}:${event.value}`,
-          label: event.label,
-          keywords: category.label,
-          description: providerReady(category.value)
-            ? category.label
-            : t("Connect {p0} in Settings", { p0: category.label }),
-          disabled: !providerReady(category.value),
-        })),
+    ...TRIGGER_CATEGORIES.filter(
+      (category) => (!background || category.value === "time") && categoryEnabled(category.value),
+    ).flatMap((category) =>
+      TRIGGER_EVENTS[category.value].map((event) => ({
+        value: `${category.value}:${event.value}`,
+        label: event.label,
+        keywords: category.label,
+        description: providerReady(category.value)
+          ? category.label
+          : t("Connect {p0} in Settings", { p0: category.label }),
+        disabled: !providerReady(category.value),
+      })),
     ),
     ...(machine && hostTriggers && (!draft.id || background)
       ? [

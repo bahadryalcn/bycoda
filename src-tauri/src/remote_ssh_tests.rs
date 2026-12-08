@@ -1212,10 +1212,13 @@ fn powershell_literals_double_every_single_quote_character() {
         "'Ana\u{2019}\u{2019}s Mac'"
     );
     assert_eq!(powershell_quote("it's"), "'it''s'");
-    assert!(
-        pairing_script(HostPlatform::Windows, "bycoda on Ana\u{2019}s Mac", "key")
-            .contains("'bycoda on Ana\u{2019}\u{2019}s Mac'")
-    );
+    assert!(pairing_script(
+        HostPlatform::Windows,
+        "bycoda on Ana\u{2019}s Mac",
+        "key",
+        None
+    )
+    .contains("'bycoda on Ana\u{2019}\u{2019}s Mac'"));
 }
 
 #[test]
@@ -1438,7 +1441,7 @@ fn remote_platform_probe_handles_cmd_powershell_and_unix() {
     assert!(script.contains("checksum mismatch"));
     assert!(script.contains("Protect-BycodaDirectory"));
     assert!(
-        pairing_script(HostPlatform::Windows, "bahadryalcn's $PC", "key")
+        pairing_script(HostPlatform::Windows, "bahadryalcn's $PC", "key", None)
             .contains("'bahadryalcn''s $PC'")
     );
 }

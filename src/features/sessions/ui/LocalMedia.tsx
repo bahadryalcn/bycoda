@@ -15,6 +15,7 @@ import {
 import { MediaVisibilityContext } from "../../files/public/mediaVisibility";
 import { prepareLocalFile } from "../../../platform/tauri/fs";
 import { chatPathInfo } from "../../files/public/chatPathChecks";
+import { isForeignOsLocalPath } from "../../files/public/crossMachinePath";
 import { FileReferenceStatus } from "../../files/public/FileReference";
 import { isImagePath } from "../../files/public/filePreviewMetadata";
 import { mediaKind } from "../../files/public/mediaPreview";
@@ -28,15 +29,9 @@ import type { Attachment } from "../model/session";
 import { openTranscriptImage } from "../model/transcriptImageBytes";
 import { TranscriptSessionId } from "./TranscriptSessionId";
 
-export function isLocalMediaPath(path: string, cwd?: string): boolean {
+export function isLocalMediaPath(path: string): boolean {
   if (path.startsWith(REMOTE_PATH_PREFIX)) {
-    const environmentId = parseRemotePath(path)?.environmentId;
-    return (
-      !!environmentId &&
-      !!cwd &&
-      parseRemotePath(cwd)?.environmentId === environmentId &&
-      isImagePath(path)
-    );
+    return Boolean(parseRemotePath(path)?.environmentId) && isImagePath(path);
   }
   return (
     !/^[a-z][a-z0-9+.-]*:\/\//i.test(path) &&
@@ -111,7 +106,11 @@ export function LocalMedia({
   const url = currentSource?.url;
   const failed = failure?.path === path && !(failure.retryAfterStreaming && !streaming);
   const onMediaError = () =>
-    setFailure({ path, retryAfterStreaming: !!streaming && path.startsWith(REMOTE_PATH_PREFIX) });
+    setFailure({
+      path,
+      retryAfterStreaming:
+        !!streaming && (currentSource?.localPath ?? path).startsWith(REMOTE_PATH_PREFIX),
+    });
   // The fallback card replaces the box, so the box is observed again after a failure ends.
   const [box, near] = useNearViewport<HTMLSpanElement>(LOAD_MARGIN, RELEASE_MARGIN, failed);
   // Intrinsic size reported on load; keyed by path so a new file starts at the placeholder.
@@ -147,7 +146,7 @@ export function LocalMedia({
     // Prepares the source for this exact path while it is near view. The cleanup aborts
     // the run (path change, release, hidden Activity pane, unmount), so a late reply
     // never publishes into a newer scope.
-    if (!near || failed || !isLocalMediaPath(path, cwd)) return;
+    if (!near || failed || !isLocalMediaPath(path)) return;
     const controller = new AbortController();
     const maxBytes = kind ? undefined : LOCAL_IMAGE_MAX_BYTES;
     let releaseImage: (() => void) | undefined;
@@ -162,11 +161,11 @@ export function LocalMedia({
     };
     void (async () => {
       let resolved: string | undefined;
-      try {
+      const load = async () => {
         if (resolvePath) resolved = await resolvePath(path);
         else resolved = path;
         if (controller.signal.aborted) return;
-        if (!isLocalMediaPath(resolved, cwd)) {
+        if (isForeignOsLocalPath(resolved) || !isLocalMediaPath(resolved)) {
           setFailure({ path });
           return;
         }
@@ -193,9 +192,8 @@ export function LocalMedia({
         });
         if (controller.signal.aborted) return;
         setSource({ path, localPath: local, url: convertFileSrc(local) });
-      } catch {
-        await fail(resolved);
-      }
+      };
+      await load().catch(() => fail(resolved));
     })();
     return () => {
       controller.abort();
@@ -210,7 +208,7 @@ export function LocalMedia({
   if (failed && failure.missing) {
     return fallback ? <FileReferenceStatus missing>{fallback}</FileReferenceStatus> : null;
   }
-  if (failed || !isLocalMediaPath(path, cwd)) return <>{fallback}</>;
+  if (failed || !isLocalMediaPath(path)) return <>{fallback}</>;
   const image = url ? (
     <img
       src={url}

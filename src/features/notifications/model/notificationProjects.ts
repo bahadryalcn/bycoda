@@ -38,13 +38,13 @@ function localNotificationProject(
 
 /**
  * The notification subject of a conversation by its cwd. Chats without a project (`"~"`) have no
- * project to match, so they share one stable "No project" subject and follow the global settings.
+ * project to match, so they share one stable "Standalone chats" subject and follow the global settings.
  */
 export function sessionNotificationProject(cwd: string): NotificationProject | undefined {
   if (cwd === "~")
     return {
       id: PROJECTLESS_PROJECT_ID,
-      name: t("No project"),
+      name: t("Standalone chats"),
       detail: "",
       kind: "local",
       paths: [],
@@ -252,7 +252,7 @@ function providerNotificationProject(item: NotificationWorkItem): NotificationPr
       id: project
         ? `linear:project:${project}`
         : `linear:team:${item.teamId || "unknown"}:unassigned`,
-      name: project ? item.projectName || project : "No project",
+      name: project ? item.projectName || project : "Standalone chats",
       detail: `Linear · ${item.teamName || item.teamId || "Unknown team"}`,
       kind: "linear",
       paths: [],

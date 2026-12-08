@@ -12,6 +12,7 @@ import {
   AppWindow,
   ImagePlus,
   Pencil,
+  RefreshCw,
   SquarePlus,
   Trash2,
   Ungroup,
@@ -31,7 +32,7 @@ import {
 } from "../../../shared/ui/DropdownMenu";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { ProjectLogoIcon } from "../../projects/ui/ProjectLogoIcon";
-import { ProjectIconPicker } from "../../projects/ui/ProjectIconPicker";
+import { cycleProjectMonogramVariant, ProjectMascot } from "../../projects/public/ProjectMascot";
 import { RailBackgroundControls } from "../../projects/ui/RailBackgroundControls";
 import type { RailBackgrounds } from "../model/tabGroups";
 import { MOD } from "../../../platform/tauri/platform";
@@ -68,16 +69,17 @@ type Props = {
   logoPath: string | null;
   /** Original project directory for the logo picker. */
   logoProject?: string | null;
-  /** Explicit mascot pick; null means the one hashed from `mascotProject`. */
-  mascotName: string | null;
-  /** Key the fallback mascot is hashed from — same one the icon uses. */
+  /** @deprecated Legacy mascot pick prop kept optional for call-site compatibility. */
+  mascotName?: string | null;
+  /** Name seed for the automatic monogram preview. */
   mascotProject: string;
   onRename: (groupId: string, label: string) => void;
   /** Why a changed name cannot be saved, or null. A rejected name is not saved and keeps the menu open. */
   validateName?: (name: string) => string | null;
   onColorChange: (groupId: string, colorIndex: number | null) => void;
   onCustomColorChange: (groupId: string, color: string) => void;
-  onMascotChange: (groupId: string, name: string | null) => void;
+  /** @deprecated Legacy mascot callback kept optional for call-site compatibility. */
+  onMascotChange?: (groupId: string, name: string | null) => void;
   onLogoChange: () => void;
   onPick: (action: TabGroupMenuAction) => void;
   onClose: () => void;
@@ -163,13 +165,11 @@ export function TabGroupMenu({
   currentColor,
   logoPath,
   logoProject,
-  mascotName,
   mascotProject,
   onRename,
   validateName,
   onColorChange,
   onCustomColorChange,
-  onMascotChange,
   onLogoChange,
   onPick,
   onClose,
@@ -300,6 +300,32 @@ export function TabGroupMenu({
         />
       ) : null}
 
+      <div className="mb-3 flex items-center gap-2 px-0.5" data-project-icon-preview="">
+        <ProjectMascot
+          project={name.trim() || mascotProject || label}
+          color={
+            customColor ??
+            (colorIndex != null && colorIndex >= 0 && colorIndex < TAB_GROUP_COLORS.length
+              ? TAB_GROUP_COLORS[colorIndex]
+              : undefined)
+          }
+          className="size-6 shrink-0"
+        />
+        <Text truncate as="p" size="caption" tone="secondary" className="min-w-0 flex-1">
+          {t("Project icon")}
+        </Text>
+        <Button
+          variant="ghost"
+          size="xs"
+          motion="none"
+          type="button"
+          onClick={() => cycleProjectMonogramVariant(name.trim() || mascotProject || label)}
+        >
+          <RefreshCw className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          {t("Change")}
+        </Button>
+      </div>
+
       <SectionLabel as="div" className="mb-1.5">
         {t("Color")}
       </SectionLabel>
@@ -326,13 +352,6 @@ export function TabGroupMenu({
           />
         </div>
       ) : null}
-
-      <ProjectIconPicker
-        project={mascotProject}
-        name={mascotName}
-        color={currentColor}
-        onPick={(name) => onMascotChange(groupId, name)}
-      />
 
       {railBackgrounds && onRailBackgroundChange ? (
         <RailBackgroundControls

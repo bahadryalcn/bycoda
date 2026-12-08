@@ -29,6 +29,13 @@ function setup(runtimeMode = "auto") {
     reachable: vi.fn(async (_id: string) => {}),
     owned: vi.fn(async () => false),
     offered: vi.fn(async (_harness: string, model: string) => model === "claude:fast"),
+    assertAccount: vi.fn<NonNullable<SessionStartPorts["assertAccount"]>>(
+      async (harness, accountId) => {
+        if (accountId === "default") return undefined;
+        if (harness === "claude" && accountId === "claude-work") return accountId;
+        throw new Error("Provider account is not available on this Host");
+      },
+    ),
     create: vi.fn<SessionStartPorts["create"]>(async () => ({ sessionId: "new" })),
     link: async (id: string) => `link:${id}`,
   };
@@ -118,6 +125,45 @@ it("takes another model only when the owner enabled it, with that model's own de
   await f.start({ requestId: "own", harness: "codex", model: "codex:default" });
   expect(f.ports.offered).toHaveBeenCalledTimes(2);
   expect(f.ports.create).toHaveBeenCalledTimes(2);
+});
+
+it("validates an optional providerAccountId against the target harness and preserves defaults when omitted", async () => {
+  const f = setup();
+  // Cross-provider with an explicit registered account for the target harness.
+  await f.start({
+    requestId: "cross-acct",
+    harness: "claude",
+    model: "claude:fast",
+    providerAccountId: "claude-work",
+  });
+  expect(f.ports.assertAccount).toHaveBeenCalledWith("claude", "claude-work");
+  expect(f.ports.create.mock.calls[0]![0]).toMatchObject({
+    harness: "claude",
+    model: "claude:fast",
+    providerAccountId: "claude-work",
+  });
+
+  // Explicit "default" clears the starter's inherited account on the same harness.
+  await f.start({ requestId: "same-default", providerAccountId: "default" });
+  expect(f.ports.assertAccount).toHaveBeenCalledWith("codex", "default");
+  expect(f.ports.create.mock.calls[1]![0]).not.toHaveProperty("providerAccountId");
+
+  // Unknown or wrong-provider account is rejected before creating a session.
+  await expect(
+    f.start({
+      requestId: "bad-acct",
+      harness: "claude",
+      model: "claude:fast",
+      providerAccountId: "work",
+    }),
+  ).rejects.toThrow("Provider account is not available on this Host");
+  expect(f.ports.create).toHaveBeenCalledTimes(2);
+
+  // Omitting providerAccountId keeps the default behavior without invoking assertAccount.
+  f.ports.assertAccount.mockClear();
+  await f.start({ requestId: "cross-default", harness: "claude", model: "claude:fast" });
+  expect(f.ports.assertAccount).not.toHaveBeenCalled();
+  expect(f.ports.create.mock.calls[2]![0]).not.toHaveProperty("providerAccountId");
 });
 
 it("may lower the access and never raises it", async () => {

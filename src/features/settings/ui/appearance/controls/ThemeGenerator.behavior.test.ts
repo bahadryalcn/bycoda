@@ -307,7 +307,48 @@ it("swaps the reviewed look between live background and image cleanly", async ()
   expect(clearBackground).toHaveBeenCalledOnce();
   await act(async () => button("Change image").click());
   expect(mocks.start).toHaveBeenCalledWith(
-    expect.objectContaining({ kind: "image", name: "Ocean" }),
+    expect.objectContaining({
+      kind: "image",
+      name: "Ocean",
+      imageContext: expect.objectContaining({ accent: "#336699" }),
+    }),
     expect.objectContaining({ look: { batch: generatorSession.batch(), index: 0 } }),
   );
+});
+
+it("applies both theme and ready image in one Apply click and replaces look in place on auto-refine", async () => {
+  await act(async () =>
+    writeGeneratorValue(
+      "chipImages",
+      { 0: { status: "done", image: image("/ready-ocean.png") } },
+      {},
+    ),
+  );
+  await act(async () => button("Apply Ocean").click());
+  expect(mocks.apply).toHaveBeenCalledOnce();
+  expect(chooseBackground).toHaveBeenCalledWith(
+    "/ready-ocean.png",
+    expect.objectContaining({ libraryId: "/ready-ocean.png" }),
+  );
+
+  const polished = { ...suggestions[0]!, name: "Ocean Polished", hue: 195 };
+  await act(async () =>
+    placeJobContent(
+      {
+        jobId: "refine-1",
+        kind: "themes",
+        name: "Ocean",
+        prompt: "ocean",
+        startedAt: 2,
+        phase: "done",
+        confirmed: true,
+        autoRefine: true,
+        refineOf: { batch: generatorSession.batch(), index: 0 },
+      },
+      { suggestions: [polished] },
+      readAppearanceJobs(),
+    ),
+  );
+  expect(button("Preview theme Ocean Polished")).toBeTruthy();
+  expect(host.querySelectorAll('[role="group"][aria-label="Ocean"]')).toHaveLength(0);
 });

@@ -9,9 +9,11 @@ import {
   bykitAvailable,
   bykitHint,
   formatBykitHint,
+  readBykitAutoUpdate,
   readBykitEnabled,
   readBykitStatus,
   resetBykitCache,
+  saveBykitAutoUpdate,
   saveBykitEnabled,
 } from "./bykit-hint";
 
@@ -40,11 +42,11 @@ it("adds the instruction block only when bykit resolves", async () => {
   const host = store();
   const hint = await bykitHint(host, async () => "/usr/bin/bykit");
   expect(hint).toBe(BYKIT_HINT);
-  expect(hint).toContain("Never write files via python/node/shell scripts");
-  expect(hint).toContain("bykit edit via stdin");
+  expect(hint).toContain("bykit run -- <test/build>");
   expect(hint).toContain("bykit <cmd> --help");
-  expect(hint.length).toBeLessThanOrEqual(320);
-  expect(BYKIT_CHILD_HINT.length).toBeLessThanOrEqual(220);
+  expect(hint).not.toContain("Never write files");
+  expect(hint.length).toBeLessThanOrEqual(220);
+  expect(BYKIT_CHILD_HINT.length).toBeLessThanOrEqual(185);
   resetBykitCache();
   expect(await bykitHint(host, async () => undefined)).toBe("");
 });
@@ -115,6 +117,21 @@ it("formats role- and OS-specific hints and skips Unix tool probes on Windows", 
     formatBykitHint({ platform: "linux", role: "child", nativeTools: { rg: false } }),
   );
   expect(lookup).toHaveBeenCalled();
+
+  const claudeOwner = await bykitHint(host, lookup, undefined, bundled, {
+    platform: "darwin",
+    role: "owner",
+    harness: "claude",
+  });
+  expect(claudeOwner).toBe(
+    formatBykitHint({
+      platform: "darwin",
+      role: "owner",
+      harness: "claude",
+      nativeTools: { rg: false },
+    }),
+  );
+  expect(claudeOwner).not.toContain("edit (stdin");
 });
 
 it("reports managed, bundled, path, and absent bykit status snapshots", async () => {
@@ -184,5 +201,46 @@ it("reports managed, bundled, path, and absent bykit status snapshots", async ()
     version: null,
     platform: "linux",
     missingTools: ["rg", "jq", "sqlite3"],
+  });
+});
+
+it("persists bykitAutoUpdate (defaulting to true) and merges updater state into readBykitStatus", async () => {
+  const host = store();
+  expect(await readBykitAutoUpdate(host)).toBe(true);
+  expect(await saveBykitAutoUpdate(host, false)).toBe(false);
+  expect(await readBykitAutoUpdate(host)).toBe(false);
+  await expect(saveBykitAutoUpdate(host, "notify")).rejects.toThrow("true or false");
+
+  const withUpdater = await readBykitStatus(host, {
+    platform: "win32",
+    managedPath: () => "C:\\data\\bin\\bykit.exe",
+    managedVersion: () => "0.4.6",
+    bundledPath: () => "C:\\data\\bin\\bykit.exe",
+    nativeTools: { rg: true, jq: false, sqlite3: false },
+    updater: {
+      status: () => ({
+        latestVersion: "0.4.9",
+        updateAvailable: true,
+        checking: false,
+        updating: false,
+        updateError: null,
+        checkedAt: 1_700_000_000_000,
+      }),
+    },
+  });
+  expect(withUpdater).toEqual({
+    available: true,
+    enabled: true,
+    source: "managed",
+    version: "0.4.6",
+    platform: "windows",
+    missingTools: ["jq", "sqlite3"],
+    latestVersion: "0.4.9",
+    updateAvailable: true,
+    autoUpdate: false,
+    checking: false,
+    updating: false,
+    updateError: null,
+    checkedAt: 1_700_000_000_000,
   });
 });

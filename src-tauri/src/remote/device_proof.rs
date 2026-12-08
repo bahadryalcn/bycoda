@@ -54,12 +54,31 @@ pub(crate) fn public_jwk(seed: &Seed) -> Result<serde_json::Value, String> {
     Ok(json!({"kty": "OKP", "crv": "Ed25519", "x": public_x(seed)?}))
 }
 
-/// RFC 7638 thumbprint, as the Host stores it (only the tests compare it here): SHA-256 of the members in the fixed order crv, kty, x.
-#[cfg(test)]
+/// RFC 7638 thumbprint, as the Host stores it: SHA-256 of the members in the fixed order crv, kty, x.
 pub(crate) fn thumbprint(x: &str) -> String {
     b64(&Sha256::digest(
         format!(r#"{{"crv":"Ed25519","kty":"OKP","x":"{x}"}}"#).as_bytes(),
     ))
+}
+
+/// Proof that this client holds the earlier credential's key, sent as `replaces` when it pairs
+/// again with a Host it already holds a credential for (`signDeviceReplacement`). The Host
+/// retires the earlier credential only once the new one is saved and in use.
+pub(crate) fn sign_replacement(
+    previous_seed: &Seed,
+    claim_id: &str,
+    new_x: &str,
+    environment_id: &str,
+) -> Result<serde_json::Value, String> {
+    let pair = key_pair(previous_seed)?;
+    let message = format!(
+        "bycoda.device-replacement.v1\n{claim_id}\n{}\n{environment_id}",
+        thumbprint(new_x)
+    );
+    Ok(json!({
+        "proofKey": public_jwk(previous_seed)?,
+        "signature": b64(pair.sign(message.as_bytes()).as_ref()),
+    }))
 }
 
 fn text(value: &str) -> String {
@@ -71,6 +90,9 @@ fn path_only(path: &str) -> &str {
     path.split(['?', '#']).next().unwrap_or(path)
 }
 
+/// `unsaved`: the client has not saved this credential yet, so the proof retires nothing the
+/// credential replaces (`DeviceProofClaims.unsaved`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sign_at(
     seed: &Seed,
     token: &str,
@@ -79,6 +101,7 @@ pub(crate) fn sign_at(
     environment_id: &str,
     jti: &str,
     iat: u64,
+    unsaved: bool,
 ) -> Result<String, String> {
     let pair = key_pair(seed)?;
     let x = b64(pair.public_key().as_ref());
@@ -86,12 +109,13 @@ pub(crate) fn sign_at(
         r#"{{"typ":"dpop+jwt","alg":"EdDSA","jwk":{{"kty":"OKP","crv":"Ed25519","x":"{x}"}}}}"#
     );
     let payload = format!(
-        r#"{{"jti":{},"htm":{},"htu":{},"iat":{iat},"ath":{},"eid":{}}}"#,
+        r#"{{"jti":{},"htm":{},"htu":{},"iat":{iat},"ath":{},"eid":{}{}}}"#,
         text(jti),
         text(&method.to_ascii_uppercase()),
         text(path_only(path)),
         text(&b64(&Sha256::digest(token.as_bytes()))),
         text(environment_id),
+        if unsaved { r#","unsaved":true"# } else { "" },
     );
     let signing_input = format!("{}.{}", b64(header.as_bytes()), b64(payload.as_bytes()));
     let signature = pair.sign(signing_input.as_bytes());
@@ -105,6 +129,7 @@ pub(crate) fn sign(
     method: &str,
     path: &str,
     environment_id: &str,
+    unsaved: bool,
 ) -> Result<String, String> {
     let mut jti = [0u8; 16];
     SystemRandom::new()
@@ -114,13 +139,24 @@ pub(crate) fn sign(
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|_| "The system clock is before 1970")?
         .as_secs();
-    sign_at(seed, token, method, path, environment_id, &b64(&jti), iat)
+    sign_at(
+        seed,
+        token,
+        method,
+        path,
+        environment_id,
+        &b64(&jti),
+        iat,
+        unsaved,
+    )
 }
 
 #[derive(Clone)]
 struct Binding {
     seed: Seed,
     environment_id: String,
+    /// Registered by `PendingProof`: the credential is not saved yet.
+    unsaved: bool,
 }
 
 /// Seeds of the saved machines, rebuilt on every store read.
@@ -138,20 +174,26 @@ fn lookup(token: &str) -> Option<Binding> {
     None
 }
 
-/// Replaces the saved seeds: `(token, environment id, seed)` of every machine that has one.
-pub(crate) fn replace_saved(entries: impl Iterator<Item = (String, String, Seed)>) {
-    let map = entries
+fn saved_bindings(
+    entries: impl Iterator<Item = (String, String, Seed)>,
+) -> HashMap<String, Binding> {
+    entries
         .map(|(token, environment_id, seed)| {
             (
                 token,
                 Binding {
                     seed,
                     environment_id,
+                    unsaved: false,
                 },
             )
         })
-        .collect();
-    *SAVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(map);
+        .collect()
+}
+
+/// Replaces the saved seeds: `(token, environment id, seed)` of every machine that has one.
+pub(crate) fn replace_saved(entries: impl Iterator<Item = (String, String, Seed)>) {
+    *SAVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(saved_bindings(entries));
 }
 
 /// Signs requests of a credential before it is saved (pairing, upgrade); see `PendingProof`.
@@ -170,6 +212,7 @@ impl PendingProof {
                 Binding {
                     seed,
                     environment_id: environment_id.to_owned(),
+                    unsaved: true,
                 },
             );
         Self {
@@ -187,10 +230,22 @@ impl Drop for PendingProof {
 }
 
 /// The `DPoP` header value for a request made with `token`, or `None` when the credential has
-/// no key (not paired with one yet, or a non-device bearer such as a capability).
+/// no key (not paired with one yet, or a non-device bearer such as a capability). A credential
+/// that is not saved yet signs `unsaved`, so its checks never retire the one it replaces.
 pub(crate) fn header_for(token: &str, method: &str, path: &str) -> Option<String> {
-    let binding = lookup(token)?;
-    sign(&binding.seed, token, method, path, &binding.environment_id).ok()
+    header(&lookup(token)?, token, method, path)
+}
+
+fn header(binding: &Binding, token: &str, method: &str, path: &str) -> Option<String> {
+    sign(
+        &binding.seed,
+        token,
+        method,
+        path,
+        &binding.environment_id,
+        binding.unsaved,
+    )
+    .ok()
 }
 
 /// A Host that answered `X-Bycoda-Auth-Stage: proof` refused the device proof itself.
@@ -225,6 +280,7 @@ mod tests {
             "00000000-0000-4000-8000-000000000001",
             "AAECAwQFBgcICQoLDA0ODw",
             1_790_000_000,
+            false,
         )
         .unwrap();
         assert_eq!(proof, PROOF);
@@ -248,5 +304,69 @@ mod tests {
             assert_eq!(proof.split('.').count(), 3);
         }
         assert!(header_for(token, "POST", "/rpc").is_none());
+    }
+
+    fn payload_text(proof: &str) -> String {
+        let segment = proof.split('.').nth(1).unwrap();
+        String::from_utf8(URL_SAFE_NO_PAD.decode(segment).unwrap()).unwrap()
+    }
+
+    fn payload(proof: &str) -> serde_json::Value {
+        serde_json::from_str(&payload_text(proof)).unwrap()
+    }
+
+    #[test]
+    fn pending_credentials_sign_unsaved_and_saved_ones_do_not() {
+        let pending = "pending-token-for-the-unsaved-test";
+        {
+            let _pending = PendingProof::new(pending, "env-1", SEED);
+            let proof = header_for(pending, "POST", "/rpc").unwrap();
+            assert_eq!(payload(&proof)["unsaved"], true);
+            // Appended last, so the claim order matches `signDeviceProof`.
+            assert!(payload_text(&proof).ends_with(r#","unsaved":true}"#));
+        }
+        // The saved registry is shared with every test that reads a store, so check its
+        // bindings without installing them.
+        let saved = "saved-token-for-the-unsaved-test";
+        let bindings = saved_bindings(std::iter::once((
+            saved.to_owned(),
+            "env-1".to_owned(),
+            SEED,
+        )));
+        let claims = payload(&header(&bindings[saved], saved, "POST", "/rpc").unwrap());
+        assert!(claims.get("unsaved").is_none());
+        assert_eq!(claims["eid"], "env-1");
+    }
+
+    #[test]
+    fn replacement_proof_signs_the_shared_wire_message() {
+        use ring::signature::{UnparsedPublicKey, ED25519};
+        let new_x = public_x(&[9u8; 32]).unwrap();
+        let proof = sign_replacement(&SEED, "claim-1", &new_x, "env-1").unwrap();
+        assert_eq!(
+            proof["proofKey"],
+            json!({"kty": "OKP", "crv": "Ed25519", "x": X})
+        );
+        let signature = URL_SAFE_NO_PAD
+            .decode(proof["signature"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(signature.len(), 64);
+        let message = format!(
+            "bycoda.device-replacement.v1\nclaim-1\n{}\nenv-1",
+            thumbprint(&new_x)
+        );
+        let public = UnparsedPublicKey::new(&ED25519, URL_SAFE_NO_PAD.decode(X).unwrap());
+        assert!(public.verify(message.as_bytes(), &signature).is_ok());
+        // Byte-identical to `signDeviceReplacement` for the same seed, claim, key and Host.
+        assert_eq!(
+            proof["signature"],
+            "F3CY9oiU83JnQeeLCXUnhYbmsE3eZE1oretIhGIld3NXHrvWXrJtf52fv6fVAd2mjK1d-uApwocPxNaHFirsCg"
+        );
+        // Bound to the claim, the new key and the Host.
+        assert!(public
+            .verify(b"bycoda.device-replacement.v1\nclaim-2", &signature)
+            .is_err());
+        let other_claim = message.replace("claim-1", "claim-2");
+        assert!(public.verify(other_claim.as_bytes(), &signature).is_err());
     }
 }

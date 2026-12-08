@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { HostSession } from "../../src/features/connections/model/protocol";
-import { readAttachmentChunk } from "./attachments";
+import { readAttachmentChunk, resolveSessionAttachmentForStream } from "./attachments";
 import { createTranscriptImageHandler, TranscriptImageGrants } from "./transcript-image-http";
 import { HostStore } from "../store";
 
@@ -247,5 +247,106 @@ describe("transcript image binary HTTP streaming", () => {
     grants.invalidateSession("s1");
     expect(grants.lookup(PRINCIPAL_A, second.grantId)).toBeUndefined();
     expect(grants.lookup(PRINCIPAL_A, third.grantId)).toBeUndefined();
+  });
+
+  it("streams id-based session attachments (image and binary octet-stream) and rechecks session membership", async () => {
+    const f = await startFixture();
+    const attId = "11111111-1111-4111-8111-111111111111";
+    const pdfPath = join(join(f.imagePath, ".."), "report.pdf");
+    const pdfBytes = Buffer.from("%PDF-1.7 binary fixture payload");
+    writeFileSync(pdfPath, pdfBytes);
+
+    f.setBlocks([
+      {
+        attachments: [
+          {
+            id: attId,
+            name: "chart.png",
+            mimeType: "image/png",
+            kind: "image",
+            size: f.initial.length,
+            path: f.imagePath,
+          },
+          {
+            id: "22222222-2222-4222-8222-222222222222",
+            name: "report.pdf",
+            mimeType: "application/pdf",
+            kind: "file",
+            size: pdfBytes.length,
+            path: pdfPath,
+          },
+        ],
+      } as unknown as { text?: string },
+    ]);
+
+    const directory = join(f.imagePath, "..");
+    const tempStore = new HostStore(join(directory, "att-stream.db"));
+    cleanups.push(async () => await tempStore.close());
+    const sessionFor = async (sessionId: string) => {
+      if (sessionId !== "s1") throw new Error("Session not found");
+      return {
+        session: {
+          blocks: [
+            {
+              attachments: [
+                {
+                  id: attId,
+                  name: "chart.png",
+                  mimeType: "image/png",
+                  kind: "image",
+                  size: f.initial.length,
+                  path: f.imagePath,
+                },
+                {
+                  id: "22222222-2222-4222-8222-222222222222",
+                  name: "report.pdf",
+                  mimeType: "application/pdf",
+                  kind: "file",
+                  size: pdfBytes.length,
+                  path: pdfPath,
+                },
+              ],
+            },
+          ],
+        },
+      } as unknown as HostSession;
+    };
+
+    const imgInfo = (await resolveSessionAttachmentForStream(
+      tempStore,
+      { sessionId: "s1", id: attId },
+      sessionFor,
+    ))!;
+    expect(imgInfo.mimeType).toBe("image/png");
+    const imgGrant = f.grants.issue({ kind: "attachment", principalId: PRINCIPAL_A, ...imgInfo })!;
+
+    const imgRes = await fetch(`${f.baseUrl}${imgGrant.streamPath}`, {
+      headers: { Authorization: `Bearer ${TOKEN_A}` },
+    });
+    expect(imgRes.status).toBe(200);
+    expect(imgRes.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.from(await imgRes.arrayBuffer()).equals(f.initial)).toBe(true);
+
+    const pdfInfo = (await resolveSessionAttachmentForStream(
+      tempStore,
+      { sessionId: "s1", id: "22222222-2222-4222-8222-222222222222" },
+      sessionFor,
+    ))!;
+    expect(pdfInfo.mimeType).toBe("application/octet-stream");
+    const pdfGrant = f.grants.issue({ kind: "attachment", principalId: PRINCIPAL_A, ...pdfInfo })!;
+
+    const pdfRes = await fetch(`${f.baseUrl}${pdfGrant.streamPath}`, {
+      headers: { Authorization: `Bearer ${TOKEN_A}` },
+    });
+    expect(pdfRes.status).toBe(200);
+    expect(pdfRes.headers.get("content-type")).toBe("application/octet-stream");
+    expect(Buffer.from(await pdfRes.arrayBuffer()).equals(pdfBytes)).toBe(true);
+
+    // Removing the attachment from session blocks immediately revokes access.
+    f.setBlocks([{ text: "cleared" }]);
+    const revokedRes = await fetch(`${f.baseUrl}${imgGrant.streamPath}`, {
+      headers: { Authorization: `Bearer ${TOKEN_A}` },
+    });
+    expect(revokedRes.status).toBe(404);
   });
 });

@@ -252,7 +252,10 @@ pub(super) fn resolve(
             .timeout_connect(Duration::from_secs(5))
             .build()
     });
-    let agent = AGENT.get();
+    let agent = match route.tls_ca_pin() {
+        Some(pin) => crate::remote::pooled_agent::pinned_agent(pin).map_err(|_| "identity")?,
+        None => AGENT.get(),
+    };
     let mut output = Vec::with_capacity(total as usize);
     while output.len() < total as usize {
         if cancelled.load(Ordering::Acquire) || !disclosure.live() {

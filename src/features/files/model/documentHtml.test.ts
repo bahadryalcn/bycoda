@@ -37,4 +37,13 @@ describe("sanitizeDocumentHtml", () => {
     expect(html).toContain(">bad</a>");
     expect(html).not.toContain("javascript");
   });
+
+  it("preserves safe paragraph alignment values and strips invalid ones", () => {
+    const html = sanitizeDocumentHtml(
+      '<p data-align="center">Centered</p><p data-align="justify">Justified</p><p data-align="evil()">Bad</p>',
+    );
+    expect(html).toContain('<p data-align="center">Centered</p>');
+    expect(html).toContain('<p data-align="justify">Justified</p>');
+    expect(html).toContain("<p>Bad</p>");
+  });
 });

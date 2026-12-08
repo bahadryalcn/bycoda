@@ -11,6 +11,7 @@ type Entry = {
   probed: number;
   running?: Promise<void>;
   pending: Set<RemoteProvider>;
+  providerWaiters: Map<RemoteProvider, Set<() => void>>;
   failures: Partial<Record<RemoteProvider, { attempts: number; retryAt: number }>>;
   accessed: number;
   readers: number;
@@ -23,6 +24,13 @@ type Entry = {
 };
 /** A provider's list; `provisional` marks a stand-in (static fallback) to retry like a failure. */
 export type DiscoveredModels = AgentModel[] | { models: AgentModel[]; provisional: true };
+/** Narrows a catalog read so callers validating one provider/model do not block on every CLI. */
+export type ModelCatalogReadOptions = {
+  /** Wait only for this provider's discovery instead of every provider. */
+  provider?: RemoteProvider;
+  /** When `provider` already lists this model id, return immediately without waiting. */
+  model?: string;
+};
 /** A provider whose last discovery failed or returned a stand-in, with its backoff over. */
 const due = (entry: Entry, provider: RemoteProvider, now: number) =>
   (entry.value.errors[provider] !== undefined || entry.failures[provider] !== undefined) &&
@@ -85,7 +93,38 @@ export class ModelCatalogCache {
     entry.wake.unref?.();
   }
 
-  async read(cwd: string, progressive = false, force = false): Promise<HostModelCatalog> {
+  private resolveProviderWaiters(entry: Entry, provider?: RemoteProvider) {
+    if (provider) {
+      const waiters = entry.providerWaiters.get(provider);
+      if (!waiters) return;
+      entry.providerWaiters.delete(provider);
+      for (const resolve of waiters) resolve();
+      return;
+    }
+    for (const waiters of entry.providerWaiters.values()) {
+      for (const resolve of waiters) resolve();
+    }
+    entry.providerWaiters.clear();
+  }
+
+  private waitForProvider(entry: Entry, provider: RemoteProvider): Promise<void> {
+    if (!entry.running || !entry.pending.has(provider)) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      let waiters = entry.providerWaiters.get(provider);
+      if (!waiters) {
+        waiters = new Set();
+        entry.providerWaiters.set(provider, waiters);
+      }
+      waiters.add(resolve);
+    });
+  }
+
+  async read(
+    cwd: string,
+    progressive = false,
+    force = false,
+    options?: ModelCatalogReadOptions,
+  ): Promise<HostModelCatalog> {
     const identity = await this.codex?.identity();
     if (identity !== this.codexIdentity) {
       this.codexIdentity = identity;
@@ -107,6 +146,7 @@ export class ModelCatalogCache {
         },
         probed: 0,
         pending: new Set(this.providers),
+        providerWaiters: new Map(),
         failures: {},
         accessed: Date.now(),
         readers: 0,
@@ -132,6 +172,7 @@ export class ModelCatalogCache {
         );
         current.running = this.refresh(cwd, current, force, identity).finally(() => {
           current.pending.clear();
+          this.resolveProviderWaiters(current);
           current.running = undefined;
           current.weight = Buffer.byteLength(JSON.stringify(current.value));
           if (this.entries.get(cwd) === current) this.scheduleWake(current);
@@ -140,7 +181,18 @@ export class ModelCatalogCache {
           this.notify(current);
         });
       }
-      if (progressive && !(this.codex && entry.value.models.codex?.length)) {
+      const targetProvider = options?.provider;
+      const targetModel = options?.model;
+      const hasTargetModel =
+        !force &&
+        !!targetProvider &&
+        !!targetModel &&
+        !!entry.value.models[targetProvider]?.some((candidate) => candidate.id === targetModel);
+      if (targetProvider) {
+        if (!hasTargetModel && entry.pending.has(targetProvider)) {
+          await this.waitForProvider(entry, targetProvider);
+        }
+      } else if (progressive && !(this.codex && entry.value.models.codex?.length)) {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           await Promise.race([
@@ -193,6 +245,9 @@ export class ModelCatalogCache {
         ? this.providers.filter((provider) => due(entry, provider, Date.now()))
         : this.providers;
       entry.pending = new Set(providers);
+      for (const provider of this.providers) {
+        if (!entry.pending.has(provider)) this.resolveProviderWaiters(entry, provider);
+      }
       if (!fresh) {
         entry.failures = {};
         entry.binaries = binaries;
@@ -230,6 +285,7 @@ export class ModelCatalogCache {
             backoff(provider);
           } finally {
             entry.pending.delete(provider);
+            this.resolveProviderWaiters(entry, provider);
             this.notify(entry);
           }
         }),

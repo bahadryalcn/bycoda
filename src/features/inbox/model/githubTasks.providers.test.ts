@@ -8,6 +8,9 @@ import {
 } from "./githubTasks";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../../settings/public/experimentalFeatures", () => ({
+  isInboxProviderEnabled: () => true,
+}));
 
 function workItem(repo: string, kind: GithubTaskKind) {
   return {

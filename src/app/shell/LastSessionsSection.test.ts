@@ -315,7 +315,7 @@ it("lists projectless sessions as No project without an Open project action", as
     const blank = items.find((item) => item.textContent?.includes("Scratch chat"))!;
     expect(blank).toBeTruthy();
     const main = blank.querySelector<HTMLButtonElement>("button")!;
-    expect(main.getAttribute("aria-label")).toContain("No project");
+    expect(main.getAttribute("aria-label")).toContain("Standalone chats");
     expect(blank.querySelector('button[aria-label="Pin session"]')).toBeNull();
     await act(async () =>
       main.dispatchEvent(

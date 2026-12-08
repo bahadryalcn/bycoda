@@ -1,6 +1,9 @@
+import { Button } from "../../../shared/ui/Button";
 import { Progress } from "../../../shared/ui/Progress";
 import { Text as UiText } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { Tooltip } from "../../../shared/ui/Tooltip";
+import { Save, ShieldCheck, ShieldOff } from "../../../shared/ui/icons";
 import { t, useLocale } from "../../../shared/i18n/technical";
 import {
   Suspense,
@@ -49,6 +52,7 @@ import { SurfaceSelection } from "../../sessions/public/SurfaceSelection";
 // The parsers are big; each loads on first use so none reach the main bundle.
 const PdfViewer = lazy(() => import("./PdfViewer"));
 const DocxViewer = lazy(() => import("./DocxViewer"));
+const UdfViewer = lazy(() => import("./UdfViewer"));
 const SheetViewer = lazy(() => import("./SheetViewer"));
 
 type Props = {
@@ -96,6 +100,13 @@ export function DocumentView({
   const kind = documentKind(path);
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [reloadKey, setReloadKey] = useState(0);
+  const [documentSaveState, setDocumentSaveState] = useState<{
+    dirty: boolean;
+    saving: boolean;
+    save: () => void;
+  } | null>(null);
+  const [udfSigned, setUdfSigned] = useState<boolean | null>(null);
+  const richEditable = kind === "docx" || kind === "udf";
   const { surfaceTheme, effectiveTheme, toggle: toggleSurfaceTheme } = useSurfaceTheme(path);
   const canSave = !readBytes && !fitContent;
   const saveBytes = useCallback(
@@ -268,8 +279,12 @@ export function DocumentView({
           kind={kind as DocumentKind}
           bytes={state.bytes}
           path={path}
+          displayFilePath={displayPath(path, cwd)}
           fitContent={fitContent}
           shown={shown}
+          surfaceTheme={surfaceTheme}
+          onDocumentSaveStateChange={canSave ? setDocumentSaveState : undefined}
+          onUdfSignatureChange={kind === "udf" ? setUdfSigned : undefined}
           onSaveBytes={canSave ? saveBytes : undefined}
         />
       </Suspense>
@@ -289,12 +304,65 @@ export function DocumentView({
           )}
         >
           <FilePathLabel displayPath={displayPath(path, cwd)} fullPath={path} />
+          {kind === "udf" && udfSigned !== null ? (
+            <Tooltip
+              label={udfSigned ? t("Electronically signed UDF") : t("Unsigned UDF")}
+              details={[
+                udfSigned
+                  ? t(
+                      "This UDF file contains an electronic signature. Saving edits will remove the signature.",
+                    )
+                  : t("This UDF file does not contain an electronic signature."),
+              ]}
+              wide
+              asChild
+            >
+              <UiText
+                as="span"
+                tone={udfSigned ? "warning" : "muted"}
+                role="img"
+                aria-label={udfSigned ? t("Electronically signed UDF") : t("Unsigned UDF")}
+                data-udf-signature={udfSigned ? "signed" : "unsigned"}
+                className="inline-flex shrink-0 items-center px-0.5"
+              >
+                {udfSigned ? (
+                  <ShieldCheck className="icon-sm" aria-hidden="true" />
+                ) : (
+                  <ShieldOff className="icon-sm" aria-hidden="true" />
+                )}
+              </UiText>
+            </Tooltip>
+          ) : null}
+          {richEditable && documentSaveState ? (
+            <>
+              {documentSaveState.dirty ? (
+                <UiText size="caption" tone="muted" className="me-1">
+                  {t("Unsaved changes")}
+                </UiText>
+              ) : null}
+              <Button
+                size="sm"
+                variant="ghost"
+                tone={documentSaveState.dirty ? "accent" : "neutral"}
+                iconOnly
+                label={t("Save")}
+                tooltip={t("Save")}
+                shortcut="Mod+S"
+                disabled={!documentSaveState.dirty || documentSaveState.saving}
+                disabledReason={documentSaveState.saving ? t("Saving…") : t("No unsaved changes")}
+                loading={documentSaveState.saving}
+                onClick={documentSaveState.save}
+              >
+                <Save className="icon-sm" />
+              </Button>
+            </>
+          ) : null}
           <SurfaceThemeToggle effectiveTheme={effectiveTheme} onToggle={toggleSurfaceTheme} />
         </UiText>
       ) : null}
       <div data-surface-theme={surfaceTheme} className="flex min-h-0 flex-1 flex-col">
         <SurfaceSelection
-          active={shown}
+          active={shown && !(richEditable && canSave)}
           className="min-h-0 flex-1"
           context={`@${displayPath(path, cwd)}`}
           cwd={cwd}
@@ -320,15 +388,25 @@ function FormatViewer({
   kind,
   bytes,
   path,
+  displayFilePath,
   fitContent,
   shown,
+  surfaceTheme,
+  onDocumentSaveStateChange,
+  onUdfSignatureChange,
   onSaveBytes,
 }: {
   kind: DocumentKind;
   bytes: Uint8Array;
   path: string;
+  displayFilePath: string;
   fitContent?: boolean;
   shown: boolean;
+  surfaceTheme?: "light" | "dark";
+  onDocumentSaveStateChange?: (
+    state: { dirty: boolean; saving: boolean; save: () => void } | null,
+  ) => void;
+  onUdfSignatureChange?: (signed: boolean | null) => void;
   onSaveBytes?: (nextBytes: Uint8Array) => Promise<void>;
 }) {
   useLocale();
@@ -336,7 +414,28 @@ function FormatViewer({
   if (kind === "docx")
     return (
       <FilePreviewSearch active={shown} contentVersion={path}>
-        <DocxViewer bytes={bytes} onSaveBytes={onSaveBytes} />
+        <DocxViewer
+          bytes={bytes}
+          active={shown}
+          displayFilePath={displayFilePath}
+          surfaceTheme={surfaceTheme}
+          onSaveStateChange={onDocumentSaveStateChange}
+          onSaveBytes={onSaveBytes}
+        />
+      </FilePreviewSearch>
+    );
+  if (kind === "udf")
+    return (
+      <FilePreviewSearch active={shown} contentVersion={path}>
+        <UdfViewer
+          bytes={bytes}
+          active={shown}
+          displayFilePath={displayFilePath}
+          surfaceTheme={surfaceTheme}
+          onSaveStateChange={onDocumentSaveStateChange}
+          onSignatureChange={onUdfSignatureChange}
+          onSaveBytes={onSaveBytes}
+        />
       </FilePreviewSearch>
     );
   return (

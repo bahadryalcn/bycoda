@@ -18,7 +18,7 @@ import {
   Inbox,
   StickyNote,
   Server,
-  Sparkles,
+  VoiceRoom,
   Zap,
   Wrench,
   Terminal,
@@ -35,6 +35,7 @@ import { Text } from "../../shared/ui/Text";
 import "./toolNavigation.css";
 import { preloadToolSurface } from "../workspace/surfaces/lazySurfaces";
 import { useAssistantIdentity } from "../../features/assistant/model/assistantClient";
+import { useExperimentalFeature } from "../../features/settings/public/experimentalFeatures";
 
 // Retained panels own separate headers. Carry keyboard focus into the header
 // revealed by switching tools, after the previous tablist becomes hidden.
@@ -60,7 +61,6 @@ export const ToolNavigationContext = createContext<{
   notesEnabled: boolean;
   grouped?: boolean;
   includeServers?: boolean;
-  includeCrews?: boolean;
   includeAuxiliaryTools?: boolean;
   onSelect: (tool: WorkspaceToolId) => void;
 } | null>(null);
@@ -83,7 +83,7 @@ const icons = {
   notes: StickyNote,
   "conversation-tools": Wrench,
   terminal: Terminal,
-  assistant: Sparkles,
+  assistant: VoiceRoom,
 };
 
 /** Mount on first visit, retain edits and selection, suspend effects while hidden. */
@@ -137,13 +137,14 @@ async function openToolWindow(
 
 export function ToolNavigation() {
   const t = useT();
+  const socialExperimental = useExperimentalFeature("social");
   const assistant = useAssistantIdentity();
   const labels: Record<WorkspaceToolId, string> = {
     servers: t("Servers"),
     social: t("Social Media"),
-    tasks: t("Work"),
-    automations: t("Work"),
-    crews: t("Crews"),
+    tasks: t("Workflows"),
+    automations: t("Workflows"),
+    crews: t("Workflows"),
     inbox: t("Inbox"),
     notes: t("Notes"),
     "conversation-tools": t("Conversation tools"),
@@ -154,7 +155,7 @@ export function ToolNavigation() {
   const sshReviews = useSshRunbookQueue();
   const openSshReviews = useContext(OpenSshReviewsContext);
   const navigation = useContext(ToolNavigationContext);
-  const [opening, setOpening] = useState<"single" | "grouped" | null>(null);
+  const [opening, setOpening] = useState(false);
   const openingRef = useRef(false);
   const [error, setError] = useState("");
   const tabRefs = useRef(new Map<WorkspaceToolId, HTMLButtonElement>());
@@ -166,7 +167,7 @@ export function ToolNavigation() {
     }
   }, [navigation?.active]);
   if (!navigation?.active) return null;
-  // Automations is the Work tool's Repeats tab, not a tool of its own.
+  // Automations and Crews are tabs inside Workflows, not top-level tools of their own.
   const shown = workTool(navigation.active);
   const sshReviewCount = sshReviews.intents.length;
   const actionableSshReviews =
@@ -175,28 +176,29 @@ export function ToolNavigation() {
     navigation.grouped === false
       ? [shown]
       : TOOL_IDS.filter((id) =>
-          id === "terminal" || id === "automations"
+          id === "terminal" || id === "automations" || id === "crews"
             ? false
             : id === "notes"
               ? navigation.notesEnabled
-              : id === "servers"
-                ? navigation.includeServers || navigation.active === "servers"
-                : id === "crews"
-                  ? navigation.includeCrews || navigation.active === id
+              : id === "social"
+                ? socialExperimental
+                : id === "servers"
+                  ? navigation.includeServers || navigation.active === "servers"
                   : id === "conversation-tools" || id === "assistant"
                     ? navigation.includeAuxiliaryTools
                     : true,
         );
-  const open = async (grouped: boolean) => {
+  const open = async () => {
     if (openingRef.current) return;
     const active = navigation.active!;
+    const target = active === "crews" ? "tasks" : active;
     openingRef.current = true;
-    setOpening(grouped ? "grouped" : "single");
+    setOpening(true);
     setError("");
-    const failure = await openToolWindow(active, navigation.cwd, grouped);
+    const failure = await openToolWindow(target, navigation.cwd, true);
     if (failure !== null) setError(failure);
     openingRef.current = false;
-    setOpening(null);
+    setOpening(false);
   };
   return (
     <Text
@@ -273,52 +275,36 @@ export function ToolNavigation() {
           })}
         </TabList>
       </Tabs>
-      {navigation.active === "crews" ? null : (
-        <div className="tool-window-actions">
-          {actionableSshReviews ? (
-            <Button
-              variant="ghost"
-              motion="none"
-              aria-label={t("Pending SSH reviews")}
-              aria-haspopup="dialog"
-              data-tauri-drag-region="false"
-              onClick={openSshReviews}
-            >
-              <Badge variant="count" size="xs" tone="warning" aria-hidden>
-                {sshReviewCount}
-              </Badge>
-            </Button>
-          ) : null}
+      <div className="tool-window-actions">
+        {actionableSshReviews ? (
           <Button
             variant="ghost"
             motion="none"
-            iconOnly
-            label={t("Open in new window")}
+            aria-label={t("Pending SSH reviews")}
+            aria-haspopup="dialog"
             data-tauri-drag-region="false"
-            disabled={opening !== null}
-            disabledReason={t("A window is opening")}
-            loading={opening === "single"}
-            onClick={() => void open(false)}
+            onClick={openSshReviews}
           >
-            <ExternalLink className="icon-sm" aria-hidden />
+            <Badge variant="count" size="xs" tone="warning" aria-hidden>
+              {sshReviewCount}
+            </Badge>
           </Button>
-          <Button
-            variant="ghost"
-            motion="none"
-            data-tauri-drag-region="false"
-            disabled={opening !== null}
-            disabledReason={t("A window is opening")}
-            loading={opening === "grouped"}
-            startIcon={<DashboardSquare className="icon-sm" aria-hidden />}
-            onClick={() => void open(true)}
-            aria-label={t("Open all tools in one window")}
-            tooltip={t("All tools in one window")}
-            tooltipWhen="overflow"
-          >
-            <span className="tool-action-label">{t("All tools in one window")}</span>
-          </Button>
-        </div>
-      )}
+        ) : null}
+        <Button
+          variant="ghost"
+          motion="none"
+          iconOnly
+          label={t("Open in new window")}
+          tooltip={t("Open all tools in one window")}
+          data-tauri-drag-region="false"
+          disabled={opening}
+          disabledReason={t("A window is opening")}
+          loading={opening}
+          onClick={() => void open()}
+        >
+          <ExternalLink className="icon-sm" aria-hidden />
+        </Button>
+      </div>
       {error ? (
         <Alert tone="danger" data-tauri-drag-region="false">
           <span>{t("Could not open window")}</span>

@@ -25,7 +25,7 @@ for (const { theme, width } of themeByWidth([1280, 800, 390])) {
     await expect(input).toBeFocused();
 
     await trigger.click();
-    await menu.getByRole("menuitem", { name: "No project" }).click();
+    await menu.getByRole("menuitem", { name: "Standalone chats" }).click();
     await expect(picked).toHaveText("~");
 
     await trigger.click();

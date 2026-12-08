@@ -10,7 +10,7 @@ fn failure(error: &WsFailure) -> String {
             error.to_string()
         },
         if error.uncertain {
-            ". The operation outcome is unknown; reconcile its command receipt before retrying."
+            error.uncertain_suffix()
         } else {
             ""
         }

@@ -12,11 +12,16 @@ import {
   linearConnected,
 } from "../../../inbox/public/serviceStatus";
 import {
+  enabledMessagingProviders,
   listMessagingAccounts,
   MESSAGING_ACCOUNTS_CHANGE_EVENT,
   type MessagingAccount,
   type MessagingProvider,
 } from "../../../messaging";
+import {
+  isInboxProviderEnabled,
+  subscribeExperimentalFeatures,
+} from "../../model/experimentalFeatures";
 
 /**
  * `loading` before the first answer, `attention` when the service exists but needs the owner
@@ -133,13 +138,19 @@ export function useServiceSummaries() {
 
   const refresh = useCallback(async () => {
     const generation = ++newest.current;
+    const gitlabEnabled = isInboxProviderEnabled("gitlab");
+    const adoEnabled = isInboxProviderEnabled("azuredevops");
+    const linearEnabled = isInboxProviderEnabled("linear");
+    const activeMessaging = enabledMessagingProviders();
     const [github, gitlab, azuredevops, jira, linear, messaging] = await Promise.allSettled([
       githubStatus(),
-      gitlabConnected(),
-      azureDevOpsConnected(),
+      gitlabEnabled ? gitlabConnected() : Promise.resolve({ connected: false, url: "" }),
+      adoEnabled
+        ? azureDevOpsConnected()
+        : Promise.resolve({ connected: false, url: "", organization: "" }),
       jiraConnected(),
-      linearConnected(),
-      listMessagingAccounts(),
+      linearEnabled ? linearConnected() : Promise.resolve({ connected: false }),
+      activeMessaging.length > 0 ? listMessagingAccounts() : Promise.resolve([]),
     ]);
     if (generation !== newest.current) return;
     const next: ServiceSummaries = { ...latest.current };
@@ -151,11 +162,12 @@ export function useServiceSummaries() {
       next[id] = result.status === "fulfilled" ? summarize(result.value) : FAILED_SUMMARY(next[id]);
     };
     apply("github", github, summarizeGithub);
-    apply("gitlab", gitlab, summarizeUrl);
-    apply("azuredevops", azuredevops, summarizeAzureDevOps);
+    if (gitlabEnabled) apply("gitlab", gitlab, summarizeUrl);
+    if (adoEnabled) apply("azuredevops", azuredevops, summarizeAzureDevOps);
     apply("jira", jira, summarizeJira);
-    apply("linear", linear, summarizeLinear);
+    if (linearEnabled) apply("linear", linear, summarizeLinear);
     for (const id of MESSAGING_SERVICE_IDS) {
+      if (!activeMessaging.includes(id)) continue;
       apply(id, messaging, (all) =>
         summarizeMessaging(id, Array.isArray(all) ? (all as MessagingAccount[]) : []),
       );
@@ -164,7 +176,7 @@ export function useServiceSummaries() {
     setSummaries(next);
   }, []);
 
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Read every service status on mount and re-read when a provider, an account list or the window changes.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Read every service status on mount and re-read when a provider, an account list, experimental flags or the window changes.
   useEffect(() => {
     const read = () => {
       refresh().catch(() => undefined);
@@ -179,9 +191,11 @@ export function useServiceSummaries() {
       "focus",
     ];
     events.forEach((name) => window.addEventListener(name, read));
+    const stopExperimental = subscribeExperimentalFeatures(read);
     return () => {
       newest.current += 1;
       events.forEach((name) => window.removeEventListener(name, read));
+      stopExperimental();
     };
   }, [refresh]);
 

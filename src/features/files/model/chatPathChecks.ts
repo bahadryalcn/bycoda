@@ -1,4 +1,4 @@
-import { statFiles } from "../../../platform/tauri/fs";
+import { statFilesSettled } from "../../../platform/tauri/fs";
 
 // Ambiguous inline spans such as `src/components` need an existence check so
 // protocol methods such as `currentTime/read` keep their ordinary code styling.
@@ -30,13 +30,17 @@ export function chatPathInfo(path: string): Promise<ChatPathInfo> {
       const paths = [...batch.keys()];
       for (let offset = 0; offset < paths.length; offset += 200) {
         const chunk = paths.slice(offset, offset + 200);
-        const infos = await statFiles(chunk).catch(() => null);
-        const found = new Map<string, ChatPathInfo>(
-          (infos ?? []).map((info) => [
-            info.path,
-            info.isDir || info.mtimeMs != null ? { exists: true, isDir: !!info.isDir } : MISSING,
-          ]),
-        );
+        // Settled per machine: one unreachable machine leaves the others' answers intact.
+        const outcomes = await statFilesSettled(chunk).catch(() => []);
+        const found = new Map<string, ChatPathInfo>();
+        for (const entry of outcomes) {
+          // An unreachable machine or a refused look proves nothing, so it stays unknown and uncached.
+          if ("unavailable" in entry || entry.unverified) continue;
+          found.set(
+            entry.path,
+            entry.isDir || entry.mtimeMs != null ? { exists: true, isDir: !!entry.isDir } : MISSING,
+          );
+        }
         for (const path of chunk) {
           inFlight.delete(path);
           const info = found.get(path);

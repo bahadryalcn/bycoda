@@ -16,6 +16,7 @@ import { AssistantRoomNotebook } from "../assistant/room/assistant-room-notebook
 import { HostAssistant } from "../assistant/service";
 import { AttachmentOwnership } from "../attachments/attachment-ownership";
 import { TranscriptImageGrants } from "../attachments/transcript-image-http";
+import { AttachmentUploadGrants } from "../attachments/attachment-upload-http";
 import { HostAutomations } from "../automations/automations";
 import { BrowserRuntime } from "../browser/browser-runtime";
 import { SessionBrowserRegistry } from "../browser/shared-browser";
@@ -210,6 +211,8 @@ export interface ServerBindings {
   persistenceService: ReturnType<typeof createNativeRuntime>["persistenceService"];
   tunnels: ReturnType<typeof createMobileRuntime>["tunnels"];
   mobileTailnet: MobileLanAccess;
+  desktopTls: ReturnType<typeof createMobileRuntime>["desktopTls"];
+  lanDiscovery: ReturnType<typeof createMobileRuntime>["lanDiscovery"];
   featureClaims: ReturnType<typeof createWorkspacesRuntime>["featureClaims"];
   projectsService: ReturnType<typeof createSessionServicesRuntime>["projectsService"];
   workspacePolicy: ReturnType<typeof createWorkspacesRuntime>["workspacePolicy"];
@@ -323,6 +326,7 @@ export interface ServerBindings {
   controls: HostPrivateControl | undefined;
   bulkHandler: ReturnType<typeof createSubscriptionsRuntime>["bulkHandler"];
   transcriptImageHandler: ReturnType<typeof createSubscriptionsRuntime>["transcriptImageHandler"];
+  attachmentUploadHandler: ReturnType<typeof createSubscriptionsRuntime>["attachmentUploadHandler"];
   mobilePairing: MobilePairing;
   httpTokenHashes: WeakMap<object, { token: string; hash: string }>;
   nativeDevicesOwner: ReturnType<typeof createNativeRuntime>["nativeDevicesOwner"];
@@ -380,6 +384,7 @@ export interface ServerBindings {
   subscriptionHub: HostSubscriptionHub;
   bulkTransfers: HostBulkTransfers;
   transcriptImageGrants: TranscriptImageGrants;
+  attachmentUploadGrants: AttachmentUploadGrants;
   closing: ReturnType<typeof createHttpRuntime>["closing"];
   websocket: ReturnType<typeof createWebsocketRuntime>["websocket"];
   unsubscribeChanges: ReturnType<typeof createSubscriptionsRuntime>["unsubscribeChanges"];

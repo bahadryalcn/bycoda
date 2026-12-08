@@ -101,7 +101,6 @@ import {
   type MountedEditorObserver,
 } from "./useMountedEditorClosure";
 import { HtmlPreview } from "./HtmlPreview";
-import { PreviewSelection } from "./PreviewSelection";
 import { DocumentMessage } from "./DocumentMessage";
 import { FileLoadError } from "./FileLoadError";
 export { CodeMirrorEditor } from "./CodeMirrorEditor";
@@ -1556,6 +1555,7 @@ export function FileEditor({
     captureObserver: editorClosure,
     onEdit: edited,
     onOpenFile,
+    surfaceTheme,
   };
 
   return (
@@ -1717,22 +1717,19 @@ export function FileEditor({
           surfaceTheme={surfaceTheme}
           preview={
             markdown ? (
-              <PreviewSelection
-                active={active && mode === "preview"}
-                path={displayPath(path, cwd)}
-                contentVersion={draft}
-              >
-                <FilePreviewSearch active={active && mode === "preview"} contentVersion={draft}>
-                  <MarkdownEditablePreview
-                    text={draft}
-                    documentPath={path}
-                    metadataLabel={t("Properties")}
-                    cwd={cwd}
-                    onOpenFile={onOpenFile}
-                    onReplaceRange={applyPreviewRange}
-                  />
-                </FilePreviewSearch>
-              </PreviewSelection>
+              <FilePreviewSearch active={active && mode === "preview"} contentVersion={draft}>
+                <MarkdownEditablePreview
+                  text={draft}
+                  documentPath={path}
+                  displayFilePath={displayPath(path, cwd)}
+                  metadataLabel={t("Properties")}
+                  cwd={cwd}
+                  active={active && mode === "preview"}
+                  surfaceTheme={surfaceTheme}
+                  onOpenFile={onOpenFile}
+                  onReplaceRange={applyPreviewRange}
+                />
+              </FilePreviewSearch>
             ) : viewKind === "json" ? (
               <JsonFileView
                 text={draft}

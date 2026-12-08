@@ -167,13 +167,16 @@ fn clear_sealed_secrets(records: &mut [Value]) {
     }
 }
 
-/// The token's context is unchanged from before other fields were sealed; every other field adds
-/// its name, so a sealed value cannot be moved into another field.
+/// Keep the original context for unpinned records. Bind pinned credentials to
+/// their CA pin, and give each sealed field its own context.
 fn binding(record: &Value, field: &str) -> Result<Vec<u8>, String> {
     let mut fields = vec![&record["id"], &record["endpoint"], &record["environmentId"]];
     let name = Value::String(field.to_owned());
     if field != "token" {
         fields.push(&name);
+    }
+    if !record["tlsCaPin"].is_null() {
+        fields.push(&record["tlsCaPin"]);
     }
     serde_json::to_vec(&fields).map_err(|_| ERROR.into())
 }
@@ -284,6 +287,26 @@ mod tests {
         let mut redirected = protected.clone();
         redirected[0]["endpoint"] = json!("https://another-host.test");
         assert!(open(path, &mut redirected).is_err());
+        assert_eq!(open(path, &mut protected).unwrap(), OpenStatus::Opened);
+        assert_eq!(protected, original);
+    }
+
+    #[test]
+    fn a_pinned_credential_cannot_be_opened_after_pin_replacement_or_removal() {
+        let path = Path::new("pinned-machine.json");
+        let original = [json!({
+            "id": "host", "endpoint": "https://host.test", "environmentId": "env",
+            "token": "private-key", "proofSeed": "private-seed",
+            "tlsCaPin": "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        })];
+        let mut protected = original.clone();
+        seal(path, &mut protected).unwrap();
+        let mut replaced = protected.clone();
+        replaced[0]["tlsCaPin"] = json!("sha256/AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+        assert!(open(path, &mut replaced).is_err());
+        let mut removed = protected.clone();
+        removed[0].as_object_mut().unwrap().remove("tlsCaPin");
+        assert!(open(path, &mut removed).is_err());
         assert_eq!(open(path, &mut protected).unwrap(), OpenStatus::Opened);
         assert_eq!(protected, original);
     }

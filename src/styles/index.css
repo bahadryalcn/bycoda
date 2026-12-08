@@ -1199,8 +1199,10 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-activity-dock-filter: blur(var(--ui-activity-dock-blur)) saturate(1.4) brightness(1.04);
 }
 
-/* Per-file local light/dark theme override for inspecting documents (Markdown, PDF, Office, code)
-   without switching the rest of the application. */
+/* Per-file local light/dark theme override for inspecting and editing documents
+   (Markdown, PDF, Office, code) without switching the rest of the application.
+   CSS custom properties inherit by computed value, so every derived ink, fill,
+   surface, card, field and transcript token is re-evaluated locally here. */
 [data-surface-theme="light"] {
   --background-lightness: 98.6%;
   --ui-ground-lightness: 98.6%;
@@ -1216,11 +1218,48 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-text-secondary: color-mix(in srgb, var(--color-content) 82%, var(--ui-tint-base));
   --ui-text-disabled: color-mix(in srgb, var(--color-content) 55%, var(--ui-tint-base));
   --ui-text-muted: color-mix(in oklab, var(--ui-text-secondary) 78%, var(--ui-tint-base));
+  --md-emphasis-color: var(--color-content);
+  --ui-fill-faint: color-mix(in srgb, var(--color-content) 4%, transparent);
+  --ui-fill-subtle: color-mix(in srgb, var(--color-content) 7%, transparent);
+  --ui-fill-muted: color-mix(in srgb, var(--color-content) 10%, transparent);
+  --ui-fill-strong: color-mix(in srgb, var(--color-content) 14%, transparent);
   --ui-surface-muted: color-mix(in oklab, var(--color-content) 4%, var(--color-background-base));
   --ui-surface: color-mix(in oklab, var(--color-content) 3%, var(--ui-tint-base));
   --ui-surface-raised: var(--palette-canvasPureLight);
+  --ui-surface-floating: var(--palette-canvasPureLight);
+  --ui-floating-glass: color-mix(in oklab, var(--color-background-base) 88%, transparent);
+  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(1.6) brightness(1.05);
+  --ui-floating-glass-edge: inset 0 1px 0
+    color-mix(in oklab, var(--color-background-base) 85%, transparent);
+  --ui-frosted-glass: var(--ui-floating-glass);
+  --ui-frosted-filter: var(--ui-floating-glass-filter);
+  --ui-frosted-edge: var(--ui-floating-glass-edge);
+  --ui-floating-shadow:
+    0 8px 24px color-mix(in oklab, var(--color-scrim) 10%, transparent),
+    0 1px 2px color-mix(in oklab, var(--color-scrim) 8%, transparent);
+  --ui-elevation-floating: var(--ui-floating-shadow);
   --ui-surface-panel: var(--color-background-base);
+  --ui-card-surface: color-mix(in oklab, var(--color-content) 2%, var(--color-background-base));
+  --ui-card-border: color-mix(in oklab, var(--color-content) 12%, var(--color-background-base));
+  --ui-markdown-box-surface: color-mix(
+    in oklab,
+    var(--color-content) 3%,
+    var(--color-background-base)
+  );
+  --ui-markdown-box-border: color-mix(
+    in oklab,
+    var(--color-content) 12%,
+    var(--color-background-base)
+  );
+  --ui-interaction-tint: var(--color-content);
+  --ui-state-hover: 4%;
+  --ui-state-selected: 12%;
+  --ui-state-pressed: 16%;
+  --ui-surface-hover: color-mix(in srgb, var(--color-content) 5%, transparent);
+  --ui-surface-selected: color-mix(in srgb, var(--color-content) 12%, transparent);
+  --ui-surface-pressed: color-mix(in srgb, var(--color-content) 16%, transparent);
   --ui-chat-canvas: var(--color-background-base);
+  --ui-chat-pane-canvas: var(--ui-chat-canvas);
   --ui-workspace-canvas: var(--color-background-base);
   --ui-workspace-panel: var(--ui-surface-panel);
   --ui-workspace-reading: var(--ui-surface);
@@ -1233,10 +1272,32 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-workspace-canvas-surface: var(--ui-surface);
   --ui-pane-border: color-mix(in oklab, var(--color-content) 11%, var(--color-background-base));
   --ui-control-border: color-mix(in oklab, var(--color-content) 40%, var(--ui-surface-muted));
+  --ui-floating-edge: color-mix(in oklab, var(--color-content) 14%, var(--color-background-base));
+  --ui-field-surface: var(--ui-surface-muted);
+  --ui-field-border: color-mix(in oklab, var(--color-content) 18%, var(--ui-field-surface));
+  --ui-field-border-hover: color-mix(in oklab, var(--color-content) 28%, var(--ui-field-surface));
   --color-stroke: color-mix(in srgb, var(--color-content) 12%, transparent);
+  --ui-tone-neutral-fg: var(--color-content);
+  --ui-tone-neutral-solid: var(--color-content);
+  --ui-tone-neutral-on-solid: var(--palette-solidInk);
+  --ui-tone-neutral-subtle: color-mix(in srgb, var(--color-content) 8%, transparent);
+  --ui-tone-neutral-border: var(--color-stroke);
+  --ui-tone-neutral-hover: var(--ui-surface-hover);
+  --ui-tone-neutral-pressed: var(--ui-surface-pressed);
+  --ui-control-disabled-fg: var(--ui-text-disabled);
+  --ui-control-disabled-surface: var(--ui-surface-muted);
+  --ui-control-disabled-border: var(--color-stroke);
   --ui-editor-gutter-text: var(--ui-text-muted);
   --ui-editor-gutter-active-text: var(--color-content);
   --ui-editor-active-line: color-mix(in srgb, var(--color-content) 4%, transparent);
+  --ui-scrollbar-thumb: color-mix(in srgb, var(--color-content) 18%, transparent);
+  --ui-scrollbar-thumb-hover: color-mix(in srgb, var(--color-content) 34%, transparent);
+  --ui-scrollbar-thumb-active: color-mix(in srgb, var(--color-content) 44%, transparent);
+  --foreground: var(--color-content);
+  --background: var(--color-background-base);
+  --muted: var(--ui-surface-muted);
+  --muted-foreground: var(--ui-text-muted);
+  --border: var(--color-stroke);
   --link-color: var(--palette-hsl_211_92pct_40pct);
   --color-markdown-heading: var(--palette-hexbe185d);
   color-scheme: light;
@@ -1245,8 +1306,8 @@ html.theme-light[data-canvas-background="pure"] {
 }
 
 [data-surface-theme="dark"] {
-  --background-lightness: 7%;
-  --ui-ground-lightness: 7%;
+  --background-lightness: var(--theme-dark-lightness, 7%);
+  --ui-ground-lightness: var(--theme-dark-lightness, 7%);
   --content-lightness: 92%;
   --ui-tint-base: hsl(var(--theme-hue) var(--theme-saturation) var(--background-lightness));
   --ui-layer-base: var(--ui-tint-base);
@@ -1255,11 +1316,43 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-text-secondary: color-mix(in srgb, var(--color-content) 82%, var(--ui-tint-base));
   --ui-text-disabled: color-mix(in srgb, var(--color-content) 55%, var(--ui-tint-base));
   --ui-text-muted: color-mix(in oklab, var(--ui-text-secondary) 78%, var(--ui-tint-base));
+  --md-emphasis-color: var(--color-content);
+  --ui-fill-faint: color-mix(in srgb, var(--color-content) 4%, transparent);
+  --ui-fill-subtle: color-mix(in srgb, var(--color-content) 8%, transparent);
+  --ui-fill-muted: color-mix(in srgb, var(--color-content) 10%, transparent);
+  --ui-fill-strong: color-mix(in srgb, var(--color-content) 14%, transparent);
   --ui-surface-muted: color-mix(in oklab, var(--color-content) 5%, var(--ui-layer-base));
   --ui-surface: color-mix(in oklab, var(--color-content) 9%, var(--ui-layer-base));
   --ui-surface-raised: color-mix(in oklab, var(--color-content) 13%, var(--ui-layer-base));
+  --ui-surface-floating: color-mix(in srgb, var(--color-content) 10%, var(--color-background-base));
+  --ui-floating-glass: color-mix(in oklab, var(--color-background-base) 82%, transparent);
+  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(1.8) brightness(0.82);
+  --ui-floating-glass-edge: inset 0 1px 0 color-mix(in oklab, var(--color-content) 10%, transparent);
+  --ui-frosted-glass: var(--ui-floating-glass);
+  --ui-frosted-filter: var(--ui-floating-glass-filter);
+  --ui-frosted-edge: var(--ui-floating-glass-edge);
+  --ui-floating-shadow:
+    0 8px 24px color-mix(in oklab, var(--color-scrim) 32%, transparent),
+    0 1px 3px color-mix(in oklab, var(--color-scrim) 24%, transparent);
+  --ui-elevation-floating: var(--ui-floating-shadow);
   --ui-surface-panel: var(--color-background-base);
+  --ui-card-surface: color-mix(in srgb, var(--color-content) 4%, transparent);
+  --ui-card-border: color-mix(in oklab, var(--color-content) 12%, var(--ui-layer-base));
+  --ui-markdown-box-surface: color-mix(
+    in srgb,
+    var(--color-content) 5%,
+    var(--color-background-base)
+  );
+  --ui-markdown-box-border: color-mix(in oklab, var(--color-content) 12%, var(--ui-layer-base));
+  --ui-interaction-tint: var(--color-content);
+  --ui-state-hover: 4%;
+  --ui-state-selected: 8%;
+  --ui-state-pressed: 10%;
+  --ui-surface-hover: color-mix(in srgb, var(--color-content) 6%, transparent);
+  --ui-surface-selected: color-mix(in srgb, var(--color-content) 10%, transparent);
+  --ui-surface-pressed: color-mix(in srgb, var(--color-content) 14%, transparent);
   --ui-chat-canvas: var(--color-background-base);
+  --ui-chat-pane-canvas: var(--ui-chat-canvas);
   --ui-workspace-canvas: var(--color-background-base);
   --ui-workspace-panel: var(--ui-surface-panel);
   --ui-workspace-reading: var(--ui-surface);
@@ -1272,10 +1365,34 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-workspace-canvas-surface: var(--ui-surface);
   --ui-pane-border: color-mix(in oklab, var(--color-content) 10%, var(--ui-layer-base));
   --ui-control-border: color-mix(in oklab, var(--color-content) 40%, var(--ui-surface-muted));
+  --ui-floating-edge: color-mix(in oklab, var(--color-content) 14%, var(--ui-layer-base));
+  --ui-field-surface: var(--ui-surface-muted);
+  --ui-field-border: color-mix(in oklab, var(--color-content) 20%, var(--ui-field-surface));
+  --ui-field-border-hover: color-mix(in oklab, var(--color-content) 28%, var(--ui-field-surface));
   --color-stroke: color-mix(in srgb, var(--color-content) 12%, transparent);
+  --ui-tone-neutral-fg: var(--color-content);
+  --ui-tone-neutral-solid: var(--color-content);
+  --ui-tone-neutral-on-solid: var(--palette-scrim);
+  --ui-tone-neutral-subtle: color-mix(in srgb, var(--color-content) 16%, transparent);
+  --ui-tone-neutral-border: var(--color-stroke);
+  --ui-tone-neutral-hover: var(--ui-surface-hover);
+  --ui-tone-neutral-pressed: var(--ui-surface-pressed);
+  --ui-control-disabled-fg: var(--ui-text-disabled);
+  --ui-control-disabled-surface: var(--ui-surface-muted);
+  --ui-control-disabled-border: var(--color-stroke);
   --ui-editor-gutter-text: var(--ui-text-muted);
   --ui-editor-gutter-active-text: var(--color-content);
   --ui-editor-active-line: color-mix(in srgb, var(--color-content) 4%, transparent);
+  --ui-scrollbar-thumb: color-mix(in srgb, var(--color-content) 18%, transparent);
+  --ui-scrollbar-thumb-hover: color-mix(in srgb, var(--color-content) 34%, transparent);
+  --ui-scrollbar-thumb-active: color-mix(in srgb, var(--color-content) 44%, transparent);
+  --foreground: var(--color-content);
+  --background: var(--color-background-base);
+  --muted: var(--ui-surface-muted);
+  --muted-foreground: var(--ui-text-muted);
+  --border: var(--color-stroke);
+  --link-color: var(--palette-hex7dd3fc);
+  --color-markdown-heading: var(--palette-hexf9a8c9);
   color-scheme: dark;
   background-color: var(--color-background-base);
   color: var(--color-content);
@@ -3133,46 +3250,48 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   border-radius: inherit;
 }
 
-/* Between two items: an insertion line on the edge the item would land against. */
+/* Between two items: a crisp insertion line with a start anchor dot, drawn in ::after only so
+   element ::before rules (such as section hairlines) stay free. */
 [data-drop-indicator="before"]::after,
 [data-drop-indicator="after"]::after {
-  inset-inline: 0;
-  block-size: var(--ui-drop-line-size);
-  border-radius: var(--ui-drop-line-size);
-  background: var(--ui-drop-line);
+  inset-inline: 2px;
+  block-size: 6px;
+  border-radius: 0;
+  background:
+    radial-gradient(circle 3px at 3px 50%, var(--ui-drop-line) 99%, transparent 100%),
+    linear-gradient(var(--ui-drop-line), var(--ui-drop-line)) 5px 50% / calc(100% - 5px)
+      var(--ui-drop-line-size) no-repeat;
 }
 [data-drop-indicator="before"]::after {
-  inset-block-start: 0;
+  inset-block-start: -3px;
 }
 [data-drop-indicator="after"]::after {
-  inset-block-end: 0;
+  inset-block-end: -3px;
 }
 [data-drop-indicator="before"][data-drop-axis="x"]::after,
 [data-drop-indicator="after"][data-drop-axis="x"]::after {
-  inset-block: 0;
+  inset-block: 2px;
   inset-inline: auto;
   block-size: auto;
-  inline-size: var(--ui-drop-line-size);
+  inline-size: 6px;
+  background:
+    radial-gradient(circle 3px at 50% 3px, var(--ui-drop-line) 99%, transparent 100%),
+    linear-gradient(var(--ui-drop-line), var(--ui-drop-line)) 50% 5px / var(--ui-drop-line-size)
+      calc(100% - 5px) no-repeat;
 }
 [data-drop-indicator="before"][data-drop-axis="x"]::after {
-  inset-inline-start: 0;
+  inset-inline-start: -3px;
 }
 [data-drop-indicator="after"][data-drop-axis="x"]::after {
-  inset-inline-end: 0;
+  inset-inline-end: -3px;
 }
 
-/* Into the item (a folder, a pane): solid frame and a wash. */
-[data-drop-indicator="inside"]::after {
-  inset: 0;
-  background: var(--ui-drop-wash);
-  box-shadow: inset 0 0 0 var(--ui-drop-line-size) var(--ui-drop-frame);
-}
-
-/* A new group is formed (dwell finished): dashed frame, so it differs from a plain move inside. */
+/* Into the item (a folder, a pane) or grouping two sessions: soft wash and clean inset ring. */
+[data-drop-indicator="inside"]::after,
 [data-drop-indicator="group"]::after {
   inset: 0;
   background: var(--ui-drop-wash);
-  border: var(--ui-drop-line-size) dashed var(--ui-drop-frame);
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--ui-drop-frame) 78%, transparent);
 }
 
 /* Dropping on an edge splits the target: the half that the new pane would take is washed. */
@@ -3198,10 +3317,10 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   border-block-start-width: var(--ui-drop-line-size);
 }
 
-/* Refused target: neutral dashed frame, no wash and no accent. */
+/* Refused target: quiet neutral inset ring, no wash and no accent. */
 [data-drop-indicator="blocked"]::after {
   inset: 0;
-  border: var(--ui-drop-line-size) dashed var(--ui-drop-blocked);
+  box-shadow: inset 0 0 0 1.5px var(--ui-drop-blocked);
 }
 
 /* The one cursor badge: what is moving and what releasing does. Targets never repeat it. */
@@ -3293,10 +3412,167 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   border-color: var(--ui-drop-blocked);
   color: var(--ui-text-secondary);
 }
+/* Compact floating drag chip (createDragChip): keeps the target row completely visible while
+   showing what is being moved, multi-select count, and the live drop action inline. */
+.pointer-drag-chip[data-drag-preview] {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--layer-drag);
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-inline-size: min(260px, calc(100vw - 16px));
+  padding: 5px 9px;
+  border: 1px solid var(--ui-floating-edge);
+  border-radius: var(--ui-radius-floating);
+  background: var(--ui-surface-floating);
+  color: var(--color-content);
+  box-shadow: var(--ui-elevation-floating);
+  font-size: var(--ui-font-caption, 12px);
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  opacity: 0.96;
+  scale: 0.98;
+  transition:
+    opacity var(--motion-reorder-duration) var(--motion-ease-out),
+    scale var(--motion-reorder-duration) var(--motion-ease-out);
+}
+.pointer-drag-chip[data-drag-preview][data-lifted] {
+  opacity: 1;
+  scale: 1;
+}
+.pointer-drag-chip[data-drag-preview][data-action="blocked"] {
+  border-color: var(--ui-drop-blocked);
+}
+.pointer-drag-chip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--ui-drop-frame);
+}
+.pointer-drag-chip[data-action="blocked"] .pointer-drag-chip-icon {
+  color: var(--ui-text-secondary);
+}
+.pointer-drag-chip-title {
+  min-inline-size: 0;
+  max-inline-size: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pointer-drag-chip-count {
+  flex-shrink: 0;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-content) 12%, transparent);
+  color: var(--color-content);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pointer-drag-chip > .pointer-drag-preview-label {
+  position: static;
+  inset: auto;
+  translate: none;
+  flex-shrink: 0;
+  max-inline-size: 130px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--ui-drop-wash);
+  color: var(--color-content);
+  box-shadow: none;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.pointer-drag-chip[data-action="blocked"] > .pointer-drag-preview-label {
+  background: color-mix(in oklab, var(--color-content) 8%, transparent);
+  color: var(--ui-text-secondary);
+}
 @media (prefers-reduced-motion: reduce) {
-  .pointer-drag-preview[data-drag-preview] {
+  .pointer-drag-preview[data-drag-preview],
+  .pointer-drag-chip[data-drag-preview] {
     transition: none;
   }
+}
+
+/* Subtle vertical tree guide for sessions and nested folders inside an open session folder. */
+[data-session-list] > li[data-session-folder-depth],
+[data-session-list] > li[data-session-folder][data-folder-depth] {
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--color-content) 10%, transparent),
+    color-mix(in oklab, var(--color-content) 10%, transparent)
+  );
+  background-size: 1px 100%;
+  background-repeat: no-repeat;
+  background-position: calc(var(--session-row-indent, var(--session-folder-indent, 0px)) - 0.85rem)
+    0;
+}
+
+/* Spring-loaded folder progress bar: fills smoothly while a dragged item rests on a closed folder. */
+[data-folder-row][data-folder-spring-open]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 8px;
+  inset-block-end: 2px;
+  block-size: 2px;
+  border-radius: 2px;
+  background: var(--ui-drop-frame);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+  animation: folder-spring-open calc(var(--motion-duration-reveal) * 1.4) linear forwards;
+}
+@keyframes folder-spring-open {
+  to {
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-folder-row][data-folder-spring-open]::before {
+    animation: none;
+    transform: scaleX(1);
+  }
+}
+
+/* Explicit drop target shown at the bottom of the session list while dragging a foldered session. */
+[data-session-ungroup-zone] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 4px 6px 12px;
+  padding: 7px 10px;
+  border-radius: var(--ui-radius-row);
+  background: color-mix(in oklab, var(--color-content) 4%, transparent);
+  color: var(--ui-text-secondary);
+  font-size: var(--ui-font-caption, 12px);
+}
+
+/* Compact "Group" cue shown on the visible target card once dwell finishes. */
+[data-session-group-cue] {
+  pointer-events: none;
+  position: absolute;
+  inset-inline-end: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--ui-drop-frame);
+  color: var(--ui-surface-floating);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow: var(--ui-elevation-floating);
 }
 
 .material-icon svg {
@@ -3803,12 +4079,20 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   color: var(--sdm-c);
   background-color: var(--sdm-tbg, transparent);
 }
-html:not(.theme-light) .markdown-code-token {
+html:not(.theme-light) .markdown-code-token,
+[data-surface-theme="dark"] .markdown-code-token {
   color: var(--shiki-dark, var(--sdm-c));
   background-color: var(--shiki-dark-bg, var(--sdm-tbg, transparent));
   font-style: var(--shiki-dark-font-style, inherit);
   font-weight: var(--shiki-dark-font-weight, inherit);
   text-decoration: var(--shiki-dark-text-decoration, inherit);
+}
+[data-surface-theme="light"] .markdown-code-token {
+  color: var(--sdm-c);
+  background-color: var(--sdm-tbg, transparent);
+  font-style: inherit;
+  font-weight: inherit;
+  text-decoration: inherit;
 }
 .markdown-code-numbered-line::before {
   counter-increment: line;
@@ -4020,6 +4304,273 @@ html:not(.theme-light) .markdown-code-token {
 
 .agent-markdown [data-inline-media-shelf] > [data-local-media] {
   margin-block: 0;
+}
+
+/* Continuous WYSIWYG Markdown editor surface (file Preview mode). Uses the same
+   semantic ink and surface tokens as AgentMarkdown so per-file light/dark
+   overrides ([data-surface-theme]) adapt every heading, paragraph, list, code
+   chip, code fence, table, blockquote and divider together. */
+.markdown-wysiwyg-frame {
+  position: relative;
+  padding-inline-start: 2.25rem;
+}
+
+.markdown-wysiwyg-cursor-handle {
+  position: absolute;
+  top: var(--md-cursor-top, 0px);
+  inset-inline-start: var(--md-cursor-left, 0px);
+  opacity: 0.45;
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-standard);
+}
+
+.markdown-wysiwyg-cursor-handle:hover,
+.markdown-wysiwyg-cursor-handle:focus-within,
+.markdown-wysiwyg-cursor-handle[data-open="true"] {
+  opacity: 1;
+}
+
+.markdown-wysiwyg {
+  min-height: 14rem;
+  font-family: var(--font-sans);
+  font-size: var(--ui-font-body);
+  line-height: 1.65;
+  color: var(--transcript-ink-body);
+  caret-color: var(--color-content);
+  outline: none;
+  word-break: break-word;
+}
+
+.markdown-wysiwyg[data-empty="true"]::before {
+  content: attr(data-placeholder);
+  color: var(--ui-text-muted);
+  pointer-events: none;
+  display: block;
+}
+
+.markdown-wysiwyg > :first-child {
+  margin-top: 0;
+}
+
+.markdown-wysiwyg h1,
+.markdown-wysiwyg h2,
+.markdown-wysiwyg h3,
+.markdown-wysiwyg h4,
+.markdown-wysiwyg h5,
+.markdown-wysiwyg h6 {
+  color: var(--color-content);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  margin-top: 1.45rem;
+  margin-bottom: 0.5rem;
+}
+
+.markdown-wysiwyg h1 {
+  font-size: 1.5rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--ui-pane-border);
+}
+
+.markdown-wysiwyg h2 {
+  font-size: 1.25rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--ui-fill-muted);
+}
+
+.markdown-wysiwyg h3 {
+  font-size: 1.0625rem;
+}
+
+.markdown-wysiwyg h4 {
+  font-size: var(--ui-font-body);
+}
+
+.markdown-wysiwyg h5 {
+  font-size: var(--ui-font-secondary);
+}
+
+.markdown-wysiwyg h6 {
+  font-size: var(--ui-font-caption);
+  color: var(--transcript-ink-chrome);
+}
+
+.markdown-wysiwyg p {
+  margin-block: 0.65rem;
+  color: var(--transcript-ink-body);
+}
+
+.markdown-wysiwyg strong,
+.markdown-wysiwyg b {
+  font-weight: 650;
+  color: var(--color-content);
+}
+
+.markdown-wysiwyg em,
+.markdown-wysiwyg i {
+  font-style: italic;
+}
+
+.markdown-wysiwyg del,
+.markdown-wysiwyg s {
+  text-decoration: line-through;
+  color: var(--ui-text-muted);
+}
+
+.markdown-wysiwyg a {
+  color: var(--link-color);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: text;
+}
+
+.markdown-wysiwyg :not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  color: var(--color-content);
+  background: var(--ui-fill-subtle);
+  border: 1px solid var(--ui-fill-muted);
+  border-radius: var(--ui-radius-inset);
+  padding: 0.1em 0.35em;
+}
+
+.markdown-wysiwyg pre {
+  position: relative;
+  margin-block: 0.85rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--ui-markdown-box-border, var(--color-stroke));
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-markdown-box-surface, var(--ui-surface-muted));
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: var(--ui-font-caption);
+  line-height: 1.55;
+  color: var(--color-content);
+  white-space: pre;
+}
+
+.markdown-wysiwyg pre[data-lang]:not([data-lang=""])::before {
+  content: attr(data-lang);
+  display: block;
+  margin-bottom: 0.45rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--ui-fill-muted);
+  font-family: var(--font-sans);
+  font-size: var(--ui-font-caption);
+  font-weight: 500;
+  color: var(--ui-text-muted);
+  user-select: none;
+}
+
+.markdown-wysiwyg pre > code {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.markdown-wysiwyg ul,
+.markdown-wysiwyg ol {
+  margin-block: 0.6rem;
+  padding-inline-start: 1.5rem;
+  list-style-position: outside;
+}
+
+.markdown-wysiwyg ul {
+  list-style-type: disc;
+}
+
+.markdown-wysiwyg ul ul {
+  list-style-type: circle;
+  margin-block: 0.25rem;
+}
+
+.markdown-wysiwyg ul ul ul {
+  list-style-type: square;
+}
+
+.markdown-wysiwyg ol {
+  list-style-type: decimal;
+}
+
+.markdown-wysiwyg ol ol {
+  list-style-type: lower-alpha;
+  margin-block: 0.25rem;
+}
+
+.markdown-wysiwyg li {
+  margin-block: 0.25rem;
+  color: var(--transcript-ink-body);
+}
+
+.markdown-wysiwyg li::marker {
+  color: var(--ui-text-muted);
+}
+
+.markdown-wysiwyg ul[data-task-list="true"] {
+  list-style: none;
+  padding-inline-start: 0.25rem;
+}
+
+.markdown-wysiwyg li[data-checked] {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.markdown-wysiwyg li[data-checked="true"] {
+  color: var(--ui-text-muted);
+  text-decoration: line-through;
+}
+
+.markdown-wysiwyg blockquote {
+  margin-block: 0.75rem;
+  padding-inline-start: 0.9rem;
+  border-inline-start: 3px solid color-mix(in srgb, var(--color-content) 24%, transparent);
+  color: var(--transcript-ink-chrome);
+}
+
+.markdown-wysiwyg blockquote p {
+  color: inherit;
+}
+
+.markdown-wysiwyg hr {
+  margin-block: 1.25rem;
+  border: 0;
+  border-top: 1px solid var(--ui-pane-border);
+}
+
+.markdown-wysiwyg table {
+  margin-block: 0.85rem;
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--ui-markdown-box-border, var(--color-stroke));
+  border-radius: var(--ui-radius-control);
+  font-size: var(--ui-font-secondary);
+}
+
+.markdown-wysiwyg th,
+.markdown-wysiwyg td {
+  border: 1px solid var(--color-stroke);
+  padding: 0.45rem 0.65rem;
+  text-align: start;
+  vertical-align: top;
+  color: var(--transcript-ink-body);
+}
+
+.markdown-wysiwyg th {
+  font-weight: 600;
+  color: var(--color-content);
+  background: var(--ui-fill-faint);
+}
+
+.markdown-wysiwyg img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-block: 0.75rem;
+  border-radius: var(--ui-radius-control);
 }
 
 @keyframes linked-activity-notice-in {
@@ -4302,45 +4853,53 @@ html:not(.theme-light) .markdown-code-token {
 }
 
 /*
- * Live phase: a short window so a long run does not push the turn off
- * the screen. `overflow: auto` must override the hidden shorthand above —
- * WebKit will not scroll if overflow-x stays hidden and only overflow-y
- * flips to auto. The class stays on while the group is closed so settling
- * a turn collapses from the window, not a flash of the full list.
+ * Bounded phase window: a short scrolling area so a long run (live or settled)
+ * does not stretch the outer transcript. `overflow: auto` must override the
+ * hidden shorthand above — WebKit will not scroll if overflow-x stays hidden
+ * and only overflow-y flips to auto. Edge masks appear only on sides that
+ * actually overflow, dissolving clipped lines without any box or border.
  */
 .zen-phase-body > .zen-phase-live {
   max-height: min(17.5rem, 45vh);
 }
 
 .zen-phase-body[data-open="true"] > .zen-phase-live {
+  --zen-fade-start: 0px;
+  --zen-fade-end: 0px;
   overflow: auto;
   overscroll-behavior: contain;
   overflow-anchor: none;
-  /*
-   * The window is pinned to the bottom, so the first visible step starts at an
-   * arbitrary offset. A short fade at the top edge (over reserved padding, so
-   * an unscrolled window is not dimmed) dissolves a clipped line instead of
-   * cutting it mid-glyph, and keeps it clear of the command line above.
-   */
-  scroll-padding-block-start: 0.625rem;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--color-content) 0.625rem);
-  mask-image: linear-gradient(to bottom, transparent 0, var(--color-content) 0.625rem);
+  scroll-padding-block: 0.625rem;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--color-content) var(--zen-fade-start),
+    var(--color-content) calc(100% - var(--zen-fade-end)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--color-content) var(--zen-fade-start),
+    var(--color-content) calc(100% - var(--zen-fade-end)),
+    transparent 100%
+  );
 }
 
-.zen-phase-body[data-open="true"] > .zen-phase-live > * {
-  padding-block-start: 0.625rem;
+.zen-phase-body[data-open="true"] > .zen-phase-live[data-fade-start] {
+  --zen-fade-start: 0.875rem;
+}
+
+.zen-phase-body[data-open="true"] > .zen-phase-live[data-fade-end] {
+  --zen-fade-end: 0.875rem;
 }
 
 /* Explicit inspection is a reading view: keep the selected step and its copy
-   header clear of the live window's automatic bottom pinning. */
+   header clear of the bounded scroll window. */
 .zen-phase-body[data-open="true"] > .zen-phase-live:has([data-tool-inspection]) {
   max-height: none;
   -webkit-mask-image: none;
   mask-image: none;
-}
-
-.zen-phase-body[data-open="true"] > .zen-phase-live:has([data-tool-inspection]) > * {
-  padding-block-start: 0;
 }
 
 /*
@@ -4525,6 +5084,46 @@ html:not(.theme-light) .markdown-code-token {
 .zen-fold-item[data-fold-state="open"] {
   /* Match Grid's non-collapsing margins without participating in Grid sizing. */
   display: flow-root;
+}
+
+/* Bounded scroll window for an expanded turn work fold when it spans many phases or notes.
+   Taller than an individual phase window so single-phase turns never show nested scrollbars. */
+.zen-fold-window {
+  --zen-fade-start: 0px;
+  --zen-fade-end: 0px;
+  max-height: min(26rem, 55vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  scroll-padding-block: 0.625rem;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--color-content) var(--zen-fade-start),
+    var(--color-content) calc(100% - var(--zen-fade-end)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--color-content) var(--zen-fade-start),
+    var(--color-content) calc(100% - var(--zen-fade-end)),
+    transparent 100%
+  );
+}
+
+.zen-fold-window[data-fade-start] {
+  --zen-fade-start: 0.875rem;
+}
+
+.zen-fold-window[data-fade-end] {
+  --zen-fade-end: 0.875rem;
+}
+
+.zen-fold-window:has([data-tool-inspection]) {
+  max-height: none;
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 /*

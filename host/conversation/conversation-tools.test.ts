@@ -741,8 +741,26 @@ describe("Conversation Tools boundary", () => {
       "Invalid numeric field logs.read.limit. Expected a safe integer from 1 to 500.",
     );
     expect(() => validateConversationTool("tools.describe", { id: "x" })).toThrow(
-      "tools.describe: unknown or protected field. Identity is assigned by the host. Allowed fields: ids, cursor, maxChars.",
+      "tools.describe: unknown or protected field. Identity is assigned by the host. Allowed fields: ids, cursor, maxChars, format.",
     );
+    expect(() =>
+      validateConversationTool("tools.describe", {
+        ids: ["conversation:notes.read"],
+        format: "json",
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateConversationTool("tools.describe", {
+        ids: ["conversation:notes.read"],
+        format: "typescript",
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateConversationTool("tools.describe", {
+        ids: ["conversation:notes.read"],
+        format: "yaml",
+      }),
+    ).toThrow(/format/);
   });
   it("rejects forged identities, permissions, invalid nested device actions and invalid numeric fields", () => {
     for (const [action, input] of [

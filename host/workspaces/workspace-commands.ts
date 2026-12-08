@@ -250,6 +250,31 @@ async function removeSymbolicLink(path: string): Promise<void> {
   }
 }
 
+/** A scope or permission refusal, as opposed to a path proven absent (ENOENT, ENOTDIR). */
+function refusedLook(reason: unknown): boolean {
+  const code = (reason as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "EACCES" || code === "EPERM") return true;
+  return reason instanceof Error && reason.message.startsWith("Path is outside ");
+}
+
+/** Rejects UNC / network shares so outside-project reads never send OS network credentials. */
+function isNetworkHostPath(value: string): boolean {
+  return /^(\\\\|\/\/)/.test(value) || /^\\\\\?\\UNC\\/i.test(value);
+}
+
+function isInsidePhysicalDir(candidate: string, dir: string): boolean {
+  const left = process.platform === "win32" ? candidate.toLowerCase() : candidate;
+  const right = process.platform === "win32" ? dir.toLowerCase() : dir;
+  const rel = relative(right, left);
+  return rel === "" || (rel !== ".." && !/^\.\.[\\/]/.test(rel) && !isAbsolute(rel));
+}
+
+/** Installed by the execution Host, never supplied in workspace.run arguments. */
+export interface WorkspaceRunAuthority {
+  /** Whether the authenticated caller may read files outside registered projects. */
+  readAllFiles?: boolean;
+}
+
 type WorkspaceRoot = { path: string; project?: string };
 type Located = { root: string; project: string; relative: string };
 
@@ -330,6 +355,7 @@ export class WorkspaceCommands {
     args: unknown,
     owner = "local",
     authorized?: () => Promise<boolean>,
+    authority?: WorkspaceRunAuthority,
   ): Promise<Awaited<Promise<unknown>>> {
     const input =
       args && typeof args === "object" && !Array.isArray(args)
@@ -368,7 +394,7 @@ export class WorkspaceCommands {
       if (mutating && this.delivery?.startMutation)
         for (const path of new Set(paths))
           if (typeof path === "string") releases.push(await this.delivery.startMutation(path));
-      return await this.dispatch(command, args, owner, authorized);
+      return await this.dispatch(command, args, owner, authorized, authority);
     } finally {
       for (const release of releases.reverse()) await release();
     }
@@ -379,6 +405,7 @@ export class WorkspaceCommands {
     args: unknown,
     owner: string,
     authorized?: () => Promise<boolean>,
+    authority?: WorkspaceRunAuthority,
   ): Promise<unknown> {
     if (!WORKSPACE_COMMANDS.includes(command as WorkspaceCommand))
       throw new Error("Unsupported workspace command");
@@ -415,7 +442,7 @@ export class WorkspaceCommands {
           ),
       );
     }
-    return await this.runCommand(command as WorkspaceCommand, input, owner, authorized);
+    return await this.runCommand(command as WorkspaceCommand, input, owner, authorized, authority);
   }
 
   /**
@@ -521,7 +548,9 @@ export class WorkspaceCommands {
     input: Record<string, unknown>,
     owner: string,
     authorized?: () => Promise<boolean>,
+    authority?: WorkspaceRunAuthority,
   ): Promise<Awaited<Promise<unknown>>> {
+    const readAllFiles = authority?.readAllFiles === true;
     if (GIT_ACTION_COMMANDS.includes(command as GitActionCommand))
       return await this.gitActionCommand(command as GitActionCommand, input);
     switch (command as Exclude<WorkspaceCommand, GitActionCommand>) {
@@ -534,11 +563,11 @@ export class WorkspaceCommands {
       case "list_dir":
         return await this.listDir(input.path);
       case "browse_dir":
-        return await this.browseDir(input.path, input.containing);
+        return await this.browseDir(input.path, input.containing, readAllFiles);
       case "list_project_files":
         return await this.listProjectFiles(input.cwd);
       case "read_text_file":
-        return await this.readText(input.path, input.withVersion);
+        return await this.readText(input.path, input.withVersion, readAllFiles);
       case "format_text_file": {
         return this.existing(input.path).then(
           async ({ root, path }) =>
@@ -546,17 +575,17 @@ export class WorkspaceCommands {
         );
       }
       case "read_binary_file":
-        return await this.readBinary(input.path);
+        return await this.readBinary(input.path, readAllFiles);
       case "read_file_info":
-        return await this.readFileInfo(input.path, input.root, input.rootIdentity);
+        return await this.readFileInfo(input.path, input.root, input.rootIdentity, readAllFiles);
       case "read_folder_entry":
         return await this.readFolderEntry(input);
       case "read_file_chunk":
-        return await this.readFileChunk(input);
+        return await this.readFileChunk(input, readAllFiles);
       case "read_file_preview":
-        return await this.preview(input.path, input.maxLines, input.startLine);
+        return await this.preview(input.path, input.maxLines, input.startLine, readAllFiles);
       case "read_text_file_slice":
-        return await this.readTextSlice(input);
+        return await this.readTextSlice(input, readAllFiles);
       case "write_text_file":
         return await this.writeText(input.path, input.content, input.baseVersion);
       case "write_file_begin": {
@@ -577,7 +606,7 @@ export class WorkspaceCommands {
       case "write_file_abort":
         return await abortTextUpload(owner, input.uploadId);
       case "stat_files":
-        return await this.statFiles(input.paths);
+        return await this.statFiles(input.paths, readAllFiles);
       case "create_path":
         return await this.create(input.parent, input.name, input.isDir);
       case "rename_path":
@@ -940,6 +969,50 @@ export class WorkspaceCommands {
     return { root, path: await existingPath(root, rel, allowRoot) };
   }
 
+  /** Host state outside attachments and POSIX `/dev/fd` are never readable outside projects. */
+  private async isHostInternalPath(physicalPath: string): Promise<boolean> {
+    if (process.platform !== "win32" && isInsidePhysicalDir(physicalPath, "/dev/fd")) return true;
+    const rawStateDir = resolve(dirname(this.store.attachmentDir));
+    const stateDir = await realpath(rawStateDir).catch(() => rawStateDir);
+    const rawAttachments = resolve(this.store.attachmentDir);
+    const attachmentDir = await realpath(rawAttachments).catch(() => rawAttachments);
+    if (isInsidePhysicalDir(physicalPath, attachmentDir)) return false;
+    return isInsidePhysicalDir(physicalPath, stateDir);
+  }
+
+  /** Resolves an existing path for read-only commands, allowing outside-project reads when granted. */
+  private async readablePath(
+    input: unknown,
+    allowReadAllFiles: boolean,
+    allowRoot = false,
+  ): Promise<{ path: string }> {
+    try {
+      const located = await this.existing(input, allowRoot);
+      return { path: located.path };
+    } catch (reason) {
+      if (
+        !allowReadAllFiles ||
+        !(reason instanceof Error && reason.message === "Path is outside this machine’s projects")
+      ) {
+        throw reason;
+      }
+    }
+    if (
+      typeof input !== "string" ||
+      !isAbsolute(input) ||
+      input.length > 4096 ||
+      input.includes("\0") ||
+      isNetworkHostPath(input)
+    )
+      throw new Error("Path is outside this machine’s projects");
+    const resolved = resolve(input);
+    if (isNetworkHostPath(resolved)) throw new Error("Path is outside this machine’s projects");
+    const actual = await realpath(resolved);
+    if (isNetworkHostPath(actual) || (await this.isHostInternalPath(actual)))
+      throw new Error("Path is outside this machine’s projects");
+    return { path: actual };
+  }
+
   private parseEntryInput(input: unknown): { parentInput: string; name: string } {
     if (
       typeof input !== "string" ||
@@ -1029,9 +1102,9 @@ export class WorkspaceCommands {
     }));
   }
 
-  private async browseDir(input: unknown, containing: unknown) {
+  private async browseDir(input: unknown, containing: unknown, readAllFiles = false) {
     const folder = await browseHostFolder(input, containing);
-    const canOpenFiles = await this.existing(folder.path, true).then(
+    const canOpenFiles = await this.readablePath(folder.path, readAllFiles, true).then(
       () => true,
       () => false,
     );
@@ -1048,25 +1121,36 @@ export class WorkspaceCommands {
     }));
   }
 
-  private async file(input: unknown, limit: number, tooLarge: string) {
-    const { path } = await this.existing(input);
-    const info = await stat(path);
-    if (!info.isFile()) throw new Error("Not a file");
-    if (info.size > limit)
-      throw new Error(`File is too large to ${tooLarge} (maximum ${limit / 1024 / 1024} MB).`);
-    return readFile(path);
+  private async file(input: unknown, limit: number, tooLarge: string, readAllFiles = false) {
+    const { path } = await this.readablePath(input, readAllFiles);
+    const flags =
+      constants.O_RDONLY | (process.platform === "win32" ? 0 : (constants.O_NONBLOCK ?? 0));
+    const handle = await open(path, flags);
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) throw new Error("Not a file");
+      if (info.size > limit)
+        throw new Error(`File is too large to ${tooLarge} (maximum ${limit / 1024 / 1024} MB).`);
+      return await handle.readFile();
+    } finally {
+      await handle.close();
+    }
   }
 
   /** One bounded page of a file too large to edit, for the paged read-only view. */
-  private async readTextSlice(input: Record<string, unknown>): Promise<TextSlice> {
+  private async readTextSlice(
+    input: Record<string, unknown>,
+    readAllFiles = false,
+  ): Promise<TextSlice> {
     const request = parseTextSliceRequest(input.offset, input.expected);
-    const { path } = await this.existing(input.path);
+    const { path } = await this.readablePath(input.path, readAllFiles);
     return await readTextSlice(path, request.offset, request.expected);
   }
 
   private async readText(
     input: unknown,
     withVersion?: unknown,
+    readAllFiles = false,
   ): Promise<string | { text: string; version: string; mtimeMs: number }> {
     const decode = (bytes: Buffer) => {
       if (bytes.includes(0)) throw new Error("Binary files cannot be edited.");
@@ -1077,9 +1161,10 @@ export class WorkspaceCommands {
         throw new Error("File is not valid UTF-8.");
       }
     };
-    if (withVersion !== true) return decode(await this.file(input, MAX_TEXT_FILE, "edit"));
+    if (withVersion !== true)
+      return decode(await this.file(input, MAX_TEXT_FILE, "edit", readAllFiles));
     // The stamp must describe these bytes: a file changed mid-read is read again.
-    const { path } = await this.existing(input);
+    const { path } = await this.readablePath(input, readAllFiles);
     for (let attempt = 0; attempt < 3; attempt++) {
       const before = await stat(path, { bigint: true });
       if (!before.isFile()) throw new Error("Not a file");
@@ -1096,8 +1181,8 @@ export class WorkspaceCommands {
   }
 
   /** Base64, since host responses are JSON; the client decodes it. */
-  private async readBinary(input: unknown): Promise<string> {
-    return (await this.file(input, MAX_PREVIEW_FILE, "preview")).toString("base64");
+  private async readBinary(input: unknown, readAllFiles = false): Promise<string> {
+    return (await this.file(input, MAX_PREVIEW_FILE, "preview", readAllFiles)).toString("base64");
   }
 
   /** Bounded, versioned reads for an owner-requested local copy or media preview. */
@@ -1164,21 +1249,27 @@ export class WorkspaceCommands {
     return { ...entry, entries, rootIdentity };
   }
 
-  private async transferFile(input: unknown, root?: unknown, rootIdentity?: unknown) {
+  private async transferFile(
+    input: unknown,
+    root?: unknown,
+    rootIdentity?: unknown,
+    readAllFiles = false,
+  ) {
     const path =
       root === undefined
-        ? (await this.existing(input)).path
+        ? (await this.readablePath(input, readAllFiles)).path
         : (await this.folderAccessPath(input, root, rootIdentity)).path;
     const expected = await stat(path, { bigint: true });
     const file = await open(
       path,
-      constants.O_RDONLY | (process.platform === "win32" ? 0 : constants.O_NOFOLLOW),
+      constants.O_RDONLY |
+        (process.platform === "win32" ? 0 : constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0)),
     );
     try {
       const info = await file.stat({ bigint: true });
       const verified =
         root === undefined
-          ? (await this.existing(input)).path
+          ? (await this.readablePath(input, readAllFiles)).path
           : (await this.folderAccessPath(input, root, rootIdentity)).path;
       const after = await stat(verified, { bigint: true });
       if (
@@ -1199,8 +1290,18 @@ export class WorkspaceCommands {
     }
   }
 
-  private async readFileInfo(input: unknown, root?: unknown, rootIdentity?: unknown) {
-    const { file, size, version } = await this.transferFile(input, root, rootIdentity);
+  private async readFileInfo(
+    input: unknown,
+    root?: unknown,
+    rootIdentity?: unknown,
+    readAllFiles = false,
+  ) {
+    const { file, size, version } = await this.transferFile(
+      input,
+      root,
+      rootIdentity,
+      readAllFiles,
+    );
     await file.close();
     // Capability flag: this Host edits text up to the limit by chunked read and save. Older
     // Hosts omit it and keep the 1 MB single-message limit. Folder-access reads stay unchanged.
@@ -1209,7 +1310,7 @@ export class WorkspaceCommands {
       : { size, version };
   }
 
-  private async readFileChunk(input: Record<string, unknown>) {
+  private async readFileChunk(input: Record<string, unknown>, readAllFiles = false) {
     const { offset, length, version } = input;
     if (
       !Number.isSafeInteger(offset) ||
@@ -1221,7 +1322,12 @@ export class WorkspaceCommands {
       version.length > 256
     )
       throw new Error("Invalid file chunk request");
-    const transfer = await this.transferFile(input.path, input.root, input.rootIdentity);
+    const transfer = await this.transferFile(
+      input.path,
+      input.root,
+      input.rootIdentity,
+      readAllFiles,
+    );
     try {
       if (version !== transfer.version)
         throw new Error("The file changed while downloading. Try again.");
@@ -1237,12 +1343,22 @@ export class WorkspaceCommands {
     }
   }
 
-  private async preview(input: unknown, maxLines: unknown, startLine: unknown): Promise<string[]> {
+  private async preview(
+    input: unknown,
+    maxLines: unknown,
+    startLine: unknown,
+    readAllFiles = false,
+  ): Promise<string[]> {
     const limit = Math.trunc(Math.min(12, Math.max(1, Number(maxLines) || 6)));
     const start = Math.trunc(Math.max(1, Number(startLine) || 1));
-    const { path } = await this.existing(input);
-    if (!(await stat(path)).isFile()) throw new Error("Not a file");
-    const file = await open(path, "r");
+    const { path } = await this.readablePath(input, readAllFiles);
+    const flags =
+      constants.O_RDONLY | (process.platform === "win32" ? 0 : (constants.O_NONBLOCK ?? 0));
+    const file = await open(path, flags);
+    if (!(await file.stat()).isFile()) {
+      await file.close();
+      throw new Error("Not a file");
+    }
     const chunk = Buffer.alloc(8192);
     // Enough UTF-8 bytes to decode over 200 UTF-16 units, even across reads.
     const prefix = Buffer.alloc(804);
@@ -1353,13 +1469,19 @@ export class WorkspaceCommands {
     return await serializeTextSave(root, path, save);
   }
 
-  private async statFiles(input: unknown): Promise<FileMtime[]> {
+  private async statFiles(input: unknown, readAllFiles = false): Promise<FileMtime[]> {
     if (!Array.isArray(input) || input.length > MAX_STAT_FILES) throw new Error("Too many paths");
     return Promise.all(
-      input.map(async (path) => {
-        const info = await this.existing(path, true)
+      input.map(async (path): Promise<FileMtime> => {
+        let refused = false;
+        const info = await this.readablePath(path, readAllFiles, true)
           .then(({ path: actual }) => stat(actual))
-          .catch(() => null);
+          .catch((reason: unknown) => {
+            refused = refusedLook(reason);
+            return null;
+          });
+        // A refused look proves nothing about the file, so it must not read as missing.
+        if (refused) return { path: String(path), mtimeMs: null, isDir: false, unverified: true };
         return {
           path: String(path),
           mtimeMs: info?.isFile() ? Math.floor(info.mtimeMs) : null,

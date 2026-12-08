@@ -147,6 +147,21 @@ for (const theme of ["light", "dark"])
       await expect(dock).toHaveAttribute("data-activity-dock", "waiting");
       await expect(dock.locator('[data-avatar-stack-item="active"]')).toHaveCount(1);
       await expect(dock.locator("[data-avatar-stack-overflow]")).toHaveText("+17");
+      // Multi-digit overflow counts expand into a pill instead of clipping inside a fixed circle.
+      expect(
+        await dock.locator("[data-avatar-stack-overflow]").evaluate((badge) => {
+          const face = badge.firstElementChild as HTMLElement | null;
+          const label = face?.firstElementChild as HTMLElement | null;
+          if (!face || !label) return false;
+          const faceRect = face.getBoundingClientRect();
+          const labelRect = label.getBoundingClientRect();
+          return (
+            face.scrollWidth <= face.clientWidth &&
+            labelRect.left >= faceRect.left &&
+            labelRect.right <= faceRect.right
+          );
+        }),
+      ).toBe(true);
       await expect(figure("commands")).toHaveText("4");
       await expect(dock.locator(".activity-dock-summary")).not.toContainText(
         /waiting|background|running/i,
@@ -188,6 +203,30 @@ for (const theme of ["light", "dark"])
       await dock.screenshot({
         animations: "disabled",
         path: `temp/verification/activity-dock/figures-asks-${theme}-${width}.png`,
+      });
+
+      dock = await open(`silent-overflow&theme=${theme}`);
+      // Finished-only subagents sit on the right controls cluster; +35 expands as a pill without clipping.
+      const rightOverflow = dock.locator("[data-dock-controls] [data-avatar-stack-overflow]");
+      await expect(rightOverflow).toHaveText("+35");
+      expect(
+        await rightOverflow.evaluate((badge) => {
+          const face = badge.firstElementChild as HTMLElement | null;
+          const label = face?.firstElementChild as HTMLElement | null;
+          if (!face || !label) return false;
+          const faceRect = face.getBoundingClientRect();
+          const labelRect = label.getBoundingClientRect();
+          return (
+            face.scrollWidth <= face.clientWidth &&
+            labelRect.left >= faceRect.left &&
+            labelRect.right <= faceRect.right
+          );
+        }),
+      ).toBe(true);
+      await page.mouse.move(0, 0);
+      await dock.screenshot({
+        animations: "disabled",
+        path: `temp/verification/activity-dock/silent-overflow-${theme}-${width}.png`,
       });
     });
 

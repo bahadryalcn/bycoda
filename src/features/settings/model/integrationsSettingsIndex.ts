@@ -1,5 +1,10 @@
 import { t } from "../../../shared/i18n/core";
-import { isPausedMessagingProvider } from "../../messaging/public/messagingProviders";
+import {
+  experimentalFeatureForInboxProvider,
+  experimentalFeatureForMessagingProvider,
+  isInboxProviderEnabled,
+  isMessagingExperimentalEnabled,
+} from "./experimentalFeatures";
 import type { SettingsEntry } from "./settings";
 
 /** Searchable Integrations cards; each `id` is a provider tab and its card's setting id. */
@@ -27,17 +32,33 @@ const INTEGRATION_CARDS: [id: string, label: () => string, keywords: string][] =
   ],
 ];
 
-export const INTEGRATIONS_SETTINGS_INDEX: SettingsEntry[] = INTEGRATION_CARDS
-  // Paused messaging providers keep their entries but are not offered.
-  .filter(([id]) => !isPausedMessagingProvider(id))
-  .map(([id, label, keywords]) => ({
+function toEntry([id, label, keywords]: (typeof INTEGRATION_CARDS)[number]): SettingsEntry {
+  return {
     id,
     section: "integrations" as const,
     get label() {
       return label();
     },
     keywords,
-  }));
+  };
+}
+
+/** Stable services always offered in Settings → Services. */
+export const INTEGRATIONS_SETTINGS_INDEX: SettingsEntry[] = INTEGRATION_CARDS.filter(
+  ([id]) =>
+    experimentalFeatureForInboxProvider(id) === null &&
+    experimentalFeatureForMessagingProvider(id) === null,
+).map(toEntry);
+
+/** Experimental service cards currently switched on in Settings → Experimentals. */
+export function enabledExperimentalIntegrationSettingsEntries(): SettingsEntry[] {
+  return INTEGRATION_CARDS.filter(([id]) => {
+    if (experimentalFeatureForInboxProvider(id) !== null) return isInboxProviderEnabled(id);
+    if (experimentalFeatureForMessagingProvider(id) !== null)
+      return isMessagingExperimentalEnabled(id);
+    return false;
+  }).map(toEntry);
+}
 
 /** Labels of controls inside an Integrations card, searched in both UI and source language. */
 export function integrationsControlLabels(): Record<string, readonly string[]> {

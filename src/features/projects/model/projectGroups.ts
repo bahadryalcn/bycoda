@@ -779,7 +779,7 @@ export function deleteProjectGroup(id: string): boolean {
   return saveProjectGroupAssignments(loadProjectGroupAssignments(nextGroups));
 }
 
-export function projectGroupColor(group: ProjectGroup): string {
+export function projectGroupExplicitColor(group: ProjectGroup): string | undefined {
   if (group.customColor) return group.customColor;
   if (
     group.colorIndex != null &&
@@ -788,7 +788,11 @@ export function projectGroupColor(group: ProjectGroup): string {
   ) {
     return TAB_GROUP_COLORS[group.colorIndex];
   }
-  return tabGroupColor(group.id);
+  return undefined;
+}
+
+export function projectGroupColor(group: ProjectGroup): string {
+  return projectGroupExplicitColor(group) ?? tabGroupColor(group.id);
 }
 
 export function nextProjectGroupName(groups: ProjectGroup[]): string {

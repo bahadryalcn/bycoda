@@ -32,6 +32,8 @@ function crewsTabs(): TabItem<CrewsTab>[] {
 
 export type CrewsPageProps = {
   cwd: string;
+  /** When embedded inside Workflows, Workflows owns the top PaneHeader. */
+  embedded?: boolean;
   /** Window chrome supplied by the app shell. */
   chromeInset?: PaneHeaderProps["chromeInset"];
   leading?: ReactNode;
@@ -45,6 +47,7 @@ export type CrewsPageProps = {
 /** Full-page Crews: saved teams and the member library; their work lives on the Work board. */
 export function CrewsPage({
   cwd,
+  embedded = false,
   chromeInset,
   leading,
   trailing,
@@ -105,6 +108,28 @@ export function CrewsPage({
           reason: t("Wait for the crews to load first."),
           onClick: () => setDialog({ kind: "edit", createScope: "project" }),
         };
+  const actions = (
+    <>
+      <Button
+        variant="secondary"
+        size={embedded ? "sm" : undefined}
+        startIcon={<ListBullet className="icon-sm" />}
+        onClick={() => openWorkBoardAt({ source: "crew" })}
+      >
+        {t("View team work")}
+      </Button>
+      <Button
+        variant="primary"
+        size={embedded ? "sm" : undefined}
+        startIcon={<Plus className="icon-sm" />}
+        disabled={header.disabled}
+        disabledReason={header.disabled ? header.reason : undefined}
+        onClick={header.onClick}
+      >
+        {header.label}
+      </Button>
+    </>
+  );
   return (
     <Text
       data-app-crews
@@ -114,39 +139,30 @@ export function CrewsPage({
       className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
       <Tabs value={tab} onValueChange={setPicked} panels="shared">
-        <PaneHeader
-          dragRegion
-          chromeInset={chromeInset}
-          className="select-none"
-          leading={leading}
-          icon={navigation ? undefined : <Bot className="icon-sm" />}
-          title={navigation ? undefined : t("Crews")}
-          actions={
-            <>
-              <Button
-                variant="secondary"
-                startIcon={<ListBullet className="icon-sm" />}
-                onClick={() => openWorkBoardAt({ source: "crew" })}
-              >
-                {t("View team work")}
-              </Button>
-              <Button
-                variant="primary"
-                startIcon={<Plus className="icon-sm" />}
-                disabled={header.disabled}
-                disabledReason={header.disabled ? header.reason : undefined}
-                onClick={header.onClick}
-              >
-                {header.label}
-              </Button>
-            </>
-          }
-          trailing={trailing}
+        {embedded ? null : (
+          <PaneHeader
+            dragRegion
+            chromeInset={chromeInset}
+            className="select-none"
+            leading={leading}
+            icon={navigation ? undefined : <Bot className="icon-sm" />}
+            title={navigation ? undefined : t("Crews")}
+            actions={actions}
+            trailing={trailing}
+          >
+            {navigation}
+          </PaneHeader>
+        )}
+        <div
+          {...surfaceAttributes(
+            { frame: "pane", edge: "bottom" },
+            embedded
+              ? "flex flex-wrap items-center justify-between gap-2 px-3 py-1.5"
+              : "px-3 py-1.5",
+          )}
         >
-          {navigation}
-        </PaneHeader>
-        <div {...surfaceAttributes({ frame: "pane", edge: "bottom" }, "px-3 py-1.5")}>
           <TabList label={t("Crews sections")} items={crewsTabs()} />
+          {embedded ? <div className="flex items-center gap-2">{actions}</div> : null}
         </div>
         <TabPanel className="flex min-h-0 w-full max-w-336 flex-1 flex-col self-center overflow-y-auto">
           {tab === "teams" ? <CrewsActive known={known} onOpenSession={onOpenSession} /> : null}

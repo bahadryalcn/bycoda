@@ -31,6 +31,10 @@ import { OPEN_PROVIDER_SETTINGS_EVENT } from "../../../features/providers/public
 import type { ConnectableInboxSource } from "../../../features/inbox/model/inboxFilters";
 import { OPEN_MESSAGING_SETTINGS_EVENT } from "../../../features/messaging/model/messagingSettings";
 import { isMessagingProviderEnabled } from "../../../features/messaging/model/messagingProviders";
+import {
+  experimentalFeatureForMessagingProvider,
+  experimentalSettingId,
+} from "../../../features/settings/public/experimentalFeatures";
 
 export interface SettingsSurfaceState {
   settingsOpen: boolean;
@@ -189,12 +193,18 @@ export function useSettingsSurfaceActions({
 
   useEffect(() => {
     const onOpenMessaging = (event: Event) => {
-      // Paused services have no card; the first messaging card opens instead.
       const provider: unknown = event instanceof CustomEvent ? event.detail : null;
-      openSettings(
-        "integrations",
-        typeof provider === "string" && isMessagingProviderEnabled(provider) ? provider : "email",
-      );
+      if (typeof provider === "string" && isMessagingProviderEnabled(provider)) {
+        openSettings("integrations", provider);
+        return;
+      }
+      const feature =
+        typeof provider === "string" ? experimentalFeatureForMessagingProvider(provider) : null;
+      if (feature) {
+        openSettings("experimental", experimentalSettingId(feature));
+        return;
+      }
+      openSettings("integrations");
     };
     window.addEventListener(OPEN_MESSAGING_SETTINGS_EVENT, onOpenMessaging);
     return () => window.removeEventListener(OPEN_MESSAGING_SETTINGS_EVENT, onOpenMessaging);

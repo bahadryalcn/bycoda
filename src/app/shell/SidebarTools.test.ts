@@ -4,8 +4,12 @@ import { expect, it, vi } from "vitest";
 import { countVisibleSidebarTools, SidebarToolRow, useSidebarTools } from "./SidebarTools";
 
 const features = vi.hoisted(() => ({ inbox: true, notes: true, social: true, tasks: true }));
+const experimental = vi.hoisted(() => ({ social: false }));
 vi.mock("../../features/settings/model/workspaceFeatures", () => ({
   useWorkspaceFeatures: () => features,
+}));
+vi.mock("../../features/settings/public/experimentalFeatures", () => ({
+  useExperimentalFeature: (id: string) => (id === "social" ? experimental.social : false),
 }));
 vi.mock("../../features/assistant/model/assistantClient", () => ({
   useAssistantRoomLabel: () => "Research Assistant",
@@ -36,17 +40,26 @@ function renderTools(options: Partial<Parameters<typeof useSidebarTools>[0]> = {
   return { expandedOrder, compactOrder };
 }
 
-it("uses the same tool membership and order in the expanded row and the compact rail", () => {
-  const { expandedOrder, compactOrder } = renderTools();
-  expect(compactOrder).toEqual([
-    "Servers",
-    "Inbox",
-    "Notes",
-    "Social Media",
-    "Work",
-    "Research Assistant",
-  ]);
-  expect(expandedOrder).toEqual(compactOrder);
+it("omits Social Media by default and includes it when enabled in Experimentals", () => {
+  const { expandedOrder: defaultExpanded, compactOrder: defaultCompact } = renderTools();
+  expect(defaultCompact).toEqual(["Servers", "Inbox", "Notes", "Workflows", "Research Assistant"]);
+  expect(defaultExpanded).toEqual(defaultCompact);
+
+  experimental.social = true;
+  try {
+    const { expandedOrder, compactOrder } = renderTools();
+    expect(compactOrder).toEqual([
+      "Servers",
+      "Inbox",
+      "Notes",
+      "Social Media",
+      "Workflows",
+      "Research Assistant",
+    ]);
+    expect(expandedOrder).toEqual(compactOrder);
+  } finally {
+    experimental.social = false;
+  }
 });
 
 it("omits gated tools and missing optional actions, keeping a gated active tool reachable", () => {
@@ -60,7 +73,7 @@ it("omits gated tools and missing optional actions, keeping a gated active tool 
       tasksActive: true,
     });
     expect(compactOrder).toHaveLength(2);
-    expect(compactOrder[0]).toBe("Work");
+    expect(compactOrder[0]).toBe("Workflows");
     expect(expandedOrder).toEqual(compactOrder);
   } finally {
     features.inbox = true;

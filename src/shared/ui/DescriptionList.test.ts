@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -109,4 +110,12 @@ it("hides terms visually and leads a pair with an icon", async () => {
   expect(dd.className).toContain("withIcon");
   expect(dd.firstElementChild?.hasAttribute("data-icon")).toBe(true);
   expect(dd.textContent).toBe("gpt");
+});
+
+it("keeps inline-size containment off auto-repeating grids for WebKit compatibility", () => {
+  const css = readFileSync("src/shared/ui/DescriptionList.module.css", "utf8");
+  const rootRule = /^\.root\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";
+  expect(rootRule).not.toContain("container-type");
+  const nonAutoRule = /^\.root:not\(\.auto\)\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";
+  expect(nonAutoRule).toContain("container-type: inline-size");
 });

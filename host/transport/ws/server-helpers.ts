@@ -1,3 +1,4 @@
+import { isTunnelIngress } from "../../security/ingress";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { ZodError } from "zod";
@@ -48,6 +49,13 @@ export function invalidRequestMessage(method: unknown, error: unknown): string {
   return truncateGraphemes(`${base}:${name} (${detail})`, 400);
 }
 
+const tunnelAllowedHosts = new WeakMap<Server, () => readonly string[]>();
+
+/** Registers private desktop-TLS authorities (`host:port`) accepted on tunnel-ingress upgrades. */
+export function registerTunnelAllowedHosts(server: Server, hosts: () => readonly string[]): void {
+  tunnelAllowedHosts.set(server, hosts);
+}
+
 /** Host header check shared by every loopback upgrade route (`/ws`, `/ws-tunnel`). */
 export function hostHeaderAllowed(request: IncomingMessage, server: Server): boolean {
   const address = server.address();
@@ -60,6 +68,10 @@ export function hostHeaderAllowed(request: IncomingMessage, server: Server): boo
   const host = request.headers.host;
   if (typeof host !== "string") return false;
   if (allowed.includes(host)) return true;
+  if (isTunnelIngress(request)) {
+    const extra = tunnelAllowedHosts.get(server)?.() ?? [];
+    if (extra.includes(host.toLowerCase())) return true;
+  }
   // SSH may map a different local port onto this listener. The hostname must
   // still be literal loopback; credentials and hello bind the actual Host.
   try {

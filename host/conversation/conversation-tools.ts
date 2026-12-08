@@ -356,6 +356,11 @@ export const CONVERSATION_TOOLS = {
         description:
           "Optional chunk size of at least 256 characters; larger values are capped at 12000. Omit to use the default (10000); follow nextCursor for remaining content.",
       },
+      format: {
+        type: "string",
+        enum: ["json", "typescript"],
+        description: "Schema format. Use typescript for compact parameter types.",
+      },
     },
     ["ids"],
   ),
@@ -979,7 +984,7 @@ function conversationToolDescription(action: string) {
   if (action === "tools.search")
     return "Search bounded summaries of bycoda tools by query, group or family; follow nextCursor. Use namespaced IDs with tools.describe. Declared support is not readiness, tool exposure or permission in this transport.";
   if (action === "tools.describe")
-    return "Read full schemas and workflow/retry/readback metadata for up to four exact tool IDs or names. Concatenate JSON content chunks until nextCursor is null. Discovery never enables a tool or grants authority.";
+    return "Read full schemas (json or compact typescript via format) and workflow/retry/readback metadata for up to four exact tool IDs or names. Concatenate content chunks until nextCursor is null. Discovery never enables a tool or grants authority.";
   if (action === "tools.status")
     return "Read bounded declared support and capability evidence for tool IDs. Unknown readiness is explicit; use the referenced domain probe before acting. Does not claim, connect, install or authorize anything.";
   if (action === "tools.selfCheck")
@@ -1241,7 +1246,12 @@ export async function callConversationTool(
       if (action === "tools.describe")
         return describeManagedTools(
           catalog,
-          input as { ids: string[]; cursor?: string; maxChars?: number },
+          input as {
+            ids: string[];
+            cursor?: string;
+            maxChars?: number;
+            format?: "json" | "typescript";
+          },
         );
       return managedToolStatus(catalog, input);
     }

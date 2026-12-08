@@ -99,6 +99,7 @@ export function SessionListItem({
       ref={setRef}
       data-index={virtual?.["data-index"]}
       data-session-folder-owner={folderId}
+      data-session-folder-depth={folderId && depth > 0 ? depth : undefined}
       data-session-section={groupSection}
       className={virtual?.className}
       style={

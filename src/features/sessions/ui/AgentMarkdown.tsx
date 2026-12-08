@@ -89,6 +89,7 @@ import {
 import { ChatFolderBrowser } from "../../files/public/ChatFolderBrowser";
 import { resolveFileOpenRequest } from "../../files/public/fileIndex";
 import { chatPathInfo } from "../../files/public/chatPathChecks";
+import { isForeignOsLocalPath, resolveCrossMachinePath } from "../../files/public/crossMachinePath";
 import { leafName } from "../../files/public/fileName";
 import { isKnownFileType } from "../../../shared/lib/fileReferenceKind";
 import { detectMarkdownDirection } from "../../../shared/lib/text/markdownDirection";
@@ -490,7 +491,7 @@ function MarkdownLink({
       )}
     </Link>
   );
-  const localMediaFile = localMedia && file && isLocalMediaPath(file.path, cwd) ? file : undefined;
+  const localMediaFile = localMedia && file && isLocalMediaPath(file.path) ? file : undefined;
   const inlineMedia = previewMedia && !isNoteImagePath(href ?? "") ? localMediaFile : undefined;
   // A markdown link title (a cited source) shows in the shared tooltip, not a native one.
   const titledLink = title ? <Tooltip label={title}>{anchor}</Tooltip> : anchor;
@@ -587,9 +588,19 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
   const text = block ? "" : textContent(children);
   const href = !inLinkLabel ? inlineWebLink(text) : undefined;
   const canBeFile = !block && !inLinkLabel && !href;
-  const slashCommand = /^\/[\p{L}\p{N}_-]+$/u.test(text.trim());
+  const trimmed = text.trim();
+  const slashCommand = /^\/[\p{L}\p{N}_-]+$/u.test(trimmed);
   const fileName = canBeFile ? inlineFileName(text) : undefined;
-  const reference = /^[\p{L}\p{N}_-]+$/u.test(text.trim()) ? `./${text.trim()}` : text;
+  const looksLikeBareUnlistedFile =
+    !fileName &&
+    !/[\\/]/.test(trimmed) &&
+    !trimmed.startsWith(".") &&
+    trimmed.length <= 260 &&
+    !isEmailAddress(trimmed) &&
+    !/[()[\]{}=;<>|&$]/.test(trimmed) &&
+    /\.[A-Za-z][A-Za-z0-9+]{0,11}$/.test(trimmed);
+  const reference =
+    /^[\p{L}\p{N}_-]+$/u.test(trimmed) || looksLikeBareUnlistedFile ? `./${trimmed}` : text;
   const candidate =
     canBeFile &&
     !slashCommand &&
@@ -598,32 +609,60 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
     !/[\r\n]/.test(text)
       ? resolveFile(reference, cwd)
       : undefined;
-  const [verified, setVerified] = useState<{ path: string; isDir: boolean }>();
+  const [verified, setVerified] = useState<{
+    path: string;
+    resolvedPath: string;
+    isDir: boolean;
+  }>();
   const ambiguousPath = candidate?.path;
+  const foreignPath = !!ambiguousPath && isForeignOsLocalPath(ambiguousPath);
+  const knownFile = !!fileName && isKnownFileType(fileName);
   // Only the matching filesystem result may turn an ambiguous literal into a file link.
   useEffect(() => {
     if (!ambiguousPath) return;
     let cancelled = false;
-    void chatPathInfo(ambiguousPath).then((info) => {
-      if (!cancelled)
-        setVerified(info.exists ? { path: ambiguousPath, isDir: info.isDir } : undefined);
+    void (async () => {
+      if (!foreignPath) {
+        const direct = await chatPathInfo(ambiguousPath);
+        if (cancelled) return;
+        if (direct.exists) {
+          setVerified({ path: ambiguousPath, resolvedPath: ambiguousPath, isDir: direct.isDir });
+          return;
+        }
+      }
+      const contextual = resolveInMessage ? await resolveInMessage(ambiguousPath) : ambiguousPath;
+      if (cancelled) return;
+      if (pathKey(contextual) !== pathKey(ambiguousPath)) {
+        const info = await chatPathInfo(contextual);
+        if (cancelled) return;
+        if (info.exists || (foreignPath && knownFile && !info.missing)) {
+          setVerified({ path: ambiguousPath, resolvedPath: contextual, isDir: info.isDir });
+          return;
+        }
+      }
+      setVerified(undefined);
+    })().catch(() => {
+      if (!cancelled) setVerified(undefined);
     });
     return () => {
       cancelled = true;
     };
-  }, [ambiguousPath]);
+  }, [ambiguousPath, foreignPath, knownFile, resolveInMessage]);
   if (!block) {
     // A name with a known file type opens as written; any other path-like text needs the file
     // system to confirm it, so identifiers such as `images.generate` stay plain code.
+    const verifiedFile =
+      candidate && verified && candidate.path === verified.path
+        ? { ...candidate, path: verified.resolvedPath }
+        : undefined;
     const file =
-      fileName && isKnownFileType(fileName) && !text.trim().startsWith("/")
+      knownFile && !trimmed.startsWith("/") && !foreignPath
         ? resolveFile(text, cwd)
-        : candidate && verified && candidate.path === verified.path
-          ? candidate
-          : undefined;
+        : (verifiedFile ?? (knownFile && foreignPath ? candidate : undefined));
     const fileIsDir =
       !!file &&
-      (/[\\/]$/.test(text.trim()) || (!!verified && verified.path === file.path && verified.isDir));
+      (/[\\/]$/.test(trimmed) ||
+        (!!verified && verified.resolvedPath === file.path && verified.isDir));
     const fileChip = file ? fileReferenceChip(leafName(file.path), fileIsDir) : undefined;
     const open = file && onOpenFile ? () => onOpenFile(file.path, file.navigation) : undefined;
     if (!file && !href && !inLinkLabel && text) {
@@ -714,7 +753,7 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
       );
     }
     if (!localMedia || !file) return code;
-    if (!isLocalMediaPath(file.path, cwd))
+    if (!isLocalMediaPath(file.path))
       return <ChatFileReference path={file.path}>{code}</ChatFileReference>;
     // Use the same local preview for a media path written as code or as a link.
     const preview = (
@@ -1063,7 +1102,7 @@ function MarkdownImage({ src, alt, node: _node, ...props }: MarkdownImageProps) 
   }
   const caption = alt?.trim() || undefined;
   const file = localMedia && url ? resolveFile(url, cwd) : undefined;
-  if (file && isLocalMediaPath(file.path, cwd)) {
+  if (file && isLocalMediaPath(file.path)) {
     return (
       <LocalMedia
         key={file.path}
@@ -1460,35 +1499,41 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   const readText = useStableCallback(() => text);
   const readToolPaths = useContext(TranscriptToolPaths);
   const resolveInMessage = useCallback(
-    (path: string) => resolveMessageFileReference(path, cwd, readText(), readToolPaths?.() ?? []),
+    async (path: string) => {
+      const cross = await resolveCrossMachinePath(path, cwd);
+      if (pathKey(cross) !== pathKey(path)) return cross;
+      return resolveMessageFileReference(path, cwd, readText(), readToolPaths?.() ?? []);
+    },
     [cwd, readText, readToolPaths],
   );
   const openFile = useCallback<OpenFileFn>(
-    (...args) => {
-      const [path, ...rest] = args;
-      const hasContext =
-        !!cwd &&
-        (messageFileCandidates(path, cwd, readText()).length > 0 ||
-          sessionFileCandidates(path, cwd, readToolPaths?.() ?? []).length > 0);
-      if (!path.startsWith("remote://")) {
-        if (!hasContext) {
-          onOpenFile?.(...args);
+    (path, ...rest) => {
+      const openResolved = (resolved: string) => {
+        if (!resolved.startsWith("remote://")) {
+          onOpenFile?.(resolved, ...rest);
           return;
         }
-        void resolveInMessage(path).then((resolved) => onOpenFile?.(resolved, ...rest));
-        return;
-      }
-      // Host file managers are not visible on this computer. Folders open here.
-      // Remote bare names resolve against the message and session first, too.
-      void (hasContext ? resolveInMessage(path) : Promise.resolve(path)).then((resolved) =>
-        browseDirectory(resolved).then(
+        // Host file managers are invisible here, so remote folders open in the folder browser.
+        return browseDirectory(resolved).then(
           () => {
             setRevealRemoteOnOpen(false);
             setRemoteFolder(resolved);
           },
           () => onOpenFile?.(resolved, ...rest),
-        ),
-      );
+        );
+      };
+      if (isForeignOsLocalPath(path)) {
+        void resolveCrossMachinePath(path, cwd).then(openResolved, () =>
+          onOpenFile?.(path, ...rest),
+        );
+        return;
+      }
+      const hasContext =
+        !!cwd &&
+        (messageFileCandidates(path, cwd, readText()).length > 0 ||
+          sessionFileCandidates(path, cwd, readToolPaths?.() ?? []).length > 0);
+      if (hasContext) void resolveInMessage(path).then(openResolved, () => openResolved(path));
+      else void openResolved(path);
     },
     [cwd, onOpenFile, resolveInMessage, readText, readToolPaths],
   );
@@ -1532,10 +1577,11 @@ export const AgentMarkdown = memo(function AgentMarkdown({
       checkFileMissing: streaming
         ? undefined
         : async (path: string) => {
-            if (!(await chatPathInfo(path)).missing) return false;
-            const contextual = await resolveInMessage(path);
-            if (pathKey(contextual) !== pathKey(path)) return false;
-            return !cwd || pathKey(await resolveFileOpenRequest(cwd, path)) === pathKey(path);
+            const target = await resolveCrossMachinePath(path, cwd);
+            if (isForeignOsLocalPath(target) || !(await chatPathInfo(target)).missing) return false;
+            const contextual = await resolveInMessage(target);
+            if (pathKey(contextual) !== pathKey(target)) return false;
+            return !cwd || pathKey(await resolveFileOpenRequest(cwd, target)) === pathKey(target);
           },
       onOpenFile: onOpenFile ? openFile : undefined,
       onFileContextMenu,
@@ -1733,7 +1779,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
                   t,
                   !!onOpenFile,
                   !!cwd,
-                  fileMenu.path.startsWith("remote://"),
+                  fileMenu.path.startsWith("remote://") || isForeignOsLocalPath(fileMenu.path),
                   !!fileMenu.copyValue && fileMenu.copyValue !== fileMenu.path,
                 )}
                 ariaLabel={t("File link actions")}

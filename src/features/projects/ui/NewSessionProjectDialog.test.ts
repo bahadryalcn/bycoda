@@ -97,7 +97,7 @@ it("lists No project first, picks the ~ sentinel and filters it with the search"
     ),
   );
   const options = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
-  expect(options()[0]?.textContent).toContain("No project");
+  expect(options()[0]?.textContent).toContain("Standalone chats");
   expect(options()[1]?.textContent).toContain("current");
   expect(document.body.textContent).not.toContain("No projects yet");
   await act(async () => options()[0]!.click());

@@ -1607,6 +1607,7 @@ describe("HostStore device credentials", () => {
         name: "Phone",
         isCurrent: true,
         canManageDevices: false,
+        canReadAllFiles: false,
         isLocalDesktop: false,
         kind: "phone",
         pairedAt,
@@ -1616,6 +1617,7 @@ describe("HostStore device credentials", () => {
         name: "other-000",
         isCurrent: false,
         canManageDevices: false,
+        canReadAllFiles: false,
         isLocalDesktop: false,
       });
       expect(details.devices.at(-1)?.id).toBe("other-254");
@@ -1642,6 +1644,7 @@ describe("HostStore device credentials", () => {
             name: "Desktop name",
             isCurrent: true,
             canManageDevices: false,
+            canReadAllFiles: true,
             isLocalDesktop: false,
             kind: "desktop",
             pairedAt: 100_000,
@@ -1651,6 +1654,7 @@ describe("HostStore device credentials", () => {
             name: "Old device",
             isCurrent: false,
             canManageDevices: false,
+            canReadAllFiles: false,
             isLocalDesktop: false,
           },
         ],
@@ -1669,6 +1673,7 @@ describe("HostStore device credentials", () => {
         name: "Desktop name",
         isCurrent: true,
         canManageDevices: false,
+        canReadAllFiles: true,
         isLocalDesktop: false,
       });
       await store.revokeToken(current.token);

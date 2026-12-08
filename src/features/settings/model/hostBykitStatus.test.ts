@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "../../connections/public/connections";
-import { loadHostBykitStatus, parseHostBykitStatus } from "./hostBykitStatus";
+import {
+  checkHostBykitUpdate,
+  installHostBykitUpdate,
+  loadHostBykitStatus,
+  parseHostBykitStatus,
+  saveHostBykitAutoUpdate,
+} from "./hostBykitStatus";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
@@ -141,5 +147,86 @@ describe("loadHostBykitStatus", () => {
     vi.mocked(remoteRequest).mockRejectedValue(new Error("connection refused"));
 
     await expect(loadHostBykitStatus()).rejects.toThrow("connection refused");
+  });
+});
+
+describe("bykit update status fields and RPC actions", () => {
+  it("parses optional update fields when present while preserving backward compatibility", () => {
+    expect(
+      parseHostBykitStatus({
+        bykitStatus: {
+          available: true,
+          enabled: true,
+          source: "managed",
+          version: "0.4.6",
+          platform: "windows",
+          missingTools: [],
+          latestVersion: "0.4.9",
+          updateAvailable: true,
+          autoUpdate: false,
+          checking: false,
+          updating: false,
+          updateError: null,
+          checkedAt: 1_700_000_000_000,
+        },
+      }),
+    ).toEqual({
+      available: true,
+      enabled: true,
+      source: "managed",
+      version: "0.4.6",
+      platform: "windows",
+      missingTools: [],
+      latestVersion: "0.4.9",
+      updateAvailable: true,
+      autoUpdate: false,
+      checking: false,
+      updating: false,
+      updateError: null,
+      checkedAt: 1_700_000_000_000,
+    });
+  });
+
+  it("invokes bykit.update.check, bykit.update.install, and host.settings.save for bykitAutoUpdate", async () => {
+    vi.mocked(invoke).mockResolvedValue({ id: "local-host" });
+    const base = {
+      available: true,
+      enabled: true,
+      source: "managed",
+      version: "0.4.6",
+      platform: "windows",
+      missingTools: [],
+    } as const;
+
+    vi.mocked(remoteRequest).mockResolvedValueOnce({
+      bykitStatus: { ...base, latestVersion: "0.4.9", updateAvailable: true, autoUpdate: false },
+    });
+    await expect(checkHostBykitUpdate()).resolves.toMatchObject({
+      latestVersion: "0.4.9",
+      updateAvailable: true,
+      autoUpdate: false,
+    });
+    expect(remoteRequest).toHaveBeenLastCalledWith("local-host", "bykit.update.check", {});
+
+    vi.mocked(remoteRequest).mockResolvedValueOnce({
+      bykitStatus: { ...base, version: "0.4.9", latestVersion: "0.4.9", updateAvailable: false },
+    });
+    await expect(installHostBykitUpdate()).resolves.toMatchObject({
+      version: "0.4.9",
+      updateAvailable: false,
+    });
+    expect(remoteRequest).toHaveBeenLastCalledWith("local-host", "bykit.update.install", {});
+
+    vi.mocked(remoteRequest).mockResolvedValueOnce({
+      bykitStatus: { ...base, autoUpdate: false },
+    });
+    await expect(saveHostBykitAutoUpdate(false)).resolves.toMatchObject({ autoUpdate: false });
+    expect(remoteRequest).toHaveBeenLastCalledWith(
+      "local-host",
+      "host.settings.save",
+      { bykitAutoUpdate: false, includeUsage: false },
+      false,
+      true,
+    );
   });
 });

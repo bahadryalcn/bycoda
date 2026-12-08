@@ -13,6 +13,20 @@ export interface BykitStatusSnapshot {
   version: string | null;
   platform: BykitPlatformProfile;
   missingTools: BykitProbedTool[];
+  /** Latest published bykit version seen by the Host updater, if checked. */
+  latestVersion?: string | null;
+  /** True when a newer bykit release is available to install. */
+  updateAvailable?: boolean;
+  /** Whether the Host installs verified bykit updates automatically in the background. */
+  autoUpdate?: boolean;
+  /** True while a release check is in flight. */
+  checking?: boolean;
+  /** True while a verified update download/install is in flight. */
+  updating?: boolean;
+  /** Last update check or install failure message, cleared on the next success. */
+  updateError?: string | null;
+  /** Timestamp (epoch ms) of the last completed release check, if any. */
+  checkedAt?: number | null;
 }
 
 export const PROBED_NATIVE_TOOLS: readonly BykitProbedTool[] = ["rg", "jq", "sqlite3"];
@@ -65,29 +79,60 @@ export function resetNativeToolsCache(): void {
   cachedTools = undefined;
 }
 
-/** Formats the OS- and role-specific bykit runtime guidance without overriding Bycoda browser tools. */
+/** Harnesses with native file read/edit tools that do not need shell-patch file-edit guidance. */
+const NATIVE_FILE_TOOL_HARNESSES = new Set([
+  "claude",
+  "antigravity",
+  "gemini",
+  "codex",
+  "opencode",
+]);
+
+export function hasNativeFileTools(harness?: string): boolean {
+  return !!harness && NATIVE_FILE_TOOL_HARNESSES.has(harness);
+}
+
+/** Formats the OS-, role-, and harness-specific bykit runtime guidance without overriding Bycoda browser tools. */
 export function formatBykitHint(options?: {
   platform?: NodeJS.Platform;
   role?: BykitHintRole;
   nativeTools?: Partial<BykitNativeTools>;
+  harness?: string;
 }): string {
   const profile = bykitPlatformProfile(options?.platform);
   const role = options?.role ?? "owner";
   const hasRg = options?.nativeTools?.rg ?? true;
-  const explore = hasRg
-    ? "map, multi-range read, symbol, refs, deps"
-    : "map, find, multi-range read, symbol, refs, deps";
-  const childExplore = hasRg
-    ? "map, read, symbol, refs, deps"
-    : "map, find, read, symbol, refs, deps";
-  if (role === "child") {
-    if (profile === "windows") {
-      return "Never write files via python/node/shell scripts. Native edits for 1-2 small files; for 3+ files use atomic bykit edit (stdin). Use bykit for find, map, read, symbol, refs, diff, run -- <cmd>, json, sql.";
+  const nativeFiles = hasNativeFileTools(options?.harness);
+  const ownerQueries =
+    profile === "windows"
+      ? "map, find, symbol, refs, diff, json, sql, port, http"
+      : hasRg
+        ? "map, symbol, refs, diff, json, sql, port"
+        : "map, find, symbol, refs, diff, json, sql, port";
+  const childQueries =
+    profile === "windows" || !hasRg
+      ? "map, find, symbol, refs, diff, json, sql"
+      : "map, symbol, refs, diff, json, sql";
+  const queries = role === "child" ? childQueries : ownerQueries;
+
+  if (nativeFiles) {
+    const windowsNote =
+      profile === "windows"
+        ? " On Windows, avoid script-editing existing files (CRLF/LF & UTF-8 risk)."
+        : "";
+    if (role === "child") {
+      return `Use bykit run -- <test/build> for compact errors/logs, and bykit for ${queries}.${windowsNote}`;
     }
-    return `Never write files via python/node/shell scripts. Native edits for 1-2 small files; for 3+ files use atomic bykit edit (stdin). Use bykit for ${childExplore}, diff, run -- <cmd>, json, sql.`;
+    return `Use bykit run -- <test/build> for compact errors/logs, and bykit for ${queries} (bykit <cmd> --help).${windowsNote}`;
   }
-  if (profile === "windows") {
-    return "Never write files via python/node/shell scripts. Native edits for 1-2 small files; for 3+ files or bulk patches use atomic bykit edit via stdin (preserves CRLF/LF & UTF-8; see bykit skill). Use bykit for map, find, multi-range read, symbol, refs, diff, run -- <cmd>, json, sql, port, http (bykit <cmd> --help).";
+
+  if (role === "child") {
+    const edit = profile === "windows" ? "edit (stdin, preserves CRLF/LF & UTF-8)" : "edit (stdin)";
+    return `Use bykit run -- <test/build> for compact errors/logs, and bykit for ${queries}, ${edit}.`;
   }
-  return `Never write files via python/node/shell scripts. Native edits for 1-2 small files; for 3+ files or bulk patches use atomic bykit edit via stdin (see bykit skill). Use bykit for ${explore}, diff, run -- <cmd>, log, json, sql, port, wait (bykit <cmd> --help).`;
+  const edit =
+    profile === "windows"
+      ? "edit (stdin, preserves CRLF/LF & UTF-8; see bykit skill, bykit <cmd> --help)"
+      : "edit (stdin; see bykit skill, bykit <cmd> --help)";
+  return `Use bykit run -- <test/build> for compact errors/logs, and bykit for ${queries}, ${edit}.`;
 }

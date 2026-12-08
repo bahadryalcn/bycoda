@@ -20,7 +20,7 @@
       "feature-css-lines": 84
     },
     "src/app/shell/toolNavigation.css": {
-      "feature-css-lines": 67
+      "feature-css-lines": 66
     },
     "src/features/account/ui/account.module.css": {
       "feature-css-lines": 74
@@ -132,6 +132,9 @@
     },
     "src/features/connections/ui/external-tunnels.css": {
       "feature-css-lines": 69
+    },
+    "src/features/connections/ui/network/network-view.css": {
+      "feature-css-lines": 549
     },
     "src/features/connections/ui/phone-pairing.css": {
       "feature-css-lines": 33
@@ -248,7 +251,7 @@
       "feature-css-lines": 32
     },
     "src/features/sessions/ui/BycodaSession.css": {
-      "feature-css-lines": 120
+      "feature-css-lines": 129
     },
     "src/features/sessions/ui/ChatCitationText.module.css": {
       "feature-css-lines": 73
@@ -314,10 +317,10 @@
       "feature-css-lines": 29
     },
     "src/features/sessions/ui/WorkspaceToolbar.module.css": {
-      "feature-css-lines": 35
+      "feature-css-lines": 36
     },
     "src/features/sessions/ui/chat-controls.css": {
-      "feature-css-lines": 428
+      "feature-css-lines": 421
     },
     "src/features/sessions/ui/crewClassicColor.css": {
       "feature-css-lines": 19
@@ -410,13 +413,13 @@
       "feature-css-lines": 36
     },
     "src/features/settings/ui/appearance/controls/ThemeControls.css": {
-      "feature-css-lines": 331
+      "feature-css-lines": 332
     },
     "src/features/settings/ui/appearance/controls/TranscriptPreview.module.css": {
-      "feature-css-lines": 150
+      "feature-css-lines": 151
     },
     "src/features/settings/ui/appearance/controls/TypographySamples.css": {
-      "feature-css-lines": 70
+      "feature-css-lines": 75
     },
     "src/features/settings/ui/appearance/sections/ThemeSection.css": {
       "feature-css-lines": 37
@@ -542,7 +545,7 @@
       "feature-css-lines": 427
     },
     "src/features/usage/ui/UsagePage.css": {
-      "feature-css-lines": 205
+      "feature-css-lines": 207
     },
     "src/features/usage/ui/UsageVisualizations.css": {
       "feature-css-lines": 59
@@ -1240,7 +1243,7 @@
       "shared-components": 1
     },
     "src/shared/ui/icons.tsx": {
-      "shared-components": 194,
+      "shared-components": 197,
       "shared-props": 2
     },
     "src/shared/ui/identity/Avatar.tsx": {
@@ -1295,7 +1298,7 @@
     "src/styles/index.css": {
       "font-size-roles": 14,
       "radius-roles": 12,
-      "style-tokens": 426
+      "style-tokens": 432
     },
     "src/styles/palette.css": {
       "style-tokens": 649
@@ -1314,7 +1317,7 @@
       "style-tokens": 2
     },
     "src/styles/transcript-surface.css": {
-      "style-tokens": 33
+      "style-tokens": 32
     },
     "src/styles/working-row.css": {
       "style-tokens": 4

@@ -26,6 +26,7 @@ export function CrewAvatar({
       <ProjectMascot
         project={crew.id}
         name={appearance?.icon}
+        variant="sigil"
         color={crewColor(appearance)}
         className="size-full"
         active={active}

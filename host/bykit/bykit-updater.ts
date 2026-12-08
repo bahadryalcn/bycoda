@@ -36,6 +36,25 @@ const RELEASE_TARGETS: Record<string, { triple: string; windows: boolean }> = {
 const defaultHostFolder = () => dirname(fileURLToPath(import.meta.url));
 const sha256Hex = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
+export type BykitCheckStatus = "current" | "behind" | "unknown";
+
+export interface BykitAvailableCheck {
+  status: BykitCheckStatus;
+  currentVersion: string | null;
+  latestVersion: string | null;
+  checkedAt: number;
+  error?: string;
+}
+
+export interface BykitUpdateStateSnapshot {
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  checking: boolean;
+  updating: boolean;
+  updateError: string | null;
+  checkedAt: number | null;
+}
+
 export interface BykitUpdateResult {
   updated: boolean;
   version?: string;
@@ -52,6 +71,8 @@ export interface BykitUpdaterOptions {
   initialDelayMs?: number;
   intervalMs?: number;
   enabled?: boolean;
+  /** Reads whether scheduled checks should install automatically (`true`) or only notify (`false`). */
+  readAutoUpdate?: () => Promise<boolean>;
   onUpdated?: (info: { version: string; path: string }) => void;
 }
 
@@ -133,11 +154,16 @@ export class BykitUpdater {
   private readonly initialDelayMs: number;
   private readonly intervalMs: number;
   private readonly enabled: boolean;
+  private readonly readAutoUpdate: () => Promise<boolean>;
   private readonly onUpdated?: (info: { version: string; path: string }) => void;
 
   private initialTimer?: ReturnType<typeof setTimeout>;
   private periodicTimer?: ReturnType<typeof setInterval>;
-  private inFlight?: Promise<BykitUpdateResult>;
+  private inFlightCheck?: Promise<BykitAvailableCheck>;
+  private inFlightInstall?: Promise<BykitUpdateResult>;
+  private latestVersion: string | null = null;
+  private checkedAt: number | null = null;
+  private updateError: string | null = null;
   private closed = false;
   private readonly abort = new AbortController();
 
@@ -152,7 +178,57 @@ export class BykitUpdater {
     this.intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
     this.enabled =
       options.enabled ?? (!process.env.VITEST && process.env.BYCODA_BYKIT_AUTO_UPDATE !== "0");
+    this.readAutoUpdate = options.readAutoUpdate ?? (async () => true);
     this.onUpdated = options.onUpdated;
+  }
+
+  private currentVersion(): string | null {
+    return (
+      managedBykitVersion(this.dataDir, this.platform) ??
+      bundledBykitVersion(this.hostFolder, this.platform) ??
+      null
+    );
+  }
+
+  private targetEntry(): { triple: string; windows: boolean } | undefined {
+    return RELEASE_TARGETS[`${this.platform}-${this.arch}`];
+  }
+
+  private async fetchLatestReleaseVersion(): Promise<string> {
+    const repoPath = new URL(this.repository).pathname.replace(/^\/|\/$/g, "");
+    const latestResponse = await this.fetcher(
+      `https://api.github.com/repos/${repoPath}/releases/latest`,
+      {
+        headers: {
+          accept: "application/vnd.github+json",
+          "user-agent": "bycoda-host-bykit-updater",
+        },
+        signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(API_TIMEOUT_MS)]),
+      },
+    );
+    if (!latestResponse.ok)
+      throw new Error(`bykit latest release check failed: HTTP ${latestResponse.status}`);
+    const payload = (await latestResponse.json()) as { tag_name?: unknown };
+    const latest = String(payload.tag_name ?? "").replace(/^v/, "");
+    if (!VERSION_PATTERN.test(latest))
+      throw new Error(`Unexpected bykit release tag: ${String(payload.tag_name ?? "")}`);
+    return latest;
+  }
+
+  /** Current release-check and install status snapshot for `host.settings.get` and Settings UI. */
+  status(): BykitUpdateStateSnapshot {
+    const current = this.currentVersion();
+    const updateAvailable =
+      this.latestVersion !== null &&
+      (current === null || compareBykitVersions(this.latestVersion, current) > 0);
+    return {
+      latestVersion: this.latestVersion,
+      updateAvailable,
+      checking: this.inFlightCheck !== undefined,
+      updating: this.inFlightInstall !== undefined,
+      updateError: this.updateError,
+      checkedAt: this.checkedAt,
+    };
   }
 
   /** Copies the Host's bundled bykit into the fixed `<dataDir>/bin` path when missing or newer. */
@@ -190,114 +266,182 @@ export class BykitUpdater {
     }
   }
 
-  /** Checks GitHub for a newer bykit release, verifies SHA-256, and updates the fixed path. */
-  async checkNow(): Promise<BykitUpdateResult> {
-    if (this.closed) return { updated: false, reason: "closed" };
-    if (this.inFlight) return this.inFlight;
-    this.inFlight = this.runCheck().finally(() => {
-      this.inFlight = undefined;
+  /** Checks GitHub for a newer bykit release without downloading or installing it. */
+  async checkAvailable(): Promise<BykitAvailableCheck> {
+    if (this.closed) {
+      return {
+        status: "unknown",
+        currentVersion: this.currentVersion(),
+        latestVersion: this.latestVersion,
+        checkedAt: Date.now(),
+        error: "closed",
+      };
+    }
+    if (this.inFlightCheck) return this.inFlightCheck;
+    this.inFlightCheck = this.runAvailableCheck().finally(() => {
+      this.inFlightCheck = undefined;
     });
-    return this.inFlight;
+    return this.inFlightCheck;
   }
 
-  private async runCheck(): Promise<BykitUpdateResult> {
+  private async runAvailableCheck(): Promise<BykitAvailableCheck> {
     await this.seedFromBundled().catch((error) => {
       this.log.warn("Failed to seed managed bykit from bundled copy.", {
         error: error instanceof Error ? error.message : String(error),
       });
     });
 
-    const targetKey = `${this.platform}-${this.arch}`;
-    const target = RELEASE_TARGETS[targetKey];
-    if (!target) return { updated: false, reason: "unsupported-target" };
+    const current = this.currentVersion();
+    const now = Date.now();
+    if (!this.targetEntry()) {
+      this.checkedAt = now;
+      this.updateError = null;
+      return {
+        status: "unknown",
+        currentVersion: current,
+        latestVersion: null,
+        checkedAt: now,
+      };
+    }
 
-    const current =
-      managedBykitVersion(this.dataDir, this.platform) ??
-      bundledBykitVersion(this.hostFolder, this.platform);
-
-    const repoPath = new URL(this.repository).pathname.replace(/^\/|\/$/g, "");
-    const latestResponse = await this.fetcher(
-      `https://api.github.com/repos/${repoPath}/releases/latest`,
-      {
-        headers: {
-          accept: "application/vnd.github+json",
-          "user-agent": "bycoda-host-bykit-updater",
-        },
-        signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(API_TIMEOUT_MS)]),
-      },
-    );
-    if (!latestResponse.ok)
-      throw new Error(`bykit latest release check failed: HTTP ${latestResponse.status}`);
-    const payload = (await latestResponse.json()) as { tag_name?: unknown };
-    const latest = String(payload.tag_name ?? "").replace(/^v/, "");
-    if (!VERSION_PATTERN.test(latest))
-      throw new Error(`Unexpected bykit release tag: ${String(payload.tag_name ?? "")}`);
-
-    if (current && compareBykitVersions(latest, current) <= 0)
-      return { updated: false, version: current, reason: "up-to-date" };
-
-    const extension = target.windows ? "zip" : "tar.gz";
-    const assetName = `bykit-v${latest}-${target.triple}.${extension}`;
-    const sumsUrl = `${this.repository}/releases/download/v${latest}/SHA256SUMS`;
-    const sumsResponse = await this.fetcher(sumsUrl, {
-      headers: { "user-agent": "bycoda-host-bykit-updater" },
-      signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(API_TIMEOUT_MS)]),
-    });
-    if (!sumsResponse.ok)
-      throw new Error(`bykit SHA256SUMS download failed: HTTP ${sumsResponse.status}`);
-    const expectedSha = parseChecksumForAsset(await sumsResponse.text(), assetName);
-    if (!expectedSha) throw new Error(`bykit v${latest} SHA256SUMS has no ${assetName}`);
-
-    const archiveUrl = `${this.repository}/releases/download/v${latest}/${assetName}`;
-    const archiveResponse = await this.fetcher(archiveUrl, {
-      headers: { "user-agent": "bycoda-host-bykit-updater" },
-      signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]),
-    });
-    if (!archiveResponse.ok)
-      throw new Error(`bykit archive download failed: HTTP ${archiveResponse.status}`);
-    const bytes = new Uint8Array(await archiveResponse.arrayBuffer());
-    if (sha256Hex(bytes) !== expectedSha)
-      throw new Error(`bykit v${latest} checksum mismatch for ${assetName}`);
-
-    const binDir = managedBykitDirectory(this.dataDir);
-    await mkdir(binDir, { recursive: true });
-    const scratch = await mkdtemp(join(binDir, ".bykit-update-"));
     try {
-      const archivePath = join(scratch, assetName);
-      await writeFileAtomic(archivePath, bytes);
-      const extractDir = join(scratch, "out");
-      await mkdir(extractDir, { recursive: true });
-      if (target.windows) {
-        if (process.platform === "win32")
-          await execFileAsync(windowsTar(), ["-xf", archivePath, "-C", extractDir], {
+      const latest = await this.fetchLatestReleaseVersion();
+      const finishedAt = Date.now();
+      this.latestVersion = latest;
+      this.checkedAt = finishedAt;
+      this.updateError = null;
+      const status: BykitCheckStatus =
+        current && compareBykitVersions(latest, current) <= 0 ? "current" : "behind";
+      return {
+        status,
+        currentVersion: current,
+        latestVersion: latest,
+        checkedAt: finishedAt,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.updateError = message;
+      return {
+        status: "unknown",
+        currentVersion: current,
+        latestVersion: this.latestVersion,
+        checkedAt: Date.now(),
+        error: message,
+      };
+    }
+  }
+
+  /** Downloads, verifies SHA-256, and atomically installs the latest bykit release. */
+  async installUpdate(): Promise<BykitUpdateResult> {
+    if (this.closed) return { updated: false, reason: "closed" };
+    if (this.inFlightInstall) return this.inFlightInstall;
+    this.inFlightInstall = this.runInstall().finally(() => {
+      this.inFlightInstall = undefined;
+    });
+    return this.inFlightInstall;
+  }
+
+  /** Checks GitHub for a newer bykit release, verifies SHA-256, and updates the fixed path. */
+  async checkNow(): Promise<BykitUpdateResult> {
+    return this.installUpdate();
+  }
+
+  /** Scheduled background tick: installs automatically when auto-update is on, or only checks when off. */
+  async runScheduledCheck(): Promise<BykitUpdateResult | BykitAvailableCheck> {
+    if (this.closed) return { updated: false, reason: "closed" };
+    const autoUpdate = await this.readAutoUpdate().catch(() => true);
+    return autoUpdate ? this.installUpdate() : this.checkAvailable();
+  }
+
+  private async runInstall(): Promise<BykitUpdateResult> {
+    this.updateError = null;
+    try {
+      await this.seedFromBundled().catch((error) => {
+        this.log.warn("Failed to seed managed bykit from bundled copy.", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+
+      const target = this.targetEntry();
+      if (!target) return { updated: false, reason: "unsupported-target" };
+
+      const current = this.currentVersion();
+      const latest = await this.fetchLatestReleaseVersion();
+      this.latestVersion = latest;
+      this.checkedAt = Date.now();
+
+      if (current && compareBykitVersions(latest, current) <= 0)
+        return { updated: false, version: current, reason: "up-to-date" };
+
+      const extension = target.windows ? "zip" : "tar.gz";
+      const assetName = `bykit-v${latest}-${target.triple}.${extension}`;
+      const sumsUrl = `${this.repository}/releases/download/v${latest}/SHA256SUMS`;
+      const sumsResponse = await this.fetcher(sumsUrl, {
+        headers: { "user-agent": "bycoda-host-bykit-updater" },
+        signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(API_TIMEOUT_MS)]),
+      });
+      if (!sumsResponse.ok)
+        throw new Error(`bykit SHA256SUMS download failed: HTTP ${sumsResponse.status}`);
+      const expectedSha = parseChecksumForAsset(await sumsResponse.text(), assetName);
+      if (!expectedSha) throw new Error(`bykit v${latest} SHA256SUMS has no ${assetName}`);
+
+      const archiveUrl = `${this.repository}/releases/download/v${latest}/${assetName}`;
+      const archiveResponse = await this.fetcher(archiveUrl, {
+        headers: { "user-agent": "bycoda-host-bykit-updater" },
+        signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]),
+      });
+      if (!archiveResponse.ok)
+        throw new Error(`bykit archive download failed: HTTP ${archiveResponse.status}`);
+      const bytes = new Uint8Array(await archiveResponse.arrayBuffer());
+      if (sha256Hex(bytes) !== expectedSha)
+        throw new Error(`bykit v${latest} checksum mismatch for ${assetName}`);
+
+      const binDir = managedBykitDirectory(this.dataDir);
+      await mkdir(binDir, { recursive: true });
+      const scratch = await mkdtemp(join(binDir, ".bykit-update-"));
+      try {
+        const archivePath = join(scratch, assetName);
+        await writeFileAtomic(archivePath, bytes);
+        const extractDir = join(scratch, "out");
+        await mkdir(extractDir, { recursive: true });
+        if (target.windows) {
+          if (process.platform === "win32")
+            await execFileAsync(windowsTar(), ["-xf", archivePath, "-C", extractDir], {
+              windowsHide: true,
+              timeout: EXTRACT_TIMEOUT_MS,
+            });
+          else
+            await execFileAsync("unzip", ["-q", archivePath, "-d", extractDir], {
+              timeout: EXTRACT_TIMEOUT_MS,
+            });
+        } else {
+          await execFileAsync("tar", ["-xzf", archivePath, "-C", extractDir], {
             windowsHide: true,
             timeout: EXTRACT_TIMEOUT_MS,
           });
-        else
-          await execFileAsync("unzip", ["-q", archivePath, "-d", extractDir], {
-            timeout: EXTRACT_TIMEOUT_MS,
-          });
-      } else {
-        await execFileAsync("tar", ["-xzf", archivePath, "-C", extractDir], {
-          windowsHide: true,
-          timeout: EXTRACT_TIMEOUT_MS,
+        }
+        const name = target.windows ? "bykit.exe" : "bykit";
+        const extracted = await findExtractedBinary(extractDir, name);
+        const destination = join(binDir, name);
+        await replaceBinarySafely(extracted, destination, target.windows);
+        await writeVersionMetadata(binDir, latest, "release");
+        resetBykitCache();
+        this.latestVersion = latest;
+        this.checkedAt = Date.now();
+        this.updateError = null;
+        this.onUpdated?.({ version: latest, path: destination });
+        this.log.info("Updated managed bykit binary.", {
+          previous: current ?? "none",
+          version: latest,
+          path: destination,
         });
+        return { updated: true, version: latest, reason: "updated" };
+      } finally {
+        await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
       }
-      const name = target.windows ? "bykit.exe" : "bykit";
-      const extracted = await findExtractedBinary(extractDir, name);
-      const destination = join(binDir, name);
-      await replaceBinarySafely(extracted, destination, target.windows);
-      await writeVersionMetadata(binDir, latest, "release");
-      resetBykitCache();
-      this.onUpdated?.({ version: latest, path: destination });
-      this.log.info("Updated managed bykit binary.", {
-        previous: current ?? "none",
-        version: latest,
-        path: destination,
-      });
-      return { updated: true, version: latest, reason: "updated" };
-    } finally {
-      await rm(scratch, { recursive: true, force: true }).catch(() => undefined);
+    } catch (error) {
+      this.updateError = error instanceof Error ? error.message : String(error);
+      throw error;
     }
   }
 
@@ -312,7 +456,7 @@ export class BykitUpdater {
     if (!this.enabled) return;
     const run = () => {
       if (this.closed) return;
-      void this.checkNow().catch((error) => {
+      void this.runScheduledCheck().catch((error) => {
         if (!this.closed)
           this.log.warn("Background bykit update check failed.", {
             error: error instanceof Error ? error.message : String(error),

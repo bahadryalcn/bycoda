@@ -1,11 +1,12 @@
+use crate::remote_routes::is_tailscale_ip;
 use crate::remote_ssh::SshTarget;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     collections::HashSet,
     fs,
     io::Read,
-    net::{IpAddr, TcpStream, ToSocketAddrs},
+    net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, ToSocketAddrs, UdpSocket},
     path::PathBuf,
     process::{Command, Stdio},
     sync::mpsc,
@@ -25,6 +26,8 @@ pub struct MachineCandidate {
     sources: Vec<String>,
     routes: Vec<Route>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    direct_routes: Option<Vec<DirectRoute>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     environment_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ssh_user: Option<String>,
@@ -34,6 +37,144 @@ pub struct MachineCandidate {
     /// Names that identify this machine for merging and "already added" without being routes.
     #[serde(skip)]
     aliases: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DirectRoute {
+    url: String,
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ca_pin: Option<String>,
+}
+
+impl DirectRoute {
+    fn new(ip: Ipv4Addr, port: u16, kind: &'static str, ca_pin: Option<String>) -> Self {
+        Self {
+            url: format!("https://{ip}:{port}"),
+            kind,
+            ca_pin,
+        }
+    }
+}
+
+const DESKTOP_TLS_PORT: u16 = 3778;
+const DISCOVERY_PORT: u16 = 41234;
+const DISCOVERY_PROBE: &[u8] = b"BYCODA_DISCOVER_V1";
+const LAN_DISCOVERY_TIMEOUT: Duration = Duration::from_millis(650);
+const TAILSCALE_PROBE_TIMEOUT: Duration = Duration::from_millis(450);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LanReply {
+    v: u8,
+    environment_id: String,
+    name: String,
+    os: String,
+    lan_ip: Option<Ipv4Addr>,
+    lan_port: Option<u16>,
+    tailscale_ip: Option<Ipv4Addr>,
+    tailscale_port: Option<u16>,
+}
+
+fn lan_candidate(
+    bytes: &[u8],
+    sender: SocketAddr,
+    local_id: Option<&str>,
+) -> Option<MachineCandidate> {
+    let IpAddr::V4(sender_ip) = sender.ip() else {
+        return None;
+    };
+    let reply: LanReply = serde_json::from_slice(bytes).ok()?;
+    let environment_id = reply.environment_id.trim();
+    if !sender_ip.is_private()
+        || reply.v != 1
+        || environment_id.is_empty()
+        || Some(environment_id) == local_id
+        || reply.name.trim().is_empty()
+        || !matches!(reply.os.as_str(), "windows" | "macos" | "linux")
+    {
+        return None;
+    }
+    let lan_ip = reply
+        .lan_ip
+        .filter(|ip| ip.is_private())
+        .unwrap_or(sender_ip);
+    let mut routes = Vec::new();
+    let mut host_routes = Vec::new();
+    if let Some(port) = reply.lan_port.filter(|port| *port != 0) {
+        host_routes.push(route(&lan_ip.to_string()));
+        // Never adopt a CA pin from unauthenticated UDP discovery; pairing links carry the pin.
+        routes.push(DirectRoute::new(lan_ip, port, "lan", None));
+    }
+    if let Some(ip) = reply.tailscale_ip.filter(|ip| is_tailscale_ip(*ip)) {
+        host_routes.push(route(&ip.to_string()));
+        if let Some(port) = reply.tailscale_port.filter(|port| *port != 0) {
+            routes.push(DirectRoute::new(ip, port, "tailscale", None));
+        }
+    }
+    if routes.is_empty() {
+        return None;
+    }
+    let primary_host = host_routes
+        .first()
+        .map(|entry| entry.address.as_str())
+        .unwrap_or_default();
+    let mut machine = candidate(primary_host, "lan");
+    machine.key = environment_id.into();
+    machine.environment_id = Some(environment_id.into());
+    machine.name = reply.name;
+    machine.os = Some(reply.os);
+    machine.online = Some(true);
+    machine.routes = host_routes;
+    machine.direct_routes = Some(routes);
+    Some(machine)
+}
+
+fn discover_lan_bycoda(local_id: Option<&str>) -> Vec<MachineCandidate> {
+    let Ok(socket) = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)) else {
+        return vec![];
+    };
+    let _ = socket.set_broadcast(true);
+    let probes = [Ipv4Addr::new(239, 255, 77, 76), Ipv4Addr::BROADCAST];
+    let mut sent = false;
+    for ip in probes {
+        sent |= socket
+            .send_to(DISCOVERY_PROBE, (ip, DISCOVERY_PORT))
+            .is_ok();
+    }
+    if !sent {
+        return vec![];
+    }
+    let deadline = Instant::now() + LAN_DISCOVERY_TIMEOUT;
+    // One extra byte makes it possible to reject truncated replies.
+    let mut bytes = [0; 4097];
+    let mut machines = Vec::new();
+    while let Some(remaining) = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+    {
+        if socket.set_read_timeout(Some(remaining)).is_err() {
+            break;
+        }
+        let (size, sender) = match socket.recv_from(&mut bytes) {
+            Ok(reply) => reply,
+            // Windows can report an ICMP error for a single unanswered probe.
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::Interrupted | std::io::ErrorKind::ConnectionReset
+                ) =>
+            {
+                continue
+            }
+            Err(_) => break,
+        };
+        if size < bytes.len() {
+            machines.extend(lan_candidate(&bytes[..size], sender, local_id));
+        }
+    }
+    machines
 }
 #[derive(Clone, Debug, Serialize)]
 struct Route {
@@ -71,9 +212,7 @@ fn normalized(s: &str) -> String {
 fn route(address: &str) -> Route {
     let address = normalized(address);
     let kind = match address.parse::<IpAddr>() {
-        Ok(IpAddr::V4(ip)) if ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]) => {
-            "tailscale"
-        }
+        Ok(IpAddr::V4(ip)) if is_tailscale_ip(ip) => "tailscale",
         Ok(_) => "lan",
         Err(_) if address.ends_with(".ts.net") => "tailscale",
         Err(_) if address.ends_with(".trycloudflare.com") => "tunnel",
@@ -107,6 +246,7 @@ fn candidate(host: &str, source: &str) -> MachineCandidate {
         online: None,
         sources: vec![source.into()],
         routes: vec![route_on_port(&host, port)],
+        direct_routes: None,
         environment_id: None,
         ssh_user: None,
         already_added: false,
@@ -187,6 +327,44 @@ fn parse_tailscale(text: &str) -> Vec<MachineCandidate> {
             Some(c)
         })
         .collect()
+}
+
+async fn probe_tailscale<F: std::future::Future<Output = bool>>(
+    machines: &mut [MachineCandidate],
+    desktop_port: u16,
+    answers: impl Fn(SocketAddr) -> F,
+) {
+    use futures_util::{stream::FuturesUnordered, StreamExt};
+    let probes = machines
+        .iter()
+        .enumerate()
+        .flat_map(|(index, machine)| {
+            machine.routes.iter().filter_map(move |route| {
+                let ip: Ipv4Addr = route.address.parse().ok()?;
+                is_tailscale_ip(ip).then_some((index, ip))
+            })
+        })
+        .map(|(index, ip)| {
+            let ssh = answers((ip, 22).into());
+            let direct = answers((ip, desktop_port).into());
+            async move {
+                let (ssh, direct) = tokio::join!(ssh, direct);
+                (index, ip, ssh, direct)
+            }
+        });
+    let mut probes: FuturesUnordered<_> = probes.collect();
+    while let Some((index, ip, ssh, direct)) = probes.next().await {
+        let machine = &mut machines[index];
+        if ssh || direct {
+            machine.online = Some(true);
+        }
+        if direct {
+            machine
+                .direct_routes
+                .get_or_insert_with(Vec::new)
+                .push(DirectRoute::new(ip, desktop_port, "tailscale", None));
+        }
+    }
 }
 fn config_hosts(text: &str) -> Vec<String> {
     text.lines()
@@ -336,10 +514,24 @@ fn tailscale() -> Vec<MachineCandidate> {
             }
         }
     }
-    rx.recv_timeout(end.saturating_duration_since(Instant::now()))
+    let mut machines = rx
+        .recv_timeout(end.saturating_duration_since(Instant::now()))
         .ok()
         .map(|v| parse_tailscale(&String::from_utf8_lossy(&v)))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    tauri::async_runtime::block_on(probe_tailscale(
+        &mut machines,
+        DESKTOP_TLS_PORT,
+        |address| async move {
+            tokio::time::timeout(
+                TAILSCALE_PROBE_TIMEOUT,
+                tokio::net::TcpStream::connect(address),
+            )
+            .await
+            .is_ok_and(|result| result.is_ok())
+        },
+    ));
+    machines
 }
 fn ssh_sources() -> Vec<MachineCandidate> {
     let Some(home) = crate::dirs_home() else {
@@ -425,6 +617,9 @@ fn merge(mut all: Vec<MachineCandidate>) -> Vec<MachineCandidate> {
 /// Two rows are one machine when they share a key or a route host, or when one's alias is a
 /// route host of the other. Two aliases alone never match: they are not addresses anyone dialed.
 fn same_machine(a: &MachineCandidate, b: &MachineCandidate) -> bool {
+    if let (Some(a), Some(b)) = (&a.environment_id, &b.environment_id) {
+        return a == b;
+    }
     let hosts = |c: &MachineCandidate| -> Vec<String> {
         c.routes.iter().map(|r| normalized(&r.address)).collect()
     };
@@ -456,6 +651,23 @@ fn combine(a: &mut MachineCandidate, b: MachineCandidate) {
     if a.environment_id.is_none() {
         a.environment_id = b.environment_id;
     }
+    if a.os.is_none() {
+        a.os = b.os;
+    }
+    if a.online.is_none() || b.online == Some(true) {
+        a.online = b.online;
+    }
+    if let Some(routes) = b.direct_routes {
+        let existing = a.direct_routes.get_or_insert_with(Vec::new);
+        for route in routes {
+            match existing.iter_mut().find(|known| known.url == route.url) {
+                Some(known) if known.ca_pin.is_none() => *known = route,
+                Some(_) => {}
+                None => existing.push(route),
+            }
+        }
+        existing.sort_by_key(|route| crate::remote_routes::route_rank(&route.url));
+    }
     a.already_added |= b.already_added;
 }
 #[derive(Debug)]
@@ -475,6 +687,12 @@ fn discover(app: AppHandle) -> Vec<MachineCandidate> {
     let known_hosts_tx = tx.clone();
     std::thread::spawn(move || {
         let _ = known_hosts_tx.send(known_hosts_source());
+    });
+    let lan_tx = tx.clone();
+    let lan_app = app.clone();
+    std::thread::spawn(move || {
+        let local_id = crate::remote::local_conversation_environment(&lan_app).ok();
+        let _ = lan_tx.send(Source::Candidates(discover_lan_bycoda(local_id.as_deref())));
     });
     let tx2 = tx.clone();
     std::thread::spawn(move || {
@@ -669,6 +887,87 @@ pub async fn discover_machine_candidates(app: AppHandle) -> Result<Vec<MachineCa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_lan_reply_and_limits_advertised_routes() {
+        let mut reply = serde_json::json!({
+            "v": 1,
+            "environmentId": "desk-a",
+            "name": "Workstation",
+            "os": "windows",
+            "lanIp": "192.168.1.25",
+            "lanPort": 3778,
+            "tailscaleIp": "100.64.0.12",
+            "tailscalePort": 3778,
+        });
+        let sender = "192.168.1.22:41234".parse().unwrap();
+        let bytes = |reply: &Value| serde_json::to_vec(reply).unwrap();
+        let candidate = lan_candidate(&bytes(&reply), sender, Some("my-desk")).unwrap();
+        assert_eq!(candidate.environment_id.as_deref(), Some("desk-a"));
+        assert_eq!(candidate.online, Some(true));
+        assert_eq!(candidate.sources, ["lan"]);
+        let view = serde_json::to_value(candidate).unwrap();
+        assert_eq!(view["directRoutes"][0]["url"], "https://192.168.1.25:3778");
+        assert_eq!(view["directRoutes"][1]["url"], "https://100.64.0.12:3778");
+        assert!(view["directRoutes"][0]["caPin"].is_null());
+        assert!(view["directRoutes"][1]["caPin"].is_null());
+        assert!(lan_candidate(&bytes(&reply), sender, Some("desk-a")).is_none());
+        // Tailscale-only reply (no lanPort) is still accepted.
+        let tailscale_only = serde_json::json!({
+            "v": 1,
+            "environmentId": "desk-b",
+            "name": "Laptop",
+            "os": "macos",
+            "tailscaleIp": "100.64.0.13",
+            "tailscalePort": 3778,
+        });
+        let ts_candidate = lan_candidate(&bytes(&tailscale_only), sender, None).unwrap();
+        assert_eq!(ts_candidate.direct_routes.unwrap().len(), 1);
+        reply["tailscaleIp"] = "100.128.0.2".into();
+        assert_eq!(
+            lan_candidate(&bytes(&reply), sender, None)
+                .unwrap()
+                .direct_routes
+                .unwrap()
+                .len(),
+            1
+        );
+        for (key, bad) in [
+            ("v", 2.into()),
+            ("name", " ".into()),
+            ("environmentId", "".into()),
+            ("lanPort", 0.into()),
+        ] {
+            let mut invalid = reply.clone();
+            invalid[key] = bad;
+            assert!(
+                lan_candidate(&bytes(&invalid), sender, None).is_none(),
+                "{key}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn tailscale_desktop_probe_adds_direct_route_when_ssh_is_closed() {
+        let mut peers = parse_tailscale(
+            r#"{"Peer":{"peer":{
+            "ID":"peer","HostName":"Workstation","TailscaleIPs":["100.70.0.12"],"Online":false
+        }}}"#,
+        );
+        let checked = std::cell::RefCell::new(Vec::new());
+        probe_tailscale(&mut peers, DESKTOP_TLS_PORT, |address| {
+            checked.borrow_mut().push(address.port());
+            std::future::ready(address.port() == DESKTOP_TLS_PORT)
+        })
+        .await;
+        assert_eq!(*checked.borrow(), [22, 3778]);
+        let peer = &peers[0];
+        assert_eq!(peer.online, Some(true));
+        let route = &serde_json::to_value(peer).unwrap()["directRoutes"][0];
+        assert_eq!(route["url"], "https://100.70.0.12:3778");
+        assert_eq!(route["kind"], "tailscale");
+        assert!(route.get("caPin").is_none());
+    }
     #[test]
     fn slow_source_does_not_block_other_results() {
         let (tx, rx) = mpsc::channel();

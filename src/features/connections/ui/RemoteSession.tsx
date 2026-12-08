@@ -23,6 +23,7 @@ import {
   sessionProviderAccountId,
   supportsProviderAccounts,
 } from "../../providers/public/providerAccounts";
+import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
 import {
   acknowledgeHostSessionBinding,
   hostExecutionProject,
@@ -55,6 +56,7 @@ import type {
 } from "../../sessions";
 import { t, useLocale } from "../../../shared/i18n";
 import { remotePendingRequestNotice, remoteQueueReadNotice } from "../model/remoteSessionNotice";
+import { useDesktopSessionViewed } from "../model/useDesktopSessionViewed";
 import { useAppCommands } from "./useAppCommands";
 import { useTurnEnd } from "./useTurnEnd";
 import { reportTurnEnd, stopWatchingTurn, watchTurnEnd } from "../model/turnEnds";
@@ -1087,6 +1089,12 @@ function ConnectedRemoteSession({
     activeSessionId,
     request: (method, params) => ownerRequest(method, params),
   });
+  useDesktopSessionViewed({
+    visible,
+    online: online && !remoteDeleted,
+    snapshot,
+    request: (method, params) => ownerRequest(method, params),
+  });
   const followUpGeneration = useRef(0);
   // A queued row the owner sent now while nothing runs, that needs another model: it is sent
   // alone once the host switched to its saved model. Stop forgets it. A Steer on such a row during
@@ -1747,6 +1755,21 @@ function ConnectedRemoteSession({
       hostSession?.providerSessionId,
     ],
   );
+  const modelSourceRef = useRef(modelSource);
+  modelSourceRef.current = modelSource;
+  const resolveCreateAccountId = (target: Configuration): string | undefined => {
+    if (!canSelectProviderAccount || !supportsProviderAccounts(target.harness)) return undefined;
+    if (target.providerAccountId === null) return undefined;
+    if (target.providerAccountId) return target.providerAccountId;
+    const profiles = distinctProviderAccounts(
+      modelSourceRef.current.accounts?.[target.harness] ?? [],
+    );
+    const resolved =
+      profiles.find((account) => account.isDefault)?.id ??
+      profiles.find((account) => account.id === DEFAULT_PROVIDER_ACCOUNT_ID)?.id ??
+      profiles[0]?.id;
+    return resolved && resolved !== DEFAULT_PROVIDER_ACCOUNT_ID ? resolved : undefined;
+  };
   const waitingForSwitchDefaults =
     !!requestedChanges?.switchDefaults &&
     machineDefaults.kind !== "none" &&
@@ -3111,6 +3134,7 @@ function ConnectedRemoteSession({
             turn,
             turn,
           );
+      const createAccountId = resolveCreateAccountId(target);
       const atomic = descriptor?.capabilities.includes("sessions.createFirstTurn") ?? false;
       const receipt = await run(
         {
@@ -3124,7 +3148,7 @@ function ConnectedRemoteSession({
             : {}),
           ...(!projectless && worktreeCwd !== project.cwd ? { worktreeCwd } : {}),
           harness: target.harness,
-          ...(target.providerAccountId ? { providerAccountId: target.providerAccountId } : {}),
+          ...(createAccountId ? { providerAccountId: createAccountId } : {}),
           model: target.model,
           modelSettings: target.settings,
           runtimeMode: target.mode,
@@ -3285,7 +3309,12 @@ function ConnectedRemoteSession({
           model: configuration.model,
           modelSettings: { ...configuration.settings },
           ...(canSelectProviderAccount && supportsProviderAccounts(configuration.harness)
-            ? { providerAccountId: selectedProviderAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID }
+            ? {
+                providerAccountId:
+                  selectedProviderAccountId ??
+                  resolveCreateAccountId(configuration) ??
+                  DEFAULT_PROVIDER_ACCOUNT_ID,
+              }
             : {}),
         },
       }) !== false
@@ -3750,6 +3779,7 @@ function ConnectedRemoteSession({
       }
       if (workspace) saveSessionExtraWorktrees(shell.id, prepared.extraWorktrees);
       const cwd = workspace?.path ?? selectedCwd;
+      const createAccountId = resolveCreateAccountId(target);
       const receipt = await run(
         {
           type: "create",
@@ -3760,7 +3790,7 @@ function ConnectedRemoteSession({
           ...(draftWorkspaceMode === "current" ? { workspaceMode: "current" as const } : {}),
           ...(cwd !== project.cwd ? { worktreeCwd: cwd } : {}),
           harness: target.harness,
-          ...(target.providerAccountId ? { providerAccountId: target.providerAccountId } : {}),
+          ...(createAccountId ? { providerAccountId: createAccountId } : {}),
           model: target.model,
           modelSettings: target.settings,
           runtimeMode: target.mode,
@@ -4183,7 +4213,12 @@ function ConnectedRemoteSession({
           model: configuration.model,
           modelSettings: { ...configuration.settings },
           ...(canSelectProviderAccount && supportsProviderAccounts(configuration.harness)
-            ? { providerAccountId: selectedProviderAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID }
+            ? {
+                providerAccountId:
+                  selectedProviderAccountId ??
+                  resolveCreateAccountId(configuration) ??
+                  DEFAULT_PROVIDER_ACCOUNT_ID,
+              }
             : {}),
         },
       };
@@ -5028,7 +5063,7 @@ function ConnectedRemoteSession({
     retry: queue.retryRead,
     defer: queueRecordPending,
     backgroundRead: true,
-    ...(queueRecordPending ? { graceMs: REMOTE_QUEUE_READ_GRACE_MS } : {}),
+    graceMs: REMOTE_QUEUE_READ_GRACE_MS,
     scope: questionDraftScope,
   });
   const notice =

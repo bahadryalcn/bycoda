@@ -1,7 +1,11 @@
 import { Text } from "../../../shared/ui/Text";
 import { useT } from "../../../shared/i18n";
 import { useState } from "react";
-import { type SessionFolderTarget, type SessionFolder } from "../model/sessionFolders";
+import {
+  uniqueFolderName,
+  type SessionFolderTarget,
+  type SessionFolder,
+} from "../model/sessionFolders";
 import { Folder, Plus } from "../../../shared/ui/icons";
 import {
   PickerCloseButton,
@@ -34,16 +38,23 @@ export function SessionFolderPicker({ folders, saving, onPick, onDismiss }: Prop
       kind: "existing",
       folderId: folder.id,
     })),
-    ...(name && !exact ? ([{ kind: "new", name }] satisfies SessionFolderTarget[]) : []),
+    ...(name
+      ? !exact
+        ? ([{ kind: "new", name }] satisfies SessionFolderTarget[])
+        : []
+      : ([{ kind: "new", name: uniqueFolderName(folders) }] satisfies SessionFolderTarget[])),
   ];
   const rowKey = (row: SessionFolderTarget) =>
     row.kind === "existing" ? `folder:${row.folderId}` : "new";
   const options: PickerOption[] = rows.map((row) => {
     const folder =
       row.kind === "existing" ? folders.find((entry) => entry.id === row.folderId) : undefined;
+    const newLabel = name
+      ? t("Create “{p0}”", { p0: row.kind === "new" ? row.name : "" })
+      : t("New folder");
     return {
       value: rowKey(row),
-      title: folder ? folder.name : t("Create “{p0}”", { p0: row.kind === "new" ? row.name : "" }),
+      title: folder ? folder.name : newLabel,
       textValue: folder ? folder.name : row.kind === "new" ? row.name : "",
       icon: folder ? <Folder className="icon-sm" /> : <Plus className="icon-sm text-skill" />,
       trailing: folder ? (

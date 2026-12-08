@@ -391,4 +391,16 @@ describe("Codex bycoda-only MCP config for delegated children", () => {
     });
     expect(codexThreadMcpConfig(undefined, config, {})).toEqual({});
   });
+
+  it("adds --strict-mcp-config for Claude even when a user-scope fallback publication has no external servers", () => {
+    const emptyFallback = parseExternalMcp({
+      generation: 1,
+      servers: [],
+      disable: { claude: [], codex: [], opencode: [] },
+    });
+    expect(emptyFallback).toBeDefined();
+    const args = withExternalMcpArgs("claude", claudeArgs, emptyFallback!);
+    expect(args).toContain("--strict-mcp-config");
+    expect(args.indexOf("--strict-mcp-config")).toBeLessThan(args.indexOf("--mcp-config"));
+  });
 });

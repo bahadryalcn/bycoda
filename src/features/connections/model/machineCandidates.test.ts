@@ -301,3 +301,50 @@ it("offers account pairing for an account-only computer with a published https r
     accountPairPlan({ ...machine!, accountPair: { deviceId: "dev-1", routes: [] } }),
   ).toBeNull();
 });
+
+it("ranks LAN candidates alongside Tailscale, merges directRoutes, and keeps LAN-only rows SSH-free", () => {
+  const caPin = `sha256/${"A".repeat(43)}=`;
+  const lanCandidate: MachineCandidate = {
+    key: "env-lan",
+    name: "Workstation",
+    os: "windows",
+    online: true,
+    sources: ["lan"],
+    routes: [
+      { address: "192.168.1.22", kind: "lan" },
+      { address: "100.64.0.12", kind: "tailscale" },
+    ],
+    directRoutes: [
+      { url: "https://192.168.1.22:3778", kind: "lan", caPin },
+      { url: "https://100.64.0.12:3778", kind: "tailscale", caPin },
+    ],
+    environmentId: "env-lan",
+    alreadyAdded: false,
+  };
+  const tailscaleProbe: MachineCandidate = {
+    key: "ts:workstation",
+    name: "workstation",
+    os: "windows",
+    online: true,
+    sources: ["tailscale"],
+    routes: [{ address: "100.64.0.12", kind: "tailscale" }],
+    directRoutes: [{ url: "https://100.64.0.12:3778", kind: "tailscale" }],
+    alreadyAdded: false,
+  };
+  const lanOnly = mergeMachineCandidates({ account: [], native: [lanCandidate], saved: [] })[0]!;
+  expect(sshAddPlan(lanOnly)).toBeNull();
+  expect(lanOnly.directRoutes).toEqual(lanCandidate.directRoutes);
+
+  // Merging Tailscale probe without caPin preserves the LAN caPin and orders LAN before Tailscale.
+  const merged = mergeMachineCandidates({
+    account: [],
+    native: [tailscaleProbe, lanCandidate],
+    saved: [],
+  });
+  expect(merged).toHaveLength(1);
+  expect(merged[0]?.sources).toEqual(["tailscale", "lan"]);
+  expect(merged[0]?.directRoutes).toEqual([
+    { url: "https://192.168.1.22:3778", kind: "lan", caPin },
+    { url: "https://100.64.0.12:3778", kind: "tailscale", caPin },
+  ]);
+});

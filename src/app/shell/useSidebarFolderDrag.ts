@@ -3,10 +3,11 @@ import { t, useT } from "../../shared/i18n";
 import {
   announceDrag,
   clearDropIndicator,
-  setDropFeedback,
+  createDragChip,
   setDropIndicator,
   setGrabbing,
   suppressTextSelection,
+  type DragPreview,
 } from "../../shared/lib/drag";
 import {
   canMoveFolder,
@@ -15,10 +16,13 @@ import {
 } from "../../features/sessions/model/sessionFolders";
 import { folderMoveTargetAt } from "./sessionListWindow";
 
+const SPRING_OPEN_DELAY_MS = 450;
+
 export function useSidebarFolderDrag(
   sessionFoldersRef: RefObject<SessionFolder[]>,
   sessionsScrollRef: RefObject<HTMLDivElement | null>,
   onFolderMove: (folderId: string, target: FolderMoveTarget) => void,
+  onSpringOpenFolder?: (folderId: string) => void,
 ) {
   const translate = useT();
   const cancelFolderDrag = useRef<(() => void) | null>(null);
@@ -41,26 +45,67 @@ export function useSidebarFolderDrag(
     let active = false;
     let target: FolderMoveTarget | null = null;
     let reported: { target: FolderMoveTarget | null; allowed: boolean } | undefined;
+    let preview: DragPreview | null = null;
+    let spring: { id: string; timer: number; el: HTMLElement | null } | null = null;
     handle.setPointerCapture(pointerId);
     const restoreSelection = suppressTextSelection();
+
+    const clearSpring = () => {
+      if (!spring) return;
+      window.clearTimeout(spring.timer);
+      spring.el?.removeAttribute("data-folder-spring-open");
+      spring = null;
+    };
+
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
+      const folderName =
+        sessionFoldersRef.current.find((item) => item.id === folderId)?.name ?? translate("Folder");
       if (!active) {
         if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
         active = true;
+        preview = createDragChip(
+          { title: folderName, kind: "folder" },
+          { clientX: ev.clientX, clientY: ev.clientY },
+        );
         setGrabbing(true);
         source?.setAttribute("data-folder-dragging", "true");
         source?.setAttribute("data-dragging", "true");
         announceDrag(
           translate("Picked up folder {p0}. Escape cancels.", {
-            p0:
-              sessionFoldersRef.current.find((item) => item.id === folderId)?.name ??
-              translate("Folder"),
+            p0: folderName,
           }),
         );
       }
       target = folderMoveTargetAt(ev.clientX, ev.clientY, sessionsScrollRef.current);
       const allowed = !!target && canMoveFolder(sessionFoldersRef.current, folderId, target);
+      if (allowed && target?.kind === "into" && onSpringOpenFolder) {
+        const intoId = target.id;
+        const dest = sessionFoldersRef.current.find((item) => item.id === intoId);
+        if (dest?.collapsed) {
+          if (spring?.id !== dest.id) {
+            clearSpring();
+            const destId = dest.id;
+            const folderEl = [
+              ...(sessionsScrollRef.current?.querySelectorAll<HTMLElement>(
+                "[data-session-folder]",
+              ) ?? []),
+            ].find((el) => el.dataset.sessionFolder === destId);
+            const rowEl = folderEl?.querySelector<HTMLElement>("[data-folder-row]") ?? null;
+            rowEl?.setAttribute("data-folder-spring-open", "");
+            const timer = window.setTimeout(() => {
+              if (spring?.id !== destId) return;
+              clearSpring();
+              onSpringOpenFolder(destId);
+            }, SPRING_OPEN_DELAY_MS);
+            spring = { id: destId, timer, el: rowEl };
+          }
+        } else {
+          clearSpring();
+        }
+      } else {
+        clearSpring();
+      }
       const before = reported?.target;
       const sameTarget =
         before === target ||
@@ -69,7 +114,6 @@ export function useSidebarFolderDrag(
           before.kind === target.kind &&
           (!("id" in before) || ("id" in target && before.id === target.id)) &&
           (!("place" in before) || ("place" in target && before.place === target.place)));
-      const folderName = sessionFoldersRef.current.find((item) => item.id === folderId)?.name;
       if (!reported || reported.allowed !== allowed || !sameTarget) {
         reported = { target, allowed };
         markFolderMoveTarget(sessionsScrollRef.current, target, allowed);
@@ -78,14 +122,14 @@ export function useSidebarFolderDrag(
           !target || !allowed
             ? translate("Cannot drop here")
             : translate("{p0}: {p1}", {
-                p0: folderName ?? translate("Folder"),
+                p0: folderName,
                 p1: folderMoveLabel(target),
               }),
         );
       }
       if (!target || !allowed)
-        setDropFeedback("blocked", ev, translate("Cannot drop here"), folderName);
-      else setDropFeedback("move", ev, folderMoveLabel(target), folderName);
+        preview?.move(ev, { action: "blocked", label: translate("Cannot drop here") });
+      else preview?.move(ev, { action: "move", label: folderMoveLabel(target) });
     };
     const onUp = (ev: PointerEvent) => {
       if (ev.pointerId === pointerId) finish(true);
@@ -97,13 +141,16 @@ export function useSidebarFolderDrag(
       finish(false);
     };
     function finish(commit: boolean) {
+      clearSpring();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", onCancel);
       restoreSelection();
-      // Also clears the cursor badge and the target mark, committed or not.
+      preview?.dispose();
+      preview = null;
+      // Also clears any indicator, committed or not.
       setGrabbing(false);
       source?.removeAttribute("data-folder-dragging");
       source?.removeAttribute("data-dragging");
@@ -146,7 +193,7 @@ function folderMoveLabel(target: FolderMoveTarget): string {
 /**
  * Marks where a dragged folder would land with the shared indicator: a line before or after a
  * folder, a frame on the folder (or pinned) header it would nest into, and a refused frame on the
- * header it cannot go into. The top level has no row to mark, so only the badge says it.
+ * header it cannot go into. The top level has no row to mark, so only the chip label says it.
  */
 function markFolderMoveTarget(
   root: HTMLElement | null,

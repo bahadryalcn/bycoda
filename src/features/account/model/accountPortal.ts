@@ -3,6 +3,8 @@
  * a build-time setting (`VITE_BYCODA_ACCOUNT_PORTAL_URL`); without it every function returns
  * `null` and the UI hides the link.
  */
+import { getLocale } from "../../../shared/i18n";
+
 function portal(path: string): string | null {
   const raw = (import.meta.env?.VITE_BYCODA_ACCOUNT_PORTAL_URL as string | undefined)?.trim();
   if (!raw) return null;
@@ -10,7 +12,9 @@ function portal(path: string): string | null {
     const url = new URL(raw);
     const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
     if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) return null;
-    return `${url.origin}${path}`;
+    const destination = new URL(path, url.origin);
+    destination.searchParams.set("lang", getLocale());
+    return destination.href;
   } catch {
     return null;
   }
