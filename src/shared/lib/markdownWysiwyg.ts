@@ -123,6 +123,7 @@ function renderInlineMarkdown(text: string): string {
 
   // Restore stashed tokens (may be nested if a link label held inline code).
   for (let pass = 0; pass < 3 && out.includes("\u0000T"); pass += 1) {
+    // oxlint-disable-next-line eslint/no-control-regex -- NUL delimits the internal placeholders.
     out = out.replace(/\u0000T(\d+)\u0000/g, (_m, idx: string) => tokens[Number(idx)] ?? "");
   }
   return out;

@@ -108,6 +108,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -2283,14 +2284,15 @@ export const Composer = memo(function Composer({
     ref.current?.focus();
   };
 
+  const restoreDraftForRemovedQueuedMessage = useEffectEvent(restoreStashedDraftAfterQueuedEdit);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Exit queued-message edit mode and release session lock when the edited row leaves the external queue.
   useEffect(() => {
     if (!editingQueuedId || editingQueuedMessage) return;
     // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- Leave edit mode once the edited row leaves the queue.
     setEditingQueuedId(undefined);
     onQueuedMessageEditingChangeRef.current?.();
-    restoreStashedDraftAfterQueuedEdit();
-  });
+    restoreDraftForRemovedQueuedMessage();
+  }, [editingQueuedId, editingQueuedMessage]);
 
   const startQueuedEdit = (message: QueuedMessage) => {
     if (!canMutateDraft()) return;

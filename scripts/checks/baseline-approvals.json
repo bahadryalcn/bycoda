@@ -531,6 +531,27 @@
       "from": 0,
       "to": 19141,
       "reason": "Initial shared UI vocabulary budget. Future increases require separate approval."
+    },
+    {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "shared-components",
+      "from": 405,
+      "to": 408,
+      "reason": "Owner-approved: retain the Network device status and voice room icons in Bycoda 0.7.54."
+    },
+    {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "style-tokens",
+      "from": 1277,
+      "to": 1282,
+      "reason": "Owner-approved: retain the measured shared style token increase for the Bycoda 0.7.54 theme changes."
+    },
+    {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "feature-css-lines",
+      "from": 19141,
+      "to": 19701,
+      "reason": "Owner-approved: retain the measured feature CSS increase for the Network view, session and appearance changes in Bycoda 0.7.54."
     }
   ]
 }

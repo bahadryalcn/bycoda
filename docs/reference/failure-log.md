@@ -65,6 +65,14 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## CI
 
+### Mobile CI uses an older desktop theme
+
+- **What happened:** Mobile CI checked out the parent SHA from
+  `mobile/scripts/parent-revision.txt`. The parent theme at that SHA differed
+  from the theme already generated in Mobile, so the theme check failed.
+- **Rule:** Push the compatible desktop commit, pin that exact SHA in Mobile,
+  and verify Mobile CI against it before building store packages.
+
 ### Staged lint timed out on the sidebar
 
 - **What happened:** A broad UI change spent minutes reading indexed blobs on Windows.

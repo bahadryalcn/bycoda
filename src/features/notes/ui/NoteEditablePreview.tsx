@@ -309,9 +309,10 @@ export function NoteEditablePreview({
     return () => document.removeEventListener("selectionchange", onSelectionChange);
   }, [readOnly, refreshSelectionAndCursor]);
 
+  const showSelectionChrome = selectionPopup !== null || cursorHandle !== null;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- repositions the Notes floating toolbar on scroll or window resize
   useEffect(() => {
-    if (!selectionPopup && !cursorHandle) return;
+    if (!showSelectionChrome) return;
     let frameId = 0;
     const schedule = () => {
       if (!frameId) {
@@ -328,7 +329,7 @@ export function NoteEditablePreview({
       window.removeEventListener("scroll", schedule, { capture: true });
       window.removeEventListener("resize", schedule);
     };
-  }, [selectionPopup !== null, cursorHandle !== null, refreshSelectionAndCursor]);
+  }, [showSelectionChrome, refreshSelectionAndCursor]);
 
   const runFormatCommand = useCallback(
     (action: () => void) => {

@@ -24,6 +24,7 @@ const NATIVE_SESSION_ID = /^[\w-]+$/;
 
 const API_ERROR =
   /Error (\d{3}), Message: ((?:(?!, Status: |Error \d{3}, Message: ).)+), Status: ([A-Z_]+|\d{3}[^,\n]*)/s;
+// oxlint-disable-next-line eslint/no-control-regex -- End the error detail before a control character in the stored payload.
 const STATUS_ERROR = /(?<![A-Z_])([A-Z_]+) \(code (\d{3})\): ([^\x00-\x1f\x7f]+)/u;
 const INVALID_THINKING_SIGNATURE =
   /\bmessages\.\d+\.content\.\d+(?:\.thinking\.signature: Field required|: Invalid `signature` in `thinking` block)/;

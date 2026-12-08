@@ -26,6 +26,7 @@ export function CrewsSurface({
   onToggleSidebar,
   ...page
 }: CrewsSurfaceProps) {
+  const grouped = !!useContext(ToolNavigationContext)?.active;
   if (embedded) return <CrewsPage {...page} embedded />;
   const chromeInset = !besideRail ? true : compactRail ? "compact" : false;
   const leading =
@@ -34,7 +35,6 @@ export function CrewsSurface({
     );
   const trailing = IS_MAC ? null : <WindowControls />;
   // With the grouped tool navigation the tool tabs take the page title's place, as in other tools.
-  const grouped = !!useContext(ToolNavigationContext)?.active;
   return (
     <CrewsPage
       {...page}

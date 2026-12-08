@@ -236,9 +236,10 @@ export function MarkdownEditablePreview({
     return () => document.removeEventListener("selectionchange", onSelectionChange);
   }, [active, refreshSelectionAndCursor]);
 
+  const showSelectionChrome = selectionPopup !== null || cursorHandle !== null;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- listens to viewport scroll and resize events to keep the selection toolbar anchored
   useEffect(() => {
-    if (!selectionPopup && !cursorHandle) return;
+    if (!showSelectionChrome) return;
     let frameId = 0;
     const schedule = () => {
       if (!frameId) {
@@ -256,7 +257,7 @@ export function MarkdownEditablePreview({
       scroller?.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
     };
-  }, [selectionPopup !== null, cursorHandle !== null, refreshSelectionAndCursor]);
+  }, [showSelectionChrome, refreshSelectionAndCursor]);
 
   const runFormatCommand = useCallback(
     (action: () => void) => {

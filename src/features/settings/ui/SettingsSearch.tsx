@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { t, useLocale, warmSourceMessages } from "../../../shared/i18n";
 import { ExpandingSearch } from "../../../shared/ui/ExpandingSearch";
 import { searchSettings, type SettingsSectionId } from "../model/settings";
-import { EXPERIMENTAL_FEATURE_IDS, useExperimentalFeatures } from "../model/experimentalFeatures";
+import { useExperimentalFeatures } from "../model/experimentalFeatures";
 
 /** Jumps to any setting by name, including ones on another page. */
 export function SettingsSearch({
@@ -10,30 +10,18 @@ export function SettingsSearch({
 }: {
   onReveal: (section: SettingsSectionId, settingId: string | null) => void;
 }) {
-  const locale = useLocale();
-  const experimental = useExperimentalFeatures();
-  const experimentalKey = EXPERIMENTAL_FEATURE_IDS.map((id) => (experimental[id] ? "1" : "0")).join(
-    "",
-  );
+  useLocale();
+  useExperimentalFeatures();
   const [query, setQuery] = useState("");
   const revealFrame = useRef<number | null>(null);
-  const matches = useMemo(() => {
-    if (!query.trim()) return [];
-    warmSourceMessages();
-    return searchSettings(query);
-  }, [query, locale, experimentalKey]);
-  const results = useMemo(
-    () =>
-      matches.map((result) => ({
-        id: `${result.section}:${result.settingId ?? "*"}`,
-        title: result.label,
-        group:
-          result.settingId && result.label !== result.sectionLabel
-            ? result.sectionLabel
-            : undefined,
-      })),
-    [matches, locale],
-  );
+  if (query.trim()) warmSourceMessages();
+  const matches = searchSettings(query);
+  const results = matches.map((result) => ({
+    id: `${result.section}:${result.settingId ?? "*"}`,
+    title: result.label,
+    group:
+      result.settingId && result.label !== result.sectionLabel ? result.sectionLabel : undefined,
+  }));
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Cancels any pending reveal animation frame on unmount.
   useEffect(
     () => () => {
