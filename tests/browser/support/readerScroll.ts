@@ -7,7 +7,7 @@ import type { Locator, Page } from "@playwright/test";
  */
 export async function scrollToAsReader(page: Page, target: Locator, center = false) {
   const viewport = page.viewportSize()!;
-  await page.mouse.move(center ? viewport.width / 3 : viewport.width - 24, viewport.height / 2);
+  await page.mouse.move(center ? 24 : viewport.width - 24, viewport.height / 2);
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const box = await target.boundingBox();
     if (box) {

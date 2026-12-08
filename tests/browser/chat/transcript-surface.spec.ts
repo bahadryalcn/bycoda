@@ -686,6 +686,11 @@ test.describe("trigger", () => {
     test.slow();
     await page.setViewportSize({ width: 1280, height: 1200 });
     await open(page, { scene: "interleaved" });
+    const expand = interleavedReply(page).getByRole("button", { name: "Show more", exact: true });
+    for (let remaining = await expand.count(); remaining > 0; remaining -= 1) {
+      await scrollToAsReader(page, expand.first(), true);
+      await expand.first().click();
+    }
     const summaries = page.locator("[data-transcript-reply] details > summary");
     const count = await summaries.count();
     expect(count).toBeGreaterThan(0);
