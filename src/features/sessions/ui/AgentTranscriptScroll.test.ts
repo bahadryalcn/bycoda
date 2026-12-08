@@ -585,6 +585,27 @@ it("keeps following when a wheel gesture is consumed by a code scroller", () => 
   expect(geometry.top).toBe(700);
 });
 
+it("keeps jump-pill clearance on resize when paused inside the bottom margin", () => {
+  const { scroller, geometry, observer } = mountScroller();
+  expect(geometry.top).toBe(600);
+  expect(scroller.hasAttribute("data-jump-pill")).toBe(false);
+
+  // PromptOutline pauses follow with an upward wheel, adding the 32px jump-pill bottom padding,
+  // then scrolls 18px into that clearance to align the last turn (14px from the padded end).
+  act(() => {
+    scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -1 }));
+    geometry.height = 1032;
+    geometry.top = 618;
+    scroller.dispatchEvent(new Event("scroll"));
+  });
+  expect(scroller.hasAttribute("data-jump-pill")).toBe(true);
+
+  // The border-box ResizeObserver fires for the padding growth; removing data-jump-pill here
+  // would shrink scrollHeight by 32px and clamp scrollTop back up off the aligned turn.
+  act(() => observer.resize());
+  expect(scroller.hasAttribute("data-jump-pill")).toBe(true);
+});
+
 describe("bounded activity and work-fold scroll windows", () => {
   it("bounds settled opened activity groups with Show more / Show less and wraps expanded work folds", () => {
     const blocks: Block[] = [
