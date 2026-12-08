@@ -16238,5 +16238,16 @@
   "Features": "Funkcje",
   "Inbox connections": "Połączenia skrzynki",
   "Workflows": "Przepływy pracy",
-  "Workflows sections": "Sekcje przepływów pracy"
+  "Workflows sections": "Sekcje przepływów pracy",
+  "Unnamed MCP client": "Klient MCP bez nazwy",
+  "Returns to {p0}": "Wraca do {p0}",
+  "Match code": "Kod dopasowania",
+  "Enter the code shown in the browser window.": "Wpisz kod wyświetlony w oknie przeglądarki.",
+  "Enter the match code.": "Wpisz kod dopasowania.",
+  "The code does not match. {p0} attempts left.": "Kod się nie zgadza. Pozostałe próby: {p0}.",
+  "Too many wrong codes. The request was denied.": "Zbyt wiele błędnych kodów. Prośba została odrzucona.",
+  "This request was already answered or expired.": "Ta prośba otrzymała już odpowiedź lub wygasła.",
+  "The decision could not be sent. Try again.": "Nie udało się wysłać decyzji. Spróbuj ponownie.",
+  "Connection requests": "Prośby o połączenie",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "Klienci obsługujący OAuth potrzebują tylko adresu: zatwierdź ich prośbę tutaj kodem wyświetlonym w przeglądarce."
 }

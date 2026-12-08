@@ -55,3 +55,15 @@
 .scope > span {
   flex: 1 1 120px;
 }
+/* A connection request fills its row: details, fields and its Approve/Deny actions stack. */
+.consent {
+  flex: 1 1 100%;
+  min-inline-size: 0;
+}
+.consentBody {
+  display: grid;
+  gap: 12px;
+}
+.consentBody > .actions {
+  justify-content: flex-end;
+}

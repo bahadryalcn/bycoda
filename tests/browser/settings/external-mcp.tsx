@@ -29,6 +29,22 @@ const oauth = [
   { name: "notion", state: "none" },
   { name: "sentry-with-a-long-server-name", state: "expired" },
 ];
+// `?consent`: one OAuth connection request waits; its synthetic match code is ABC234.
+let consents = new URLSearchParams(location.search).has("consent")
+  ? [
+      {
+        id: "consent-1",
+        clientName: "Fixture MCP client with a long display name",
+        redirectHost: "127.0.0.1:53682",
+        resource: "/mcp",
+        scopes: ["conversation:read", "hub:read"],
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 120_000,
+        attemptsLeft: 3,
+      },
+    ]
+  : [];
+const oauthClients: object[] = [];
 let creates = 0;
 let revokes = 0;
 mockWindows("main");
@@ -54,7 +70,39 @@ mockIPC(
     if (command !== "remote_request") throw new Error(`Unsupported fixture command: ${command}`);
     if (args.method === "projects.list")
       return [{ id: "project", name: "Local project", cwd: "/fixture" }];
-    if (args.method === "mcp.tokens.list") return { tokens, hubScope: true };
+    if (args.method === "mcp.tokens.list") return { tokens, hubScope: true, oauthClients };
+    if (args.method === "mcp.oauth.consents.list") return { consents };
+    if (args.method === "mcp.oauth.consents.decide") {
+      const decision = args.params as {
+        approve: boolean;
+        code?: string;
+        projectId?: string;
+        scopes?: string[];
+        expiresInDays?: number;
+      };
+      document.body.dataset.decision = JSON.stringify(decision);
+      if (decision.approve && decision.code !== "ABC234")
+        return { status: "mismatch", attemptsLeft: 2 };
+      consents = [];
+      if (decision.approve) {
+        const scopes: Record<string, string[]> = {};
+        for (const scope of decision.scopes ?? []) {
+          const [group, mode] = scope.split(":") as [string, string];
+          (scopes[group] ??= []).push(mode);
+        }
+        oauthClients.push({
+          id: "oauth_fixture",
+          clientName: "Fixture MCP client with a long display name",
+          redirectHost: "127.0.0.1:53682",
+          projectId: decision.projectId,
+          scopes,
+          resource: "/mcp",
+          createdAt: Date.now(),
+          expiresAt: Date.now() + (decision.expiresInDays ?? 1) * 86400_000,
+        });
+      }
+      return { status: decision.approve ? "approved" : "denied" };
+    }
     if (args.method === "mcp.hub.loading.get")
       return { policy: loading, corrupt: false, servers: ["github", "playwright", "filesystem"] };
     if (args.method === "mcp.hub.loading.set") {

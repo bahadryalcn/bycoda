@@ -16238,5 +16238,16 @@
   "Features": "機能",
   "Inbox connections": "受信トレイ接続",
   "Workflows": "ワークフロー",
-  "Workflows sections": "ワークフローセクション"
+  "Workflows sections": "ワークフローセクション",
+  "Unnamed MCP client": "名前のない MCP クライアント",
+  "Returns to {p0}": "戻り先: {p0}",
+  "Match code": "照合コード",
+  "Enter the code shown in the browser window.": "ブラウザーのウィンドウに表示されたコードを入力してください。",
+  "Enter the match code.": "照合コードを入力してください。",
+  "The code does not match. {p0} attempts left.": "コードが一致しません。残り {p0} 回です。",
+  "Too many wrong codes. The request was denied.": "誤ったコードが多すぎます。リクエストは拒否されました。",
+  "This request was already answered or expired.": "このリクエストはすでに応答済みか、期限切れです。",
+  "The decision could not be sent. Try again.": "決定を送信できませんでした。もう一度お試しください。",
+  "Connection requests": "接続リクエスト",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "OAuth に対応したクライアントにはアドレスだけが必要です。ブラウザーに表示されたコードを使って、ここでリクエストを承認してください。"
 }

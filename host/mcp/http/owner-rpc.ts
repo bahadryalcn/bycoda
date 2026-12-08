@@ -20,6 +20,8 @@ import {
 } from "../provider-mcp";
 import type { McpTokens } from "../mcp-tokens";
 import type { McpHttpOptions } from "../mcp-http";
+import type { McpOAuthServer } from "../oauth-server/server";
+import { OAUTH_GRANT_PREFIX } from "../oauth-server/tokens";
 import type { BuiltInMcpSessions } from "./built-in-sessions";
 
 const PROJECT_CREDENTIAL_INPUT = z.strictObject({
@@ -60,6 +62,7 @@ export class McpOwnerRpc {
     private readonly tokens: McpTokens,
     private readonly builtIn: BuiltInMcpSessions,
     private readonly now: () => number,
+    private readonly oauth: McpOAuthServer,
   ) {
     this.hub = options.hub;
   }
@@ -199,6 +202,11 @@ export class McpOwnerRpc {
             this.clearRecordedChecks(typeof input.name === "string" ? input.name : undefined);
           return result;
         }
+        // Consents of the Host's own authorization server; any owner device may answer.
+        if (method === "mcp.oauth.consents.list")
+          return { consents: await this.oauth.consents.list() };
+        if (method === "mcp.oauth.consents.decide")
+          return await this.oauth.consents.decide(input, (id) => this.options.store.project(id));
         if (isOAuthMethod(method)) {
           const scoped = await this.projectScopedInput(input);
           if (!(await this.options.store.authenticated(token)))
@@ -210,8 +218,15 @@ export class McpOwnerRpc {
         }
         if (method === "mcp.tokens.create") return await this.tokens.create(input);
         if (method === "mcp.tokens.list")
-          return { tokens: await this.tokens.list(), hubScope: true };
-        if (method === "mcp.tokens.revoke") return await this.tokens.revoke(input.id);
+          return {
+            tokens: await this.tokens.list(),
+            hubScope: true,
+            oauthClients: await this.oauth.tokens.grants(),
+          };
+        if (method === "mcp.tokens.revoke")
+          return typeof input.id === "string" && input.id.startsWith(OAUTH_GRANT_PREFIX)
+            ? { revoked: await this.oauth.tokens.revokeGrant(input.id) }
+            : await this.tokens.revoke(input.id);
         throw new Error("Unsupported token operation.");
       },
     );

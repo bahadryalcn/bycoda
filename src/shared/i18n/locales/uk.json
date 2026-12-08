@@ -16238,5 +16238,16 @@
   "Features": "Функції",
   "Inbox connections": "Підключення скриньки",
   "Workflows": "Робочі процеси",
-  "Workflows sections": "Розділи робочих процесів"
+  "Workflows sections": "Розділи робочих процесів",
+  "Unnamed MCP client": "MCP-клієнт без назви",
+  "Returns to {p0}": "Повернення на {p0}",
+  "Match code": "Код зіставлення",
+  "Enter the code shown in the browser window.": "Введіть код, показаний у вікні браузера.",
+  "Enter the match code.": "Введіть код зіставлення.",
+  "The code does not match. {p0} attempts left.": "Код не збігається. Залишилось спроб: {p0}.",
+  "Too many wrong codes. The request was denied.": "Забагато неправильних кодів. Запит відхилено.",
+  "This request was already answered or expired.": "На цей запит уже відповіли, або його строк минув.",
+  "The decision could not be sent. Try again.": "Не вдалося надіслати рішення. Спробуйте ще раз.",
+  "Connection requests": "Запити на підключення",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "Клієнтам із підтримкою OAuth потрібна лише адреса: схваліть їхній запит тут за допомогою коду, показаного в браузері."
 }

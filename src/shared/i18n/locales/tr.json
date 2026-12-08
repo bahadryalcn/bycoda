@@ -16238,5 +16238,16 @@
   "Features": "Özellikler",
   "Inbox connections": "Gelen Kutusu bağlantıları",
   "Workflows": "İş Akışları",
-  "Workflows sections": "İş akışı bölümleri"
+  "Workflows sections": "İş akışı bölümleri",
+  "Unnamed MCP client": "Adsız MCP istemcisi",
+  "Returns to {p0}": "Dönüş adresi: {p0}",
+  "Match code": "Eşleşme kodu",
+  "Enter the code shown in the browser window.": "Tarayıcı penceresinde gösterilen kodu girin.",
+  "Enter the match code.": "Eşleşme kodunu girin.",
+  "The code does not match. {p0} attempts left.": "Kod eşleşmiyor. Kalan deneme hakkı: {p0}.",
+  "Too many wrong codes. The request was denied.": "Çok fazla yanlış kod girildi. İstek reddedildi.",
+  "This request was already answered or expired.": "Bu istek zaten yanıtlanmış ya da süresi dolmuş.",
+  "The decision could not be sent. Try again.": "Karar gönderilemedi. Tekrar deneyin.",
+  "Connection requests": "Bağlantı istekleri",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "OAuth destekleyen istemciler yalnızca adrese ihtiyaç duyar: isteklerini burada, tarayıcının gösterdiği kodla onaylayın."
 }

@@ -16238,5 +16238,16 @@
   "Opt-in features and connections under active development. Turning one off hides it from the interface without deleting saved accounts or data.": "Fitur dan koneksi opsional yang sedang dalam pengembangan aktif. Mematikannya akan menyembunyikannya dari antarmuka tanpa menghapus akun atau data tersimpan.",
   "Features": "Fitur",
   "Inbox connections": "Koneksi kotak masuk",
-  "Workflows sections": "Bagian alur kerja"
+  "Workflows sections": "Bagian alur kerja",
+  "Unnamed MCP client": "Klien MCP tanpa nama",
+  "Returns to {p0}": "Kembali ke {p0}",
+  "Match code": "Kode pencocokan",
+  "Enter the code shown in the browser window.": "Masukkan kode yang ditampilkan di jendela browser.",
+  "Enter the match code.": "Masukkan kode pencocokan.",
+  "The code does not match. {p0} attempts left.": "Kode tidak cocok. Sisa {p0} percobaan.",
+  "Too many wrong codes. The request was denied.": "Terlalu banyak kode salah. Permintaan ditolak.",
+  "This request was already answered or expired.": "Permintaan ini sudah dijawab atau kedaluwarsa.",
+  "The decision could not be sent. Try again.": "Keputusan tidak dapat dikirim. Coba lagi.",
+  "Connection requests": "Permintaan koneksi",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "Klien yang mendukung OAuth hanya memerlukan alamatnya: setujui permintaannya di sini dengan kode yang ditampilkan browser."
 }

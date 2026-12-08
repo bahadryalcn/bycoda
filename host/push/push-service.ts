@@ -607,6 +607,29 @@ export class PushNotifications {
   }
 
   /**
+   * An external MCP client waits for owner consent: every phone that takes approval pushes hears
+   * about it at once, whether or not the desktop is in use (the request expires in two minutes).
+   * The message names no client; the phone reads the request from the Host. Never retried.
+   */
+  async mcpConsent(consentId: string): Promise<void> {
+    const recipients = (await this.deps.store.recipients()).filter(
+      (recipient) => recipient.events.approvals,
+    );
+    await this.attempt(
+      recipients.map((recipient): ExpoPushMessage => ({
+        to: recipient.pushToken,
+        title: recipient.title,
+        body: recipient.texts.approvals,
+        data: { kind: "mcp-consent", consentId, environmentId: this.deps.environmentId },
+        sound: "default",
+        channelId: "bycoda",
+        priority: "high",
+        ttl: 120,
+      })),
+    );
+  }
+
+  /**
    * Sends a sample to the calling phone, bypassing presence and event choices, then reads its receipt
    * for a few seconds. Throws a PushDeliveryError when APNs or FCM refused it; a receipt that is not
    * ready in time leaves the answer as sent and the background check reports it later.

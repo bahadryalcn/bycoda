@@ -26,29 +26,38 @@ import type { HostProject, RemoteMachine } from "../../connections";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import styles from "./ExternalMcpAccess.module.css";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
+import { mcpGroupLabel, type OAuthClientGrant } from "../model/externalMcp";
+import { ExternalMcpConsents } from "./ExternalMcpConsents";
 
 const groups = ["conversation", "runtime-logs", "social", "hub"] as const;
 type GroupId = (typeof groups)[number];
 type Scopes = Partial<Record<GroupId, ("read" | "write")[]>>;
-
-// Wire ids stay in `groups` and the RPC payload; only display text is translated. An id this
-// build does not know (a future or removed group) is shown as stored.
-function groupLabel(group: string) {
-  if (group === "conversation") return t("Conversation");
-  if (group === "runtime-logs") return t("Runtime logs");
-  if (group === "social") return t("Social media");
-  if (group === "hub") return t("MCP servers");
-  return group;
-}
 type Grant = {
   id: string;
+  /** Empty for an OAuth client that registered without a name. */
   name: string;
   projectId: string;
   scopes: Scopes;
   createdAt: number;
   expiresAt: number;
   revokedAt?: number;
+  /** Set for a client authorized through the Host's OAuth server instead of a token. */
+  oauth?: { redirectHost: string };
 };
+
+/** OAuth clients share the token list: same project, scope, expiry and revoke handling. */
+function oauthRows(clients: OAuthClientGrant[] | undefined): Grant[] {
+  return (clients ?? []).map((client) => ({
+    id: client.id,
+    name: client.clientName ?? "",
+    projectId: client.projectId,
+    scopes: client.scopes as Scopes,
+    createdAt: client.createdAt,
+    expiresAt: client.expiresAt,
+    ...(client.revokedAt !== undefined ? { revokedAt: client.revokedAt } : {}),
+    oauth: { redirectHost: client.redirectHost },
+  }));
+}
 
 // Examples contain only an environment variable reference, never a minted secret.
 function grantStatus(grant: { revokedAt?: number; expiresAt: number }, now = Date.now()) {
@@ -256,10 +265,10 @@ function CreateToken({
                 .filter((group) => group !== "hub" || hubScope)
                 .map((group) => (
                   <div key={group} className={styles.scope}>
-                    <span>{groupLabel(group)}</span>
+                    <span>{mcpGroupLabel(group)}</span>
                     <Select
                       hideLabel
-                      label={groupLabel(group)}
+                      label={mcpGroupLabel(group)}
                       value={modes[group]}
                       disabled={busy}
                       options={[
@@ -349,10 +358,18 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
       if (!machine) throw new Error("Local host unavailable");
       const [projects, result] = await Promise.all([
         remoteRequest<HostProject[]>(machine.id, "projects.list"),
-        remoteRequest<{ tokens: Grant[]; hubScope?: boolean }>(machine.id, "mcp.tokens.list"),
+        remoteRequest<{ tokens: Grant[]; hubScope?: boolean; oauthClients?: OAuthClientGrant[] }>(
+          machine.id,
+          "mcp.tokens.list",
+        ),
       ]);
       if (version === epoch.current) {
-        setData({ machine, projects, tokens: result.tokens, hubScope: result.hubScope === true });
+        setData({
+          machine,
+          projects,
+          tokens: [...oauthRows(result.oauthClients), ...result.tokens],
+          hubScope: result.hubScope === true,
+        });
         setNow(Date.now());
       }
     } catch {
@@ -470,6 +487,14 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
       {loading && !data && (
         <SettingsFeedback state="loading">{t("Loading tokens…")}</SettingsFeedback>
       )}
+      {data ? (
+        <ExternalMcpConsents
+          machine={data.machine}
+          projects={data.projects}
+          cwd={cwd}
+          onDecided={() => void refresh()}
+        />
+      ) : null}
       {(data?.tokens.length ?? 0) > 5 || query || filter !== "all" ? (
         <div className={styles.toolbar}>
           <div className={styles.search}>
@@ -537,7 +562,12 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
         {shownTokens.map((grant) => (
           <ActionHost key={grant.id} variant="settings" separator className={styles.row}>
             <div className={styles.identity}>
-              <span>{grant.name}</span>
+              <span>{grant.name || t("Unnamed MCP client")}</span>
+              {grant.oauth ? (
+                <Text size="caption" tone="secondary" leading="inherit">
+                  {t("OAuth client")} · {t("Returns to {p0}", { p0: grant.oauth.redirectHost })}
+                </Text>
+              ) : null}
               <Text size="caption" tone="secondary" leading="inherit">
                 {data?.projects.find((p) => p.id === grant.projectId)?.name ?? grant.projectId}{" "}
                 <Badge
@@ -565,7 +595,7 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
                     const permissions = modes
                       .map((mode) => (mode === "read" ? t("Read") : t("Write")))
                       .join(", ");
-                    const scope = `${groupLabel(group)}: ${permissions}`;
+                    const scope = `${mcpGroupLabel(group)}: ${permissions}`;
                     return (
                       <Badge key={group} size="xs">
                         {scope}
@@ -579,7 +609,7 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
               <ConfirmMorph
                 label={t("Revoke token")}
                 prompt={t('Revoke token "{p0}"? Connected clients will lose access immediately.', {
-                  p0: grant.name,
+                  p0: grant.name || t("Unnamed MCP client"),
                 })}
                 tone="danger"
                 confirmMode="press"
@@ -610,6 +640,11 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
                 )}
               </p>
               <p>{t("This address connects to bycoda on this computer.")}</p>
+              <p>
+                {t(
+                  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.",
+                )}
+              </p>
               <Text as="strong" size="inherit" tone="inherit" weight="medium">
                 Claude Code · .mcp.json
               </Text>

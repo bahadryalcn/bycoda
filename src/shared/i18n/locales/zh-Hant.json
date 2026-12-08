@@ -16238,5 +16238,16 @@
   "Features": "功能",
   "Inbox connections": "收件箱連線",
   "Workflows": "工作流",
-  "Workflows sections": "工作流分割槽"
+  "Workflows sections": "工作流分割槽",
+  "Unnamed MCP client": "未命名的 MCP 客戶端",
+  "Returns to {p0}": "返回至 {p0}",
+  "Match code": "配對碼",
+  "Enter the code shown in the browser window.": "輸入瀏覽器視窗中顯示的代碼。",
+  "Enter the match code.": "請輸入配對碼。",
+  "The code does not match. {p0} attempts left.": "代碼不相符。還剩 {p0} 次嘗試。",
+  "Too many wrong codes. The request was denied.": "錯誤代碼次數過多，請求已遭拒絕。",
+  "This request was already answered or expired.": "此請求已處理或已過期。",
+  "The decision could not be sent. Try again.": "無法傳送決定。請再試一次。",
+  "Connection requests": "連線請求",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "支援 OAuth 的客戶端只需要位址：在此使用瀏覽器顯示的代碼核准其請求。"
 }

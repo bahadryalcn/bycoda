@@ -16238,5 +16238,16 @@
   "Features": "Funktionen",
   "Inbox connections": "Posteingang-Verbindungen",
   "Workflows": "Workflows",
-  "Workflows sections": "Workflow-Bereiche"
+  "Workflows sections": "Workflow-Bereiche",
+  "Unnamed MCP client": "Unbenannter MCP-Client",
+  "Returns to {p0}": "Leitet zurück an {p0}",
+  "Match code": "Abgleichcode",
+  "Enter the code shown in the browser window.": "Geben Sie den Code ein, der im Browserfenster angezeigt wird.",
+  "Enter the match code.": "Geben Sie den Abgleichcode ein.",
+  "The code does not match. {p0} attempts left.": "Der Code stimmt nicht überein. Noch {p0} Versuche.",
+  "Too many wrong codes. The request was denied.": "Zu viele falsche Codes. Die Anfrage wurde abgelehnt.",
+  "This request was already answered or expired.": "Diese Anfrage wurde bereits beantwortet oder ist abgelaufen.",
+  "The decision could not be sent. Try again.": "Die Entscheidung konnte nicht gesendet werden. Versuchen Sie es erneut.",
+  "Connection requests": "Verbindungsanfragen",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "Clients mit OAuth-Unterstützung brauchen nur die Adresse: Bestätigen Sie ihre Anfrage hier mit dem Code, den der Browser anzeigt."
 }

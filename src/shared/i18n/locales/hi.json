@@ -16238,5 +16238,16 @@
   "Show all connections": "सभी कनेक्शन दिखाएँ",
   "Start a Remote access share to create a connect link, or connect over SSH on your local network.": "कनेक्ट लिंक बनाने के लिए रिमोट एक्सेस शेयर शुरू करें, या अपने स्थानीय नेटवर्क पर SSH के माध्यम से कनेक्ट करें।",
   "Tailscale only": "केवल Tailscale",
-  "Create a one-time link using this computer's active Remote access shares.": "इस कंप्यूटर के सक्रिय रिमोट एक्सेस शेयर का उपयोग करके एक बार का लिंक बनाएँ।"
+  "Create a one-time link using this computer's active Remote access shares.": "इस कंप्यूटर के सक्रिय रिमोट एक्सेस शेयर का उपयोग करके एक बार का लिंक बनाएँ।",
+  "Unnamed MCP client": "बिना नाम वाला MCP क्लाइंट",
+  "Returns to {p0}": "{p0} पर लौटता है",
+  "Match code": "मिलान कोड",
+  "Enter the code shown in the browser window.": "ब्राउज़र विंडो में दिखाया गया कोड दर्ज करें।",
+  "Enter the match code.": "मिलान कोड दर्ज करें।",
+  "The code does not match. {p0} attempts left.": "कोड मेल नहीं खाता। {p0} प्रयास शेष हैं।",
+  "Too many wrong codes. The request was denied.": "बहुत अधिक गलत कोड। अनुरोध अस्वीकार कर दिया गया।",
+  "This request was already answered or expired.": "इस अनुरोध का उत्तर पहले ही दिया जा चुका है या यह समाप्त हो गया है।",
+  "The decision could not be sent. Try again.": "निर्णय भेजा नहीं जा सका। फिर से कोशिश करें।",
+  "Connection requests": "कनेक्शन अनुरोध",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "OAuth समर्थित क्लाइंट को केवल पते की ज़रूरत होती है: ब्राउज़र में दिखाए गए कोड से उनका अनुरोध यहाँ स्वीकृत करें।"
 }

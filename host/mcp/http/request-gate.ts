@@ -3,6 +3,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { CONVERSATION_MAX_INPUT_BYTES } from "../../conversation/conversation-tools";
 import { requestIngress } from "../../security/ingress";
 import { MCP_GROUPS, type McpGroup } from "../mcp-tokens";
+import { protectedResourceMetadataUrl } from "../oauth-server/scopes";
 import type { McpIdentity } from "./grant-scope";
 
 export const MCP_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
@@ -36,16 +37,14 @@ export function mcpReject(request: IncomingMessage, response: ServerResponse): M
   };
 }
 
-/** The parsed route of a loopback request; `true` once the request was refused. */
-export function loopbackMcpUrl(
-  request: IncomingMessage,
-  server: Server,
-  reject: McpReject,
-): URL | true {
+/**
+ * `http://127.0.0.1:<port>` for a request from this computer to the loopback listener, else
+ * undefined. Even an accidentally wildcard-bound or LAN-forwarded host must not expose MCP. The
+ * tunnel ingress (public tunnels and the desktop TLS listener) and the phone listener forward
+ * from loopback and keep the client's Host header, so only the socket's ingress proves locality.
+ */
+export function directLoopbackOrigin(request: IncomingMessage, server: Server): string | undefined {
   const address = server.address();
-  // Even an accidentally wildcard-bound or LAN-forwarded host must not expose MCP. The tunnel
-  // ingress (public tunnels and the desktop TLS listener) and the phone listener forward from
-  // loopback and keep the client's Host header, so only the socket's ingress proves locality.
   if (
     requestIngress(request, undefined) !== "direct" ||
     !address ||
@@ -53,16 +52,32 @@ export function loopbackMcpUrl(
     address.address !== "127.0.0.1" ||
     request.socket.localAddress !== "127.0.0.1" ||
     request.socket.remoteAddress !== "127.0.0.1" ||
-    request.headers.host !== `127.0.0.1:${address.port}` ||
-    (request.headers.origin !== undefined &&
-      request.headers.origin !== `http://127.0.0.1:${address.port}`)
+    request.headers.host !== `127.0.0.1:${address.port}`
   )
+    return undefined;
+  return `http://127.0.0.1:${address.port}`;
+}
+
+/** The parsed route of a loopback request; `true` once the request was refused. */
+export function loopbackMcpUrl(
+  request: IncomingMessage,
+  server: Server,
+  reject: McpReject,
+): URL | true {
+  const origin = directLoopbackOrigin(request, server);
+  if (!origin || (request.headers.origin !== undefined && request.headers.origin !== origin))
     return reject(403, "Unsupported MCP host or origin.");
   try {
-    return new URL(request.url!, `http://127.0.0.1:${address.port}`);
+    return new URL(request.url!, origin);
   } catch {
     return reject(400, "Invalid MCP route.");
   }
+}
+
+/** OAuth tokens are bound to the route path they were issued for; manual grants have none. */
+function audienceMatches(identity: McpIdentity, pathname: string) {
+  const resource = identity?.grant?.resource;
+  return resource === undefined || resource === pathname;
 }
 
 /** Reads the body up to `maxBytes`; undefined when it is larger. */
@@ -104,14 +119,26 @@ export class McpRequestGate {
 
   constructor(private readonly now: () => number) {}
 
-  /** Checks run in this order and the first failure answers; `true` once refused. */
+  /**
+   * Checks run in this order and the first failure answers; `true` once refused. A 401 names
+   * the resource metadata of `issuer`'s authorization server (RFC 9728) when one is given.
+   */
   async admit(
     request: IncomingMessage,
     response: ServerResponse,
     url: URL,
     reject: McpReject,
     identity: (token: string, group: McpGroup) => Promise<McpIdentity>,
+    issuer?: string,
   ): Promise<McpAdmission | true> {
+    const challenge = (error?: string) => {
+      response.setHeader("X-Bycoda-Auth-Stage", "before-dispatch");
+      if (issuer)
+        response.setHeader(
+          "WWW-Authenticate",
+          `Bearer ${error ? `error="${error}", ` : ""}resource_metadata="${protectedResourceMetadataUrl(issuer, url.pathname)}"`,
+        );
+    };
     const pathGroup = url.pathname === "/mcp" ? undefined : url.pathname.slice(5);
     const queryGroup = url.searchParams.get("scope") ?? undefined;
     if (
@@ -128,16 +155,19 @@ export class McpRequestGate {
       return reject(404, "Unknown MCP group.");
     const token = request.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
     if (!token) {
-      response.setHeader("X-Bycoda-Auth-Stage", "before-dispatch");
+      challenge();
       return reject(401, "MCP credential required.");
     }
     const groups = selected ? [selected as McpGroup] : [...MCP_GROUPS];
     const groupIdentities = await Promise.all(
       groups.map(async (group) => await identity(token, group)),
     );
-    const allowed = groups.filter((_group, index) => !!groupIdentities[index]);
+    const allowed = groups.filter(
+      (_group, index) =>
+        !!groupIdentities[index] && audienceMatches(groupIdentities[index], url.pathname),
+    );
     if (!allowed.length) {
-      response.setHeader("X-Bycoda-Auth-Stage", "before-dispatch");
+      challenge("invalid_token");
       return reject(401, "MCP credential is invalid, expired or outside this scope.");
     }
     if (request.method !== "POST") {

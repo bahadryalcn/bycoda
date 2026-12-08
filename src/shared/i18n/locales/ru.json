@@ -16238,5 +16238,16 @@
   "Features": "Функции",
   "Inbox connections": "Подключения «Входящих»",
   "Workflows": "Рабочие процессы",
-  "Workflows sections": "Разделы рабочих процессов"
+  "Workflows sections": "Разделы рабочих процессов",
+  "Unnamed MCP client": "MCP-клиент без имени",
+  "Returns to {p0}": "Возврат на {p0}",
+  "Match code": "Код сопоставления",
+  "Enter the code shown in the browser window.": "Введите код, показанный в окне браузера.",
+  "Enter the match code.": "Введите код сопоставления.",
+  "The code does not match. {p0} attempts left.": "Код не совпадает. Осталось попыток: {p0}.",
+  "Too many wrong codes. The request was denied.": "Слишком много неверных кодов. Запрос отклонён.",
+  "This request was already answered or expired.": "На этот запрос уже ответили, или срок его действия истёк.",
+  "The decision could not be sent. Try again.": "Не удалось отправить решение. Попробуйте ещё раз.",
+  "Connection requests": "Запросы на подключение",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "Клиентам с поддержкой OAuth нужен только адрес: одобрите их запрос здесь с помощью кода, показанного в браузере."
 }

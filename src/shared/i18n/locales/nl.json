@@ -16238,5 +16238,16 @@
   "Features": "Functies",
   "Inbox connections": "Inbox-verbindingen",
   "Workflows": "Workflows",
-  "Workflows sections": "Secties voor Workflows"
+  "Workflows sections": "Secties voor Workflows",
+  "Unnamed MCP client": "Naamloze MCP-client",
+  "Returns to {p0}": "Keert terug naar {p0}",
+  "Match code": "Koppelcode",
+  "Enter the code shown in the browser window.": "Voer de code in die in het browservenster staat.",
+  "Enter the match code.": "Voer de koppelcode in.",
+  "The code does not match. {p0} attempts left.": "De code komt niet overeen. Nog {p0} pogingen.",
+  "Too many wrong codes. The request was denied.": "Te veel verkeerde codes. Het verzoek is geweigerd.",
+  "This request was already answered or expired.": "Dit verzoek is al beantwoord of verlopen.",
+  "The decision could not be sent. Try again.": "De beslissing kon niet worden verzonden. Probeer het opnieuw.",
+  "Connection requests": "Verbindingsverzoeken",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "Clients met OAuth-ondersteuning hebben alleen het adres nodig: keur hun verzoek hier goed met de code die de browser toont."
 }

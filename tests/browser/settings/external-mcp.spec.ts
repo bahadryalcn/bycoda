@@ -202,6 +202,45 @@ test("scope choices, Turkish copy and keyboard selection", async ({ page }) => {
 });
 
 for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`external MCP OAuth consent ${theme} ${width}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 1100 });
+    await page.goto(`/tests/browser/settings/external-mcp.html?theme=${theme}&consent`);
+    const request = page.getByRole("article").filter({ hasText: "Fixture MCP client" });
+    await expect(request).toBeVisible();
+    await expect(request.getByText("Unverified", { exact: true })).toBeVisible();
+    await expect(request.getByText("Returns to 127.0.0.1:53682")).toBeVisible();
+    mkdirSync("temp/verification/mcp-oauth-consent", { recursive: true });
+    await page.screenshot({
+      path: `temp/verification/mcp-oauth-consent/request-${theme}-${width}.png`,
+    });
+    const code = request.getByRole("textbox", { name: "Match code" });
+    await code.fill("zzz999");
+    await request.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(request).toContainText("The code does not match. 2 attempts left.");
+    await expect(code).toHaveValue("");
+    await request.getByRole("checkbox", { name: "MCP servers: Read" }).uncheck();
+    await code.fill("abc-234");
+    await request.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(request).toHaveCount(0);
+    const decision = JSON.parse((await page.locator("body").getAttribute("data-decision"))!);
+    expect(decision).toMatchObject({
+      approve: true,
+      code: "ABC234",
+      projectId: "project",
+      scopes: ["conversation:read"],
+      expiresInDays: 30,
+    });
+    await expect(page.getByText("OAuth client", { exact: true })).toBeVisible();
+    await expect(page.getByText("Fixture MCP client with a long display name")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({
+      path: `temp/verification/mcp-oauth-consent/approved-${theme}-${width}.png`,
+    });
+  });
+
   test(`external MCP row appearance ${theme} ${width}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/settings/external-mcp.html?theme=${theme}&visual-rows`);

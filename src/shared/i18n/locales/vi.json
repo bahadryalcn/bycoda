@@ -16238,5 +16238,16 @@
   "Features": "Tính năng",
   "Inbox connections": "Kết nối Hộp thư đến",
   "Workflows": "Workflow",
-  "Workflows sections": "Các mục Workflow"
+  "Workflows sections": "Các mục Workflow",
+  "Unnamed MCP client": "Ứng dụng MCP không tên",
+  "Returns to {p0}": "Quay lại {p0}",
+  "Match code": "Mã khớp",
+  "Enter the code shown in the browser window.": "Nhập mã hiển thị trong cửa sổ trình duyệt.",
+  "Enter the match code.": "Nhập mã khớp.",
+  "The code does not match. {p0} attempts left.": "Mã không khớp. Còn {p0} lần thử.",
+  "Too many wrong codes. The request was denied.": "Nhập sai mã quá nhiều lần. Yêu cầu đã bị từ chối.",
+  "This request was already answered or expired.": "Yêu cầu này đã được trả lời hoặc đã hết hạn.",
+  "The decision could not be sent. Try again.": "Không gửi được quyết định. Hãy thử lại.",
+  "Connection requests": "Yêu cầu kết nối",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "Ứng dụng hỗ trợ OAuth chỉ cần địa chỉ: phê duyệt yêu cầu của chúng tại đây bằng mã mà trình duyệt hiển thị."
 }

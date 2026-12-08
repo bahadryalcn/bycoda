@@ -16238,5 +16238,16 @@
   "Features": "Features",
   "Inbox connections": "Inbox connections",
   "Workflows": "Workflows",
-  "Workflows sections": "Workflows sections"
+  "Workflows sections": "Workflows sections",
+  "Unnamed MCP client": "Unnamed MCP client",
+  "Returns to {p0}": "Returns to {p0}",
+  "Match code": "Match code",
+  "Enter the code shown in the browser window.": "Enter the code shown in the browser window.",
+  "Enter the match code.": "Enter the match code.",
+  "The code does not match. {p0} attempts left.": "The code does not match. {p0} attempts left.",
+  "Too many wrong codes. The request was denied.": "Too many wrong codes. The request was denied.",
+  "This request was already answered or expired.": "This request was already answered or expired.",
+  "The decision could not be sent. Try again.": "The decision could not be sent. Try again.",
+  "Connection requests": "Connection requests",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "Clients that support OAuth need only the address: approve their request here with the code the browser shows."
 }

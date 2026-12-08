@@ -203,6 +203,8 @@ export function createEnvironmentRuntime(
         "mobile.access",
         "desktop.access.v1",
         "push.expo.v1",
+        // External MCP clients sign in through the Host's OAuth server; owners answer here.
+        "mcp.oauth.consents.v1",
         "tunnels.manage",
         "sessions",
         "sessions.references.v1",

@@ -15,8 +15,15 @@ import { BuiltInMcpSessions } from "./http/built-in-sessions";
 import { McpGrantScope } from "./http/grant-scope";
 import { McpJsonRpc } from "./http/json-rpc";
 import { McpOwnerRpc } from "./http/owner-rpc";
-import { isMcpRoute, loopbackMcpUrl, mcpReject, McpRequestGate } from "./http/request-gate";
+import {
+  directLoopbackOrigin,
+  isMcpRoute,
+  loopbackMcpUrl,
+  mcpReject,
+  McpRequestGate,
+} from "./http/request-gate";
 import { McpToolCalls } from "./http/tool-calls";
+import { isOAuthRoute, McpOAuthServer } from "./oauth-server/server";
 
 export type McpHttpOptions = {
   store: HostStore;
@@ -32,6 +39,8 @@ export type McpHttpOptions = {
   projectSessions: (id: string) => Promise<{ list: HostSessionSummary[] }>;
   sessionReference: (id: string) => Promise<LocalSessionLocator | undefined>;
   hub: McpHub;
+  /** Tells the owner's phones that a consent page now shows its match code. */
+  notifyMcpConsent?: (consentId: string) => void;
 };
 
 /** Stateless Streamable HTTP: JSON responses, no SSE subscription or MCP session IDs.
@@ -41,6 +50,7 @@ export type McpHttpOptions = {
 export class McpHttp {
   readonly tokens: McpTokens;
   readonly hub: McpHub;
+  readonly oauth: McpOAuthServer;
   private readonly gate: McpRequestGate;
   private readonly scope: McpGrantScope;
   private readonly calls: McpToolCalls;
@@ -49,7 +59,8 @@ export class McpHttp {
   private readonly ext: ExternalMcpRoute;
 
   constructor(options: McpHttpOptions, now = Date.now) {
-    this.tokens = new McpTokens(options.store, now);
+    this.oauth = new McpOAuthServer(options.store, now, options.notifyMcpConsent);
+    this.tokens = new McpTokens(options.store, now, (token) => this.oauth.tokens.resolve(token));
     this.hub = options.hub;
     const redact = options.redactProjectResult;
     if (redact)
@@ -62,7 +73,7 @@ export class McpHttp {
     this.calls = new McpToolCalls(options, this.tokens);
     const builtIn = new BuiltInMcpSessions(options, this.scope, now);
     this.jsonRpc = new McpJsonRpc(options, this.scope, this.calls, builtIn);
-    this.owner = new McpOwnerRpc(options, this.tokens, builtIn, now);
+    this.owner = new McpOwnerRpc(options, this.tokens, builtIn, now, this.oauth);
     this.ext = new ExternalMcpRoute(
       options.hub,
       {
@@ -92,6 +103,11 @@ export class McpHttp {
     response: ServerResponse,
     server: Server,
   ): Promise<boolean> {
+    // This phase serves the authorization server to this computer only (loopback issuer).
+    if (isOAuthRoute(request.url)) {
+      await this.oauth.handle(request, response, directLoopbackOrigin(request, server));
+      return true;
+    }
     if (!isMcpRoute(request.url)) return false;
     const reject = mcpReject(request, response);
     const url = loopbackMcpUrl(request, server, reject);
@@ -103,8 +119,13 @@ export class McpHttp {
         this.calls.wired(token, name, params),
       );
     }
-    const admission = await this.gate.admit(request, response, url, reject, (token, group) =>
-      this.scope.identity(token, group),
+    const admission = await this.gate.admit(
+      request,
+      response,
+      url,
+      reject,
+      (token, group) => this.scope.identity(token, group),
+      url.origin,
     );
     if (admission === true) return true;
     return await this.jsonRpc.handle(request, response, server, admission, reject);

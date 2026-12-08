@@ -16238,5 +16238,16 @@
   "Show all connections": "عرض كل الاتصالات",
   "Start a Remote access share to create a connect link, or connect over SSH on your local network.": "ابدأ مشاركة «الوصول عن بُعد» لإنشاء رابط اتصال، أو اتصل عبر SSH على شبكتك المحلية.",
   "Tailscale only": "Tailscale فقط",
-  "Create a one-time link using this computer's active Remote access shares.": "أنشئ رابطًا لمرة واحدة باستخدام مشاركات «الوصول عن بُعد» النشطة على هذا الحاسوب."
+  "Create a one-time link using this computer's active Remote access shares.": "أنشئ رابطًا لمرة واحدة باستخدام مشاركات «الوصول عن بُعد» النشطة على هذا الحاسوب.",
+  "Unnamed MCP client": "عميل MCP بلا اسم",
+  "Returns to {p0}": "يعود إلى {p0}",
+  "Match code": "رمز المطابقة",
+  "Enter the code shown in the browser window.": "أدخل الرمز المعروض في نافذة المتصفح.",
+  "Enter the match code.": "أدخل رمز المطابقة.",
+  "The code does not match. {p0} attempts left.": "الرمز غير مطابق. المحاولات المتبقية: {p0}.",
+  "Too many wrong codes. The request was denied.": "عدد كبير جدًا من الرموز الخاطئة. تم رفض الطلب.",
+  "This request was already answered or expired.": "تمت الإجابة عن هذا الطلب بالفعل أو انتهت صلاحيته.",
+  "The decision could not be sent. Try again.": "تعذّر إرسال القرار. حاول مرة أخرى.",
+  "Connection requests": "طلبات الاتصال",
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "العملاء الذين يدعمون OAuth يحتاجون إلى العنوان فقط: وافق على طلبهم هنا باستخدام الرمز الذي يعرضه المتصفح."
 }

@@ -220,6 +220,8 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "mcp.oauth.cancel"
             | "mcp.oauth.status"
             | "mcp.oauth.signOut"
+            | "mcp.oauth.consents.list"
+            | "mcp.oauth.consents.decide"
             | "mcp.tokens.create"
             | "mcp.tokens.list"
             | "mcp.tokens.revoke"
@@ -628,6 +630,15 @@ mod tests {
         }
         assert!(!supported_remote_method("generic_acp_anything"));
         assert!(!supported_remote_method("handoff_history_read"));
+    }
+
+    #[test]
+    fn mcp_oauth_consents_pass_to_any_machine_by_exact_name() {
+        for method in ["mcp.oauth.consents.list", "mcp.oauth.consents.decide"] {
+            assert!(supported_remote_method(method), "{method}");
+            assert!(local_host_method_allowed(method, false), "{method}");
+        }
+        assert!(!supported_remote_method("mcp.oauth.consents.anything"));
     }
 
     #[test]

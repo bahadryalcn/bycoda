@@ -31,6 +31,7 @@ export function createMobileRuntime(
     | "conversationWorkspace"
     | "projectSessionList"
     | "localSessionReference"
+    | "pushNotifications"
   >,
 ) {
   const mobilePairing = new MobilePairing({
@@ -191,6 +192,10 @@ export function createMobileRuntime(
     projectSessions: dependencies.projectSessionList,
     sessionReference: dependencies.localSessionReference,
     hub: dependencies.mcpHub,
+    notifyMcpConsent: (consentId) =>
+      void dependencies.pushNotifications
+        .mcpConsent(consentId)
+        .catch((error: unknown) => console.warn("MCP consent push failed:", error)),
   });
   return {
     mobilePairing,
