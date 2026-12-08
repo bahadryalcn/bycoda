@@ -52,7 +52,7 @@ import type { RemoteActivityFeed } from "../desktop/remoteActivity";
 import { DesktopSessions } from "../desktop/desktopSessions";
 import { DevServerAccess } from "../dev-servers/dev-server-access";
 import { DevServersService } from "../dev-servers/dev-servers";
-import { DeviceHost } from "../devices/device-host";
+import type { DeviceHostBinding } from "../devices/ssh/device-source-router";
 import { DevicePreviews } from "../devices/device-preview";
 import { ResourceDiagnostics } from "../diagnostics/resource-diagnostics";
 import { HostEngine } from "../engine";
@@ -288,7 +288,7 @@ export interface ServerBindings {
   conversationThreadCrews: ConversationThreadCrewTools;
   conversationManagement: ConversationManagementTools;
   roomProjectNotes: ConversationManagementTools<string>;
-  deviceHost: DeviceHost;
+  deviceHost: DeviceHostBinding;
   devicePreviews: DevicePreviews;
   roomAttestationSigner: RoomAttestationSigner;
   roomDelegationTarget: ReturnType<typeof createAssistantNativeRuntime>["roomDelegationTarget"];

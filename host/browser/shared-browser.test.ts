@@ -7,6 +7,7 @@ import {
   type BrowserLoader,
 } from "./shared-browser";
 import { RuntimeLogsService } from "../execution/runtime-logs";
+import type { BrowserProfiles } from "./browser-profiles";
 
 type FrameResult = { data: string; leaseId?: string; documentId?: string; navigationId?: string };
 
@@ -909,4 +910,632 @@ it("passes an optional validated JPEG quality to one-shot browser frames", async
       browser.dispatch("browser.frame", { ...params, quality }, "agent"),
     ).rejects.toThrow("Invalid browser frame quality");
   expect(page.screenshot).toHaveBeenCalledTimes(2);
+});
+
+type Handler = (value: any) => void;
+const scope = { projectId: "p", sessionId: "s" };
+const START = "http://localhost:3000/";
+
+/** A page that records its listeners so tests can raise page dialogs. */
+function interactivePage(extra: Record<string, unknown> = {}) {
+  const handlers: Record<string, Handler[]> = {};
+  const page: any = {
+    goto: vi.fn(async () => {}),
+    url: () => START,
+    title: vi.fn(async () => "Page title"),
+    screenshot: vi.fn(async () => Buffer.from("frame")),
+    emulateMedia: vi.fn(async () => {}),
+    evaluate: vi.fn(async () => false),
+    mouse: { click: vi.fn(async () => {}), wheel: vi.fn(), move: vi.fn() },
+    keyboard: { type: vi.fn(), press: vi.fn() },
+    on: (event: string, listener: Handler) => {
+      (handlers[event] ??= []).push(listener);
+    },
+    off: vi.fn(),
+    ...extra,
+  };
+  const newPage = vi.fn(async () => page);
+  const loader = (async () => ({
+    chromium: {
+      launch: async () => ({ newContext: async () => ({ newPage }), close: vi.fn() }),
+    },
+  })) as unknown as BrowserLoader;
+  const raise = (type: string, message = "Are you sure?", defaultValue = "") => {
+    const dialog = {
+      type: () => type,
+      message: () => message,
+      defaultValue: () => defaultValue,
+      accept: vi.fn(async () => {}),
+      dismiss: vi.fn(async () => {}),
+    };
+    for (const listener of handlers.dialog ?? []) listener(dialog);
+    return dialog;
+  };
+  return { page, newPage, loader, raise };
+}
+async function agentSession(browser: SharedBrowser) {
+  const claim = await browser.dispatchForSession("browser.claim", scope, "agent");
+  const params = { ...scope, leaseId: claim.leaseId };
+  await browser.dispatchForSession("browser.open", { ...params, url: START }, "agent");
+  return params;
+}
+const agentCall = (browser: SharedBrowser, method: string, params: Record<string, unknown>) =>
+  browser.dispatchForSession(method, params, "agent") as Promise<Record<string, any>>;
+
+it("holds a page dialog for an agent lease, refuses page work and answers it", async () => {
+  const f = interactivePage();
+  const browser = new SharedBrowser(f.loader);
+  try {
+    const params = await agentSession(browser);
+    await agentCall(browser, "browser.frame", params);
+    const dialog = f.raise("prompt", "Name?", "anon");
+    const { dialog: shown } = await agentCall(browser, "browser.status", scope);
+    expect(shown).toMatchObject({ type: "prompt", message: "Name?", defaultValue: "anon" });
+    expect(dialog.accept).not.toHaveBeenCalled();
+    expect(dialog.dismiss).not.toHaveBeenCalled();
+    for (const [method, extra] of [
+      ["browser.read", {}],
+      ["browser.input", { kind: "click", x: 1, y: 1 }],
+      ["browser.resize", { width: 390, height: 844 }],
+      ["browser.open", { url: START }],
+      ["browser.appearance", { colorScheme: "dark" }],
+      ["browser.wait", { text: "x" }],
+    ] as const)
+      await expect(agentCall(browser, method, { ...params, ...extra })).rejects.toThrow(
+        "BROWSER_DIALOG_PENDING",
+      );
+    expect(f.page.mouse.click).not.toHaveBeenCalled();
+    expect(f.page.emulateMedia).not.toHaveBeenCalled();
+    // The last picture is still returned, with the dialog, and the blocked page is not asked to paint.
+    const frame = await agentCall(browser, "browser.frame", params);
+    expect(frame).toMatchObject({ data: Buffer.from("frame").toString("base64"), dialog: shown });
+    expect(f.page.screenshot).toHaveBeenCalledTimes(1);
+
+    const answer = (extra: Record<string, unknown>, caller = "agent") =>
+      browser.dispatchForSession(
+        "browser.dialog",
+        { ...params, dialogId: shown.id, accept: true, ...extra },
+        caller,
+      );
+    await expect(answer({ dialogId: "other" })).rejects.toThrow("BROWSER_DIALOG_GONE");
+    await expect(answer({ accept: "yes" })).rejects.toThrow("accept must be true or false");
+    await expect(answer({ promptText: "x".repeat(4097) })).rejects.toThrow("4096");
+    await expect(answer({}, "someone-else")).rejects.toThrow("Claim browser control");
+    await expect(answer({ leaseId: "stale" })).rejects.toThrow("Claim browser control");
+    expect(dialog.accept).not.toHaveBeenCalled();
+    expect(await answer({ promptText: "Bob" })).toMatchObject({ dialog: null });
+    expect(dialog.accept).toHaveBeenCalledWith("Bob");
+    await expect(answer({})).rejects.toThrow("BROWSER_DIALOG_GONE");
+    f.page.evaluate = vi.fn(async () => ({ title: "T", text: "", elements: [] }));
+    await expect(agentCall(browser, "browser.read", params)).resolves.toBeDefined();
+
+    // Dismissing answers false and sends no text.
+    const next = f.raise("confirm");
+    const { dialog: second } = await agentCall(browser, "browser.status", scope);
+    await answer({ dialogId: second.id, accept: false, promptText: "ignored" });
+    expect(next.dismiss).toHaveBeenCalledOnce();
+    expect(next.accept).not.toHaveBeenCalled();
+  } finally {
+    await browser.close();
+  }
+});
+
+it("bounds the dialog message and replaces an older dialog with a newer one", async () => {
+  const f = interactivePage();
+  const browser = new SharedBrowser(f.loader);
+  try {
+    await agentSession(browser);
+    const first = f.raise("alert", "a".repeat(5000));
+    const { dialog } = await agentCall(browser, "browser.status", scope);
+    expect(dialog.message.length).toBeLessThanOrEqual(2000);
+    const second = f.raise("confirm", "again");
+    expect(first.dismiss).toHaveBeenCalledOnce();
+    expect((await agentCall(browser, "browser.status", scope)).dialog).toMatchObject({
+      type: "confirm",
+      message: "again",
+    });
+    expect(second.dismiss).not.toHaveBeenCalled();
+  } finally {
+    await browser.close();
+  }
+});
+
+it("dismisses dialogs at once unless the lease holder is an agent or asked for dialogs", async () => {
+  const f = interactivePage();
+  const browser = new SharedBrowser(f.loader);
+  try {
+    const claim = await browser.dispatch("browser.claim", {}, "panel");
+    const params = { leaseId: claim.leaseId };
+    await browser.dispatch("browser.open", { ...params, url: START }, "panel");
+    const ignored = f.raise("alert");
+    expect(ignored.dismiss).toHaveBeenCalledOnce();
+    expect((await browser.dispatch("browser.status", {}, "panel")).dialog).toBeNull();
+
+    await browser.dispatch("browser.claim", { dialogs: true }, "panel");
+    const held = f.raise("confirm");
+    expect(held.dismiss).not.toHaveBeenCalled();
+    expect((await browser.dispatch("browser.status", {}, "panel")).dialog).toMatchObject({
+      type: "confirm",
+    });
+    // A page that is leaving is always allowed to leave.
+    const leaving = f.raise("beforeunload");
+    expect(leaving.accept).toHaveBeenCalledOnce();
+    expect(leaving.dismiss).not.toHaveBeenCalled();
+    expect(held.dismiss).not.toHaveBeenCalled();
+    // Releasing control dismisses what is still open.
+    await browser.dispatch("browser.release", params, "panel");
+    expect(held.dismiss).toHaveBeenCalledOnce();
+    expect((await browser.dispatch("browser.status", {}, "panel")).dialog).toBeNull();
+  } finally {
+    await browser.close();
+  }
+});
+
+it("dismisses a held dialog when another client takes over without dialogs or the page closes", async () => {
+  const f = interactivePage();
+  const browser = new SharedBrowser(f.loader);
+  try {
+    const claim = await browser.dispatch("browser.claim", { dialogs: true }, "panel");
+    await browser.dispatch("browser.open", { leaseId: claim.leaseId, url: START }, "panel");
+    const held = f.raise("confirm");
+    await browser.dispatch("browser.claim", {}, "other", { takeover: true });
+    expect(held.dismiss).toHaveBeenCalledOnce();
+
+    const again = await browser.dispatch("browser.claim", { dialogs: true }, "other");
+    const closing = f.raise("alert");
+    expect((await browser.dispatch("browser.status", {}, "other")).dialog).not.toBeNull();
+    await browser.dispatch("browser.close", { leaseId: again.leaseId }, "other");
+    expect(closing.dismiss).toHaveBeenCalledOnce();
+  } finally {
+    await browser.close();
+  }
+});
+
+it("dismisses an unanswered dialog after 120 seconds", async () => {
+  vi.useFakeTimers();
+  const f = interactivePage();
+  const browser = new SharedBrowser(f.loader);
+  try {
+    await agentSession(browser);
+    const dialog = f.raise("confirm");
+    await vi.advanceTimersByTimeAsync(119_999);
+    expect(dialog.dismiss).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(dialog.dismiss).toHaveBeenCalledOnce();
+    expect((await agentCall(browser, "browser.status", scope)).dialog).toBeNull();
+  } finally {
+    await browser.close();
+    vi.useRealTimers();
+  }
+});
+
+it("returns the status with the dialog when an action opens one instead of hanging", async () => {
+  const f = interactivePage();
+  f.page.mouse.click = vi.fn(() => new Promise<void>(() => {}));
+  const browser = new SharedBrowser(f.loader);
+  try {
+    const params = await agentSession(browser);
+    const pending = agentCall(browser, "browser.input", { ...params, kind: "click", x: 5, y: 5 });
+    await vi.waitFor(() => expect(f.page.mouse.click).toHaveBeenCalled());
+    f.raise("alert", "Saved!");
+    await expect(pending).resolves.toMatchObject({ dialog: { type: "alert", message: "Saved!" } });
+    // The gate is free again, so the dialog can be answered and input continues.
+    const { dialog } = await agentCall(browser, "browser.status", scope);
+    await agentCall(browser, "browser.dialog", { ...params, dialogId: dialog.id, accept: true });
+    f.page.mouse.click = vi.fn(async () => {});
+    await expect(
+      agentCall(browser, "browser.input", { ...params, kind: "click", x: 5, y: 5 }),
+    ).resolves.toMatchObject({ dialog: null });
+  } finally {
+    await browser.close();
+  }
+});
+
+it("returns the dialog from a navigation that its dialog blocks", async () => {
+  const f = interactivePage();
+  const browser = new SharedBrowser(f.loader);
+  try {
+    const params = await agentSession(browser);
+    f.page.goto = vi.fn(() => new Promise<void>(() => {}));
+    const pending = agentCall(browser, "browser.open", { ...params, url: START });
+    await vi.waitFor(() => expect(f.page.goto).toHaveBeenCalled());
+    f.raise("alert", "On load");
+    await expect(pending).resolves.toMatchObject({ dialog: { message: "On load" } });
+  } finally {
+    await browser.close();
+  }
+});
+
+it("waits outside the operation gate, without a lease, until every condition holds", async () => {
+  let found = false;
+  const f = interactivePage({ evaluate: vi.fn(async () => found) });
+  const browser = new SharedBrowser(f.loader);
+  try {
+    const params = await agentSession(browser);
+    const pending = agentCall(browser, "browser.wait", {
+      ...scope,
+      text: "Saved",
+      urlIncludes: "localhost",
+      timeoutMs: 5000,
+    });
+    await vi.waitFor(() => expect(f.page.evaluate).toHaveBeenCalled());
+    // A busy gate would answer BROWSER_BUSY to both of these.
+    await expect(agentCall(browser, "browser.status", scope)).resolves.toBeDefined();
+    await expect(
+      agentCall(browser, "browser.input", { ...params, kind: "click", x: 1, y: 1 }),
+    ).resolves.toBeDefined();
+    found = true;
+    await expect(pending).resolves.toMatchObject({
+      matched: true,
+      url: START,
+      title: "Page title",
+    });
+    // Only the owning conversation can wait on its page.
+    await expect(
+      agentCall(browser, "browser.wait", { ...scope, sessionId: "x", text: "a" }),
+    ).rejects.toThrow("Open a browser for this session");
+  } finally {
+    await browser.close();
+  }
+});
+
+it("fails a wait naming only the conditions that are unmet", async () => {
+  const f = interactivePage({ evaluate: vi.fn(async () => true) });
+  const browser = new SharedBrowser(f.loader);
+  try {
+    await agentSession(browser);
+    const failure = agentCall(browser, "browser.wait", {
+      ...scope,
+      text: "present",
+      urlIncludes: "/done",
+      timeoutMs: 30,
+    });
+    await expect(failure).rejects.toThrow(
+      'BROWSER_WAIT_TIMEOUT: Not met after 30ms: urlIncludes "/done"',
+    );
+    await expect(failure).rejects.not.toThrow("text");
+    await expect(
+      agentCall(browser, "browser.wait", { ...scope, text: "present", timeoutMs: 30 }),
+    ).resolves.toMatchObject({ matched: true });
+  } finally {
+    await browser.close();
+  }
+});
+
+it("validates wait conditions and the timeout", async () => {
+  const f = interactivePage();
+  const browser = new SharedBrowser(f.loader);
+  try {
+    await agentSession(browser);
+    const wait = (extra: Record<string, unknown>) =>
+      agentCall(browser, "browser.wait", { ...scope, ...extra });
+    await expect(wait({})).rejects.toThrow("at least one of text, ref or urlIncludes");
+    for (const timeoutMs of [0, 30_001, 1.5, "5"])
+      await expect(wait({ text: "a", timeoutMs })).rejects.toThrow("timeoutMs");
+    await expect(wait({ text: "" })).rejects.toThrow("text must be");
+    await expect(wait({ text: "x".repeat(501) })).rejects.toThrow("text must be");
+    await expect(wait({ ref: "button" })).rejects.toThrow("ref must be");
+    await expect(wait({ urlIncludes: "" })).rejects.toThrow("urlIncludes must be");
+  } finally {
+    await browser.close();
+  }
+});
+
+it("stops waiting with the dialog when the page opens one, and when the browser closes", async () => {
+  const f = interactivePage();
+  const browser = new SharedBrowser(f.loader);
+  try {
+    const params = await agentSession(browser);
+    const interrupted = agentCall(browser, "browser.wait", {
+      ...scope,
+      text: "never",
+      timeoutMs: 5000,
+    });
+    await vi.waitFor(() => expect(f.page.evaluate).toHaveBeenCalled());
+    f.raise("confirm", "Leave?");
+    await expect(interrupted).resolves.toMatchObject({
+      matched: false,
+      dialog: { message: "Leave?" },
+    });
+    const { dialog } = await agentCall(browser, "browser.status", scope);
+    await agentCall(browser, "browser.dialog", { ...params, dialogId: dialog.id, accept: false });
+
+    const closed = agentCall(browser, "browser.wait", { ...scope, text: "never", timeoutMs: 5000 });
+    const outcome = expect(closed).rejects.toThrow("closed while waiting");
+    await agentCall(browser, "browser.close", params);
+    await outcome;
+  } finally {
+    await browser.close();
+  }
+});
+
+it("sets the page color scheme under the lease and reports it in the status", async () => {
+  const f = interactivePage();
+  const browser = new SharedBrowser(f.loader);
+  try {
+    const params = await agentSession(browser);
+    expect((await agentCall(browser, "browser.status", scope)).colorScheme).toBe("system");
+    expect(
+      await agentCall(browser, "browser.appearance", { ...params, colorScheme: "dark" }),
+    ).toMatchObject({
+      colorScheme: "dark",
+    });
+    expect(f.page.emulateMedia).toHaveBeenLastCalledWith({ colorScheme: "dark" });
+    await agentCall(browser, "browser.appearance", { ...params, colorScheme: "light" });
+    expect(f.page.emulateMedia).toHaveBeenLastCalledWith({ colorScheme: "light" });
+    // It stays across navigation and is cleared with null.
+    await agentCall(browser, "browser.open", { ...params, url: START });
+    expect((await agentCall(browser, "browser.status", scope)).colorScheme).toBe("light");
+    await agentCall(browser, "browser.appearance", { ...params, colorScheme: "system" });
+    expect(f.page.emulateMedia).toHaveBeenLastCalledWith({ colorScheme: null });
+    for (const colorScheme of ["auto", "", undefined, 1])
+      await expect(
+        agentCall(browser, "browser.appearance", { ...params, colorScheme }),
+      ).rejects.toThrow("light, dark or system");
+    await expect(
+      agentCall(browser, "browser.appearance", {
+        ...params,
+        leaseId: "stale",
+        colorScheme: "dark",
+      }),
+    ).rejects.toThrow("Claim browser control");
+    expect(f.page.emulateMedia).toHaveBeenCalledTimes(3);
+    await agentCall(browser, "browser.appearance", { ...params, colorScheme: "dark" });
+    await agentCall(browser, "browser.close", params);
+    expect((await agentCall(browser, "browser.status", scope)).colorScheme).toBe("system");
+  } finally {
+    await browser.close();
+  }
+});
+
+function scriptProfiles(enabled: boolean, profile?: { id: string; storage: object }) {
+  return {
+    resolve: vi.fn(async () => profile),
+    agentScriptsEnabled: vi.fn(async () => enabled),
+    liveFrameRate: vi.fn(async () => undefined),
+    agentProfiles: vi.fn(async () =>
+      profile ? [{ id: profile.id, name: "Imported", agents: true }] : [],
+    ),
+  } as unknown as BrowserProfiles;
+}
+const scripted = (f: ReturnType<typeof interactivePage>, profiles: BrowserProfiles) =>
+  new SharedBrowser(f.loader, Date.now, { profiles });
+
+it("refuses page scripts while the owner switch is off", async () => {
+  const f = interactivePage({ evaluate: vi.fn(async () => ({ text: "1", truncated: false })) });
+  const profiles = scriptProfiles(false);
+  const browser = scripted(f, profiles);
+  try {
+    const params = await agentSession(browser);
+    await expect(
+      agentCall(browser, "browser.evaluate", { ...params, expression: "1" }),
+    ).rejects.toThrow(
+      "BROWSER_SCRIPTS_OFF: The owner turned off agent page scripts in Settings > Tools > Browser.",
+    );
+    expect(f.page.evaluate).not.toHaveBeenCalled();
+    // Without a stored switch at all the answer is the same.
+    const bare = new SharedBrowser(f.loader);
+    const bareParams = await agentSession(bare);
+    await expect(
+      agentCall(bare, "browser.evaluate", { ...bareParams, expression: "1" }),
+    ).rejects.toThrow("BROWSER_SCRIPTS_OFF");
+    await bare.close();
+  } finally {
+    await browser.close();
+  }
+});
+
+it("refuses page scripts outside the isolated profile whatever the address", async () => {
+  const f = interactivePage({ evaluate: vi.fn(async () => ({ text: "1", truncated: false })) });
+  const browser = scripted(
+    f,
+    scriptProfiles(true, { id: "imported", storage: { cookies: [], origins: [] } }),
+  );
+  try {
+    const params = await agentSession(browser);
+    expect(await agentCall(browser, "browser.status", scope)).toMatchObject({
+      profileId: "imported",
+    });
+    await expect(
+      agentCall(browser, "browser.evaluate", { ...params, expression: "1" }),
+    ).rejects.toThrow("BROWSER_SCRIPTS_PROFILE");
+    expect(f.page.evaluate).not.toHaveBeenCalled();
+  } finally {
+    await browser.close();
+  }
+});
+
+it("runs a page script in the isolated profile and bounds the result", async () => {
+  const outcomes: unknown[] = [
+    { text: '{"a":1}', truncated: false },
+    { text: "x".repeat(10), truncated: true },
+    { text: "é".repeat(60_000), truncated: false },
+    "unreadable",
+  ];
+  const f = interactivePage({ evaluate: vi.fn(async () => outcomes.shift()) });
+  const browser = scripted(f, scriptProfiles(true));
+  try {
+    const params = await agentSession(browser);
+    const run = (extra: Record<string, unknown> = {}) =>
+      agentCall(browser, "browser.evaluate", { ...params, expression: "({a:1})", ...extra });
+    expect(await run()).toMatchObject({ result: '{"a":1}', open: true });
+    // Source text goes through the protocol (not an in-page eval), so a page CSP cannot block it.
+    const source = f.page.evaluate.mock.lastCall[0] as string;
+    expect(f.page.evaluate.mock.lastCall).toHaveLength(1);
+    expect(source).toContain("({a:1})");
+    expect(source).toContain("await (");
+    expect(source).toContain("slice(0, 65536)");
+    expect(source).not.toContain("eval(");
+    expect(await run({ awaitPromise: false })).toMatchObject({
+      result: "x".repeat(10),
+      truncated: true,
+    });
+    expect(f.page.evaluate.mock.lastCall[0]).not.toContain("await (");
+    const big = await run();
+    expect(Buffer.byteLength(big.result)).toBeLessThanOrEqual(65_536);
+    expect(big.truncated).toBe(true);
+    await expect(run()).rejects.toThrow("unreadable script result");
+  } finally {
+    await browser.close();
+  }
+});
+
+it("validates page script parameters before running anything", async () => {
+  const f = interactivePage();
+  const browser = scripted(f, scriptProfiles(true));
+  try {
+    const params = await agentSession(browser);
+    const run = (extra: Record<string, unknown>) =>
+      agentCall(browser, "browser.evaluate", { ...params, ...extra });
+    for (const expression of [undefined, "", "   ", "a".repeat(16_001), "1\0", 5])
+      await expect(run({ expression })).rejects.toThrow("expression must be");
+    await expect(run({ expression: "1", awaitPromise: "yes" })).rejects.toThrow("awaitPromise");
+    await expect(run({ expression: "1", leaseId: "stale" })).rejects.toThrow(
+      "Claim browser control",
+    );
+    expect(f.page.evaluate).not.toHaveBeenCalled();
+  } finally {
+    await browser.close();
+  }
+});
+
+it("keeps page scripts and uploads out of owner clients and Rooms", async () => {
+  const f = interactivePage({ evaluate: vi.fn(async () => ({ text: "1", truncated: false })) });
+  const profiles = scriptProfiles(true);
+  const browser = scripted(f, profiles);
+  const registry = new SessionBrowserRegistry(
+    (async () => ({
+      chromium: {
+        launch: async () => ({
+          newContext: async () => ({ newPage: async () => f.page }),
+          close: vi.fn(),
+        }),
+      },
+    })) as unknown as BrowserLoader,
+    Date.now,
+    { profiles },
+  );
+  try {
+    const claim = await browser.dispatch("browser.claim", {}, "owner");
+    await browser.dispatch("browser.open", { leaseId: claim.leaseId, url: START }, "owner");
+    const owner = (method: string, extra: Record<string, unknown>) =>
+      browser.dispatch(method, { leaseId: claim.leaseId, ...extra }, "owner");
+    await expect(owner("browser.evaluate", { expression: "1" })).rejects.toThrow(
+      "BROWSER_AGENT_ONLY",
+    );
+    await expect(
+      owner("browser.input", { kind: "upload", ref: "e1", paths: ["/x"] }),
+    ).rejects.toThrow("BROWSER_AGENT_ONLY");
+    // The upload root is the Host's to set; an owner request cannot supply one.
+    await expect(
+      owner("browser.input", { kind: "click", x: 1, y: 1, uploadRoot: "/" }),
+    ).rejects.toThrow("BROWSER_AGENT_ONLY");
+    expect(f.page.evaluate).not.toHaveBeenCalled();
+    expect(f.page.mouse.click).not.toHaveBeenCalled();
+
+    const room = {
+      threadId: "t",
+      environmentId: "e",
+      projectId: "p",
+      roomProjectCwd: "/project",
+      leaseId: "l",
+    };
+    for (const [method, extra] of [
+      ["browser.evaluate", { expression: "1" }],
+      ["browser.input", { kind: "upload", ref: "e1", paths: ["/x"] }],
+      ["browser.input", { kind: "click", x: 1, y: 1, uploadRoot: "/" }],
+    ] as const)
+      await expect(
+        registry.dispatchForRoom(method, { ...room, ...extra }, "assistant"),
+      ).rejects.toThrow("unavailable in a Room");
+    expect(f.page.evaluate).not.toHaveBeenCalled();
+  } finally {
+    await browser.close();
+    await registry.close();
+  }
+});
+
+it("answers a script that opens a dialog with the dialog, and refuses scripts while one is open", async () => {
+  const f = interactivePage({ evaluate: vi.fn(() => new Promise(() => {})) });
+  const browser = scripted(f, scriptProfiles(true));
+  try {
+    const params = await agentSession(browser);
+    const pending = agentCall(browser, "browser.evaluate", { ...params, expression: "alert(1)" });
+    await vi.waitFor(() => expect(f.page.evaluate).toHaveBeenCalled());
+    f.raise("alert", "from the script");
+    const result = await pending;
+    expect(result).toMatchObject({ dialog: { message: "from the script" } });
+    expect(result).not.toHaveProperty("result");
+    await expect(
+      agentCall(browser, "browser.evaluate", { ...params, expression: "1" }),
+    ).rejects.toThrow("BROWSER_DIALOG_PENDING");
+  } finally {
+    await browser.close();
+  }
+});
+
+it("disposes and recreates the page when a script runs past 15 seconds", async () => {
+  vi.useFakeTimers();
+  const f = interactivePage({ evaluate: vi.fn(() => new Promise(() => {})) });
+  const browser = scripted(f, scriptProfiles(true));
+  try {
+    const params = await agentSession(browser);
+    const pending = agentCall(browser, "browser.evaluate", { ...params, expression: "for(;;);" });
+    const outcome = expect(pending).rejects.toThrow(
+      "BROWSER_SCRIPT_TIMEOUT: The script ran longer than 15 s. The page was disposed and a blank page was recreated",
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(f.newPage).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await outcome;
+    expect(f.newPage).toHaveBeenCalledTimes(2);
+    expect((await agentCall(browser, "browser.status", scope)).open).toBe(true);
+  } finally {
+    await browser.close();
+    vi.useRealTimers();
+  }
+});
+
+it("reports a dialog raised during a read or a resize instead of holding the gate", async () => {
+  const f = interactivePage();
+  const browser = new SharedBrowser(f.loader);
+  try {
+    const params = await agentSession(browser);
+    f.page.setViewportSize = vi.fn(() => new Promise<void>(() => {}));
+    const resizing = agentCall(browser, "browser.resize", { ...params, width: 390, height: 844 });
+    await vi.waitFor(() => expect(f.page.setViewportSize).toHaveBeenCalled());
+    f.raise("alert", "while resizing");
+    await expect(resizing).resolves.toMatchObject({ dialog: { message: "while resizing" } });
+    const { dialog } = await agentCall(browser, "browser.status", scope);
+    await agentCall(browser, "browser.dialog", { ...params, dialogId: dialog.id, accept: true });
+
+    f.page.evaluate = vi.fn(() => new Promise(() => {}));
+    const reading = agentCall(browser, "browser.read", params);
+    await vi.waitFor(() => expect(f.page.evaluate).toHaveBeenCalled());
+    f.raise("alert", "while reading");
+    await expect(reading).resolves.toMatchObject({ dialog: { message: "while reading" } });
+    // The gate is free: status answers rather than BROWSER_BUSY.
+    await expect(agentCall(browser, "browser.status", scope)).resolves.toMatchObject({
+      dialog: { message: "while reading" },
+    });
+  } finally {
+    await browser.close();
+  }
+});
+
+it("dismisses a held dialog when the holder's access is revoked", async () => {
+  const f = interactivePage();
+  const browser = new SharedBrowser(f.loader);
+  try {
+    await agentSession(browser);
+    const held = f.raise("confirm");
+    browser.revoke("someone-else");
+    expect(held.dismiss).not.toHaveBeenCalled();
+    browser.revoke("agent");
+    await vi.waitFor(() => expect(held.dismiss).toHaveBeenCalledOnce());
+    expect((await agentCall(browser, "browser.status", scope)).dialog).toBeNull();
+  } finally {
+    await browser.close();
+  }
 });

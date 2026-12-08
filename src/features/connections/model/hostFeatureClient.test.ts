@@ -505,6 +505,99 @@ describe("explicit host tool targets", () => {
     expect(remoteRequest).not.toHaveBeenCalled();
   });
 
+  describe("SSH device sources", () => {
+    const sourceId = "ssh:0123456789abcdef";
+    const target = { kind: "deviceSource", sourceId } as const;
+    beforeEach(() => {
+      machineCapabilities
+        .mockReset()
+        .mockResolvedValue(["device.host", "host.tools.machine-targets", "devices.sources.ssh.v1"]);
+    });
+
+    it("sends device-less methods to this computer's Host with the source ID", async () => {
+      for (const method of [
+        "devices.status",
+        "devices.setup",
+        "devices.start",
+        "devices.stop",
+        "devices.list",
+        "devices.preflight",
+      ]) {
+        remoteRequest.mockClear();
+        await hostToolRequest("G:/repo", "device.host", method, { agentAccess: true }, target);
+        expect(remoteRequest).toHaveBeenCalledWith(local.id, method, {
+          agentAccess: true,
+          sourceId,
+        });
+      }
+    });
+
+    it("leaves device-scoped methods untouched so composite device IDs travel as plain strings", async () => {
+      const deviceId = `${sourceId}:ios:ABCD`;
+      await hostToolRequest("G:/repo", "device.host", "devices.capture", { deviceId }, target);
+      expect(remoteRequest).toHaveBeenCalledWith(local.id, "devices.capture", { deviceId });
+    });
+
+    it("never routes a source to a remote machine and refuses non-device tools", async () => {
+      await expect(
+        hostToolRequest("G:/repo", "browser.shared", "browser.status", {}, target),
+      ).rejects.toThrow("only serves device tools");
+      await expect(
+        hostToolRequest("G:/repo", "device.host", "devices.list", {}, target, "env"),
+      ).rejects.toThrow("only serves device tools");
+      expect(remoteRequest).not.toHaveBeenCalled();
+    });
+
+    it("refuses a Host without the capability before dispatch", async () => {
+      machineCapabilities.mockResolvedValue(["device.host", "host.tools.machine-targets"]);
+      await expect(
+        hostToolRequest("G:/repo", "device.host", "devices.list", {}, target),
+      ).rejects.toThrow("Update bycoda Host");
+      expect(remoteRequest).not.toHaveBeenCalled();
+    });
+
+    it("sends the owner source methods only to this computer's Host", async () => {
+      machineCapabilities.mockResolvedValue(["devices.sources.ssh.v1"]);
+      await hostToolRequest(
+        "",
+        "devices.sources.ssh.v1",
+        "devices.sources.connect",
+        { id: sourceId, endpoint: { host: "mac.test" } },
+        { kind: "local" },
+      );
+      expect(remoteRequest).toHaveBeenCalledWith(
+        local.id,
+        "devices.sources.connect",
+        { id: sourceId, endpoint: { host: "mac.test" } },
+        false,
+        false,
+        local.environmentId,
+      );
+      await expect(
+        hostToolRequest(
+          "",
+          "devices.sources.ssh.v1",
+          "devices.sources.list",
+          {},
+          { kind: "project" },
+        ),
+      ).rejects.toThrow("explicit computer");
+    });
+
+    it("opens the device video subscription on this computer's Host", async () => {
+      acquireRemoteHostRuntime.mockReturnValue(undefined);
+      machineCapabilities.mockResolvedValue([
+        "device.host",
+        "transport.ws.devices.video.v1",
+        "devices.sources.ssh.v1",
+      ]);
+      await expect(
+        subscribeDeviceVideo("G:/repo", target, `${sourceId}:ios:ABCD`, vi.fn(), vi.fn()),
+      ).rejects.toThrow("RPC_WS_UNSUPPORTED");
+      expect(bindMachineEnvironment).toHaveBeenCalledWith(local.id, local.environmentId);
+    });
+  });
+
   it("routes log reads to the selected machine without foreign conversation identity", async () => {
     machineCapabilities.mockResolvedValue(["runtime.logs"]);
     invoke.mockResolvedValue([

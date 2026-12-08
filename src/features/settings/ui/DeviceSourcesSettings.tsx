@@ -19,6 +19,9 @@ import { isLocalSyncMachine } from "../../connections/public/localSync";
 import { toolPreferences } from "../../host-tools/public/toolPreferences";
 import { loadHostAgentDevices, saveHostAgentDevices } from "../model/hostAgentDevices";
 import { openSettingsSection } from "../model/settingsLink";
+import { SSH_DEVICE_SOURCE_LIMIT } from "../model/sshDeviceSources";
+import { useSshDeviceSources } from "../hooks/useSshDeviceSources";
+import { SshDeviceSourceDialog, SshDeviceSourceRow } from "./SshDeviceSources";
 
 type SourceStatus =
   | { state: "loading" }
@@ -144,6 +147,9 @@ export function DeviceSourcesGroup() {
   const [reload, setReload] = useState(0);
   const [statuses, setStatuses] = useState(() => lastDeviceStatuses);
   const [menu, setMenu] = useState<{ source: string; anchor: HTMLElement }>();
+  const ssh = useSshDeviceSources();
+  const [addMenu, setAddMenu] = useState<HTMLElement>();
+  const [addingSsh, setAddingSsh] = useState(false);
   const [hidden] = useStoredPreferenceState(
     toolPreferences.deviceHiddenMachines.load,
     toolPreferences.deviceHiddenMachines.subscribe,
@@ -314,7 +320,18 @@ export function DeviceSourcesGroup() {
         "The Devices panel can use simulators on this computer and on saved computers running bycoda Host.",
       )}
       action={
-        <Button size="sm" onClick={() => openSettingsSection("connections")}>
+        <Button
+          size="sm"
+          aria-haspopup={ssh.supported ? "menu" : undefined}
+          onClick={(event) => {
+            // Only a Host with SSH device sources has a second kind of source to choose from.
+            if (!ssh.supported) openSettingsSection("connections");
+            else {
+              const anchor = event.currentTarget;
+              setAddMenu((current) => (current ? undefined : anchor));
+            }
+          }}
+        >
           <Plus className="icon-sm" strokeWidth={1.75} aria-hidden />
           {t("Add source")}
         </Button>
@@ -341,6 +358,40 @@ export function DeviceSourcesGroup() {
     >
       {desktop ? renderRow(LOCAL_SOURCE) : null}
       {machines?.map((machine) => renderRow(machine.id, machine))}
+      {ssh.sources.map((source) => (
+        <SshDeviceSourceRow
+          key={source.id}
+          source={source}
+          server={ssh.servers.find((server) => server.id === source.serverId)}
+          problem={ssh.problems[source.id]}
+          onChanged={ssh.refresh}
+        />
+      ))}
+      {addMenu ? (
+        <DropdownMenu
+          anchor={addMenu}
+          label={t("Add source")}
+          items={[
+            { kind: "item", id: "host", label: t("Computer running bycoda Host") },
+            { kind: "item", id: "ssh", label: t("SSH server without Bycoda Host") },
+          ]}
+          onClose={() => setAddMenu(undefined)}
+          onPick={(id) => {
+            setAddMenu(undefined);
+            if (id === "host") openSettingsSection("connections");
+            else setAddingSsh(true);
+          }}
+        />
+      ) : null}
+      {addingSsh ? (
+        <SshDeviceSourceDialog
+          servers={ssh.servers}
+          taken={new Set(ssh.sources.map((source) => source.serverId))}
+          full={ssh.sources.length >= SSH_DEVICE_SOURCE_LIMIT}
+          onAdded={ssh.refresh}
+          onClose={() => setAddingSsh(false)}
+        />
+      ) : null}
       {menu ? (
         <DropdownMenu
           anchor={menu.anchor}

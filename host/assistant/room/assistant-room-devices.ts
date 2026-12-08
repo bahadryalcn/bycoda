@@ -5,7 +5,8 @@ import type {
 } from "../../../src/shared/model/host-contracts/native-devices";
 import type { ProjectVoiceDeviceAction } from "../../../src/shared/model/voiceToolScope";
 import { assertDeviceAuthority } from "../../devices/device-authority";
-import type { DeviceHost } from "../../devices/device-host";
+import type { DeviceHostSurface } from "../../devices/device-host";
+import { isCompositeDeviceId } from "../../devices/ssh/ssh-endpoint";
 import type { DevicePreviews } from "../../devices/device-preview";
 import { assistantThreadLeaseOwner } from "../../devices/lease-holder";
 
@@ -51,7 +52,7 @@ export function roomDeviceAuthority(
 }
 
 export async function callRoomDevice(
-  host: DeviceHost,
+  host: DeviceHostSurface,
   previews: DevicePreviews,
   action: ProjectVoiceDeviceAction,
   input: Record<string, unknown>,
@@ -59,7 +60,8 @@ export async function callRoomDevice(
   current: Authority,
   durable: Authority,
 ) {
-  if (input.machineId !== undefined)
+  // A device of an SSH device source is a connected machine's device too.
+  if (input.machineId !== undefined || isCompositeDeviceId(input.deviceId))
     throw new Error("A connected machine's devices need a real focused session.");
   const owner = assistantThreadLeaseOwner(source.threadId);
   const deviceId = String(input.deviceId);

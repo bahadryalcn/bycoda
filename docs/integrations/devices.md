@@ -6,7 +6,7 @@ Create one `DeviceHost(hostStateDir, { nodePath?, npmCliPath? })` per host. The 
 
 Expose authenticated RPC: `devices.status`, `devices.setup({ agentAccess })`, `devices.start`, `devices.stop`, `devices.list`, `devices.boot({ deviceId })`, `devices.capture({ deviceId })`, `devices.stream({ deviceId, cursor? })`, `devices.action({ deviceId, action })`. Every operation requires paired-host authentication; supplied project IDs are validated. Explicit machine tools omit foreign project/session IDs. Setup/start/stop/control are privileged mutations. When exposing tools to providers, derive their context from the active agent run. `DevicePanel` expects injected callbacks matching `DevicePanelApi`.
 
-Setup is an explicit UI action: installs `expo-device-hub@0.12.0` and optionally `agent-device@0.21.23` into private host tool caches, preserving dependency license files. Installs stage in separate directories and become usable only after successful completion plus a marker. Existing/partial directories are retained rather than destructively cleaned. Node 22.12+, Android SDK/AVDs or Mac Xcode/simulator runtimes must already exist. SDK detection does not prove a runtime is installed; device discovery returns the concrete SDK errors. Packaged hosts also search their shared runtime parent for npm's JS CLI.
+Setup is an explicit UI action: installs `expo-device-hub@0.26.1` and optionally `agent-device@0.21.41` into private host tool caches, preserving dependency license files. Installs stage in separate directories and become usable only after successful completion plus a marker. Existing/partial directories are retained rather than destructively cleaned. Node 22.12+, Android SDK/AVDs or Mac Xcode/simulator runtimes must already exist. SDK detection does not prove a runtime is installed; device discovery returns the concrete SDK errors. Packaged hosts also search their shared runtime parent for npm's JS CLI.
 
 The host supplies detected Android SDK binary paths to its child processes. On a Mac with `/Applications/Xcode.app`, it supplies `DEVELOPER_DIR` when no explicit override exists, so an active CommandLineTools selection does not prevent simulator access. This does not change the system-wide `xcode-select` setting. iOS support requires a successful `xcrun --find simctl` probe; merely having `xcrun` is insufficient.
 
@@ -40,7 +40,43 @@ Select the conversation's Mac project/environment, connect to its host, then ope
 
 The Windows client does not run iOS locally and does not connect to the device hub's private loopback server. The Mac needs full Xcode, an installed iOS simulator runtime, and an available simulator; interactive actions also need the pinned agent tool's XCTest runner to start successfully. Remote host transport support and current installed host/app versions must be verified separately from source tests. The panel provides a live simulator view and basic input. Physical iOS devices are not enumerated by the current simulator discovery contract.
 
-Licenses checked at upstream primary sources: [expo-device-hub LICENSE](https://github.com/expo/expo-device-hub/blob/main/LICENSE), [agent-device LICENSE](https://github.com/callstack/agent-device/blob/v0.21.23/LICENSE). Both use MIT. External installation preserves its package license notices; no external source is vendored here.
+Licenses checked at upstream primary sources: [expo-device-hub LICENSE](https://github.com/expo/expo-device-hub/blob/main/LICENSE), [agent-device LICENSE](https://github.com/callstack/agent-device/blob/v0.21.41/LICENSE). Both use MIT. External installation preserves its package license notices; no external source is vendored here.
+
+## Agent actions
+
+Agents control a device with `devices.action` under a device lease and a fresh `requestId`. Besides taps, swipes, text, Home, app open, appearance and text size, the tool offers `key` (`back`, `appSwitcher`) and `rotate` (`portrait`, `landscape`), and, on Hosts advertising `devices.actions.v2`, these actions (an older Host rejects them as unknown types):
+
+- `openUrl { url }`: a deep link or web URL, 1 to 2048 characters, with a scheme and no whitespace or control characters. `intent:`, `file:`, `content:`, `javascript:` and `data:` are refused (`DEVICE_URL_SCHEME_REFUSED`). Android uses a `VIEW`/`BROWSABLE` intent; the link chooses the foreground app, so the Host forgets its remembered app target and iOS needs an explicit `openApp` before the next inspection or tap.
+- `alert { decision: "accept" | "dismiss" }`: answers the visible system alert or permission prompt. Windows Android control refuses it (`DEVICE_ACTION_UNSUPPORTED`); inspect the dialog and press its button.
+- `permission { app, permission, grant }`: grants or revokes one runtime permission of an installed app by Android package ID or iOS bundle ID. `permission` is one of `camera`, `microphone`, `photos`, `contacts`, `notifications`, `calendar`, `location`, `media-library`. Emulators and simulators only; physical devices and iOS without a Mac simulator are refused. Android has no `photos` (use `media-library`).
+- `longPress { x, y, durationMs? }`: 100 to 5000 ms, default 800.
+- `scroll { direction, amount? }`: `up`, `down`, `left` or `right`, `amount` 0.1 to 1 of the screen.
+- `fill { inspectionId, nodeId, text }`: taps an inspected field, then types at its caret without clearing it. It applies the same inspection scope, expiry and fingerprint checks as `pressNode`, and the same text rules as `type`.
+
+## Device recording
+
+Hosts advertising `devices.recording.v1` expose `devices.recording.start { deviceId, requestId, maxSeconds? }`, `devices.recording.stop { recordingId }` and `devices.recording.status { recordingId? }`. They record the screen of a booted iOS simulator (`simctl io recordVideo`, H.264, macOS) or Android device (`screenrecord` on the device, then pulled and removed from it) as an MP4 in this Host's recordings area. Recording is passive: it needs no control lease and never touches the device, but agent calls still need **Agents can use devices**. `maxSeconds` is 1 to 180 (default 60). The same `requestId` returns the same recording, there is one recording per device, and it also ends when the device goes away or the Host shuts down. Stop returns the local path, `durationMs` and `bytes`. Recording runs on this Host only: `machineId` is refused (`DEVICE_RECORDING_MACHINE`), and an SSH-source device is refused with `DEVICE_RECORDING_SOURCE_UNSUPPORTED`. Browser recordings stay WebM.
+
+## SSH device sources
+
+An SSH device source lets this computer's Host use the simulators and emulators of a Mac or Linux server that does not run bycoda Host. It is managed in **Settings > Tools > Devices > Device sources > Add source > SSH server without Bycoda Host**, which offers the saved SSH servers (at most eight sources; a server that runs bycoda Host is added as a Host machine instead). Rows show an **SSH devices** badge, `user@host`, iOS and Android availability, and **Test connection**, **Reconnect** and **Remove**.
+
+How it works: the Host runs the same `DeviceHost` code on the server inside a small runner (`device-runner.mjs`, installed under `~/.bycoda/device-host/`) and talks to it over one `ssh` session carrying newline-delimited JSON. There are no port forwards, so the device hub stays on the server's loopback and nothing listens on this computer. The hub and agent tools install on first use on the server, at the same pinned versions. Device IDs from a source are `ssh:<16 hex>:<remote id>`; leases stay on this Host.
+
+Requirements:
+
+- The OpenSSH client on this computer (`ssh` on PATH, or `System32\OpenSSH\ssh.exe` on Windows).
+- Node 22.12 or newer with npm on the server (found on PATH, Homebrew, nvm, volta, fnm or mise locations).
+- A known host key: the Host connects with `StrictHostKeyChecking=yes`, `BatchMode=yes` and no terminal, so no prompt can appear. Connect once from Servers to verify the key, and load a passphrase-protected key in the ssh agent.
+- On the server: Xcode with a simulator runtime for iOS, or the Android SDK with an emulator, as for any device host.
+
+The saved server's address, identity and certificate files and jump hosts stay in the desktop app. The desktop sends the effective endpoint to the Host, which keeps it in memory only. Adding, removing or connecting a source is accepted from this computer's own desktop only, and these methods are in no agent, Room or voice catalog. After a Host restart a source reports `DEVICE_SSH_NEEDS_DESKTOP` until the desktop sends the endpoint again, which it does when it connects to the local Host or opens the Devices panel or its settings. Per-hop jump settings, HTTP proxy routes and PowerShell servers are not supported.
+
+Agents see each source in `machines.list` as `{ id: "ssh:<hex>", name, kind: "sshDevices" }`; passing it as `machineId` makes this Host handle `devices.*` itself rather than relay it to the desktop. Rooms and voice use this Host only. The `exp://` address of a preview must be reachable from the server. The connection starts on first use, reconnects with a backoff (1, 2, 5, 10, 30 s, five attempts), never retries authentication or host-key failures and never replays an action in flight, and ends after 15 idle minutes, on Remove or when the Host stops.
+
+Errors: `DEVICE_SSH_CLIENT_MISSING` (no OpenSSH client), `DEVICE_SSH_NEEDS_DESKTOP`, `DEVICE_SSH_HOST_KEY` (unknown or changed key), `DEVICE_SSH_AUTH` (key refused or needs a passphrase), `DEVICE_SSH_UNREACHABLE`, `DEVICE_SSH_NODE` (Node 22.12 or npm missing), `DEVICE_SSH_BOOTSTRAP` (runner install failed: space, permissions or digest), `DEVICE_SSH_DISCONNECTED` (the last action may not have run), `DEVICE_SSH_ROUTE_UNSUPPORTED`, `DEVICE_SSH_ENDPOINT_INVALID`, `DEVICE_SSH_SOURCE_LIMIT` and `DEVICE_SOURCE_UNKNOWN`. Simulator and SDK errors pass through from the server unchanged.
+
+Not verified by source tests: a real Mac or Linux server, Node detection under real version managers, hub, XCTest runner and video latency over ssh, Windows `ssh.exe` with agent and passphrase keys, jump hosts, and a packaged build containing `device-runner.mjs`. Other users of the server can reach its tokenless loopback hub.
 
 ## Live stream
 

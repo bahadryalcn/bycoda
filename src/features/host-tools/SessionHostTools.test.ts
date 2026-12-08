@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionHostTools } from "./SessionHostTools";
 import { toolPreferences } from "./model/toolPreferences";
+import { supplySshDeviceSources } from "../settings/model/sshDeviceSources";
 import {
   deviceTouchAvailable,
   hostFeatureRequest,
@@ -16,6 +17,10 @@ vi.mock("../connections/model/hostFeatureClient", () => ({
   hostToolRequest: vi.fn(),
   listHostToolMachines: vi.fn(),
   subscribeDeviceVideo: vi.fn().mockRejectedValue(new Error("DEVICE_STREAM_UNSUPPORTED")),
+}));
+vi.mock("../settings/model/sshDeviceSources", () => ({
+  installSshDeviceSourceHandoff: vi.fn(),
+  supplySshDeviceSources: vi.fn().mockResolvedValue(undefined),
 }));
 let root: Root;
 let container: HTMLDivElement;
@@ -42,6 +47,7 @@ async function chooseTool(name: string) {
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(supplySshDeviceSources).mockReset().mockResolvedValue(undefined);
   vi.mocked(listHostToolMachines)
     .mockReset()
     .mockResolvedValue([
@@ -813,4 +819,82 @@ it("follows Settings: Use devices removes the Devices tab and removed sources le
   } finally {
     localStorage.clear();
   }
+});
+
+const sshSource = {
+  id: "ssh:0123456789abcdef",
+  serverId: "server-1",
+  name: "Build Mac",
+  state: "connected" as const,
+  platforms: { ios: true, android: false },
+};
+const machineOptionTexts = () =>
+  [...document.querySelectorAll('[role="listbox"][aria-label="Tool machine"] [role="option"]')].map(
+    (option) => option.textContent,
+  );
+
+it("offers saved SSH device sources in the Devices machine selector with their badge", async () => {
+  vi.mocked(supplySshDeviceSources).mockResolvedValue({
+    sources: [sshSource],
+    problems: {},
+    servers: [],
+  });
+  await toolAct(() =>
+    root.render(
+      createElement(SessionHostTools, {
+        cwd: "/local/project",
+        sessionId: "session",
+        title: "Local project",
+        initialTab: "devices",
+      }),
+    ),
+  );
+  await openMachineOptions();
+  expect(machineOptionTexts().some((text) => text?.includes("Build Mac"))).toBe(true);
+  expect(machineOptionTexts().find((text) => text?.includes("Build Mac"))).toContain("SSH devices");
+});
+
+it("routes the selected SSH source's device calls to this computer's Host with its source ID", async () => {
+  vi.mocked(supplySshDeviceSources).mockResolvedValue({
+    sources: [sshSource],
+    problems: {},
+    servers: [],
+  });
+  await toolAct(() =>
+    root.render(
+      createElement(SessionHostTools, {
+        cwd: "/local/project",
+        sessionId: "session",
+        title: "Local project",
+        initialTab: "devices",
+        initialMachine: `deviceSource:${sshSource.id}`,
+      }),
+    ),
+  );
+  expect(hostToolRequest).toHaveBeenCalledWith(
+    "/local/project",
+    "device.host",
+    "devices.status",
+    {},
+    {
+      kind: "deviceSource",
+      sourceId: sshSource.id,
+    },
+  );
+});
+
+it("offers no SSH device sources on a Host without the capability", async () => {
+  vi.mocked(supplySshDeviceSources).mockResolvedValue(undefined);
+  await toolAct(() =>
+    root.render(
+      createElement(SessionHostTools, {
+        cwd: "/local/project",
+        sessionId: "session",
+        title: "Local project",
+        initialTab: "devices",
+      }),
+    ),
+  );
+  await openMachineOptions();
+  expect(machineOptionTexts().some((text) => text?.includes("SSH devices"))).toBe(false);
 });

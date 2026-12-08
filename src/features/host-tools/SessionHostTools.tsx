@@ -25,6 +25,7 @@ import type { RemoteMachine } from "../connections/model/protocol";
 import { lazySurface } from "../../shared/ui/lazySurface";
 import { useStoredPreferenceState } from "../../shared/hooks/useStoredPreferenceState";
 import { toolPreferences } from "./model/toolPreferences";
+import { useSshDeviceSources } from "../settings/public/sshDeviceSources";
 import type { DeviceHostStatus, DevicePanelApi } from "../devices/types";
 import { attachDeviceToComposer } from "../devices/deviceComposer";
 import { attachDeviceImageAcrossWindows } from "../devices/deviceImageComposer";
@@ -84,6 +85,8 @@ const RuntimeLogsPanel = toolSurface(async () => ({
 }));
 
 type Tab = ToolsTab;
+/** Tool machine value of an SSH device source: the prefix plus its `ssh:<hex>` source ID. */
+const SOURCE_PREFIX = "deviceSource:";
 export type ConversationTools = {
   cwd: string;
   sessionId: string;
@@ -218,8 +221,11 @@ function ConversationHostTools({
         ? { kind: "local" }
         : targetValue.startsWith("machine:")
           ? { kind: "machine", machineId: targetValue.slice("machine:".length) }
-          : { kind: "project" },
-    [targetValue],
+          : // An SSH device source serves only the Devices tab; other tabs fall back to the project.
+            targetValue.startsWith(SOURCE_PREFIX) && tab === "devices"
+            ? { kind: "deviceSource", sourceId: targetValue.slice(SOURCE_PREFIX.length) }
+            : { kind: "project" },
+    [targetValue, tab],
   );
   const targetKey = hostToolTargetKey(target);
   const transferScope = useMemo(
@@ -271,6 +277,12 @@ function ConversationHostTools({
   const ownerLabel = projectIsLocal
     ? t("This computer")
     : (projectMachine?.name ?? remote.environmentId);
+  // Mounting the Devices tab hands saved servers to the Host and lists its SSH sources.
+  const ssh = useSshDeviceSources(hostScoped && active && tab === "devices" && devicesEnabled);
+  const selectedSource =
+    target.kind === "deviceSource"
+      ? ssh.sources.find((source) => source.id === target.sourceId)
+      : undefined;
   const selectedMachine =
     target.kind === "machine"
       ? machines.find((machine) => machine.id === target.machineId)
@@ -280,7 +292,9 @@ function ConversationHostTools({
       ? ownerLabel
       : target.kind === "local"
         ? t("This computer")
-        : (selectedMachine?.name ?? t("Selected machine unavailable"));
+        : target.kind === "deviceSource"
+          ? (selectedSource?.name ?? t("Selected machine unavailable"))
+          : (selectedMachine?.name ?? t("Selected machine unavailable"));
   const annotationsAllowed = targetIsProjectHost(cwd, target, machines);
   const api = useMemo<DevicePanelApi>(() => {
     const request = <T,>(method: string, params: Record<string, unknown> = {}) =>
@@ -289,7 +303,11 @@ function ConversationHostTools({
         : hostToolRequest<T>(cwd, "device.host", `devices.${method}`, params, target);
     return {
       environmentId:
-        target.kind === "machine" ? target.machineId : parseRemotePath(cwd)?.environmentId,
+        target.kind === "machine"
+          ? target.machineId
+          : target.kind === "deviceSource"
+            ? target.sourceId
+            : parseRemotePath(cwd)?.environmentId,
       status: () => request<DeviceHostStatus>("status"),
       setup: (agentAccess) => request<DeviceHostStatus>("setup", { agentAccess }),
       start: () => request<DeviceHostStatus>("start"),
@@ -361,7 +379,10 @@ function ConversationHostTools({
           size="sm"
           startIcon={<RefreshCw className="icon-sm" aria-hidden />}
           loading={machinesLoading}
-          onClick={() => setMachinesRefresh((value) => value + 1)}
+          onClick={() => {
+            setMachinesRefresh((value) => value + 1);
+            ssh.refresh();
+          }}
         >
           {machinesError && !machinesShownCentrally ? t("Retry") : t("Refresh machines")}
         </Button>
@@ -394,6 +415,19 @@ function ConversationHostTools({
             value: `machine:${machine.id}`,
             label: machine.name,
           })),
+        ...(tab === "devices" ? ssh.sources : []).map((source) => ({
+          value: `${SOURCE_PREFIX}${source.id}`,
+          label: source.name,
+          description: t("SSH devices"),
+        })),
+        ...(target.kind === "deviceSource" && !selectedSource && ssh.loaded
+          ? [
+              {
+                value: targetValue,
+                label: `${t("Selected machine unavailable")} · ${target.sourceId}`,
+              },
+            ]
+          : []),
         ...(target.kind === "machine" && !selectedMachine
           ? [
               {

@@ -3,7 +3,15 @@ import { createWork } from "../tasks/work-request";
 import { agentToolAllowed } from "../delegation/tools";
 import { isPassiveManagedTool } from "../conversation/tool-management";
 import { conversationLeaseOwner } from "../devices/lease-holder";
-import { assertAgentDevicesEnabled } from "../devices/device-agent-access";
+import { assertAgentDevicesEnabled, readAgentDevicesEnabled } from "../devices/device-agent-access";
+import {
+  sourceCalls,
+  sshMachineArguments,
+  withSshMachines,
+} from "../devices/ssh/device-source-router";
+import { isSshSourceId } from "../devices/ssh/ssh-endpoint";
+import { deviceRecordingsOf } from "../devices/device-recording";
+import { isDeviceRecordingTool } from "../devices/device-recording-tools";
 import { dirname } from "node:path";
 import { sessionConversationPage } from "../../src/features/agent-app/model/sessionConversation";
 import type { DeviceAction } from "../../src/features/devices/types";
@@ -173,7 +181,14 @@ export async function dispatchConversationTools(
       if (role === "advisor" && action === "agents.send" && originalArgs.runId !== "parent")
         throw new Error("Advisors can message their parent only.");
       const crewAllows = await crewToolGate(dependencies, boundPrincipal, action);
-      const args = conversationListArguments(action, originalArgs);
+      // An SSH device source is served by this Host; any other machine is relayed to the desktop.
+      const sshMachine =
+        action.startsWith("devices.") && isSshSourceId(originalArgs.machineId)
+          ? originalArgs.machineId
+          : undefined;
+      const listedArgs = conversationListArguments(action, originalArgs);
+      const args = sshMachine ? sshMachineArguments(action, listedArgs, sshMachine) : listedArgs;
+      const deviceCalls = () => sourceCalls(dependencies.deviceHost, sshMachine);
       const scopedDeviceAuthorized = async () => {
         const current = await dependencies.conversationAccess.principalForToken(request.token);
         return (
@@ -519,16 +534,30 @@ export async function dispatchConversationTools(
             .filter(crewAllows)
             .filter((tool) => agentToolAllowed(tool.action, role)),
         );
+      } else if (action === "machines.list") {
+        const machines = await dependencies.conversationDesktop.call(
+          action,
+          args,
+          project.cwd,
+          boundPrincipal,
+          async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
+        );
+        // SSH device sources are machines this Host serves itself.
+        request.result =
+          (await readAgentDevicesEnabled(dependencies.engine.store)) &&
+          dependencies.deviceHost.sources
+            ? withSshMachines(machines, await dependencies.deviceHost.sources.machines())
+            : machines;
       } else if (
         action.startsWith("ui.") ||
         action.startsWith("servers.") ||
-        action === "machines.list" ||
         action === "terminals.list" ||
         action === "terminals.create" ||
         action === "terminals.close" ||
         action === "terminals.interrupt" ||
         action === "terminals.write" ||
         (action.startsWith("devices.") && args.machineId !== undefined)
+        // `args.machineId` is gone for an SSH machine, so those calls never reach the desktop.
       )
         request.result = await dependencies.conversationDesktop.call(
           action,
@@ -557,11 +586,15 @@ export async function dispatchConversationTools(
       else if (action === "logs.monitors.stop") {
         await dependencies.logMonitors.stop(projectId, String(args.id));
         request.result = { stopped: true };
-      } else if (action === "devices.preflight")
-        request.result = await dependencies.deviceHost.preflight(
-          args.deviceId as string | undefined,
-          scopedDeviceEffect,
-        );
+      } else if (isDeviceRecordingTool(action))
+        request.result = await deviceRecordingsOf(dependencies.engine).call(action, args, {
+          scope: `session:${boundPrincipal.sessionId}`,
+          agent: true,
+        });
+      else if (action === "devices.preflight")
+        request.result = await (
+          await deviceCalls()
+        ).preflight(args.deviceId as string | undefined, scopedDeviceEffect);
       else if (action === "devices.preview")
         request.result = dependencies.devicePreviews.start(
           args as any,
@@ -576,11 +609,11 @@ export async function dispatchConversationTools(
           scopedDeviceAuthorized,
         );
       else if (action === "devices.status")
-        request.result = await dependencies.deviceHost.status(scopedDeviceEffect);
+        request.result = await (await deviceCalls()).status(scopedDeviceEffect);
       else if (action === "devices.list")
-        request.result = await dependencies.deviceHost.list(scopedDeviceEffect);
+        request.result = await (await deviceCalls()).list(scopedDeviceEffect);
       else if (action === "devices.start")
-        request.result = await dependencies.deviceHost.start(scopedDeviceEffect);
+        request.result = await (await deviceCalls()).start(scopedDeviceEffect);
       else if (action === "devices.boot")
         request.result = await dependencies.deviceHost.boot(
           String(args.deviceId),
@@ -685,9 +718,26 @@ export async function dispatchConversationTools(
           },
         );
       else if (action.startsWith("browser.")) {
+        const upload = action === "browser.input" && args.kind === "upload";
+        // Page scripts and file uploads are for typed agent conversations only, never voice.
+        if (request.voiceBrowserOwner && (upload || action === "browser.evaluate"))
+          throw new Error("Page scripts and file uploads are unavailable in voice conversations.");
+        let uploadRoot: string | undefined;
+        if (upload) {
+          // The root is the session's own execution folder, chosen by the Host and never by the caller.
+          const own = await dependencies.featureMeta(boundPrincipal.sessionId);
+          if (own.projectId !== projectId)
+            throw new Error("Conversation belongs to another project.");
+          uploadRoot = await resolveHostWorktreeAsync(project.cwd, sessionWorkCwd(own.session));
+        }
         request.result = await dependencies.sharedBrowser.recordings.dispatchForSession(
           action,
-          { ...args, projectId, sessionId: boundPrincipal.sessionId },
+          {
+            ...args,
+            projectId,
+            sessionId: boundPrincipal.sessionId,
+            ...(uploadRoot ? { uploadRoot } : {}),
+          },
           request.voiceBrowserOwner ?? request.token,
         );
         // Agents decide setup from real readiness, not from open:false.

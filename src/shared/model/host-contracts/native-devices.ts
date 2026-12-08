@@ -3,9 +3,9 @@ import { SafeCounterSchema } from "./schemas";
 
 export const DevicePlatformSchema = z.enum(["ios", "android"]);
 /** The pinned expo-device-hub the Host installs; setup copy quotes this same value. */
-export const DEVICE_HUB_VERSION = "0.12.0";
+export const DEVICE_HUB_VERSION = "0.26.1";
 /** The pinned agent-device CLI agents drive devices with; Settings quotes this same value. */
-export const AGENT_DEVICE_VERSION = "0.21.23";
+export const AGENT_DEVICE_VERSION = "0.21.41";
 /** Who holds a device or browser lease right now; absent when nobody does. */
 export const LeaseHolderSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("assistant-thread"), threadId: z.string().min(1) }),
@@ -54,6 +54,31 @@ export const DeviceFrameSchema = z.strictObject({
  * `devices.action` accepts the `key` (back, app switcher) and `rotate` actions.
  */
 export const DEVICE_VIEWER_CAPABILITY = "devices.viewer.v2";
+/**
+ * Hosts advertising this accept the `openUrl`, `alert`, `permission`, `longPress`, `scroll` and
+ * `fill` device actions. An older Host rejects them as unknown action types.
+ */
+export const DEVICE_ACTIONS_V2_CAPABILITY = "devices.actions.v2";
+/** Schemes `openUrl` never opens: they reach other apps' components, local files or inline code. */
+export const DEVICE_OPEN_URL_DENIED_SCHEMES = [
+  "intent",
+  "file",
+  "content",
+  "javascript",
+  "data",
+] as const;
+/** Closed set of runtime permissions `permission` can grant or revoke. */
+export const DEVICE_PERMISSIONS = [
+  "camera",
+  "microphone",
+  "photos",
+  "contacts",
+  "notifications",
+  "calendar",
+  "location",
+  "media-library",
+] as const;
+export const DevicePermissionSchema = z.enum(DEVICE_PERMISSIONS);
 /** Minimum pause after a fallback capture, also the Host cache lifetime. */
 export const DEVICE_STILL_MIN_GAP_MS = 100;
 
@@ -109,6 +134,32 @@ export const DeviceActionSchema = z.discriminatedUnion("type", [
     text: z.string(),
     timeoutMs: SafeCounterSchema.min(1).max(120000).optional(),
   }),
+  // `devices.actions.v2`. Value rules (scheme denylist, text, app id) are enforced by the Host.
+  z.strictObject({ type: z.literal("openUrl"), url: z.string().min(1).max(2048) }),
+  z.strictObject({ type: z.literal("alert"), decision: z.enum(["accept", "dismiss"]) }),
+  z.strictObject({
+    type: z.literal("permission"),
+    app: z.string(),
+    permission: DevicePermissionSchema,
+    grant: z.boolean(),
+  }),
+  z.strictObject({
+    type: z.literal("longPress"),
+    x: coordinate,
+    y: coordinate,
+    durationMs: SafeCounterSchema.min(100).max(5000).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("scroll"),
+    direction: z.enum(["up", "down", "left", "right"]),
+    amount: z.number().min(0.1).max(1).optional(),
+  }),
+  z.strictObject({
+    type: z.literal("fill"),
+    inspectionId: z.string(),
+    nodeId: z.string(),
+    text: z.string(),
+  }),
 ]);
 export const DevicePreviewInputSchema = z.strictObject({
   requestId: z.string(),
@@ -145,6 +196,14 @@ export type DevicePreviewStage = z.infer<typeof DevicePreviewStageSchema>;
 export type DevicePreviewSnapshot = z.infer<typeof DevicePreviewSnapshotSchema>;
 
 const base = { projectId: z.string().optional() };
+/**
+ * Capability `devices.sources.ssh.v1`: calls that need no device may name an SSH device source.
+ * Absent means this Host. Device ids of a source are `ssh:<16 hex>:<remote id>`.
+ */
+export const DEVICE_SOURCES_SSH_CAPABILITY = "devices.sources.ssh.v1";
+/** `ssh:` + 16 hex. The wire subset allows only bounded lengths; the Host checks the pattern. */
+export const DeviceSourceIdSchema = z.string().min(20).max(20);
+const sourced = { ...base, sourceId: DeviceSourceIdSchema.optional() };
 // These hints select continuity/deadline intent only. Actual authority is the
 // original paired-principal/environment captured by the trusted owner port.
 const previewMetadata = {
@@ -163,9 +222,9 @@ export const NativeDevicePreflightSchema = list.extend({
   }),
 });
 export const NATIVE_DEVICES_RPC_SCHEMAS = {
-  "devices.status": { params: z.strictObject(base), result: DeviceHostStatusSchema },
+  "devices.status": { params: z.strictObject(sourced), result: DeviceHostStatusSchema },
   "devices.preflight": {
-    params: z.strictObject({ ...base, deviceId: z.string().optional() }),
+    params: z.strictObject({ ...sourced, deviceId: z.string().optional() }),
     result: NativeDevicePreflightSchema,
   },
   "devices.preview": {
@@ -181,8 +240,8 @@ export const NATIVE_DEVICES_RPC_SCHEMAS = {
     }),
     result: DevicePreviewSnapshotSchema,
   },
-  "devices.list": { params: z.strictObject(base), result: list },
-  "devices.start": { params: z.strictObject(base), result: DeviceHostStatusSchema },
+  "devices.list": { params: z.strictObject(sourced), result: list },
+  "devices.start": { params: z.strictObject(sourced), result: DeviceHostStatusSchema },
   "devices.boot": {
     params: z.strictObject({ ...base, deviceId: z.string() }),
     result: DeviceSummarySchema,
@@ -293,10 +352,10 @@ export function nativeDeviceReadOnly(method: NativeDeviceMethod): boolean {
 /** Original paired-owner lifecycle methods; never part of Native helper Device9 scope. */
 export const DEVICE_LIFECYCLE_RPC_SCHEMAS = {
   "devices.setup": {
-    params: z.strictObject({ ...base, agentAccess: z.boolean() }),
+    params: z.strictObject({ ...sourced, agentAccess: z.boolean() }),
     result: DeviceHostStatusSchema,
   },
-  "devices.stop": { params: z.strictObject(base), result: DeviceHostStatusSchema },
+  "devices.stop": { params: z.strictObject(sourced), result: DeviceHostStatusSchema },
 } as const;
 const mobileScope = { projectId: z.string() };
 const mobileIdentity = {

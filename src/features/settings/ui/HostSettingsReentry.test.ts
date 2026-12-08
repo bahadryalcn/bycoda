@@ -5,13 +5,20 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BrowserProfileSettings } from "./BrowserProfileSettings";
 import { AgentDevicesRow, DeviceSourcesGroup } from "./DeviceSourcesSettings";
 
-const mock = vi.hoisted(() => ({ request: vi.fn(), machines: vi.fn(), devices: vi.fn() }));
+const mock = vi.hoisted(() => ({
+  request: vi.fn(),
+  machines: vi.fn(),
+  devices: vi.fn(),
+  supports: vi.fn(),
+}));
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
   isTauri: () => true,
 }));
 vi.mock("../../connections/public/hostFeatureClient", () => ({
   hostToolRequest: mock.request,
+  hostToolSupports: mock.supports,
+  SSH_DEVICE_SOURCES_CAPABILITY: "devices.sources.ssh.v1",
   listHostToolMachines: mock.machines,
 }));
 vi.mock("../model/hostAgentDevices", () => ({
@@ -24,6 +31,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
+  mock.supports.mockResolvedValue(false);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -57,6 +65,65 @@ it("keeps browser profile selections visible while the local Host list refreshes
   await act(async () => root.render(createElement(BrowserProfileSettings)));
   expect(container.textContent).toContain("Test browser profile");
   expect(container.textContent).not.toContain("Loading browser profiles");
+});
+
+const scriptProfiles = (agentScripts?: boolean) => ({
+  agentAccess: true,
+  claudeChrome: false,
+  autoShow: true,
+  recordingFps: 4,
+  defaultProfileId: null,
+  profiles: [],
+  ...(agentScripts === undefined ? {} : { agentScripts }),
+});
+const scriptsSwitch = () =>
+  [...container.querySelectorAll<HTMLElement>('[role="switch"]')].find(
+    (node) => node.getAttribute("aria-label") === "Agents can run page scripts",
+  )!;
+
+it("stores the agent page scripts switch on the Host when it supports the setting", async () => {
+  mock.supports.mockResolvedValue(true);
+  let enabled = false;
+  mock.request.mockImplementation((_, __, method, params) => {
+    if (method === "browser.profiles.sources")
+      return Promise.resolve({ defaultBrowser: null, sources: [] });
+    if (method === "browser.profiles.update" && params.action === "setAgentScripts")
+      enabled = params.enabled;
+    return Promise.resolve(scriptProfiles(enabled));
+  });
+  await act(async () => root.render(createElement(BrowserProfileSettings)));
+  expect(mock.supports).toHaveBeenCalledWith("", { kind: "local" }, "browser.settings.v1");
+  expect(container.textContent).toContain(
+    "Scripts run only on pages opened with the isolated profile.",
+  );
+  expect(scriptsSwitch().getAttribute("aria-checked")).toBe("false");
+  await act(async () => scriptsSwitch().click());
+  expect(mock.request).toHaveBeenCalledWith(
+    "",
+    "browser.profiles.v1",
+    "browser.profiles.update",
+    { action: "setAgentScripts", enabled: true },
+    { kind: "local" },
+  );
+  expect(scriptsSwitch().getAttribute("aria-checked")).toBe("true");
+});
+
+it("disables the agent page scripts switch with a reason on a Host without the setting", async () => {
+  mock.request.mockImplementation((_, __, method) =>
+    Promise.resolve(
+      method === "browser.profiles.sources"
+        ? { defaultBrowser: null, sources: [] }
+        : scriptProfiles(),
+    ),
+  );
+  await act(async () => root.render(createElement(BrowserProfileSettings)));
+  expect(container.textContent).toContain(
+    "Update bycoda Host on this computer to use page scripts.",
+  );
+  expect(
+    scriptsSwitch().hasAttribute("disabled") ||
+      scriptsSwitch().getAttribute("aria-disabled") === "true",
+  ).toBe(true);
 });
 
 it("shows known device sources and access while the Host confirms them", async () => {

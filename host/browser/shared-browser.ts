@@ -6,11 +6,22 @@ import {
   BROWSER_VIEWPORT_MAX_HEIGHT,
 } from "../../src/shared/lib/browserViewport";
 import { createHash, randomUUID } from "node:crypto";
-import { isoTimestamp } from "../../src/shared/lib/time/timestamps";
+import { elapsedSince, isoTimestamp, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { inspectBrowserElement, type ElementInspection } from "./browser-annotation";
 import type { BrowserAnnotationCapture } from "../../src/shared/lib/browserAnnotation";
 import type { LeaseHolder } from "../../src/shared/model/host-contracts/native-devices";
 import { applyBrowserInput } from "./browser-input";
+import { readBrowserUploadFiles, type BrowserUploadFile } from "./browser-upload";
+import {
+  BROWSER_SCRIPT_TIMEOUT_MS,
+  BROWSER_SCRIPTS_OFF,
+  BROWSER_SCRIPTS_PROFILE,
+  scriptSource,
+  parseScriptParams,
+  shapeScriptResult,
+} from "./browser-agent-scripts";
+import { TimeoutError, withTimeout } from "../../src/shared/lib/withTimeout";
+import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { BrowserRefs } from "./browser-read";
 import { BrowserScreencast, browserFrameCursor } from "./browser-screencast";
 import { browserShadowMasks, type BrowserDomNode } from "./browser-shadow-masks";
@@ -40,7 +51,32 @@ type BrowserRequest = {
   failure?(): { errorText: string } | null;
 };
 type BrowserResponse = { url(): string; status(): number; statusText?(): string };
+/** A JavaScript dialog the page opened; the page stays blocked until it is accepted or dismissed. */
+type PageDialog = {
+  type(): string;
+  message(): string;
+  defaultValue(): string;
+  accept(promptText?: string): Promise<void>;
+  dismiss(): Promise<void>;
+};
+type BrowserDialogInfo = {
+  id: string;
+  type: "alert" | "confirm" | "prompt";
+  message: string;
+  defaultValue?: string;
+};
+type HeldDialog = BrowserDialogInfo & {
+  handle: PageDialog;
+  timer: ReturnType<typeof setTimeout>;
+};
+const DIALOG_HOLD_MS = 120_000;
+const WAIT_DEFAULT_MS = 10_000;
+const WAIT_MAX_MS = 30_000;
+const WAIT_POLL_MS = 100;
+/** Refusal text carries a stable code prefix so agents can match it. */
+const refuse = (code: string, message: string) => new Error(`${code}: ${message}`);
 type PageEvents = {
+  dialog: PageDialog;
   framenavigated: { parentFrame(): unknown };
   console: ConsoleMessage;
   pageerror: Error;
@@ -98,6 +134,8 @@ type Page = {
   goto(url: string, options: { timeout: number; waitUntil?: "commit" }): Promise<unknown>;
   setViewportSize?(viewport: { width: number; height: number }): Promise<void>;
   url(): string;
+  title?(): Promise<string>;
+  emulateMedia?(options: { colorScheme: "light" | "dark" | null }): Promise<void>;
   screenshot(options: {
     type: "jpeg";
     quality: number;
@@ -109,12 +147,16 @@ type Page = {
   context?: () => {
     newCDPSession(page: Page): Promise<BrowserCdpSession>;
   };
-  evaluate?: <T, A>(callback: (arg: A) => T, arg: A) => Promise<T>;
+  evaluate?: {
+    <T, A>(callback: (arg: A) => T, arg: A): Promise<T>;
+    /** Source text, run through the DevTools protocol (not subject to the page CSP). */
+    (expression: string): Promise<unknown>;
+  };
   locator?: (selector: string) => unknown;
   on?: <K extends keyof PageEvents>(event: K, callback: (value: PageEvents[K]) => void) => unknown;
   off?: <K extends keyof PageEvents>(event: K, callback: (value: PageEvents[K]) => void) => unknown;
   mouse: {
-    click(x: number, y: number): Promise<void>;
+    click(x: number, y: number, options?: { button?: "right"; clickCount?: number }): Promise<void>;
     wheel(x: number, y: number): Promise<void>;
     move?(x: number, y: number): Promise<void>;
     down?(options: { button: "left" | "middle" | "right"; clickCount?: number }): Promise<void>;
@@ -247,8 +289,19 @@ export class SharedBrowser {
     glassExpected: boolean;
   };
   /** `sessionId` is set only when an agent conversation claimed it (never for a person's panel). */
-  private lease?: { owner: string; id: string; expiresAt: number; sessionId?: string };
+  private lease?: {
+    owner: string;
+    id: string;
+    expiresAt: number;
+    sessionId?: string;
+    /** Page dialogs wait for this holder's answer instead of being dismissed at once. */
+    dialogs?: boolean;
+  };
   private busy = false;
+  private dialog?: HeldDialog;
+  private readonly dialogWaiters = new Set<() => void>();
+  private colorScheme: "light" | "dark" | "system" = "system";
+  private lastFrame?: { documentId: string; data: string; width: number; height: number };
   private readonly refs = new BrowserRefs();
   private readonly inputReceipts = new Map<
     string,
@@ -322,17 +375,30 @@ export class SharedBrowser {
     method: string,
     params: Record<string, unknown>,
     credential: string,
-    options: { takeover?: boolean; holderSessionId?: string } = {},
+    options: { takeover?: boolean; holderSessionId?: string; dialogs?: boolean } = {},
     ownerProfileAccess = false,
   ) {
     if (method === "browser.claim" && typeof params.sessionId === "string")
       options = { ...options, holderSessionId: params.sessionId };
+    // The upload root is injected by the Host for a conversation's tool call; it is never a
+    // caller choice and never part of the page-facing parameters or input receipts.
+    const { uploadRoot, ...scoped } = params;
+    params = scoped;
     const matches =
       this.logSource?.projectId === params.projectId &&
       this.logSource?.sessionId === params.sessionId &&
       this.logSource?.assistantThreadId === params.threadId;
     if (
-      ["browser.frame", "browser.input", "browser.close", "browser.resize"].includes(method) ||
+      [
+        "browser.frame",
+        "browser.input",
+        "browser.close",
+        "browser.resize",
+        "browser.dialog",
+        "browser.wait",
+        "browser.appearance",
+        "browser.evaluate",
+      ].includes(method) ||
       method === "browser.read" ||
       method.startsWith("browser.annotation.")
     ) {
@@ -343,7 +409,8 @@ export class SharedBrowser {
           false,
           "Open a browser for this session before using it.",
         );
-      const observe = method === "browser.frame" || method === "browser.read";
+      const observe =
+        method === "browser.frame" || method === "browser.read" || method === "browser.wait";
       if (!observe && (!this.lease || this.lease.expiresAt <= this.now()))
         throw new HostDomainRefusalError(
           "BROWSER_CONTROL_REQUIRED",
@@ -366,7 +433,10 @@ export class SharedBrowser {
         sessionControl ? undefined : this.profileId,
       );
     }
-    const value = await this.dispatch(method, params, credential, options, ownerProfileAccess);
+    const value = await this.run(method, params, credential, options, ownerProfileAccess, {
+      agent: true,
+      uploadRoot: typeof uploadRoot === "string" ? uploadRoot : undefined,
+    });
     if (method === "browser.status" || method === "browser.claim" || method === "browser.release") {
       const profiles = ownerProfileAccess
         ? undefined
@@ -385,17 +455,39 @@ export class SharedBrowser {
             navigationId: undefined,
             documentId: undefined,
             annotationId: undefined,
+            dialog: null,
           };
     }
     return value;
   }
 
+  /** Owner-client entry point. Page scripts and file uploads are agent-conversation only. */
   async dispatch(
     method: string,
     params: Record<string, unknown>,
     credential: string,
-    options: { takeover?: boolean; holderSessionId?: string } = {},
+    options: { takeover?: boolean; holderSessionId?: string; dialogs?: boolean } = {},
     ownerProfileAccess = true,
+  ) {
+    if (
+      method === "browser.evaluate" ||
+      params.uploadRoot !== undefined ||
+      (method === "browser.input" && params.kind === "upload")
+    )
+      throw refuse(
+        "BROWSER_AGENT_ONLY",
+        "Page scripts and file uploads are available only to an agent conversation.",
+      );
+    return this.run(method, params, credential, options, ownerProfileAccess, { agent: false });
+  }
+
+  private async run(
+    method: string,
+    params: Record<string, unknown>,
+    credential: string,
+    options: { takeover?: boolean; holderSessionId?: string; dialogs?: boolean },
+    ownerProfileAccess: boolean,
+    context: { agent: boolean; uploadRoot?: string },
   ) {
     const receiptOwner = fingerprint(credential);
     let receiptKey: string | undefined;
@@ -431,6 +523,10 @@ export class SharedBrowser {
       this.screencast.available(this.page)
     )
       return this.liveFrame(params, receiptOwner);
+    // Answering a dialog and waiting run outside the operation gate: the dialog is what blocks the
+    // in-flight operation, and a wait must not hold input behind it.
+    if (method === "browser.dialog") return this.answerDialog(params, receiptOwner);
+    if (method === "browser.wait") return this.waitFor(params, receiptOwner);
     if (this.busy)
       throw new HostDomainRefusalError(
         "BROWSER_BUSY",
@@ -468,17 +564,25 @@ export class SharedBrowser {
           id: this.lease?.id ?? randomUUID(),
           expiresAt: at + 30_000,
           sessionId: options.holderSessionId,
+          dialogs:
+            options.holderSessionId !== undefined ||
+            options.dialogs === true ||
+            params.dialogs === true,
         };
+        // A holder that cannot answer would leave the page blocked until the hold timer.
+        if (!this.lease.dialogs) await this.settleDialog("dismiss");
         return this.status(owner);
       }
       if (method === "browser.release") {
         this.requireLease(owner, params);
         this.lease = undefined;
         this.annotation = undefined;
+        await this.settleDialog("dismiss");
         return this.status(owner);
       }
       if (method === "browser.open") {
         this.requireLease(owner, params);
+        this.assertNoDialog();
         const url = sharedBrowserUrl(params.url);
         const projectId = this.logContext(params.projectId);
         const sessionId = this.logContext(params.sessionId);
@@ -541,10 +645,13 @@ export class SharedBrowser {
           throw error;
         }
         this.captureLogs(this.page!, source);
-        await this.page!.goto(url, {
-          timeout: 15_000,
-          ...(params.preview === true ? { waitUntil: "commit" as const } : {}),
-        });
+        // A dialog on load blocks navigation; report it instead of waiting out the timeout.
+        await this.raceDialog(
+          this.page!.goto(url, {
+            timeout: 15_000,
+            ...(params.preview === true ? { waitUntil: "commit" as const } : {}),
+          }),
+        );
         return this.status(owner);
       }
       if (method === "browser.frame") {
@@ -560,9 +667,15 @@ export class SharedBrowser {
           navigationId = this.navigationId;
         const viewport = { ...this.viewport };
         const quality = sharedBrowserFrameQuality(params.quality);
+        // A blocked page cannot paint; answer with the last picture and the dialog.
+        if (this.dialog) return this.dialogFrame(owner);
         let frame: Buffer;
         try {
-          frame = await page.screenshot({ type: "jpeg", quality, timeout: 5_000 });
+          const shot = await this.raceDialog(
+            page.screenshot({ type: "jpeg", quality, timeout: 5_000 }),
+          );
+          if (!("value" in shot)) return this.dialogFrame(owner);
+          frame = shot.value;
         } catch (cause) {
           if (!(cause instanceof Error) || cause.name !== "TimeoutError") throw cause;
           throw new HostDomainRefusalError(
@@ -591,20 +704,27 @@ export class SharedBrowser {
             false,
             "Browser frame exceeds transfer budget",
           );
+        const data = frame.toString("base64");
+        this.lastFrame = { documentId, data, width: viewport.width, height: viewport.height };
         return {
           ...this.status(owner),
           mimeType: "image/jpeg",
-          data: frame.toString("base64"),
+          data,
           width: viewport.width,
           height: viewport.height,
         };
       }
       if (method === "browser.read") {
-        const read = await this.refs.read(this.page, this.pageKey, params);
-        return { ...this.status(owner), ...read };
+        this.assertNoDialog();
+        // A page that alerts while it is read never answers the read; report the dialog instead.
+        const outcome = await this.raceDialog(this.refs.read(this.page, this.pageKey, params));
+        return "value" in outcome
+          ? { ...this.status(owner), ...outcome.value }
+          : this.status(owner);
       }
       if (method === "browser.resize") {
         this.requireLease(owner, params);
+        this.assertNoDialog();
         if (!this.page)
           throw new HostDomainRefusalError(
             "BROWSER_NO_PAGE",
@@ -616,7 +736,8 @@ export class SharedBrowser {
         const page = this.page;
         if (!page.setViewportSize)
           throw new Error("Viewport resizing is unavailable on this host browser.");
-        await page.setViewportSize(viewport);
+        if (!("value" in (await this.raceDialog(page.setViewportSize(viewport)))))
+          return this.status(owner);
         if (this.page !== page) throw new Error("Browser changed during viewport resize.");
         this.viewport = viewport;
         this.documentId = randomUUID();
@@ -654,11 +775,34 @@ export class SharedBrowser {
             false,
             "Browser view changed. Refresh before interacting.",
           );
+        this.assertNoDialog();
+        let files: BrowserUploadFile[] | undefined;
+        if (params.kind === "upload") {
+          if (!context.agent)
+            throw refuse("BROWSER_AGENT_ONLY", "File uploads are available only to an agent.");
+          if (params.ref === undefined)
+            throw new Error("upload needs a ref to an input[type=file] element.");
+          files = await readBrowserUploadFiles(context.uploadRoot, params.paths);
+        }
         let cursor: string | undefined;
-        if (params.ref !== undefined) await this.refs.act(this.page, this.pageKey, params);
-        else cursor = await applyBrowserInput(this.page, params, this.viewport);
+        let selected: string[] | undefined;
+        // A page dialog opened by the action blocks it; return the status that carries the dialog.
+        const outcome = await this.raceDialog<string | { selected?: string[] } | undefined>(
+          params.ref !== undefined
+            ? this.refs.act(this.page, this.pageKey, params, files)
+            : applyBrowserInput(this.page, params, this.viewport),
+        );
+        if ("value" in outcome) {
+          if (params.ref !== undefined)
+            selected = (outcome.value as Awaited<ReturnType<BrowserRefs["act"]>>)?.selected;
+          else cursor = outcome.value as string | undefined;
+        }
         this.invalidateSelection();
-        const result = { ...this.status(owner), ...(cursor ? { cursor } : {}) };
+        const result = {
+          ...this.status(owner),
+          ...(cursor ? { cursor } : {}),
+          ...(selected ? { selected } : {}),
+        };
         if (receiptKey && receiptPayload) {
           this.inputReceipts.set(receiptKey, { payload: receiptPayload, result });
           if (this.inputReceipts.size > 256)
@@ -666,11 +810,254 @@ export class SharedBrowser {
         }
         return result;
       }
-      if (method.startsWith("browser.annotation."))
-        return await this.annotate(method, params, owner);
+      if (method === "browser.appearance") {
+        this.requireLease(owner, params);
+        const page = this.livePage();
+        const { colorScheme } = params;
+        if (colorScheme !== "light" && colorScheme !== "dark" && colorScheme !== "system")
+          throw new Error("colorScheme must be light, dark or system.");
+        if (!page.emulateMedia)
+          throw new Error("Appearance emulation is unavailable on this host browser.");
+        await page.emulateMedia({ colorScheme: colorScheme === "system" ? null : colorScheme });
+        this.colorScheme = colorScheme;
+        return this.status(owner);
+      }
+      if (method === "browser.evaluate") {
+        this.requireLease(owner, params);
+        return this.evaluate(params, owner, context.agent);
+      }
+      if (method.startsWith("browser.annotation.")) {
+        this.assertNoDialog();
+        // Annotation evaluates in the page; a dialog would leave those calls (and the gate) hanging.
+        const outcome = await this.raceDialog(this.annotate(method, params, owner));
+        return "value" in outcome ? outcome.value : this.status(owner);
+      }
       throw new Error("Unsupported browser method");
     } finally {
       this.busy = false;
+    }
+  }
+
+  /** The open page for an operation that must not run during element selection or a dialog. */
+  private livePage() {
+    if (this.annotation)
+      throw new Error("Cancel element selection before interacting with the page");
+    if (!this.page)
+      throw new HostDomainRefusalError(
+        "BROWSER_NO_PAGE",
+        "conflict",
+        false,
+        "Open a shared browser first",
+      );
+    this.assertNoDialog();
+    return this.page;
+  }
+
+  private assertNoDialog() {
+    if (this.dialog)
+      throw refuse(
+        "BROWSER_DIALOG_PENDING",
+        `The page shows a ${this.dialog.type} dialog. Answer it with browser.dialog before continuing.`,
+      );
+  }
+
+  private dialogInfo(): BrowserDialogInfo | null {
+    const held = this.dialog;
+    if (!held) return null;
+    return {
+      id: held.id,
+      type: held.type,
+      message: held.message,
+      ...(held.defaultValue === undefined ? {} : { defaultValue: held.defaultValue }),
+    };
+  }
+
+  private dialogFrame(owner: string) {
+    const frame = this.lastFrame?.documentId === this.documentId ? this.lastFrame : undefined;
+    return {
+      ...this.status(owner),
+      ...(frame
+        ? { mimeType: "image/jpeg", data: frame.data, width: frame.width, height: frame.height }
+        : {}),
+    };
+  }
+
+  /** Resolves with the work's value, or with `{ dialog: true }` as soon as the page opens a
+   * dialog that is being held: such a dialog blocks the page, so the work would never finish. */
+  private async raceDialog<T>(pending: Promise<T> | T): Promise<{ value: T } | { dialog: true }> {
+    const work = Promise.resolve(pending);
+    work.catch(() => {});
+    let wake!: () => void;
+    const arrived = new Promise<{ dialog: true }>((resolve) => {
+      wake = () => resolve({ dialog: true });
+      this.dialogWaiters.add(wake);
+    });
+    try {
+      return await Promise.race([work.then((value) => ({ value })), arrived]);
+    } finally {
+      this.dialogWaiters.delete(wake);
+    }
+  }
+
+  /** Dismisses the held dialog from a timer or event handler that nobody awaits. */
+  private dismissDialogInBackground() {
+    this.settleDialog("dismiss").catch((error: unknown) => {
+      console.error("Could not dismiss a browser page dialog:", error);
+    });
+  }
+
+  /** Ends the held dialog (if any) and tells the page; a closed page is not an error. */
+  private async settleDialog(action: "accept" | "dismiss", promptText?: string) {
+    const held = this.dialog;
+    if (!held) return;
+    this.dialog = undefined;
+    clearTimeout(held.timer);
+    try {
+      await withTimeout(
+        action === "accept" ? held.handle.accept(promptText) : held.handle.dismiss(),
+        5_000,
+        "Answer page dialog",
+      );
+    } catch {
+      // The page closed or crashed; nothing is waiting for the answer any more.
+    }
+  }
+
+  private requireLiveLease(owner: string, params: Record<string, unknown>) {
+    if (!this.lease || this.lease.expiresAt <= this.now())
+      throw new HostDomainRefusalError(
+        "BROWSER_CONTROL_REQUIRED",
+        "conflict",
+        false,
+        "Claim browser control before changing it",
+      );
+    this.requireLease(owner, params);
+  }
+
+  /** browser.dialog: answers the pending dialog. Runs outside the operation gate. */
+  private async answerDialog(params: Record<string, unknown>, owner: string) {
+    this.requireLiveLease(owner, params);
+    if (this.annotation)
+      throw new Error("Cancel element selection before interacting with the page");
+    const { dialogId, accept, promptText } = params;
+    if (typeof dialogId !== "string" || !dialogId || dialogId.length > 300)
+      throw new Error("dialogId is required.");
+    if (typeof accept !== "boolean") throw new Error("accept must be true or false.");
+    if (promptText !== undefined && (typeof promptText !== "string" || promptText.length > 4096))
+      throw new Error("promptText must be at most 4096 characters.");
+    if (!this.dialog || this.dialog.id !== dialogId)
+      throw refuse("BROWSER_DIALOG_GONE", "That dialog is no longer open. Read browser.status.");
+    this.lastUse = this.now();
+    await this.settleDialog(accept ? "accept" : "dismiss", accept ? promptText : undefined);
+    return this.status(owner);
+  }
+
+  /** browser.wait: polls until every condition holds; never holds the operation gate. */
+  private async waitFor(params: Record<string, unknown>, owner: string) {
+    const { text, ref, urlIncludes, timeoutMs = WAIT_DEFAULT_MS } = params;
+    if (text !== undefined && (typeof text !== "string" || !text || text.length > 500))
+      throw new Error("text must be 1 to 500 characters.");
+    if (ref !== undefined && (typeof ref !== "string" || !/^e[0-9]+$/.test(ref)))
+      throw new Error("ref must be an element ref from browser.read.");
+    if (
+      urlIncludes !== undefined &&
+      (typeof urlIncludes !== "string" || !urlIncludes || urlIncludes.length > 2000)
+    )
+      throw new Error("urlIncludes must be 1 to 2000 characters.");
+    if (text === undefined && ref === undefined && urlIncludes === undefined)
+      throw new Error("Give at least one of text, ref or urlIncludes to wait for.");
+    if (
+      !Number.isInteger(timeoutMs) ||
+      (timeoutMs as number) < 1 ||
+      (timeoutMs as number) > WAIT_MAX_MS
+    )
+      throw new Error(`timeoutMs must be an integer from 1 to ${WAIT_MAX_MS}.`);
+    const page = this.livePage();
+    const started = monotonicNow();
+    for (;;) {
+      this.lastUse = this.now();
+      if (this.page !== page)
+        throw new HostDomainRefusalError(
+          "BROWSER_NO_PAGE",
+          "conflict",
+          false,
+          "The browser closed while waiting.",
+        );
+      if (this.dialog) return { ...this.status(owner), matched: false };
+      const check = async () => {
+        const unmet: string[] = [];
+        if (urlIncludes !== undefined && !page.url().includes(urlIncludes))
+          unmet.push(`urlIncludes ${JSON.stringify(truncateGraphemes(urlIncludes, 80))}`);
+        if (text !== undefined) {
+          const found = await page
+            .evaluate?.((needle: string) => (document.body?.innerText ?? "").includes(needle), text)
+            // The document may be replaced mid-check; the next poll reads the new one.
+            .catch(() => false);
+          if (!found) unmet.push(`text ${JSON.stringify(truncateGraphemes(text, 80))}`);
+        }
+        if (ref !== undefined && !(await this.refs.present(page, this.pageKey, ref)))
+          unmet.push(`ref ${ref}`);
+        return unmet;
+      };
+      const outcome = await this.raceDialog(check());
+      if (!("value" in outcome)) return { ...this.status(owner), matched: false };
+      if (!outcome.value.length)
+        return {
+          ...this.status(owner),
+          matched: true,
+          url: page.url(),
+          title: (await page.title?.().catch(() => "")) ?? "",
+        };
+      const elapsed = elapsedSince(started);
+      if (elapsed >= (timeoutMs as number))
+        throw refuse(
+          "BROWSER_WAIT_TIMEOUT",
+          `Not met after ${timeoutMs}ms: ${outcome.value.join(", ")}.`,
+        );
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(WAIT_POLL_MS, (timeoutMs as number) - elapsed)).unref?.(),
+      );
+    }
+  }
+
+  /** browser.evaluate: owner switch on, isolated profile, 15 s limit. Agent conversations only. */
+  private async evaluate(params: Record<string, unknown>, owner: string, agent: boolean) {
+    if (!agent) throw refuse("BROWSER_AGENT_ONLY", "Page scripts are available only to an agent.");
+    if (!(await this.options.profiles?.agentScriptsEnabled().catch(() => false)))
+      throw new Error(BROWSER_SCRIPTS_OFF);
+    const page = this.livePage();
+    // Any profile with imported sign-ins or cookies is out of reach, whatever the address.
+    if (this.profileId !== undefined) throw new Error(BROWSER_SCRIPTS_PROFILE);
+    const { expression, awaitPromise } = parseScriptParams(params);
+    if (!page.evaluate) throw new Error("Page scripts are unavailable on this host browser.");
+    const work = page.evaluate(scriptSource(expression, awaitPromise, 64 * 1024));
+    try {
+      const outcome = await this.raceDialog(
+        withTimeout(work, BROWSER_SCRIPT_TIMEOUT_MS, "Page script"),
+      );
+      if (!("value" in outcome)) return { ...this.status(owner) };
+      return { ...this.status(owner), ...shapeScriptResult(outcome.value) };
+    } catch (error) {
+      if (!(error instanceof TimeoutError)) throw error;
+      // A runaway script cannot be cancelled; drop the page so nothing keeps running in it.
+      const source = this.logSource;
+      const viewport = this.viewport;
+      await this.disposePage();
+      this.viewport = viewport;
+      let recreated = false;
+      try {
+        await this.ensurePage();
+        if (source && this.page) this.captureLogs(this.page, source);
+        recreated = true;
+      } catch {
+        // The next browser.open starts a fresh page.
+      }
+      throw refuse(
+        "BROWSER_SCRIPT_TIMEOUT",
+        `The script ran longer than ${BROWSER_SCRIPT_TIMEOUT_MS / 1000} s. The page was disposed${
+          recreated ? " and a blank page was recreated" : ""
+        }; open the address again.`,
+      );
     }
   }
   private async liveFrame(params: Record<string, unknown>, owner: string) {
@@ -739,6 +1126,8 @@ export class SharedBrowser {
       navigationId: this.navigationId,
       documentId: this.documentId,
       annotationId: this.annotation?.owner === owner ? this.annotation.id : undefined,
+      dialog: this.dialogInfo(),
+      colorScheme: this.colorScheme,
     };
   }
   /** Public holder of a live lease; no owner fingerprint or lease id of another client. */
@@ -1245,7 +1634,44 @@ export class SharedBrowser {
         }
       };
       page.on?.("framenavigated", navigated);
-      this.detachPageListeners = () => page.off?.("framenavigated", navigated);
+      // A held dialog is the one case where the page waits for a person or agent; every other
+      // dialog is dismissed at once, as the browser would without a listener.
+      const dialog = (handle: PageDialog) => {
+        const type = handle.type();
+        const lease = this.lease;
+        const held =
+          this.page === page &&
+          (type === "alert" || type === "confirm" || type === "prompt") &&
+          !!lease?.dialogs &&
+          lease.expiresAt > this.now();
+        if (!held) {
+          // A page that is leaving accepts so navigation is never blocked.
+          void (type === "beforeunload" ? handle.accept() : handle.dismiss()).catch(() => {});
+          return;
+        }
+        this.dismissDialogInBackground();
+        const id = randomUUID();
+        const timer = setTimeout(() => {
+          if (this.dialog?.id === id) this.dismissDialogInBackground();
+        }, DIALOG_HOLD_MS);
+        timer.unref?.();
+        this.dialog = {
+          id,
+          type: type as BrowserDialogInfo["type"],
+          message: truncateGraphemes(handle.message(), 2000),
+          ...(type === "prompt"
+            ? { defaultValue: truncateGraphemes(handle.defaultValue(), 2000) }
+            : {}),
+          handle,
+          timer,
+        };
+        for (const wake of this.dialogWaiters) wake();
+      };
+      page.on?.("dialog", dialog);
+      this.detachPageListeners = () => {
+        page.off?.("framenavigated", navigated);
+        page.off?.("dialog", dialog);
+      };
       this.browser = browser;
       this.idleTimer = setInterval(() => {
         if (
@@ -1283,6 +1709,7 @@ export class SharedBrowser {
     if (this.lease?.owner === fingerprint(credential)) {
       this.lease = undefined;
       this.annotation = undefined;
+      this.dismissDialogInBackground();
     }
   }
 
@@ -1456,6 +1883,9 @@ export class SharedBrowser {
 
   private async disposePage() {
     this.pageGeneration++;
+    await this.settleDialog("dismiss");
+    this.colorScheme = "system";
+    this.lastFrame = undefined;
     const maskSession = this.maskSession;
     this.maskSession = undefined;
     this.maskCache = undefined;
@@ -1704,12 +2134,20 @@ export class SessionBrowserRegistry {
       throw new Error(
         "A real Room browser source is required; session annotations have a separate owner.",
       );
+    // Room assistants never run page scripts or upload files; those are conversation-only.
+    if (
+      method === "browser.evaluate" ||
+      params.uploadRoot !== undefined ||
+      (method === "browser.input" && params.kind === "upload")
+    )
+      throw new Error("Page scripts and file uploads are unavailable in a Room.");
     const browser = this.browser(params, credential);
+    // The assistant (no owner options) answers page dialogs itself; the owner's panel stays as before.
     const result = await browser.dispatchForSession(
       method,
       params,
       credential,
-      options,
+      options ?? { dialogs: true },
       options !== undefined,
     );
     if (method === "browser.close")

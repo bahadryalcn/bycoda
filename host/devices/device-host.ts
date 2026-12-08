@@ -14,7 +14,18 @@ import {
   type DeviceEffectContext,
 } from "./device-authority";
 import { DeviceStreams } from "./device-stream";
-import { androidDeviceControl, quoteAndroidShell } from "./android-device-control";
+import {
+  androidDeviceControl,
+  androidPackageTarget,
+  androidTextArgument,
+  quoteAndroidShell,
+} from "./android-device-control";
+import {
+  deviceLongPressMs,
+  deviceOpenUrl,
+  deviceScrollAmount,
+  iosBundleId,
+} from "./device-action-values";
 import { AndroidDeviceTouch } from "./android-device-touch";
 import { DeviceControlLeases } from "./device-control-leases";
 import { iosCaptureDisplay } from "./ios-display";
@@ -30,6 +41,7 @@ import {
 import {
   AGENT_DEVICE_VERSION,
   DEVICE_HUB_VERSION,
+  DEVICE_PERMISSIONS,
   DEVICE_STILL_MIN_GAP_MS,
   type DeviceAction,
   type DeviceFrame,
@@ -113,6 +125,19 @@ export function deviceActionArgs(
       throw new Error("Invalid device coordinate: use an integer between 0 and 20000.");
     return String(value);
   };
+  const text = (value: unknown) => {
+    if (
+      typeof value !== "string" ||
+      !value ||
+      value.length > 4096 ||
+      value.includes("\0") ||
+      value.startsWith("-")
+    )
+      throw new Error(
+        "Invalid device text: use 1 to 4096 characters, without NUL or a leading hyphen.",
+      );
+    return value;
+  };
   switch (action.type) {
     case "openApp": {
       if (typeof action.app !== "string") throw new Error("Invalid device app target");
@@ -132,17 +157,49 @@ export function deviceActionArgs(
         coordinate(action.endY),
       ];
     case "type":
-      if (
-        typeof action.text !== "string" ||
-        !action.text ||
-        action.text.length > 4096 ||
-        action.text.includes("\0") ||
-        action.text.startsWith("-")
-      )
+      return ["type", text(action.text)];
+    case "openUrl":
+      return ["open", deviceOpenUrl(action.url)];
+    case "alert":
+      if (action.decision !== "accept" && action.decision !== "dismiss")
+        throw new Error("Invalid device alert decision");
+      return ["alert", action.decision];
+    case "permission": {
+      if (!(DEVICE_PERMISSIONS as readonly string[]).includes(action.permission))
+        throw new Error("Invalid device permission");
+      if (typeof action.grant !== "boolean") throw new Error("Invalid device permission change");
+      if (platform === "android" && action.permission === "photos")
         throw new Error(
-          "Invalid device text: use 1 to 4096 characters, without NUL or a leading hyphen.",
+          "DEVICE_ACTION_UNSUPPORTED: Android has no photos permission; use media-library.",
         );
-      return ["type", action.text];
+      const app = platform === "ios" ? iosBundleId(action.app) : androidPackageTarget(action.app);
+      return [
+        "settings",
+        "permission",
+        action.grant ? "grant" : "deny",
+        action.permission,
+        "--app",
+        app,
+      ];
+    }
+    case "longPress":
+      return [
+        "longpress",
+        coordinate(action.x),
+        coordinate(action.y),
+        String(deviceLongPressMs(action.durationMs)),
+      ];
+    case "scroll": {
+      if (!["up", "down", "left", "right"].includes(action.direction))
+        throw new Error("Invalid scroll direction");
+      const amount = deviceScrollAmount(action.amount);
+      return ["scroll", action.direction, ...(amount === undefined ? [] : [String(amount)])];
+    }
+    case "fill":
+      if (!/^[A-Za-z0-9_-]{1,200}$/.test(action.inspectionId) || !/^\d{1,3}$/.test(action.nodeId))
+        throw new Error("Invalid device inspection identity");
+      text(action.text);
+      return ["snapshot", "-i"];
     case "home":
       return ["home"];
     case "key":
@@ -1556,8 +1613,14 @@ export class DeviceHost {
     return this.runForDevice(
       id,
       async () => {
-        if (action.type === "pressNode") {
+        if (action.type === "pressNode" || action.type === "fill") {
           deviceActionArgs(action);
+          // Refuse text this platform cannot type before the field is focused.
+          if (action.type === "fill") {
+            const device = await this.device(id);
+            if (this.platform === "win32" && device.platform === "android")
+              androidTextArgument(action.text);
+          }
           const inspection = this.inspections.get(action.inspectionId);
           if (
             !inspection ||
@@ -1574,7 +1637,7 @@ export class DeviceHost {
           if (inspectionFingerprint(currentRaw) !== inspection.fingerprint)
             throw new Error("DEVICE_INSPECTION_STALE");
           this.inspections.delete(action.inspectionId);
-          return this.performAction(
+          const pressed = await this.performAction(
             id,
             {
               type: "press",
@@ -1583,6 +1646,9 @@ export class DeviceHost {
             },
             effect,
           );
+          if (action.type === "pressNode") return pressed;
+          // fill: the tap focused the field; the text is typed at its caret and does not clear it.
+          return this.performAction(id, { type: "type", text: action.text }, effect);
         }
         if (action.type !== "snapshot" && action.type !== "waitForText")
           for (const [key, value] of this.inspections)
@@ -1606,7 +1672,15 @@ export class DeviceHost {
         false,
         "Boot the device before interacting",
       );
-    const deviceSetting = action.type === "appearance" || action.type === "textSize";
+    const deviceSetting =
+      action.type === "appearance" || action.type === "textSize" || action.type === "permission";
+    // Runtime permissions are changed only on emulators and simulators, never on someone's phone.
+    if (action.type === "permission" && device.physical)
+      throw new Error(
+        "DEVICE_ACTION_UNSUPPORTED: Permissions can be changed only on emulators and simulators, not physical devices.",
+      );
+    if (action.type === "permission" && device.platform === "ios" && this.platform !== "darwin")
+      throw new Error("DEVICE_ACTION_UNSUPPORTED: iOS permissions require a simulator on a Mac.");
     if (
       deviceSetting &&
       device.platform === "ios" &&
@@ -1684,6 +1758,21 @@ export class DeviceHost {
       if (existing && (existing.platform !== device.platform || existing.id !== device.id))
         throw new Error("Device control session belongs to a different device");
       const remembered = this.agentTargets.get(session);
+      if (action.type === "openUrl") {
+        this.lastCapture = undefined;
+        const output = await this.command(
+          effect,
+          this.nodePath,
+          [this.entry("agent"), ...args, ...selector],
+          { ...options, timeoutMs: 60_000 },
+        );
+        this.verifyAgentResult(output);
+        // The link selects the foreground app itself, so the remembered app target is no longer
+        // known to be in front. iOS control asks for an explicit openApp before the next action.
+        this.agentTargets.delete(session);
+        this.agentSessions.add(session);
+        return output;
+      }
       if (action.type === "openApp") {
         this.lastCapture = undefined;
         const output = await this.command(
@@ -1840,3 +1929,12 @@ export class DeviceHost {
     return this.disposal;
   }
 }
+
+type PublicSurface<T> = Pick<T, keyof T>;
+/**
+ * The public surface callers use. `streams` is reduced to its public members, so a routing
+ * object (the SSH device source router) can stand in for a `DeviceHost` without private state.
+ */
+export type DeviceHostSurface = Omit<PublicSurface<DeviceHost>, "streams"> & {
+  streams: PublicSurface<DeviceStreams>;
+};

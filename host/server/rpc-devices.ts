@@ -20,6 +20,8 @@ import { saveDisabledModels } from "../providers/disabled-models";
 import { saveDisabledProviders } from "../providers/disabled-providers";
 import { readBykitStatus, saveBykitAutoUpdate, saveBykitEnabled } from "../bykit/bykit-hint";
 import { readAgentDevicesEnabled, saveAgentDevicesEnabled } from "../devices/device-agent-access";
+import { deviceRecordingsOf } from "../devices/device-recording";
+import { handleSshSourceRpc, type SshSourceMethod } from "../devices/ssh/ssh-source-rpc";
 import {
   readStallProfilesEnabled,
   saveStallProfilesEnabled,
@@ -49,6 +51,7 @@ export async function handleDevicesRpc(
   dependencies: Pick<
     ServerBindings,
     | "nativeDevicesService"
+    | "deviceHost"
     | "tasks"
     | "mobilePairing"
     | "engine"
@@ -104,6 +107,30 @@ export async function handleDevicesRpc(
         {
           legacy: true,
         },
+      );
+      break;
+    case "devices.sources.list":
+    case "devices.sources.save":
+    case "devices.sources.remove":
+    case "devices.sources.connect": {
+      // Owner credentials only: these methods are in no agent, Room or voice catalog.
+      const sources = dependencies.deviceHost.sources;
+      if (!sources) throw new Error("DEVICE_SOURCE_UNKNOWN: This Host has no device sources.");
+      request.result = await handleSshSourceRpc(sources, {
+        method: request.input.method as SshSourceMethod,
+        params: request.params,
+        thisComputer: request.thisComputer,
+      });
+      break;
+    }
+    case "devices.recording.start":
+    case "devices.recording.stop":
+    case "devices.recording.status":
+      // Owner calls only; agents reach the same service through their conversation tools.
+      request.result = await deviceRecordingsOf(dependencies.engine).call(
+        request.input.method,
+        request.params,
+        { scope: "owner", agent: false },
       );
       break;
     case "host.settings.get":
