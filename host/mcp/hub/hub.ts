@@ -15,7 +15,7 @@ import {
   type InventoryDefinition,
 } from "./inventory";
 import { AdoptedMcpServers } from "./adopted-servers";
-import { loadsWithSession, readLoadingPolicy, type McpLoadingPolicy } from "./load-policy";
+import { readLoadingPolicy, type McpLoadingPolicy } from "./load-policy";
 import {
   effectiveSharing,
   hubIdleMs,
@@ -35,17 +35,12 @@ import {
   type AccountDirs,
   type InventoryFiles,
 } from "./inventory-sources";
+import { HubCapacity } from "./capacity";
+import { formatPublication, isProjectScopedDefinition } from "./publication";
 
 type Rpc = Record<string, any>;
 
-export const MAX_HUB_CHILDREN = 48;
-/** Longest a start waits for a process slot at capacity before failing. */
-export const CAPACITY_WAIT_MS = 5_000;
-/** A child still handshaking after this long may be evicted to free a slot. Shorter than the
- * wait, so a stuck start can free a slot within one wait. */
-export const STARTUP_GRACE_MS = 4_000;
 const RSS_SAMPLE_MS = 10_000;
-const PRUNE_IDLE_MS = 60 * 60_000;
 /** The describe call is on the session spawn path; the web side re-fetches a hub-less answer. */
 export const EXTERNAL_MCP_WAIT_MS = 1_000;
 /** A served publication is refreshed in the background once it is this old. */
@@ -60,9 +55,9 @@ export type HubOptions = {
   projectCwd?: (projectId: string) => Promise<string | undefined>;
   now?: () => number;
   maxChildren?: number;
-  /** Longest a start waits for a slot at `maxChildren`. Defaults to {@link CAPACITY_WAIT_MS}. */
+  /** Longest a start waits for a slot at `maxChildren`. Defaults to `CAPACITY_WAIT_MS` (capacity.ts). */
   capacityWaitMs?: number;
-  /** Handshake time after which a starting child may be evicted. Defaults to {@link STARTUP_GRACE_MS}. */
+  /** Handshake time after which a starting child may be evicted. Defaults to `STARTUP_GRACE_MS` (capacity.ts). */
   startupGraceMs?: number;
   idleMs?: Partial<Record<McpSharing, number>>;
   requestTimeoutMs?: number;
@@ -90,8 +85,6 @@ export type HubPeek = {
   instructions?: string;
   tools: unknown[];
 };
-
-type SlotTicket = { wake: () => void; closed: boolean };
 
 const memoryValues = (): SecretValueStore => {
   const values = new Map<string, string>();
@@ -123,7 +116,7 @@ export class McpHub {
   private readonly cacheStore: HubCacheStore;
   private readonly cacheMemo = new Map<string, Promise<HubCache | undefined>>();
   private readonly now: () => number;
-  private readonly maxChildren: number;
+  private readonly capacity: HubCapacity;
   private readonly codexSets: (cwd?: string) => Promise<Set<string>[]>;
   private readonly refreshInventory: () => void;
   readonly recheckInventory: () => void;
@@ -132,10 +125,6 @@ export class McpHub {
   private readonly adopted: AdoptedMcpServers;
   private readonly scan: McpInventory["scan"];
   private readonly connectionResets = new Set<() => void>();
-  /** Children that hold a slot before their process exists (between reserve and spawn). */
-  private readonly claimed = new Set<McpChild>();
-  /** Starts waiting for a slot, oldest first; only the head may take a freed slot. */
-  private readonly slotQueue: SlotTicket[] = [];
   private rss = new Map<number, number>();
   private rssSampledAt = 0;
   private rssSampling?: Promise<void>;
@@ -143,7 +132,7 @@ export class McpHub {
   constructor(private readonly options: HubOptions) {
     this.cacheStore = new HubCacheStore(options.dataDir);
     this.now = options.now ?? Date.now;
-    this.maxChildren = options.maxChildren ?? MAX_HUB_CHILDREN;
+    this.capacity = new HubCapacity(this.children, options, this.now);
     const discovered = new McpInventory(
       options.files ?? inventoryFiles(),
       Date.now,
@@ -512,7 +501,7 @@ export class McpHub {
         (def) => def.name === name && def.kind === "stdio" && !isLegacyControlClient(def),
       );
       if (!definition) throw new Error("Unknown MCP server.");
-      this.prune();
+      this.capacity.prune();
       const credential = await this.projectCredentialsFor(cwd, definition);
       if (this.closing || signal?.aborted) throw new Error("MCP hub request cancelled.");
       const mode = sharingOf(definition);
@@ -544,8 +533,8 @@ export class McpHub {
           loadCache: () => this.loadCache(cacheKey),
           saveCache: async (cache) =>
             this.saveCache(cacheKey, await this.redactDiscovery(cwd, cache)),
-          beforeStart: (starting, waitSignal) => this.reserve(starting, waitSignal),
-          onCapacityChange: () => this.wakeWaiters(),
+          beforeStart: (starting, waitSignal) => this.capacity.reserve(starting, waitSignal),
+          onCapacityChange: () => this.capacity.wake(),
         });
         this.children.set(key, child);
       }
@@ -682,104 +671,13 @@ export class McpHub {
     return cwd && this.discoveryRedactor ? await this.discoveryRedactor(cwd, value) : value;
   }
 
-  /** Keeps at most `maxChildren` processes (a claimed, not yet spawned one counts). At the cap
-   * it waits, oldest start first, for a slot: a child that finishes its work or exits, or one
-   * that has been handshaking past the grace period, frees one. Fails after `capacityWaitMs`;
-   * `signal` (the caller gave up) and `shutdown()` end the wait without taking a slot. */
-  private async reserve(starting: McpChild, signal: AbortSignal): Promise<{ release(): void }> {
-    const ticket: SlotTicket = { wake: () => undefined, closed: false };
-    this.slotQueue.push(ticket);
-    const waitMs = this.options.capacityWaitMs ?? CAPACITY_WAIT_MS;
-    const limit = Date.now() + waitMs;
-    try {
-      for (;;) {
-        if (ticket.closed) throw new Error("MCP hub is shutting down.");
-        if (signal.aborted)
-          throw signal.reason instanceof Error
-            ? signal.reason
-            : new Error("MCP request cancelled.");
-        const head = this.slotQueue[0] === ticket;
-        if (head && this.claim(starting))
-          return {
-            release: () => {
-              this.claimed.delete(starting);
-              this.wakeWaiters();
-            },
-          };
-        const left = limit - Date.now();
-        if (left <= 0) throw new Error("MCP hub is at capacity; retry shortly.");
-        await new Promise<void>((resolve) => {
-          const done = () => {
-            clearTimeout(timer);
-            signal.removeEventListener("abort", done);
-            resolve();
-          };
-          // The head also wakes when the earliest starting child reaches the end of its grace.
-          const graceLeft = head ? this.nextGraceMs() : undefined;
-          const timer = setTimeout(done, Math.max(25, Math.min(left, graceLeft ?? left)));
-          signal.addEventListener("abort", done, { once: true });
-          ticket.wake = done;
-        });
-      }
-    } finally {
-      this.slotQueue.splice(this.slotQueue.indexOf(ticket), 1);
-      // The next waiter may now be the head.
-      this.wakeWaiters();
-    }
-  }
-
-  /** Takes a slot for `starting`, stopping one idle (or stalled starting) child if the cap is full. */
-  private claim(starting: McpChild): boolean {
-    const held = [...this.children.values()].filter(
-      (child) => child !== starting && (child.proc || this.claimed.has(child)),
-    );
-    if (held.length < this.maxChildren) {
-      this.claimed.add(starting);
-      return true;
-    }
-    const grace = this.options.startupGraceMs ?? STARTUP_GRACE_MS;
-    // Idle children go first (shared, then least recent); a stalled starting one is the last resort.
-    const victim = held
-      .filter((child) => child.canEvict(grace))
-      .sort(
-        (a, b) =>
-          Number(a.starting) - Number(b.starting) ||
-          Number(a.scopeKey !== "shared") - Number(b.scopeKey !== "shared") ||
-          a.lastUsed - b.lastUsed,
-      )[0];
-    if (!victim) return false;
-    victim.stop();
-    this.claimed.add(starting);
-    return true;
-  }
-
-  private nextGraceMs(): number | undefined {
-    const grace = this.options.startupGraceMs ?? STARTUP_GRACE_MS;
-    let next: number | undefined;
-    for (const child of this.children.values()) {
-      const left = child.startupLeftMs(grace);
-      if (left !== undefined && (next === undefined || left < next)) next = left;
-    }
-    return next;
-  }
-
-  private wakeWaiters(): void {
-    for (const ticket of Array.from(this.slotQueue)) ticket.wake();
-  }
-
-  private prune(): void {
-    const cutoff = this.now() - PRUNE_IDLE_MS;
-    for (const [key, child] of this.children)
-      if (!child.proc && child.lastUsed < cutoff) this.children.delete(key);
-  }
-
   /** Sampling is bounded to one OS query per 10 s and never blocks the caller. */
   async status() {
     if (this.now() - this.rssSampledAt >= RSS_SAMPLE_MS) this.sampleRss();
     const running = [...this.children.values()].filter((child) => child.proc);
     const definitions = await this.inventory();
     return {
-      cap: this.maxChildren,
+      cap: this.capacity.maxChildren,
       running: running.length,
       children: running.map((child) => {
         const pid = child.proc?.pid;
@@ -845,75 +743,6 @@ export class McpHub {
     return (await this.publicationSnapshot(endpoint, cwd)).value;
   }
 
-  private formatPublication(
-    endpoint: string,
-    connections: {
-      def: InventoryDefinition;
-      enabled: boolean;
-      hosted: boolean;
-      projectAccount: boolean;
-    }[],
-    codexSets: Set<string>[],
-    codexNames: ReadonlySet<string>,
-    policy: McpLoadingPolicy,
-  ) {
-    // A hosted connection is served by the Hub under its own address, so launch details and
-    // credentials stay here: on demand through the conversation tools, or wired into the
-    // session when the loading policy says so. An http connection the Hub cannot reach itself
-    // stays in its provider configuration. Strict launches can copy only safe references.
-    const servers = connections.flatMap(({ def, enabled, hosted }) =>
-      enabled && !isLegacyControlClient(def) && (!hosted || loadsWithSession(policy, def.name))
-        ? [
-            {
-              name: def.name,
-              ...(hosted
-                ? { url: `${endpoint}/mcp/ext/${def.name}` }
-                : { passthrough: providerOnlyConnection(def) }),
-              kind: def.kind,
-              sources: def.sources,
-              codexName: codexNameFor(def.name, codexNames),
-            },
-          ]
-        : [],
-    );
-    const disable = {
-      claude: new Set<string>(),
-      codex: new Set<string>(),
-      opencode: new Set<string>(),
-    };
-    // The provider's own copy stays off for every connection the Hub hosts and for every
-    // connection the owner turned off.
-    for (const { def, enabled, hosted, projectAccount } of connections) {
-      if (enabled && !hosted) continue;
-      for (const alias of def.aliases) {
-        if (
-          alias.provider !== "claude" &&
-          alias.provider !== "codex" &&
-          alias.provider !== "opencode"
-        )
-          continue;
-        // Codex refuses overrides for names a candidate config lacks, so only names every
-        // candidate has are safe to disable.
-        if (
-          alias.provider === "codex" &&
-          !projectAccount &&
-          !codexSets.every((set) => set.has(alias.name))
-        )
-          continue;
-        disable[alias.provider].add(alias.name);
-      }
-    }
-    return {
-      generation: this.generation,
-      servers,
-      disable: {
-        claude: [...disable.claude],
-        codex: [...disable.codex],
-        opencode: [...disable.opencode],
-      },
-    };
-  }
-
   private async publicationSnapshot(endpoint: string, cwd?: string) {
     // Every `[mcp_servers.*]` table, including disabled ones, is a name Codex already owns.
     // A session's account is not known here, so each candidate config is considered.
@@ -933,7 +762,14 @@ export class McpHub {
         };
       }),
     );
-    const value = this.formatPublication(endpoint, connections, codexSets, codexNames, policy);
+    const value = formatPublication(
+      this.generation,
+      endpoint,
+      connections,
+      codexSets,
+      codexNames,
+      policy,
+    );
     if (!cwd) return { value, userScope: value };
     const userConnections = await Promise.all(
       connections
@@ -952,7 +788,8 @@ export class McpHub {
           };
         }),
     );
-    const userScope = this.formatPublication(
+    const userScope = formatPublication(
+      this.generation,
       endpoint,
       userConnections,
       codexSets,
@@ -1080,54 +917,15 @@ export class McpHub {
     this.closing = true;
     for (const reset of this.connectionResets) reset();
     // Waiters must not spawn after shutdown.
-    for (const ticket of this.slotQueue) ticket.closed = true;
+    this.capacity.close();
     const stopped = [...this.children.values(), ...this.released].map((child) =>
       child.stopForShutdown(),
     );
     this.children.clear();
     this.released.clear();
-    this.wakeWaiters();
+    this.capacity.wake();
     await Promise.all(stopped);
   }
-}
-
-function isProjectScopedDefinition(def: InventoryDefinition): boolean {
-  return (
-    def.profile?.scope === "project" ||
-    def.overridesGlobal === true ||
-    def.source.endsWith("-project") ||
-    (def.sources.length > 0 && def.sources.every((source) => source.endsWith("-project")))
-  );
-}
-
-function providerOnlyConnection(def: InventoryDefinition) {
-  const aliases = {
-    claude: def.aliases.filter((alias) => alias.provider === "claude").map((alias) => alias.name),
-    codex: def.aliases.filter((alias) => alias.provider === "codex").map((alias) => alias.name),
-    opencode: def.aliases
-      .filter((alias) => alias.provider === "opencode")
-      .map((alias) => alias.name),
-  };
-  const url = URL.parse(def.url!);
-  const safeReference =
-    aliases.claude.length &&
-    url &&
-    ["https:", "http:"].includes(url.protocol) &&
-    !url.username &&
-    !url.password &&
-    !url.search &&
-    !url.hash &&
-    Object.values(def.headers ?? {}).every((value) =>
-      /^(?:(?:Bearer|Basic) )?\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(value),
-    );
-  return { aliases, ...(safeReference ? { url: url.href, headers: def.headers } : {}) };
-}
-
-/** Codex overlays are addressed by `-c mcp_servers.<name>`, so dots are not allowed and a
- * name already present in config.toml gets a distinct `-hub` suffix. */
-export function codexNameFor(name: string, codexNames: ReadonlySet<string>): string {
-  const base = name.replaceAll(".", "-");
-  return codexNames.has(name) || codexNames.has(base) ? `${base}-hub` : base;
 }
 
 /** Short digest of the saved connection; a changed setting or credential starts a new process. */

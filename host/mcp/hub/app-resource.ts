@@ -1,7 +1,9 @@
 import { MAX_INLINE_VISUAL_HTML_CHARS } from "../../../src/features/sessions/model/inlineVisual";
 import { mcpRecord } from "../../../src/features/sessions/model/mcpApp";
+import type { Rpc } from "./http-client";
 
 const APP_MIME = /^text\/html\s*;\s*profile=(?:mcp-app|"mcp-app")$/i;
+const MAX_APP_RESULT_BYTES = 1024 * 1024;
 
 export function appResourceUri(tool: unknown): string | undefined {
   const meta = mcpRecord(mcpRecord(tool)?._meta);
@@ -41,4 +43,21 @@ export function appResourceHtml(result: unknown, uri: string): string | undefine
   }
   if (!html?.trim() || html.length > MAX_INLINE_VISUAL_HTML_CHARS || html.includes("\0")) return;
   return html;
+}
+
+/** The view a called tool declares, read over that tool's connection; a large result gets none. */
+export async function readAppView(
+  tool: unknown,
+  result: Record<string, unknown>,
+  connect: () => Rpc | Promise<Rpc>,
+): Promise<{ html: string; result: Record<string, unknown> } | undefined> {
+  const uri = appResourceUri(tool);
+  if (!uri || Buffer.byteLength(JSON.stringify(result)) > MAX_APP_RESULT_BYTES) return;
+  const rpc = await connect();
+  try {
+    const html = appResourceHtml(await rpc("resources/read", { uri }), uri);
+    return html ? { html, result } : undefined;
+  } finally {
+    await rpc.close?.();
+  }
 }

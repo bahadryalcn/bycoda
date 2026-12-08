@@ -9,7 +9,8 @@ import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { createHostServer } from "../server";
 import { McpTokens, MCP_GROUPS } from "./mcp-tokens";
-import { mcpCatalog, externalMcpCatalog, managedMcpCatalog, sessionRpcTimeoutMs } from "./mcp-http";
+import { mcpCatalog, externalMcpCatalog, managedMcpCatalog } from "./http/grant-scope";
+import { sessionRpcTimeoutMs } from "./http/tool-calls";
 import {
   conversationToolCatalog,
   sessionConversationToolCatalog,

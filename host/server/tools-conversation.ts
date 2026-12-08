@@ -82,7 +82,7 @@ import {
   requestLiveStreamStreamApproval,
 } from "../live-stream/tools";
 import { hubGatewayTools } from "../mcp/hub/external-tools";
-import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/mcp-http";
+import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/http/grant-scope";
 import { readHarnessSkill, searchHarnessSkills } from "../skills/harness-skills";
 import type { ServerBindings } from "./bindings";
 import type { HttpToolRequest } from "./http-tool-context";

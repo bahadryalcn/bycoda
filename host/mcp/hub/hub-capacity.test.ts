@@ -259,7 +259,10 @@ describe("MCP hub capacity", () => {
     await until(async () => ((await hub.status()).children[0]?.pending ?? 0) >= 1);
     const waiting = hub.serve("fake-b", "s2", tool("echo", { text: "b" }));
     // Shutdown only closes waiters already queued for a slot; wait for the queue, not a fixed delay.
-    await until(() => (hub as unknown as { slotQueue: unknown[] }).slotQueue.length > 0);
+    await until(
+      () =>
+        (hub as unknown as { capacity: { slotQueue: unknown[] } }).capacity.slotQueue.length > 0,
+    );
 
     hub.shutdown();
 

@@ -141,7 +141,7 @@ export class ExternalMcpRoute {
         } else {
           reply =
             target.kind === "http"
-              ? await hubGatewayTools(this.hub).forward(target, cwd, message)
+              ? await hubGatewayTools(this.hub).http.forward(target, cwd, message)
               : await this.hub.serve(name, principal.sessionId, message, cwd, gone.signal);
         }
       } catch (error) {

@@ -1,0 +1,357 @@
+import { randomUUID } from "node:crypto";
+import type { Server } from "node:http";
+import { Readable, Writable } from "node:stream";
+import { HOST_PROTOCOL_VERSION } from "../../../src/features/connections/model/protocol";
+import { sessionConversationPage } from "../../../src/features/agent-app/model/sessionConversation";
+import type { Session } from "../../../src/features/sessions/model/session";
+import { localSessionLinkFields } from "../../../src/features/sessions/model/localSessionReference";
+import { hubCallArguments, type ManagedTool } from "../../conversation/tool-management";
+import {
+  validateConversationTool,
+  runConversationMcp,
+} from "../../conversation/conversation-tools";
+import { runtimeLogToolQuery, runRuntimeLogsMcp } from "../../execution/runtime-log-tools";
+import { runSocialMcp, normalizeSocialToolRequest } from "../../social/social-tools";
+import {
+  conversationExternalMcp,
+  formatExternalMcpResult,
+} from "../../conversation/conversation-external-mcp-tools";
+import type { ConversationWorkspaceTools } from "../../conversation/conversation-workspace-tools";
+import { agentSessionRows } from "../../sessions/agent-session-rows";
+import { hubGatewayTools } from "../hub/external-tools";
+import type { McpGrant, McpGroup, McpTokens } from "../mcp-tokens";
+import type { McpHttpOptions } from "../mcp-http";
+import {
+  allowsExternalHub,
+  externalMcpCatalog,
+  externalOwnerActions,
+  managedDiscoveryResult,
+  managedMcpCatalog,
+} from "./grant-scope";
+
+/** Deadline chain, innermost first: logs.wait 240 s < this Host relay < the Rust relay
+ * (session_tools_bridge.rs, 250 s) and the stdio proxy (mcp-proxy.ts, 250 s) < the provider's
+ * MCP tool deadline (300 s, conversationToolsBridge.ts). */
+const SESSION_RPC_TIMEOUT_MS = 120_000;
+const LOG_WAIT_RPC_TIMEOUT_MS = 245_000;
+/** Wait and owner-approval actions can run up to the 240 s wait/desktop-relay deadline. */
+const OWNER_WAIT_ACTIONS = new Set([
+  "agents.wait",
+  "browser.recording.stop",
+  "liveStream.obsStream",
+  "logs.wait",
+  "mcp.apply",
+  "mcp.setEnabled",
+  "secrets.request",
+  "servers.ssh.execute",
+  "tasks.delete",
+  "tasks.notes.resolve",
+  "tasks.transfer",
+]);
+export const sessionRpcTimeoutMs = (action: string): number =>
+  OWNER_WAIT_ACTIONS.has(action) ? LOG_WAIT_RPC_TIMEOUT_MS : SESSION_RPC_TIMEOUT_MS;
+
+export function safeMcpError(error: unknown, token: string) {
+  return (error instanceof Error ? error.message : "MCP tool failed.")
+    .replaceAll(token, "[credential redacted]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [redacted]");
+}
+
+/** Runs granted tools: Hub dispatch, wired `/mcp/ext` calls, the session relay and external grants. */
+export class McpToolCalls {
+  constructor(
+    private readonly options: McpHttpOptions,
+    private readonly tokens: McpTokens,
+  ) {}
+
+  async dispatch(
+    server: Server,
+    rpcId: string | number,
+    group: McpGroup,
+    token: string,
+    grant: McpGrant | undefined,
+    target: ManagedTool,
+    call: ReturnType<typeof hubCallArguments>,
+    codingSession = false,
+  ): Promise<unknown> {
+    const { input, requestId, timeoutSeconds } = call;
+    const action = target.external ? "mcp.tools.call" : target.action;
+    const name = target.external ? "conversation_mcp_tools_call" : target.name;
+    const args = target.external
+      ? {
+          server: target.external.server,
+          tool: target.external.tool,
+          arguments: input,
+          requestId: requestId ?? randomUUID(),
+          ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
+        }
+      : input;
+    // Reuse validation, image content, request IDs and error semantics in-process.
+    const run =
+      group === "conversation"
+        ? runConversationMcp
+        : group === "runtime-logs"
+          ? runRuntimeLogsMcp
+          : runSocialMcp;
+    const message = {
+      jsonrpc: "2.0",
+      id: rpcId,
+      method: "tools/call",
+      params: { name, arguments: args },
+    };
+    let output = "";
+    await run(
+      Readable.from([JSON.stringify(message) + "\n"]),
+      new Writable({
+        write(chunk, _encoding, done) {
+          output += chunk.toString();
+          done();
+        },
+      }),
+      async (validatedAction, validatedInput, adapterRequestId?: string | NodeJS.ProcessEnv) => {
+        if (validatedAction !== action) throw new Error("Invalid Hub dispatch.");
+        const callId = typeof adapterRequestId === "string" ? adapterRequestId : requestId;
+        return grant
+          ? await this.external(group, action, validatedInput, grant, token, callId)
+          : await this.sessionRpc(server, token, group, action, validatedInput, callId);
+      },
+      group === "conversation" ? { internalAction: action, codingSession } : undefined,
+    );
+    const reply = JSON.parse(output);
+    if (reply.error) throw new Error("Invalid MCP tool request.");
+    return reply.result;
+  }
+
+  /** A `tools/call` on a wired `/mcp/ext` server, authorized with the session token only. */
+  async wired(token: string, name: string, params: unknown) {
+    try {
+      const call = params as { name?: unknown; arguments?: unknown } | undefined;
+      const action = "mcp.tools.call";
+      const input = {
+        server: name,
+        tool: call?.name,
+        arguments: call?.arguments ?? {},
+        requestId: randomUUID(),
+      };
+      validateConversationTool(action, input);
+      const { conversationAccess, conversationDesktop, store, hub } = this.options;
+      const result = await store.db.withAuthorization(
+        conversationAccess.authorization(token),
+        async () => {
+          const principal = await conversationAccess.principalForToken(token);
+          if (principal?.kind !== "session") throw new Error("Session authority revoked.");
+          const { session, projectId } = await store.session(principal.sessionId);
+          if (projectId !== principal.projectId) throw new Error("Session authority revoked.");
+          const project = await store.project(projectId);
+          const authorized = async () => {
+            const current = await conversationAccess.principalForToken(token);
+            return (
+              current?.kind === "session" &&
+              current.sessionId === principal.sessionId &&
+              current.projectId === principal.projectId &&
+              current.provider === principal.provider
+            );
+          };
+          return conversationExternalMcp(hub, () => hubGatewayTools(hub), conversationDesktop).call(
+            action,
+            input,
+            {
+              principal,
+              cwd: project.cwd,
+              modelSettings: session.modelSettings,
+              runtimeMode: session.runtimeMode,
+              authorized,
+            },
+          );
+        },
+      );
+      const response = formatExternalMcpResult(result);
+      if (!response) throw new Error("Invalid MCP tool response.");
+      return response;
+    } catch (error) {
+      return { isError: true, content: [{ type: "text", text: safeMcpError(error, token) }] };
+    }
+  }
+
+  private async sessionRpc(
+    server: Server,
+    token: string,
+    group: McpGroup,
+    action: string,
+    input: Record<string, unknown>,
+    requestId?: string,
+  ) {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Host unavailable.");
+    const method =
+      group === "conversation"
+        ? "conversation.tools.call"
+        : group === "social"
+          ? "social.tools.call"
+          : "runtimeLogs.tools.call";
+    const response = await fetch(`http://127.0.0.1:${address.port}/rpc`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        version: HOST_PROTOCOL_VERSION,
+        environmentId: this.options.store.environmentId,
+        method,
+        params: { action, input, requestId },
+      }),
+      signal: AbortSignal.timeout(sessionRpcTimeoutMs(action)),
+    });
+    const body = (await response.json()) as { result?: unknown; error?: string };
+    if (!response.ok || body.error) throw new Error(body.error ?? "Host tool failed.");
+    return body.result;
+  }
+
+  /** External project grants reach project services and read-only Hub tools, never a session's. */
+  private async external(
+    group: McpGroup,
+    action: string,
+    input: Record<string, unknown>,
+    grant: McpGrant,
+    token: string,
+    requestId?: string,
+  ): Promise<unknown> {
+    const o = this.options;
+    const authorized = async () => !!(await this.tokens.get(token));
+    if (!(await authorized())) throw new Error("External credential revoked.");
+    return await o.store.db.withAuthorization(authorized, async () => {
+      if (!externalMcpCatalog(group, grant).some((tool) => tool.action === action))
+        throw new Error(
+          group === "social" && externalOwnerActions.has(action)
+            ? "Owner approval required. Submit the draft to the owner in bycoda."
+            : "This tool requires a bycoda session, owner approval, or additional token scope.",
+        );
+      const project = await o.store.project(grant.projectId);
+      if (allowsExternalHub(group, action, grant)) {
+        validateConversationTool(action, input);
+        const tools = hubGatewayTools(o.hub);
+        const context = {
+          sessionId: `external_${grant.id}`,
+          projectId: project.id,
+          cwd: project.cwd,
+        };
+        const query = input.query as string | undefined;
+        const server = String(input.server);
+        const tool = input.tool as string | undefined;
+        const result = await (async () => {
+          if (action === "mcp.servers.list") return await tools.list(context, { query });
+          if (action === "mcp.servers.describe")
+            return await tools.describe(context, { server, tool, query });
+          if (!tool || (await tools.classify(context, server, tool)) !== "read")
+            throw new Error("This MCP tool requires a bycoda session and owner approval.");
+          if (!(await authorized())) throw new Error("External credential revoked.");
+          return await tools.call(context, {
+            server,
+            tool,
+            arguments: input.arguments as Record<string, unknown>,
+            requestId: String(input.requestId),
+            timeoutSeconds: input.timeoutSeconds as number | undefined,
+          });
+        })();
+        if (!(await authorized())) throw new Error("External credential revoked.");
+        return { untrusted: true, source: "mcp-server", data: result };
+      }
+      if (
+        group === "conversation" &&
+        ["tools.search", "tools.describe", "tools.status"].includes(action)
+      )
+        return managedDiscoveryResult(action, input, managedMcpCatalog(grant));
+      if (group === "social") {
+        // External tokens never consume active-rule send authority. Exact owner
+        // approval continues to be managed by the existing SocialService.
+        if (
+          ["replies.send", "messages.send", "comments.send", "campaigns.schedule"].includes(action)
+        )
+          throw new Error("Owner approval required. Submit the draft to the owner in bycoda.");
+        const normalized = normalizeSocialToolRequest(input, requestId);
+        return await o.social.call(
+          {
+            kind: "external",
+            actorId: `external:${grant.id}`,
+            projectId: project.id,
+            provider: "external",
+          },
+          action,
+          normalized.input,
+          normalized.requestId,
+        );
+      }
+      const principal = {
+        kind: "session" as const,
+        projectId: project.id,
+        sessionId: `external_${grant.id}`,
+        provider: "external",
+      };
+      if (group === "runtime-logs" || action === "logs.read" || action === "logs.sources") {
+        const logAction = action.replace(/^logs\./, "");
+        const query = runtimeLogToolQuery(logAction, input, principal);
+        o.refreshLogSources();
+        return logAction === "read" ? o.runtimeLogs.read(query) : o.runtimeLogs.sources(query);
+      }
+      validateConversationTool(action, input);
+      if (action === "tools.list")
+        return {
+          environmentId: o.store.environmentId,
+          projectId: project.id,
+          tools: externalMcpCatalog("conversation", grant),
+        };
+      if (action === "sessions.list") {
+        const sessions = agentSessionRows((await o.projectSessions(project.id)).list);
+        const result = {
+          cwd: project.cwd,
+          sessions: await Promise.all(
+            sessions.map(async (session) => {
+              const locator = await o.sessionReference(session.id);
+              return {
+                ...session,
+                ...(locator ? localSessionLinkFields(locator, session.title) : {}),
+              };
+            }),
+          ),
+        };
+        if (!(await authorized())) throw new Error("External credential revoked.");
+        return result;
+      }
+      if (action === "sessions.read") {
+        // Use the shared host/desktop catalog to prove project membership before reading.
+        const sessions = (await o.projectSessions(project.id)).list;
+        if (!sessions.some((session) => session.id === input.sessionId))
+          throw new Error("Conversation is not in this project.");
+        const snapshot = await o.social.sessionIdentity(String(input.sessionId));
+        if (snapshot.projectId !== project.id)
+          throw new Error("Conversation is not in this project.");
+        const result = sessionConversationPage(
+          { ...snapshot.session, busy: snapshot.status === "running" },
+          input,
+          await o.sessionReference(snapshot.session.id),
+        );
+        if (!(await authorized())) throw new Error("External credential revoked.");
+        return result;
+      }
+      if (/^(notes|automations|inbox)\./.test(action)) {
+        // Automation defaults and native approval routing belong to an actual session.
+        if (
+          action === "automations.create" ||
+          action === "inbox.list" ||
+          ["inbox.comment", "inbox.review", "inbox.prAction"].includes(action)
+        )
+          throw new Error("A bycoda session and owner approval are required for this operation.");
+        return await o.conversationWorkspace.call(
+          action as Parameters<ConversationWorkspaceTools["call"]>[0],
+          input,
+          principal,
+          {} as Session,
+          authorized,
+        );
+      }
+      // UI, terminal, browser, device and task execution APIs are session-owned.
+      // Never fabricate a session to gain their runtime/approval context.
+      throw new Error(
+        "This tool requires an active bycoda session; external project tokens have no session context.",
+      );
+    });
+  }
+}
