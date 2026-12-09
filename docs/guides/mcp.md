@@ -16,8 +16,9 @@ again. If a browser callback cannot reach the local loopback listener, open **Pa
 inside the server details to finish sign-in manually.
 
 When OAuth sign-in completes or Hub server configuration changes, idle Claude and Codex sessions
-automatically reconnect on the next turn while preserving conversation history. Hub-managed
-servers also bridge into ACP agents through the Host `ext-mcp` stdio proxy when wired.
+automatically reconnect on the next turn while preserving conversation history. ACP agents
+receive Hub servers through the Host `ext-mcp` stdio proxy; see
+[Providers and delegated conversations](#providers-and-delegated-conversations).
 
 Each connection shows permission, verified readiness and activity separately.
 Configured or signed in does not mean verified ready. Current successful connection
@@ -66,9 +67,7 @@ memory and CPU, and the row states what applies now.
 
 Open a row and look under **Settings** to manage enablement, sign-in, saved credentials,
 session startup, server process sharing, editing and removal in one place.
-A session can also ask for the sign-in itself: the provider's page opens in the browser
-of the computer that owns the project, you finish it there, and the session then uses
-the server. The page stays valid for five minutes, also if you leave MCP settings.
+A session can also ask for the sign-in itself; see [Sign-in requests from sessions](#sign-in-requests-from-sessions).
 
 **Session startup** below the list applies to new sessions on the selected computer.
 **Start MCP servers** chooses **When needed** or **With every session** for
@@ -82,9 +81,9 @@ Claude Code, Codex and OpenCode use the Hub startup configuration for eligible
 servers. OpenCode v2 uses a private ACP process for conversations with session
 tool grants. A conversation that acquires grants after using the shared service
 must reopen its original provider session through private ACP.
-Other ACP clients can use the conversation gateway even when their adapters do
-not apply startup configuration. Pi and Oh My Pi can use the Host CLI when the
-hint lists it. Pi's native MCP discovery is disabled for bycoda's live Pi process.
+Other providers also receive Hub servers; see
+[Providers and delegated conversations](#providers-and-delegated-conversations).
+Pi's native MCP discovery is disabled for bycoda's live Pi process.
 Settings identifies providers that may still load native copies of imported servers.
 
 The chat's `/mcp` picker shows its Host's Hub inventory alongside provider
@@ -93,7 +92,7 @@ The Host still resolves the project and checks session permissions at call time.
 
 The session hint previews only connections available on demand, without starting
 them. The gateway distinguishes on-demand, wired and provider connections.
-Wired HTTP tool calls use the same write approval as on-demand calls. Gateway
+Wired and on-demand tool calls follow the same [tool approvals](#tool-approvals). Gateway
 results can include bounded structured data and PNG or JPEG images.
 The Host reuses an upstream HTTP session for requests on the same effective connection.
 It retires idle, expired or failed sessions and requests deletion when supported.
@@ -105,7 +104,7 @@ Coding sessions can manage MCP connections in their project through conversation
 - `mcp.apply` uses the listed connection name to import changed provider-file settings or forget a connection whose entry was removed.
 - `mcp.setEnabled` turns a connection on or off by its listed name.
 
-The desktop asks for approval for each connection change unless the session is in Full access mode. A user-scope change affects every project on that Host. Crew allowlists still apply. These actions are available to sessions only.
+The desktop asks for approval for each connection change unless the session is in Full access mode. A user-scope change affects every project on that Host. Crew allowlists still apply. These actions are available to sessions only; delegated conversations cannot use them.
 
 Settings > MCP opens in **Global** view. Choose a **Computer** to see its machine-wide
 provider configuration. The list starts on **This computer**. Switch to **Project**
@@ -217,9 +216,10 @@ while saving, the operation stops so you can inspect the file before retrying.
 An uncertain native replacement reports its retained recovery files; inspect the
 configuration before submitting the same change again.
 
-**External MCP access** is separate: its tokens allow another client to access
-bycoda's local Host. Creating one does not sign in to Cloudflare, Hostinger or any
-other outgoing MCP service.
+**External MCP access** is separate: it lets another client use bycoda's Host.
+Creating a token or approving a client does not sign in to Cloudflare, Hostinger or any
+other outgoing MCP service. Clients that support MCP OAuth need only the address; see
+[OAuth clients](#oauth-clients). Manual tokens keep working for clients without OAuth.
 
 Incoming tokens retain their project, tool groups, access modes and expiry.
 Select **MCP servers** to grant read access to the project's Hub. Register the
@@ -237,10 +237,115 @@ list visible. The issued secret remains a one-time display, never a history fiel
 
 MCP operation errors can be dismissed using the close control beside the message. Dismissing an error does not retry the operation.
 
+## Tool approvals
+
+Hub tool calls follow the conversation's permission mode. The same rules apply whether
+a session calls a server through the gateway, through a wired server or from an MCP App:
+
+- **Full access** never asks, neither in bycoda nor in the provider.
+- Tools the server marks read-only, and not destructive, run without asking in every
+  mode. bycoda trusts that mark only for servers added in bycoda and servers declared
+  only in your user-level provider files. A server declared in a project file such as
+  `.mcp.json`, `.cursor/mcp.json` or `.codex/config.toml`, or in Claude Code's local
+  project scope, asks even for its read-only tools. A tool first seen as a write keeps
+  asking for the rest of the conversation, even if the server later marks it read-only.
+  A read-only tool still receives its arguments, so it can send data to its server.
+- **Auto** skips the prompt only where the provider's own reviewer saw the call, which
+  means Claude Code in Auto. When Claude's reviewer wants a person, Claude asks you
+  itself. Other providers in Auto, and tool calls an MCP App makes, ask like Supervised.
+- **Supervised** and **Auto-accept edits** ask before every other tool.
+
+The prompt shows the server, the tool and its arguments with secrets removed; a prompt
+from a delegated conversation also names it. Approving allows that tool for the rest of
+the conversation, until the Host restarts. You see one prompt per call: providers do not
+ask again for a call bycoda gates. A call that needs approval fails when no bycoda
+desktop can show the prompt.
+
+## Providers and delegated conversations
+
+Every provider can use the Hub's servers. Claude Code, Codex and OpenCode load them from
+the Hub startup configuration. Cursor, Grok, Hermes, Antigravity and other ACP agents
+receive each server the Hub hosts for the session through the Host `ext-mcp` proxy,
+except a server the agent already loads from its own configuration. Pi and Oh My Pi have
+no MCP connection: they reach Hub servers through the Host CLI when the session hint
+lists it.
+
+Delegated conversations receive Hub servers too, limited to the servers their parent's
+running session loaded and to the crew allowlist. Advisors and chat-only subagents see
+and call only trusted read-only tools. A delegated conversation cannot sign in or change
+MCP connections, never runs MCP calls in a more permissive mode than its parent, and
+does not reuse approvals you gave the parent.
+
+## Sign-in requests from sessions
+
+A session that needs an MCP connection signed in asks your devices instead of opening a
+page itself. Every bycoda desktop connected to that Host shows **Sign in to** the server
+with the project, the conversation and when the request expires, and phones that receive
+approval notifications get a notification. The first device to choose **Sign in** takes
+the request and it closes on the others. **Dismiss** declines it everywhere; the session
+must then ask you before requesting it again.
+
+- On the desktop, the provider's page opens in that computer's browser and the sign-in
+  finishes there.
+- On the phone, sign in on the page that opens, then copy the final address that starts
+  with `http://127.0.0.1` (it does not load, which is expected) and paste it into bycoda.
+- If nobody takes the request within about 20 seconds and you are using the bycoda
+  desktop app on the Host computer, the page opens in that computer's browser instead.
+
+The Host keeps the login for the session's project. Neither the session nor the
+notification receives the address or a credential. A request stays open for five minutes.
+
+## OAuth clients
+
+MCP clients that support OAuth need only the Host's local `/mcp` address. The client
+registers itself and its browser shows a six-character match code. In **External MCP
+access**, the request appears under **Connection requests** with the name the client
+chose, which bycoda cannot verify, and the address it returns to. Choose the project, the
+access and how many days it lasts, type the match code and approve. You can answer on the
+phone instead; the first answer counts. A request expires after two minutes, and three
+wrong codes deny it.
+
+Approved clients appear in the token list as **OAuth client** with their project, access
+and expiry. Choose **Revoke** to end a client's access. The client renews its short-lived
+token on its own until the access you chose expires. For clients on other computers, see
+[Remote MCP access](#remote-mcp-access).
+
+## Remote MCP access
+
+**Remote MCP access** in External MCP access lets MCP clients on other computers connect
+through this computer's public tunnel. It is off by default. Turn it on, start a public
+tunnel in Connections if none is running, and choose **Copy public MCP address** to give
+the client its `https://…/mcp` address. Remote clients must sign in with OAuth and your
+match-code approval; tokens created in Settings work only on this computer. Remote
+clients have lower request limits. Turning the switch off refuses their next request.
+
+## Memory limit
+
+Each local server process the Hub runs may use up to 2 GiB of memory, counted across its
+whole process tree, so a server started through `npx`, `uvx` or a Windows `cmd` launcher
+is measured together with the processes it starts. A server that stays over the limit on
+two consecutive checks is stopped: calls in progress fail with the reason, and the server
+starts again on its next call. A single short spike does not stop it. The server's
+details in Settings show **Stopped for using** the measured amount, the limit and the time.
+
 ## Interactive tool cards
 
-Tools connected through the Hub can show interactive MCP App cards in desktop chat
-when they provide a self-contained HTML view. Selecting a user in a directory card,
-for example, can suggest a follow-up message. Bycoda shows the server and the message
-before sending. Choose **Confirm** to send it in the same conversation or **Cancel**
-to dismiss it. Any message you were already drafting stays in the composer.
+Tools connected through the Hub can show interactive MCP App cards in chat on the
+desktop and the phone when they provide a self-contained HTML view. A view can:
+
+- call tools of its own server that are offered to apps. These calls follow
+  [tool approvals](#tool-approvals). When one needs approval, bycoda asks outside the
+  view; approving allows that tool for the rest of the conversation.
+- read its own server's `ui://` resources.
+- leave up to 16 KiB of context for the model. The next turn receives it marked as the
+  app's data, not your words. A Host restart drops context no turn has used yet.
+- open `http` and `https` links in your browser; on the desktop only right after you
+  used the view.
+- switch between inline and full screen. The view follows bycoda's theme and language.
+- suggest a follow-up message. Selecting a user in a directory card, for example, can
+  suggest one. Bycoda shows the server and the message before sending. Choose
+  **Confirm** to send it in the same conversation or **Cancel** to dismiss it. Any
+  message you were already drafting stays in the composer.
+
+On the phone a card runs when the computer supports it; with an older computer it stays
+a static preview. Tool approvals and message confirmations appear in a dialog.

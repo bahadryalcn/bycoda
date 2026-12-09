@@ -668,8 +668,12 @@ sends it, writing only to the main agent. Its answer arrives as an Advisor compl
 the Host does not respond for a turn, the conversation says the advisor is off for
 that message instead of failing silently.
 
-A delegated child starts only bycoda's own tools (Claude with strict MCP config, Codex with
-the owner's other MCP servers disabled for that thread; no config file is changed) and gets
+A delegated child starts bycoda's own tools plus the Hub MCP servers its parent's running
+session loaded, narrowed by any crew allowlist. Other MCP servers stay off (Claude with
+strict MCP config, Codex with the owner's other MCP servers disabled for
+that thread; no config file is changed). Advisors and chat-only children get only trusted
+read-only Hub tools, and no child can sign in or change MCP connections; see
+[MCP connections](mcp.md#providers-and-delegated-conversations). The child gets
 a short bycoda hint without the owner's persona. Normal subagents use the parent project's
 folder or worktree and its runtime permissions. Omit `files` or set `files: true` for a
 normal session. When tools are unnecessary or unavailable, give the child enough context
@@ -914,9 +918,10 @@ its untrusted tool definitions. A connection pinned in Settings loads with the
 next session, where its native tools are available. Provider-only connections
 use the provider's own sign-in. Crew and delegation permissions scope the results.
 
-External MCP tool calls in a supervised conversation need owner approval, including
-tools the server marks read-only. The approval shows the server, the tool and its
-arguments with secrets removed.
+External MCP tool calls follow the conversation's permission mode
+([tool approvals](mcp.md#tool-approvals)). Trusted read-only tools run in every mode; a
+server a project file declares asks even for tools it marks read-only. The approval shows
+the server, the tool and its arguments with secrets removed.
 An approval holds for that tool for the rest of the conversation, and is dropped on
 restart. A session with Host-verified full access skips the prompt; a headless session
 with no desktop to ask is denied. A revoked session cannot use an approval given
