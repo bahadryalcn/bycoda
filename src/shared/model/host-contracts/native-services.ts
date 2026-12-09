@@ -170,6 +170,8 @@ export const NATIVE_SERVICES_RPC_SCHEMAS = {
         "browser.frame",
         "browser.resize",
         "browser.input",
+        "browser.dialog",
+        "browser.appearance",
         "browser.close",
         "browser.operation.status",
       ]),

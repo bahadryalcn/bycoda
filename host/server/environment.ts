@@ -20,7 +20,10 @@ import type { ServerBindings } from "./bindings";
 import { GROUP_LOCK_REMOTE_CAPABILITY } from "../../src/shared/model/host-contracts/group-lock";
 import { SESSION_BRANCH_CAPABILITY } from "../../src/shared/model/host-contracts/session-branch";
 import { DECISION_INSTALL_CAPABILITY } from "../../src/shared/model/host-contracts/decision-models";
-import { DEVICE_VIEWER_CAPABILITY } from "../../src/shared/model/host-contracts/native-devices";
+import {
+  DEVICE_SOURCES_SSH_CAPABILITY,
+  DEVICE_VIEWER_CAPABILITY,
+} from "../../src/shared/model/host-contracts/native-devices";
 import { DELEGATION_MESSAGES_STREAM } from "../../src/shared/model/host-contracts/delegation";
 import { HOST_USAGE_ROWS } from "../../src/shared/model/host-contracts/usage-rows";
 import {
@@ -438,6 +441,15 @@ export function createEnvironmentRuntime(
         "conversation.tools",
         "runtime.logs.monitors",
         "browser.annotation",
+        "browser.input.v2",
+        "browser.dialog.v1",
+        "browser.wait.v1",
+        "browser.appearance.v1",
+        "browser.evaluate.v1",
+        "browser.settings.v1",
+        "devices.actions.v2",
+        "devices.recording.v1",
+        DEVICE_SOURCES_SSH_CAPABILITY,
         "dev.servers",
         "dev.servers.private-access",
         "dev.servers.tunnel.v1",

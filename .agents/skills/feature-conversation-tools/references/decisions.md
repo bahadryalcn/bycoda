@@ -117,7 +117,8 @@ Recorded decision: Settings > Tools > Devices adds **Use devices** (desktop pref
 that hides the Devices tool), **Agents can use devices** (the local Host's `agentDevices`
 setting; the Host refuses agent and assistant `devices.*` calls while it is off) and
 **Device sources** built on saved bycoda machines. Sources need bycoda Host on the
-other computer; direct SSH device hosts without a Host were left out of scope.
+other computer; direct SSH device hosts without a Host were left out of scope
+(reversed 2026-12-09, see "SSH device sources without a Host").
 
 ## Headless page checks
 
@@ -132,7 +133,8 @@ Recorded decision: `headless.page` and `headless.close` are their own `headless`
 outside `browser.*` leases and routing. The choice between them and the shared browser
 lives in the tool descriptions, not in the bykit runtime hint. The shared browser's
 annotation tools still state that arbitrary scripts and selectors cannot be executed;
-that remains true for the shared browser. `headless.page` does run caller scripts and
+that remains true for the annotation tools, but the shared browser itself can run page
+scripts since 2026-12-09 (see "Agent page scripts"). `headless.page` does run caller scripts and
 selectors, but only in bykit's own isolated headless profile, which holds none of the
 owner's cookies or logins.
 
@@ -234,3 +236,34 @@ sender's limit still applies to runtime mode and extra folders. The Host checks
 desktop visibility again before queueing, steering or creating a conversation.
 An unavailable directory closes cross-project access. Existing owner review for
 messages above the sender's authority identifies the destination project.
+
+## Agent page scripts (2026-12-09)
+
+Owner request, 2026-12-09, original Turkish:
+
+> tamam bunları subagentlar ile yapmaya başla ayrı bir worktree de fable danışmanın olsun. hepsini aynı anda bile yapabilirsin subagentlar ile.
+
+Owner scope answer, 2026-12-09 (translated): both items are included ("İkisi de dahil").
+
+Recorded decision: this changes the 2026-11-28 "Headless page checks" statement that
+arbitrary scripts cannot run on the shared browser. `browser.evaluate` runs one
+expression in the shared browser's page, but only for an agent conversation (never the
+owner RPC, a Room or voice), only while the owner switch **Agents can run page
+scripts** is on, and only on a page opened with the isolated profile, whatever its
+address, so a script never sees imported cookies or sign-ins. The switch is off by
+default and is stored with the browser profile settings; only the owner writes it.
+Results are capped at 64 KiB and a script past 15 s disposes the page. Annotation tools
+still cannot run scripts or selectors.
+
+## SSH device sources without a Host (2026-12-09)
+
+Same owner request and scope answer as "Agent page scripts" above.
+
+Recorded decision: this reverses the 2026-11-25 "Device settings" note that left direct
+SSH device hosts out of scope. A saved SSH server without bycoda Host becomes a device
+source: this computer's Host runs the same `DeviceHost` code in a runner on the server
+over one ssh session, with strict host-key checking, no prompt and no port forward.
+Endpoints come from the desktop and live in the Host's memory only, and only this
+computer's desktop manages sources. `machines.list` now serves these machines from the
+Host as `sshDevices`, and `devices.*` calls naming one are handled by this Host instead
+of being relayed to the desktop. Rooms, voice and device recording stay local.

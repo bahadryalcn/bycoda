@@ -14,7 +14,7 @@ the bycoda app skill owns tool usage, never granting operation authority here.
 
 - UI/presentation: `src/features/host-tools/`, through SessionHostTools and ToolsWorkspace; `src/features/devices/` owns device inspection and capture.
 - Target/transport: `src/features/connections/model/`, through hostFeatureClient; `src/integrations/harness/core/` supplies workflow/runtime guidance.
-- Host: `host/conversation/`, through tool-management and conversation-tools; domain owners remain in `host/browser/`, `host/devices/` and `host/dev-servers/`; `host/headless/` owns the bykit `headless.*` page tools. Secret requests, storage and `secrets.run` belong to `host/secrets/`.
+- Host: `host/conversation/`, through tool-management and conversation-tools; domain owners remain in `host/browser/`, `host/devices/` (`ssh/` serves SSH device sources; recording in `device-recording.ts`) and `host/dev-servers/`; `host/headless/` owns the bykit `headless.*` page tools. Secret requests, storage and `secrets.run` belong to `host/secrets/`.
 - Native: `src-tauri/src/` owns configured detached windows and remote delivery; inspect corresponding `mobile/` routes independently.
 
 ## Workflow
@@ -31,6 +31,8 @@ the bycoda app skill owns tool usage, never granting operation authority here.
 - Browser/device input needs exact lease ownership and capability checks. The visible desktop Browser and Devices panels acquire available control for the selected page or running device. Passive capture and draft restoration carry no lease. Annotations retain their exact captured frame and target.
 - Browser frames require the matching conversation scope, not a control lease. Captures never acquire or renew control; mutations and annotations retain active lease checks.
 - Devices retain protocol/device-bound admission, expiry/revocation, competing controllers, stale-node rejection, coordinate proof and entered text across platform limitations.
+- Uploads and `browser.evaluate` are agent-only (not owner RPC, Room or voice); evaluate needs the owner switch and the isolated profile. Dialogs are held only for a holder that can answer.
+- SSH device sources are managed from this computer's desktop only; device recording stays on this Host.
 - Unknown project listeners remain visible. Logs/samples stay bounded; process effects retain review/confirmation and truthful partial results. Unknown shutdown is not success.
 - Pending/error/cancellation stay at initiating controls. Target generations and cleanup fence delayed results across navigation/close; native/mobile keep their own acceptance contracts.
 - Discovery transport/domain filters, schema/service bounds and cursor/default recovery stay aligned; validation identifies fields/types/bounds without echoing caller input.

@@ -1,9 +1,19 @@
 /** @vitest-environment jsdom */
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { SharedBrowser, type BrowserLoader } from "./shared-browser";
 import { readBrowserPage } from "./browser-read";
 
-type Item = { selector: string; role: string; name: string; value?: string; disabled?: boolean };
+type Item = {
+  selector: string;
+  role: string;
+  name: string;
+  value?: string;
+  disabled?: boolean;
+  inputType?: "file";
+};
 type Listener = (frame: { parentFrame(): null }) => void;
 
 function fixture(text = "hello world", items: Item[] = []) {
@@ -16,12 +26,22 @@ function fixture(text = "hello world", items: Item[] = []) {
     }),
     url: () => state.url,
     screenshot: vi.fn(async () => Buffer.from("frame")),
-    on: (_event: string, listener: Listener) => listeners.push(listener),
+    on: (event: string, listener: Listener) =>
+      event === "framenavigated" && listeners.push(listener),
     off: vi.fn(),
     evaluate: vi.fn(async (_fn: unknown, arg: { selector?: string; maxElements: number }) => {
       if (arg.selector !== undefined) {
         const found = state.items.find((item) => item.selector === arg.selector);
-        return { element: found ? { role: found.role, name: found.name } : null };
+        return {
+          element: found
+            ? {
+                role: found.role,
+                name: found.name,
+                ...(found.inputType ? { inputType: found.inputType } : {}),
+                ...(found.disabled ? { disabled: true } : {}),
+              }
+            : null,
+        };
       }
       return {
         title: "Title",
@@ -30,8 +50,33 @@ function fixture(text = "hello world", items: Item[] = []) {
       };
     }),
     locator: (selector: string) => ({
-      click: vi.fn(async () => void state.acted.push(`click:${selector}`)),
+      click: vi.fn(
+        async (options?: { button?: string }) =>
+          void state.acted.push(
+            `${options?.button === "right" ? "rightClick" : "click"}:${selector}`,
+          ),
+      ),
+      dblclick: vi.fn(async () => void state.acted.push(`doubleClick:${selector}`)),
+      hover: vi.fn(async () => void state.acted.push(`hover:${selector}`)),
       fill: vi.fn(async (value: string) => void state.acted.push(`fill:${selector}:${value}`)),
+      selectOption: vi.fn(async (values: string[]) => {
+        state.acted.push(`select:${selector}:${values.join("|")}`);
+        return values.map((value) => `v-${value}`);
+      }),
+      setChecked: vi.fn(
+        async (checked: boolean) => void state.acted.push(`check:${selector}:${checked}`),
+      ),
+      setInputFiles: vi.fn(
+        async (files: { name: string; mimeType: string; buffer: Buffer }[]) =>
+          void state.acted.push(
+            `upload:${selector}:${files.map((file) => `${file.name}=${file.buffer.toString()}`).join("|")}`,
+          ),
+      ),
+      dragTo: vi.fn(
+        async (target: { selector: string }) =>
+          void state.acted.push(`drag:${selector}>${target.selector}`),
+      ),
+      selector,
     }),
     mouse: { click: vi.fn(), wheel: vi.fn() },
     keyboard: { type: vi.fn(), press: vi.fn() },
@@ -122,7 +167,7 @@ it("acts on the element a ref names and requires the lease", async () => {
   expect(f.page.mouse.click).not.toHaveBeenCalled();
   await expect(input({ leaseId: "wrong", kind: "click", ref: "e1" })).rejects.toThrow("Claim");
   await expect(input({ kind: "key", ref: "e1", key: "Tab" })).rejects.toThrow(
-    "only click and text",
+    "does not accept an element ref",
   );
 });
 
@@ -163,4 +208,111 @@ it("describes visible interactive elements without exposing passwords", () => {
   ]);
   const again = readBrowserPage({ selector: result.elements[0].selector, maxElements: 1 });
   expect(again).toEqual({ element: { role: "button", name: "Go" } });
+});
+
+const FORM = [
+  { selector: "S1", role: "button", name: "Menu" },
+  { selector: "S2", role: "combobox", name: "Country" },
+  { selector: "S3", role: "checkbox", name: "Agree" },
+  { selector: "S4", role: "textbox", name: "Avatar", inputType: "file" as const },
+  { selector: "S5", role: "button", name: "Drop zone" },
+  { selector: "S6", role: "button", name: "Off", disabled: true },
+];
+
+it("acts on refs with hover, double click, right click, select, check and drag", async () => {
+  const f = fixture("t", FORM);
+  const params = await open(f);
+  await f.browser.dispatchForSession("browser.read", params, "agent");
+  const input = (extra: Record<string, unknown>) =>
+    f.browser.dispatchForSession("browser.input", { ...params, ...extra }, "agent");
+  await input({ kind: "hover", ref: "e1" });
+  await input({ kind: "doubleClick", ref: "e1" });
+  await input({ kind: "rightClick", ref: "e1" });
+  const selected = await input({ kind: "select", ref: "e2", values: ["de", "fr"] });
+  await input({ kind: "check", ref: "e3", checked: false });
+  await input({ kind: "drag", ref: "e1", targetRef: "e5" });
+  expect(f.state.acted).toEqual([
+    "hover:S1",
+    "doubleClick:S1",
+    "rightClick:S1",
+    "select:S2:de|fr",
+    "check:S3:false",
+    "drag:S1>S5",
+  ]);
+  expect(selected).toMatchObject({ selected: ["v-de", "v-fr"] });
+  expect(f.page.mouse.click).not.toHaveBeenCalled();
+});
+
+it("validates select, check and drag input before touching the page", async () => {
+  const f = fixture("t", FORM);
+  const params = await open(f);
+  await f.browser.dispatchForSession("browser.read", params, "agent");
+  const input = (extra: Record<string, unknown>) =>
+    f.browser.dispatchForSession("browser.input", { ...params, ...extra }, "agent");
+  for (const values of [undefined, [], "de", [""], ["a".repeat(201)], Array(21).fill("a"), [1]])
+    await expect(input({ kind: "select", ref: "e2", values })).rejects.toThrow("select needs");
+  await expect(input({ kind: "check", ref: "e3" })).rejects.toThrow("check needs");
+  await expect(input({ kind: "check", ref: "e3", checked: "yes" })).rejects.toThrow("check needs");
+  await expect(input({ kind: "drag", ref: "e1" })).rejects.toThrow("targetRef");
+  await expect(input({ kind: "drag", ref: "e1", targetRef: "e1" })).rejects.toThrow("targetRef");
+  await expect(input({ kind: "drag", ref: "e1", targetRef: "e99" })).rejects.toThrow(
+    "The page changed; call browser.read again.",
+  );
+  await expect(input({ kind: "hover", ref: "e6" })).rejects.toThrow("disabled");
+  await expect(input({ kind: "hover", ref: "e1", x: 1, y: 1 })).rejects.toThrow("not both");
+  expect(f.state.acted).toEqual([]);
+});
+
+it("lists a hidden file input with its type and never its value", () => {
+  document.body.innerHTML =
+    '<button>Go</button><input type="file" aria-label="Avatar" style="display:none">';
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
+    width: 0,
+    height: 0,
+  } as DOMRect);
+  const result = readBrowserPage({ maxElements: 200 }) as {
+    elements: { selector: string; name: string; inputType?: string; value?: string }[];
+  };
+  expect(result.elements.map(({ name, inputType, value }) => ({ name, inputType, value }))).toEqual(
+    [{ name: "Avatar", inputType: "file", value: undefined }],
+  );
+  const selector = result.elements[0].selector;
+  expect(readBrowserPage({ selector, maxElements: 1 })).toEqual({ element: null });
+  expect(readBrowserPage({ selector, maxElements: 1, allowHidden: true })).toEqual({
+    element: { role: "textbox", name: "Avatar", inputType: "file" },
+  });
+  // Only file inputs are exempt from the visibility check.
+  expect(readBrowserPage({ selector: "button", maxElements: 1, allowHidden: true })).toEqual({
+    element: null,
+  });
+});
+
+it("uploads Host-read file buffers to a file input inside the conversation root", async () => {
+  const root = await mkdtemp(join(tmpdir(), "bycoda-upload-read-"));
+  try {
+    await writeFile(join(root, "a.txt"), "alpha");
+    const f = fixture("t", FORM);
+    const params = await open(f);
+    await f.browser.dispatchForSession("browser.read", params, "agent");
+    const upload = (extra: Record<string, unknown>) =>
+      f.browser.dispatchForSession(
+        "browser.input",
+        { ...params, kind: "upload", ref: "e4", paths: [join(root, "a.txt")], ...extra },
+        "agent",
+      );
+    // Without a Host-injected root nothing is uploaded, whatever the caller sends.
+    await expect(upload({})).rejects.toThrow("BROWSER_UPLOAD_PATH");
+    await expect(upload({ uploadRoot: root })).resolves.toBeDefined();
+    expect(f.state.acted).toEqual(["upload:S4:a.txt=alpha"]);
+    // The element is revalidated even while hidden.
+    expect(f.page.evaluate).toHaveBeenLastCalledWith(
+      expect.any(Function),
+      expect.objectContaining({ selector: "S4", allowHidden: true }),
+    );
+    await expect(upload({ uploadRoot: root, ref: "e1" })).rejects.toThrow("input[type=file]");
+    await expect(upload({ uploadRoot: root, ref: undefined })).rejects.toThrow("needs a ref");
+    expect(f.state.acted).toHaveLength(1);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

@@ -6,11 +6,16 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { BrowserPanel } from "./BrowserPanel";
 import { toolPreferences } from "./model/toolPreferences";
 import { LocalBrowserSurface } from "./ui/LocalBrowserSurface";
-import { hostFeatureRequest, hostToolRequest } from "../connections/model/hostFeatureClient";
+import {
+  hostFeatureRequest,
+  hostToolRequest,
+  hostToolSupports,
+} from "../connections/model/hostFeatureClient";
 
 vi.mock("../connections/model/hostFeatureClient", () => ({
   hostFeatureRequest: vi.fn(),
   hostToolRequest: vi.fn(),
+  hostToolSupports: vi.fn().mockResolvedValue(false),
   openBrowserFrameStream: vi.fn().mockRejectedValue(new Error("Binary frames unavailable")),
 }));
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
@@ -38,6 +43,7 @@ beforeEach(() => {
   vi.setSystemTime(1_000_000);
   vi.mocked(hostFeatureRequest).mockReset();
   vi.mocked(hostToolRequest).mockReset();
+  vi.mocked(hostToolSupports).mockReset().mockResolvedValue(false);
   vi.mocked(isTauri).mockReset().mockReturnValue(false);
   vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
   container = document.createElement("div");
@@ -345,6 +351,181 @@ afterEach(() => {
   container.remove();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+const dialogSnapshot = (extra: Record<string, unknown> = {}) => ({
+  open: true,
+  controlling: true,
+  url: "https://example.test",
+  leaseId: "lease",
+  documentId: "doc",
+  navigationId: "doc",
+  viewport: { width: 1280, height: 720 },
+  ...extra,
+});
+
+it("claims with dialogs and answers a pending page dialog with the panel lease", async () => {
+  vi.mocked(hostToolSupports).mockImplementation(
+    async (_cwd, _target, capability) => capability === "browser.dialog.v1",
+  );
+  let dialog: unknown = { id: "d1", type: "prompt", message: "Your name?", defaultValue: "guest" };
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
+    if (method === "browser.dialog") dialog = null;
+    return dialogSnapshot({ dialog });
+  });
+  await act(async () =>
+    root.render(
+      createElement(BrowserPanel, { cwd: "/project", initialUrl: "https://example.test" }),
+    ),
+  );
+  expect(hostFeatureRequest).toHaveBeenCalledWith(
+    "/project",
+    "browser.shared",
+    "browser.claim",
+    expect.objectContaining({ dialogs: true }),
+  );
+  expect(container.textContent).toContain("Your name?");
+  expect(
+    container.querySelector<HTMLInputElement>('input[aria-label="Page dialog reply"]')?.value,
+  ).toBe("guest");
+  await act(async () => button("Accept").click());
+  expect(hostFeatureRequest).toHaveBeenCalledWith(
+    "/project",
+    "browser.shared",
+    "browser.dialog",
+    expect.objectContaining({
+      dialogId: "d1",
+      accept: true,
+      promptText: "guest",
+      leaseId: "lease",
+    }),
+  );
+  expect(container.textContent).not.toContain("Your name?");
+});
+
+it("dismisses a confirm dialog without prompt text", async () => {
+  vi.mocked(hostToolSupports).mockResolvedValue(true);
+  let dialog: unknown = { id: "d2", type: "confirm", message: "Delete it?" };
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
+    if (method === "browser.dialog") dialog = null;
+    return dialogSnapshot({ dialog });
+  });
+  await act(async () => root.render(createElement(BrowserPanel, { cwd: "/project" })));
+  await act(async () => vi.advanceTimersByTimeAsync(280));
+  expect(container.querySelector('input[aria-label="Page dialog reply"]')).toBeNull();
+  await act(async () => button("Dismiss").click());
+  const call = vi
+    .mocked(hostFeatureRequest)
+    .mock.calls.find((entry) => entry[2] === "browser.dialog");
+  expect(call?.[3]).toEqual(expect.objectContaining({ dialogId: "d2", accept: false }));
+  expect(call?.[3]).not.toHaveProperty("promptText");
+});
+
+const frameAnswer = (method: string, extra: Record<string, unknown>) => ({
+  ...dialogSnapshot(extra),
+  ...(method === "browser.frame"
+    ? { data: "YWJj", mimeType: "image/jpeg", width: 800, height: 600 }
+    : {}),
+});
+const mockedImage = () => {
+  const image = container.querySelector("img")!;
+  vi.spyOn(image, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 800,
+    height: 600,
+  } as DOMRect);
+  return image;
+};
+const inputCalls = () =>
+  vi.mocked(hostFeatureRequest).mock.calls.filter((call) => call[2] === "browser.input");
+
+it("sends no page input while a dialog is pending and keeps input usable once it is answered", async () => {
+  vi.mocked(hostToolSupports).mockImplementation(
+    async (_cwd, _target, capability) => capability === "browser.dialog.v1",
+  );
+  let dialog: unknown = { id: "d4", type: "alert", message: "Saved!" };
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
+    if (method === "browser.dialog") dialog = null;
+    return frameAnswer(method, { dialog });
+  });
+  await act(async () =>
+    root.render(createElement(BrowserPanel, { cwd: "/project", sessionId: "dialog-lock" })),
+  );
+  expect(container.textContent).toContain("Saved!");
+  const image = mockedImage();
+  await act(async () => image.click());
+  expect(inputCalls()).toHaveLength(0);
+  expect((button("Back") as HTMLButtonElement | undefined)?.disabled ?? true).toBe(true);
+  await act(async () => button("Accept").click());
+  await act(async () => image.click());
+  expect(inputCalls().length).toBeGreaterThan(0);
+});
+
+it("does not block page input when the Host refuses an input because a dialog is pending", async () => {
+  let inputs = 0;
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
+    if (method === "browser.input" && ++inputs === 1)
+      throw new Error("BROWSER_DIALOG_PENDING: Answer the page dialog first.");
+    return frameAnswer(method, {});
+  });
+  await act(async () =>
+    root.render(createElement(BrowserPanel, { cwd: "/project", sessionId: "dialog-refused" })),
+  );
+  const image = mockedImage();
+  await act(async () => image.click());
+  await act(async () => vi.advanceTimersByTimeAsync(500));
+  expect(container.textContent).not.toContain("BROWSER_DIALOG_PENDING");
+  await act(async () => image.click());
+  expect(inputs).toBeGreaterThan(1);
+});
+
+it("keeps the older behavior when the Host does not advertise dialogs or appearance", async () => {
+  vi.mocked(hostFeatureRequest).mockImplementation(async () =>
+    dialogSnapshot({
+      colorScheme: "dark",
+      dialog: { id: "d3", type: "alert", message: "Hello" },
+    }),
+  );
+  await act(async () =>
+    root.render(
+      createElement(BrowserPanel, { cwd: "/project", initialUrl: "https://example.test" }),
+    ),
+  );
+  const claim = vi
+    .mocked(hostFeatureRequest)
+    .mock.calls.find((entry) => entry[2] === "browser.claim");
+  expect(claim?.[3]).not.toHaveProperty("dialogs");
+  expect(container.textContent).not.toContain("Hello");
+  await act(async () => button("Browser viewport").click());
+  expect(document.body.querySelector('[aria-label="Page appearance"]')).toBeNull();
+});
+
+it("sets the page color scheme from the viewport menu and shows the Host value", async () => {
+  vi.mocked(hostToolSupports).mockImplementation(
+    async (_cwd, _target, capability) => capability === "browser.appearance.v1",
+  );
+  let colorScheme = "system";
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method, params) => {
+    if (method === "browser.appearance") colorScheme = String(params?.colorScheme);
+    return dialogSnapshot({ colorScheme });
+  });
+  await act(async () => root.render(createElement(BrowserPanel, { cwd: "/project" })));
+  await act(async () => button("Browser viewport").click());
+  const dark = [...document.body.querySelectorAll<HTMLElement>('[role="radio"], button')].find(
+    (node) => node.textContent === "Dark",
+  )!;
+  await act(async () => dark.click());
+  expect(hostFeatureRequest).toHaveBeenCalledWith(
+    "/project",
+    "browser.shared",
+    "browser.appearance",
+    expect.objectContaining({ colorScheme: "dark", leaseId: "lease" }),
+  );
+  const checked = [
+    ...document.body.querySelectorAll<HTMLElement>('[aria-label="Page appearance"] [role="radio"]'),
+  ].find((node) => node.getAttribute("aria-checked") === "true");
+  expect(checked?.textContent).toBe("Dark");
 });
 
 it("retains the last frame while an input's replacement frame is delayed", async () => {

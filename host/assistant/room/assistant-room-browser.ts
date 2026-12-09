@@ -23,6 +23,9 @@ const actions = new Set([
   "browser.resize",
   "browser.preview",
   "browser.input",
+  "browser.dialog",
+  "browser.wait",
+  "browser.appearance",
   "browser.close",
   "browser.operation.status",
 ]);
@@ -69,6 +72,9 @@ export function createRoomBrowserTools(ports: {
         ].some((key) => Object.hasOwn(input, key))
       )
         throw new Error("A real qualified Room browser source is required.");
+      // Files and page scripts belong to agent conversations; a Room never reads project files into a page.
+      if (action === "browser.input" && input.kind === "upload")
+        throw new Error("File uploads are unavailable in a Room.");
       const credential = createHash("sha256")
         .update(
           JSON.stringify([

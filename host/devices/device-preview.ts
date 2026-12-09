@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { DeviceEffectContext, DeviceHost } from "./device-host";
+import type { DeviceEffectContext, DeviceHostSurface } from "./device-host";
 import type {
   DevicePreviewInput as PreviewInput,
   DevicePreviewStage as Stage,
@@ -24,7 +24,7 @@ export class DevicePreviews {
   private settledAt = new Map<string, number>();
   private retired = new RetiredRequestFence();
   constructor(
-    private host: DeviceHost,
+    private host: DeviceHostSurface,
     private manifest = expoManifest,
     private readonly outsideScope: <T>(action: () => T) => T = (action) => action(),
     private readonly now: () => number = () => performance.now(),

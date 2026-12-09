@@ -116,3 +116,47 @@ describe("pointer cursor", () => {
     );
   });
 });
+
+describe("coordinate hover and extra clicks", () => {
+  it("double and right clicks pass the click count and button to the mouse", async () => {
+    const page = fakePage();
+    await applyBrowserInput(page, { kind: "doubleClick", x: 10, y: 20 }, viewport);
+    await applyBrowserInput(page, { kind: "rightClick", x: 11, y: 21 }, viewport);
+    expect(page.mouse.click.mock.calls).toEqual([
+      [10, 20, { clickCount: 2 }],
+      [11, 21, { button: "right" }],
+    ]);
+    for (const kind of ["doubleClick", "rightClick"])
+      await expect(applyBrowserInput(page, { kind, x: 1280, y: 0 }, viewport)).rejects.toThrow(
+        "Invalid click position",
+      );
+    expect(page.mouse.click).toHaveBeenCalledTimes(2);
+  });
+
+  it("hover moves the pointer without pressing and reports the cursor", async () => {
+    const page = { ...fakePage(), evaluate: vi.fn(async () => "pointer" as unknown) };
+    expect(await applyBrowserInput(page as never, { kind: "hover", x: 7, y: 8 }, viewport)).toBe(
+      "pointer",
+    );
+    expect(page.mouse.move).toHaveBeenCalledWith(7, 8);
+    expect(page.mouse.down).not.toHaveBeenCalled();
+    expect(page.mouse.click).not.toHaveBeenCalled();
+    await expect(
+      applyBrowserInput(page as never, { kind: "hover", x: -1, y: 8 }, viewport),
+    ).rejects.toThrow("Invalid hover position");
+    const { move: _move, ...mouse } = page.mouse;
+    await expect(
+      applyBrowserInput({ ...page, mouse } as never, { kind: "hover", x: 1, y: 1 }, viewport),
+    ).rejects.toThrow("Pointer input is unavailable");
+  });
+
+  it("element-only kinds need a ref and are never run at coordinates", async () => {
+    const page = fakePage();
+    for (const kind of ["select", "check", "upload", "drag"])
+      await expect(
+        applyBrowserInput(page, { kind, x: 5, y: 5, values: ["a"], paths: ["/a"] }, viewport),
+      ).rejects.toThrow("Unsupported browser input");
+    expect(page.mouse.click).not.toHaveBeenCalled();
+    expect(page.mouse.move).not.toHaveBeenCalled();
+  });
+});

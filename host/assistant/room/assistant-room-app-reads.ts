@@ -1,6 +1,6 @@
 import { pageConversationListResult } from "../../conversation/conversation-list-page";
 import type { ConversationProjectTools } from "../../conversation/conversation-project-tools";
-import type { DeviceHost } from "../../devices/device-host";
+import type { DeviceHostSurface } from "../../devices/device-host";
 import type { RuntimeLogMonitors } from "../../execution/runtime-log-monitors";
 import { readHarnessSkill, searchHarnessSkills } from "../../skills/harness-skills";
 import type { AssistantThreadPrincipal } from "../../sessions/session-authority";
@@ -21,7 +21,7 @@ export const isRoomAppRead = (action: string) => ACTIONS.has(action);
 
 export type RoomAppReadPorts = {
   projects: Pick<ConversationProjectTools, "call">;
-  devices: Pick<DeviceHost, "list">;
+  devices: Pick<DeviceHostSurface, "list">;
   monitors: Pick<RuntimeLogMonitors, "list">;
 };
 
@@ -66,7 +66,7 @@ export async function callRoomAppRead(
 
 /** Simulators and emulators on this Host; a connected machine needs a focused session. */
 export async function listHostDevices(
-  devices: Pick<DeviceHost, "list">,
+  devices: Pick<DeviceHostSurface, "list">,
   input: Record<string, unknown>,
   authorized: () => Promise<boolean>,
 ) {

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import {
+  DEVICE_HUB_VERSION,
   DeviceTouchSchema,
   type DeviceTouch,
 } from "../../src/shared/model/host-contracts/native-devices";
@@ -14,8 +15,9 @@ import {
 } from "./device-authority";
 import { deviceCommand } from "./device-process";
 
-// The packet layout and control-only launch below were read from this exact release.
-const PINNED_HUB_VERSION = "0.12.0";
+// The packet layout and control-only launch below were read from release 0.12.0 and checked
+// against the pinned release: its scrcpy wire code differs only by omitting default server options.
+const PINNED_HUB_VERSION = DEVICE_HUB_VERSION;
 const SERIAL = /^[A-Za-z0-9_.:-]{1,200}$/;
 const POINTER_ID = 0n;
 const ACTION = { down: 0, up: 1, move: 2, cancel: 3 } as const;
