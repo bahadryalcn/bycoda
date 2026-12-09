@@ -84,19 +84,39 @@ export function HarnessIcon({
       </MonoIcon>
     );
   }
-  // An <img> cannot inherit currentColor, so these single-colour marks are painted through a mask.
-  if (harness === "hermes" || harness === "acp") {
-    const mask = harness === "hermes" ? hermes : acp;
+  if (harness === "acp") {
+    return (
+      <svg
+        viewBox="0 0 32 32"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+        className={`block ${className}`}
+      >
+        <rect x="6" y="10" width="20" height="16" rx="5" />
+        <path d="M16 10V5m-2-1h4M3 16h3m20 0h3M11 21h10" />
+        <circle cx="11" cy="16" r="1" />
+        <circle cx="21" cy="16" r="1" />
+      </svg>
+    );
+  }
+  // An <img> cannot inherit currentColor, so this single-colour mark is painted through a mask.
+  // Quote the URL so inlined SVG data URIs containing single quotes or spaces parse in CSS.
+  if (harness === "hermes") {
+    const maskUrl = `url("${hermes.replace(/["\\]/g, "\\$&")}")`;
     return (
       <span aria-hidden className={`inline-flex items-center justify-center ${className}`}>
         <span
-          className={`block bg-current ${harness === "hermes" ? "size-[72%]" : "size-full"}`}
+          className="block size-[72%] bg-current"
           style={{
-            maskImage: `url(${mask})`,
+            maskImage: maskUrl,
             maskPosition: "center",
             maskRepeat: "no-repeat",
             maskSize: "contain",
-            WebkitMaskImage: `url(${mask})`,
+            WebkitMaskImage: maskUrl,
             WebkitMaskPosition: "center",
             WebkitMaskRepeat: "no-repeat",
             WebkitMaskSize: "contain",

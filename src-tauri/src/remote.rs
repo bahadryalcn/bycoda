@@ -573,6 +573,9 @@ fn rpc_timeout(method: &str, params: &Value) -> std::time::Duration {
         "assistant.request" if params.get("op").and_then(Value::as_str) == Some("threads.send") => {
             std::time::Duration::from_secs(160)
         }
+        // Synchronous commands such as `regenerateTitle` wait for a 45 s provider reply plus
+        // startup/commit; outlast the 90 s contract deadline over HTTP fallback too.
+        "commands.dispatch" => std::time::Duration::from_secs(95),
         // Interactive HTTP-only methods that a send, the composer or an open
         // pane awaits. A hung Host must not hold a native worker (and the user's
         // send) for the 30 s default; these reply in milliseconds when healthy.

@@ -53,7 +53,6 @@ import { StatusDot } from "../../shared/ui/StatusDot";
 import { localReferenceForSession } from "../../features/sessions/model/localSessionNavigation";
 import { localSessionLinkFields } from "../../features/sessions/model/localSessionReference";
 import { Alert } from "../../shared/ui/Alert";
-import { ErrorDetails } from "../../shared/ui/ErrorDetails";
 import { InlineError } from "../../shared/ui/InlineError";
 import { TextField } from "../../shared/ui/TextField";
 import { Modal } from "../../shared/ui/Modal";
@@ -1155,6 +1154,15 @@ function SidebarComponent({
   const [titleActions, setTitleActions] = useState<
     Record<string, { pending: boolean; error?: string }>
   >({});
+  const clearTitleAction = (session: SessionSummary) => {
+    const key = globalSessionKey(session);
+    setTitleActions((current) => {
+      if (!(key in current)) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  };
   const regenerateTitle = async (session: SessionSummary) => {
     const key = globalSessionKey(session);
     if (!onRegenerateSessionTitle || regeneratingTitles.current.has(key)) return;
@@ -3371,35 +3379,35 @@ function SidebarComponent({
     liveAgents.filter((agent) => !agent.done).map((agent) => [agent.id, agent]),
   );
 
-  const renderTitleFeedback = (session: SessionSummary) =>
-    titleActions[globalSessionKey(session)] ? (
-      titleActions[globalSessionKey(session)].pending ? (
+  const renderTitleFeedback = (session: SessionSummary) => {
+    const action = titleActions[globalSessionKey(session)];
+    if (!action) return undefined;
+    if (action.pending) {
+      return (
         <Text size="caption" tone="secondary">
           {t("Regenerating title…")}
         </Text>
-      ) : (
-        <Alert
-          tone="danger"
-          onClick={(event) => event.stopPropagation()}
-          extra={
-            <ErrorDetails
-              title={t("Could not regenerate title")}
-              detail={titleActions[globalSessionKey(session)].error ?? ""}
-            />
-          }
-        >
-          {t("Could not regenerate title")}
-          <Button
-            onClick={(event) => {
-              event.stopPropagation();
-              void regenerateTitle(session).catch(() => {});
-            }}
-          >
-            {t("Retry")}
-          </Button>
-        </Alert>
-      )
-    ) : undefined;
+      );
+    }
+    return (
+      <InlineError
+        details={action.error ?? ""}
+        onClick={(event) => event.stopPropagation()}
+        retry={{
+          label: t("Retry"),
+          onRetry: () => {
+            void regenerateTitle(session).catch(() => {});
+          },
+        }}
+        secondaryAction={{
+          label: t("Dismiss"),
+          onClick: () => clearTitleAction(session),
+        }}
+      >
+        {t("Could not regenerate title")}
+      </InlineError>
+    );
+  };
 
   const renderSessionCard = (session: SessionSummary, inPinnedSection = false) => (
     <SessionCard
@@ -6761,6 +6769,20 @@ const SessionCard = memo(function SessionCard({
   const metaLine = (children: ReactNode) => (
     <span className="relative flex min-h-5 min-w-0 items-center gap-1.5">{children}</span>
   );
+  const hasLeftMeta = Boolean(branchLabel || machineMark || appearance.value?.tag);
+  const workedLabel =
+    projectLine && detailed ? (
+      <Text
+        data-session-row-worked
+        truncate
+        size="caption"
+        tone="secondary"
+        // A date is short and stays whole; only a "worked" duration may truncate.
+        className={worked === undefined ? "shrink-0" : "min-w-0"}
+      >
+        {activityText}
+      </Text>
+    ) : null;
   const pressMotion = pressing
     ? motionAttributes({ transition: "colors", duration: "ambient", easing: "linear" })
     : undefined;
@@ -6953,20 +6975,10 @@ const SessionCard = memo(function SessionCard({
                   {appearance.value?.tag ? (
                     <SessionAppearanceTag tag={appearance.value.tag} />
                   ) : null}
+                  {!hasLeftMeta ? workedLabel : null}
                   <span className="min-w-0 flex-1" />
                   {actions}
-                  {projectLine && detailed ? (
-                    <Text
-                      data-session-row-worked
-                      truncate
-                      size="caption"
-                      tone="secondary"
-                      // A date is short and stays whole; only a "worked" duration may truncate.
-                      className={worked === undefined ? "shrink-0" : "min-w-0"}
-                    >
-                      {activityText}
-                    </Text>
-                  ) : null}
+                  {hasLeftMeta ? workedLabel : null}
                   {detailed && !projectLine ? null : providerMarks}
                 </>,
               )
@@ -6983,7 +6995,7 @@ const SessionCard = memo(function SessionCard({
             </span>
           ) : null}
           {titleFeedback ? (
-            <div data-no-drag className="min-w-0">
+            <div data-no-drag className="mt-1 min-w-0">
               {titleFeedback}
             </div>
           ) : null}

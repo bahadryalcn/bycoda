@@ -1226,6 +1226,27 @@ describe("sidebar session rename", () => {
     expect(props.onSelectSession).not.toHaveBeenCalled();
   });
 
+  it("lets the user dismiss a failed title regeneration error without selecting the row", async () => {
+    props.onRegenerateSessionTitle = vi.fn().mockRejectedValueOnce(new Error("RPC_WS_DEADLINE"));
+    act(render);
+    act(() =>
+      card().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (entry) => entry.textContent === "Regenerate title",
+    )!;
+    await act(async () => item.click());
+    expect(card().querySelector('[role="alert"]')?.textContent).toContain(
+      "Could not regenerate title",
+    );
+    const dismiss = [...card().querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Dismiss",
+    )!;
+    await act(async () => dismiss.click());
+    expect(card().querySelector('[role="alert"]')).toBeNull();
+    expect(props.onSelectSession).not.toHaveBeenCalled();
+  });
+
   it("keeps a rejected async rename draft visible and allows retry", async () => {
     const commit = props.onRenameSession!;
     const rename = vi
@@ -3439,4 +3460,45 @@ it("confirms deletion of the exact Last sessions row before invoking local remov
   await clickDelete();
   expect(remove).toHaveBeenCalledExactlyOnceWith("foreign-delete", listed);
   expect(props.lastSessionsData.refresh).toHaveBeenCalledOnce();
+});
+
+it("aligns worked duration on the left in All sessions detailed rows when no branch is present", async () => {
+  saveSessionListDisplay({ ...DEFAULT_SESSION_LIST_DISPLAY, density: "detailed" });
+  const plain = {
+    ...props.sessions[0],
+    id: "global-plain",
+    cwd: "/workspace/plain",
+    branch: undefined,
+    repo: undefined,
+    workedMs: 5_000,
+  };
+  const branched = {
+    ...props.sessions[0],
+    id: "global-branched",
+    cwd: "/workspace/git",
+    branch: "main",
+    workedMs: 12_000,
+  };
+  props.lastSessionsOpen = true;
+  props.lastSessionsData = {
+    rows: [plain, branched],
+    loading: false,
+    error: null,
+    refresh: vi.fn(),
+  };
+  await act(async () => render());
+  const plainWorked = container.querySelector(
+    '[data-session-card="global-plain"] [data-session-row-worked]',
+  )!;
+  const plainMeta = plainWorked.parentElement!;
+  expect(plainMeta.firstElementChild).toBe(plainWorked);
+
+  const branchedWorked = container.querySelector(
+    '[data-session-card="global-branched"] [data-session-row-worked]',
+  )!;
+  const branchedMeta = branchedWorked.parentElement!;
+  expect(branchedMeta.firstElementChild).toBe(
+    container.querySelector('[data-session-card="global-branched"] [data-session-row-branch]'),
+  );
+  expect(branchedMeta.firstElementChild).not.toBe(branchedWorked);
 });

@@ -2037,6 +2037,43 @@ test("All sessions rows lead with their project unless a project header names it
   await expect(page.locator("[data-session-row-project]")).toHaveCount(0);
 });
 
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`All sessions title error stays inline, dismissible, and aligns branchless rows in ${theme} at ${width}px`, async ({
+    page,
+  }) => {
+    const directory = path.resolve("temp/verification/all-sessions-title-error");
+    await mkdir(directory, { recursive: true });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?project-row&global&group=none&density=detailed&title-error${theme === "light" ? "&light" : ""}`,
+    );
+    const plainRow = page.locator('[data-session-card="row-no-project"]');
+    await expect(plainRow).toBeVisible();
+    const plainWorked = plainRow.locator("[data-session-row-worked]");
+    const plainTitle = plainRow.locator("[data-session-select]");
+    const [workedBox, titleBox] = await Promise.all([
+      plainWorked.boundingBox(),
+      plainTitle.boundingBox(),
+    ]);
+    expect(Math.abs(workedBox!.x - titleBox!.x)).toBeLessThanOrEqual(2);
+    await plainRow.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Regenerate title", exact: true }).click();
+    const alert = plainRow.getByRole("alert");
+    await expect(alert).toContainText("Could not regenerate title");
+    await expect(alert.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+    await expect(alert.getByRole("button", { name: "Dismiss", exact: true })).toBeVisible();
+    expect(
+      await plainRow.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+    ).toBe(true);
+    await page.screenshot({
+      path: path.join(directory, `all-sessions-title-error-${theme}-${width}.png`),
+    });
+    await alert.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect(plainRow.getByRole("alert")).toHaveCount(0);
+  });
+}
+
 test("session drag grouping shows compact drag chip, clean target ring, and folder tree guides", async ({
   page,
 }) => {

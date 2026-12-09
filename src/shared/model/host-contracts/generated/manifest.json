@@ -12883,7 +12883,7 @@
         ]
       },
       "requiredCapability": "transport.ws.sessions.v2",
-      "responseTimeoutMs": 12000,
+      "responseTimeoutMs": 90000,
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
@@ -114270,5 +114270,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "0988a8d6d86db131a5b5c709e4d5b8df93ba6430417cfbd5a0d69f642103567a"
+  "schemaHash": "2e4598861a10109230f4b719e8702beb0808573ff3ec5ee49304cc0b00d1a0ac"
 }

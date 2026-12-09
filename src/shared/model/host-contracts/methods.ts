@@ -193,6 +193,8 @@ const queueOperation = (paramsSchema: z.ZodType): HostRpcMethodDefinition => ({
 });
 /** Outlasts the phone's 120 s wait for an assistant reply, so the client, not the socket, decides. */
 export const ASSISTANT_REQUEST_RESPONSE_TIMEOUT_MS = 150_000;
+/** Outlasts synchronous Host commands such as `regenerateTitle` (45 s provider timeout plus startup/commit). */
+export const COMMAND_DISPATCH_RESPONSE_TIMEOUT_MS = 90_000;
 const GIT_ACTION_RESPONSE_TIMEOUT_MS = 600_000;
 const sessionRead = (
   params: z.ZodType,
@@ -1166,6 +1168,7 @@ export const HOST_RPC_METHODS = Object.freeze({
     controlTypes: ["cancel", "stopItem", "approve", "answer"],
     requiredCapability: "transport.ws.sessions.v2",
     admissionTimeoutMs: QUEUE_COMMAND_ADMISSION_TIMEOUT_MS,
+    responseTimeoutMs: COMMAND_DISPATCH_RESPONSE_TIMEOUT_MS,
   } satisfies HostRpcMethodDefinition,
 });
 export type HostRpcMethod = keyof typeof HOST_RPC_METHODS;

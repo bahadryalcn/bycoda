@@ -134,6 +134,36 @@ it("does not fall back to native generation after Host dispatch failure", async 
   expect(mocks.save).not.toHaveBeenCalled();
 });
 
+it("reconciles the Host receipt when dispatch hits a deadline after the Host committed", async () => {
+  mocks.binding.mockReturnValue({
+    created: true,
+    machineId: "owner",
+    environmentId: "environment",
+    sessionId: "host-s",
+    authorityGeneration: 7,
+  });
+  mocks.status
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ commandId: "same", sessionId: "host-s", revision: 8 });
+  mocks.remote
+    .mockResolvedValueOnce({
+      authorityGeneration: 7,
+      session: { id: "host-s", title: "Old title" },
+    })
+    .mockResolvedValueOnce({
+      authorityGeneration: 7,
+      session: { id: "host-s", title: "Generated title" },
+    });
+  mocks.dispatch.mockRejectedValue(new Error("RPC_WS_DEADLINE: Host request deadline elapsed."));
+  const result = await regenerateSessionTitle(session(), target, {
+    commandId: "same",
+    assertWritable: vi.fn(),
+  });
+  expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+  expect(mocks.status).toHaveBeenCalledTimes(2);
+  expect(result.title).toBe("Generated title");
+});
+
 it("targets the adopted remote session and fresh authority generation", async () => {
   mocks.machine.mockResolvedValue({ id: "remote-owner" });
   mocks.remoteSession.mockReturnValue("actual-host-session");
