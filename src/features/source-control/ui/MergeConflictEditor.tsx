@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { Compartment, EditorState, type Text } from "@codemirror/state";
 import { Decoration, EditorView, keymap } from "@codemirror/view";
 import { minimalSetup } from "codemirror";
-import { openSearchPanel } from "@codemirror/search";
 import {
   gitConflicts,
   gitConflictStages,
@@ -13,7 +12,6 @@ import {
 import { displayPath } from "../../../shared/lib/paths";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { Button } from "../../../shared/ui/Button";
-import { Search } from "../../../shared/ui/icons";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { useColorScheme } from "../../../shared/hooks/useColorScheme";
@@ -61,6 +59,7 @@ export type MergeConflictEditorProps = {
   canSave: () => boolean;
   onResolved?: () => void;
   onOpenFile?: (path: string) => void;
+  toolbarTarget?: HTMLElement | null;
   saveRequestRef?: { current: ((parent?: EditorWorkTicket) => Promise<boolean>) | null };
 };
 
@@ -428,6 +427,7 @@ export function MergeConflictEditor(props: MergeConflictEditorProps) {
         cwd={cwd}
         path={path}
         {...sources}
+        toolbarTarget={props.toolbarTarget}
         dirty={dirty}
         controls={
           state.regions.length
@@ -482,18 +482,6 @@ export function MergeConflictEditor(props: MergeConflictEditorProps) {
                 {t("Next file")}
               </Button>
             ) : null}
-            <Button
-              variant="ghost"
-              size="sm"
-              motion="none"
-              iconOnly
-              label={t("Find in this pane")}
-              onClick={() => {
-                if (viewRef.current) openSearchPanel(viewRef.current);
-              }}
-            >
-              <Search className="icon-sm" />
-            </Button>
             <Button
               variant="primary"
               size="sm"

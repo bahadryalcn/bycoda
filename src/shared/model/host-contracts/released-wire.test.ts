@@ -13,7 +13,13 @@ import released from "./generated/released-results.json";
  * Refresh the frozen file only when a mobile build with a new parent revision ships:
  * `node scripts/checks/check-host-contracts.mjs --freeze-released <revision>`.
  */
-const approved: { method: string; reason: string }[] = [];
+const approved: { method: string; reason: string }[] = [
+  {
+    method: "models.list",
+    reason:
+      "Adds optional AgentModel.fastVariant to CatalogModelSchema; no Host discovery adapter emits fastVariant on models.list, so installed clients receive the same wire payload.",
+  },
+];
 
 type Manifest = {
   methods: Record<string, { result: unknown }>;

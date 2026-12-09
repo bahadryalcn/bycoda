@@ -5,8 +5,11 @@ import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import { minimalSetup } from "codemirror";
 import { presentableDiff } from "@codemirror/merge";
 import { editorSearch } from "../../files/public/editorSearch";
+import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
+import { Divider } from "../../../shared/ui/Divider";
 import { LiveText } from "../../../shared/ui/LiveText";
+import { Portal } from "../../../shared/ui/Portal";
 import { Text } from "../../../shared/ui/Text";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { Tooltip } from "../../../shared/ui/Tooltip";
@@ -15,12 +18,10 @@ import {
   ChevronDown,
   ChevronUp,
   Link,
-  Search,
   PanelTop,
   SplitSquare,
   File,
 } from "../../../shared/ui/icons";
-import { openSearchPanel } from "@codemirror/search";
 import { operationLabel } from "../model/commitActions";
 import { mergeResolution, type MergeChoice, type MergeResolution } from "../model/mergeResolution";
 import { t, useLocale } from "../../../shared/i18n/git";
@@ -162,6 +163,7 @@ export function ConflictLayout({
   theirs,
   children,
   resultActions,
+  toolbarTarget,
   dirty = false,
   controls,
 }: {
@@ -171,6 +173,8 @@ export function ConflictLayout({
   theirs: ConflictSource;
   children: ReactNode;
   resultActions?: ReactNode;
+  /** Optional host header slot (e.g. FileEditor's single top bar) to portal conflict controls into. */
+  toolbarTarget?: HTMLElement | null;
   dirty?: boolean;
   controls?: ConflictControls;
 }) {
@@ -228,145 +232,164 @@ export function ConflictLayout({
       onReset={() => resetSizes(key)}
     />
   );
+  const operationBadge = provenance ? (
+    <Tooltip label={[provenance.ours.detail, provenance.theirs.detail].join(" ← ")}>
+      <Badge size="xs" className="conflict-operation-badge">
+        {operationLabel(provenance.operation ?? "merge")}
+      </Badge>
+    </Tooltip>
+  ) : null;
+  const layoutControls = (
+    <div className="conflict-layout-controls">
+      <SegmentedControl
+        label={t("Conflict layout")}
+        value={layout}
+        options={[
+          {
+            value: "stacked",
+            label: t("Sources above"),
+            icon: <PanelTop className="icon-sm" aria-hidden />,
+            iconOnly: true,
+          },
+          {
+            value: "columns",
+            label: t("Side by side"),
+            icon: <SplitSquare className="icon-sm" aria-hidden />,
+            iconOnly: true,
+          },
+          {
+            value: "inline",
+            label: t("Result only"),
+            icon: <File className="icon-sm" aria-hidden />,
+            iconOnly: true,
+          },
+        ]}
+        onValueChange={(value) => {
+          const next = value as Layout;
+          setLayout(next);
+          try {
+            localStorage.setItem("bycoda.conflictLayout", next);
+          } catch {
+            /* In-memory preference still works. */
+          }
+        }}
+      />
+      {layout !== "inline" ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          motion="none"
+          iconOnly
+          label={t("Sync scrolling")}
+          tooltip={t("Keep matching conflicts aligned while scrolling")}
+          pressed={syncScroll}
+          onClick={() => {
+            const next = !syncScroll;
+            setSyncScroll(next);
+            sync.enabled = next;
+            if (next) sync.follow("result");
+            try {
+              localStorage.setItem("bycoda.conflictScrollSync", next ? "1" : "0");
+            } catch {
+              /* In-memory preference still works. */
+            }
+          }}
+        >
+          <Link className="icon-sm" />
+        </Button>
+      ) : null}
+    </div>
+  );
+  const conflictNavigation = controls ? (
+    <div className="conflict-navigation" role="group" aria-label={t("Merge conflicts")}>
+      <LiveText
+        tone={
+          controls.state.regions.every((region) => region.choice !== null) ? "success" : "warning"
+        }
+        className="conflict-progress"
+        text={`${controls.state.active + 1} / ${controls.state.regions.length} · ${t(
+          "{p0} unresolved",
+          { p0: controls.state.regions.filter((region) => region.choice === null).length },
+        )}`}
+      />
+      <Button
+        variant="ghost"
+        size="sm"
+        motion="none"
+        iconOnly
+        label={t("Previous conflict")}
+        tooltip={t("Previous conflict (Shift+F7)")}
+        disabled={controls.disabled || controls.state.regions.length < 2}
+        disabledReason={
+          controls.disabled
+            ? t("Wait for the current operation to finish")
+            : controls.state.regions.length < 2
+              ? t("This file has only one conflict.")
+              : undefined
+        }
+        onClick={() => controls.select(stepConflict(controls.state, -1))}
+      >
+        <ChevronUp className="icon-sm" />
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        motion="none"
+        iconOnly
+        label={t("Next conflict")}
+        tooltip={t("Next conflict (F7)")}
+        disabled={controls.disabled || controls.state.regions.length < 2}
+        disabledReason={
+          controls.disabled
+            ? t("Wait for the current operation to finish")
+            : controls.state.regions.length < 2
+              ? t("This file has only one conflict.")
+              : undefined
+        }
+        onClick={() => controls.select(stepConflict(controls.state, 1))}
+      >
+        <ChevronDown className="icon-sm" />
+      </Button>
+    </div>
+  ) : null;
+  const trailingActions = resultActions ? (
+    <>
+      <Divider orientation="vertical" inset="sm" decorative />
+      <div className="conflict-primary-actions">{resultActions}</div>
+    </>
+  ) : null;
   return (
     <div className="conflict-workspace" data-layout={layout}>
-      <PaneHeader
-        className="conflict-toolbar"
-        leading={
-          <div className="conflict-layout-controls">
-            <SegmentedControl
-              label={t("Conflict layout")}
-              value={layout}
-              options={[
-                {
-                  value: "stacked",
-                  label: t("Sources above"),
-                  icon: <PanelTop className="icon-sm" aria-hidden />,
-                  iconOnly: true,
-                },
-                {
-                  value: "columns",
-                  label: t("Side by side"),
-                  icon: <SplitSquare className="icon-sm" aria-hidden />,
-                  iconOnly: true,
-                },
-                {
-                  value: "inline",
-                  label: t("Result only"),
-                  icon: <File className="icon-sm" aria-hidden />,
-                  iconOnly: true,
-                },
-              ]}
-              onValueChange={(value) => {
-                const next = value as Layout;
-                setLayout(next);
-                try {
-                  localStorage.setItem("bycoda.conflictLayout", next);
-                } catch {
-                  /* In-memory preference still works. */
-                }
-              }}
-            />
-            {layout !== "inline" ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                motion="none"
-                iconOnly
-                label={t("Sync scrolling")}
-                tooltip={t("Keep matching conflicts aligned while scrolling")}
-                pressed={syncScroll}
-                onClick={() => {
-                  const next = !syncScroll;
-                  setSyncScroll(next);
-                  sync.enabled = next;
-                  if (next) sync.follow("result");
-                  try {
-                    localStorage.setItem("bycoda.conflictScrollSync", next ? "1" : "0");
-                  } catch {
-                    /* In-memory preference still works. */
-                  }
-                }}
-              >
-                <Link className="icon-sm" />
-              </Button>
-            ) : null}
-          </div>
-        }
-        actions={
-          controls ? (
-            <div className="conflict-navigation" role="group" aria-label={t("Merge conflicts")}>
-              <LiveText
-                tone={
-                  controls.state.regions.every((region) => region.choice !== null)
-                    ? "success"
-                    : "warning"
-                }
-                className="conflict-progress"
-                text={`${controls.state.active + 1} / ${controls.state.regions.length} · ${t(
-                  "{p0} unresolved",
-                  { p0: controls.state.regions.filter((region) => region.choice === null).length },
-                )}`}
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                motion="none"
-                iconOnly
-                label={t("Previous conflict")}
-                tooltip={t("Previous conflict (Shift+F7)")}
-                disabled={controls.disabled || controls.state.regions.length < 2}
-                disabledReason={
-                  controls.disabled
-                    ? t("Wait for the current operation to finish")
-                    : controls.state.regions.length < 2
-                      ? t("This file has only one conflict.")
-                      : undefined
-                }
-                onClick={() => controls.select(stepConflict(controls.state, -1))}
-              >
-                <ChevronUp className="icon-sm" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                motion="none"
-                iconOnly
-                label={t("Next conflict")}
-                tooltip={t("Next conflict (F7)")}
-                disabled={controls.disabled || controls.state.regions.length < 2}
-                disabledReason={
-                  controls.disabled
-                    ? t("Wait for the current operation to finish")
-                    : controls.state.regions.length < 2
-                      ? t("This file has only one conflict.")
-                      : undefined
-                }
-                onClick={() => controls.select(stepConflict(controls.state, 1))}
-              >
-                <ChevronDown className="icon-sm" />
-              </Button>
+      {toolbarTarget !== undefined ? (
+        toolbarTarget ? (
+          <Portal target={toolbarTarget}>
+            {operationBadge}
+            <div className="conflict-portaled-toolbar">
+              {conflictNavigation}
+              {layoutControls}
+              {trailingActions}
             </div>
-          ) : undefined
-        }
-      >
-        {provenance ? (
-          <Tooltip label={[provenance.ours.detail, provenance.theirs.detail].join(" ← ")}>
-            <Text as="div" tone="muted" className="conflict-provenance">
-              <Text as="span" className="conflict-provenance-operation">
-                {operationLabel(provenance.operation ?? "merge")}
-              </Text>
-              <Text as="strong" size="inherit" tone="primary" weight="medium" truncate>
-                {provenance.ours.label || t("Current")}
-              </Text>
-              <span aria-hidden="true">←</span>
-              <Text as="strong" size="inherit" tone="primary" weight="medium" truncate>
-                {provenance.theirs.label || t("Incoming")}
-              </Text>
-            </Text>
-          </Tooltip>
-        ) : null}
-      </PaneHeader>
+          </Portal>
+        ) : null
+      ) : (
+        <PaneHeader
+          className="conflict-toolbar"
+          leading={
+            <div className="conflict-toolbar-leading">
+              {layoutControls}
+              {operationBadge}
+            </div>
+          }
+          actions={
+            conflictNavigation || trailingActions ? (
+              <div className="conflict-toolbar-actions">
+                {conflictNavigation}
+                {trailingActions}
+              </div>
+            ) : undefined
+          }
+        />
+      )}
       <div
         {...surfaceAttributes({ variant: "workspace-panel" }, "conflict-layout-panes")}
         ref={panes}
@@ -391,7 +414,6 @@ export function ConflictLayout({
             titleAs="div"
             className="conflict-pane-header"
             title={`${t("Resolved output")}${dirty ? " *" : ""}`}
-            actions={resultActions}
           />
           {children}
         </section>
@@ -593,58 +615,46 @@ function ConflictSourcePane({
         icon={<span className="conflict-side-dot" />}
         title={heading}
         meta={
-          <Tooltip
-            asChild
-            label={`${source.origin} · ${t("Read only")} · ${provenance?.detail ?? source.label}`}
-          >
-            <Text
-              as="span"
-              size="inherit"
-              tone="secondary"
-              className="conflict-source-identity"
-              data-origin={source.origin}
+          identity ? (
+            <Tooltip
+              asChild
+              label={[
+                source.origin,
+                t("Read only"),
+                provenance?.detail ?? source.label,
+                provenance?.subject,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             >
-              {identity ? (
-                <Text as="strong" size="inherit" tone="primary" weight="medium">
-                  {identity}
-                </Text>
-              ) : null}
-              {provenance?.subject ? <span>{provenance.subject}</span> : null}
-            </Text>
-          </Tooltip>
+              <Badge
+                size="xs"
+                truncate
+                className="conflict-source-identity"
+                data-origin={source.origin}
+              >
+                {identity}
+              </Badge>
+            </Tooltip>
+          ) : undefined
         }
         actions={
-          <>
-            {controls?.chooseAll ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                motion="none"
-                label={side === "ours" ? t("Accept All Current") : t("Accept All Incoming")}
-                tooltip={t("Accept this side for every conflict in this file")}
-                disabled={controls.disabled}
-                disabledReason={
-                  controls.disabled ? t("Wait for the current operation to finish") : undefined
-                }
-                onClick={() => controls.chooseAll?.(side)}
-              >
-                {t("Accept all")}
-              </Button>
-            ) : null}
+          controls?.chooseAll ? (
             <Button
               variant="ghost"
               size="sm"
               motion="none"
-              iconOnly
-              label={t("Find in this pane")}
-              onClick={() => {
-                const view = viewRef.current;
-                if (view) openSearchPanel(view);
-              }}
+              label={side === "ours" ? t("Accept All Current") : t("Accept All Incoming")}
+              tooltip={t("Accept this side for every conflict in this file")}
+              disabled={controls.disabled}
+              disabledReason={
+                controls.disabled ? t("Wait for the current operation to finish") : undefined
+              }
+              onClick={() => controls.chooseAll?.(side)}
             >
-              <Search className="icon-sm" />
+              {t("Accept all")}
             </Button>
-          </>
+          ) : undefined
         }
       />
       {source.text === null ? (

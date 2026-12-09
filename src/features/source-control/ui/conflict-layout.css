@@ -7,31 +7,32 @@
   container-type: inline-size;
 }
 
-/* One header row: layout controls, where the conflict comes from, and where you are in it.
-   The shared PaneHeader draws the height and hairline. */
+/* One compact command row: layout controls, operation badge, conflict navigation, and primary actions. */
 .conflict-workspace .conflict-toolbar {
-  gap: 0.5rem;
+  --pane-header-height: var(--ui-control-height-compact);
+  gap: 0.375rem;
   padding-inline: 0.5rem;
+}
+.conflict-toolbar-leading,
+.conflict-toolbar-actions,
+.conflict-portaled-toolbar,
+.conflict-primary-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+.conflict-portaled-toolbar {
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+}
+.conflict-operation-badge {
+  flex: none;
 }
 .conflict-layout-controls {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-}
-.conflict-provenance {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: baseline;
-  gap: 0.375rem;
-  min-inline-size: 0;
-}
-.conflict-provenance-operation {
-  flex: none;
-}
-.conflict-provenance strong {
-  min-inline-size: 0;
-  overflow: clip;
-  white-space: nowrap;
+  gap: 0.25rem;
 }
 .conflict-navigation {
   display: flex;
@@ -83,8 +84,9 @@
   --conflict-word: var(--ui-conflict-incoming-word);
 }
 
-/* Pane headers: the title (with its side's dot), the commit identity, then the actions. */
+/* Slim pane headers: the title (with its side's dot), short ref badge, then accept-all. */
 .conflict-pane-header {
+  --pane-header-height: var(--ui-control-height-compact);
   overflow: clip;
 }
 .conflict-side-dot {
@@ -94,14 +96,11 @@
   border-radius: 50%;
   background: var(--conflict-tint);
 }
-.conflict-source-identity > span {
-  margin-inline-start: 0.375rem;
-}
-/* The title never gives way; the identity truncates, then drops out on a narrow pane. */
+/* The title never gives way; the ref badge truncates, then drops out on a narrow pane. */
 .conflict-pane-header :has(> .conflict-side-dot) + * {
   flex-shrink: 0;
 }
-@container conflict-pane (inline-size < 340px) {
+@container conflict-pane (inline-size < 260px) {
   .conflict-source-identity {
     display: none;
   }
@@ -230,15 +229,11 @@
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "result";
   }
-  /* The header row becomes two: controls and position, then where the conflict comes from. */
+  /* Narrow containers allow the compact toolbar to wrap cleanly without horizontal overflow. */
   .conflict-workspace .conflict-toolbar {
     flex-wrap: wrap;
     block-size: auto;
     padding-block: 0.25rem;
-  }
-  .conflict-workspace .conflict-toolbar > :has(.conflict-provenance) {
-    order: 3;
-    flex: 1 1 100%;
   }
 }
 
