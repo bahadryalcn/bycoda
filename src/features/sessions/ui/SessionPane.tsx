@@ -216,6 +216,9 @@ import { useHasSessionTerminal } from "../../terminal/public/useHasSessionTermin
 import { remoteSessionActions } from "../../connections/public/remoteSessionActions";
 import { RemoteSession } from "../../connections/public/RemoteSession";
 import { isLocalProjectCwd } from "../../connections/public/localHost";
+import { remoteSessionFor } from "../../connections/public/connections";
+import { PrWatchingNotice } from "../../pull-requests/public/transcript";
+import { usePullRequestOpener } from "./PrWatchMessageRow";
 import {
   useHostSessionBinding,
   useSessionRunsHere,
@@ -1577,6 +1580,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const resumeLegacyCreditTurn = useStableCallback(() => onSubmit(session.id, RESUME_PROMPT, []));
   const sessionBusy = !!session.busy;
   const turnOpen = dockTurnOpen(session);
+  const openPullRequest = usePullRequestOpener(session.cwd);
   const hasPendingQuestion = !!session.pendingQuestion;
   const dockAtEnd = !showJumpToBottom;
   const rewindableMessageIds = useStableValue(
@@ -1815,6 +1819,15 @@ const LocalSessionPane = memo(function LocalSessionPane({
           onStop={() => onStop(session.id)}
         />
       ) : null}
+      {turnOpen ? null : (
+        <PrWatchingNotice
+          key={session.id}
+          // A chat without a project has no repository to watch.
+          cwd={session.cwd === "~" ? undefined : session.cwd}
+          sessionId={remoteSessionFor(session.id) ?? session.id}
+          onOpen={openPullRequest}
+        />
+      )}
     </>
   );
   const interruptedNoticeVisible =

@@ -1093,9 +1093,13 @@ export class PullRequestService {
       return snapshot;
     })();
     this.branchReads.set(key, { at: now, promise });
-    promise.catch(() => {
+    // Only a found pull request is reused: "none yet" must not hide one created moments later.
+    const forget = () => {
       if (this.branchReads.get(key)?.promise === promise) this.branchReads.delete(key);
-    });
+    };
+    promise.then((snapshot) => {
+      if (!snapshot) forget();
+    }, forget);
     return await promise;
   }
 

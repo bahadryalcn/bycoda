@@ -18,11 +18,17 @@ import type {
   GithubPrChecksOverall,
 } from "../model/githubPrChecks";
 
-const { openUrl, invoke } = vi.hoisted(() => ({
+const { openUrl, invoke, hostFeatureRequest } = vi.hoisted(() => ({
   openUrl: vi.fn(),
   invoke: vi.fn(),
+  hostFeatureRequest: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
+// GitHub pull requests are read through the Host's pull request service.
+vi.mock("../../connections/public/hostFeatureClient", () => ({
+  hostFeatureRequest,
+  featureHost: vi.fn(),
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke, isTauri: () => false }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
@@ -645,13 +651,20 @@ const prItem = {
   repo: "acme/web",
 };
 
-const checksAnswer = {
-  headOid: "abc123",
-  checks: [
+const detailAnswer = {
+  headSha: "a".repeat(40),
+  body: "",
+  author: { login: "octocat" },
+  baseBranch: "main",
+  headBranch: "checks-tab",
+  reviewDecision: null,
+  checkRuns: [
     {
+      id: "check-9",
       name: "build",
       workflow: "CI",
-      state: "pass",
+      required: true,
+      status: "success",
       url: "https://github.com/acme/web/actions/runs/9",
       startedAt: "2026-09-11T08:00:00Z",
       completedAt: "2026-09-11T08:01:00Z",
@@ -660,16 +673,26 @@ const checksAnswer = {
 };
 
 function mockBackend() {
-  invoke.mockImplementation((command: string, args: Record<string, unknown>) => {
-    if (command === "git_github_pr_checks") {
-      return Promise.resolve(checksAnswer);
-    }
+  invoke.mockImplementation((command: string) => {
     if (command === "git_github_work_item") {
       return Promise.resolve(prItem);
     }
     return Promise.reject(new Error("No native bridge"));
   });
+  hostFeatureRequest.mockImplementation((_cwd: string, _capability: string, method: string) =>
+    method === "pullRequests.detail"
+      ? Promise.resolve(detailAnswer)
+      : Promise.reject(new Error("Not in this fixture")),
+  );
 }
+const detailCalls = () =>
+  hostFeatureRequest.mock.calls.filter(([, , method]) => method === "pullRequests.detail");
+const detailRead = [
+  "/tmp/web",
+  "pullRequests.service.v1",
+  "pullRequests.detail",
+  { ref: { host: "github.com", repo: "acme/web", number: 157 } },
+];
 
 const flush = () => act(async () => {});
 
@@ -677,6 +700,7 @@ describe("Checks tab user behavior", () => {
   beforeEach(() => {
     invoke.mockReset();
     openUrl.mockReset();
+    hostFeatureRequest.mockReset();
   });
 
   it("loads checks on open in the inbox even while Summary is active", async () => {
@@ -693,11 +717,7 @@ describe("Checks tab user behavior", () => {
       }),
     );
     await flush();
-    expect(invoke).toHaveBeenCalledWith("git_github_pr_checks", {
-      cwd: "/tmp/web",
-      repo: "acme/web",
-      number: 157,
-    });
+    expect(hostFeatureRequest).toHaveBeenCalledWith(...detailRead);
     const summaryTab = container.querySelector<HTMLButtonElement>(
       'button[role="tab"][aria-selected="true"]',
     );
@@ -718,10 +738,9 @@ describe("Checks tab user behavior", () => {
     });
     expect(openUrl).toHaveBeenCalledWith("https://github.com/acme/web/actions/runs/9");
 
-    // An inbox revision change revalidates the same PR.
-    const checksCalls = () =>
-      invoke.mock.calls.filter(([command]) => command === "git_github_pr_checks");
-    expect(checksCalls()).toHaveLength(1);
+    // The detail and the checks share one Host read; an inbox revision change does not repeat
+    // it, because the Host's refresh stream reports what changed.
+    expect(detailCalls()).toHaveLength(1);
     render(
       createElement(InboxDetail, {
         item: { ...prItem, projectPath: "/tmp/web", provider: "github" },
@@ -734,7 +753,8 @@ describe("Checks tab user behavior", () => {
       }),
     );
     await flush();
-    expect(checksCalls()).toHaveLength(2);
+    expect(detailCalls()).toHaveLength(1);
+    expect(invoke.mock.calls.some(([command]) => command === "git_github_pr_checks")).toBe(false);
   });
 
   it("loads checks in the linked side panel where revision stays 0", async () => {
@@ -754,11 +774,7 @@ describe("Checks tab user behavior", () => {
     );
     await flush();
     await flush();
-    expect(invoke).toHaveBeenCalledWith("git_github_pr_checks", {
-      cwd: "/tmp/web",
-      repo: "acme/web",
-      number: 157,
-    });
+    expect(hostFeatureRequest).toHaveBeenCalledWith(...detailRead);
     expect(
       container.querySelector('button[role="tab"][aria-label="Checks: 1 passed"]'),
     ).not.toBeNull();

@@ -62,9 +62,17 @@ vi.mock("../../files/model/fileWatch", () => ({
   nudgeWatchedFiles: vi.fn(),
 }));
 vi.mock("../../inbox/model/inboxSelfActivity", () => ({ recordInboxSelfActivity: vi.fn() }));
+// The branch has no pull request on the Host.
+vi.mock("../../connections/public/hostFeatureClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../connections/public/hostFeatureClient")>()),
+  hostFeatureRequest: vi.fn(async () => ({ snapshot: null })),
+}));
 
 import { ask } from "@tauri-apps/plugin-dialog";
-import { GitChangesPanel } from "./GitChangesPanel";
+import { GitChangesPanel as GitChangesPanelView } from "./GitChangesPanel";
+import { withQueryClient } from "../../../../tests/browser/support/queryTest";
+
+const GitChangesPanel = withQueryClient(GitChangesPanelView);
 import {
   gitDiffIndex,
   gitOperationContinue,

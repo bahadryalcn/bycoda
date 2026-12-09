@@ -16,7 +16,7 @@ function notice(seq: number, linkId: string, sessionId?: string): Notice {
       url: `https://github.com/acme/app/pull/${seq}`,
       outcome: "failed",
       summary: `#${seq}: failed · lint`,
-      events: [],
+      events: [{ kind: "checks-failed", failed: [{ name: "lint" }] }],
     },
   };
 }
@@ -39,7 +39,7 @@ describe("noticesToNotify", () => {
 });
 
 describe("wakeNoticeText", () => {
-  it("names the pull request and carries the Host's summary", () => {
+  it("names the pull request and summarizes its events", () => {
     expect(wakeNoticeText(notice(7, "a"))).toEqual({
       title: "acme/app #7",
       body: "#7: failed · lint",

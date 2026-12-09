@@ -7,10 +7,14 @@ import { useGithubPrChecks, type GithubPrChecksView } from "./useGithubPrChecks"
 import type { GithubPrChecks } from "../model/githubPrChecks";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
 
-const { fetchGithubPrChecks } = vi.hoisted(() => ({
-  fetchGithubPrChecks: vi.fn(),
+// The polled read is the native one (GitLab, Azure DevOps); GitHub reads through the Host.
+const { fetchNativePrChecks } = vi.hoisted(() => ({
+  fetchNativePrChecks: vi.fn(),
 }));
-vi.mock("../model/githubPrChecks", () => ({ fetchGithubPrChecks }));
+vi.mock("../model/prChecks", () => ({
+  fetchPrChecks: (_provider: string, cwd: string, repo: string, number: number) =>
+    fetchNativePrChecks(cwd, repo, number),
+}));
 
 type Params = Parameters<typeof useGithubPrChecks>[0];
 
@@ -22,6 +26,7 @@ function Consumer(props: Params) {
 const Wrapped = withQueryClient(Consumer);
 
 const base: Params = {
+  provider: "gitlab",
   cwd: "/tmp/web",
   repo: "acme/web",
   number: 7,
@@ -59,7 +64,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
-  fetchGithubPrChecks.mockReset();
+  fetchNativePrChecks.mockReset();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -89,11 +94,11 @@ function setHidden(value: boolean) {
 const show = () => act(async () => setHidden(false));
 
 it("loads once on mount for open PRs whatever the revision is", async () => {
-  fetchGithubPrChecks.mockResolvedValue(checks("a", ["pass"]));
+  fetchNativePrChecks.mockResolvedValue(checks("a", ["pass"]));
   await render(base);
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
-  expect(fetchGithubPrChecks).toHaveBeenCalledWith("/tmp/web", "acme/web", 7);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledWith("/tmp/web", "acme/web", 7);
   expect(view?.loading).toBe(false);
   expect(view?.checks?.headOid).toBe("a");
   expect(view?.stale).toBe(false);
@@ -102,7 +107,7 @@ it("loads once on mount for open PRs whatever the revision is", async () => {
 
 it("keeps initial loading distinct from an answered no-checks state", async () => {
   const pending = deferred<GithubPrChecks>();
-  fetchGithubPrChecks.mockReturnValueOnce(pending.promise);
+  fetchNativePrChecks.mockReturnValueOnce(pending.promise);
   await render(base);
   expect(view?.loading).toBe(true);
   expect(view?.checks).toBeNull();
@@ -118,70 +123,70 @@ it("keeps initial loading distinct from an answered no-checks state", async () =
 });
 
 it("polls every 30 seconds for open PRs", async () => {
-  fetchGithubPrChecks.mockResolvedValue(checks("a"));
+  fetchNativePrChecks.mockResolvedValue(checks("a"));
   await render(base);
   await flush();
   await advance(29_999);
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
   await advance(1);
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(2);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(2);
 });
 
 it("pauses polling for a hidden PR panel and refreshes when shown", async () => {
-  fetchGithubPrChecks.mockResolvedValue(checks("a"));
+  fetchNativePrChecks.mockResolvedValue(checks("a"));
   await render({ ...base, poll: false });
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
   await advance(90_000);
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
   await rerender({ ...base, poll: true });
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(2);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(2);
   await rerender({ ...base, poll: false });
   await advance(60_000);
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(2);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(2);
 });
 
 it("skips hidden ticks and refreshes when the document becomes visible again", async () => {
-  fetchGithubPrChecks.mockResolvedValue(checks("a"));
+  fetchNativePrChecks.mockResolvedValue(checks("a"));
   await render(base);
   await flush();
   setHidden(true);
   await advance(90_000);
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
   await show();
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(2);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(2);
 });
 
 it("loads closed PRs only on mount and on manual refresh", async () => {
-  fetchGithubPrChecks.mockResolvedValue(checks("a"));
+  fetchNativePrChecks.mockResolvedValue(checks("a"));
   await render({ ...base, open: false });
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
   setHidden(true);
   await advance(90_000);
   await show();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
   await act(async () => {
     view?.refresh();
   });
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(2);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(2);
 });
 
 it("keeps previous results after a failed refresh but marks them stale", async () => {
-  fetchGithubPrChecks.mockResolvedValueOnce(checks("a", ["pass"]));
+  fetchNativePrChecks.mockResolvedValueOnce(checks("a", ["pass"]));
   await render(base);
   await flush();
-  fetchGithubPrChecks.mockRejectedValueOnce(new Error("network down"));
+  fetchNativePrChecks.mockRejectedValueOnce(new Error("network down"));
   await advance(30_000);
   await flush();
   expect(view?.stale).toBe(true);
   expect(view?.error).toBe("network down");
   expect(view?.checks?.headOid).toBe("a");
-  fetchGithubPrChecks.mockResolvedValueOnce(checks("b", ["fail"]));
+  fetchNativePrChecks.mockResolvedValueOnce(checks("b", ["fail"]));
   await advance(30_000);
   await flush();
   expect(view?.stale).toBe(false);
@@ -192,11 +197,11 @@ it("keeps previous results after a failed refresh but marks them stale", async (
 it("drops a late answer after the PR changed and replaces with the new headOid", async () => {
   const first = deferred<GithubPrChecks>();
   const second = deferred<GithubPrChecks>();
-  fetchGithubPrChecks.mockReturnValueOnce(first.promise);
-  fetchGithubPrChecks.mockReturnValueOnce(second.promise);
+  fetchNativePrChecks.mockReturnValueOnce(first.promise);
+  fetchNativePrChecks.mockReturnValueOnce(second.promise);
   await render(base);
   await rerender({ ...base, number: 8 });
-  expect(fetchGithubPrChecks).toHaveBeenNthCalledWith(2, "/tmp/web", "acme/web", 8);
+  expect(fetchNativePrChecks).toHaveBeenNthCalledWith(2, "/tmp/web", "acme/web", 8);
   await act(async () => {
     first.resolve(checks("old", ["fail"]));
   });
@@ -210,19 +215,19 @@ it("drops a late answer after the PR changed and replaces with the new headOid",
 
 it("starts a replacement read for a revision that lands mid-flight and ignores the older answer", async () => {
   const first = deferred<GithubPrChecks>();
-  fetchGithubPrChecks.mockReturnValueOnce(first.promise);
+  fetchNativePrChecks.mockReturnValueOnce(first.promise);
   await render(base);
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
-  fetchGithubPrChecks.mockResolvedValue(checks("rev2"));
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
+  fetchNativePrChecks.mockResolvedValue(checks("rev2"));
   await rerender({ ...base, revision: 1 });
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(2);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(2);
   await flush();
   expect(view?.checks?.headOid).toBe("rev2");
   await act(async () => {
     first.resolve(checks("rev1"));
   });
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(2);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(2);
   expect(view?.checks?.headOid).toBe("rev2");
   expect(view?.loading).toBe(false);
   expect(view?.refreshing).toBe(false);
@@ -230,11 +235,11 @@ it("starts a replacement read for a revision that lands mid-flight and ignores t
 });
 
 it("keeps the previous head on screen as stale when its revision replacement fails", async () => {
-  fetchGithubPrChecks.mockResolvedValueOnce(checks("a", ["pass"]));
+  fetchNativePrChecks.mockResolvedValueOnce(checks("a", ["pass"]));
   await render(base);
   await flush();
   const replacement = deferred<GithubPrChecks>();
-  fetchGithubPrChecks.mockReturnValueOnce(replacement.promise);
+  fetchNativePrChecks.mockReturnValueOnce(replacement.promise);
   await rerender({ ...base, revision: 1 });
   expect(view?.checks?.headOid).toBe("a");
   expect(view?.stale).toBe(true);
@@ -252,27 +257,27 @@ it("keeps the previous head on screen as stale when its revision replacement fai
 
 it("joins repeated manual refreshes into the running request and retries on demand", async () => {
   const first = deferred<GithubPrChecks>();
-  fetchGithubPrChecks.mockReturnValueOnce(first.promise);
+  fetchNativePrChecks.mockReturnValueOnce(first.promise);
   await render(base);
   await act(async () => {
     view?.refresh();
     view?.refresh();
   });
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
   await act(async () => {
     first.reject(new Error("offline"));
   });
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
   expect(view?.error).toBe("offline");
   expect(view?.checks).toBeNull();
   expect(view?.loading).toBe(false);
-  fetchGithubPrChecks.mockResolvedValue(checks("b"));
+  fetchNativePrChecks.mockResolvedValue(checks("b"));
   await act(async () => {
     view?.refresh();
   });
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(2);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(2);
   expect(view?.checks?.headOid).toBe("b");
   expect(view?.error).toBeNull();
   expect(view?.stale).toBe(false);
@@ -281,32 +286,32 @@ it("joins repeated manual refreshes into the running request and retries on dema
 it("does not start another read when a poll tick joins a request and the document is hidden afterwards", async () => {
   setHidden(false);
   const pending = deferred<GithubPrChecks>();
-  fetchGithubPrChecks.mockReturnValueOnce(pending.promise);
+  fetchNativePrChecks.mockReturnValueOnce(pending.promise);
   await render(base);
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
   // The tick lands mid-flight and joins the running request.
   await advance(30_000);
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
   setHidden(true);
   await act(async () => {
     pending.resolve(checks("a"));
   });
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
   // Becoming visible picks the polling back up.
-  fetchGithubPrChecks.mockResolvedValue(checks("a"));
+  fetchNativePrChecks.mockResolvedValue(checks("a"));
   await show();
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(2);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(2);
   expect(view?.checks?.headOid).toBe("a");
 });
 
 it("does not poll after the PR closes, manual refresh still works", async () => {
   setHidden(false);
   const pending = deferred<GithubPrChecks>();
-  fetchGithubPrChecks.mockReturnValueOnce(pending.promise);
+  fetchNativePrChecks.mockReturnValueOnce(pending.promise);
   await render(base);
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
   await advance(30_000);
   await rerender({ ...base, open: false });
   await act(async () => {
@@ -314,24 +319,24 @@ it("does not poll after the PR closes, manual refresh still works", async () => 
   });
   await flush();
   await advance(90_000);
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(1);
-  fetchGithubPrChecks.mockResolvedValue(checks("b"));
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
+  fetchNativePrChecks.mockResolvedValue(checks("b"));
   await act(async () => {
     view?.refresh();
   });
   await flush();
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(2);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(2);
   expect(view?.checks?.headOid).toBe("b");
 });
 
 it("reports nothing and never reads while disabled", async () => {
-  fetchGithubPrChecks.mockResolvedValue(checks("a"));
+  fetchNativePrChecks.mockResolvedValue(checks("a"));
   await render({ ...base, enabled: false });
   await act(async () => {
     view?.refresh();
   });
   await advance(90_000);
-  expect(fetchGithubPrChecks).not.toHaveBeenCalled();
+  expect(fetchNativePrChecks).not.toHaveBeenCalled();
   expect(view).toMatchObject({
     checks: null,
     loading: false,
@@ -344,7 +349,7 @@ it("reports nothing and never reads while disabled", async () => {
 it("never lets requests overlap and starts nothing after unmount", async () => {
   let active = 0;
   let maxActive = 0;
-  fetchGithubPrChecks.mockImplementation(async () => {
+  fetchNativePrChecks.mockImplementation(async () => {
     active += 1;
     maxActive = Math.max(maxActive, active);
     await Promise.resolve();
@@ -355,17 +360,17 @@ it("never lets requests overlap and starts nothing after unmount", async () => {
   await act(async () => {
     view?.refresh();
   });
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(2);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(2);
   expect(maxActive).toBe(1);
 
   const pending = deferred<GithubPrChecks>();
-  fetchGithubPrChecks.mockReturnValue(pending.promise);
+  fetchNativePrChecks.mockReturnValue(pending.promise);
   await advance(30_000);
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(3);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(3);
   await act(async () => {
     view?.refresh();
   });
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(3);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(3);
   await act(async () => {
     root.unmount();
   });
@@ -374,6 +379,6 @@ it("never lets requests overlap and starts nothing after unmount", async () => {
   });
   await flush();
   await advance(90_000);
-  expect(fetchGithubPrChecks).toHaveBeenCalledTimes(3);
+  expect(fetchNativePrChecks).toHaveBeenCalledTimes(3);
   expect(maxActive).toBe(1);
 });

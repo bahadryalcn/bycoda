@@ -20,6 +20,21 @@ export const BYCODA_ACTION_LABELS: Record<string, string> = {
   "agents.cancel": "Cancel a subagent",
   "agents.list": "Subagents",
   "agents.send": "Send message",
+  "pullRequests.watch": "Watch a pull request",
+  "pullRequests.unwatch": "Stop watching a pull request",
+  "pullRequests.watches": "List watched pull requests",
+  "pullRequests.linked": "List linked pull requests",
+  "pullRequests.link": "Link a pull request",
+  "pullRequests.unlink": "Unlink a pull request",
+  "pullRequests.list": "List pull requests",
+  "pullRequests.read": "Read a pull request",
+  "pullRequests.checks.logs": "Read check logs",
+  "pullRequests.checks.rerun": "Rerun checks",
+  "pullRequests.create": "Create a pull request",
+  "pullRequests.update": "Update a pull request",
+  "pullRequests.respond": "Reply on a pull request",
+  "pullRequests.review": "Review a pull request",
+  "pullRequests.merge": "Merge a pull request",
 };
 
 /** Known MCP titles from the Bycoda conversation server. Keep other tool names intact. */

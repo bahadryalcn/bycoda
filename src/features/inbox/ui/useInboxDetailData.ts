@@ -1,6 +1,20 @@
 import { errorText } from "../../../shared/lib/errors";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
+import {
+  pullRequestErrorMessage,
+  pullRequestKeys,
+  pullRequestRequest,
+  usePullRequestActivity,
+  usePullRequestDetail,
+  usePullRequestDiff,
+} from "../../pull-requests/public/panel";
+import {
+  detailsFromPullRequest,
+  diffFromPullRequest,
+  githubPullRequestRef,
+  threadFromActivity,
+} from "../model/pullRequestReads";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import {
   githubPrDiff,
@@ -141,6 +155,10 @@ const errorMessage = (reason: unknown) => errorText(reason);
  * while it revalidates; a failed revalidation reports its error next to that
  * answer. Queries are dropped when unobserved so a reopened panel re-seeds from
  * the freshest peek.
+ *
+ * GitHub pull requests are the exception: their detail, discussion and diff come
+ * from the Host's pull request service (cached, kept current by its refresh
+ * stream) and are mapped to the shapes the panel renders.
  */
 export function useInboxDetailData(
   item: InboxItem,
@@ -169,6 +187,18 @@ export function useInboxDetailData(
   const gitlabKind = gitlab && (item.kind === "issue" || item.kind === "pr") ? item.kind : null;
   const azureDevOpsKind =
     azuredevops && (item.kind === "issue" || item.kind === "pr") ? item.kind : null;
+  // Without a checkout the Host cannot tell which project asks, so the native read stays.
+  const hostRef =
+    item.provider === "github" && item.kind === "pr" && item.projectPath
+      ? githubPullRequestRef(item.repo, item.number)
+      : undefined;
+  const hostCwd = hostRef ? item.projectPath : undefined;
+  const hostDetail = usePullRequestDetail(hostCwd, hostRef, !!hostRef);
+  const hostActivity = usePullRequestActivity(hostCwd, hostRef, !!hostRef);
+  const hostDiff = usePullRequestDiff(hostCwd, hostRef, {
+    fullContext: fullFile,
+    enabled: !!hostRef && diffWanted,
+  });
   const readers = detailReaders(item);
   const identity = [
     item.provider,
@@ -194,15 +224,16 @@ export function useInboxDetailData(
     ...common,
     queryKey: ["inbox", "detail", "details", ...identity],
     queryFn: () => readers.fetchDetails(maxAgeMs),
-    initialData: () => readers.peekDetails() ?? undefined,
+    initialData: () => (hostRef ? undefined : (readers.peekDetails() ?? undefined)),
+    enabled: !hostRef,
   });
   const threadKey = ["inbox", "detail", "thread", ...identity] as const;
   const threadQuery = useQuery<ThreadData>({
     ...common,
     queryKey: threadKey,
     queryFn: () => readers.fetchThread!(maxAgeMs),
-    initialData: () => readers.peekThread() ?? undefined,
-    enabled: readers.fetchThread != null,
+    initialData: () => (hostRef ? undefined : (readers.peekThread() ?? undefined)),
+    enabled: readers.fetchThread != null && !hostRef,
   });
   const diffQuery = useQuery<GithubPrDiff>({
     ...common,
@@ -229,18 +260,80 @@ export function useInboxDetailData(
               maxAgeMs,
             }),
     initialData: () =>
-      (gitlab
-        ? peekGitlabMrDiff(item.repo, item.number)
-        : azuredevops
-          ? peekAzureDevOpsMrDiff(item.repo, item.number)
-          : peekGithubPrDiff(item.repo, item.number, fullFile, item.projectPath)) ?? undefined,
-    enabled: isPr && diffWanted,
+      hostRef
+        ? undefined
+        : ((gitlab
+            ? peekGitlabMrDiff(item.repo, item.number)
+            : azuredevops
+              ? peekAzureDevOpsMrDiff(item.repo, item.number)
+              : peekGithubPrDiff(item.repo, item.number, fullFile, item.projectPath)) ?? undefined),
+    enabled: isPr && diffWanted && !hostRef,
   });
 
-  /** Replaces the shown thread, for example with a freshly forced read after posting. */
+  const hostDetailData = hostDetail.data;
+  const hostActivityData = hostActivity.data;
+  const hostDiffData = hostDiff.data;
+  const hostDetails = useMemo(
+    () => (hostDetailData ? detailsFromPullRequest(hostDetailData) : null),
+    [hostDetailData],
+  );
+  const hostRepo = hostRef?.repo ?? "";
+  const hostThread = useMemo(
+    () =>
+      hostActivityData ? threadFromActivity(hostActivityData, hostRepo, hostDetailData) : null,
+    [hostRepo, hostActivityData, hostDetailData],
+  );
+  const hostPrDiff = useMemo(
+    () => (hostDiffData ? diffFromPullRequest(hostDiffData) : null),
+    [hostDiffData],
+  );
+
+  /**
+   * Replaces the shown thread, for example with a freshly forced read after posting. A Host-read
+   * pull request instead reads its discussion again past the Host cache, so the stream and every
+   * other reader see the same answer.
+   */
   const setThread = useStableCallback((next: ThreadData) => {
-    queryClient.setQueryData(threadKey, next);
+    if (!hostRef || !hostCwd) {
+      queryClient.setQueryData(threadKey, next);
+      return;
+    }
+    const key = pullRequestKeys.part(hostCwd, "activity", hostRef);
+    void pullRequestRequest(hostCwd, "pullRequests.activity", { ref: hostRef, fresh: true })
+      .then(
+        (activity) => {
+          queryClient.setQueryData(key, activity);
+        },
+        () => queryClient.invalidateQueries({ queryKey: key }),
+      )
+      .catch(() => {});
   });
+
+  if (hostRef)
+    return {
+      linear,
+      jira,
+      tracker,
+      jiraKey,
+      gitlab,
+      azuredevops,
+      isPr,
+      githubKind,
+      gitlabKind,
+      azureDevOpsKind,
+      details: hostDetails,
+      loading: hostDetail.isPending,
+      error: hostDetail.error ? pullRequestErrorMessage(hostDetail.error) : null,
+      retrying: hostDetail.isFetching,
+      retry: () => hostDetail.refetch(),
+      prDiff: hostPrDiff,
+      diffLoading: hostDiff.isPending,
+      diffError: hostDiff.error ? pullRequestErrorMessage(hostDiff.error) : null,
+      thread: hostThread,
+      setThread,
+      threadLoading: hostActivity.isPending,
+      threadError: hostActivity.error ? pullRequestErrorMessage(hostActivity.error) : null,
+    };
 
   return {
     linear,

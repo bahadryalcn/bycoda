@@ -3,6 +3,8 @@ import { focusManager, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { fetchPrChecks, type CodeHostProvider } from "../model/prChecks";
 import { type GithubPrChecks } from "../model/githubPrChecks";
+import { githubPullRequestRef } from "../model/pullRequestReads";
+import { pullRequestChecksView, usePullRequestDetail } from "../../pull-requests/public/panel";
 
 const POLL_MS = 30_000;
 
@@ -66,6 +68,45 @@ const accountGenerationOf = {
 
 const IDENTITY_LENGTH = 7;
 
+type PrChecksParams = {
+  provider?: CodeHostProvider;
+  cwd: string;
+  repo: string;
+  number: number;
+  enabled: boolean;
+  /** GitLab and Azure DevOps: open PRs poll; closed or merged ones load once and on demand. */
+  open: boolean;
+  poll?: boolean;
+  revision?: number;
+};
+
+/**
+ * A pull request's checks. GitHub reads come from the Host's pull request service, whose cache
+ * and refresh stream keep them current, so the desktop never polls GitHub; `open`, `poll` and
+ * `revision` only steer the GitLab and Azure DevOps reads, which stay native.
+ */
+export function useGithubPrChecks(params: PrChecksParams): GithubPrChecksView {
+  const github = (params.provider ?? "github") === "github";
+  const native = useNativePrChecks({ ...params, enabled: params.enabled && !github });
+  const ref = github ? githubPullRequestRef(params.repo, params.number) : undefined;
+  const enabled = params.enabled && !!ref;
+  const detail = usePullRequestDetail(params.cwd, ref, enabled);
+  if (!github) return native;
+  const { refetch } = detail;
+  return {
+    ...pullRequestChecksView({
+      // A disabled read reports nothing, even when the cache still holds this pull request.
+      detail: enabled ? detail.data : undefined,
+      isFetching: enabled && detail.isFetching,
+      error: enabled ? detail.error : null,
+      refresh: () => {
+        if (enabled) void refetch({ cancelRefetch: false });
+      },
+    }),
+    provider: "github",
+  };
+}
+
 /**
  * Loads PR checks on mount regardless of the active tab, keeps them fresh for
  * open PRs while mounted and visible, and allows initial and manual loads only
@@ -79,17 +120,7 @@ const IDENTITY_LENGTH = 7;
  * until its own answer arrives. A failed read keeps the last good results of the
  * same PR and reports the error beside them.
  */
-export function useGithubPrChecks(params: {
-  provider?: CodeHostProvider;
-  cwd: string;
-  repo: string;
-  number: number;
-  enabled: boolean;
-  /** Open PRs poll; closed or merged ones load once and on demand. */
-  open: boolean;
-  poll?: boolean;
-  revision?: number;
-}): GithubPrChecksView {
+function useNativePrChecks(params: PrChecksParams): GithubPrChecksView {
   const {
     provider = "github",
     cwd,

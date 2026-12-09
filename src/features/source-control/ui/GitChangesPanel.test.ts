@@ -97,8 +97,31 @@ vi.mock("./GitPullRequestSection", () => ({ GitPullRequestSection: () => null })
 vi.mock("../../inbox/model/inboxSelfActivity", () => ({
   recordInboxSelfActivity: vi.fn(),
 }));
+// The branch's pull request comes from the Host's `pullRequests.forBranch`; the `gitPrStatus`
+// mock stays the one stub tests steer, answered here in the Host's snapshot shape.
+vi.mock("../../connections/public/hostFeatureClient", async (importOriginal) => {
+  const { gitPrStatus } = await import("../../../platform/tauri/fs");
+  return {
+    ...(await importOriginal<typeof import("../../connections/public/hostFeatureClient")>()),
+    hostFeatureRequest: vi.fn(async (cwd: string, _capability: string, method: string) => {
+      if (method !== "pullRequests.forBranch") throw new Error(`Unexpected ${method}`);
+      const pr = await gitPrStatus(cwd);
+      return {
+        snapshot: pr && {
+          ref: { host: "github.com", repo: "acme/app", number: pr.number },
+          title: pr.title,
+          url: pr.url,
+          state: pr.state,
+        },
+      };
+    }),
+  };
+});
 
-import { ChangeList, GitChangesPanel, GIT_POLL_MS } from "./GitChangesPanel";
+import { ChangeList, GitChangesPanel as GitChangesPanelView, GIT_POLL_MS } from "./GitChangesPanel";
+import { withQueryClient } from "../../../../tests/browser/support/queryTest";
+
+const GitChangesPanel = withQueryClient(GitChangesPanelView);
 import {
   gitBranches,
   gitCheckout,

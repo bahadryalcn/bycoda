@@ -351,6 +351,58 @@ export async function notifyAssistant(input: {
 }
 
 /**
+ * A watched pull request woke a conversation the owner is not looking at. The project's
+ * "Pull requests" category gates the history row, the banner and the cue alike; a locked project
+ * is masked. The banner needs the global switch and an unfocused window; when none leaves, the
+ * linked-activity cue plays instead. Resolves true once the OS accepted the banner.
+ */
+export async function notifyPullRequestWake(input: {
+  session: { id: string; cwd: string };
+  title: string;
+  body: string;
+  failed: boolean;
+  occurredAt: number;
+}): Promise<boolean> {
+  const project = sessionNotificationProject(input.session.cwd);
+  if (!project) return false;
+  const subject: NotificationSubject = {
+    projectId: project.id,
+    category: "pullRequests",
+    occurredAt: input.occurredAt,
+  };
+  if (!allowsProjectNotification(subject)) return false;
+  const locked = isProjectLocked(input.session.cwd);
+  logNotification({
+    kind: "notice",
+    ...(input.failed ? { tone: "danger" as const } : {}),
+    key: `pull-request:${input.session.id}:${input.title}:${input.body}`,
+    title: input.title,
+    label: input.body,
+    session: input.session,
+    occurredAt: input.occurredAt,
+    locked,
+  });
+  const payload: NotificationPayload = {
+    sessionId: input.session.id,
+    kind: input.failed ? "failed" : "finished",
+    title: input.title,
+    subtitle: "",
+    body: input.body,
+    projectName: project.name,
+    sessionTitle: "",
+  };
+  const sent =
+    shouldNotify({
+      enabled: loadNotificationsEnabled(),
+      permission,
+      windowFocused,
+      sessionVisible: false,
+    }) && (await deliver(locked ? maskLockedNotification(payload) : payload));
+  if (!sent) playCue("linkedActivity", subject);
+  return sent;
+}
+
+/**
  * One item of the account's notification feed, announced by the desktop. The global switch and
  * the unfocused-window rule apply like for every other banner; the per-event OS channel and the
  * quiet hours were already applied by `planFeed`.

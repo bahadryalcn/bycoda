@@ -88,8 +88,12 @@ const activity: PullRequestActivity = {
   truncated: false,
 };
 
-const print = (number: number, status = "s1", remarks = "r1", state = "open" as const) =>
-  ({ ref: ref(number), state, headSha: HEAD, status, remarks }) satisfies PullRequestFingerprint;
+const print = (
+  number: number,
+  status = "s1",
+  remarks = "r1",
+  state: PullRequestFingerprint["state"] = "open",
+) => ({ ref: ref(number), state, headSha: HEAD, status, remarks }) satisfies PullRequestFingerprint;
 
 const stores: HostStore[] = [];
 const services: PullRequestService[] = [];
@@ -214,6 +218,21 @@ describe("pull request service reads", () => {
     await expect(s.service.forBranch("p1", "/elsewhere")).rejects.toThrow(/worktree/);
     await s.service.forBranch("p1", "/repo-wt");
     expect(s.provider.forBranch).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again for a branch that had no pull request, so a new one shows at once", async () => {
+    const git: PullRequestGit = {
+      branch: async () => "feature",
+      githubRemotes: async () => ({ origin: "acme/app" }),
+      hasCommits: async () => false,
+      fullDiff: async () => "",
+    };
+    const s = setup({ git });
+    s.details.set(1, detail(1));
+    s.provider.forBranch.mockResolvedValueOnce(null);
+    expect((await s.service.forBranch("p1", "/repo-wt")).snapshot).toBeNull();
+    expect((await s.service.forBranch("p1", "/repo-wt")).snapshot).toMatchObject({ ref: ref(1) });
+    expect(s.provider.forBranch).toHaveBeenCalledTimes(2);
   });
 
   it("builds a full-context diff from the checkout when it has both commits", async () => {

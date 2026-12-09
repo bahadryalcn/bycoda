@@ -841,55 +841,74 @@ test.beforeEach(async ({ page }) => {
             if (command === "git_github_work_items")
               return Array.from({ length: 40 }, (_, index) => item(index + 1));
             if (command === "git_github_work_item") return item(Number(args.number));
-            if (command === "git_github_work_item_details")
-              return {
-                body: "Offline review fixture. No remote writes are allowed.",
-                author: "fixture",
-                headRefOid: "a".repeat(40),
-                baseRefName: "main",
-                headRefName: "review-ui",
-                reviewDecision: "REVIEW_REQUIRED",
-              };
-            if (command === "git_github_work_item_thread")
-              return {
-                comments: [],
-                commits: [],
-                truncated: false,
-                reviewDecision: "REVIEW_REQUIRED",
-                baseRefName: "main",
-                headRefName: "review-ui",
-              };
-            if (command === "git_github_pr_diff")
-              return {
-                headOid: "a".repeat(40),
-                additions: 1,
-                deletions: 0,
-                files: [],
-                patch: "",
-                truncated: false,
-              };
-            if (command === "git_github_pr_checks")
-              return {
-                headOid: "a".repeat(40),
-                checks: [
-                  {
-                    name: "Browser regression checks for keyboard focus and long pull request titles",
-                    workflow: "UI verification",
-                    state: "fail",
-                    url: "https://github.com/fixture/repository/actions/runs/1/job/2",
-                    startedAt: null,
-                    completedAt: null,
-                  },
-                  {
-                    name: "Pending integration checks",
-                    workflow: "UI verification",
-                    state: "pending",
-                    url: null,
-                    startedAt: null,
-                    completedAt: null,
-                  },
-                ],
-              };
+            // Pull request detail, discussion, diff and checks come from this computer's Host.
+            const localHost = {
+              id: "fixture-local-host",
+              name: "This computer (local sync)",
+              localHost: true,
+              environmentId: "fixture-local-host",
+              endpoint: "http://127.0.0.1:1",
+            };
+            if (command === "local_host_connect") return localHost;
+            if (command === "remote_machines") return [localHost];
+            if (command === "remote_request") {
+              calls.push(String(args.method));
+              const params = (args.params ?? {}) as { cwd?: string };
+              switch (args.method) {
+                case "environment.describe":
+                  return {
+                    environmentId: localHost.environmentId,
+                    capabilities: ["pullRequests.service.v1"],
+                  };
+                case "projects.list":
+                  return [];
+                case "projects.open":
+                  return { id: "fixture-project", cwd: params.cwd, name: "api" };
+                case "pullRequests.detail":
+                  return {
+                    headSha: "a".repeat(40),
+                    body: "Offline review fixture. No remote writes are allowed.",
+                    author: { login: "fixture" },
+                    baseBranch: "main",
+                    headBranch: "review-ui",
+                    reviewDecision: "review-required",
+                    checkRuns: [
+                      {
+                        id: "check-1",
+                        name: "Browser regression checks for keyboard focus and long pull request titles",
+                        workflow: "UI verification",
+                        required: true,
+                        status: "failure",
+                        url: "https://github.com/fixture/repository/actions/runs/1/job/2",
+                      },
+                      {
+                        id: "check-2",
+                        name: "Pending integration checks",
+                        workflow: "UI verification",
+                        required: false,
+                        status: "running",
+                      },
+                    ],
+                  };
+                case "pullRequests.activity":
+                  return {
+                    comments: [],
+                    reviewThreads: [],
+                    commits: [],
+                    commentCount: 0,
+                    truncated: false,
+                  };
+                case "pullRequests.diff":
+                  return {
+                    headSha: "a".repeat(40),
+                    baseSha: "b".repeat(40),
+                    patch: "",
+                    files: [],
+                    truncated: false,
+                  };
+              }
+              throw new Error(`Unexpected fixture Host operation: ${String(args.method)}`);
+            }
             if (command === "git_github_check_details")
               return {
                 steps: [],

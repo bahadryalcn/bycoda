@@ -55,10 +55,13 @@ export function pullRequestSnapshotQuery(target: Target) {
   });
 }
 
-/** The open or latest pull request of the checkout's branch. */
-export function pullRequestForBranchQuery(cwd: string | undefined, enabled = true) {
+/**
+ * The open or latest pull request of the checkout's branch. `branch` (the branch the caller
+ * shows) keys the answer, so a late read started before a switch never answers the new branch.
+ */
+export function pullRequestForBranchQuery(cwd: string | undefined, enabled = true, branch = "") {
   return queryOptions({
-    queryKey: [PULL_REQUEST_QUERY_ROOT, cwd ?? "", "forBranch"] as const,
+    queryKey: [PULL_REQUEST_QUERY_ROOT, cwd ?? "", "forBranch", branch] as const,
     queryFn:
       enabled && cwd
         ? async () => (await pullRequestRequest(cwd, "pullRequests.forBranch", { cwd })).snapshot

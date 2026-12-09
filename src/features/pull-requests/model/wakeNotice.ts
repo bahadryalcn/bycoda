@@ -1,4 +1,5 @@
 import type { PullRequestRefreshSnapshot } from "../../../shared/model/host-contracts/pull-requests";
+import { watchSummaryText } from "./watchSummary";
 
 type Notice = PullRequestRefreshSnapshot["notices"][number];
 
@@ -24,8 +25,8 @@ export function noticesToNotify(
   return [...newest.values()].slice(-WAKE_NOTICE_BURST);
 }
 
-/** Title and body of a notification: `owner/repo #N` and the Host's summary line. */
+/** Title and body of a notification: `owner/repo #N` and the wake's summary in the app language. */
 export function wakeNoticeText(notice: Notice): { title: string; body: string } {
-  const { ref, summary } = notice.notification;
-  return { title: `${ref.repo} #${ref.number}`, body: summary };
+  const { ref } = notice.notification;
+  return { title: `${ref.repo} #${ref.number}`, body: watchSummaryText(notice.notification) };
 }

@@ -11,6 +11,12 @@ import { InboxScopeCollection } from "../../../src/features/settings/ui/InboxSco
 import { Button } from "../../../src/shared/ui/Button";
 import "../../../src/features/settings/ui/SettingsCollection.css";
 import "../../../src/features/settings/ui/InboxSettings.css";
+import {
+  answerPullRequestHost,
+  fixturePullRequestActivity,
+  fixturePullRequestDetail,
+  fixturePullRequestDiff,
+} from "../support/pullRequestHost";
 
 const params = new URLSearchParams(location.search);
 export const inboxAudit = params.has("auditProvider");
@@ -107,12 +113,88 @@ Object.assign(window, {
   },
 });
 
+/** GitHub pull requests are read through the Host; the same audit states apply to them. */
+function auditPullRequest(method: string, params: Record<string, unknown>): unknown {
+  const ref = params.ref as { repo: string; number: number } | undefined;
+  if (!ref) return undefined;
+  const state = new URLSearchParams(location.search).get("auditState");
+  if (state === "loading") return new Promise(() => {});
+  if (readError) throw new Error("Offline fixture: access temporarily unavailable");
+  const empty = state === "empty";
+  if (method === "pullRequests.detail")
+    return fixturePullRequestDetail({
+      repo: ref.repo,
+      number: ref.number,
+      title: item.title,
+      headSha: head,
+      body: empty ? "" : body,
+      author: "Ada Yılmaz",
+      baseBranch: "main",
+      headBranch: "fix/payment-validation",
+      reviewDecision: "review-required",
+      checks: [
+        {
+          name: "Unit tests",
+          workflow: "Validation",
+          status: "failure",
+          startedAt: "2026-11-13T10:00:00Z",
+          completedAt: "2026-11-13T10:00:12Z",
+        },
+        {
+          name: "Type check",
+          workflow: "Validation",
+          status: "success",
+          startedAt: "2026-11-13T10:00:00Z",
+          completedAt: "2026-11-13T10:00:08Z",
+        },
+      ],
+    });
+  if (method === "pullRequests.activity") {
+    const [first] = thread.comments;
+    return fixturePullRequestActivity(
+      empty || !first
+        ? {}
+        : {
+            // A review thread, so a reply answers it the way the native read's thread id did.
+            reviewThreads: [
+              {
+                id: first.threadId,
+                path: "src/payment/validation.ts",
+                line: 1,
+                side: "new",
+                isResolved: false,
+                isOutdated: false,
+                canResolve: false,
+                comments: [
+                  {
+                    id: first.id,
+                    kind: "review-comment",
+                    author: { login: first.author },
+                    body: first.body,
+                    createdAt: first.createdAt,
+                    url: `https://github.com/${ref.repo}/pull/${ref.number}#${first.id}`,
+                    canEdit: false,
+                  },
+                ],
+              },
+            ],
+          },
+    );
+  }
+  if (method === "pullRequests.diff") return fixturePullRequestDiff({ ...diff, headSha: head });
+  return undefined;
+}
+
 /** Offline typed-response fixture. Undefined delegates to the existing board fixture. */
 export async function inboxAuditResponse(
   command: string,
   args: Record<string, unknown>,
 ): Promise<unknown> {
   if (!inboxAudit) return undefined;
+  if (provider === "github" && (pullRequest || githubCollection)) {
+    const pullRequestHost = answerPullRequestHost(command, args, auditPullRequest);
+    if (pullRequestHost !== undefined) return pullRequestHost;
+  }
   if (githubCollection) {
     if (command.endsWith("_status")) return { connected: command === "git_github_status" };
     if (command === "git_github_repositories") {

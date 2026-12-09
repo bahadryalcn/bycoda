@@ -16,6 +16,11 @@ vi.mock("../model/githubTasks", () => ({
   peekGithubWorkItemThread: () => null,
   peekGithubPrDiff: () => null,
 }));
+const { hostFeatureRequest } = vi.hoisted(() => ({ hostFeatureRequest: vi.fn() }));
+vi.mock("../../connections/public/hostFeatureClient", () => ({
+  hostFeatureRequest,
+  featureHost: vi.fn(),
+}));
 let root: Root;
 let client: QueryClient;
 let data: ReturnType<typeof useInboxDetailData>;
@@ -96,4 +101,77 @@ it("keeps a failed read's error visible and clears it for the next item", async 
   await render({ ...base, number: 2 });
   expect(data.error).toBeNull();
   expect(data.details?.body).toBe("details-2");
+});
+
+it("reads a GitHub pull request through the Host and keeps the panel's shapes", async () => {
+  const head = "d".repeat(40);
+  const ref = { host: "github.com", repo: "org/repo", number: 5 };
+  hostFeatureRequest.mockReset().mockImplementation(async (_cwd, _capability, method, params) => {
+    if (method === "pullRequests.detail")
+      return {
+        headSha: head,
+        body: "PR body",
+        author: { login: "ada" },
+        baseBranch: "main",
+        headBranch: "fix",
+        reviewDecision: "review-required",
+      };
+    if (method === "pullRequests.activity")
+      return {
+        comments: [
+          {
+            id: "c1",
+            kind: "issue-comment",
+            author: { login: "grace" },
+            body: params.fresh ? "fresh" : "cached",
+            createdAt: "2026-12-01T10:00:00Z",
+            url: "https://github.com/org/repo/pull/5#c1",
+            canEdit: false,
+          },
+        ],
+        reviewThreads: [],
+        commits: [],
+        commentCount: 1,
+        truncated: false,
+      };
+    if (method === "pullRequests.diff")
+      return {
+        headSha: head,
+        baseSha: "e".repeat(40),
+        patch: "diff --git a/x b/x",
+        files: [{ path: "x", status: "modified", additions: 2, deletions: 1 }],
+        truncated: false,
+      };
+    throw new Error(`unexpected ${method}`);
+  });
+  await render({ ...base, kind: "pr", number: 5 }, true);
+  expect(api.details).not.toHaveBeenCalled();
+  expect(api.thread).not.toHaveBeenCalled();
+  expect(api.diff).not.toHaveBeenCalled();
+  expect(hostFeatureRequest.mock.calls.map((call) => [call[0], call[2], call[3]])).toEqual(
+    expect.arrayContaining([
+      ["/repo", "pullRequests.detail", { ref }],
+      ["/repo", "pullRequests.activity", { ref }],
+      ["/repo", "pullRequests.diff", { ref }],
+    ]),
+  );
+  expect(data.details).toMatchObject({
+    body: "PR body",
+    headRefOid: head,
+    reviewDecision: "REVIEW_REQUIRED",
+  });
+  expect(data.thread).toMatchObject({
+    comments: [{ id: "c1", kind: "comment", body: "cached" }],
+    baseRefName: "main",
+    headRefName: "fix",
+  });
+  expect(data.prDiff).toMatchObject({ headOid: head, additions: 2, deletions: 1 });
+  await act(async () => data.setThread({} as never));
+  expect(hostFeatureRequest).toHaveBeenLastCalledWith(
+    "/repo",
+    "pullRequests.service.v1",
+    "pullRequests.activity",
+    { ref, fresh: true },
+  );
+  expect(data.thread?.comments[0]?.body).toBe("fresh");
 });

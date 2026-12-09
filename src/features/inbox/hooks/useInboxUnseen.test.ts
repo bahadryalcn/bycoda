@@ -35,10 +35,15 @@ it("shares storage listener and notifies subscribers of another window's seen up
   remove.mockRestore();
 });
 
-const { githubWorkItem, listInboxItems, playCue } = vi.hoisted(() => ({
+const { githubWorkItem, listInboxItems, playCue, hostFeatureRequest } = vi.hoisted(() => ({
   githubWorkItem: vi.fn(),
   listInboxItems: vi.fn(),
   playCue: vi.fn(),
+  hostFeatureRequest: vi.fn(),
+}));
+vi.mock("../../connections/public/hostFeatureClient", () => ({
+  hostFeatureRequest,
+  featureHost: vi.fn(),
 }));
 vi.mock("../model/githubTasks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../model/githubTasks")>()),
@@ -117,6 +122,7 @@ beforeEach(() => {
   localStorage.clear();
   listInboxItems.mockReset();
   githubWorkItem.mockReset();
+  hostFeatureRequest.mockReset().mockRejectedValue(new Error("No Host in this test"));
   playCue.mockReset();
   clearPendingInboxSelfActivity();
   container = document.createElement("div");
@@ -274,16 +280,45 @@ describe("Inbox activity polling", () => {
     expect(githubWorkItem).not.toHaveBeenCalled();
   });
 
-  it("falls back to an exact lookup only when the Inbox omits the item", async () => {
+  it("falls back to the Host's pull request snapshot only when the Inbox omits the item", async () => {
     listInboxItems.mockResolvedValue({ items: [], errors: {} });
-    githubWorkItem.mockResolvedValue(remote);
+    hostFeatureRequest.mockResolvedValue({
+      snapshots: [
+        {
+          ref: { host: "github.com", repo: "acme/app", number: 42 },
+          url: remote.url,
+          title: remote.title,
+          state: "open",
+          isDraft: false,
+          updatedAt: remote.updatedAt,
+        },
+      ],
+    });
     await mount();
 
     expect(activity.linkedSessionUpdateIds.has(session.id)).toBe(true);
-    expect(listInboxItems).toHaveBeenCalledTimes(1);
-    expect(githubWorkItem).toHaveBeenCalledExactlyOnceWith("/tmp/app", "acme/app", "pr", 42, {
-      force: true,
+    expect(activity.linkedSessionUpdates.get(session.id)?.item).toMatchObject({
+      kind: "pr",
+      number: 42,
+      updatedAt: remote.updatedAt,
     });
+    expect(listInboxItems).toHaveBeenCalledTimes(1);
+    expect(hostFeatureRequest).toHaveBeenCalledExactlyOnceWith(
+      "/tmp/app",
+      "pullRequests.service.v1",
+      "pullRequests.snapshot",
+      { refs: [{ host: "github.com", repo: "acme/app", number: 42 }] },
+    );
+    expect(githubWorkItem).not.toHaveBeenCalled();
+  });
+
+  it("leaves a linked pull request for the next poll when the Host cannot answer", async () => {
+    listInboxItems.mockResolvedValue({ items: [], errors: {} });
+    await mount();
+
+    expect(hostFeatureRequest).toHaveBeenCalledTimes(1);
+    expect(activity.linkedSessionUpdates.has(session.id)).toBe(false);
+    expect(githubWorkItem).not.toHaveBeenCalled();
   });
 
   it("clears a linked-session update as soon as its remote snapshot is read", async () => {

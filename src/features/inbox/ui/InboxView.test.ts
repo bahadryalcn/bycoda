@@ -4,7 +4,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetRetainedState } from "../../../shared/hooks/useRetainedState";
-import { clearInboxCache, githubWorkItemDetails, type InboxItem } from "../model/githubTasks";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { clearInboxCache, type InboxItem } from "../model/githubTasks";
+import { createAppQueryClient } from "../../../shared/lib/queryClient";
+import { pullRequestKeys } from "../../pull-requests/public/panel";
 import type { LinkedWorkItem } from "../../sessions/model/session";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
@@ -387,16 +390,41 @@ describe("InboxDetail PR branch row", () => {
     clearInboxCache();
   });
 
-  it("offers a copy action for the head branch name", async () => {
-    vi.mocked(invoke).mockResolvedValue({
-      body: "",
-      author: "octocat",
-      baseRefName: "main",
-      headRefName: "feature/inbox-branch-copy",
-    } as never);
-    await githubWorkItemDetails("/tmp/web", "acme/web", "pr", 157);
+  it("offers a copy action for the head branch name", () => {
+    // A GitHub pull request's detail comes from the Host's pull request service.
+    const client = createAppQueryClient();
+    client.setQueryData(
+      pullRequestKeys.part("/tmp/web", "detail", {
+        host: "github.com",
+        repo: "acme/web",
+        number: 157,
+      }),
+      {
+        headSha: "a".repeat(40),
+        body: "",
+        author: { login: "octocat" },
+        baseBranch: "main",
+        headBranch: "feature/inbox-branch-copy",
+        reviewDecision: null,
+        checkRuns: [],
+      },
+    );
 
-    const markup = renderDetail(item({ kind: "pr", repo: "acme/web", number: 157 }));
+    const markup = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(RawInboxDetail, {
+          item: item({ kind: "pr", repo: "acme/web", number: 157 }),
+          cwd: "/tmp/web",
+          projects: [],
+          revision: 0,
+          relatedSessions: [],
+          onDiscuss: () => {},
+          onStart: () => {},
+        }),
+      ),
+    );
 
     expect(markup).toContain("main ← feature/inbox-branch-copy");
     expect(markup).toContain("Copy branch name");
