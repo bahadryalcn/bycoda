@@ -61,6 +61,7 @@ import {
   type HostSnapshotManifest,
 } from "./storage/snapshots";
 import { normalizeProjectPath } from "./desktop/project-path";
+import { selectCanonicalProject, workFolderKey } from "./domains/projects/work-visibility";
 import type { DeviceProofBinding, DeviceReplacement } from "./security/device-proof";
 import {
   isSessionErrorBlock,
@@ -461,6 +462,8 @@ export class HostStore {
   readonly changes = new ChangeSignal();
   /** Moves only when a project is registered; list reads reuse the registry until then. */
   projectRegistryVersion = 0;
+  /** Optional live desktop spelling lookup so canonical project choice matches `projects.directory`. */
+  preferredProjectCwd?: (folderKey: string) => string | undefined;
   captureSnapshot(destination: string): Promise<HostSnapshotManifest> {
     return captureHostSnapshot({
       database: this.db,
@@ -1889,6 +1892,53 @@ export class HostStore {
   private get readPending(): ReadonlyMap<string, PendingWrite> {
     return this.readStates.getStore()?.pending ?? this.pending;
   }
+  private matchingFolderProjects(project: HostProject, all: readonly HostProject[]): HostProject[] {
+    const path = normalizeProjectPath(project.cwd);
+    const folderKey = workFolderKey(project.cwd);
+    const matches = all.filter(
+      (row) =>
+        row.id === project.id ||
+        normalizeProjectPath(row.cwd) === path ||
+        workFolderKey(row.cwd) === folderKey,
+    );
+    return matches.length ? matches : [project];
+  }
+  async canonicalProject(id: string): Promise<HostProject> {
+    return this.db.readScope(async () => {
+      const project = await this.project(id);
+      const matches = this.matchingFolderProjects(project, await this.projects());
+      return selectCanonicalProject(
+        matches,
+        this.preferredProjectCwd?.(workFolderKey(project.cwd)),
+      );
+    });
+  }
+  /** Canonical project id first, followed by any legacy duplicate ids of the same folder. */
+  async projectFolderIds(id: string): Promise<string[]> {
+    return this.db.readScope(async () => {
+      const project = await this.project(id);
+      const matches = this.matchingFolderProjects(project, await this.projects());
+      const canonical = selectCanonicalProject(
+        matches,
+        this.preferredProjectCwd?.(workFolderKey(project.cwd)),
+      );
+      return [
+        canonical.id,
+        ...matches.filter((row) => row.id !== canonical.id).map((row) => row.id),
+      ];
+    });
+  }
+  /** True when both ids refer to the same registered project folder (including legacy aliases). */
+  async sameProject(a: string | undefined, b: string | undefined): Promise<boolean> {
+    if (!a || !b) return a === b;
+    if (a === b) return true;
+    if (isProjectlessScope(a) || isProjectlessScope(b)) return false;
+    const [left, right] = await Promise.all([
+      this.canonicalProject(a).catch(() => undefined),
+      this.canonicalProject(b).catch(() => undefined),
+    ]);
+    return !!left && !!right && left.id === right.id;
+  }
   async addProject(cwd: string, name: string, explicitlyOpened = false): Promise<HostProject> {
     if (cwd.trim().toLowerCase() === PROJECTLESS_SCOPE.cwd)
       throw new Error("This location is reserved for sessions without a project");
@@ -1896,12 +1946,18 @@ export class HostStore {
     if (!/^(?:[\\/]|[A-Za-z]:[\\/])/.test(cwd))
       throw new Error("A project folder must be an absolute path");
     return this.db.storeScope(async () => {
-      // Use the same filesystem identity as desktop session discovery. Legacy
-      // spellings remain registered so their sessions and feature data stay valid.
+      // Use the same filesystem identity and folder key as desktop session discovery and
+      // `projects.directory`. Legacy spellings remain registered so their sessions and feature
+      // data stay valid, while new opens always resolve to the single canonical project row.
       const path = normalizeProjectPath(cwd);
-      const existing = (await this.projects()).find(
-        (project) => normalizeProjectPath(project.cwd) === path,
+      const folderKey = workFolderKey(cwd);
+      const matches = (await this.projects()).filter(
+        (project) =>
+          normalizeProjectPath(project.cwd) === path || workFolderKey(project.cwd) === folderKey,
       );
+      const existing = matches.length
+        ? selectCanonicalProject(matches, this.preferredProjectCwd?.(folderKey))
+        : undefined;
       if (!existing)
         await this.db
           .prepare("INSERT OR IGNORE INTO projects VALUES (?, ?, ?)")
@@ -1942,12 +1998,23 @@ export class HostStore {
   async rebaseProject(fromCwd: string, toCwd: string): Promise<void> {
     const from = normalizeProjectPath(fromCwd);
     const to = normalizeProjectPath(toCwd);
-    if (from === to) return;
+    const fromKey = workFolderKey(fromCwd);
+    const toKey = workFolderKey(toCwd);
+    if (from === to && fromKey === toKey) return;
     await this.db.storeScope(async () => {
       const all = await this.projects();
-      const sources = all.filter((project) => normalizeProjectPath(project.cwd) === from);
+      const sources = all.filter(
+        (project) =>
+          normalizeProjectPath(project.cwd) === from || workFolderKey(project.cwd) === fromKey,
+      );
       if (!sources.length) return;
-      let target = all.find((project) => normalizeProjectPath(project.cwd) === to);
+      const targets = all.filter(
+        (project) =>
+          normalizeProjectPath(project.cwd) === to || workFolderKey(project.cwd) === toKey,
+      );
+      let target = targets.length
+        ? selectCanonicalProject(targets, this.preferredProjectCwd?.(toKey))
+        : undefined;
       await this.transaction(async () => {
         if (!target) {
           target = sources[0]!;
@@ -2369,11 +2436,18 @@ export class HostStore {
    * summaries. Unwritten state wins over the stored row. */
   async hasRunning(projectId: string): Promise<boolean> {
     return this.db.storeScope(async () => {
+      const ids = isProjectlessScope(projectId)
+        ? [projectId]
+        : await this.projectFolderIds(projectId).catch(() => [projectId]);
+      const idSet = new Set(ids);
       for (const { value } of this.pending.values())
-        if (value.projectId === projectId && value.status === "running") return true;
+        if (idSet.has(value.projectId) && value.status === "running") return true;
+      const placeholders = ids.map(() => "?").join(",");
       for (const row of await this.db
-        .prepare("SELECT id FROM session_state WHERE project_id=? AND status='running'")
-        .all(projectId))
+        .prepare(
+          `SELECT id FROM session_state WHERE project_id IN (${placeholders}) AND status='running'`,
+        )
+        .all(...ids))
         if (!this.pending.has(String(row.id))) return true;
       return false;
     });

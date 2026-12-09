@@ -13,6 +13,7 @@ import { sessionAppearanceKey } from "../model/sessionAppearance";
 import { AssistantSessionControl } from "./AssistantSessionControl";
 import { StartedByChip } from "./StartedByMarks";
 import { sessionStartedBy } from "../model/startedBy";
+import { sessionActivityAt } from "../model/sessionActivity";
 import { useSessionLifecycleActions, type RemoteLifecycleTarget } from "./SessionLifecycleControl";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { useLocale, useT } from "../../../shared/i18n";
@@ -2146,12 +2147,14 @@ const LocalSessionPane = memo(function LocalSessionPane({
   );
   const notesShortcut = useKeybindingShortcut(NOTES_PANEL_COMMAND);
   const closeShortcut = useKeybindingShortcut("Pane: Close");
+  const localLastActivityAt = remote ? undefined : sessionActivityAt(session) || undefined;
   const lifecycle = useSessionLifecycleActions({
     sessionId: session.id,
     running: !!session.busy || !!session.continuingElsewhere,
     cwd: session.cwd,
     local: !remote,
     hasMessages,
+    lastActivityAt: localLastActivityAt,
     remoteTarget: remoteLifecycleTarget,
   });
   const notesAction: ExpandingButtonGroupItem | null =

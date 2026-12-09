@@ -55,6 +55,18 @@ export async function createAccountPlatformRuntime(dependencies: Dependencies) {
   });
   const store = new SessionLifecycleStore(directory);
 
+  const readLastActivity = async (sessionId: string): Promise<number | undefined> => {
+    const db = dependencies.engine.store.db;
+    if (!db) return undefined;
+    const row = (await db
+      .prepare(
+        "SELECT COALESCE(CAST(json_extract(summary, '$.lastActivityAt') AS INTEGER), updated_at) AS last_activity_at FROM session_state WHERE id=?",
+      )
+      .get(sessionId)) as { last_activity_at?: unknown } | undefined;
+    const value = Number(row?.last_activity_at);
+    return Number.isFinite(value) && value > 0 ? value : undefined;
+  };
+
   const ports: SessionLifecyclePorts = {
     async runState(sessionId) {
       let known: string;
@@ -63,10 +75,12 @@ export async function createAccountPlatformRuntime(dependencies: Dependencies) {
       } catch {
         return { exists: false, running: false, queued: 0 };
       }
+      const lastActivityAt = await readLastActivity(sessionId);
       return {
         exists: true,
         running: known === "running" || (await dependencies.hostRuns(sessionId)),
         queued: (await dependencies.sessionQueues.get(sessionId)).messages.length,
+        ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
       };
     },
     async activity() {

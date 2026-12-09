@@ -64,9 +64,10 @@ describe("normalizeProjectPath", () => {
   });
 
   it("compares a missing folder as written", () => {
-    const missing = join(tmpdir(), "bycoda-project-path-missing", "Proj\\");
-    expect(normalizeProjectPath(missing, "linux")).toBe(
-      missing.replace(/\\/g, "/").replace(/\/+$/, ""),
+    const missingPosix = "/bycoda-project-path-missing/Proj\\";
+    expect(normalizeProjectPath(missingPosix, "linux")).toBe("/bycoda-project-path-missing/Proj");
+    expect(normalizeProjectPath("\\\\?\\G:\\bycoda-project-path-missing\\Proj\\", "linux")).toBe(
+      "g:/bycoda-project-path-missing/proj",
     );
   });
 });

@@ -111,4 +111,34 @@ describe("account platform wiring", () => {
     expect(forgetArchivePullRequest).toHaveBeenCalledWith(dependencies.engine.store, "s1");
     expect((await runtime.lifecycle.get("s1")).state).toBe("active");
   });
+
+  it("reads session lastActivityAt so re-settling a stale settled record updates settledAt", async () => {
+    const { dependencies } = fakes();
+    let lastActivityAt: number | undefined;
+    (
+      dependencies.engine.store as unknown as {
+        db: { prepare: () => { get: () => Promise<{ last_activity_at: number } | undefined> } };
+      }
+    ).db = {
+      prepare: () => ({
+        get: async () => (lastActivityAt ? { last_activity_at: lastActivityAt } : undefined),
+      }),
+    };
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      nowSpy.mockReturnValue(1_000_000);
+      const runtime = await createAccountPlatformRuntime(dependencies);
+      runtime.stop();
+      const first = await runtime.lifecycle.settle("s1", context);
+      expect(first.settledAt).toBe(1_000_000);
+      lastActivityAt = 1_100_000;
+      nowSpy.mockReturnValue(2_000_000);
+      const second = await runtime.lifecycle.settle("s1", context);
+      expect(second.state).toBe("settled");
+      expect(second.settledAt).toBe(2_000_000);
+      expect(second.settledBy).toBe("owner");
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
 });

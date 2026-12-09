@@ -14,6 +14,7 @@ import type {
 } from "../../src/features/connections/model/protocol";
 import { canonicalHostPath, hostProjectId } from "../../src/features/sync/model/syncProjectId";
 import { AwakeClock } from "../../src/shared/lib/time/awakeClock";
+import { selectCanonicalProject } from "../domains/projects/work-visibility";
 import {
   DesktopGroupLock,
   NO_GROUP_ACCESS,
@@ -521,6 +522,22 @@ export class DesktopLive {
     );
   }
 
+  /** Live desktop spelling for a normalized folder key, when a fresh directory snapshot exists. */
+  projectedCwd(folderKey: string): string | undefined {
+    const snapshots = [...this.directories.values()]
+      .filter((snapshot) => this.awake() - snapshot.at <= DESKTOP_BEAT_STALE_MS)
+      .sort((a, b) => b.at - a.at);
+    if (!snapshots.length || snapshots.some((snapshot) => !snapshot.value)) return undefined;
+    for (const snapshot of snapshots) {
+      for (const project of snapshot.value!.projects)
+        if (directoryPathKey(project.cwd) === folderKey) return project.cwd;
+      for (const group of snapshot.value!.concealed?.locked ?? [])
+        for (const project of group.projects)
+          if (directoryPathKey(project.cwd) === folderKey) return project.cwd;
+    }
+    return undefined;
+  }
+
   /** Never substitute raw sync records when a desktop privacy snapshot is absent. */
   projectDirectory(
     registered: readonly (HostProject & { explicitlyOpened?: boolean })[],
@@ -585,11 +602,7 @@ export class DesktopLive {
         // the store (their sessions reference them) but are not listed twice. Prefer the
         // row spelled exactly like the desktop, then the lowest id; the session list
         // merges the other rows' sessions into the listed one.
-        const project = [...matches].sort(
-          (a, b) =>
-            Number(b.cwd === projection.cwd) - Number(a.cwd === projection.cwd) ||
-            a.id.localeCompare(b.id),
-        )[0];
+        const project = selectCanonicalProject(matches, projection.cwd);
         // Sessions of the folded rows still carry their own id; phones accept them through this list.
         const aliasIds = matches.filter((row) => row.id !== project.id).map((row) => row.id);
         projects.push({

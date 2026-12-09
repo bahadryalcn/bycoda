@@ -1524,7 +1524,7 @@ for (const [remote, theme, width] of [
   [false, "light", 800],
   [true, "dark", 1280],
 ] as const) {
-  test(`bulk Settle via menu and row on ${remote ? "remote" : "local"} Host (${theme} ${width})`, async ({
+  test(`bulk Settle and Un-settle via toolbar, menu and row on ${remote ? "remote" : "local"} Host (${theme} ${width})`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
@@ -1537,16 +1537,19 @@ for (const [remote, theme, width] of [
     ).map((id) => page.locator(`[data-session-card="${id}"]`));
     const selectFirst = first.locator("[data-session-select]");
     const settle = first.getByRole("button", { name: /^Settle / });
-    for (const action of ["menu", "row"]) {
+    const toolbar = page.getByRole("toolbar", { name: "Selected sessions" });
+    for (const action of ["menu", "row", "toolbar"] as const) {
       await page.goto(`/tests/browser/sessions/session-row-layout.html?${fixture}&${theme}`);
       await selectFirst.hover();
       await expect(settle).toBeVisible();
       await selectFirst.click({ modifiers: ["ControlOrMeta"] });
       await second.locator("[data-session-select]").click({ modifiers: ["ControlOrMeta"] });
-      await expect(page.getByRole("toolbar", { name: "Selected sessions" })).toContainText(
-        "2 selected",
-      );
-      if (action === "menu") {
+      await expect(toolbar).toContainText("2 selected");
+      if (action === "toolbar") {
+        const barSettle = toolbar.getByRole("button", { name: "Settle selected", exact: true });
+        await expect(barSettle).toBeVisible();
+        await barSettle.click();
+      } else if (action === "menu") {
         await selectFirst.click({ button: "right" });
         const menuSettle = page
           .getByRole("menu", { name: "2 selected session actions" })
@@ -1564,8 +1567,79 @@ for (const [remote, theme, width] of [
       await shelf.getByRole("button").first().click();
       await expect(first).toBeVisible();
       await expect(second).toBeVisible();
-      await shelf.getByRole("button").first().click();
+      if (action === "toolbar") {
+        await first.locator("[data-session-select]").click({ modifiers: ["ControlOrMeta"] });
+        await second.locator("[data-session-select]").click({ modifiers: ["ControlOrMeta"] });
+        const barUnsettle = toolbar.getByRole("button", {
+          name: "Un-settle selected",
+          exact: true,
+        });
+        await expect(barUnsettle).toBeVisible();
+        await barUnsettle.click();
+        await expect(shelf).toHaveCount(0);
+        await expect(first).toBeVisible();
+        await expect(second).toBeVisible();
+      } else {
+        await shelf.getByRole("button").first().click();
+      }
     }
+  });
+}
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`bulk selection bar stays structured and shows Settle and Un-settle (${theme} ${width})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/sessions/session-row-layout.html?local-bulk-settle&${theme}`);
+    const pane = page.locator('[data-side-pane="workspace"]');
+    const first = page.locator('[data-session-card="row-multi"]');
+    const second = page.locator('[data-session-card="row-long"]');
+    const third = page.locator('[data-session-card="row-working"]');
+    const toolbar = page.getByRole("toolbar", { name: "Selected sessions" });
+    await first.locator("[data-session-select]").hover();
+    await expect(first.getByRole("button", { name: /^Settle / })).toBeVisible();
+    await first.locator("[data-session-select]").click({ modifiers: ["ControlOrMeta"] });
+    await second.locator("[data-session-select]").click({ modifiers: ["ControlOrMeta"] });
+    await expect(toolbar).toContainText("2 selected");
+    const barSettle = toolbar.getByRole("button", { name: "Settle selected", exact: true });
+    await expect(barSettle).toBeVisible();
+    // Bulk actions sit on a single non-wrapping row inside the pane.
+    const actionsRow = toolbar.locator("[data-session-bulk-actions]");
+    const actionBoxes = await actionsRow.locator("button").evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const rect = button.getBoundingClientRect();
+        return { top: Math.round(rect.top), right: Math.round(rect.right) };
+      }),
+    );
+    const paneRight = await pane.evaluate((el) => Math.round(el.getBoundingClientRect().right));
+    expect(new Set(actionBoxes.map((box) => box.top)).size).toBe(1);
+    expect(Math.max(...actionBoxes.map((box) => box.right))).toBeLessThanOrEqual(paneRight);
+    const evidence = path.resolve("temp/verification/2026-12-09-bulk-settle-bar");
+    await mkdir(evidence, { recursive: true });
+    await pane.screenshot({ path: path.join(evidence, `bulk-bar-${theme}-${width}.png`) });
+    // Settle the 2 rows, expand shelf, select settled + active (mixed) -> both Settle and Un-settle show.
+    await barSettle.click();
+    const shelf = page.locator("[data-settled-sessions]");
+    await shelf.getByRole("button").first().click();
+    await first.locator("[data-session-select]").click({ modifiers: ["ControlOrMeta"] });
+    await third.locator("[data-session-select]").click({ modifiers: ["ControlOrMeta"] });
+    await expect(
+      toolbar.getByRole("button", { name: "Settle selected", exact: true }),
+    ).toBeVisible();
+    await expect(
+      toolbar.getByRole("button", { name: "Un-settle selected", exact: true }),
+    ).toBeVisible();
+    if (width === 1280) {
+      await pane.screenshot({ path: path.join(evidence, `bulk-bar-mixed-${theme}-${width}.png`) });
+    }
+    await toolbar.getByRole("button", { name: "Un-settle selected", exact: true }).click();
+    await expect(
+      toolbar.getByRole("button", { name: "Un-settle selected", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      toolbar.getByRole("button", { name: "Settle selected", exact: true }),
+    ).toBeVisible();
   });
 }
 for (const { theme, width } of themeByWidth([1280, 800])) {

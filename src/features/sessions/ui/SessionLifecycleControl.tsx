@@ -43,6 +43,7 @@ export function useSessionLifecycleActions({
   local,
   hasMessages,
   running = false,
+  lastActivityAt,
   remoteTarget,
 }: {
   sessionId: string;
@@ -50,6 +51,8 @@ export function useSessionLifecycleActions({
   local: boolean;
   hasMessages: boolean;
   running?: boolean;
+  /** Latest conversation activity timestamp for a local session, matching the sidebar shelf check. */
+  lastActivityAt?: number;
   remoteTarget?: RemoteLifecycleTarget;
 }): SessionLifecycleActions {
   const t = useT();
@@ -79,7 +82,8 @@ export function useSessionLifecycleActions({
     });
   // A pending settle is withdrawn the same way a settled session comes back.
   const settled =
-    view?.state === "settling" || isSettledSession(view, remoteTarget?.lastActivityAt);
+    view?.state === "settling" ||
+    isSettledSession(view, remoteTarget ? remoteTarget.lastActivityAt : lastActivityAt);
   const label =
     view?.state === "settling" ? t("Cancel settle") : settled ? t("Un-settle") : t("Settle");
   const Icon = settled ? Undo2 : CheckCheck;

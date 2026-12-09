@@ -1,3 +1,4 @@
+import { isSameProject, resolveCanonicalProject } from "../domains/projects/work-visibility";
 import { parseHostTask } from "./routing-input";
 import { forEachAsync, mapAsync } from "../async-collections";
 import { assertExpectedConfiguration } from "../configurationConflict";
@@ -92,9 +93,10 @@ export async function save(context: TaskContext, raw: unknown): Promise<HostTask
       await assertTaskWorkRetired(context.store, input.id);
       const status = requested ?? "queued";
       if (status === "queued" && !input.prompt.trim()) throw new Error(EMPTY_PROMPT_ERROR);
-      await context.store.project(input.projectId);
+      const project = await resolveCanonicalProject(context.store, input.projectId);
       return await context.write({
         ...input,
+        projectId: project.id,
         workInvocationId: randomUUID(),
         status,
         createdAt: now,
@@ -751,8 +753,9 @@ export async function validateTransfer(
   const task = await context.get(id);
   if (!task || task.updatedAt !== expectedUpdatedAt)
     throw new Error("Task changed; read it before transferring.");
-  if (task.projectId === targetProjectId) throw new Error("Choose a different project.");
-  await context.store.project(targetProjectId);
+  const target = await resolveCanonicalProject(context.store, targetProjectId);
+  if (await isSameProject(context.store, task.projectId, target.id))
+    throw new Error("Choose a different project.");
   if (
     task.status !== "todo" ||
     task.startedAt ||
@@ -783,8 +786,9 @@ export async function transfer(
   await context.ready;
 
   return await context.transaction(async () => {
-    const task = await context.validateTransfer(id, targetProjectId, expectedUpdatedAt);
-    return await context.write({ ...task, projectId: targetProjectId, updatedAt: context.now() });
+    const target = await resolveCanonicalProject(context.store, targetProjectId);
+    const task = await context.validateTransfer(id, target.id, expectedUpdatedAt);
+    return await context.write({ ...task, projectId: target.id, updatedAt: context.now() });
   });
 }
 
