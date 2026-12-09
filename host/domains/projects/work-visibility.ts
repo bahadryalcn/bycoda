@@ -12,8 +12,102 @@ export type WorkVisibilityLoader = (
 ) => Promise<WorkVisibility | undefined>;
 
 export function workFolderKey(cwd: string): string {
-  const key = cwd.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
+  const stripped = cwd.replace(/^\\\\\?\\(?=[A-Za-z]:[\\/])/, "");
+  const key = stripped.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
   return /^[A-Za-z]:(?:\/|$)/.test(key) || key.startsWith("//") ? key.toLowerCase() : key;
+}
+
+/**
+ * Chooses one canonical project row when a folder has legacy duplicate spellings.
+ * When the desktop reports its current spelling, that spelling wins (then lowest id),
+ * matching `projects.directory`. Without a desktop spelling, prefer clean native spellings
+ * (no trailing slash, Windows backslash separator) and keep registration order on ties.
+ */
+export function selectCanonicalProject<T extends { id: string; cwd: string }>(
+  matches: readonly T[],
+  preferredCwd?: string,
+): T {
+  if (matches.length <= 1) return matches[0]!;
+  if (preferredCwd !== undefined) {
+    return [...matches].sort(
+      (a, b) =>
+        Number(b.cwd === preferredCwd) - Number(a.cwd === preferredCwd) || a.id.localeCompare(b.id),
+    )[0]!;
+  }
+  const score = (cwd: string) => {
+    const noTrailingSlash = cwd.length > 3 && /[\\/]+$/.test(cwd) ? 0 : 1;
+    const windowsDrive = /^[A-Za-z]:[\\/]/.test(cwd);
+    const nativeSeparator = windowsDrive ? (cwd.includes("\\") && !cwd.includes("/") ? 1 : 0) : 1;
+    return noTrailingSlash * 2 + nativeSeparator;
+  };
+  let best = matches[0]!;
+  let bestScore = score(best.cwd);
+  for (let i = 1; i < matches.length; i++) {
+    const candidate = matches[i]!;
+    const candidateScore = score(candidate.cwd);
+    if (candidateScore > bestScore) {
+      best = candidate;
+      bestScore = candidateScore;
+    }
+  }
+  return best;
+}
+
+/** Keeps one canonical row per folder key from an already-loaded project list, synchronously. */
+export function deduplicateProjects<T extends { id: string; cwd: string }>(
+  projects: readonly T[],
+  preferredProjectCwd?: (folderKey: string) => string | undefined,
+): T[] {
+  if (projects.length < 2) return [...projects];
+  const byKey = new Map<string, T[]>();
+  for (const project of projects) {
+    const key = workFolderKey(project.cwd);
+    const list = byKey.get(key);
+    if (list) list.push(project);
+    else byKey.set(key, [project]);
+  }
+  if (byKey.size === projects.length) return [...projects];
+  return [...byKey.entries()].map(([key, matches]) =>
+    selectCanonicalProject(matches, preferredProjectCwd?.(key)),
+  );
+}
+
+type CanonicalProjectStore = {
+  project(id: string): Promise<{ id: string; cwd: string; name: string }>;
+  canonicalProject?(id: string): Promise<{ id: string; cwd: string; name: string }>;
+  projectFolderIds?(id: string): Promise<string[]>;
+  sameProject?(a: string | undefined, b: string | undefined): Promise<boolean>;
+};
+
+export async function resolveCanonicalProject<T extends { id: string; cwd: string; name: string }>(
+  store: { project(id: string): Promise<T>; canonicalProject?(id: string): Promise<T> },
+  id: string,
+): Promise<T> {
+  return store.canonicalProject ? store.canonicalProject(id) : store.project(id);
+}
+
+export async function resolveCanonicalProjectId(
+  store: { canonicalProject?(id: string): Promise<{ id: string }> } | undefined,
+  id: string,
+): Promise<string> {
+  return store?.canonicalProject ? (await store.canonicalProject(id)).id : id;
+}
+
+export async function resolveProjectFolderIds(
+  store: Pick<CanonicalProjectStore, "projectFolderIds"> | undefined,
+  id: string,
+): Promise<string[]> {
+  return store?.projectFolderIds ? store.projectFolderIds(id).catch(() => [id]) : [id];
+}
+
+export async function isSameProject(
+  store: Pick<CanonicalProjectStore, "sameProject"> | undefined,
+  a: string | undefined,
+  b: string | undefined,
+): Promise<boolean> {
+  if (!a || !b) return a === b;
+  if (a === b) return true;
+  return store?.sameProject ? store.sameProject(a, b) : false;
 }
 
 export function workVisibility(directory: HostProjectDirectory): WorkVisibility {

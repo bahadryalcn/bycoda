@@ -1,3 +1,4 @@
+import { isSameProject, resolveCanonicalProject } from "../domains/projects/work-visibility";
 import { withoutBackgroundOwner } from "../../src/shared/model/host-contracts/delegation";
 import { retireReviewedPlanner } from "./planner-retirement";
 import type { HostEngine } from "../engine";
@@ -243,9 +244,36 @@ export class HostEpics {
     });
   }
   private async newEpic(raw: unknown): Promise<HostEpic> {
-    const input = parseHostEpic(raw);
-    if (await this.find(input.id)) throw new Error("This epic already exists.");
-    for (const projectId of input.projectIds) await this.store.project(projectId);
+    const parsed = parseHostEpic(raw);
+    if (await this.find(parsed.id)) throw new Error("This epic already exists.");
+    const aliasToCanonical = new Map<string, string>();
+    for (const projectId of parsed.projectIds)
+      aliasToCanonical.set(projectId, (await resolveCanonicalProject(this.store, projectId)).id);
+    const remapRecord = <T>(
+      record: Record<string, T> | undefined,
+    ): Record<string, T> | undefined => {
+      if (!record) return undefined;
+      const next: Record<string, T> = {};
+      for (const [key, value] of Object.entries(record)) {
+        const mapped = aliasToCanonical.get(key) ?? key;
+        if (!(mapped in next) || mapped === key) next[mapped] = value;
+      }
+      return next;
+    };
+    const input: typeof parsed = {
+      ...parsed,
+      leadProjectId: aliasToCanonical.get(parsed.leadProjectId) ?? parsed.leadProjectId,
+      projectIds: [...new Set(parsed.projectIds.map((id) => aliasToCanonical.get(id) ?? id))],
+      ...(parsed.workspaces ? { workspaces: remapRecord(parsed.workspaces) } : {}),
+      ...(parsed.verifyDefaults?.verifyCommand
+        ? {
+            verifyDefaults: {
+              ...parsed.verifyDefaults,
+              verifyCommand: remapRecord(parsed.verifyDefaults.verifyCommand),
+            },
+          }
+        : {}),
+    };
     const now = this.now();
     return { ...input, status: "planning", taskIds: [], createdAt: now, updatedAt: now };
   }
@@ -1657,7 +1685,10 @@ export class HostEpics {
   private async reviewerExecutionWorkspace(sessionId: string, epic: HostEpic) {
     const projectId = epic.leadProjectId;
     const value = await this.store.session(sessionId);
-    if (value.projectId !== projectId || value.session.id !== sessionId)
+    if (
+      !(await isSameProject(this.store, value.projectId, projectId)) ||
+      value.session.id !== sessionId
+    )
       throw new Error("Reviewer execution identity changed");
     const session = value.session;
     if (session.workspaceId) {
@@ -1666,7 +1697,7 @@ export class HostEpics {
         !workspace ||
         workspace.id !== session.workspaceId ||
         workspace.environmentId !== this.store.environmentId ||
-        workspace.projectId !== projectId ||
+        !(await isSameProject(this.store, workspace.projectId, projectId)) ||
         workspace.owner.kind !== "session" ||
         workspace.owner.id !== sessionId ||
         workspace.directoryState !== "present" ||
@@ -1710,7 +1741,7 @@ export class HostEpics {
       }
       return (
         session.runId === final.runId &&
-        session.projectId === epic.leadProjectId &&
+        (await isSameProject(this.store, session.projectId, epic.leadProjectId)) &&
         session.session.cwd === cwd &&
         session.session.harness === (epic.finalReviewTarget ?? epic).harness &&
         (session.session.providerAccountId ?? "default") ===

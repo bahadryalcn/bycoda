@@ -26,13 +26,6 @@ import {
   type PushEventKind,
   type PushSnapshot,
 } from "./push-events";
-import {
-  SOCIAL_PUSH_MAX_AGE_MS,
-  socialPushAllowed,
-  socialPushMessage,
-  type SocialPushLedger,
-  type SocialPushSource,
-} from "./push-social";
 import type { ApprovalRegistry } from "../approvals/approval-registry";
 import type { PushDeviceStore, PushRecipient } from "./push-store";
 
@@ -134,9 +127,8 @@ type Dependencies = {
   /** Pending Assistant notifications with the Host's own delivery verdicts; absent disables that channel. */
   assistant?: AssistantPushSource;
   assistantLedger?: AssistantPushLedger;
-  /** Social items that wait for the owner (requests, NEEDS_HUMAN, expired sign-ins); absent disables that channel. */
-  social?: SocialPushSource;
-  socialLedger?: SocialPushLedger;
+  /** Resolves legacy duplicate folder ids to the canonical project id before sending push data. */
+  canonicalProjectId?: (projectId: string) => Promise<string>;
   /** Native-authorized configured Telegram channel; runs even when no phone is paired. */
   telegram?: () => Promise<void>;
   /** Remote-answerable owner approvals; absent disables that channel. */
@@ -308,10 +300,7 @@ export class PushNotifications {
     if (away) await this.channel("Session", () => this.deliverEvents(recipients, events));
     else this.backlog.clear();
     await this.channel("Assistant", () => this.tickAssistant(recipients));
-    if (away) {
-      await this.channel("Approval", () => this.tickApprovals(recipients));
-      await this.channel("Social", () => this.tickSocial(recipients));
-    }
+    if (away) await this.channel("Approval", () => this.tickApprovals(recipients));
   }
 
   /** One channel's failure is logged and never skips the channels after it. */
@@ -383,39 +372,6 @@ export class PushNotifications {
       const waiting = this.backlog.get(recipient.deviceHash) ?? [];
       this.backlog.set(recipient.deviceHash, retainNewest(uniqueEvents([...refused, ...waiting])));
     }
-  }
-
-  /**
-   * A Social item that waits while nobody uses the desktop reaches each phone that wants "needs your
-   * input" once. The claim is written before sending and kept unless Expo certainly did not take the
-   * push; an unknown outcome is never replayed.
-   */
-  private async tickSocial(recipients: PushRecipient[]): Promise<void> {
-    const { social, socialLedger: ledger } = this.deps;
-    const interested = recipients.filter(socialPushAllowed);
-    if (!social || !ledger || interested.length === 0) return;
-    const wall = (this.deps.wallNow ?? Date.now)();
-    const waiting = (await social()).filter((item) => wall - item.at <= SOCIAL_PUSH_MAX_AGE_MS);
-    const claimed: { recipient: PushRecipient; id: string; message: ExpoPushMessage }[] = [];
-    for (const recipient of interested) {
-      let sent = 0;
-      for (const item of waiting) {
-        if (sent >= MAX_PER_TICK) break;
-        if (await ledger.sent(recipient.deviceHash, item.id)) continue;
-        if (!(await ledger.claim(recipient.deviceHash, item.id, wall))) continue;
-        claimed.push({
-          recipient,
-          id: item.id,
-          message: socialPushMessage(recipient, item, this.deps.environmentId),
-        });
-        sent++;
-      }
-    }
-    // A claim whose push Expo certainly did not take is released, so a later tick sends it; the item's
-    // own age limit ends the retries.
-    const unsent = new Set(await this.attempt(claimed.map((entry) => entry.message)));
-    for (const entry of claimed)
-      if (unsent.has(entry.message)) await ledger.release(entry.recipient.deviceHash, entry.id);
   }
 
   /**
@@ -587,8 +543,15 @@ export class PushNotifications {
     const recipients = (await this.deps.store.recipients()).filter(
       (recipient) => recipient.events.finished || recipient.events.input || recipient.events.failed,
     );
+    const resolveProject = this.deps.canonicalProjectId;
+    const normalized = await Promise.all(
+      reminders.slice(0, MAX_PER_TICK).map(async (item) => ({
+        ...item,
+        projectId: resolveProject ? await resolveProject(item.projectId) : item.projectId,
+      })),
+    );
     const messages = recipients.flatMap((recipient) =>
-      reminders.slice(0, MAX_PER_TICK).map((item): ExpoPushMessage => ({
+      normalized.map((item): ExpoPushMessage => ({
         to: recipient.pushToken,
         title: recipient.title,
         body: item.title,

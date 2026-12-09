@@ -40,8 +40,12 @@ function expand(path: string): string {
 }
 
 function canonical(value: string, platform: NodeJS.Platform): string {
-  const slashed = value.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
-  return platform === "win32" || platform === "darwin" ? slashed.toLowerCase() : slashed;
+  const withoutExtended = value.replace(/^\\\\\?\\(?=[A-Za-z]:[\\/])/, "");
+  const slashed = withoutExtended.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
+  const windowsLike = /^[A-Za-z]:(?:\/|$)/.test(slashed) || slashed.startsWith("//");
+  return platform === "win32" || platform === "darwin" || windowsLike
+    ? slashed.toLowerCase()
+    : slashed;
 }
 
 /** Drops paths nobody asked about for a while; hot paths are never touched. */

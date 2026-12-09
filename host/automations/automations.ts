@@ -1,3 +1,4 @@
+import { isSameProject, resolveCanonicalProject } from "../domains/projects/work-visibility";
 import { importNativeAutomation } from "./native-migration";
 import {
   addMissingColumns,
@@ -366,7 +367,11 @@ export class HostAutomations {
       return importNativeAutomation(this.store, raw as Record<string, unknown>);
     return this.store.db.scope(async () => {
       let input = parseHostAutomation(raw);
-      if (input.projectId) await this.store.project(input.projectId);
+      if (input.projectId)
+        input = {
+          ...input,
+          projectId: (await resolveCanonicalProject(this.store, input.projectId)).id,
+        };
       const now = this.now();
       // Turning a one-time automation on needs a time ahead; a paused one may keep a passed time.
       if (
@@ -401,7 +406,10 @@ export class HostAutomations {
         throw new Error("Automation ID already exists. Choose a new ID.");
       assertExpectedConfiguration(raw, previous, parseHostAutomation);
       if (previous?.template) {
-        if (input.projectId !== previous.projectId || input.trigger)
+        if (
+          !(await isSameProject(this.store, input.projectId, previous.projectId)) ||
+          input.trigger
+        )
           throw new Error("Project scan requires its original project and a scheduled trigger.");
         if (input.recipe || input.action === "plan")
           throw new Error("Project scan runs a steward task.");
@@ -822,7 +830,11 @@ export class HostAutomations {
         if (previous) {
           if (
             previous.kind !== event.kind ||
-            (previous.project_id ?? undefined) !== event.projectId
+            !(await isSameProject(
+              this.store,
+              previous.project_id ? String(previous.project_id) : undefined,
+              event.projectId,
+            ))
           )
             throw new Error("Automation event identity changed.");
           continue;
@@ -832,7 +844,7 @@ export class HostAutomations {
           automation.trigger?.kind !== "event" ||
           automation.trigger.event !== event.kind ||
           !automation.projectId ||
-          automation.projectId !== event.projectId ||
+          !(await isSameProject(this.store, automation.projectId, event.projectId)) ||
           // An old message or pull request read late is not news to this automation.
           (event.at !== undefined &&
             (event.at < automation.createdAt ||

@@ -1,3 +1,4 @@
+import { resolveCanonicalProject } from "./domains/projects/work-visibility";
 import { composeCommandAdmission } from "./execution/command-admission";
 import { EngineOperations } from "./engine-operations";
 import { hostCompactionEvents } from "./sessions/compaction-events";
@@ -3095,7 +3096,7 @@ export class HostEngine {
             const projectless = isProjectlessScope(command.projectId);
             const project = projectless
               ? await this.store.ensureProjectlessScope()
-              : await this.store.project(command.projectId);
+              : await resolveCanonicalProject(this.store, command.projectId);
             if (this.switchingProjects.has(project.id))
               throw new Error("Wait for the branch switch to finish");
             this.provider(command.harness);

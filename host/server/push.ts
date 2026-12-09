@@ -1,7 +1,10 @@
+import {
+  deduplicateProjects,
+  resolveCanonicalProjectId,
+} from "../domains/projects/work-visibility";
 import { ApprovalRegistry } from "../approvals/approval-registry";
 import { ApprovalStore } from "../approvals/approval-store";
 import { AssistantPushLedger, withoutHeardFollowedWork } from "../push/push-assistant";
-import { createSocialPushSource, SocialPushLedger } from "../push/push-social";
 import { PushNotifications } from "../push/push-service";
 import { createPushSessionInventory, pushInventoryScopes } from "../push/push-session-inventory";
 import { PushDeviceStore } from "../push/push-store";
@@ -28,26 +31,34 @@ export function createPushRuntime(
   assistantLedger
     .prepare()
     .catch((error) => console.error("Assistant push ledger is unavailable:", error));
-  const socialLedger = new SocialPushLedger(dependencies.engine.store.db);
-  socialLedger
-    .prepare()
-    .catch((error) => console.error("Social push ledger is unavailable:", error));
   const approvals = new ApprovalRegistry(Date.now, new ApprovalStore(dependencies.engine.store.db));
+  const canonicalProjectId = async (projectId: string) =>
+    resolveCanonicalProjectId(dependencies.engine.store, projectId).catch(() => projectId);
   // Project lists are re-read only after a store change or the safety interval.
+  // Deduplicate legacy folder aliases to their canonical project id so a folder is scanned once
+  // and session pushes always carry the canonical id.
   const sessionInventory = createPushSessionInventory({
     projectIds: async () =>
       pushInventoryScopes(
-        (await dependencies.engine.store.projects()).map((project) => project.id),
+        deduplicateProjects(
+          await dependencies.engine.store.projects(),
+          dependencies.engine.store.preferredProjectCwd,
+        ).map((project) => project.id),
       ),
-    list: async (projectId) => (await dependencies.projectSessionList(projectId)).list,
+    list: async (projectId) => {
+      const { list } = await dependencies.projectSessionList(projectId);
+      return list.map((session) =>
+        session.projectId === projectId ? session : { ...session, projectId },
+      );
+    },
     watch: (changed) => dependencies.engine.store.subscribeChanges(changed),
   });
   const pushNotifications = new PushNotifications({
     store,
     assistantLedger,
-    social: createSocialPushSource(dependencies.social),
-    socialLedger,
+    // Social media management is desktop-only; Social waiting items are not pushed to phones.
     approvals,
+    canonicalProjectId,
     telegram: () =>
       tickAssistantTelegram({
         assistant: dependencies.assistant,

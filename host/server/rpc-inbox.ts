@@ -9,7 +9,9 @@ import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 import {
   createWorkAccess,
+  deduplicateProjects,
   requireWorkVisibility,
+  resolveCanonicalProject,
   visibleWorkEpic,
   visibleWorkProject,
   workEpicProjects,
@@ -230,8 +232,11 @@ async function readInboxSources(
   projectId: string | undefined,
 ): Promise<InboxRead> {
   const projects = projectId
-    ? [await dependencies.engine.store.project(projectId)]
-    : await dependencies.engine.store.projects();
+    ? [await resolveCanonicalProject(dependencies.engine.store, projectId)]
+    : deduplicateProjects(
+        await dependencies.engine.store.projects(),
+        dependencies.engine.store.preferredProjectCwd,
+      );
   // The other sources do not depend on the project lists; read them alongside.
   const others = Promise.all([
     dependencies.tasks.list(),

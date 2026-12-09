@@ -16,6 +16,8 @@ import {
   type LocalSessionLocator,
 } from "../../src/features/sessions/model/localSessionReference";
 import type { Session, SessionMessageAuthor } from "../../src/features/sessions/model/session";
+import { isSameProject, resolveCanonicalProjectId } from "../domains/projects/work-visibility";
+import { isProjectlessScope } from "../sessions/projectless-scope";
 import { isSessionNotFound } from "../sessions/session-authority";
 import { executionUserIndex } from "../../src/features/sessions/model/executionTurn";
 import type { AgentModel } from "../../src/features/sessions/model/models";
@@ -299,7 +301,7 @@ export class ConversationDelegation {
     const task = row ? JSON.parse(String(row.value)) : undefined;
     if (
       !task ||
-      task.projectId !== caller.projectId ||
+      !(await isSameProject(this.deps.engine.store, task.projectId, caller.projectId)) ||
       task.repairAdvisor?.sessionId !== caller.sessionId ||
       task.repairAdvisor?.requestId !== args.requestId ||
       !(task.status === "queued" || (task.status === "review" && task.conflictRecovery))
@@ -395,7 +397,7 @@ export class ConversationDelegation {
    */
   private async caller(caller: AgentsCaller, taskRepair = false) {
     const own = await this.deps.featureSession(caller.sessionId);
-    if (own.projectId !== caller.projectId)
+    if (!(await isSameProject(this.deps.engine.store, own.projectId, caller.projectId)))
       throw new Error("Conversation belongs to another project.");
     const link = taskRepair ? undefined : await this.link(caller.sessionId, own.session);
     if (!link) return { ...own, depth: 0 as const };
@@ -784,6 +786,9 @@ export class ConversationDelegation {
         (kind === "advisor" && running.advisor >= DELEGATION_LIMITS.runningAdvisors)
       )
         return await this.describe(pending, locate);
+      const childProjectId = isProjectlessScope(caller.projectId)
+        ? caller.projectId
+        : await resolveCanonicalProjectId(this.deps.engine.store, caller.projectId);
       const started = await launchSessionRun(this.deps.engine.store, this.deps.engine, {
         ...(rootWorkId
           ? {
@@ -793,7 +798,7 @@ export class ConversationDelegation {
             }
           : {}),
         requestId: `agents_${createHash("sha256").update(requestKey).digest("hex").slice(0, 40)}`,
-        projectId: caller.projectId,
+        projectId: childProjectId,
         harness: ref.harness,
         ...(ref.providerAccountId ? { providerAccountId: ref.providerAccountId } : {}),
         model: model.id,
@@ -1021,6 +1026,9 @@ export class ConversationDelegation {
           record.rootWorkId ??
           (await delegationWorkRoot(this.deps.engine.store, caller.sessionId, own.runId));
         if (rootWorkId) {
+          const childProjectId = isProjectlessScope(caller.projectId)
+            ? caller.projectId
+            : await resolveCanonicalProjectId(this.deps.engine.store, caller.projectId);
           const started = await launchSessionRun(this.deps.engine.store, this.deps.engine, {
             work: {
               kind: `delegation.${record.kind}` as const,
@@ -1033,7 +1041,7 @@ export class ConversationDelegation {
               role: record.kind === "advisor" ? "advisor" : "worker",
             },
             resumeSessionId: record.childSessionId,
-            projectId: caller.projectId,
+            projectId: childProjectId,
             harness: record.model.harness,
             model: record.model.model,
             ...(record.model.providerAccountId
@@ -1085,7 +1093,7 @@ export class ConversationDelegation {
 
   private async wait(args: Record<string, unknown>, caller: AgentsCaller, locate: Locate) {
     const own = await this.deps.featureSession(caller.sessionId);
-    if (own.projectId !== caller.projectId)
+    if (!(await isSameProject(this.deps.engine.store, own.projectId, caller.projectId)))
       throw new Error("Conversation belongs to another project.");
     if ((args.runId !== undefined) === (args.runIds !== undefined))
       throw new Error("Pass exactly one of runId or runIds.");

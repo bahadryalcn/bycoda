@@ -1,3 +1,8 @@
+import {
+  isSameProject,
+  resolveCanonicalProject,
+  resolveProjectFolderIds,
+} from "../domains/projects/work-visibility";
 import { AutomationSkipError, type HostAutomations } from "../automations/automations";
 import {
   migrateSteward,
@@ -47,8 +52,9 @@ function stewardPrompt(
   project: { name: string; cwd: string },
   tasks: readonly HostTask[],
   checkout: string | undefined,
+  folderProjectIds: ReadonlySet<string> = new Set([steward.projectId]),
 ): string {
-  const own = tasks.filter((task) => task.projectId === steward.projectId);
+  const own = tasks.filter((task) => folderProjectIds.has(task.projectId));
   const open = own.filter((task) => OPEN_STATUSES.has(task.status));
   const done = own
     .filter((task) => task.status === "done")
@@ -121,7 +127,7 @@ export class HostStewards {
       },
       update: async (input, id) => {
         const previous = (await this.list()).find((item) => item.id === id);
-        if (!previous || previous.projectId !== input.projectId)
+        if (!previous || !(await isSameProject(this.store, previous.projectId, input.projectId)))
           throw new Error("Project scan source is missing or belongs to another project.");
         await this.saveDefinition(
           {
@@ -140,19 +146,23 @@ export class HostStewards {
         const steward = await this.find(id);
         if (!steward) throw new Error("Project scan source is missing.");
         const tasks = await this.tasks.list();
+        const folderProjectIds = new Set(
+          await resolveProjectFolderIds(this.store, steward.projectId),
+        );
         const open = tasks.filter(
           (task) =>
             task.source === "steward" &&
-            task.projectId === steward.projectId &&
+            folderProjectIds.has(task.projectId) &&
             (task.status === "todo" || task.status === "queued"),
         ).length;
         if (open >= steward.maxOpen)
           throw new AutomationSkipError(openLimitSkip(steward.maxOpen), "open_proposal_limit");
         return stewardPrompt(
           steward,
-          await this.store.project(steward.projectId),
+          await resolveCanonicalProject(this.store, steward.projectId),
           tasks,
           undefined,
+          folderProjectIds,
         );
       },
       completed: async (id, sessionId) => {
@@ -252,11 +262,17 @@ export class HostStewards {
     // The schedule is stored only on the bound project-scan automation.
     if (!this.automations) throw new Error("Steward automation is unavailable.");
     return this.store.transaction(async () => {
-      const input = parseHostSteward(raw);
-      await this.store.project(input.projectId);
+      const parsed = parseHostSteward(raw);
+      const project = await resolveCanonicalProject(this.store, parsed.projectId);
+      const input = { ...parsed, projectId: project.id };
       const current = await this.list();
-      if (current.some((other) => other.projectId === input.projectId && other.id !== input.id))
-        throw new Error("This project already has a steward.");
+      for (const other of current) {
+        if (
+          other.id !== input.id &&
+          (await isSameProject(this.store, other.projectId, input.projectId))
+        )
+          throw new Error("This project already has a steward.");
+      }
       const now = this.now();
       const previous = await this.find(input.id);
       assertExpectedConfiguration(
@@ -414,9 +430,11 @@ export class HostStewards {
   ): Promise<number> {
     const latest = (await this.find(steward.id)) ?? steward;
     const proposals = parseStewardProposals(reply, latest.maxProposals);
+    const folderProjectIds = new Set(await resolveProjectFolderIds(this.store, latest.projectId));
+    const canonicalProjectId = (await resolveCanonicalProject(this.store, latest.projectId)).id;
     const known = new Set(latest.declined);
     for (const task of await this.tasks.list())
-      if (task.projectId === latest.projectId) known.add(normalizeStewardTitle(task.title));
+      if (folderProjectIds.has(task.projectId)) known.add(normalizeStewardTitle(task.title));
     let created = 0;
     for (const proposal of proposals) {
       const title = normalizeStewardTitle(proposal.title);
@@ -427,7 +445,7 @@ export class HostStewards {
         { store: this.store, tasks: this.tasks },
         {
           id: `steward-${createHash("sha256").update(requestId).digest("hex").slice(0, 32)}`,
-          projectId: latest.projectId,
+          projectId: canonicalProjectId,
           request: proposal.description,
           title: proposal.title,
           source: { kind: "steward" },
