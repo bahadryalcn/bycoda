@@ -1387,21 +1387,27 @@ describe("WS framing and orderly disposal", () => {
     expect(await second.hello("hello-retry")).toHaveProperty("result");
   });
   it("admits concurrent read dispatch authority checks past maxControlJobsPerDevice", async () => {
+    const allEntered = deferred<void>();
     const release = deferred<boolean>();
     const reached = deferred<void>();
-    let inDispatchAuth = false;
+    let blockAuth = false;
+    let entered = 0;
     let activeChecks = 0;
     const host = await fixture({
       authenticate: async () => ({
         id: "device-burst",
         authorized: async () => {
-          if (!inDispatchAuth) return true;
+          if (!blockAuth) return true;
           if (++activeChecks === 12) reached.resolve();
           return release.promise;
         },
       }),
       dispatch: async (_method, _params, context) => {
-        inDispatchAuth = true;
+        if (++entered === 12) {
+          blockAuth = true;
+          allEntered.resolve();
+        }
+        await allEntered.promise;
         expect(await context.authorized()).toBe(true);
         return [];
       },
@@ -1412,6 +1418,7 @@ describe("WS framing and orderly disposal", () => {
       client.request(`read-burst-${i}`, "projects.list"),
     );
     await reached.promise;
+    blockAuth = false;
     release.resolve(true);
     const replies = await Promise.all(requests);
     expect(replies.every((reply) => "result" in reply)).toBe(true);

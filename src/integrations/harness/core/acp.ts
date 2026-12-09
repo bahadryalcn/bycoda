@@ -13,11 +13,12 @@ import {
   hubPermissionScope,
 } from "./conversationToolsBridge";
 import { nativeOutputSink, type NativeOutputWork } from "./nativeOutputDelivery";
-import { childProcessPurpose, type ChildProcessHandle, type ChildTurnWriter } from "./child";
+import type { ChildProcessHandle, ChildTurnWriter } from "./child";
 import { homeDir } from "../../../platform/tauri/fs";
 
 export type { JsonRpcMessage };
 
+const CHILD_PURPOSE = Symbol.for("bycoda.childProcessPurpose");
 const SESSION_METHODS = ["session/new", "session/load", "session/resume", "session/fork"];
 function isHomeRelative(cwd: string): boolean {
   return cwd === "~" || cwd.startsWith("~/") || cwd.startsWith("~\\");
@@ -63,7 +64,8 @@ export class AcpClient {
     private readonly options: AcpClientOptions = {},
   ) {
     this.sessionId = child.sessionId;
-    this.sessionless = options.sessionless === true || childProcessPurpose(child) !== undefined;
+    this.sessionless =
+      options.sessionless === true || Reflect.get(child as object, CHILD_PURPOSE) !== undefined;
     const rpcHandlers: JsonRpcHandlers = {
       onNotification: (method, params, work) =>
         this.handlers.onNotification?.(method, params, work),
