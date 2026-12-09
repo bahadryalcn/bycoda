@@ -14,7 +14,7 @@ import {
   validateSessionConversationTool,
 } from "../conversation/conversation-tools";
 import { crewToolAllowed } from "../crews/crew-tools";
-import { externalMcpCatalog, managedMcpCatalog } from "../mcp/mcp-http";
+import { externalMcpCatalog, managedMcpCatalog } from "../mcp/http/grant-scope";
 import {
   HEADLESS_TEXT_LIMIT,
   HeadlessPages,

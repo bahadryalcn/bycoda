@@ -1,10 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { t } from "../../../shared/i18n";
+import { t, useFormat } from "../../../shared/i18n";
 import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { InlineError } from "../../../shared/ui/InlineError";
+import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { Select } from "../../../shared/ui/Select";
@@ -19,6 +19,8 @@ import {
   scopeLabel,
   type ManagedMcpIdentity,
   type ManagedMcpConfig,
+  type McpLoadingState,
+  type McpMemoryStop,
   type McpSharing,
 } from "../model/mcp";
 import { confirmInApp } from "../../../shared/model/appConfirm";
@@ -92,6 +94,27 @@ function sharingDescription(sharing: McpSharing): string {
     : sharing === "project"
       ? t("Sessions in the same project share one process.")
       : t("Each session starts its own process.");
+}
+
+/** The Hub's last memory stop of this server, when it stopped one of its processes. */
+function MemoryStopNotice({ name, loading }: { name: string; loading?: McpLoadingState }) {
+  const format = useFormat();
+  const stop = loading?.memoryStops
+    ?.filter((entry) => entry.name === name)
+    .reduce<McpMemoryStop | undefined>(
+      (latest, entry) => (!latest || entry.at > latest.at ? entry : latest),
+      undefined,
+    );
+  if (!stop || !loading?.memoryLimitBytes) return null;
+  return (
+    <InlineMessage tone="warning" live="off">
+      {t("Stopped for using {p0} (limit {p1}) at {p2}; it restarts on its next use.", {
+        p0: format.formatBytes(stop.rssBytes),
+        p1: format.formatBytes(loading.memoryLimitBytes),
+        p2: format.formatDate(stop.at, { dateStyle: "medium", timeStyle: "short" }),
+      })}
+    </InlineMessage>
+  );
 }
 
 type ManagedAction = "edit" | "remove" | "toggle" | "reimport" | "sharing" | "import";
@@ -336,6 +359,7 @@ export function McpServerDetail({
               secondaryAction={{ label: t("Dismiss"), onClick: () => setFileError("") }}
             />
           ) : null}
+          {hubEntry ? <MemoryStopNotice name={hubEntry.name} loading={hub.loading} /> : null}
           {hubEntry && !hubEntry.gatewayClient && hub.checkConnection ? (
             <McpConnectionCheck
               key={JSON.stringify([

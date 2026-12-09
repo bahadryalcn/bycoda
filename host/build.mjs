@@ -11,7 +11,10 @@ const options = {
     js: "import { createRequire as __bycodaCreateRequire } from 'node:module'; var require = __bycodaCreateRequire(import.meta.url);",
   },
   loader: { ".ps1": "text", ".md": "text" },
-  define: { "import.meta.hot": "undefined" },
+  define: {
+    "import.meta.hot": "undefined",
+    __BYCODA_HOST_BUNDLE__: "true",
+  },
   sourcemap: true,
   // Optional in `debug`; without this a node_modules folder above the checkout gets bundled.
   external: ["supports-color"],
@@ -26,6 +29,8 @@ await build({
     { in: "host/storage/snapshot-worker.mjs", out: "snapshot-worker" },
     { in: "host/social/audience/audience-sheet-worker.mjs", out: "audience-sheet-worker" },
     { in: "host/session-read-helper.mjs", out: "session-read-helper" },
+    // Uploaded to SSH device hosts: the same device code, served over one ssh stdio session.
+    { in: "host/devices/ssh/device-runner-entry.ts", out: "device-runner" },
   ],
   outdir: "build/host",
   outExtension: { ".js": ".mjs" },

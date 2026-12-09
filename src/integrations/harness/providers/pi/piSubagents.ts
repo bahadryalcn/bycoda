@@ -131,9 +131,10 @@ export function piSubagentEvents(
               : status === "in_progress"
                 ? "in_progress"
                 : status,
-            // Only a failure earns detail: a preview's output is never shown
-            // on the row, so this is the one place the error can be read.
+            // A failure opens in red from `detail`; a settled result rides as
+            // `output`, which `recordAgentStep` caps and budgets per run.
             ...(outcome?.isError && output ? { detail: output } : {}),
+            ...(!outcome?.isError && output ? { output } : {}),
             preview: previewFromTool(tool, args, output),
           });
         }

@@ -348,6 +348,31 @@ describe("shell command titles", () => {
     expect(titleFromToolInput("PowerShell", "execute", { command })).toBe(command);
     expect(titleFromToolInput("PowerShell", "execute", {})).toBe("Shell");
   });
+
+  it("retains exact command previews for ordinary shell calls without misclassifying other tools", () => {
+    const adb =
+      "~/Library/Android/sdk/platform-tools/adb -s 721fb4c9 reverse tcp:8081 tcp:8081; cd /Users/dev/app";
+    expect(previewFromTool("Bash", { command: adb })).toEqual({
+      kind: "shell",
+      title: adb,
+      inspection: { kind: "command", text: adb },
+    });
+    expect(previewFromTool("Bash", { command: "ls" })).toEqual({
+      kind: "shell",
+      title: "ls",
+      inspection: { kind: "command", text: "ls" },
+    });
+    expect(previewFromTool("Bash", { command: "cat src/app.ts" })).toEqual({
+      kind: "shell",
+      title: "cat src/app.ts",
+      path: "src/app.ts",
+      fileName: "app.ts",
+      startLine: undefined,
+      inspection: { kind: "command", text: "cat src/app.ts" },
+    });
+    expect(previewFromTool("Bash", {})).toBeUndefined();
+    expect(previewFromTool("mcp__player__control", { command: "pause" })).toBeUndefined();
+  });
 });
 
 describe("skill titles", () => {

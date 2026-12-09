@@ -63,6 +63,16 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
   before it fails. When a package job fails on a download or timeout, read the
   log, then rerun only the failed job before you change the code.
 
+### Host bundle exceeded the common-artifact file size cap
+
+- **What happened:** Adding new UI locale catalogs pushed `bycoda-host.mjs` to
+  54 MiB and `bycoda-host.mjs.map` to 76 MiB because `host/build.mjs` inlined
+  every `src/shared/i18n/locales/*.json?raw` dynamic import, failing
+  `release-common.mjs`'s 64 MiB per-file limit in `common-build`.
+- **Rule:** Keep browser UI locale catalogs dead-code eliminated in
+  `host/build.mjs` (`__BYCODA_HOST_BUNDLE__`) and guard `discoverHostInputs` and
+  Host bundle output sizes under 64 MiB in `scripts/build/host-bundle-runtime.test.mjs`.
+
 ## CI
 
 ### Mobile theme generation differs across platforms

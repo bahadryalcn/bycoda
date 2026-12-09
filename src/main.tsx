@@ -22,6 +22,7 @@ import { initWorkingIndicator } from "./features/settings/model/workingIndicator
 import { initScrollbarStyle } from "./features/settings/model/scrollbarStyle";
 import { initGlassBlur } from "./features/settings/model/glassBlur";
 import { initSounds, playCue } from "./features/settings/model/sounds";
+import { installSshDeviceSourceHandoff } from "./features/settings/model/sshDeviceSources";
 import { setToggleCue } from "./shared/ui/settings";
 import type { QuitConfirmPayload } from "./app/model/quitConfirmMessage";
 import {
@@ -113,6 +114,8 @@ initWorkingIndicator();
 initScrollbarStyle();
 initGlassBlur();
 initSounds();
+// A restarted local Host forgets SSH device source endpoints; resupply them on every reconnect.
+installSshDeviceSourceHandoff();
 setToggleCue(() => playCue("switch"));
 // Prime the real home directory before the first render so every `~/` file
 // reference resolves consistently. The IPC call is local and failures remain

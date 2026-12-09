@@ -112,9 +112,33 @@ export function mergeCliCommands(
   const { harness, reported, disk, taken } = input;
   const native = reportedSkillRestrictions(reported);
   if (harness === "codex") {
-    return (CURATED.codex ?? [])
+    const commands: NativeSkill[] = (CURATED.codex ?? [])
       .filter((command) => !taken.has(command.name))
       .map((command) => ({ ...command, kind: "native" as const }));
+    // Composers type every skill as `/name` and the adapter sends it as `$name`, so skills Codex
+    // reports without a file on disk join the `/` menu too.
+    for (const item of reported) {
+      const name = item.name.replace(/^\//, "");
+      if (
+        item.kind !== "skill" ||
+        item.enabled === false ||
+        !name ||
+        taken.has(name) ||
+        skillDisabled(policy, item) ||
+        skillDisabled(native, item) ||
+        commands.some((command) => command.name === name)
+      )
+        continue;
+      commands.push({
+        kind: "native",
+        name,
+        description: item.description ?? "",
+        invocation: name,
+        source: harness,
+        origin: "skill",
+      });
+    }
+    return commands;
   }
   if (!usesSlashCommands(harness)) return [];
   const out = new Map<string, NativeCommand>();

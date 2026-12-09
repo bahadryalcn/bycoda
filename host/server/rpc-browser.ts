@@ -80,7 +80,13 @@ export async function handleBrowserRpc(
           ? await profiles.list()
           : request.input.method === "browser.profiles.sources"
             ? await profiles.sources()
-            : await profiles.update(request.params.action, request.params.value);
+            : await profiles.update(
+                request.params.action,
+                // The page-scripts switch is sent as `enabled`; every other action uses `value`.
+                request.params.action === "setAgentScripts"
+                  ? request.params.enabled
+                  : request.params.value,
+              );
       break;
     }
 
@@ -108,6 +114,10 @@ export async function handleBrowserRpc(
     case "browser.frame":
 
     case "browser.input":
+
+    case "browser.dialog":
+
+    case "browser.appearance":
 
     case "browser.close": {
       const browserParams = await resolveBrowserScope(dependencies, request.params);

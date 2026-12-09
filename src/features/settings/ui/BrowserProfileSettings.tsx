@@ -2,7 +2,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "@tauri-apps/api/core";
-import { hostToolRequest } from "../../connections/public/hostFeatureClient";
+import { hostToolRequest, hostToolSupports } from "../../connections/public/hostFeatureClient";
 import { toolPreferences } from "../../host-tools/public/toolPreferences";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
@@ -14,6 +14,8 @@ import { BrowserProfileSignInDialog } from "./BrowserProfileSignInDialog";
 
 type State = {
   agentAccess: boolean;
+  /** Absent on Hosts without `browser.settings.v1`. */
+  agentScripts?: boolean;
   claudeChrome: boolean;
   autoShow: boolean;
   recordingFps: number;
@@ -28,7 +30,7 @@ type State = {
 const BROWSER_PREFERENCE_DEFAULTS = {
   autoShow: true,
   liveFps: 60,
-  recordingFps: 4,
+  recordingFps: 10,
 } as const;
 
 type Sources = {
@@ -56,6 +58,7 @@ export function BrowserProfileSettings() {
   useLocale();
   const [state, setState] = useState(() => lastBrowserProfiles);
   const [listReady, setListReady] = useState(false);
+  const [scriptsSupported, setScriptsSupported] = useState(false);
   const [sources, setSources] = useState<Sources>();
   const [sourcesError, setSourcesError] = useState<string>();
   const [choosing, setChoosing] = useState(false);
@@ -94,6 +97,9 @@ export function BrowserProfileSettings() {
         if (current) setProblem(t("Could not load browser profiles."));
       });
     void loadSources(() => current);
+    void hostToolSupports("", { kind: "local" }, "browser.settings.v1").then((supported) => {
+      if (current) setScriptsSupported(supported);
+    });
     return () => {
       current = false;
     };
@@ -169,6 +175,13 @@ export function BrowserProfileSettings() {
     setProblem("");
     setSignInOpen(true);
   };
+  /** Host-stored switch for agent page scripts; the Host answers with the whole settings state. */
+  const saveAgentScripts = (enabled: boolean) =>
+    run(async () => {
+      const updated = await requestProfiles("update", { action: "setAgentScripts", enabled });
+      lastBrowserProfiles = updated;
+      setState(updated);
+    }, t("Could not save browser profile settings."));
   const save = (action: string, value: unknown) =>
     run(() => update(action, value), t("Could not save browser profile settings."));
 
@@ -357,6 +370,26 @@ export function BrowserProfileSettings() {
               on={state.claudeChrome}
               disabled={busy}
               onChange={(value) => save("claudeChrome", value)}
+            />
+          </Row>
+          <Row
+            id="browser-agent-scripts"
+            label={t("Agents can run page scripts")}
+            dependsOn={state.agentAccess}
+            description={
+              scriptsSupported
+                ? t(
+                    "Lets agents run scripts inside browser pages. Scripts run only on pages opened with the isolated profile.",
+                  )
+                : t("Update bycoda Host on this computer to use page scripts.")
+            }
+            descriptionVisible
+          >
+            <Toggle
+              label={t("Agents can run page scripts")}
+              on={scriptsSupported && state.agentScripts === true}
+              disabled={busy || !scriptsSupported}
+              onChange={saveAgentScripts}
             />
           </Row>
           <Row

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -300,7 +300,7 @@ it("stores the recording and live frame rates, rejecting rates outside the lists
   const directory = await mkdtemp(join(tmpdir(), "bycoda-browser-fps-"));
   const profiles = new BrowserProfiles(directory);
   try {
-    expect(await profiles.list()).toMatchObject({ recordingFps: 4, liveFps: 60 });
+    expect(await profiles.list()).toMatchObject({ recordingFps: 10, liveFps: 60 });
     await profiles.update("recordingFps", 30);
     await profiles.update("liveFps", 30);
     expect(await new BrowserProfiles(directory).list()).toMatchObject({
@@ -309,6 +309,50 @@ it("stores the recording and live frame rates, rejecting rates outside the lists
     });
     expect(() => profiles.update("recordingFps", 12)).toThrow("recording frame rate");
     expect(() => profiles.update("liveFps", 4)).toThrow("live view frame rate");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("keeps agent page scripts off until the owner turns them on and stores the choice", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bycoda-browser-scripts-"));
+  try {
+    const profiles = new BrowserProfiles(directory);
+    expect(await profiles.agentScriptsEnabled()).toBe(false);
+    expect(await profiles.list()).toMatchObject({ agentScripts: false });
+    expect(await profiles.update("setAgentScripts", true)).toMatchObject({ agentScripts: true });
+    expect(await profiles.agentScriptsEnabled()).toBe(true);
+    // A new instance reads the stored choice from disk.
+    const reopened = new BrowserProfiles(directory);
+    expect(await reopened.agentScriptsEnabled()).toBe(true);
+    for (const value of ["true", 1, undefined, null])
+      expect(() => reopened.update("setAgentScripts", value)).toThrow("Invalid agent page scripts");
+    expect(await reopened.agentScriptsEnabled()).toBe(true);
+    expect(await reopened.update("setAgentScripts", false)).toMatchObject({ agentScripts: false });
+    // Other settings leave the switch alone.
+    expect(await reopened.update("autoShow", false)).toMatchObject({ agentScripts: false });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("reads settings stored before the page scripts switch existed as off", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bycoda-browser-scripts-old-"));
+  try {
+    await writeFile(
+      join(directory, "browser-profiles.json"),
+      JSON.stringify({
+        agentAccess: true,
+        claudeChrome: false,
+        autoShow: true,
+        recordingFps: 4,
+        liveFps: 60,
+        defaultProfileId: null,
+        developmentProfileId: null,
+        profiles: [],
+      }),
+    );
+    expect(await new BrowserProfiles(directory).agentScriptsEnabled()).toBe(false);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

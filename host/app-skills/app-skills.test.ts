@@ -58,7 +58,7 @@ it("makes the bundled router discoverable, readable and explicitly invocable", a
   expect(read.text).toBe(APP_SKILLS[name]["SKILL.md"]);
   expect(read.nextOffset).toBeNull();
   const prompt = await prepareHostSkillPrompt(`$${name} choose skills for this task`, home, home);
-  expect(prompt).toContain(read.text.trim());
+  expect(prompt).not.toContain(read.text.trim());
   expect(prompt).toContain(`Skill file: ${read.path}`);
 });
 

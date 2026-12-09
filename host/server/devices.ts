@@ -14,6 +14,14 @@ import { ConversationPreviewWorkflow } from "../conversation/conversation-previe
 import { DevServersService, type DevServerSessionAttribution } from "../dev-servers/dev-servers";
 import { DeviceHost } from "../devices/device-host";
 import { DevicePreviews } from "../devices/device-preview";
+import { DeviceSourceRouter, refuseRemoteRecording } from "../devices/ssh/device-source-router";
+import { SshDeviceSources } from "../devices/ssh/ssh-source-rpc";
+import { assertAgentDevicesEnabled } from "../devices/device-agent-access";
+import {
+  DeviceRecordings,
+  registerDeviceRecordings,
+  type DeviceRecordingPorts,
+} from "../devices/device-recording";
 import { perfMetrics } from "../diagnostics/perf-metrics";
 import { ResourceDiagnostics } from "../diagnostics/resource-diagnostics";
 import { RuntimeLogMonitors } from "../execution/runtime-log-monitors";
@@ -28,6 +36,37 @@ import { HeadlessPages } from "../headless/headless-pages";
 import { GenericAcpService } from "../providers/generic-acp";
 import { HandoffHistoryStore } from "../tasks/handoff-history";
 import type { ServerBindings } from "./bindings";
+/**
+ * The recording service reads the device host's resolved device, adb path and tool environment.
+ * They are private to DeviceHost, so this adapter reads them through one narrow view.
+ * shortcut: replace with a public DeviceHost accessor when device-host.ts next changes.
+ */
+type DeviceHostInternals = {
+  device(id: string): Promise<{ id: string; platform: "ios" | "android"; booted: boolean }>;
+  androidBinary(tool: "adb"): string;
+  env: NodeJS.ProcessEnv;
+  platform: NodeJS.Platform;
+};
+function deviceRecordingPorts(
+  deviceHost: DeviceHost,
+  dataDir: string,
+  engine: Pick<ServerBindings["engine"], "store">,
+): DeviceRecordingPorts {
+  const host = deviceHost as unknown as DeviceHostInternals;
+  return {
+    dataDir,
+    device: (id) => {
+      // Recording has no SSH backend: a composite id fails here, not on a local device.
+      refuseRemoteRecording(id);
+      return host.device(id);
+    },
+    platform: () => host.platform,
+    adb: () => host.androidBinary("adb"),
+    env: () => host.env,
+    assertAgentAccess: () => assertAgentDevicesEnabled(engine.store),
+  };
+}
+
 export function createDevicesRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -41,7 +80,27 @@ export function createDevicesRuntime(
   >,
 ) {
   const featureDirectory = dirname(dependencies.engine.store.attachmentDir);
-  const deviceHost = new DeviceHost(featureDirectory);
+  const localDeviceHost = new DeviceHost(featureDirectory);
+  const deviceRecordings = new DeviceRecordings(
+    deviceRecordingPorts(localDeviceHost, featureDirectory, dependencies.engine),
+  );
+  registerDeviceRecordings(dependencies.engine, deviceRecordings);
+  // Host shutdown drains the host's devices; running recordings finish and keep their files first.
+  const disposeDeviceHost = localDeviceHost.dispose.bind(localDeviceHost);
+  localDeviceHost.dispose = async () => {
+    await deviceRecordings.dispose();
+    await disposeDeviceHost();
+  };
+  // Devices of saved SSH servers are served by the same code running on the remote machine.
+  const deviceHost = new DeviceSourceRouter(
+    localDeviceHost,
+    new SshDeviceSources(dependencies.engine.store, {
+      hasHolders: async (sourceId) =>
+        [...(await localDeviceHost.control.holders()).keys()].some((id) =>
+          id.startsWith(`${sourceId}:`),
+        ),
+    }),
+  );
   const devicePreviews = new DevicePreviews(deviceHost, undefined, (action) =>
     dependencies.engine.store.db.outsideScope(action),
   );

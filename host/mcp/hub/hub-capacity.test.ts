@@ -15,8 +15,9 @@ const tempDir = () => {
   dirs.push(dir);
   return dir;
 };
-afterEach(() => {
-  for (const hub of hubs.splice(0)) hub.shutdown();
+afterEach(async () => {
+  // Shutdown still writes hub state; finish it before deleting the folder (Windows EPERM).
+  await Promise.allSettled(hubs.splice(0).map((hub) => hub.shutdown()));
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
@@ -129,8 +130,9 @@ describe("MCP hub capacity", () => {
     // The child logs its pid when it starts; wait for it so a loaded machine cannot read an empty log.
     await until(() => pids(dir, "fake-a")[0] > 0);
     expect(alive(pids(dir, "fake-a")[0])).toBe(true);
-    hub.shutdown();
+    const stopped = hub.shutdown();
     expect((await busy)?.error?.message).toContain("stopped");
+    await stopped;
   });
 
   it("stops waiting when the caller cancels and never spawns for it afterwards", async () => {
@@ -199,8 +201,9 @@ describe("MCP hub capacity", () => {
     const refused = await patient.serve("fake-b", "s2", tool("echo", { text: "b" }));
     expect(refused?.error?.message).toContain("at capacity");
     expect(alive(pids(dir, "fake-a")[0])).toBe(true);
-    patient.shutdown();
+    const stopped = patient.shutdown();
     await stuck;
+    await stopped;
   });
 
   it("frees a stalled starting child's slot and kills its process once the grace passes", async () => {
@@ -259,12 +262,16 @@ describe("MCP hub capacity", () => {
     await until(async () => ((await hub.status()).children[0]?.pending ?? 0) >= 1);
     const waiting = hub.serve("fake-b", "s2", tool("echo", { text: "b" }));
     // Shutdown only closes waiters already queued for a slot; wait for the queue, not a fixed delay.
-    await until(() => (hub as unknown as { slotQueue: unknown[] }).slotQueue.length > 0);
+    await until(
+      () =>
+        (hub as unknown as { capacity: { slotQueue: unknown[] } }).capacity.slotQueue.length > 0,
+    );
 
-    hub.shutdown();
+    const stopped = hub.shutdown();
 
     expect((await waiting)?.error?.message).toContain("shutting down");
     await busy;
+    await stopped;
     expect(pids(dir, "fake-b")).toHaveLength(0);
   });
 
@@ -314,5 +321,93 @@ describe("MCP hub capacity", () => {
     await hub.shutdown();
 
     expect(alive(pid)).toBe(false);
+  });
+});
+
+describe("MCP hub memory limit", () => {
+  /** Fake OS query: every running child reads `bytes(sample)`, numbered from 1. */
+  const memoryReader = (bytes: (sample: number) => number) => {
+    const reader = {
+      samples: 0,
+      readRss: async (pids: number[]) => {
+        const value = bytes(++reader.samples);
+        return new Map(pids.map((pid) => [pid, value]));
+      },
+    };
+    return reader;
+  };
+
+  it("stops a child over the limit on two samples, fails its call with the reason and reports it", async () => {
+    const dir = tempDir();
+    let over = false;
+    const reader = memoryReader(() => (over ? 5_000 : 100));
+    const hub = hubWith(dir, [definition("fake-a", dir)], {
+      memoryLimitBytes: 1024,
+      rssSampleMs: 20,
+      readRss: reader.readRss,
+    });
+    const busy = hub.serve("fake-a", "s1", tool("hold"));
+    // Handshaken means the held call is in flight.
+    await until(async () => typeof (await hub.status()).children[0]?.startedAt === "number");
+    const [firstPid] = pids(dir, "fake-a");
+    const before = reader.samples;
+    over = true;
+
+    expect((await busy)?.error?.message).toBe(
+      "fake-a MCP request failed: fake-a MCP server stopped: exceeded the 1 KB memory limit",
+    );
+    expect(reader.samples - before).toBe(2);
+    await until(() => !alive(firstPid));
+    const status = await hub.status();
+    expect(status.running).toBe(0);
+    expect(status.memoryLimitBytes).toBe(1024);
+    expect(status.memoryStops).toEqual([
+      { name: "fake-a", scope: "session", rssBytes: 5_000, at: expect.any(Number) },
+    ]);
+    // With no process left the watch takes no further samples.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(reader.samples - before).toBe(2);
+
+    // Like an idle stop, the next call starts a fresh process.
+    over = false;
+    const again = await hub.serve("fake-a", "s1", tool("echo", { text: "again" }));
+    expect(again?.result.content[0].text).toMatch(/^again:\d+$/);
+    expect(pids(dir, "fake-a")).toHaveLength(2);
+    expect((await hub.status()).memoryStops).toHaveLength(1);
+  });
+
+  it("keeps a child whose memory crosses the limit on single samples only", async () => {
+    const dir = tempDir();
+    const reader = memoryReader((sample) => (sample % 2 ? 5_000 : 100));
+    const hub = hubWith(dir, [definition("fake-a", dir)], {
+      memoryLimitBytes: 1024,
+      rssSampleMs: 20,
+      readRss: reader.readRss,
+    });
+    await hub.serve("fake-a", "s1", tool("echo", { text: "a" }));
+    await until(() => reader.samples >= 5);
+
+    const status = await hub.status();
+    expect(status.running).toBe(1);
+    expect(status.memoryStops).toEqual([]);
+    expect(pids(dir, "fake-a")).toHaveLength(1);
+  });
+
+  it("keeps a child under the default 2 GiB limit and reports its sampled memory", async () => {
+    const dir = tempDir();
+    const reader = memoryReader(() => 100);
+    const hub = hubWith(dir, [definition("fake-a", dir)], {
+      rssSampleMs: 20,
+      readRss: reader.readRss,
+    });
+    await hub.serve("fake-a", "s1", tool("echo", { text: "a" }));
+    await until(() => reader.samples >= 3);
+
+    const status = await hub.status();
+    expect(status.memoryLimitBytes).toBe(2 * 1024 ** 3);
+    expect(status.running).toBe(1);
+    expect(status.children[0].rssBytes).toBe(100);
+    expect(status.rssSampledAt).toEqual(expect.any(Number));
+    expect(status.memoryStops).toEqual([]);
   });
 });

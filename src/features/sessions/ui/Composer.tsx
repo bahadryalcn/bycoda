@@ -6,6 +6,7 @@ import {
   subscribeRemoteStopping,
 } from "../../connections/public/adoptedStopping";
 import {
+  collapseSkillGroupRuns,
   expandSkillGroupTokens,
   isSkillGroupPickerItem,
   skillGroupInsertion,
@@ -213,7 +214,7 @@ import { historyKey, type HistoryBrowse } from "../model/composerHistory";
 import { joinReturnedMessage } from "../model/composerReturn";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { captureDraft, dropPastedText, insertRestoredText } from "../../../shared/lib/draftRestore";
-import { capturePastedTextAttachment } from "../model/pastedTextAttachment";
+import { capturePastedTextAttachment, MIN_PASTED_TEXT_LENGTH } from "../model/pastedTextAttachment";
 import {
   dollarTokenAt,
   rankSkills,
@@ -3802,6 +3803,24 @@ export const Composer = memo(function Composer({
         if (spaced.text === value.slice(0, start) + text + value.slice(end)) return;
         e.preventDefault();
         const edit = editDraftText({ text: value, attachments }, spaced.text, spaced.caret);
+        pasteTarget().replace(
+          e.currentTarget,
+          { text: value, attachments, start, end },
+          { ...edit.draft, start: edit.caret, end: edit.caret },
+        );
+        return;
+      }
+      // A copied sent message carries each group as its members; the draft keeps one chip.
+      const folded = !shell && landing ? collapseSkillGroupRuns(text, skillGroups) : text;
+      if (landing && folded !== text && folded.length < MIN_PASTED_TEXT_LENGTH) {
+        e.preventDefault();
+        const { value, start, end } = landing;
+        const attachments = attachmentsRef.current;
+        const edit = editDraftText(
+          { text: value, attachments },
+          value.slice(0, start) + folded + value.slice(end),
+          start + folded.length,
+        );
         pasteTarget().replace(
           e.currentTarget,
           { text: value, attachments, start, end },

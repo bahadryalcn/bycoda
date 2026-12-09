@@ -21,6 +21,15 @@ describe("host tool targets", () => {
     expect(hostToolTargetKey({ kind: "project" })).toBe("project");
     expect(hostToolTargetKey({ kind: "local" })).toBe("local");
     expect(hostToolTargetKey({ kind: "machine", machineId: "mac" })).toBe("machine:mac");
+    expect(hostToolTargetKey({ kind: "deviceSource", sourceId: "ssh:0123456789abcdef" })).toBe(
+      "deviceSource:ssh:0123456789abcdef",
+    );
+  });
+
+  it("never treats an SSH device source as the project host", () => {
+    const source = { kind: "deviceSource", sourceId: "ssh:0123456789abcdef" } as const;
+    expect(targetIsProjectHost("/repo", source, [local, mac])).toBe(false);
+    expect(targetIsProjectHost("remote://mac-env/repo", source, [local, mac])).toBe(false);
   });
 
   it("allows project annotations only on the owning environment", () => {

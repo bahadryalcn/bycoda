@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CONVERSATION_READ_ACTIONS } from "./conversation-read-actions";
 import {
   createManagedToolCatalog,
   describeManagedTools,
@@ -546,5 +547,17 @@ describe("TypeScript describe format and parameter-aware search", () => {
     expect(ts.content).toContain("// id: conversation:browser.runAnything | unsupported");
     expect(ts.content).toContain("// id: bad id | unsupported");
     expect(ts.content).not.toContain("declare function");
+  });
+  it("treats device recording status as a read and start as same-request", () => {
+    const entries = createManagedToolCatalog("conversation", [
+      tool("devices.recording.start", false, { deviceId: text, requestId: text }),
+      tool("devices.recording.status", true, { recordingId: text }),
+    ]);
+    const start = entries.find((entry) => entry.action === "devices.recording.start")!;
+    expect(start.retry.mode).toBe("same-request");
+    expect(start.retry.identityFields).toEqual(["requestId"]);
+    const status = entries.find((entry) => entry.action === "devices.recording.status")!;
+    expect(status.authorizationScope).toBe("read");
+    expect(CONVERSATION_READ_ACTIONS.has("devices.recording.status")).toBe(true);
   });
 });

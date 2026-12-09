@@ -1155,6 +1155,60 @@ it("maps tap and swipe from an automatically controlled screen to source pixels"
   expect(api.action).toHaveBeenCalledTimes(2);
 });
 
+it("taps an iOS screen with its frame size only when the Host maps frames to points", async () => {
+  const render = async (frameInput: boolean) => {
+    const api = makeApi();
+    vi.mocked(api.list).mockResolvedValue({
+      devices: [{ ...device, platform: "ios" }],
+      errors: [],
+    });
+    api.frameInputAvailable = vi.fn().mockResolvedValue(frameInput);
+    await act(async () => root.render(createElement(DevicePanel, { api })));
+    const image = container.querySelector("img")!;
+    const preview = image.closest("button")!;
+    Object.defineProperties(image, {
+      naturalWidth: { configurable: true, value: 400 },
+      naturalHeight: { configurable: true, value: 800 },
+    });
+    await act(async () => image.dispatchEvent(new Event("load")));
+    Object.defineProperty(preview, "setPointerCapture", { configurable: true, value: vi.fn() });
+    vi.spyOn(preview, "getBoundingClientRect").mockReturnValue({
+      x: 10,
+      y: 20,
+      left: 10,
+      top: 20,
+      right: 210,
+      bottom: 420,
+      width: 200,
+      height: 400,
+      toJSON: () => ({}),
+    });
+    for (const type of ["pointerdown", "pointerup"])
+      await act(async () =>
+        image.dispatchEvent(
+          new PointerEvent(type, {
+            pointerId: 1,
+            button: 0,
+            clientX: 60,
+            clientY: 120,
+            bubbles: true,
+          }),
+        ),
+      );
+    return api;
+  };
+  const older = await render(false);
+  expect(older.action).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  const current = await render(true);
+  expect(current.action).toHaveBeenLastCalledWith(
+    device.id,
+    { type: "press", x: 100, y: 200, frame: { width: 400, height: 800 } },
+    "test-lease",
+  );
+});
+
 it("keeps the screen live while a tap is sent and sends following taps in order", async () => {
   vi.useFakeTimers();
   const api = makeApi();

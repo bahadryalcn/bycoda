@@ -12,13 +12,15 @@ export type BrowserElementInfo = {
   name: string;
   value?: string;
   disabled?: boolean;
+  /** Set for `<input type=file>`, which stays listed while hidden because pages style it away. */
+  inputType?: "file";
 };
 type PageSnapshot = {
   title: string;
   text: string;
   elements: (BrowserElementInfo & { selector: string })[];
 };
-type ReadArg = { selector?: string; maxElements: number };
+type ReadArg = { selector?: string; maxElements: number; allowHidden?: boolean };
 type ReadResult = PageSnapshot | { element: BrowserElementInfo | null };
 
 /** Self-contained Playwright evaluate callback; it reads only, never dispatches events. */
@@ -29,6 +31,8 @@ export function readBrowserPage(arg: ReadArg): ReadResult {
     const style = getComputedStyle(el);
     return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden";
   };
+  const isFile = (el: Element) =>
+    el.tagName === "INPUT" && (el.getAttribute("type") ?? "").toLowerCase() === "file";
   const roleOf = (el: Element) => {
     const explicit = el.getAttribute("role");
     if (explicit) return explicit;
@@ -72,10 +76,11 @@ export function readBrowserPage(arg: ReadArg): ReadResult {
     const out: BrowserElementInfo = { role: roleOf(el), name: nameOf(el) };
     const input = el as HTMLInputElement;
     const type = (el.getAttribute("type") ?? "").toLowerCase();
+    if (el.tagName === "INPUT" && type === "file") out.inputType = "file";
     if (
       ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) &&
       type !== "password" &&
-      !["button", "submit", "reset", "image"].includes(type)
+      !["button", "submit", "reset", "image", "file"].includes(type)
     ) {
       if (type === "checkbox" || type === "radio") out.value = input.checked ? "checked" : "";
       else out.value = clip(input.value ?? "", 200);
@@ -103,14 +108,14 @@ export function readBrowserPage(arg: ReadArg): ReadResult {
     } catch {
       el = null;
     }
-    return { element: el && visible(el) ? info(el) : null };
+    return { element: el && (visible(el) || (arg.allowHidden && isFile(el)) ? info(el) : null) };
   }
   const interactive =
     'a[href],button,summary,select,textarea,input:not([type="hidden"]),[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="menuitem"],[role="tab"],[role="switch"],[role="textbox"],[role="combobox"],[contenteditable=""],[contenteditable="true"]';
   const elements: PageSnapshot["elements"] = [];
   for (const el of Array.from(document.querySelectorAll(interactive))) {
     if (elements.length >= arg.maxElements) break;
-    if (!visible(el)) continue;
+    if (!visible(el) && !isFile(el)) continue;
     const selector = pathOf(el);
     if (selector) elements.push({ ...info(el), selector });
   }
@@ -127,10 +132,34 @@ type RefPage = {
   evaluate?: <T, A>(callback: (arg: A) => T, arg: A) => Promise<T>;
   locator?: (selector: string) => unknown;
 };
+type RefOptions = { timeout: number };
 type RefLocator = {
-  click(options: { timeout: number }): Promise<void>;
-  fill(text: string, options: { timeout: number }): Promise<void>;
+  click(options: RefOptions & { button?: "right" }): Promise<void>;
+  dblclick(options: RefOptions): Promise<void>;
+  hover(options: RefOptions): Promise<void>;
+  fill(text: string, options: RefOptions): Promise<void>;
+  selectOption(values: string[], options: RefOptions): Promise<string[]>;
+  setChecked(checked: boolean, options: RefOptions): Promise<void>;
+  setInputFiles(
+    files: { name: string; mimeType: string; buffer: Buffer }[],
+    options: RefOptions,
+  ): Promise<void>;
+  dragTo(target: RefLocator, options: RefOptions): Promise<void>;
 };
+/** Input kinds that act on an element ref. */
+export const BROWSER_REF_KINDS = [
+  "click",
+  "text",
+  "hover",
+  "doubleClick",
+  "rightClick",
+  "select",
+  "check",
+  "upload",
+  "drag",
+] as const;
+const refKind = (kind: unknown): kind is (typeof BROWSER_REF_KINDS)[number] =>
+  BROWSER_REF_KINDS.some((candidate) => candidate === kind);
 
 /** Refs of the latest read, valid for one page load (identified by `key`). */
 export class BrowserRefs {
@@ -173,17 +202,48 @@ export class BrowserRefs {
     };
   }
 
-  /** Acts on a ref after proving it still names the element that read returned. */
-  async act(page: RefPage, current: () => string, params: Record<string, unknown>) {
-    const { ref, kind } = params;
-    if (kind !== "click" && kind !== "text")
-      throw new Error("Element refs support only click and text input.");
-    if (params.x !== undefined || params.y !== undefined)
-      throw new Error("Use either ref or x/y, not both.");
-    const key = current();
+  /** Revalidates a ref against the live page; returns the element's locator. */
+  private async resolve(page: RefPage, key: string, ref: unknown, allowHidden = false) {
     const entry =
       typeof ref === "string" && this.state?.key === key ? this.state.refs.get(ref) : undefined;
     if (!entry || !page.evaluate || !page.locator) throw new Error(STALE_REF);
+    const now = (await page.evaluate(readBrowserPage, {
+      selector: entry.selector,
+      maxElements: 1,
+      allowHidden,
+    })) as { element: BrowserElementInfo | null };
+    if (!now.element || now.element.role !== entry.role || now.element.name !== entry.name)
+      throw new Error(STALE_REF);
+    if (now.element.disabled) throw new Error("The element is disabled.");
+    return { entry, locator: page.locator(entry.selector) as RefLocator };
+  }
+
+  /** True while the ref still names a visible element on the same page load (for waiting). */
+  async present(page: RefPage, current: () => string, ref: unknown) {
+    const key = current();
+    const entry =
+      typeof ref === "string" && this.state?.key === key ? this.state.refs.get(ref) : undefined;
+    if (!entry || !page.evaluate) throw new Error(STALE_REF);
+    const now = (await page.evaluate(readBrowserPage, {
+      selector: entry.selector,
+      maxElements: 1,
+    })) as { element: BrowserElementInfo | null };
+    return !!now.element && now.element.role === entry.role && now.element.name === entry.name;
+  }
+
+  /** Acts on a ref after proving it still names the element that read returned. `files` are the
+   * Host-read buffers for an upload; the caller has already checked them against the project root. */
+  async act(
+    page: RefPage,
+    current: () => string,
+    params: Record<string, unknown>,
+    files?: { name: string; mimeType: string; buffer: Buffer }[],
+  ): Promise<{ selected?: string[] } | undefined> {
+    const { ref, kind } = params;
+    if (!refKind(kind)) throw new Error("This input kind does not accept an element ref.");
+    if (params.x !== undefined || params.y !== undefined)
+      throw new Error("Use either ref or x/y, not both.");
+    const key = current();
     if (kind === "text") {
       if (
         typeof params.text !== "string" ||
@@ -192,16 +252,36 @@ export class BrowserRefs {
       )
         throw new Error("Invalid browser text");
     }
-    const now = (await page.evaluate(readBrowserPage, {
-      selector: entry.selector,
-      maxElements: 1,
-    })) as { element: BrowserElementInfo | null };
-    if (!now.element || now.element.role !== entry.role || now.element.name !== entry.name)
-      throw new Error(STALE_REF);
-    if (now.element.disabled) throw new Error("The element is disabled.");
+    if (kind === "select") {
+      const values = params.values;
+      if (
+        !Array.isArray(values) ||
+        values.length < 1 ||
+        values.length > 20 ||
+        values.some((value) => typeof value !== "string" || !value || value.length > 200)
+      )
+        throw new Error("select needs 1 to 20 option values of 1 to 200 characters.");
+    }
+    if (kind === "check" && typeof params.checked !== "boolean")
+      throw new Error("check needs checked: true or false.");
+    if (kind === "upload" && !files?.length) throw new Error("No files to upload.");
+    if (kind === "drag" && (typeof params.targetRef !== "string" || params.targetRef === ref))
+      throw new Error("drag needs a targetRef different from ref.");
+    const { entry, locator } = await this.resolve(page, key, ref, kind === "upload");
+    if (kind === "upload" && entry.inputType !== "file")
+      throw new Error("upload needs a ref to an input[type=file] element.");
+    const target = kind === "drag" ? await this.resolve(page, key, params.targetRef) : undefined;
     if (current() !== key) throw new Error(STALE_REF);
-    const locator = page.locator(entry.selector) as RefLocator;
-    if (kind === "click") await locator.click({ timeout: 5_000 });
-    else await locator.fill(params.text as string, { timeout: 5_000 });
+    const options = { timeout: 5_000 };
+    if (kind === "click") await locator.click(options);
+    else if (kind === "text") await locator.fill(params.text as string, options);
+    else if (kind === "hover") await locator.hover(options);
+    else if (kind === "doubleClick") await locator.dblclick(options);
+    else if (kind === "rightClick") await locator.click({ ...options, button: "right" });
+    else if (kind === "check") await locator.setChecked(params.checked as boolean, options);
+    else if (kind === "upload") await locator.setInputFiles(files!, options);
+    else if (kind === "drag") await locator.dragTo(target!.locator, options);
+    else return { selected: await locator.selectOption(params.values as string[], options) };
+    return undefined;
   }
 }

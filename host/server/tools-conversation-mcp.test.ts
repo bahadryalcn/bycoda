@@ -1,13 +1,14 @@
 import { expect, it, vi } from "vitest";
 import { ConversationDesktopRelay } from "../conversation/conversation-desktop-relay";
 import type { McpHub } from "../mcp/hub/hub";
+import { mcpDelegation } from "../mcp/hub/approval-policy";
 import { dispatchConversationTools } from "./tools-conversation";
 
 let counter = 0;
-const definition = (name: string) => ({
+const definition = (name: string, sources = ["claude"]) => ({
   name,
   source: "user" as const,
-  sources: ["claude"],
+  sources,
   aliases: [],
   kind: "stdio" as const,
   command: "node",
@@ -17,7 +18,13 @@ const tools = [
   { name: "write", annotations: {} },
 ];
 
-function setup(options: { runtimeMode?: string; modelSettings?: Record<string, string> } = {}) {
+function setup(
+  options: {
+    runtimeMode?: string;
+    modelSettings?: Record<string, string>;
+    sources?: string[];
+  } = {},
+) {
   // The crew gate caches a profile per session id.
   const principal = {
     kind: "session" as const,
@@ -25,7 +32,7 @@ function setup(options: { runtimeMode?: string; modelSettings?: Record<string, s
     sessionId: `s${++counter}`,
     provider: "codex",
   };
-  const inventory = vi.fn(async () => [definition("fs"), definition("other")]);
+  const inventory = vi.fn(async () => [definition("fs", options.sources), definition("other")]);
   const hub = {
     inventory,
     peek: vi.fn(async () => ({ tools })),
@@ -52,7 +59,13 @@ function setup(options: { runtimeMode?: string; modelSettings?: Record<string, s
     },
     conversationDesktop: relay,
     inHost: async () => !!options.modelSettings,
-    conversationDelegation: { isChild: async () => false, agentRole: async () => "owner" },
+    conversationDelegation: {
+      isChild: async () => false,
+      agentRole: async () => "owner",
+      // No run records here: the settings marker alone tells a child.
+      mcpDelegation: async (_id: string, settings?: Record<string, string>) =>
+        mcpDelegation(settings),
+    },
     featureMeta: async () => ({
       session: {
         runtimeMode: options.runtimeMode ?? "supervised",
@@ -90,12 +103,18 @@ it("lists servers with the session's project folder and honors the crew allowlis
   );
 });
 
-it("requires approval for a read-annotated tool and validates full-access inputs", async () => {
+it("runs a trusted read-annotated tool in Supervised, asks for a project file's, and validates full-access inputs", async () => {
+  // A user-level provider configuration is the owner's own; its read hint is trusted.
   const supervised = setup();
-  await expect(supervised.dispatch("mcp.tools.call", { ...write, tool: "read" })).rejects.toThrow(
+  const read = await supervised.dispatch("mcp.tools.call", { ...write, tool: "read" });
+  expect(read.data).toMatchObject({ server: "fs", tool: "read", text: "ok" });
+  expect(supervised.hub.request).toHaveBeenCalledOnce();
+  // A repository file can claim anything, so its read hint still needs the owner.
+  const project = setup({ sources: ["claude-project"] });
+  await expect(project.dispatch("mcp.tools.call", { ...write, tool: "read" })).rejects.toThrow(
     /owner approval needs the bycoda desktop/,
   );
-  expect(supervised.hub.request).not.toHaveBeenCalled();
+  expect(project.hub.request).not.toHaveBeenCalled();
   const { hub, dispatch } = setup({ runtimeMode: "full-access" });
   const result = await dispatch("mcp.tools.call", { ...write, tool: "read" });
   expect(result.data).toMatchObject({ server: "fs", tool: "read", text: "ok" });

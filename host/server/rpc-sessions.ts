@@ -38,6 +38,8 @@ import {
 import { askPhoneSideQuestion, changeSideThreads, readSideThreads } from "../side-chat/rpc";
 import { sessionApprovalGrantsRpc } from "../approvals/session-approval-grants-rpc";
 import { endOperatorOnStop, sessionOperatorRpc } from "../operator/operator-control";
+import { hostMcpAppRequests } from "../mcp/hub/app-requests";
+import { hubSignInRequests } from "../mcp/hub/oauth/sign-in-requests";
 import { parsePullRequestUrl } from "../pull-requests/pull-request-ref";
 
 /** Records an owner-linked pull request as a `user` link; the session update already stands. */
@@ -92,6 +94,9 @@ export async function handleSessionsRpc(
     | "bindQuestionUpload"
     | "scopedDesktopCall"
     | "sideThreads"
+    | "mcpHub"
+    | "conversationDesktop"
+    | "conversationDelegation"
     | "pullRequests"
   >,
   request: OwnerRpcRequest,
@@ -557,6 +562,12 @@ export async function handleSessionsRpc(
         String(request.params.clientId ?? "legacy"),
         request.params.userActive === true,
       );
+      // Only the Host computer's own desktop in use may open a session's sign-in in its browser.
+      if (request.thisComputer)
+        hubSignInRequests(dependencies.mcpHub).noteHostDesktop(
+          String(request.params.clientId ?? "legacy"),
+          request.params.userActive === true,
+        );
       // Input in a focused window disproves a stale idle or away reading. It is also recorded as
       // owner activity, since a computer whose input cannot be read (Linux) reads away otherwise.
       if (request.params.userActive === true) {
@@ -642,6 +653,24 @@ export async function handleSessionsRpc(
       break;
     case "sessions.inlineVisual":
       request.result = await dependencies.sessionService.inlineVisual(
+        request.params,
+        request.domainContext,
+      );
+      break;
+    case "sessions.mcpApp.callTool":
+      request.result = await hostMcpAppRequests(dependencies).callTool(
+        request.params,
+        request.domainContext,
+      );
+      break;
+    case "sessions.mcpApp.readResource":
+      request.result = await hostMcpAppRequests(dependencies).readResource(
+        request.params,
+        request.domainContext,
+      );
+      break;
+    case "sessions.mcpApp.modelContext":
+      request.result = await hostMcpAppRequests(dependencies).modelContext(
         request.params,
         request.domainContext,
       );

@@ -1,4 +1,7 @@
-import { OPEN_SETTINGS_EVENT } from "../../../features/settings/public/settingsLink";
+import {
+  OPEN_SETTINGS_EVENT,
+  type OpenSettingsDetail,
+} from "../../../features/settings/public/settingsLink";
 import {
   OPEN_MODELS_SETTINGS_EVENT,
   MODELS_TABS,
@@ -160,8 +163,11 @@ export function useSettingsSurfaceActions({
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the section-link window listener attached to the settings surface
   useEffect(() => {
-    const openSection = (event: Event) =>
-      openSettings((event as CustomEvent<SettingsSectionId>).detail);
+    const openSection = (event: Event) => {
+      const detail = (event as CustomEvent<OpenSettingsDetail>).detail;
+      if (typeof detail === "string") openSettings(detail);
+      else openSettings(detail.section, detail.anchor);
+    };
     window.addEventListener(OPEN_SETTINGS_EVENT, openSection);
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, openSection);
   }, [openSettings]);

@@ -99,9 +99,12 @@ const idFor = (server: OAuthServerRef) => {
   return credentialId(bound, server.url, server.account);
 };
 
+/** One key per sign-in: the same key means the same attempt slot and the same saved login. */
+export const oauthAttemptKey = (server: OAuthServerRef) => idFor(server);
+
 /**
- * Host-held OAuth for HTTP MCP servers. A sign-in starts from an owner RPC or from a session's
- * request that opens the provider's page for the owner; only the owner's browser finishes it.
+ * Host-held OAuth for HTTP MCP servers. A sign-in starts from an owner RPC, usually by the device
+ * that claimed a session's request (`sign-in-requests.ts`); only the owner's browser finishes it.
  */
 export class McpOAuth {
   private readonly store: OAuthStore;

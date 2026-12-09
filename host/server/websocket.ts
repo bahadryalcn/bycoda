@@ -58,6 +58,7 @@ export function createWebsocketRuntime(
       "transport.ws.devices.v1",
       "transport.ws.devices.video.v1",
       "devices.touch.v1",
+      "devices.recording.v1",
       "transport.ws.devices.preview.mobile.v1",
       "transport.ws.voice.v1",
       // The phone's background voice socket has no HTTP fallback: without this its spoken

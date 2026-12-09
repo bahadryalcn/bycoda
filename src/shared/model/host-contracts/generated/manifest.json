@@ -31976,6 +31976,15 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "frame": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "height": { "maximum": 20000, "minimum": 1, "type": "integer" },
+                      "width": { "maximum": 20000, "minimum": 1, "type": "integer" }
+                    },
+                    "required": ["width", "height"],
+                    "type": "object"
+                  },
                   "type": { "const": "press", "type": "string" },
                   "x": { "maximum": 20000, "minimum": 0, "type": "integer" },
                   "y": { "maximum": 20000, "minimum": 0, "type": "integer" }
@@ -31997,6 +32006,15 @@
                 "properties": {
                   "endX": { "maximum": 20000, "minimum": 0, "type": "integer" },
                   "endY": { "maximum": 20000, "minimum": 0, "type": "integer" },
+                  "frame": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "height": { "maximum": 20000, "minimum": 1, "type": "integer" },
+                      "width": { "maximum": 20000, "minimum": 1, "type": "integer" }
+                    },
+                    "required": ["width", "height"],
+                    "type": "object"
+                  },
                   "type": { "const": "swipe", "type": "string" },
                   "x": { "maximum": 20000, "minimum": 0, "type": "integer" },
                   "y": { "maximum": 20000, "minimum": 0, "type": "integer" }
@@ -32088,6 +32106,79 @@
                   "type": { "const": "waitForText", "type": "string" }
                 },
                 "required": ["type", "text"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "type": { "const": "openUrl", "type": "string" },
+                  "url": { "maxLength": 2048, "minLength": 1, "type": "string" }
+                },
+                "required": ["type", "url"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "decision": { "enum": ["accept", "dismiss"], "type": "string" },
+                  "type": { "const": "alert", "type": "string" }
+                },
+                "required": ["type", "decision"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "app": { "type": "string" },
+                  "grant": { "type": "boolean" },
+                  "permission": {
+                    "enum": [
+                      "camera",
+                      "microphone",
+                      "photos",
+                      "contacts",
+                      "notifications",
+                      "calendar",
+                      "location",
+                      "media-library"
+                    ],
+                    "type": "string"
+                  },
+                  "type": { "const": "permission", "type": "string" }
+                },
+                "required": ["type", "app", "permission", "grant"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "durationMs": { "maximum": 5000, "minimum": 100, "type": "integer" },
+                  "type": { "const": "longPress", "type": "string" },
+                  "x": { "maximum": 20000, "minimum": 0, "type": "integer" },
+                  "y": { "maximum": 20000, "minimum": 0, "type": "integer" }
+                },
+                "required": ["type", "x", "y"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": { "maximum": 1, "minimum": 0.1, "type": "number" },
+                  "direction": { "enum": ["up", "down", "left", "right"], "type": "string" },
+                  "type": { "const": "scroll", "type": "string" }
+                },
+                "required": ["type", "direction"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "inspectionId": { "type": "string" },
+                  "nodeId": { "type": "string" },
+                  "text": { "type": "string" },
+                  "type": { "const": "fill", "type": "string" }
+                },
+                "required": ["type", "inspectionId", "nodeId", "text"],
                 "type": "object"
               }
             ]
@@ -32453,7 +32544,10 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "properties": { "projectId": { "type": "string" } },
+        "properties": {
+          "projectId": { "type": "string" },
+          "sourceId": { "maxLength": 20, "minLength": 20, "type": "string" }
+        },
         "type": "object"
       },
       "requiredCapability": "transport.ws.devices.v1",
@@ -32524,7 +32618,11 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "properties": { "deviceId": { "type": "string" }, "projectId": { "type": "string" } },
+        "properties": {
+          "deviceId": { "type": "string" },
+          "projectId": { "type": "string" },
+          "sourceId": { "maxLength": 20, "minLength": 20, "type": "string" }
+        },
         "type": "object"
       },
       "requiredCapability": "transport.ws.devices.v1",
@@ -32985,6 +33083,125 @@
       "retry": "safe-query",
       "scope": "device"
     },
+    "devices.recording.start": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "deviceId": { "type": "string" },
+          "maxSeconds": { "maximum": 180, "minimum": 1, "type": "integer" },
+          "projectId": { "type": "string" },
+          "requestId": { "type": "string" }
+        },
+        "required": ["deviceId", "requestId"],
+        "type": "object"
+      },
+      "requiredCapability": "devices.recording.v1",
+      "responseTimeoutMs": 120000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "deviceId": { "type": "string" },
+          "maxSeconds": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "recordingId": { "type": "string" },
+          "startedAt": { "type": "string" },
+          "state": { "enum": ["recording", "finishing", "done", "failed"], "type": "string" }
+        },
+        "required": ["recordingId", "deviceId", "startedAt", "maxSeconds", "state"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "devices.recording.status": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "query",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "query",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "projectId": { "type": "string" }, "recordingId": { "type": "string" } },
+        "type": "object"
+      },
+      "requiredCapability": "devices.recording.v1",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": { "recording": { "type": "null" } },
+            "required": ["recording"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "deviceId": { "type": "string" },
+              "elapsedMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+              "error": { "type": "string" },
+              "recordingId": { "type": "string" },
+              "result": {
+                "additionalProperties": false,
+                "properties": {
+                  "bytes": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "durationMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "mimeType": { "const": "video/mp4", "type": "string" },
+                  "path": { "type": "string" }
+                },
+                "required": ["path", "durationMs", "bytes", "mimeType"],
+                "type": "object"
+              },
+              "startedAt": { "type": "string" },
+              "state": { "enum": ["recording", "finishing", "done", "failed"], "type": "string" },
+              "stopReason": { "type": "string" }
+            },
+            "required": ["recordingId", "deviceId", "state", "startedAt", "elapsedMs"],
+            "type": "object"
+          }
+        ]
+      },
+      "retry": "safe-query",
+      "scope": "device"
+    },
+    "devices.recording.stop": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "projectId": { "type": "string" }, "recordingId": { "type": "string" } },
+        "required": ["recordingId"],
+        "type": "object"
+      },
+      "requiredCapability": "devices.recording.v1",
+      "responseTimeoutMs": 150000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "bytes": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "durationMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "mimeType": { "const": "video/mp4", "type": "string" },
+          "path": { "type": "string" }
+        },
+        "required": ["path", "durationMs", "bytes", "mimeType"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
     "devices.setup": {
       "admissionTimeoutMs": 5000,
       "cancellation": "wait-only",
@@ -32994,7 +33211,11 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "properties": { "agentAccess": { "type": "boolean" }, "projectId": { "type": "string" } },
+        "properties": {
+          "agentAccess": { "type": "boolean" },
+          "projectId": { "type": "string" },
+          "sourceId": { "maxLength": 20, "minLength": 20, "type": "string" }
+        },
         "required": ["agentAccess"],
         "type": "object"
       },
@@ -33039,7 +33260,10 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "properties": { "projectId": { "type": "string" } },
+        "properties": {
+          "projectId": { "type": "string" },
+          "sourceId": { "maxLength": 20, "minLength": 20, "type": "string" }
+        },
         "type": "object"
       },
       "requiredCapability": "transport.ws.devices.v1",
@@ -33083,7 +33307,10 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "properties": { "projectId": { "type": "string" } },
+        "properties": {
+          "projectId": { "type": "string" },
+          "sourceId": { "maxLength": 20, "minLength": 20, "type": "string" }
+        },
         "type": "object"
       },
       "requiredCapability": "transport.ws.devices.v1",
@@ -33127,7 +33354,10 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "properties": { "projectId": { "type": "string" } },
+        "properties": {
+          "projectId": { "type": "string" },
+          "sourceId": { "maxLength": 20, "minLength": 20, "type": "string" }
+        },
         "type": "object"
       },
       "requiredCapability": "transport.ws.devices.v1",
@@ -43011,6 +43241,8 @@
               "browser.frame",
               "browser.resize",
               "browser.input",
+              "browser.dialog",
+              "browser.appearance",
               "browser.close",
               "browser.operation.status"
             ],
@@ -54270,6 +54502,216 @@
         ]
       },
       "retry": "safe-query",
+      "scope": "device"
+    },
+    "sessions.mcpApp.callTool": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": { "$ref": "#/$defs/__schema0" },
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          },
+          "confirmed": { "type": "boolean" },
+          "name": { "maxLength": 200, "minLength": 1, "type": "string" },
+          "sessionId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+            "type": "string"
+          },
+          "visualId": { "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "type": "string" }
+        },
+        "required": ["sessionId", "visualId", "name", "arguments"],
+        "type": "object"
+      },
+      "requiredCapability": "transport.ws.sessions.v2",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "result": {
+                "additionalProperties": false,
+                "properties": {
+                  "data": {
+                    "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                    "propertyNames": { "type": "string" },
+                    "type": "object"
+                  },
+                  "source": { "const": "mcp-server", "type": "string" },
+                  "untrusted": { "const": true, "type": "boolean" }
+                },
+                "required": ["untrusted", "source", "data"],
+                "type": "object"
+              },
+              "status": { "const": "ok", "type": "string" }
+            },
+            "required": ["status", "result"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "argumentsPreview": { "maxLength": 262144, "type": "string" },
+              "server": { "type": "string" },
+              "status": { "const": "confirm", "type": "string" },
+              "tool": { "type": "string" }
+            },
+            "required": ["status", "server", "tool"],
+            "type": "object"
+          }
+        ]
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "sessions.mcpApp.modelContext": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+            "type": "string"
+          },
+          "structured": {
+            "additionalProperties": { "$ref": "#/$defs/__schema0" },
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          },
+          "text": { "maxLength": 16384, "type": "string" },
+          "visualId": { "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "type": "string" }
+        },
+        "required": ["sessionId", "visualId"],
+        "type": "object"
+      },
+      "requiredCapability": "transport.ws.sessions.v2",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "stored": { "type": "boolean" } },
+        "required": ["stored"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "sessions.mcpApp.readResource": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+            "type": "string"
+          },
+          "uri": { "maxLength": 2048, "minLength": 1, "type": "string" },
+          "visualId": { "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "type": "string" }
+        },
+        "required": ["sessionId", "visualId", "uri"],
+        "type": "object"
+      },
+      "requiredCapability": "transport.ws.sessions.v2",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": { "$ref": "#/$defs/__schema0" },
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          },
+          "source": { "const": "mcp-server", "type": "string" },
+          "untrusted": { "const": true, "type": "boolean" }
+        },
+        "required": ["untrusted", "source", "data"],
+        "type": "object"
+      },
+      "retry": "never",
       "scope": "device"
     },
     "sessions.operator.end": {
@@ -91263,7 +91705,8 @@
               "additionalProperties": false,
               "properties": {
                 "agentAccess": { "type": "boolean" },
-                "projectId": { "type": "string" }
+                "projectId": { "type": "string" },
+                "sourceId": { "maxLength": 20, "minLength": 20, "type": "string" }
               },
               "required": ["agentAccess"],
               "type": "object"
@@ -91283,7 +91726,10 @@
             "method": { "const": "devices.stop", "type": "string" },
             "params": {
               "additionalProperties": false,
-              "properties": { "projectId": { "type": "string" } },
+              "properties": {
+                "projectId": { "type": "string" },
+                "sourceId": { "maxLength": 20, "minLength": 20, "type": "string" }
+              },
               "type": "object"
             }
           },
@@ -91385,7 +91831,10 @@
             "method": { "const": "devices.status", "type": "string" },
             "params": {
               "additionalProperties": false,
-              "properties": { "projectId": { "type": "string" } },
+              "properties": {
+                "projectId": { "type": "string" },
+                "sourceId": { "maxLength": 20, "minLength": 20, "type": "string" }
+              },
               "type": "object"
             }
           },
@@ -91403,7 +91852,11 @@
             "method": { "const": "devices.preflight", "type": "string" },
             "params": {
               "additionalProperties": false,
-              "properties": { "deviceId": { "type": "string" }, "projectId": { "type": "string" } },
+              "properties": {
+                "deviceId": { "type": "string" },
+                "projectId": { "type": "string" },
+                "sourceId": { "maxLength": 20, "minLength": 20, "type": "string" }
+              },
               "type": "object"
             }
           },
@@ -91482,7 +91935,10 @@
             "method": { "const": "devices.list", "type": "string" },
             "params": {
               "additionalProperties": false,
-              "properties": { "projectId": { "type": "string" } },
+              "properties": {
+                "projectId": { "type": "string" },
+                "sourceId": { "maxLength": 20, "minLength": 20, "type": "string" }
+              },
               "type": "object"
             }
           },
@@ -91500,7 +91956,10 @@
             "method": { "const": "devices.start", "type": "string" },
             "params": {
               "additionalProperties": false,
-              "properties": { "projectId": { "type": "string" } },
+              "properties": {
+                "projectId": { "type": "string" },
+                "sourceId": { "maxLength": 20, "minLength": 20, "type": "string" }
+              },
               "type": "object"
             }
           },
@@ -91742,6 +92201,15 @@
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "frame": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "height": { "maximum": 20000, "minimum": 1, "type": "integer" },
+                            "width": { "maximum": 20000, "minimum": 1, "type": "integer" }
+                          },
+                          "required": ["width", "height"],
+                          "type": "object"
+                        },
                         "type": { "const": "press", "type": "string" },
                         "x": { "maximum": 20000, "minimum": 0, "type": "integer" },
                         "y": { "maximum": 20000, "minimum": 0, "type": "integer" }
@@ -91763,6 +92231,15 @@
                       "properties": {
                         "endX": { "maximum": 20000, "minimum": 0, "type": "integer" },
                         "endY": { "maximum": 20000, "minimum": 0, "type": "integer" },
+                        "frame": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "height": { "maximum": 20000, "minimum": 1, "type": "integer" },
+                            "width": { "maximum": 20000, "minimum": 1, "type": "integer" }
+                          },
+                          "required": ["width", "height"],
+                          "type": "object"
+                        },
                         "type": { "const": "swipe", "type": "string" },
                         "x": { "maximum": 20000, "minimum": 0, "type": "integer" },
                         "y": { "maximum": 20000, "minimum": 0, "type": "integer" }
@@ -91858,6 +92335,79 @@
                       },
                       "required": ["type", "text"],
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "type": { "const": "openUrl", "type": "string" },
+                        "url": { "maxLength": 2048, "minLength": 1, "type": "string" }
+                      },
+                      "required": ["type", "url"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "decision": { "enum": ["accept", "dismiss"], "type": "string" },
+                        "type": { "const": "alert", "type": "string" }
+                      },
+                      "required": ["type", "decision"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "app": { "type": "string" },
+                        "grant": { "type": "boolean" },
+                        "permission": {
+                          "enum": [
+                            "camera",
+                            "microphone",
+                            "photos",
+                            "contacts",
+                            "notifications",
+                            "calendar",
+                            "location",
+                            "media-library"
+                          ],
+                          "type": "string"
+                        },
+                        "type": { "const": "permission", "type": "string" }
+                      },
+                      "required": ["type", "app", "permission", "grant"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "durationMs": { "maximum": 5000, "minimum": 100, "type": "integer" },
+                        "type": { "const": "longPress", "type": "string" },
+                        "x": { "maximum": 20000, "minimum": 0, "type": "integer" },
+                        "y": { "maximum": 20000, "minimum": 0, "type": "integer" }
+                      },
+                      "required": ["type", "x", "y"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "amount": { "maximum": 1, "minimum": 0.1, "type": "number" },
+                        "direction": { "enum": ["up", "down", "left", "right"], "type": "string" },
+                        "type": { "const": "scroll", "type": "string" }
+                      },
+                      "required": ["type", "direction"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "inspectionId": { "type": "string" },
+                        "nodeId": { "type": "string" },
+                        "text": { "type": "string" },
+                        "type": { "const": "fill", "type": "string" }
+                      },
+                      "required": ["type", "inspectionId", "nodeId", "text"],
+                      "type": "object"
                     }
                   ]
                 },
@@ -91867,6 +92417,73 @@
                 "requestId": { "type": "string" }
               },
               "required": ["deviceId", "leaseId", "requestId", "action"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "devices.recording.start", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "deviceId": { "type": "string" },
+                "maxSeconds": { "maximum": 180, "minimum": 1, "type": "integer" },
+                "projectId": { "type": "string" },
+                "requestId": { "type": "string" }
+              },
+              "required": ["deviceId", "requestId"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "devices.recording.stop", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "projectId": { "type": "string" },
+                "recordingId": { "type": "string" }
+              },
+              "required": ["recordingId"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "devices.recording.status", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "projectId": { "type": "string" },
+                "recordingId": { "type": "string" }
+              },
               "type": "object"
             }
           },
@@ -92567,6 +93184,8 @@
                     "browser.frame",
                     "browser.resize",
                     "browser.input",
+                    "browser.dialog",
+                    "browser.appearance",
                     "browser.close",
                     "browser.operation.status"
                   ],
@@ -107269,6 +107888,95 @@
               "type": "string"
             },
             "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "sessions.mcpApp.callTool", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "arguments": {
+                  "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                  "propertyNames": { "type": "string" },
+                  "type": "object"
+                },
+                "confirmed": { "type": "boolean" },
+                "name": { "maxLength": 200, "minLength": 1, "type": "string" },
+                "sessionId": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "visualId": { "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "type": "string" }
+              },
+              "required": ["sessionId", "visualId", "name", "arguments"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "sessions.mcpApp.readResource", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "sessionId": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "uri": { "maxLength": 2048, "minLength": 1, "type": "string" },
+                "visualId": { "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "type": "string" }
+              },
+              "required": ["sessionId", "visualId", "uri"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "sessions.mcpApp.modelContext", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "sessionId": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "structured": {
+                  "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                  "propertyNames": { "type": "string" },
+                  "type": "object"
+                },
+                "text": { "maxLength": 16384, "type": "string" },
+                "visualId": { "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "type": "string" }
+              },
+              "required": ["sessionId", "visualId"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
             "method": { "const": "sessions.approvalGrants.list", "type": "string" },
             "params": {
               "additionalProperties": false,
@@ -113486,5 +114194,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "2bca6b3df87b37f0f5ee8b2bd09cada1e1874176567c0f018ba598af3f546413"
+  "schemaHash": "8921785c2245d86c4e9a3d38ce12c8ccf5ccf41e519d1e40decffada885e6ffb"
 }

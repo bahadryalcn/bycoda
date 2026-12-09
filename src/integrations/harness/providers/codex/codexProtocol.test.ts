@@ -94,6 +94,41 @@ describe("Codex skill mentions", () => {
     expect(rest).toEqual([{ type: "skill", name: "mail", path: "bycoda-not-a-skill" }]);
   });
 
+  it("sends an owner's /skill as Codex's $skill, but not a leading /goal or a listed group", () => {
+    const inputOf = (prompt: string, skillText: string) =>
+      buildTurnStartParams({ threadId: "t", runtimeMode: "auto", prompt, skills, skillText })
+        .input as { type: string; text?: string; name?: string; path?: string }[];
+    const chosen = { type: "skill", name: "imagegen", path: skills.get("imagegen") };
+    expect(inputOf("Draw it with /imagegen", "Draw it with /imagegen")).toEqual([
+      { type: "text", text: "Draw it with $imagegen" },
+      chosen,
+    ]);
+    expect(inputOf("Message:\n\n/imagegen a fox", "/imagegen a fox")).toEqual([
+      { type: "text", text: "Message:\n\n$imagegen a fox" },
+      chosen,
+    ]);
+    // A Codex-only skill the Host has no file for still starts the message; `/other` is no skill.
+    expect(inputOf("/imagegen a fox /other", "/imagegen a fox /other")).toEqual([
+      { type: "text", text: "$imagegen a fox /other" },
+      chosen,
+    ]);
+    // Codex runs a leading `/goal` itself, even when a skill has the same name.
+    const withGoal = new Map([...skills, ["goal", "/skills/goal/SKILL.md"]]);
+    expect(
+      buildTurnStartParams({
+        threadId: "t",
+        runtimeMode: "auto",
+        prompt: "/goal tests pass",
+        skills: withGoal,
+        skillText: "/goal tests pass",
+      }).input,
+    ).toEqual([{ type: "text", text: "/goal tests pass" }]);
+    // The Host replaced a typed group run with its name and listed the members as files.
+    expect(inputOf("Redo [skill group: Art]", "Redo /imagegen /other")).toEqual([
+      { type: "text", text: "Redo [skill group: Art]" },
+    ]);
+  });
+
   it("ignores unknown names, prices and words that merely contain a $", () => {
     expect(codexSkillMentions("costs $5 or $HOME a$imagegen", skills)).toEqual([]);
     expect(codexSkillMentions("$imagegen then $imagegen", skills)).toEqual(["imagegen"]);
