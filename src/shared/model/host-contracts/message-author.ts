@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PullRequestWakeNotificationSchema } from "./pull-requests";
 import { SessionProviderSchema } from "./session-commands";
 
 const id = z.string().min(1);
@@ -54,5 +55,7 @@ export const SessionMessageAuthorSchema = z.discriminatedUnion("kind", [
     name: text,
     reason: text,
     operationId: id.optional(),
+    /** A pull request watch wake (`reason: "pr-watch"`): what each watched pull request did. */
+    pullRequests: z.array(PullRequestWakeNotificationSchema).max(10).optional(),
   }),
 ]);

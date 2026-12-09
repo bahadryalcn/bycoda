@@ -258,6 +258,9 @@ export function createSubscriptionsRuntime(
                 baseRevision = read.base;
               }
             }
+          } else if (target.kind === "pullRequests") {
+            // No pull request service is wired yet and `pullRequests.stream.v1` is not advertised.
+            return null;
           } else {
             if (
               !(await dependencies.engine.store.withReadCancellation(signal, () =>
