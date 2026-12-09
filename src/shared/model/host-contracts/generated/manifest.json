@@ -54504,6 +54504,216 @@
       "retry": "safe-query",
       "scope": "device"
     },
+    "sessions.mcpApp.callTool": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": { "$ref": "#/$defs/__schema0" },
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          },
+          "confirmed": { "type": "boolean" },
+          "name": { "maxLength": 200, "minLength": 1, "type": "string" },
+          "sessionId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+            "type": "string"
+          },
+          "visualId": { "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "type": "string" }
+        },
+        "required": ["sessionId", "visualId", "name", "arguments"],
+        "type": "object"
+      },
+      "requiredCapability": "transport.ws.sessions.v2",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "result": {
+                "additionalProperties": false,
+                "properties": {
+                  "data": {
+                    "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                    "propertyNames": { "type": "string" },
+                    "type": "object"
+                  },
+                  "source": { "const": "mcp-server", "type": "string" },
+                  "untrusted": { "const": true, "type": "boolean" }
+                },
+                "required": ["untrusted", "source", "data"],
+                "type": "object"
+              },
+              "status": { "const": "ok", "type": "string" }
+            },
+            "required": ["status", "result"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "argumentsPreview": { "maxLength": 262144, "type": "string" },
+              "server": { "type": "string" },
+              "status": { "const": "confirm", "type": "string" },
+              "tool": { "type": "string" }
+            },
+            "required": ["status", "server", "tool"],
+            "type": "object"
+          }
+        ]
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "sessions.mcpApp.modelContext": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+            "type": "string"
+          },
+          "structured": {
+            "additionalProperties": { "$ref": "#/$defs/__schema0" },
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          },
+          "text": { "maxLength": 16384, "type": "string" },
+          "visualId": { "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "type": "string" }
+        },
+        "required": ["sessionId", "visualId"],
+        "type": "object"
+      },
+      "requiredCapability": "transport.ws.sessions.v2",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "stored": { "type": "boolean" } },
+        "required": ["stored"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "sessions.mcpApp.readResource": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+            "type": "string"
+          },
+          "uri": { "maxLength": 2048, "minLength": 1, "type": "string" },
+          "visualId": { "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "type": "string" }
+        },
+        "required": ["sessionId", "visualId", "uri"],
+        "type": "object"
+      },
+      "requiredCapability": "transport.ws.sessions.v2",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$defs": {
+          "__schema0": {
+            "anyOf": [
+              { "type": "string" },
+              { "type": "number" },
+              { "type": "boolean" },
+              { "type": "null" },
+              { "items": { "$ref": "#/$defs/__schema0" }, "type": "array" },
+              {
+                "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                "propertyNames": { "type": "string" },
+                "type": "object"
+              }
+            ]
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": { "$ref": "#/$defs/__schema0" },
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          },
+          "source": { "const": "mcp-server", "type": "string" },
+          "untrusted": { "const": true, "type": "boolean" }
+        },
+        "required": ["untrusted", "source", "data"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
     "sessions.operator.end": {
       "admissionTimeoutMs": 5000,
       "cancellation": "wait-only",
@@ -107678,6 +107888,95 @@
               "type": "string"
             },
             "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "sessions.mcpApp.callTool", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "arguments": {
+                  "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                  "propertyNames": { "type": "string" },
+                  "type": "object"
+                },
+                "confirmed": { "type": "boolean" },
+                "name": { "maxLength": 200, "minLength": 1, "type": "string" },
+                "sessionId": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "visualId": { "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "type": "string" }
+              },
+              "required": ["sessionId", "visualId", "name", "arguments"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "sessions.mcpApp.readResource", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "sessionId": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "uri": { "maxLength": 2048, "minLength": 1, "type": "string" },
+                "visualId": { "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "type": "string" }
+              },
+              "required": ["sessionId", "visualId", "uri"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "sessions.mcpApp.modelContext", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "sessionId": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "structured": {
+                  "additionalProperties": { "$ref": "#/$defs/__schema0" },
+                  "propertyNames": { "type": "string" },
+                  "type": "object"
+                },
+                "text": { "maxLength": 16384, "type": "string" },
+                "visualId": { "pattern": "^[a-f0-9]{64}(?![\\s\\S])", "type": "string" }
+              },
+              "required": ["sessionId", "visualId"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
             "method": { "const": "sessions.approvalGrants.list", "type": "string" },
             "params": {
               "additionalProperties": false,
@@ -113895,5 +114194,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "828f23b0fe5f6212a465b0dd846c4fbc838f6168aa8affd546505b12878fea4d"
+  "schemaHash": "8921785c2245d86c4e9a3d38ce12c8ccf5ccf41e519d1e40decffada885e6ffb"
 }

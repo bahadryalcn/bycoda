@@ -345,6 +345,7 @@ type Dependencies = Pick<
   | "pushNotifications"
   | "approvals"
   | "conversationDesktop"
+  | "conversationDelegation"
   | "providers"
   | "genericAcp"
   | "catalogs"
@@ -519,6 +520,9 @@ const handlers: Record<
   "sessions.syncChunk": handleSessionsRpc,
   "sessions.block": handleSessionsRpc,
   "sessions.inlineVisual": handleSessionsRpc,
+  "sessions.mcpApp.callTool": handleSessionsRpc,
+  "sessions.mcpApp.readResource": handleSessionsRpc,
+  "sessions.mcpApp.modelContext": handleSessionsRpc,
   "sessions.workedTime": handleSessionsRpc,
   "sessions.get": handleSessionsRpc,
   "sessions.approvalGrants.list": handleSessionsRpc,

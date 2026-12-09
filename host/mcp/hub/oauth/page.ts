@@ -60,3 +60,6 @@ export function oauthPage(kind: OAuthPageKind, acceptLanguage: string | undefine
   const [title, hint] = TEXTS[lang][kind];
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>bycoda</title><style>${STYLE}</style></head><body><main><div class="brand">bycoda</div>${ICONS[kind]}<h1>${title}</h1><p>${hint}</p></main></body></html>`;
 }
+
+/** Shared with the Host's own authorization pages (`host/mcp/oauth-server/page.ts`). */
+export { STYLE as OAUTH_PAGE_STYLE, langOf as oauthPageLang };

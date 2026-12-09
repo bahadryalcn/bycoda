@@ -46,6 +46,8 @@ export type ChildOptions = {
   beforeStart: (child: McpChild, signal: AbortSignal) => Promise<{ release(): void }>;
   /** Called whenever a slot may have opened: exit, stop, or a child idle again after a reply. */
   onCapacityChange?: () => void;
+  /** Called once a process exists, so the hub can watch its memory. */
+  onSpawn?: () => void;
 };
 
 /** One start attempt: the wait for a slot is shared, so it is cancelled only when every
@@ -260,6 +262,7 @@ export class McpChild {
     });
     this.proc = proc;
     this.spawnedAt = this.options.now();
+    this.options.onSpawn?.();
     // Errors carry paths and arguments, so only the code is kept.
     proc.on("error", (error) =>
       this.childGone(proc, `spawn failed (${(error as NodeJS.ErrnoException).code ?? "error"})`),
@@ -407,10 +410,11 @@ export class McpChild {
     this.stop();
   }
 
-  /** Closes stdin, then kills the process tree if it has not exited after the grace period. */
-  stop(): void {
+  /** Closes stdin, then kills the process tree if it has not exited after the grace period.
+   * `reason` is appended to the error that requests in flight fail with. */
+  stop(reason?: string): void {
     // `end` only resolves; shutdown waits on the same stop through `stopped()`.
-    void this.end(false).catch(() => undefined);
+    void this.end(false, reason).catch(() => undefined);
   }
 
   /**
@@ -431,7 +435,7 @@ export class McpChild {
   }
 
   /** Resolves once the launcher has exited or its tree was killed. */
-  private end(shutdown: boolean): Promise<void> {
+  private end(shutdown: boolean, reason?: string): Promise<void> {
     const proc = this.proc;
     if (!proc) return Promise.resolve();
     this.proc = undefined;
@@ -440,7 +444,7 @@ export class McpChild {
     this.startedAt = undefined;
     this.spawnedAt = undefined;
     clearTimeout(this.idleTimer);
-    this.rejectAll(new Error(`${this.name} MCP server stopped`));
+    this.rejectAll(new Error(`${this.name} MCP server stopped${reason ? `: ${reason}` : ""}`));
     let done = Promise.resolve();
     if (proc.exitCode === null && proc.signalCode === null) {
       let finish!: () => void;

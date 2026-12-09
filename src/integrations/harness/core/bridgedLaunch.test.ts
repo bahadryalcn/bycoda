@@ -82,9 +82,9 @@ it("starts a delegated Claude child with strict MCP and only the conversation br
   expect(vi.mocked(runtimeLogsSpawnArgs).mock.calls.at(-1)?.[2]).toBeNull();
   expect(socialBridge).not.toHaveBeenCalled();
   expect(runtimeLogsBridge).not.toHaveBeenCalled();
-  // The hub's user servers are not wired into a child.
-  expect(vi.mocked(conversationToolsSpawnArgs).mock.calls.at(-1)?.[2]).toMatchObject({
-    externalMcp: undefined,
+  // The Host already narrowed the child's Hub servers to its parent's wired ones.
+  expect(vi.mocked(conversationToolsSpawnArgs).mock.calls.at(-1)?.[2]).toEqual({
+    externalMcp: { servers: [] },
   });
 });
 

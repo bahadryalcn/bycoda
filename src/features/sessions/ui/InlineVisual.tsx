@@ -56,15 +56,19 @@ export function InlineVisual({ snapshot }: { snapshot: InlineVisualValue }) {
   const scheme = useInlineVisualScheme();
   if (resolved.state === "ready") {
     const { source } = resolved;
-    if (source.app)
+    if (source.app) {
+      const visualId = snapshot.version === 2 ? snapshot.id : undefined;
       return (
         <McpAppCard
+          key={visualId}
           app={source.app}
+          visualId={visualId}
           title={source.title}
-          dark={scheme.dark}
-          html={sandboxedInlineVisual(source.html, scheme.dark, scheme.theme)}
+          scheme={scheme}
+          source={source.html}
         />
       );
+    }
     return <InlineVisualFrame valid={source} scheme={scheme} />;
   }
   if (resolved.state === "error")

@@ -79,6 +79,7 @@ type Live = {
   cancelled: boolean;
   replaying: boolean;
   planning: boolean;
+  runtimeMode: SendTurnInput["runtimeMode"];
   modes?: { currentModeId: string; availableModes: { id: string }[] };
   previousMode?: string;
   approvals: Map<number, GenericPendingApproval>;
@@ -221,7 +222,11 @@ export async function sendGenericAcpTurn(
             );
             observeProviderProcess(input, handle, "starting");
             const handlers: AcpHandlers = {};
-            const client = new AcpClient(handle, handlers);
+            // A configured program is OpenCode, which reads the Hub servers from its inline config.
+            const client = new AcpClient(handle, handlers, {
+              provider: program ? "opencode" : "acp",
+              hostGated: () => !state.planning,
+            });
             const state: Live = {
               operation: input.operationContext?.operation,
               handle,
@@ -233,6 +238,7 @@ export async function sendGenericAcpTurn(
               cancelled: false,
               replaying: false,
               planning: input.intent === "plan",
+              runtimeMode: input.runtimeMode,
               approvals: new Map(),
             };
             starting.set(input.sessionId, state);
@@ -328,6 +334,18 @@ export async function sendGenericAcpTurn(
                     : { outcome: "cancelled" },
                 });
                 return;
+              }
+              // Full access means no prompt anywhere, as for the dedicated ACP adapters.
+              if (state.runtimeMode === "full-access") {
+                const option = ["allow_always", "allow_once"]
+                  .map((kind) => permission.options?.find((entry) => entry.kind === kind))
+                  .find(Boolean);
+                if (option) {
+                  await client.respond(id, {
+                    outcome: { outcome: "selected", optionId: option.optionId },
+                  });
+                  return;
+                }
               }
               const work = captureNativeOutputWork({ additionalInput: true });
               const pending = Object.assign(
@@ -479,6 +497,7 @@ export async function sendGenericAcpTurn(
           live.onEvent = input.onEvent;
           live.cancelled = false;
           live.planning = input.intent === "plan";
+          live.runtimeMode = input.runtimeMode;
           // A resumed agent can already be in plan mode without a prior client transition.
           if (!live.planning && live.modes?.currentModeId === "plan" && !live.previousMode) {
             live.previousMode = ["default", "build", "code", "ask"].find((id) =>

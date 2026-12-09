@@ -212,6 +212,10 @@ export function createEnvironmentRuntime(
         "mobile.access",
         "desktop.access.v1",
         "push.expo.v1",
+        // External MCP clients sign in through the Host's OAuth server; owners answer here.
+        "mcp.oauth.consents.v1",
+        // Sessions' MCP sign-ins wait for an owner device to claim them.
+        "mcp.oauth.pending.v1",
         "tunnels.manage",
         "sessions",
         "sessions.references.v1",
@@ -226,6 +230,7 @@ export function createEnvironmentRuntime(
         "sessions.lazyHistory",
         "sessions.block",
         "sessions.inlineVisual",
+        "sessions.mcpApp.v1",
         "sessions.digests",
         "machine.changes",
         "machine.changes.inlineSync",

@@ -432,7 +432,7 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
   if (action === "visuals.render") return ["presentation"];
   if (action === "visuals.applyBackground") return ["presentation", "local-state"];
   if (action === "visuals.saveBackground") return ["local-state"];
-  // Opens the provider's page for the owner; a finished sign-in is kept on the Host.
+  // Shows the owner's devices a sign-in request; a finished sign-in is kept on the Host.
   if (action === "mcp.signIn") return ["presentation", "local-state"];
   if (
     [
@@ -668,7 +668,7 @@ function buildManagedToolCatalog(
                 ? "owner-approved-plan"
                 : "existing-host-gates";
       const presentation: ManagedTool["presentation"] =
-        action === "devServers.openExternal" || action === "mcp.signIn"
+        action === "devServers.openExternal"
           ? "system-browser"
           : action === "visuals.render"
             ? "inline"

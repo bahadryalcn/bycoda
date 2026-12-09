@@ -446,6 +446,7 @@ it("removes a disabled adopted connection from discovery and suppresses native a
     generation: 1,
     servers: [],
     disable: { claude: ["example"], codex: ["example"], opencode: [] },
+    native: {},
   });
 });
 

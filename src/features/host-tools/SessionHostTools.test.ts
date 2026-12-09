@@ -13,6 +13,7 @@ import {
 } from "../connections/model/hostFeatureClient";
 vi.mock("../connections/model/hostFeatureClient", () => ({
   deviceTouchAvailable: vi.fn().mockResolvedValue(false),
+  deviceFrameInputAvailable: vi.fn().mockResolvedValue(false),
   hostFeatureRequest: vi.fn(),
   hostToolRequest: vi.fn(),
   listHostToolMachines: vi.fn(),

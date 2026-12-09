@@ -4,6 +4,8 @@ export const MCP_APP_MESSAGE_LIMIT = 16_000;
 
 export type McpAppData = {
   server: string;
+  /** The tool whose result the view shows; absent on views stored before it was recorded. */
+  tool?: string;
   sessionId: string;
   input: Record<string, unknown>;
   result: Record<string, unknown>;
@@ -28,7 +30,15 @@ export function readMcpAppData(value: unknown): McpAppData | undefined {
     item.sessionId.length > 256
   )
     return;
-  return { server: item.server, sessionId: item.sessionId, input, result };
+  const tool = item.tool;
+  if (tool !== undefined && (typeof tool !== "string" || !tool.trim() || tool.length > 200)) return;
+  return {
+    server: item.server,
+    ...(tool === undefined ? {} : { tool }),
+    sessionId: item.sessionId,
+    input,
+    result,
+  };
 }
 
 export function mcpAppMessage(params: unknown): string | undefined {

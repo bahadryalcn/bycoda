@@ -5,7 +5,7 @@ import {
   validateConversationTool,
   validateSessionConversationTool,
 } from "../conversation/conversation-tools";
-import { mcpCatalog } from "../mcp/mcp-http";
+import { mcpCatalog } from "../mcp/http/grant-scope";
 import { dispatchConversationTools } from "./tools-conversation";
 
 const principal = {

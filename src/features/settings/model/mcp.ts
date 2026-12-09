@@ -98,6 +98,17 @@ export type McpLoadingState = {
   connectionChecks?: boolean;
   builtInSessions?: McpBuiltInSession[];
   lastChecks?: Record<string, McpConnectionCheck>;
+  /** Per-process memory limit; present with `memoryStops` only. */
+  memoryLimitBytes?: number;
+  /** Hub processes stopped for staying over the limit; each restarts on its next use. */
+  memoryStops?: McpMemoryStop[];
+};
+
+export type McpMemoryStop = {
+  name: string;
+  scope: "shared" | "project" | "session";
+  rssBytes: number;
+  at: number;
 };
 
 export type McpBuiltInSession = {

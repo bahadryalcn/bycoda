@@ -26,7 +26,7 @@ import {
   isLiveStreamConversationTool,
   requestLiveStreamStreamApproval,
 } from "../live-stream/tools";
-import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/mcp-http";
+import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/http/grant-scope";
 import { voiceThreadToolAllowed, voiceToolCatalog } from "../voice/voice-tools";
 import {
   projectVoiceDeviceAction,

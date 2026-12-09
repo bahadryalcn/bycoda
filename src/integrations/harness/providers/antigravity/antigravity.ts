@@ -758,7 +758,10 @@ async function startLive(
     const skipPermissions = agyCli && agySkipsPermissions(input);
     if (retired()) throw new Error("Antigravity session stopped during startup");
     const handlers: AcpHandlers = {};
-    const acp = new AcpClient(handle, handlers);
+    const acp = new AcpClient(handle, handlers, {
+      provider: "antigravity",
+      hostGated: () => liveRef.current?.planning === false,
+    });
     pendingSetup.acp = acp;
 
     handlers.onNotification = (method, params) => {

@@ -10,8 +10,8 @@ import type { RuntimeLogsService } from "./runtime-logs";
 
 /** Longest wait for a provider whose bycoda-conversation tool deadline bycoda sets to 300 s
  * (Claude `timeout`, Codex `tool_timeout_sec`; conversationToolsBridge.ts). The chain stays
- * ordered: this wait < 245 s Host relay (mcp-http.ts) < 250 s Rust relay and stdio proxy
- * < 300 s provider deadline. */
+ * ordered: this wait < 245 s Host relay (mcp/http/tool-calls.ts) < 250 s Rust relay and
+ * stdio proxy < 300 s provider deadline. */
 export const LOG_WAIT_MAX_TIMEOUT_SECONDS = 240;
 /** Providers that reach bycoda-conversation over ACP: their MCP tool deadline is not set by
  * bycoda, so the wait returns inside the common 60 s default with 10 s of margin. */

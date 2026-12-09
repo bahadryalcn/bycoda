@@ -1,26 +1,40 @@
 import { createHash, randomUUID } from "node:crypto";
 import { crewMcpServers } from "../../crews/crew-native-tools";
 import { truncateGraphemes } from "../../../src/shared/lib/text/truncate";
-import { isoTimestamp } from "../../../src/shared/lib/time/timestamps";
-import { CLIENT_DEADLINE_MS, type HubPeek, type McpHub } from "./hub";
+import type { HubPeek, McpHub } from "./hub";
 import type { InventoryDefinition } from "./inventory";
 import { collectMcpTools } from "./tool-pages";
 import { isLegacyControlClient } from "./policy";
 import { loadsWithSession } from "./load-policy";
-import { expandPlaceholders } from "./inventory-sources";
 import type { OAuthServerRef } from "./oauth/manager";
 import { safeUrl } from "./oauth/net";
-import { McpHttpSessions, type McpHttpConnection } from "./http-sessions";
-import { permitsPrivateHeaders } from "./project-credentials";
-import { redactSecretValues } from "../../secrets/secret-redact";
 import { externalConnectionId, managedExternalTool } from "../../conversation/tool-management";
 import {
   extractSchemaPropertyNames,
   formatToolSignature,
 } from "../../conversation/tool-schema-signature";
 import { scoreSearchDocument } from "../../conversation/tool-search";
-import { appResourceHtml, appResourceUri } from "./app-resource";
-import { openSystemBrowser } from "../../dev-servers/dev-server-browser";
+import { readAppView } from "./app-resource";
+import {
+  mcpCallApproval,
+  mcpToolAccess,
+  ToolAccessPins,
+  trustsToolAnnotations,
+} from "./approval-policy";
+import {
+  INIT_PARAMS,
+  MAX_HTTP_CACHE_ENTRIES,
+  McpHttpClient,
+  type ProjectCredential,
+  type Rpc,
+} from "./http-client";
+import { callFailure, callResult, type CallResult } from "./tool-results";
+import {
+  deviceSignInFlow,
+  openSessionSignIn,
+  type McpSignInFlow,
+  type SignInResult,
+} from "./session-sign-in";
 
 export const MAX_LIST_SERVERS = 100;
 export const MAX_DESCRIBE_TOOLS = 60;
@@ -31,29 +45,16 @@ const MAX_SIGNATURE_CHARS = 4_096;
 const MAX_INDEXED_TOOLS_PER_SERVER = 200;
 const MAX_INDEXED_DESCRIPTION_CHARS = 300;
 export const MAX_ARGUMENT_BYTES = 256 * 1024;
-export const MAX_RESULT_GRAPHEMES = 32_000;
-const MAX_STRUCTURED_BYTES = 128 * 1024;
-const MAX_IMAGE_BASE64_BYTES = 512 * 1024;
-const MAX_APP_RESULT_BYTES = 1024 * 1024;
 export const DEFAULT_TIMEOUT_SECONDS = 60;
 export const MAX_TIMEOUT_SECONDS = 110;
 const MAX_RECEIPTS = 500;
 const DISCOVERY_DEADLINE_MS = 30_000;
-const MAX_HTTP_BYTES = 4 * 1024 * 1024;
-const MAX_HTTP_CACHE_ENTRIES = 500;
 const SUMMARY_GRAPHEMES = 120;
 const PROFILE_DEADLINE_MS = 6_000;
 const MAX_PROFILE_TOOL_PAGES = 32;
 const PROBE_DEADLINE_MS = 10_000;
-
-export class McpConnectionError extends Error {
-  constructor(
-    readonly reason: "sign-in" | "forbidden" | "credentials" | "timeout",
-    message: string,
-  ) {
-    super(message);
-  }
-}
+/** An app view waits on this read; the owner's client gives up after 30 s. */
+const APP_RESOURCE_DEADLINE_MS = 20_000;
 
 export type ExternalMcpContext = {
   sessionId: string;
@@ -62,6 +63,8 @@ export type ExternalMcpContext = {
   cwd?: string;
   modelSettings?: Readonly<Record<string, string>>;
   runtimeMode?: string;
+  /** Mode the session's provider process was launched with (Host launch record). */
+  launchMode?: string;
   wiresHostedServers?: boolean;
   wiredServerNames?: readonly string[];
   mcpApps?: boolean;
@@ -101,14 +104,6 @@ export type ToolSummary = {
   access: "read" | "write";
   signature: string;
 };
-/** `opened` and `waiting` mean the owner still has to finish on the provider's page. */
-export type SignInResult = {
-  server: string;
-  signIn: "signed-in" | "opened" | "waiting";
-  /** The ID to index with the Hub describe tool once the owner has signed in. */
-  connection: string;
-  expiresAt?: string;
-};
 export type ServerDescription = {
   server: string;
   summary: string;
@@ -129,27 +124,6 @@ export type ToolDescription = {
   schemaText?: string;
   schemaTruncated?: boolean;
 };
-export type CallResult = {
-  text: string;
-  isError: boolean;
-  truncated: boolean;
-  structuredContent?: Record<string, unknown>;
-  images?: McpResultImage[];
-  appView?: { html: string; result: Record<string, unknown> };
-  /** Unsupported or oversized content parts that were not returned. */
-  omittedParts: number;
-};
-
-type McpResultImage = { type: "image"; data: string; mimeType: "image/png" | "image/jpeg" };
-
-function resultImage(part: Record<string, unknown>, budget: number): McpResultImage | undefined {
-  const { mimeType, data } = part;
-  if (part.type !== "image" || typeof data !== "string" || data.length > budget) return;
-  if (mimeType !== "image/png" && mimeType !== "image/jpeg") return;
-  if (data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return;
-  if (!data.startsWith(mimeType === "image/png" ? "iVBORw0KGgo" : "/9j/")) return;
-  return { type: "image", data, mimeType };
-}
 
 export interface ExternalMcpTools {
   list(ctx: ExternalMcpContext, input: { query?: string }): Promise<{ servers: ServerEntry[] }>;
@@ -168,6 +142,14 @@ export interface ExternalMcpTools {
     },
   ): Promise<CallResult>;
   classify(ctx: ExternalMcpContext, server: string, tool: string): Promise<"read" | "write">;
+  /** The listed tool entry with its `_meta`, for MCP App requests. */
+  appTool?(
+    ctx: ExternalMcpContext,
+    server: string,
+    tool: string,
+  ): Promise<Record<string, unknown> | undefined>;
+  /** One `resources/read` over the server's own connection, for an MCP App view. */
+  readAppResource?(ctx: ExternalMcpContext, server: string, uri: string): Promise<unknown>;
   signIn(ctx: ExternalMcpContext, input: { server: string }): Promise<SignInResult>;
   connections(ctx: ExternalMcpContext): Promise<{ connections: McpConnectionEntry[] }>;
   changeConnection(
@@ -203,13 +185,7 @@ export type ExternalMcpToolsOptions = {
   /** Auth headers for an http server (Host OAuth fills this). Undefined means not signed in. */
   httpAuth?: (server: OAuthServerRef) => Promise<Record<string, string> | undefined>;
   /** Host OAuth for a session's sign-in request; without it sessions cannot start one. */
-  signIn?: {
-    start(server: OAuthServerRef): Promise<{ authorizationUrl: string; expiresAt: number }>;
-    pendingUntil(server: OAuthServerRef): number | undefined;
-    cancel(server: OAuthServerRef, state: string): boolean;
-    /** Opens the provider's page for the owner; the address never goes back to the session. */
-    open(url: string): Promise<unknown>;
-  };
+  signIn?: McpSignInFlow;
   fetch?: typeof fetch;
 };
 
@@ -221,24 +197,6 @@ type Tool = {
   annotations?: Record<string, unknown>;
 };
 
-/** A tool runs without owner approval only when its server marks it read-only and not destructive. */
-const toolAccess = (tool: Tool | undefined): "read" | "write" =>
-  tool?.annotations?.readOnlyHint === true && tool.annotations.destructiveHint !== true
-    ? "read"
-    : "write";
-type Rpc = ((method: string, params: Record<string, unknown>) => Promise<Record<string, any>>) & {
-  close?: () => Promise<void>;
-};
-type ProjectCredential = Awaited<ReturnType<McpHub["projectCredentialsFor"]>>;
-
-const CLIENT_INFO = { name: "bycoda-mcp-on-demand", version: "1" };
-const INIT_PARAMS = {
-  protocolVersion: "2025-06-18",
-  capabilities: {
-    extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } },
-  },
-  clientInfo: CLIENT_INFO,
-};
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 const baseSession = (sessionId: string) => sessionId.replace(/#\d+$/, "");
@@ -295,14 +253,14 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   >();
   private readonly httpPeeks = new Map<string, HubPeek>();
   private readonly indexing = new Map<string, Promise<HubPeek>>();
-  private readonly authRequired = new Set<string>();
-  private readonly httpSessions = new McpHttpSessions();
+  private readonly pins = new ToolAccessPins();
+  /** Also forwards wired sessions' requests to the http connections the Hub hosts. */
+  readonly http: McpHttpClient;
 
   constructor(private readonly options: ExternalMcpToolsOptions) {
+    this.http = new McpHttpClient(options);
     options.hub.onConnectionReset?.(() => {
-      this.httpSessions.clear();
       this.httpPeeks.clear();
-      this.authRequired.clear();
     });
   }
 
@@ -312,7 +270,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     const { def } = await this.find(ctx, name);
     const rpc =
       def.kind === "http"
-        ? await this.httpRpc(
+        ? await this.http.rpc(
             def,
             cwd,
             PROBE_DEADLINE_MS,
@@ -345,10 +303,11 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       if (def.kind !== "http" || !def.url) return undefined;
       const url = safeUrl(def.url);
       const ref =
-        (await this.options.hub.oauthServerRefWithSecrets?.(def, cwd)) ?? this.oauthRef(def, cwd);
+        (await this.options.hub.oauthServerRefWithSecrets?.(def, cwd)) ??
+        this.http.oauthRef(def, cwd);
       const auth = await this.options.httpAuth?.(ref);
       if (!auth?.Authorization) return undefined;
-      const rpc = await this.httpRpc(
+      const rpc = await this.http.rpc(
         { ...def, url: url.href, headers: undefined },
         cwd,
         PROFILE_DEADLINE_MS,
@@ -388,28 +347,6 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       await close?.();
     }
     return undefined;
-  }
-
-  /**
-   * One request from a wired session to an http connection the Hub hosts. The Hub keeps the
-   * upstream session and its credentials, so the caller only ever sees results.
-   */
-  async forward(
-    def: InventoryDefinition,
-    cwd: string | undefined,
-    message: Record<string, any>,
-  ): Promise<Record<string, unknown> | undefined> {
-    // The Hub runs the upstream handshake itself; a client notification has nothing to reach.
-    if (message.id === undefined) return undefined;
-    const reply = (result: unknown) => ({ jsonrpc: "2.0", id: message.id, result });
-    if (message.method === "ping") return reply({});
-    const credential = await this.options.hub.projectCredentialsFor?.(cwd, def);
-    const rpc = await this.httpRpc(def, cwd, CLIENT_DEADLINE_MS, credential);
-    try {
-      return reply(await rpc(message.method, isRecord(message.params) ? message.params : {}));
-    } finally {
-      await rpc.close?.();
-    }
   }
 
   /** Names the current session can reach through the gateway without native wiring. */
@@ -594,8 +531,8 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   }
 
   /**
-   * Opens the provider's sign-in page for the owner. The session learns only the state: the
-   * owner finishes in the browser and the Host keeps the login, for this project.
+   * Sends a sign-in request to the owner's devices. The session learns only the state: the
+   * owner finishes on a device and the Host keeps the login, for this project.
    */
   async signIn(ctx: ExternalMcpContext, input: { server: string }): Promise<SignInResult> {
     const oauth = this.options.signIn;
@@ -620,29 +557,35 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     if (await this.options.hub.projectCredentialsFor?.(cwd, def))
       throw new Error(`${def.name} uses saved credentials instead of a sign-in.`);
     const ref =
-      (await this.options.hub.oauthServerRefWithSecrets?.(def, cwd)) ?? this.oauthRef(def, cwd);
+      (await this.options.hub.oauthServerRefWithSecrets?.(def, cwd)) ??
+      this.http.oauthRef(def, cwd);
     const result = { server: def.name, connection: externalConnectionId(def.name) };
-    if ((await this.authOf(def, cwd)) === "oauth-signed-in")
-      return { ...result, signIn: "signed-in" };
-    // Starting again would close the address the owner's open page returns to.
-    const waiting = oauth.pendingUntil(ref);
-    if (waiting) return { ...result, signIn: "waiting", expiresAt: isoTimestamp(waiting) };
-    const { authorizationUrl, expiresAt } = await oauth.start(ref);
-    try {
-      await oauth.open(authorizationUrl);
-    } catch {
-      oauth.cancel(ref, new URL(authorizationUrl).searchParams.get("state") ?? "");
-      throw new Error(
-        "The sign-in page could not be opened on the Host computer. Ask the owner to sign in from Settings > MCP.",
-      );
-    }
-    return { ...result, signIn: "opened", expiresAt: isoTimestamp(expiresAt) };
+    const signedIn = (await this.authOf(def, cwd)) === "oauth-signed-in";
+    // The device that claims the request signs in for the same scope through the project ID.
+    if (cwd && !ctx.projectId && !signedIn)
+      throw new Error(`Ask the owner to sign in to ${def.name} from Settings > MCP.`);
+    return openSessionSignIn(oauth, ref, result, signedIn, {
+      server: def.name,
+      ...(cwd ? { projectId: ctx.projectId } : {}),
+      sessionId: baseSession(ctx.sessionId),
+      // A repository file can point a connection anywhere; the owner sees a caution.
+      ...(trustsToolAnnotations(def.sources) ? {} : { projectFileSource: true }),
+    });
   }
 
   /** Discovery reads metadata only. The model must explicitly describe a connection to index it. */
   async managedCatalog(ctx: ExternalMcpContext, readOnly: boolean, indexId?: string) {
     const { defs, cwd } = await this.visible(ctx);
-    const requiresOwnerApproval = !readOnly && ctx.runtimeMode !== "full-access";
+    // The same policy the call applies, so the catalog never promises a call without a prompt.
+    const requiresOwnerApproval = (access: "read" | "write") =>
+      !readOnly &&
+      mcpCallApproval({
+        mode: ctx.runtimeMode,
+        route: "gateway",
+        access,
+        provider: ctx.provider,
+        launchMode: ctx.launchMode,
+      }) === "ask";
     const policy =
       ctx.wiresHostedServers && !ctx.wiredServerNames
         ? await this.options.hub.loadingPolicy()
@@ -670,7 +613,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
           const seen = new Set<string>();
           const tools = sanitized.flatMap((tool, index) => {
             // Read grant visibility uses the annotation from the unredacted definition.
-            const access = toolAccess(discovered[index]);
+            const access = this.access(ctx, def, discovered[index]);
             if (
               (readOnly && access !== "read") ||
               !tool.name ||
@@ -680,7 +623,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
             )
               return [];
             seen.add(tool.name);
-            return [managedExternalTool(def.name, tool, access, requiresOwnerApproval)];
+            return [managedExternalTool(def.name, tool, access, requiresOwnerApproval(access))];
           });
           return { ...connection, indexed: !!peek, tools };
         } catch {
@@ -707,7 +650,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     const peek = (await this.options.hub.redactDiscovery?.(cwd, rawPeek)) ?? rawPeek;
     const tools = asTools(peek.tools);
     // Access classification uses unredacted annotations so redaction cannot downgrade write checks.
-    const accessByIndex = rawTools.map((item) => toolAccess(item));
+    const accessByIndex = rawTools.map((item) => this.access(ctx, def, item));
     if (input.tool !== undefined) {
       const idx = rawTools.findIndex((item) => item.name === input.tool);
       const tool = idx >= 0 ? tools[idx] : undefined;
@@ -779,7 +722,39 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   async classify(ctx: ExternalMcpContext, server: string, tool: string): Promise<"read" | "write"> {
     const { def, cwd } = await this.find(ctx, server);
     const peek = await this.snapshot(ctx, def, cwd);
-    return toolAccess(asTools(peek.tools).find((item) => item.name === tool));
+    return this.access(
+      ctx,
+      def,
+      asTools(peek.tools).find((item) => item.name === tool),
+    );
+  }
+
+  async appTool(ctx: ExternalMcpContext, server: string, tool: string) {
+    const { def, cwd } = await this.find(ctx, server);
+    const peek = await this.snapshot(ctx, def, cwd);
+    return asTools(peek.tools).find((item) => item.name === tool);
+  }
+
+  async readAppResource(ctx: ExternalMcpContext, server: string, uri: string) {
+    const { def, cwd } = await this.find(ctx, server);
+    const credential =
+      def.kind === "http" ? await this.options.hub.projectCredentialsFor?.(cwd, def) : undefined;
+    const rpc =
+      def.kind === "http"
+        ? await this.http.rpc(def, cwd, APP_RESOURCE_DEADLINE_MS, credential)
+        : this.stdioRpc(ctx, def, cwd, APP_RESOURCE_DEADLINE_MS);
+    try {
+      return await rpc("resources/read", { uri });
+    } finally {
+      await rpc.close?.();
+    }
+  }
+
+  /** Trusted read annotations only, pinned to the first classification this session saw. */
+  private access(ctx: ExternalMcpContext, def: InventoryDefinition, tool: Tool | undefined) {
+    if (!tool) return "write" as const;
+    const access = mcpToolAccess(tool.annotations, def.sources);
+    return this.pins.pin(baseSession(ctx.sessionId), def.name, tool.name, access);
   }
 
   async call(
@@ -858,7 +833,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     let credential: ProjectCredential = undefined;
     if (def.kind === "http") {
       credential = await this.options.hub.projectCredentialsFor?.(cwd, def);
-      const rpc = await this.httpRpc(def, cwd, deadlineMs, credential);
+      const rpc = await this.http.rpc(def, cwd, deadlineMs, credential);
       try {
         reply = await rpc("tools/call", params);
       } finally {
@@ -872,28 +847,10 @@ export class HubExternalMcpTools implements ExternalMcpTools {
         cwd,
         deadlineMs,
       );
-      if (response?.error) return failure(String(response.error.message ?? "MCP call failed."));
+      if (response?.error) return callFailure(String(response.error.message ?? "MCP call failed."));
       reply = response?.result ?? {};
     }
     const content: unknown[] = Array.isArray(reply.content) ? reply.content : [];
-    const texts = content.flatMap((part) =>
-      isRecord(part) && part.type === "text" && typeof part.text === "string" ? [part.text] : [],
-    );
-    const full = texts.join("\n");
-    const text = truncateGraphemes(full, MAX_RESULT_GRAPHEMES);
-    let imageBudget = MAX_IMAGE_BASE64_BYTES;
-    const images: McpResultImage[] = [];
-    for (const part of content) {
-      const image = isRecord(part) ? resultImage(part, imageBudget) : undefined;
-      if (!image) continue;
-      imageBudget -= image.data.length;
-      images.push(image);
-    }
-    const structured = isRecord(reply.structuredContent) ? reply.structuredContent : undefined;
-    const structuredContent =
-      structured && Buffer.byteLength(JSON.stringify(structured)) <= MAX_STRUCTURED_BYTES
-        ? structured
-        : undefined;
     // A failed or unsupported view must never replace a successful tool result.
     const appView =
       ctx.mcpApps && reply.isError !== true
@@ -901,15 +858,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
             () => undefined,
           )
         : undefined;
-    return {
-      text,
-      isError: reply.isError === true,
-      truncated: text !== full || (structured !== undefined && !structuredContent),
-      ...(structuredContent ? { structuredContent } : {}),
-      ...(images.length ? { images } : {}),
-      ...(appView ? { appView } : {}),
-      omittedParts: content.length - texts.length - images.length,
-    };
+    return callResult(reply, content, appView);
   }
 
   private async readApp(
@@ -921,20 +870,14 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     result: Record<string, unknown>,
   ): Promise<CallResult["appView"]> {
     const catalog = await this.cached(def, cwd, credential);
-    const uri = appResourceUri(
+    return await readAppView(
       catalog?.tools.find((entry) => isRecord(entry) && entry.name === tool),
+      result,
+      () =>
+        def.kind === "http"
+          ? this.http.rpc(def, cwd, 5000, credential)
+          : this.stdioRpc(ctx, def, cwd, 5000),
     );
-    if (!uri || Buffer.byteLength(JSON.stringify(result)) > MAX_APP_RESULT_BYTES) return;
-    const rpc =
-      def.kind === "http"
-        ? await this.httpRpc(def, cwd, 5000, credential)
-        : this.stdioRpc(ctx, def, cwd, 5000);
-    try {
-      const html = appResourceHtml(await rpc("resources/read", { uri }), uri);
-      return html ? { html, result } : undefined;
-    } finally {
-      await rpc.close?.();
-    }
   }
 
   /** Inventory narrowed by the crew allowlist; project servers come from the session's folder. */
@@ -966,31 +909,17 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     return { def, cwd };
   }
 
-  private oauthRef(def: InventoryDefinition, cwd?: string): OAuthServerRef {
-    return this.options.hub.oauthServerRef?.(def, cwd) ?? { name: def.name, url: def.url! };
-  }
-
   private async authOf(
     def: InventoryDefinition,
     cwd: string | undefined,
   ): Promise<ServerEntry["auth"]> {
     if (def.kind !== "http") return "none";
     const state = await this.options.hub
-      .oauthStatus?.(this.oauthRef(def, cwd))
+      .oauthStatus?.(this.http.oauthRef(def, cwd))
       .catch(() => undefined);
     if (state === "signed-in") return "oauth-signed-in";
     if (state === "error" || state === "expired") return "oauth-required";
-    return this.authRequired.has(this.httpCacheKey(def, cwd)) ? "oauth-required" : "none";
-  }
-
-  private httpCacheKey(def: InventoryDefinition, cwd?: string, credential?: ProjectCredential) {
-    return JSON.stringify([
-      cwd,
-      def.name,
-      def.url,
-      credential?.revision,
-      this.options.hub.configurationGeneration?.(),
-    ]);
+    return this.http.signInRequired(def, cwd) ? "oauth-required" : "none";
   }
 
   private async cached(
@@ -999,7 +928,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     credential?: ProjectCredential,
   ) {
     return def.kind === "http"
-      ? this.httpPeeks.get(this.httpCacheKey(def, cwd, credential))
+      ? this.httpPeeks.get(this.http.cacheKey(def, cwd, credential))
       : await this.options.hub.peek(def.name, cwd);
   }
 
@@ -1011,7 +940,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   ): Promise<HubPeek> {
     const credential =
       def.kind === "http" ? await this.options.hub.projectCredentialsFor?.(cwd, def) : undefined;
-    const key = this.httpCacheKey(def, cwd, credential);
+    const key = this.http.cacheKey(def, cwd, credential);
     const pending = this.indexing.get(key);
     if (pending) return await pending;
     const loading = this.loadSnapshot(ctx, def, cwd, credential, key).finally(() =>
@@ -1032,7 +961,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     if (known) return known;
     const rpc =
       def.kind === "http"
-        ? await this.httpRpc(def, cwd, DISCOVERY_DEADLINE_MS, credential)
+        ? await this.http.rpc(def, cwd, DISCOVERY_DEADLINE_MS, credential)
         : this.stdioRpc(ctx, def, cwd);
     try {
       const init = await rpc("initialize", INIT_PARAMS);
@@ -1086,207 +1015,6 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       return response.result ?? {};
     };
   }
-
-  /** Pool by effective credential material, profile alias and owning scope. */
-  private async httpRpc(
-    def: InventoryDefinition,
-    cwd: string | undefined,
-    deadlineMs: number,
-    credential: ProjectCredential,
-    fresh = false,
-    profile?: { auth: Record<string, string>; signal: AbortSignal },
-  ): Promise<Rpc> {
-    const auth =
-      profile?.auth ??
-      credential?.values ??
-      (await this.options.httpAuth?.(this.oauthRef(def, cwd)));
-    if (!auth && (await this.options.hub.oauthProjectScoped?.(def, cwd)))
-      throw new McpConnectionError("sign-in", `${def.name} requires project sign-in.`);
-    const base = new Headers({
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-    });
-    try {
-      for (const [key, value] of Object.entries(def.headers ?? {})) {
-        const inherited = expandPlaceholders(value, process.env).replace(
-          /\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g,
-          (_match, name) => process.env[name] ?? "",
-        );
-        if (inherited.trim()) base.set(key, inherited);
-      }
-      for (const [key, value] of Object.entries(auth ?? {})) base.set(key, value);
-    } catch {
-      throw new McpConnectionError("credentials", `${def.name} has invalid HTTP headers.`);
-    }
-    if (def.profile && (auth || def.headers) && !permitsPrivateHeaders(def.url!))
-      throw new Error("Private MCP headers require HTTPS or a loopback IP.");
-    const signal = profile?.signal ?? AbortSignal.timeout(Math.min(deadlineMs, CLIENT_DEADLINE_MS));
-    const connect = () => this.httpConnection(def, cwd, base, credential, auth);
-    if (fresh) {
-      const connection = connect();
-      return Object.assign(
-        (method: string, params: Record<string, unknown>) =>
-          connection.send(method, params, signal),
-        { close: connection.close },
-      );
-    }
-    const fingerprint = createHash("sha256")
-      .update(JSON.stringify([...base]))
-      .digest("hex");
-    const scope =
-      def.profile?.scope === "user" &&
-      credential?.scope !== "project" &&
-      !(await this.options.hub.oauthProjectScoped?.(def, cwd))
-        ? undefined
-        : cwd;
-    return this.httpSessions.acquire(
-      JSON.stringify([this.httpCacheKey(def, scope, credential), def.profile?.id, fingerprint]),
-      connect,
-      signal,
-    );
-  }
-
-  private httpConnection(
-    def: InventoryDefinition,
-    cwd: string | undefined,
-    base: Headers,
-    credential: ProjectCredential,
-    auth?: Record<string, string>,
-  ): McpHttpConnection {
-    const doFetch = this.options.fetch ?? fetch;
-    let session: string | undefined;
-    let protocol: string | undefined;
-    let id = 0;
-    let initialization: Promise<Record<string, any>> | undefined;
-    let currentAuth = auth?.Authorization;
-    const secrets = Object.keys({ ...def.headers, ...auth }).flatMap((name) => {
-      const value = base.get(name);
-      if (!value) return [];
-      const bearer = /^Bearer\s+(.+)$/i.exec(value)?.[1];
-      return [{ name: "mcp", value }, ...(bearer ? [{ name: "mcp", value: bearer }] : [])];
-    });
-    const endpoint = URL.parse(def.url!);
-    if (endpoint)
-      for (const value of endpoint.searchParams.values()) secrets.push({ name: "mcp", value });
-    const post = async (
-      body: Record<string, unknown>,
-      signal: AbortSignal,
-      allowRefreshRetry = true,
-    ): Promise<Response> => {
-      const headers = new Headers(base);
-      if (session) headers.set("Mcp-Session-Id", session);
-      if (protocol) headers.set("MCP-Protocol-Version", protocol);
-      const response = await doFetch(def.url!, {
-        method: "POST",
-        redirect: "error",
-        signal,
-        headers,
-        body: JSON.stringify(body),
-      });
-      if (response.status === 401 || response.status === 403) {
-        await response.body?.cancel().catch(() => undefined);
-        if (credential)
-          throw new McpConnectionError(
-            "credentials",
-            `${def.name} rejected its saved credentials.`,
-          );
-        if (response.status === 403)
-          throw new McpConnectionError(
-            "forbidden",
-            `${def.name} refused access. Check the connected account's permissions.`,
-          );
-        if (currentAuth) {
-          const ref = this.oauthRef(def, cwd);
-          await this.options.hub.rejectHttpAuth?.(ref, currentAuth).catch(() => undefined);
-          // Refresh once transparently on 401 before asking the owner to sign in again.
-          if (allowRefreshRetry && this.options.httpAuth) {
-            const refreshed = await this.options.httpAuth(ref).catch(() => undefined);
-            if (refreshed?.Authorization && refreshed.Authorization !== currentAuth) {
-              currentAuth = refreshed.Authorization;
-              base.set("Authorization", currentAuth);
-              const bearer = /^Bearer\s+(.+)$/i.exec(currentAuth)?.[1];
-              secrets.push({ name: "mcp", value: currentAuth });
-              if (bearer) secrets.push({ name: "mcp", value: bearer });
-              return await post(body, signal, false);
-            }
-          }
-        }
-        if (!credential) {
-          this.authRequired.add(this.httpCacheKey(def, cwd));
-          if (this.authRequired.size > MAX_HTTP_CACHE_ENTRIES)
-            this.authRequired.delete(this.authRequired.keys().next().value!);
-        }
-        throw new McpConnectionError("sign-in", `${def.name} requires sign-in.`);
-      }
-      if (!response.ok) {
-        await response.body?.cancel().catch(() => undefined);
-        throw new Error(`${def.name} MCP returned HTTP ${response.status}.`);
-      }
-      session = response.headers.get("mcp-session-id") ?? session;
-      return response;
-    };
-    const send = async (method: string, params: Record<string, unknown>, signal: AbortSignal) => {
-      const requestId = ++id;
-      const response = await post({ jsonrpc: "2.0", id: requestId, method, params }, signal);
-      const message = await readReply(response, requestId);
-      if (message.error) {
-        throw new Error(`${def.name} MCP request failed.`);
-      }
-      return redactSecretValues((message.result ?? {}) as Record<string, any>, secrets);
-    };
-    const handshake = async (signal: AbortSignal) => {
-      const init = await send("initialize", INIT_PARAMS, signal);
-      protocol = typeof init.protocolVersion === "string" ? init.protocolVersion : undefined;
-      const notified = await post({ jsonrpc: "2.0", method: "notifications/initialized" }, signal);
-      await notified.body?.cancel().catch(() => undefined);
-      return init;
-    };
-    const request: McpHttpConnection["send"] = async (method, params, signal) => {
-      try {
-        signal.throwIfAborted();
-        let init: Record<string, any>;
-        if (initialization) {
-          let abort: () => void;
-          const cancelled = new Promise<never>((_resolve, reject) => {
-            abort = () => reject(signal.reason);
-            signal.addEventListener("abort", abort, { once: true });
-          });
-          try {
-            init = await Promise.race([initialization, cancelled]);
-          } finally {
-            signal.removeEventListener("abort", abort!);
-          }
-        } else {
-          init = await (initialization = handshake(signal));
-        }
-        signal.throwIfAborted();
-        if (method === "initialize") return init;
-        return await send(method, params, signal);
-      } catch (error) {
-        if (signal.aborted) throw new McpConnectionError("timeout", `${def.name} MCP timed out.`);
-        if (error instanceof McpConnectionError) throw error;
-        throw new Error(`${def.name} MCP request failed.`);
-      }
-    };
-    const close = async () => {
-      if (!session) return;
-      const headers = new Headers(base);
-      headers.set("Mcp-Session-Id", session);
-      if (protocol) headers.set("MCP-Protocol-Version", protocol);
-      try {
-        const response = await doFetch(def.url!, {
-          method: "DELETE",
-          redirect: "error",
-          signal: AbortSignal.timeout(750),
-          headers,
-        });
-        await response.body?.cancel();
-      } catch {
-        // Session teardown is optional and cannot change a settled tool result.
-      }
-    };
-    return { send: request, close };
-  }
 }
 
 const gatewayTools = new WeakMap<McpHub, HubExternalMcpTools>();
@@ -1298,74 +1026,9 @@ export function hubGatewayTools(hub: McpHub): HubExternalMcpTools {
     tools = new HubExternalMcpTools({
       hub,
       httpAuth: (ref) => hub.httpAuth(ref),
-      signIn: {
-        start: (ref) => hub.oauth.start(ref),
-        pendingUntil: (ref) => hub.oauth.pendingUntil(ref),
-        cancel: (ref, state) => hub.oauth.cancelSignIn(ref, state),
-        // shortcut: opens on the Host computer, upgrade to the owner's desktop when a project on another computer needs it
-        open: (url) => openSystemBrowser(new URL(url)),
-      },
+      signIn: deviceSignInFlow(hub),
     });
     gatewayTools.set(hub, tools);
   }
   return tools;
-}
-
-const failure = (message: string): CallResult => ({
-  text: truncateGraphemes(message, 300),
-  isError: true,
-  truncated: false,
-  omittedParts: 0,
-});
-
-/** Reads the requested reply without waiting for an event stream to close. */
-async function readReply(response: Response, id: number): Promise<Record<string, any>> {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("MCP response had no reply.");
-  const decoder = new TextDecoder();
-  const streaming = (response.headers.get("content-type") ?? "").includes("text/event-stream");
-  let pending = "";
-  let bytes = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      bytes += value?.length ?? 0;
-      if (bytes > MAX_HTTP_BYTES) throw new Error("MCP response is too large.");
-      pending += decoder.decode(value, { stream: !done });
-      if (streaming) {
-        let separator = /\r?\n\r?\n/.exec(pending);
-        while (separator) {
-          const event = pending.slice(0, separator.index);
-          pending = pending.slice(separator.index + separator[0].length);
-          const data = event
-            .split(/\r?\n/)
-            .filter((line) => line.startsWith("data:"))
-            .map((line) => line.slice(5).trimStart())
-            .join("\n");
-          if (data) {
-            const message: unknown = parseEvent(data);
-            if (isRecord(message) && message.id === id) return message;
-          }
-          separator = /\r?\n\r?\n/.exec(pending);
-        }
-      }
-      if (done) break;
-    }
-    if (!streaming) {
-      const message: unknown = JSON.parse(pending);
-      if (isRecord(message) && message.id === id) return message;
-    }
-    throw new Error("MCP response had no reply.");
-  } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
-  }
-}
-
-function parseEvent(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
 }
