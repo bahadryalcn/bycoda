@@ -186,12 +186,10 @@ pub async fn ssh_terminal_spawn(
             expected_configuration_digest.as_deref(),
             agent_forwarding_review_id.as_deref(),
         )?;
-        let integration = crate::pty::integration_for_spawn(
-            &host,
-            &id,
-            window.label(),
-            crate::ssh_environment::integration_mode(&endpoint, shell_integration.as_deref()),
-        )?;
+        let launch =
+            crate::ssh_environment::terminal_launch(&endpoint, shell_integration.as_deref());
+        let integration =
+            crate::pty::integration_for_spawn(&host, &id, window.label(), launch.mode)?;
         let mut args = reviewed_interactive_args(
             &reviews,
             window.label(),
@@ -199,12 +197,17 @@ pub async fn ssh_terminal_spawn(
             Some(&connection_id),
             &endpoint,
         )?;
-        let integration_guard = integration
+        let mut integration_guard = integration
             .as_ref()
             .map(|integration| integration.lock().unwrap_or_else(|e| e.into_inner()));
-        if let Some(command) =
-            crate::ssh_environment::remote_command(&endpoint, integration_guard.as_deref())?
-        {
+        if let Some(guard) = integration_guard.as_mut() {
+            guard.set_powershell_program(launch.powershell);
+        }
+        if let Some(command) = crate::ssh_environment::remote_command_with(
+            &endpoint,
+            integration_guard.as_deref(),
+            launch.powershell,
+        )? {
             args.push(command);
         }
         drop(integration_guard);
@@ -267,12 +270,8 @@ pub fn ssh_terminal_quick_spawn(
                 )
         })
         .transpose()?;
-    let integration = crate::pty::integration_for_spawn(
-        &host,
-        &id,
-        window.label(),
-        crate::ssh_environment::integration_mode(&endpoint, shell_integration.as_deref()),
-    )?;
+    let launch = crate::ssh_environment::terminal_launch(&endpoint, shell_integration.as_deref());
+    let integration = crate::pty::integration_for_spawn(&host, &id, window.label(), launch.mode)?;
     let mut args = reviewed_interactive_args(
         &reviews,
         window.label(),
@@ -280,12 +279,17 @@ pub fn ssh_terminal_quick_spawn(
         None,
         &endpoint,
     )?;
-    let integration_guard = integration
+    let mut integration_guard = integration
         .as_ref()
         .map(|integration| integration.lock().unwrap_or_else(|e| e.into_inner()));
-    if let Some(command) =
-        crate::ssh_environment::remote_command(&endpoint, integration_guard.as_deref())?
-    {
+    if let Some(guard) = integration_guard.as_mut() {
+        guard.set_powershell_program(launch.powershell);
+    }
+    if let Some(command) = crate::ssh_environment::remote_command_with(
+        &endpoint,
+        integration_guard.as_deref(),
+        launch.powershell,
+    )? {
         args.push(command);
     }
     drop(integration_guard);

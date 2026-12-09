@@ -46,7 +46,7 @@ async function listRuntime(store: Awaited<ReturnType<typeof setup>>["store"]) {
       catchUp: vi.fn(),
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
-      pullRequestWatch: { wakeSources: () => new Map() },
+      pullRequestWatches: { sessionPullRequests: () => new Map() },
     } as never,
     (value) => {
       runtime = value;

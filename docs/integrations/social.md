@@ -726,10 +726,12 @@ Opt-out must reach the person, not one account handle.
 
 - `suppressions.add` lets an owner or AI add a suppression. Removing one is owner-only.
 - **Export** (`people.export`, owner-only) returns a JSON document for a person.
-- **Delete** (`people.delete`, owner-only) removes the person, handles, interactions,
-  thread text and enrollments. It keeps a minimal suppression record so that the person is
-  never contacted again. Deleting one person does not
-  delete published posts or messages on the platform.
+- **Delete** (`people.delete`, owner-only) removes the person, handles, interactions and
+  enrollments, and erases the name, tags, profile URL, language and history of the person's
+  linked contact records. Conversation thread text is kept, so the account's inbox history
+  stays complete. It keeps a minimal suppression record so that the person is never
+  contacted again. Deleting one person does not delete published posts or messages on the
+  platform.
 - Disconnecting an account deletes its local token and pauses the account. It keeps account
   metadata and stored records. Use the delete action to remove person data.
 

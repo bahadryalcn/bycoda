@@ -13,6 +13,12 @@ const TRANSPARENT = "rgba(0, 0, 0, 0)";
 type Rgba = { r: number; g: number; b: number; a: number };
 
 const open = async (page: Page, query: Record<string, string> = {}, expandWork = true) => {
+  // The files scene serves POSIX `/fixture` paths; on a Windows runner the app would rightly treat
+  // them as another system's paths and show links instead of inline media.
+  if (query.scene === "files")
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, "platform", { get: () => "Linux x86_64" }),
+    );
   // The question dock floats over the reply and would cover rows and pixels under measurement.
   await page.goto(`${base}?${new URLSearchParams({ question: "0", ...query })}`);
   await expect(page.locator("[data-transcript-turn]").first()).toBeVisible();

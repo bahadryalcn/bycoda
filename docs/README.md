@@ -12,6 +12,7 @@
 - [Links to local conversations](guides/local-session-references.md): copy session links and references.
 - [Terminal appearance and reading tools](guides/terminal.md): fonts, zoom and reading aids.
 - [Source control review](guides/source-control.md): the Git panel, review target and checkouts.
+- [Pull request tracking](guides/pull-requests.md): linked and watched pull requests, the panel and review guides.
 - [Coding workspaces and delivery](guides/managed-workspaces.md): current checkout, worktrees and handoff.
 - [MCP connections](guides/mcp.md): per-provider global and project MCP servers.
 - [Working with bycoda tools](guides/agent-tools.md): tool discovery for the assistant.

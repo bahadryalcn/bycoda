@@ -14,6 +14,7 @@ import {
   saveGeneratedImage,
   deleteGeneratedImages,
   mcpBridge,
+  hubServerScope,
   compactCodexContext,
   steerCodexTurn,
   bindCodexSession,
@@ -2450,6 +2451,46 @@ describe("codex live turn sequence", () => {
       await turn;
     },
   );
+
+  it("accepts a wired Hub server's confirmation for the Host's one prompt, outside plan turns", async () => {
+    const confirmation = (id: number, serverName: string) =>
+      onLine!(
+        JSON.stringify({
+          id,
+          method: "mcpServer/elicitation/request",
+          params: {
+            serverName,
+            mode: "form",
+            message: "Run update?",
+            requestedSchema: { type: "object", properties: {} },
+          },
+        }),
+      );
+    hubServerScope.mockImplementation(async (_session: unknown, server: unknown) =>
+      server === "docs-hub" ? "host" : undefined,
+    );
+    try {
+      const { events, turn } = await startTurn("codex-live");
+      confirmation(91, "docs-hub");
+      await waitFor(() => parse().some((m) => m.id === 91), "Hub MCP response");
+      expect(parse().find((m) => m.id === 91)?.result).toEqual({
+        action: "accept",
+        content: {},
+        _meta: null,
+      });
+      expect(hubServerScope).toHaveBeenCalledWith("codex-live", "docs-hub");
+      // A server of the user's own Codex configuration keeps Codex's prompt.
+      confirmation(92, "mine");
+      await waitFor(() => events.some((e) => e.type === "approval.requested"), "own MCP prompt");
+      const approval = events.find((e) => e.type === "approval.requested")!;
+      respondCodexApproval("codex-live", approval.requestId, "deny", approval.occurrenceId);
+      await waitFor(() => parse().some((m) => m.id === 92), "own MCP response");
+      notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
+      await turn;
+    } finally {
+      hubServerScope.mockReset().mockResolvedValue(undefined);
+    }
+  });
 
   it("keeps plan MCP confirmations explicit in Full Access", async () => {
     const { events, turn } = await startTurn("codex-live", {

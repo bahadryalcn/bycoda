@@ -25,9 +25,10 @@ export async function callThreadExternalMcp(
 ): Promise<unknown> {
   if (!isExternalMcpTool(action) && !isMcpSignInTool(action) && !isMcpConnectionTool(action))
     throw new Error("Unsupported MCP operation.");
+  // An assistant thread is never a delegated child.
   return conversationExternalMcp(
     dependencies.mcpHub,
     () => hubGatewayTools(dependencies.mcpHub),
     dependencies.conversationDesktop,
-  ).call(action, input, { principal, cwd, authorized });
+  ).call(action, input, { principal, cwd, authorized, delegation: async () => undefined });
 }

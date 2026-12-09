@@ -61,6 +61,7 @@ async function fixture(t) {
     "provider-guard",
     "store-worker",
     "session-read-helper",
+    "device-runner",
     "snapshot-worker",
     "audience-sheet-worker",
     "workspace-cleanup-worker",

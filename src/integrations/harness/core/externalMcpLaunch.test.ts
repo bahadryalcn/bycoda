@@ -10,6 +10,7 @@ import {
   parseExternalMcp,
   rebaseExternalMcp,
   withExternalMcpArgs,
+  wiresHostedMcp,
   opencodeLaunchEnv,
   type ExternalMcp,
 } from "./externalMcpLaunch";
@@ -39,6 +40,14 @@ const external = parseExternalMcp({
   servers: [hub, passthrough],
   disable: { claude: ["rea"], codex: ["rea", "a.b"] },
 }) as ExternalMcp;
+
+it("labels every provider with an MCP transport as wiring the session's Hub servers", () => {
+  for (const provider of ["claude", "codex", "opencode", "cursor", "grok", "hermes", "fx", "acp"])
+    expect(wiresHostedMcp(provider, false)).toBe(true);
+  // Pi and Oh My Pi reach the Hub through the Host CLI; a child follows its parent's wiring.
+  for (const provider of ["pi", "omp"]) expect(wiresHostedMcp(provider, false)).toBe(false);
+  expect(wiresHostedMcp("claude", true)).toBe(false);
+});
 
 it("leaves an HTTP passthrough in the provider's existing configuration", () => {
   const publication = {
@@ -106,6 +115,35 @@ describe("rebaseExternalMcp", () => {
 });
 
 describe("parseExternalMcp", () => {
+  it("accepts dotted Hub names with a bare Codex key, and the native-name hint", () => {
+    const dotted = { ...hub, name: "linear.app", codexName: "linear-app" };
+    const parsed = parseExternalMcp({
+      servers: [dotted],
+      disable: { claude: [], codex: [] },
+      native: { cursor: ["linear.app"], grok: "bad" },
+    });
+    expect(parsed?.servers.map(({ name, codexName }) => [name, codexName])).toEqual([
+      ["linear.app", "linear-app"],
+    ]);
+    expect(parsed?.native).toEqual({ cursor: ["linear.app"] });
+    expect(codexExternalMcpArgs(parsed!)[1]).toBe(`mcp_servers.linear-app.url="${hub.url}"`);
+    for (const name of [".hidden", "a".repeat(65), "a b"])
+      expect(
+        parseExternalMcp({
+          servers: [{ ...dotted, name }],
+          disable: { claude: [], codex: [] },
+        }),
+      ).toBeUndefined();
+    // Without its own Codex key a dotted name cannot be addressed by Codex.
+    expect(
+      parseExternalMcp({
+        servers: [{ ...dotted, codexName: undefined }],
+        disable: { claude: [], codex: [] },
+      }),
+    ).toBeUndefined();
+    expect(narrowExternalMcp(parsed!, []).native).toEqual({ cursor: ["linear.app"] });
+  });
+
   it("accepts the host contract and rejects anything malformed as a whole", () => {
     expect(external.servers.map((server) => server.name)).toEqual(["arc", "uiarc"]);
     // codexName defaults to name; a dotted or duplicate codexName rejects the whole payload.
@@ -353,6 +391,21 @@ describe("Codex bycoda-only MCP config for delegated children", () => {
       "mcp_servers.bycoda-social.enabled": false,
     });
     expect(codexBycodaOnlyMcpConfig({})).toEqual({});
+  });
+
+  it("keeps the Hub servers wired for the child enabled", () => {
+    const config = {
+      mcp_servers: {
+        blender: { command: "uvx" },
+        "arc-hub": { url: hub.url },
+        uiarc: { url: passthrough.url },
+      },
+    };
+    const settings = { [MCP_SCOPE_KEY]: MCP_SCOPE_BYCODA };
+    expect(codexThreadMcpConfig(external, config, settings)).toEqual({
+      "mcp_servers.blender.enabled": false,
+      "mcp_servers.uiarc.enabled": false,
+    });
   });
 
   it("pre-approves bycoda-conversation for Codex advisors running in Plan mode without widening subagents or owners", () => {

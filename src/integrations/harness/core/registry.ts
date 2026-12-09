@@ -120,6 +120,12 @@ export type TextPromptInput = import("./providerRetirement").ProviderRetirementO
   /** Opt-in read-only page fetch limited to these exact domains. Only adapters that can
    * pre-allow a domain-scoped fetch (Claude) honor it; others keep their no-web isolation. */
   webLookup?: { domains: readonly string[] };
+  /**
+   * The cwd holds someone else's files (a pull request checkout). The run gets its own one-shot
+   * process outside the shared helper queue and loads no project settings from the cwd. Only
+   * Claude and Codex honor it; it needs a new ephemeral thread.
+   */
+  untrustedCwd?: boolean;
   signal?: AbortSignal;
   onEvent?: (event: HarnessEvent) => void;
 };
@@ -1595,7 +1601,8 @@ async function runTextPromptOnHost(
     request.retirementIdentity ||
     request.onRetired ||
     request.compactBefore ||
-    request.onCompacted
+    request.onCompacted ||
+    request.untrustedCwd
   )
     throw new Error("This text prompt belongs to a Host run and cannot start from a window.");
   if (signal?.aborted) throw cancelledTextPrompt();
@@ -1664,6 +1671,8 @@ export async function runHarnessTextPrompt(
     if (model && (input.harness === "cursor" || input.harness === "antigravity"))
       input = { ...input, model: nativeModelId(model) || undefined };
     adapter = requireHarness(input.harness);
+    if (input.untrustedCwd && input.harness !== "claude" && input.harness !== "codex")
+      throw new Error(`${input.harness} cannot run a prompt in an untrusted checkout.`);
     if (!adapter.live) throw new Error(`${input.harness} is not connected yet`);
     if (!adapter.runTextPrompt)
       throw new Error(`${input.harness} does not support isolated text prompts`);

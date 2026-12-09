@@ -7,6 +7,7 @@ import { remoteRequest } from "./connections";
 import { acquireRemoteHostRuntime } from "./remoteMachineChannel";
 import { bindMachineEnvironment } from "./remoteLifecycle";
 import {
+  DEVICE_ACTIONS_V2_CAPABILITY,
   DeviceStreamChunkSchema,
   type DeviceStreamChunk,
 } from "../../../shared/model/host-contracts/native-devices";
@@ -19,6 +20,9 @@ import {
   targetIsProjectHost,
   type HostToolTarget,
 } from "./hostToolTarget";
+
+/** Host capability for SSH device sources: `devices.sources.*`, `sourceId` and composite device IDs. */
+export const SSH_DEVICE_SOURCES_CAPABILITY = "devices.sources.ssh.v1";
 
 type ResolvedHost = { machine: RemoteMachine; projectId: string };
 
@@ -52,8 +56,7 @@ async function resolveHost(cwd: string): Promise<ResolvedHost> {
   return { machine, projectId: project.id };
 }
 
-/** Resolve only the owning machine. Missing remote access must never fall back locally. */
-export async function featureHost(cwd: string, capability: string) {
+function projectHost(cwd: string): Promise<ResolvedHost> {
   if (!cwd.trim()) throw new Error("Choose a project before opening host tools.");
   let pending = resolved.get(cwd);
   if (!pending) {
@@ -63,11 +66,25 @@ export async function featureHost(cwd: string, capability: string) {
       if (resolved.get(cwd) === pending) resolved.delete(cwd);
     });
   }
-  const host = await pending;
+  return pending;
+}
+
+/** Resolve only the owning machine. Missing remote access must never fall back locally. */
+export async function featureHost(cwd: string, capability: string) {
+  const host = await projectHost(cwd);
   const capabilities = await machineCapabilities(host.machine);
   if (!capabilities.includes(capability))
     throw new Error("Update bycoda Host on this project's machine to use this feature.");
   return host;
+}
+
+/**
+ * Whether the Host that owns `cwd` advertises `capability`. Unlike `featureHost` an outdated
+ * Host answers false instead of failing; an unreachable one still fails.
+ */
+export async function hostSupports(cwd: string, capability: string): Promise<boolean> {
+  const host = await projectHost(cwd);
+  return (await machineCapabilities(host.machine)).includes(capability);
 }
 
 export async function hostFeatureRequest<T>(
@@ -96,6 +113,8 @@ export async function listHostToolMachines(): Promise<RemoteMachine[]> {
 }
 
 async function explicitToolHost(target: Exclude<HostToolTarget, { kind: "project" }>) {
+  // An SSH device source runs on this computer's Host, which proxies its calls over ssh.
+  if (target.kind === "deviceSource") target = { kind: "local" };
   const key = hostToolTargetKey(target);
   let pending = toolHosts.get(key);
   if (!pending) {
@@ -177,6 +196,8 @@ const HOST_SCOPED_TOOL_METHODS = new Set([
   "browser.resize",
   "browser.frame",
   "browser.input",
+  "browser.dialog",
+  "browser.appearance",
   "browser.close",
   "browser.setup",
   "devices.status",
@@ -184,6 +205,7 @@ const HOST_SCOPED_TOOL_METHODS = new Set([
   "devices.start",
   "devices.stop",
   "devices.list",
+  "devices.preflight",
   "devices.boot",
   "devices.capture",
   "devices.stream",
@@ -216,7 +238,40 @@ const OWNER_HOST_METHOD_CAPABILITIES: Readonly<Record<string, string>> = {
   "voice.tools.call": "voice.tools.v1",
   "desktop.request": "desktop.control.v1",
   "desktop.helper.request": "desktop.control.v1",
+  "devices.sources.list": SSH_DEVICE_SOURCES_CAPABILITY,
+  "devices.sources.save": SSH_DEVICE_SOURCES_CAPABILITY,
+  "devices.sources.remove": SSH_DEVICE_SOURCES_CAPABILITY,
+  "devices.sources.connect": SSH_DEVICE_SOURCES_CAPABILITY,
 };
+/** Device-less device methods name their SSH source; device-scoped ones carry composite device IDs. */
+const SOURCE_SCOPED_DEVICE_METHODS = new Set([
+  "devices.status",
+  "devices.setup",
+  "devices.start",
+  "devices.stop",
+  "devices.list",
+  "devices.preflight",
+]);
+
+/**
+ * Whether the Host behind this tool target advertises `capability`. A Host that cannot be reached
+ * or resolved counts as lacking it, so callers fall back to the older behavior.
+ */
+export async function hostToolSupports(
+  cwd: string,
+  target: HostToolTarget,
+  capability: string,
+): Promise<boolean> {
+  try {
+    if (target.kind === "project") {
+      await featureHost(cwd, capability);
+      return true;
+    }
+    return (await machineCapabilities(await explicitToolHost(target))).includes(capability);
+  } catch {
+    return false;
+  }
+}
 
 async function deviceToolMachine(cwd: string, target: HostToolTarget) {
   return target.kind === "project"
@@ -227,6 +282,12 @@ async function deviceToolMachine(cwd: string, target: HostToolTarget) {
 export async function deviceTouchAvailable(cwd: string, target: HostToolTarget) {
   const capabilities = await machineCapabilities(await deviceToolMachine(cwd, target));
   return capabilities.includes("devices.touch.v1");
+}
+
+/** Hosts with `devices.actions.v2` map frame pixels to iOS points for press and swipe. */
+export async function deviceFrameInputAvailable(cwd: string, target: HostToolTarget) {
+  const capabilities = await machineCapabilities(await deviceToolMachine(cwd, target));
+  return capabilities.includes(DEVICE_ACTIONS_V2_CAPABILITY);
 }
 
 /** Use the same resolved computer and authenticated connection as device reads. */
@@ -289,7 +350,7 @@ export async function subscribeDeviceVideo(
   }
 }
 async function ownerToolMachine(
-  target: Exclude<HostToolTarget, { kind: "project" }>,
+  target: Exclude<HostToolTarget, { kind: "project" | "deviceSource" }>,
   expectedEnvironmentId?: string,
 ) {
   const machine =
@@ -334,6 +395,18 @@ export async function hostToolRequest<T>(
   target: HostToolTarget = { kind: "project" },
   expectedEnvironmentId?: string,
 ): Promise<T> {
+  if (target.kind === "deviceSource") {
+    if (!method.startsWith("devices.") || expectedEnvironmentId)
+      throw new Error("An SSH device source only serves device tools.");
+    const local = { kind: "local" } as const;
+    const capabilities = await machineCapabilities(await explicitToolHost(local));
+    if (!capabilities.includes(SSH_DEVICE_SOURCES_CAPABILITY))
+      throw new Error("Update bycoda Host on this computer to use SSH device sources.");
+    const scoped = SOURCE_SCOPED_DEVICE_METHODS.has(method)
+      ? { ...params, sourceId: target.sourceId }
+      : params;
+    return hostToolRequest<T>(cwd, capability, method, scoped, local);
+  }
   const ownerCapability = OWNER_HOST_METHOD_CAPABILITIES[method];
   if (ownerCapability) {
     if (capability !== ownerCapability || target.kind === "project")

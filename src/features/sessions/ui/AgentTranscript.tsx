@@ -190,6 +190,7 @@ import { TranscriptSelectionMenu } from "./TranscriptSelectionMenu";
 import { parseUserMessageLink } from "../model/linkPreview";
 import { UserLinkPreview } from "./UserLinkPreview";
 import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
+import { isPrWatchAuthor, PrWatchMessageRow } from "./PrWatchMessageRow";
 import {
   activityStillRunning,
   firstFoldableIndex,
@@ -2353,6 +2354,8 @@ const TranscriptBlock = memo(function TranscriptBlock({
       return <DelegationNoticeRow block={block} embedded={embedded} />;
     if (block.author?.kind === "subagent")
       return <SubagentMessageRow block={block} embedded={embedded} />;
+    if (isPrWatchAuthor(block.author))
+      return <PrWatchMessageRow block={block} cwd={cwd} embedded={embedded} />;
     const resumeKind = resumePromptKind(block.text);
     if (resumeKind && !block.attachments?.length)
       return <ResumeTurnRow block={block} kind={resumeKind} embedded={embedded} />;

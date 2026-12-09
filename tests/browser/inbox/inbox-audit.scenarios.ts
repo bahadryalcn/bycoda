@@ -17,14 +17,22 @@ test.describe("Inbox audit", () => {
     await form.getByRole("button", { name: "Reply", exact: true }).click();
     await expect(form.getByText("Could not post the comment.")).toBeVisible();
     await expect(editor).toHaveText("Reply draft");
+    // GitHub pull request comments are written through the Host's pull request service.
     const writes = await page.evaluate(() =>
       (
-        window as unknown as { jiraFixtureCalls: { command: string; args: unknown }[] }
-      ).jiraFixtureCalls.filter(({ command }) => command === "git_github_work_item_comment"),
+        window as unknown as {
+          jiraFixtureCalls: { command: string; args: Record<string, unknown> }[];
+        }
+      ).jiraFixtureCalls.filter(
+        ({ command, args }) =>
+          command === "remote_request" && args.method === "pullRequests.comment",
+      ),
     );
     expect(writes).toEqual([
       expect.objectContaining({
-        args: expect.objectContaining({ body: "**Reply draft**", inReplyTo: "audit-comment" }),
+        args: expect.objectContaining({
+          params: expect.objectContaining({ body: "**Reply draft**", threadId: "audit-comment" }),
+        }),
       }),
     ]);
   });
@@ -386,10 +394,15 @@ test.describe("Inbox audit", () => {
           theme === "light",
         );
         await expect(page.getByRole("heading", { name: /Keep payment form drafts/ })).toBeVisible();
-        for (const tab of ["Summary", "Code", "Checks"]) {
+        // GitHub pull requests read through the Host show their checks in Summary.
+        const tabs =
+          provider === "github"
+            ? ["Summary", "Guide", "Timeline", "Code"]
+            : ["Summary", "Code", "Checks"];
+        for (const tab of tabs) {
           await page.getByRole("tab", { name: new RegExp(`^${tab}`) }).click();
           if (tab === "Code") await expect(page.locator("[data-inbox-code]")).toBeVisible();
-          if (tab === "Checks")
+          if (tab === "Checks" || (provider === "github" && tab === "Summary"))
             await expect(page.getByText("Unit tests", { exact: true })).toBeVisible();
           await page.screenshot({
             path: `temp/verification/inbox-complete-audit/${provider}-pr-${tab.toLowerCase()}-${theme}-${width}.png`,

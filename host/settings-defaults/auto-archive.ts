@@ -163,6 +163,8 @@ export function createDefaultsAutoArchive(dependencies: {
           signal.throwIfAborted();
           await store.updateSession(row.id, { archived: true }, value.authorityGeneration);
           count++;
+          // The same archive effects as every other path: grants and pull request watches end.
+          await dependencies.engine.sessionArchived(row.id);
         });
         // The write keeps running after a timeout, but its aborted signal blocks the archive.
         await withTimeout(write, sessionDeadlineMs, "Session automatic archive");

@@ -52,6 +52,59 @@ def prune_superseded_rollbacks(release, component, package_id, applications=None
                     with contextlib.suppress(OSError):
                         job.rmdir()
 
+def prune_superseded_runs(release, jobs=None):
+    """Delete run directories and archived installers of builds that an install replaced.
+    A run stays when it is the current one, newer than it (a build or install may still be
+    waiting), unfinished (no manifest), referenced by an unfinished install job, or still
+    holds recovery data (any rollback-* directory, which prune_superseded_rollbacks has already
+    cleared for superseded packages of the installed component). Best effort."""
+    runs = release.parent
+    if runs.name != 'runs':
+        return
+    jobs = jobs if jobs is not None else BASE / 'update-jobs'
+    busy = set()
+    for job in jobs.glob('*.json') if jobs.is_dir() else ():
+        with contextlib.suppress(OSError, ValueError):
+            record = read_json(job)
+            if isinstance(record, dict) and record.get('state') not in ('installed', 'failed'):
+                busy.add(record.get('id'))
+    # The manifest is written once per build, so its age orders builds even when a package is
+    # reinstalled later and touches its directory.
+    try:
+        current = (release / 'manifest.json').stat().st_mtime
+    except OSError:
+        return
+    pruned, kept = set(), set()
+    for other in runs.iterdir():
+        run_id = other.name.removesuffix('-host')
+        try:
+            manifest = other / 'manifest.json'
+            superseded = (other != release and other.is_dir() and manifest.is_file()
+                          and manifest.stat().st_mtime < current
+                          and read_json(manifest).get('id') not in busy and other.name not in busy
+                          and not any(child.name.startswith('rollback-') for child in other.iterdir()))
+        except (OSError, ValueError, AttributeError):
+            superseded = False
+        if not superseded:
+            kept.add(run_id)
+            continue
+        shutil.rmtree(other, ignore_errors=True)
+        if other.exists():
+            kept.add(run_id)
+        else:
+            pruned.add(run_id)
+    packages = runs.parent / 'packages'
+    if not packages.is_dir():
+        return
+    for run_id in pruned - kept:
+        for package in packages.iterdir():
+            if f'_{run_id}_' in package.name:
+                if package.is_dir():
+                    shutil.rmtree(package, ignore_errors=True)
+                else:
+                    with contextlib.suppress(OSError):
+                        package.unlink()
+
 def desktop_db():
     return (pathlib.Path(os.environ['APPDATA']) / 'com.bycoda.desktop/bycoda.db'
             if os.name == 'nt' else pathlib.Path.home() / 'Library/Application Support/com.bycoda.desktop/bycoda.db')
@@ -721,6 +774,7 @@ def main(launch_key=None):
             (host_install if component == 'host' else app_install)(release, manifest, report)
             try:
                 prune_superseded_rollbacks(release, component, manifest['id'])
+                prune_superseded_runs(release)
             except Exception as prune_error:
                 print('Could not prune superseded rollback data: ' + str(prune_error), file=sys.stderr)
         except Exception as error:

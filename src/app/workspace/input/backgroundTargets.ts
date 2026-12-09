@@ -1,5 +1,9 @@
 import { BACKGROUND_NOTIFICATION_TARGETS } from "../../../features/notifications/model/notifications";
 import {
+  pullRequestFromClick,
+  type PullRequestClick,
+} from "../../../features/notifications/model/pullRequestNotification";
+import {
   requestSocialScreen,
   SOCIAL_PANEL_EVENT,
 } from "../../../features/social/model/socialNavigation";
@@ -16,11 +20,14 @@ export type BackgroundTargetActions = {
   onOpenTasks: () => void;
   onOpenAutomations: () => void;
   openSettings: (section: "account") => void;
+  /** Opens the pull request a notification names, beside its conversation or project. */
+  onOpenPullRequest: (click: PullRequestClick) => Promise<void>;
 };
 
 /**
  * The view a `background:*` target opens, shared by OS banner clicks and the
- * notification history, or `null` when the target is a conversation.
+ * notification history, or `null` when the target is a conversation. A pull request wake names
+ * a conversation too; banner clicks route it to the window holding that conversation first.
  */
 export function backgroundTargetAction(
   target: string,
@@ -36,6 +43,14 @@ export function backgroundTargetAction(
       machineId,
     );
   };
+  // A guide (and, from the history, a wake) opens its pull request's panel.
+  const pullRequest = pullRequestFromClick(target);
+  if (pullRequest)
+    return () => {
+      void actions.onOpenPullRequest(pullRequest).catch((error: unknown) => {
+        console.warn("Could not open the pull request", error);
+      });
+    };
   const hostPrefix = `${BACKGROUND_NOTIFICATION_TARGETS.socialHost}:`;
   if (target.startsWith(hostPrefix)) {
     const [host, account, extra] = target.slice(hostPrefix.length).split(":");
@@ -78,6 +93,9 @@ export function backgroundTargetAction(
       return () => openSocial();
     case BACKGROUND_NOTIFICATION_TARGETS.account:
       return () => actions.openSettings("account");
+    case BACKGROUND_NOTIFICATION_TARGETS.pullRequests:
+      // A history row stored before guides named their pull request; the app is in front.
+      return () => {};
     default:
       return null;
   }

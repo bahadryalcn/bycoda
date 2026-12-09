@@ -599,6 +599,20 @@ impl Temporary {
         Ok(Self(path))
     }
 }
+/// The read-back copy of an upload: next to the source, else in the app's data folder, and
+/// only on a volume with room for the whole file. Never the system temp directory.
+fn verify_copy(app: &TransferContext, source: &str, total: u64) -> Result<Temporary, String> {
+    let mut candidates: Vec<PathBuf> = Path::new(source)
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .into_iter()
+        .collect();
+    if let Ok(root) = directory(app) {
+        candidates.push(root);
+    }
+    space::first_usable(&candidates, total, Temporary::create)
+}
 impl Drop for Temporary {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
@@ -929,6 +943,8 @@ fn upload_core(
     };
     save(app, &record)?;
     let result = (|| {
+        // Chosen before `put`, so an upload that cannot be verified never sends a byte.
+        let verify = verify_copy(app, &record.local_path, total)?;
         run_file(
             app,
             endpoint,
@@ -945,7 +961,6 @@ fn upload_core(
         )?;
         // Source pre/post hashes alone cannot detect mutate-then-restore while
         // OpenSSH reads it. Verify the actual remote staged bytes as well.
-        let verify = Temporary::create(&std::env::temp_dir())?;
         run_file(
             app,
             endpoint,
@@ -1116,7 +1131,7 @@ fn resume_core(
         if remote_size > total {
             return Err("Remote partial is larger than its source".into());
         }
-        let verify = Temporary::create(&std::env::temp_dir())?;
+        let verify = verify_copy(app, &record.local_path, total)?;
         run_file(
             app,
             endpoint,
@@ -1698,6 +1713,9 @@ mod tests {
         );
     }
 }
+
+#[path = "ssh_sftp_verify_space.rs"]
+mod space;
 
 #[cfg(test)]
 #[path = "ssh_sftp_domain_tests.rs"]

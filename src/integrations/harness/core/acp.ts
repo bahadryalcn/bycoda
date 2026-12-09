@@ -37,6 +37,13 @@ export type AcpHandlers = {
   ) => void | Promise<void>;
 };
 
+export type AcpClientOptions = {
+  /** The agent's provider id: Hub servers it loads itself are not wired again. */
+  provider?: string;
+  /** True outside plan turns: a Host-gated MCP call is then allowed without the agent's prompt. */
+  hostGated?: () => boolean;
+};
+
 export type AcpWriterView = Pick<
   AcpClient,
   "request" | "requestWithNativeOutput" | "notify" | "respond" | "respondError" | "isClosed"
@@ -50,6 +57,7 @@ export class AcpClient {
   constructor(
     child: ChildProcessHandle,
     private readonly handlers: AcpHandlers,
+    private readonly options: AcpClientOptions = {},
   ) {
     this.sessionId = child.sessionId;
     const rpcHandlers: JsonRpcHandlers = {
@@ -79,7 +87,10 @@ export class AcpClient {
                 )
               : undefined;
           const resolved = scope instanceof Promise ? await scope : scope;
-          if (option && resolved === "read") {
+          if (
+            option &&
+            (resolved === "read" || (resolved === "host" && this.options.hostGated?.() === true))
+          ) {
             return await nativeOutputSink(work ?? null, () =>
               this.rpc.respond(numeric, {
                 outcome: { outcome: "selected", optionId: option.optionId },
@@ -211,7 +222,7 @@ export class AcpClient {
               ...runtimeLogsAcpServers(
                 conversation?.hubGroups?.includes("runtime-logs") ? null : logs,
               ),
-              ...conversationToolsAcpServers(conversation),
+              ...conversationToolsAcpServers(conversation, this.options.provider),
             ],
           },
           timeoutMs,

@@ -1,4 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
+import { scrollToStartWithin } from "../../../shared/lib/scrollWithin";
 import { shortSha } from "../../../shared/lib/shortSha";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
@@ -41,6 +42,7 @@ import {
   CircleDashed,
   CircleHelp,
   CircleX,
+  Clock,
   ExternalLink,
   Minus,
   RefreshCw,
@@ -62,6 +64,12 @@ import {
   type GithubPrCheckState,
   type GithubCheckDetails,
 } from "../model/githubPrChecks";
+import { githubPullRequestRef } from "../model/pullRequestReads";
+import {
+  checkDetailsFromLog,
+  pullRequestErrorMessage,
+  usePullRequestCheckLog,
+} from "../../pull-requests/public/panel";
 
 /** A state glyph; `"spinner"` is the shared pending Spinner instead of an icon. */
 type Mark = { Icon: IconComponent | "spinner"; tone: BadgeTone };
@@ -91,6 +99,8 @@ function checkMark(state: GithubPrCheckState): Mark {
       return { Icon: CircleX, tone: "danger" };
     case "pending":
       return { Icon: "spinner", tone: "accent" };
+    case "approval":
+      return { Icon: Clock, tone: "warning" };
     case "cancel":
       return { Icon: Minus, tone: "neutral" };
     case "unknown":
@@ -137,6 +147,7 @@ function PrCheckRow({
   provider,
   cwd,
   repo,
+  number,
   headOid,
   autoExpand,
   refreshToken,
@@ -151,6 +162,8 @@ function PrCheckRow({
   provider?: GithubPrChecksView["provider"];
   cwd: string;
   repo: string;
+  /** The pull request; the Host reads a GitHub check's log through it. */
+  number: number;
   headOid: string;
   autoExpand: boolean;
   refreshToken: unknown;
@@ -166,7 +179,13 @@ function PrCheckRow({
   const rowRef = useRef<HTMLLIElement>(null);
   const fixRef = useRef<HTMLButtonElement>(null);
   const fixOpen = Boolean(fixAnchor && fixAnchor === fixRef.current);
-  const jobId = hasCheckDetails(check, repo) ? JSON.stringify(check.detailsRef ?? check.url) : null;
+  // GitHub checks come from the Host, which reads their logs through the pull request.
+  const host = !!check.checkId;
+  const hostRef = host ? githubPullRequestRef(repo, number) : undefined;
+  const jobId =
+    hasCheckDetails(check) && (!host || hostRef)
+      ? (check.checkId ?? JSON.stringify(check.detailsRef ?? check.url))
+      : null;
   const expandable = Boolean(cwd && jobId);
   const [expanded, setExpanded] = useState(autoExpand && expandable);
   useEffect(() => {
@@ -175,51 +194,58 @@ function PrCheckRow({
     const row = rowRef.current;
     if (!row) return;
     row.focus({ preventScroll: true });
+    // Move only the PR viewport: scrollIntoView would also scroll the desktop shell.
     const scroller = row.closest<HTMLElement>("[data-inbox-detail-scroll]");
-    if (!scroller) return;
-    const bounds = scroller.getBoundingClientRect();
-    const scaleY = scroller.offsetHeight ? bounds.height / scroller.offsetHeight : 1;
-    // scrollIntoView also scrolls hidden ancestors, including the desktop shell.
-    // Move only the PR viewport, accounting for browser preview zoom.
-    scroller.scrollTop +=
-      (row.getBoundingClientRect().top - bounds.top) / (scaleY || 1) - scroller.clientTop;
+    if (scroller) scrollToStartWithin(row, scroller);
   }, [revealToken, expandable]);
   const [loaded, setLoaded] = useState<{
     key: string;
     details: GithubCheckDetails | null;
     error: string | null;
   } | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [nativeLoading, setLoading] = useState(false);
   const [retry, setRetry] = useState(0);
   const detailsId = useId();
-  const detailsKey = JSON.stringify([
-    cwd,
-    repo,
-    headOid,
-    jobId,
-    check.provider,
-    check.instance,
-    check.state,
-    check.startedAt,
-    check.completedAt,
-  ]);
+  const revision = JSON.stringify([headOid, check.state, check.startedAt, check.completedAt]);
+  const detailsKey = JSON.stringify([cwd, repo, jobId, check.provider, check.instance, revision]);
+  // The Host caches a GitHub check's log and reports changes on its refresh stream; the
+  // revision keys the answer, so a rerun never shows the previous run's log.
+  const hostLog = usePullRequestCheckLog(cwd || undefined, hostRef, check.checkId, {
+    enabled: expanded && !!jobId,
+    revision,
+  });
   // Details belong to the check revision they were fetched for, so a new key
   // starts empty without a clearing effect.
   const current = loaded?.key === detailsKey ? loaded : null;
-  const details = current?.details ?? null;
-  const error = current?.error ?? null;
+  const details = host
+    ? hostLog.data
+      ? checkDetailsFromLog(hostLog.data)
+      : null
+    : (current?.details ?? null);
+  const error = host
+    ? hostLog.error
+      ? pullRequestErrorMessage(hostLog.error, t)
+      : null
+    : (current?.error ?? null);
+  const loading = host ? hostLog.isFetching : nativeLoading;
+  const retryDetails = () => {
+    if (host) void hostLog.refetch();
+    else setRetry((value) => value + 1);
+  };
   const wantsAutoExpand = autoExpand && expandable;
   const [previousWantsAutoExpand, setPreviousWantsAutoExpand] = useState(wantsAutoExpand);
   if (previousWantsAutoExpand !== wantsAutoExpand) {
     setPreviousWantsAutoExpand(wantsAutoExpand);
     if (wantsAutoExpand) setExpanded(true);
   }
+  // GitLab and Azure DevOps job details stay native: load them for the expanded check revision
+  // and again on each checks poll.
   useEffect(() => {
-    if (!expanded || !jobId || (!cwd && (!check.provider || check.provider === "github"))) return;
+    if (host || !expanded || !jobId) return;
     let active = true;
     setLoading(true);
     // Routine polls keep evidence mounted while fetching updated job steps.
-    fetchCheckDetails(cwd, repo, check)
+    fetchCheckDetails(cwd, repo, number, check)
       .then(
         (result) => {
           if (active) setLoaded({ key: detailsKey, details: result, error: null });
@@ -240,7 +266,7 @@ function PrCheckRow({
     return () => {
       active = false;
     };
-  }, [expanded, cwd, repo, jobId, detailsKey, refreshToken, retry]);
+  }, [host, expanded, cwd, repo, number, jobId, detailsKey, refreshToken, retry]);
   const mark = checkMark(check.state);
   const status = checkStateLabel(check.state, t);
   const duration = checkDuration(check.startedAt, check.completedAt);
@@ -271,7 +297,10 @@ function PrCheckRow({
       <span className="grid h-7 w-5 shrink-0 place-items-center">
         <MarkGlyph mark={mark} size="md" />
       </span>
-      <span className="flex min-w-0 max-w-md flex-1 flex-col">
+      {/* One name column width for every row kind (expandable or not, with or without actions),
+          so the status badges line up. It leaves room for the widest status, the time (hidden
+          when narrow) and the actions, and is capped at 28rem. */}
+      <span className="flex w-[clamp(6rem,calc(100cqw-21rem),28rem)] min-w-0 flex-col @max-[480px]/checks:w-[clamp(6rem,calc(100cqw-18rem),28rem)]">
         <span className="flex min-w-0 items-baseline gap-2.5">
           <Text
             data-check-name
@@ -311,8 +340,7 @@ function PrCheckRow({
       </span>
     </>
   );
-  const className =
-    "flex w-full min-w-0 max-w-lg flex-1 items-center gap-2.5 rounded-(--ui-radius-control) text-start";
+  const className = "flex min-w-0 items-center gap-2.5 rounded-(--ui-radius-control) text-start";
   const statusCell = (
     <span className="min-w-14 shrink-0 text-start whitespace-nowrap">
       {repairItem ? (
@@ -387,7 +415,7 @@ function PrCheckRow({
           extra={<ErrorDetails title={t("Could not load job details.")} detail={error} />}
           action={{
             label: t("Retry details"),
-            onClick: () => setRetry((value) => value + 1),
+            onClick: retryDetails,
             pending: loading,
           }}
         />
@@ -521,25 +549,27 @@ function PrCheckRow({
           padding={{ inline: "md", block: "xs" }}
           className="min-w-0 gap-2 @max-[420px]/checks:gap-1"
         >
-          {linked ? (
-            // The desktop WebView cannot rely on target=_blank, so rows open
-            // through the same opener as every other external link.
-            <Button
-              variant="item"
-              fullWidth
-              motion="none"
-              className="w-full min-w-0 max-w-lg flex-1 text-start"
-              type="button"
-              aria-label={title}
-              onClick={() => openUrlSafely(url)}
-            >
-              {body}
-            </Button>
-          ) : (
-            <div className={className}>{body}</div>
-          )}
-          {statusCell}
-          {durationCell}
+          {/* The same cell spacing as an expandable row's summary, so status and time line up. */}
+          <span className="flex min-w-0 items-center gap-2.5">
+            {linked ? (
+              // The desktop WebView cannot rely on target=_blank, so rows open
+              // through the same opener as every other external link.
+              <Button
+                variant="item"
+                motion="none"
+                className="min-w-0 text-start"
+                type="button"
+                aria-label={title}
+                onClick={() => openUrlSafely(url)}
+              >
+                {body}
+              </Button>
+            ) : (
+              <div className={className}>{body}</div>
+            )}
+            {statusCell}
+            {durationCell}
+          </span>
           {/* The name column is capped so status and time stay beside it; the actions take the rest. */}
           <span className="ms-auto flex shrink-0 items-center gap-2">
             {fixButton}
@@ -563,12 +593,15 @@ export function InboxPrChecks({
   onRefresh,
   cwd = "",
   repo = "",
+  number = 0,
   repair,
 }: {
   view: GithubPrChecksView;
   onRefresh: () => void;
   cwd?: string;
   repo?: string;
+  /** The pull request number; GitHub check logs are read through it. */
+  number?: number;
   repair?: CheckRepair;
 }) {
   const t = useT();
@@ -597,6 +630,19 @@ export function InboxPrChecks({
     selectedChecksStillFailed(selection.checks, checks.checks),
   );
   if (selection && !selectionValid) setSelection(null);
+  if (view.unavailable)
+    return (
+      <EmptyState
+        size="inline"
+        kind="empty"
+        description={
+          view.unavailable === "host"
+            ? t("Update bycoda Host to see pull requests.")
+            : t("Open the project to see checks.")
+        }
+        data-inbox-pr-checks-unavailable={view.unavailable}
+      />
+    );
   if (loading && !checks && !error) {
     return (
       <SurfaceLoading title={t("Loading checks…")}>
@@ -629,7 +675,7 @@ export function InboxPrChecks({
   }
   const rows = checks ? sortChecks(checks.checks) : [];
   const counts = countChecks(rows);
-  const attention = counts.fail + counts.pending + counts.cancel + counts.unknown;
+  const attention = counts.fail + counts.pending + counts.approval + counts.cancel + counts.unknown;
   const activeFilter = attention ? filter : "all";
   const groups = CHECK_STATES.map((state) => ({
     state,
@@ -688,6 +734,7 @@ export function InboxPrChecks({
               provider={view.provider}
               cwd={cwd}
               repo={repo}
+              number={number}
               headOid={checks?.headOid ?? ""}
               autoExpand={
                 repairGroups.length === 0 && check === rows.find((row) => row.state === "fail")

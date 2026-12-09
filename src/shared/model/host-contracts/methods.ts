@@ -32,6 +32,7 @@ import * as modelRoutingDto from "./model-routing";
 import * as providerDefaultsDto from "./provider-defaults";
 import { desktopStatusMethods } from "./desktop-status-methods";
 import {
+  DEVICES_RECORDING_WIRE_CAPABILITY,
   DEVICE_LIFECYCLE_RPC_SCHEMAS,
   MOBILE_DEVICE_PREVIEW_RPC_SCHEMAS,
   NATIVE_DEVICES_RPC_SCHEMAS,
@@ -49,6 +50,7 @@ import { z } from "zod";
 import { AssistantRequestSchema, AssistantResponseSchema } from "./assistant";
 import { DesktopControlRequestSchema, DesktopControlResponseSchema } from "./desktop-control";
 import { featureMethods } from "./feature-methods";
+import { pullRequestsMethods } from "./pull-requests";
 import { socialNativeMethods } from "./social-native-methods";
 import { DesktopHelperRequestSchema, DesktopHelperResponseSchema } from "./desktop-helper";
 import { hostRpcWireMethod } from "./aliases";
@@ -108,6 +110,7 @@ import {
   CommandsStatusResultSchema,
 } from "./session-commands";
 import { sessionReadMethods } from "./session-reads";
+import { mcpAppMethods } from "./mcp-apps";
 import {
   SessionsQueueGetParamsSchema,
   SessionsQueueChangeParamsSchema,
@@ -196,6 +199,13 @@ const sessionRead = (
   result: z.ZodType = JsonValueSchema,
 ): HostRpcMethodDefinition => ({
   ...read(params, result),
+  responseTimeoutMs: SLOW_READ_RESPONSE_TIMEOUT_MS,
+  requiredCapability: "transport.ws.sessions.v2",
+});
+/** A session request that is never replayed; it shares read capacity, not Stop's. */
+const sessionCommand = (params: z.ZodType, result: z.ZodType): HostRpcMethodDefinition => ({
+  ...control(params, result),
+  cost: "read",
   responseTimeoutMs: SLOW_READ_RESPONSE_TIMEOUT_MS,
   requiredCapability: "transport.ws.sessions.v2",
 });
@@ -345,7 +355,9 @@ const nativeDeviceOperation = (method: NativeDeviceMethod): HostRpcMethodDefinit
     NATIVE_DEVICES_RPC_SCHEMAS[method].result,
   ),
   cost: "read",
-  requiredCapability: "transport.ws.devices.v1",
+  requiredCapability: method.startsWith("devices.recording.")
+    ? DEVICES_RECORDING_WIRE_CAPABILITY
+    : "transport.ws.devices.v1",
   responseTimeoutMs:
     method === "devices.boot"
       ? 240_000
@@ -353,7 +365,11 @@ const nativeDeviceOperation = (method: NativeDeviceMethod): HostRpcMethodDefinit
         ? 60_000
         : method === "devices.action" || method === "devices.capture"
           ? 180_000
-          : 30_000,
+          : method === "devices.recording.stop"
+            ? 150_000
+            : method === "devices.recording.start"
+              ? 120_000
+              : 30_000,
 });
 const deviceLifecycleOperation = (method: DeviceLifecycleMethod): HostRpcMethodDefinition => ({
   ...control(
@@ -440,6 +456,7 @@ export const HOST_RPC_METHODS = Object.freeze({
     DesktopHelperResponseSchema,
   ),
   ...featureMethods(workflowOperation),
+  ...pullRequestsMethods(workflowOperation),
   "native.delivery.epochs.open": nativeDeliveryOperation("native.delivery.epochs.open"),
   "native.delivery.epochs.status": nativeDeliveryOperation("native.delivery.epochs.status"),
   "native.delivery.epochs.compact": nativeDeliveryOperation("native.delivery.epochs.compact"),
@@ -477,6 +494,9 @@ export const HOST_RPC_METHODS = Object.freeze({
   "devices.control.renew": nativeDeviceOperation("devices.control.renew"),
   "devices.inspect": nativeDeviceOperation("devices.inspect"),
   "devices.action": nativeDeviceOperation("devices.action"),
+  "devices.recording.start": nativeDeviceOperation("devices.recording.start"),
+  "devices.recording.stop": nativeDeviceOperation("devices.recording.stop"),
+  "devices.recording.status": nativeDeviceOperation("devices.recording.status"),
 
   "native.services.upload.begin": nativeServiceUploadOperation("native.services.upload.begin"),
   "native.services.upload.append": nativeServiceUploadOperation("native.services.upload.append"),
@@ -1095,6 +1115,7 @@ export const HOST_RPC_METHODS = Object.freeze({
     true,
   ),
   ...sessionReadMethods(sessionRead),
+  ...mcpAppMethods(sessionCommand),
   "sessions.approvalGrants.list": {
     ...read(SessionApprovalGrantsParamsSchema, SessionApprovalGrantsResultSchema),
     requiredCapability: SESSION_APPROVAL_GRANTS_CAPABILITY,

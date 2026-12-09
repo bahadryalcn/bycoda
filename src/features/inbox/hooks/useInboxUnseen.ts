@@ -60,6 +60,9 @@ import {
   type NotificationSubject,
 } from "../../notifications/model/notificationPreferences";
 import { consumeInboxSelfActivity, subscribeInboxSelfActivity } from "../model/inboxSelfActivity";
+import { pullRequestRequest } from "../../pull-requests/public/panel";
+import { PULL_REQUEST_LIMITS } from "../../../shared/model/host-contracts/pull-requests";
+import { githubPullRequestRef, workItemFromSnapshot } from "../model/pullRequestReads";
 
 export const POLL_MS = INBOX_BACKGROUND_POLL_MS;
 /** While the window is hidden or in the tray: notifications, the tray badge
@@ -68,6 +71,7 @@ export const POLL_MS = INBOX_BACKGROUND_POLL_MS;
 export const HIDDEN_POLL_MS = INBOX_HIDDEN_POLL_MS;
 const FALLBACK_REFRESH_MS = INBOX_BACKGROUND_POLL_MS;
 const MAX_CONCURRENT_LOOKUPS = 3;
+const SNAPSHOT_BATCH = PULL_REQUEST_LIMITS.snapshotRefs;
 
 type ProjectSeenEntry = InboxSeenEntry & NotificationSubject;
 
@@ -104,11 +108,47 @@ function mergeSnapshots(
   return next ?? current;
 }
 
-async function fetchFallbackUpdates(
+/**
+ * Linked pull requests come from the Host's cached snapshots (batched per call), so the
+ * background refresh never reads GitHub for them itself. A failed batch is retried by the
+ * next shared Inbox poll.
+ */
+async function fetchPullRequestUpdates(
   cwd: string,
   targets: readonly LinkedWorkItemTarget[],
 ): Promise<Array<readonly [string, GithubWorkItem]>> {
   const results: Array<readonly [string, GithubWorkItem]> = [];
+  const wanted = targets.flatMap((target) => {
+    const ref = githubPullRequestRef(target.item.repo, target.item.number);
+    return ref ? [{ key: target.key, ref }] : [];
+  });
+  for (let start = 0; start < wanted.length; start += SNAPSHOT_BATCH) {
+    const batch = wanted.slice(start, start + SNAPSHOT_BATCH);
+    try {
+      const { snapshots } = await pullRequestRequest(cwd, "pullRequests.snapshot", {
+        refs: batch.map((entry) => entry.ref),
+      });
+      batch.forEach((entry, index) => {
+        const snapshot = snapshots[index];
+        if (!snapshot || "error" in snapshot) return;
+        if (Number.isFinite(Date.parse(snapshot.updatedAt)))
+          results.push([entry.key, workItemFromSnapshot(snapshot)]);
+      });
+    } catch {
+      // The next shared Inbox poll retries missing items.
+    }
+  }
+  return results;
+}
+
+async function fetchFallbackUpdates(
+  cwd: string,
+  allTargets: readonly LinkedWorkItemTarget[],
+): Promise<Array<readonly [string, GithubWorkItem]>> {
+  const pullRequests = allTargets.filter((target) => target.item.kind === "pr");
+  const targets = allTargets.filter((target) => target.item.kind !== "pr");
+  const results: Array<readonly [string, GithubWorkItem]> =
+    pullRequests.length > 0 ? await fetchPullRequestUpdates(cwd, pullRequests) : [];
   let cursor = 0;
   const worker = async () => {
     while (cursor < targets.length) {

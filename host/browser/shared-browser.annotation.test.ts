@@ -74,8 +74,8 @@ async function fixture(sessionScoped = false) {
     }),
     mouse: { click: vi.fn(), wheel: vi.fn() },
     keyboard: { type: vi.fn(), press: vi.fn() },
-    on: vi.fn((_event: string, handler: typeof navigation) => {
-      navigation = handler;
+    on: vi.fn((event: string, handler: typeof navigation) => {
+      if (event === "framenavigated") navigation = handler;
     }),
   };
   const browser = new SharedBrowser(

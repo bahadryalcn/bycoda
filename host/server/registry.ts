@@ -32,6 +32,8 @@ import { SecretInputListParamsSchema } from "../../src/shared/model/host-contrac
 import { voiceSocketOperations } from "../voice/voice-ws-operations";
 import { sessionApprovalGrantsRpc } from "../approvals/session-approval-grants-rpc";
 import { endOperatorOnStop, sessionOperatorRpc } from "../operator/operator-control";
+import { hostMcpAppRequests } from "../mcp/hub/app-requests";
+import { pullRequestsSocketOperations } from "./rpc-pull-requests";
 export function createRegistryRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -73,8 +75,11 @@ export function createRegistryRuntime(
     | "terminalService"
     | "persistenceService"
     | "conversationDesktop"
+    | "conversationDelegation"
     | "desktop"
     | "sideThreads"
+    | "mcpHub"
+    | "pullRequests"
   >,
 ) {
   const modelRouting = createHostModelRoutingService({
@@ -193,6 +198,12 @@ export function createRegistryRuntime(
         sessionOperatorRpc.prepare(dependencies.engine.store, params, context),
       "sessions.block": dependencies.sessionService.block,
       "sessions.inlineVisual": dependencies.sessionService.inlineVisual,
+      "sessions.mcpApp.callTool": (params, context) =>
+        hostMcpAppRequests(dependencies).callTool(params, context),
+      "sessions.mcpApp.readResource": (params, context) =>
+        hostMcpAppRequests(dependencies).readResource(params, context),
+      "sessions.mcpApp.modelContext": (params, context) =>
+        hostMcpAppRequests(dependencies).modelContext(params, context),
       "sessions.workedTime": dependencies.sessionService.workedTime,
       "sessions.syncChunk": dependencies.sessionService.syncChunk,
       "commands.status": dependencies.commandService.status,
@@ -338,6 +349,7 @@ export function createRegistryRuntime(
       "terminals.close": dependencies.terminalService.close,
       "environment.persistence.status": dependencies.persistenceService.status,
       "environment.persistence.recover": dependencies.persistenceService.recover,
+      ...pullRequestsSocketOperations(dependencies.pullRequests),
     },
   });
   return { domainDispatcher };

@@ -186,7 +186,7 @@ describe("browser recording lifecycle", () => {
     await expect(started(service)).rejects.toThrow("already active");
     await service.stop({ recordingId: first.recordingId }, scope);
     const second = await started(service, { maxSeconds: 5 });
-    expect(second).toMatchObject({ fps: 4 });
+    expect(second).toMatchObject({ fps: 10 });
     await service.stop({ recordingId: second.recordingId }, scope).catch(() => undefined);
   });
 

@@ -29,6 +29,7 @@ import { focusSessionWindow, useWindowNavigation } from "./model/windowNavigatio
 import { useTraySessions } from "./model/useTraySessions";
 import { useInitializeSessions } from "./hooks/useInitializeSessions";
 import { useDraftPresenceReporter } from "../features/sessions/hooks/useDraftPresenceReporter";
+import { usePullRequestRefresh } from "../features/pull-requests/hooks/usePullRequestRefresh";
 import { useNativeSkillWarmup } from "../features/sessions/ui/useNativeSkillWarmup";
 import { useOwnedTimeout } from "../shared/hooks/useOwnedTimeout";
 import { t, useLocale } from "../shared/i18n";
@@ -259,6 +260,7 @@ import type { Submit } from "./workspace/helpers/types";
 import {
   useLinkedWorkItemPanelState,
   useOpenLinkedWorkItem,
+  useOpenPullRequestNotification,
   useRevealLinkedSessionUpdate,
 } from "./workspace/bridges/useLinkedWorkItemPanels";
 import { useAppWindowEvents } from "./workspace/lifecycle/useAppWindowEvents";
@@ -357,6 +359,7 @@ type AppProps = {
 
 export default function App(props: AppProps) {
   useDraftPresenceReporter();
+  usePullRequestRefresh();
   useLocale();
   return (
     <Suspense fallback={null}>
@@ -2462,6 +2465,14 @@ function Workspace({
     onSelectHistorySession,
   });
 
+  const onOpenPullRequest = useOpenPullRequestNotification({
+    onOpenApprovalSession,
+    onOpenLinkedWorkItem,
+    sessionsRef,
+    history,
+    activeSessionId,
+  });
+
   const onOpenInboxSession = useOpenInboxSession({
     sessionsRef,
     history,
@@ -2772,6 +2783,7 @@ function Workspace({
     onNavigateProjectList,
     openSettings,
     onOpenApprovalSession,
+    onOpenPullRequest,
     onOpenTasks,
     onOpenAutomations,
   };

@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { IndexedRecords, type SettingsStore } from "./record-index";
+import {
+  deleteNeedsHumanScreenshot,
+  sweepConfiguredNeedsHumanScreenshots,
+} from "./needs-human-screenshots";
 import type { NeedsHumanItem, NeedsHumanKind } from "./types";
 import type { SocialPrincipal } from "../social";
 
@@ -46,7 +50,12 @@ export class NeedsHumanQueue {
           row.kind === input.kind &&
           row.jobId === input.jobId,
       );
-      if (open) return { item: open, created: false };
+      if (open) {
+        // The open item keeps its own picture; a repeated detection's capture is referenced by nothing.
+        if (input.screenshotId !== undefined && input.screenshotId !== open.screenshotId)
+          await deleteNeedsHumanScreenshot(input.screenshotId);
+        return { item: open, created: false };
+      }
       const fresh: NeedsHumanItem = {
         id: this.newId(),
         accountId: input.accountId,
@@ -59,6 +68,7 @@ export class NeedsHumanQueue {
       return { item: await this.records.put(fresh), created: true };
     });
     if (created) {
+      sweepConfiguredNeedsHumanScreenshots(this.now()).catch(() => undefined);
       try {
         this.hooks.onOpened?.(item);
       } catch {
@@ -97,8 +107,12 @@ export class NeedsHumanQueue {
           (row) =>
             row.id !== current.id && row.resolvedAt === undefined && row.jobId === current.jobId,
         );
-        for (const sibling of siblings) await this.records.put({ ...sibling, resolvedAt });
+        for (const sibling of siblings) {
+          await this.records.put({ ...sibling, resolvedAt });
+          await deleteNeedsHumanScreenshot(sibling.screenshotId);
+        }
       }
+      await deleteNeedsHumanScreenshot(current.screenshotId);
       return { item: resolved, changed: true };
     });
     if (changed) await this.hooks.onResolved?.(item, principal);

@@ -72,24 +72,25 @@ test("refuses dynamic entrypoint configuration rather than silently accepting an
   );
 });
 
-test("isolated readonly session helper is an explicit packaged build input", async () => {
-  const source = "host/session-read-helper.mjs";
-  const output = "session-read-helper";
-  const plans = hostBuildPlans(
-    await readFile(new URL("../../host/build.mjs", import.meta.url), "utf8"),
-  );
-  assert.ok(
-    plans.some(
-      (plan) =>
-        plan.outdir === "build/host" &&
-        plan.outExtension[".js"] === ".mjs" &&
-        plan.entryPoints.some((entry) => entry.in === source && entry.out === output),
-    ),
-  );
-  const packaging = await readFile(new URL("../../host/package.mjs", import.meta.url), "utf8");
-  assert.ok(
-    packaging.includes(
-      'copyFile("build/host/session-read-helper.mjs", join(folder, "session-read-helper.mjs"))',
-    ),
-  );
-});
+for (const [source, output, label] of [
+  ["host/session-read-helper.mjs", "session-read-helper", "isolated readonly session helper"],
+  ["host/devices/ssh/device-runner-entry.ts", "device-runner", "SSH device runner"],
+]) {
+  test(`${label} is an explicit packaged build input`, async () => {
+    const plans = hostBuildPlans(
+      await readFile(new URL("../../host/build.mjs", import.meta.url), "utf8"),
+    );
+    assert.ok(
+      plans.some(
+        (plan) =>
+          plan.outdir === "build/host" &&
+          plan.outExtension[".js"] === ".mjs" &&
+          plan.entryPoints.some((entry) => entry.in === source && entry.out === output),
+      ),
+    );
+    const packaging = await readFile(new URL("../../host/package.mjs", import.meta.url), "utf8");
+    assert.ok(
+      packaging.includes(`copyFile("build/host/${output}.mjs", join(folder, "${output}.mjs"))`),
+    );
+  });
+}

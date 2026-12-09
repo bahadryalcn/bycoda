@@ -38,6 +38,31 @@ import {
 import { askPhoneSideQuestion, changeSideThreads, readSideThreads } from "../side-chat/rpc";
 import { sessionApprovalGrantsRpc } from "../approvals/session-approval-grants-rpc";
 import { endOperatorOnStop, sessionOperatorRpc } from "../operator/operator-control";
+import { hostMcpAppRequests } from "../mcp/hub/app-requests";
+import { hubSignInRequests } from "../mcp/hub/oauth/sign-in-requests";
+import { parsePullRequestUrl } from "../pull-requests/pull-request-ref";
+
+/** Records an owner-linked pull request as a `user` link; the session update already stands. */
+async function linkOwnerPullRequest(
+  dependencies: Pick<ServerBindings, "pullRequests">,
+  projectId: string,
+  sessionId: string,
+  item: LinkedWorkItem,
+): Promise<void> {
+  const parsed = parsePullRequestUrl(item.url);
+  if (!parsed) return;
+  try {
+    await dependencies.pullRequests.links.add({
+      sessionId,
+      projectId,
+      ref: parsed.ref,
+      source: "user",
+    });
+    dependencies.pullRequests.changed(parsed.ref, [projectId], "mutation", ["links"]);
+  } catch (error) {
+    console.warn("The linked pull request could not be recorded as a session link:", error);
+  }
+}
 export async function handleSessionsRpc(
   dependencies: Pick<
     ServerBindings,
@@ -69,6 +94,10 @@ export async function handleSessionsRpc(
     | "bindQuestionUpload"
     | "scopedDesktopCall"
     | "sideThreads"
+    | "mcpHub"
+    | "conversationDesktop"
+    | "conversationDelegation"
+    | "pullRequests"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
@@ -349,6 +378,15 @@ export async function handleSessionsRpc(
         patch,
         authorityGeneration,
       );
+      // The owner linked a pull request: it is a `user` link of the pull request service too.
+      if (patch.linkedWorkItem?.kind === "pr")
+        await linkOwnerPullRequest(
+          dependencies,
+          current.projectId,
+          sessionId,
+          patch.linkedWorkItem,
+        );
+      // The engine's archive hook already ended the archived session's pull request watches.
       if (patch.archived === true)
         await recordRemoteActivity(dependencies, request, "archived", {
           projectId: current.projectId,
@@ -446,6 +484,12 @@ export async function handleSessionsRpc(
             ).catch((error) => console.warn("Deleted session visual files retained:", error));
             dependencies.invalidateSessionCopies(sessionId, current.projectId);
             await dependencies.sessionQueues.delete(sessionId);
+            // Its pull request links leave the poll and no watch tries to wake it.
+            await dependencies.pullRequests
+              .sessionDeleted(sessionId)
+              .catch((error) =>
+                console.warn("Deleted session pull request links retained:", error),
+              );
             await dependencies.handoffHistory
               .retireSession(sessionId)
               .catch((error) => console.warn("Deleted session handoff history retained:", error));
@@ -518,6 +562,12 @@ export async function handleSessionsRpc(
         String(request.params.clientId ?? "legacy"),
         request.params.userActive === true,
       );
+      // Only the Host computer's own desktop in use may open a session's sign-in in its browser.
+      if (request.thisComputer)
+        hubSignInRequests(dependencies.mcpHub).noteHostDesktop(
+          String(request.params.clientId ?? "legacy"),
+          request.params.userActive === true,
+        );
       // Input in a focused window disproves a stale idle or away reading. It is also recorded as
       // owner activity, since a computer whose input cannot be read (Linux) reads away otherwise.
       if (request.params.userActive === true) {
@@ -603,6 +653,24 @@ export async function handleSessionsRpc(
       break;
     case "sessions.inlineVisual":
       request.result = await dependencies.sessionService.inlineVisual(
+        request.params,
+        request.domainContext,
+      );
+      break;
+    case "sessions.mcpApp.callTool":
+      request.result = await hostMcpAppRequests(dependencies).callTool(
+        request.params,
+        request.domainContext,
+      );
+      break;
+    case "sessions.mcpApp.readResource":
+      request.result = await hostMcpAppRequests(dependencies).readResource(
+        request.params,
+        request.domainContext,
+      );
+      break;
+    case "sessions.mcpApp.modelContext":
+      request.result = await hostMcpAppRequests(dependencies).modelContext(
         request.params,
         request.domainContext,
       );

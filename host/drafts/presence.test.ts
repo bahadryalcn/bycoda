@@ -133,6 +133,7 @@ it("archive tick integrates authority and archives only clean sessions reversibl
       },
     },
     sessionStoreWrite: async (_id: string, run: () => Promise<void>) => run(),
+    sessionArchived: async () => {},
   };
   const archive = createDefaultsAutoArchive({
     engine: engine as never,

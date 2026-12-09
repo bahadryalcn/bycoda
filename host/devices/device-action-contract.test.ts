@@ -18,6 +18,12 @@ describe("advertised device actions match executable arguments", () => {
     { type: "pressNode", inspectionId: "inspection", nodeId: "0" },
     { type: "waitForText", text: "Ready", timeoutMs: 120000 },
     { type: "home" },
+    { type: "openUrl", url: "https://example.com" },
+    { type: "alert", decision: "dismiss" },
+    { type: "permission", app: "com.example.app", permission: "camera", grant: true },
+    { type: "longPress", x: 1, y: 2 },
+    { type: "scroll", direction: "down", amount: 0.5 },
+    { type: "fill", inspectionId: "inspection", nodeId: "0", text: "hello" },
     { type: "appearance", mode: "light" },
     { type: "appearance", mode: "dark" },
     { type: "textSize", size: "small" },
@@ -99,6 +105,15 @@ describe("advertised device actions match executable arguments", () => {
       { type: "rotate", orientation: "--help" },
     ] as unknown as DeviceAction[])
       expect(() => deviceActionArgs(action)).toThrow();
+  });
+  it("validates a permission app per platform and accepts either form when it is unknown", () => {
+    const action = (app: string) =>
+      ({ type: "permission", app, permission: "camera", grant: true }) as DeviceAction;
+    // The owner pre-check has no platform yet; an iOS bundle ID with a hyphen must pass.
+    expect(() => deviceActionArgs(action("com.my-org.app"))).not.toThrow();
+    expect(() => deviceActionArgs(action("com.my-org.app"), "ios")).not.toThrow();
+    expect(() => deviceActionArgs(action("com.my-org.app"), "android")).toThrow();
+    expect(() => deviceActionArgs(action("--help"))).toThrow();
   });
   it("maps fold presets exactly and rejects arbitrary CLI arguments", () => {
     expect(deviceActionArgs({ type: "fold", posture: "half-open" })).toEqual(["fold", "half-open"]);

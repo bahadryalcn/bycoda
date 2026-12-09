@@ -2,15 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   clearInboxCache,
-  githubPrAction,
   githubPrDiff,
-  githubWorkItem,
   githubWorkItemDetails,
   githubWorkItemComment,
-  peekGithubWorkItem,
   peekGithubWorkItemDetails,
   prefetchGithubWorkItem,
-  type GithubWorkItem,
 } from "./githubTasks";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -54,39 +50,6 @@ it("retains unrelated inflight detail results when a different item changes scop
   finish(details);
   await pending;
   expect(peekGithubWorkItemDetails("org/repo", "issue", 1, "/a")).toEqual(details);
-});
-
-it("does not publish a late action under another project's cache owner", async () => {
-  const oldItem: GithubWorkItem = {
-    kind: "pr",
-    number: 1,
-    title: "old",
-    repo: "org/repo",
-    url: "",
-    state: "closed",
-    updatedAt: "",
-    labels: [],
-    assignees: [],
-    draft: false,
-  };
-  const newItem = { ...oldItem, title: "new", state: "open" };
-  let finish!: (value: GithubWorkItem) => void;
-  vi.mocked(invoke).mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const action = githubPrAction("/old", "org/repo", 1, "close");
-  vi.mocked(invoke).mockResolvedValue(newItem);
-  await githubWorkItem("/new", "org/repo", "pr", 1);
-  finish(oldItem);
-  await action;
-  expect(peekGithubWorkItem("org/repo", "pr", 1, "/new")).toEqual(newItem);
-  await expect(githubWorkItem("/new", "org/repo", "pr", 1, { maxAgeMs: 30_000 })).resolves.toEqual(
-    newItem,
-  );
-  expect(invoke).toHaveBeenCalledTimes(2);
 });
 
 it("does not reuse a full-file diff after its project scope is evicted", async () => {

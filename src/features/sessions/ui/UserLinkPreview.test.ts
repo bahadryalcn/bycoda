@@ -51,6 +51,11 @@ vi.mock("../../inbox/model/githubTasks", () => ({
   peekGithubWorkItemDetails: vi.fn(() => null),
 }));
 
+const route = vi.hoisted(() => ({ inPanel: vi.fn(async (_cwd?: string, _repo?: string) => true) }));
+vi.mock("../model/pullRequestLinkRoute", () => ({
+  pullRequestOpensInPanel: (cwd?: string, repo?: string) => route.inPanel(cwd, repo),
+}));
+
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { setLanguagePreference } from "../../../shared/i18n";
 import { openWorkspaceUrl } from "../../connections/public/workspaceUrls";
@@ -68,6 +73,7 @@ import {
 import { UserLinkPreview } from "./UserLinkPreview";
 import { TranscriptSessionId } from "./TranscriptSessionId";
 import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
+import { PullRequestPanelContext } from "./PrWatchMessageRow";
 import { UserTextPreview } from "./UserTextPreview";
 
 const link = parseStandaloneHttpUrl("https://github.com/acme/widgets/pull/73")!;
@@ -409,6 +415,71 @@ describe("GitHub work item link preview", () => {
     );
     expect(openUrl).not.toHaveBeenCalled();
     expect(chip.getAttribute("href")).toBe(link.url);
+  });
+
+  function renderInPane(openItem = vi.fn(), panel = vi.fn()) {
+    act(() =>
+      root.render(
+        createElement(PullRequestPanelContext.Provider, {
+          value: panel,
+          children: createElement(ChatIntegrationOpenContext.Provider, {
+            value: openItem,
+            children: createElement(UserLinkPreview, { link, cwd: "/work/project" }),
+          }),
+        }),
+      ),
+    );
+    const chip = container.querySelector<HTMLAnchorElement>('[data-github-work-item-chip="pr"]')!;
+    return { chip, openItem, panel };
+  }
+
+  it("opens a pull request of the chat's project in the session's pull request panel", async () => {
+    route.inPanel.mockResolvedValue(true);
+    const { chip, openItem, panel } = renderInPane();
+    await act(async () => chip.click());
+    expect(route.inPanel).toHaveBeenCalledWith("/work/project", "acme/widgets");
+    expect(panel).toHaveBeenCalledWith({
+      kind: "pr",
+      repo: "acme/widgets",
+      number: 73,
+      url: link.url,
+    });
+    expect(openItem).not.toHaveBeenCalled();
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("keeps another repository's pull request beside the conversation", async () => {
+    route.inPanel.mockResolvedValue(false);
+    const { chip, openItem, panel } = renderInPane();
+    await act(async () => chip.click());
+    expect(panel).not.toHaveBeenCalled();
+    expect(openItem).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "github", number: 73 }),
+      "/work/project",
+    );
+  });
+
+  it("opens on GitHub with a modifier or middle click and from the preview card", async () => {
+    const { chip, openItem, panel } = renderInPane();
+    await act(async () => {
+      chip.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }),
+      );
+    });
+    await act(async () => {
+      chip.dispatchEvent(
+        new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
+      );
+    });
+    expect(openUrl).toHaveBeenCalledTimes(2);
+    expect(openUrl).toHaveBeenCalledWith(link.url);
+    expect(panel).not.toHaveBeenCalled();
+    expect(openItem).not.toHaveBeenCalled();
+    await act(async () => chip.focus());
+    await act(async () =>
+      document.querySelector<HTMLButtonElement>('button[aria-label="Open on GitHub"]')!.click(),
+    );
+    expect(openUrl).toHaveBeenCalledTimes(3);
   });
 
   it("uses a compact treatment centered with inline message text", () => {

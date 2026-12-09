@@ -12,6 +12,7 @@ import { FloatingButtonGroup } from "../../../shared/ui/FloatingButtonGroup";
 import { Check, Copy, RotateCcw, WrapText } from "../../../shared/ui/icons";
 import { copyMessage } from "../../../platform/tauri/clipboard";
 import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
+import { isExecuteTool, isWeakToolTitle } from "../../../integrations/harness/core/preview";
 import { catalogText } from "../model/catalogText";
 import type { Block } from "../model/session";
 import { toolResultTexts } from "../model/commandInspection";
@@ -66,11 +67,24 @@ export function jsonNodeCount(data: unknown, limit: number): number {
   return count;
 }
 
+function isShellCommandBlock(block: Block): boolean {
+  const tool = block.tool;
+  return tool?.preview?.kind === "shell" || isExecuteTool(tool?.kind, block.text || tool?.title);
+}
+
+/** A persisted or preview-less execute block still keeps its command text inspectable. */
+function fallbackShellCommand(block: Block): string | undefined {
+  const text = block.tool?.title?.trim() || block.text?.trim();
+  if (!text || isWeakToolTitle(text)) return undefined;
+  return isShellCommandBlock(block) ? text : undefined;
+}
+
 export function hasToolInspection(block: Block): boolean {
   const tool = block.tool;
   return !!(
     tool?.preview?.inspection ||
     (tool?.preview?.kind === "shell" && tool.preview.title) ||
+    fallbackShellCommand(block) ||
     tool?.preview?.lines?.length ||
     tool?.preview?.contentOnly ||
     tool?.detail ||
@@ -130,6 +144,10 @@ export function toolInspectionSections(block: Block): InspectionSection[] {
       text: outputs.join("\n\n"),
       truncated: block.tool?.outputTruncated,
     });
+  }
+  if (!items.length) {
+    const command = fallbackShellCommand(block);
+    if (command) items.push({ title: "Command", text: command });
   }
   return items;
 }
@@ -211,7 +229,7 @@ export function ToolInspectionPanel({
           section.diff || section.error || section.truncated || section.title === "Written content"
             ? null
             : section.title === "Command"
-              ? block.tool?.preview?.kind === "shell"
+              ? isShellCommandBlock(block)
                 ? null
                 : toolCallArguments(section.text)
               : inspectionJson(section.text),

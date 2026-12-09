@@ -6,6 +6,12 @@ import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-con
 import { SIDE_THREADS_CAPABILITY } from "../../src/shared/model/host-contracts/side-threads";
 import { SUBAGENT_MESSAGE_CAPABILITY } from "../../src/shared/model/host-contracts/subagent-message";
 import { WORK_COMPOSE_CAPABILITY } from "../../src/shared/model/host-contracts/work-draft";
+import {
+  PULL_REQUESTS_GUIDE_CAPABILITY,
+  PULL_REQUESTS_SERVICE_CAPABILITY,
+  PULL_REQUESTS_STREAM_CAPABILITY,
+  PULL_REQUESTS_WRITE_CAPABILITY,
+} from "../../src/shared/model/host-contracts/pull-requests";
 import { attachDevServerTunnel, TUNNEL_CAPABILITY } from "../dev-servers/dev-server-tunnel";
 import { agentDefaultsCapabilities } from "../settings-defaults/archive-capability";
 import { hostBulkDependencies } from "../transport/http/bulk";
@@ -52,6 +58,7 @@ export function createWebsocketRuntime(
       "transport.ws.devices.v1",
       "transport.ws.devices.video.v1",
       "devices.touch.v1",
+      "devices.recording.v1",
       "transport.ws.devices.preview.mobile.v1",
       "transport.ws.voice.v1",
       // The phone's background voice socket has no HTTP fallback: without this its spoken
@@ -78,6 +85,10 @@ export function createWebsocketRuntime(
       ...agentDefaultsCapabilities(),
       PROJECTLESS_SESSIONS_CAPABILITY,
       "transport.ws.queue.v2",
+      PULL_REQUESTS_SERVICE_CAPABILITY,
+      PULL_REQUESTS_STREAM_CAPABILITY,
+      PULL_REQUESTS_WRITE_CAPABILITY,
+      PULL_REQUESTS_GUIDE_CAPABILITY,
       "transport.ws.files.v2",
       "transport.ws.terminals.v2",
       "transport.ws.terminals.command.v1",

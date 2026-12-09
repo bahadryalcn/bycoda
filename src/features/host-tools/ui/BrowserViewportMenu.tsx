@@ -3,6 +3,7 @@ import { t } from "../../../shared/i18n/technical";
 import { Button } from "../../../shared/ui/Button";
 import { Popover } from "../../../shared/ui/Popover";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import type { BrowserColorScheme } from "../model/browserViewState";
 import { BrowserViewportControls } from "./BrowserViewportControls";
 
 /** Page dimensions and preview scale in one menu labelled with the current size; resize retains Host authority. */
@@ -13,6 +14,8 @@ export function BrowserViewportMenu({
   actualSize,
   canScale,
   onActualSizeChange,
+  colorScheme,
+  onColorSchemeChange,
   action,
   request,
 }: {
@@ -22,6 +25,9 @@ export function BrowserViewportMenu({
   actualSize: boolean;
   canScale: boolean;
   onActualSizeChange: (actualSize: boolean) => void;
+  /** Page color scheme; the control shows only when `onColorSchemeChange` is given (Host supports it). */
+  colorScheme?: BrowserColorScheme;
+  onColorSchemeChange?: (colorScheme: BrowserColorScheme) => void;
   action: (work: () => Promise<unknown>) => Promise<unknown>;
   request: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
 }) {
@@ -70,6 +76,20 @@ export function BrowserViewportMenu({
               { value: "actual", label: t("Actual size"), disabled: !canScale },
             ]}
           />
+          {onColorSchemeChange ? (
+            <SegmentedControl
+              label={t("Page appearance")}
+              size="sm"
+              value={colorScheme ?? "system"}
+              disabled={disabled}
+              onValueChange={(value) => onColorSchemeChange(value as BrowserColorScheme)}
+              options={[
+                { value: "light", label: t("Light") },
+                { value: "dark", label: t("Dark") },
+                { value: "system", label: t("System") },
+              ]}
+            />
+          ) : null}
           <BrowserViewportControls
             key={`${viewport.width}x${viewport.height}`}
             viewport={viewport}

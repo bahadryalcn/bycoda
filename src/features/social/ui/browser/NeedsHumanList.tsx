@@ -13,6 +13,7 @@ import { EmptyHint } from "../common/EmptyHint";
 import { PlatformMark } from "../common/PlatformIcon";
 import type { SocialScreenProps } from "../shell/screens";
 import { LiveBrowserPanel } from "./LiveBrowserPanel";
+import { NeedsHumanScreenshot } from "./NeedsHumanScreenshot";
 import "./needs-human.css";
 
 /** Waiting items are refreshed on this interval while the screen is active. */
@@ -50,6 +51,7 @@ export function NeedsHumanList({
   const [items, setItems] = useState<NeedsHumanItem[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [openAccount, setOpenAccount] = useState<string | null>(null); // the open row's item id, so two rows of one account never both look open
+  const [shownScreenshot, setShownScreenshot] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [doneFailed, setDoneFailed] = useState<string | null>(null);
 
@@ -144,6 +146,16 @@ export function NeedsHumanList({
               >
                 {openAccount === item.id ? t("Close live view") : t("Open live view")}
               </Button>
+              {item.screenshotRef ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  pressed={shownScreenshot === item.id}
+                  onClick={() => setShownScreenshot(shownScreenshot === item.id ? null : item.id)}
+                >
+                  {shownScreenshot === item.id ? t("Hide screenshot") : t("Show screenshot")}
+                </Button>
+              ) : null}
               <Button
                 size="sm"
                 variant="ghost"
@@ -159,6 +171,15 @@ export function NeedsHumanList({
               <InlineError className="needs-human-error">
                 {t("Could not mark this as done.")}
               </InlineError>
+            ) : null}
+            {shownScreenshot === item.id ? (
+              <div className="needs-human-live">
+                <NeedsHumanScreenshot
+                  client={client}
+                  itemId={item.id}
+                  alt={reasonLabel(item.reason)}
+                />
+              </div>
             ) : null}
             {openAccount === item.id ? (
               <div className="needs-human-live">

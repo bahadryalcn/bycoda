@@ -11,10 +11,12 @@ export type McpGrant = {
   createdAt: number;
   expiresAt: number;
   revokedAt?: number;
+  /** OAuth tokens only: the one `/mcp` route path the token was issued for. */
+  resource?: string;
 };
 const MAX_LIFETIME_MS = 366 * 86400_000;
 
-function validScopes(scopes: unknown): scopes is McpGrant["scopes"] {
+export function validMcpScopes(scopes: unknown): scopes is McpGrant["scopes"] {
   if (!scopes || typeof scopes !== "object" || Array.isArray(scopes)) return false;
   const entries = Object.entries(scopes);
   return (
@@ -56,7 +58,7 @@ function storedGrant(raw: unknown, id: unknown): McpGrant {
     value.name.length > 200 ||
     typeof value.projectId !== "string" ||
     !value.projectId ||
-    !validScopes(value.scopes) ||
+    !validMcpScopes(value.scopes) ||
     !timestamp(value.createdAt) ||
     !timestamp(value.expiresAt) ||
     value.expiresAt <= value.createdAt ||
@@ -76,12 +78,16 @@ function storedGrant(raw: unknown, id: unknown): McpGrant {
 }
 export const tokenDigest = (token: string) => createHash("sha256").update(token).digest("hex");
 
-/** Only the owner RPC can mint grants. Secrets are returned once, never persisted. */
+/**
+ * Only the owner RPC can mint grants. Secrets are returned once, never persisted. `oauth`
+ * resolves access tokens of the Host's OAuth authorization server into the same grant shape.
+ */
 export class McpTokens {
   readonly ready: Promise<void>;
   constructor(
     private readonly store: HostStore,
     private readonly now = Date.now,
+    private readonly oauth?: (token: string) => Promise<McpGrant | undefined>,
   ) {
     this.ready = store.ready.then(
       async () =>
@@ -120,7 +126,7 @@ export class McpTokens {
       const now = this.now();
       if ((expiresAt as number) <= now || (expiresAt as number) > now + MAX_LIFETIME_MS)
         throw new Error("Expiry must remain within one year at issuance.");
-      if (!validScopes(scopes)) throw new Error("Invalid MCP scopes.");
+      if (!validMcpScopes(scopes)) throw new Error("Invalid MCP scopes.");
       const grant: McpGrant = {
         id: randomUUID(),
         name: name.trim(),
@@ -170,7 +176,7 @@ export class McpTokens {
       const row = await this.store.db
         .prepare("SELECT id,value FROM mcp_tokens WHERE hash=?")
         .get(digest);
-      if (!row) return;
+      if (!row) return await this.oauth?.(token);
       let grant: McpGrant;
       try {
         grant = storedGrant(row.value, row.id);

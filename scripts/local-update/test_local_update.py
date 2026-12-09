@@ -117,6 +117,46 @@ class LocalUpdateTests(unittest.TestCase):
             if os.name != 'nt':
                 self.assertFalse((archive / 'old-local').exists())
 
+    def test_prune_superseded_runs_keeps_current_newer_busy_and_recovery_runs(self):
+        with temp_dir() as folder:
+            root = pathlib.Path(folder)
+            runs, packages, jobs = root / 'runs', root / 'packages', root / 'update-jobs'
+            packages.mkdir()
+            jobs.mkdir()
+            names = ['older-a', 'older-b-host', 'busy', 'recovery', 'unfinished', 'current', 'newer']
+            for age, name in enumerate(names):
+                run_dir = runs / name
+                run_dir.mkdir(parents=True)
+                (run_dir / 'setup.exe').write_text('installer')
+                if name != 'unfinished':
+                    write_json(run_dir / 'manifest.json', {'id': name})
+                    stamp = 1_000_000 + (100 if name == 'newer' else 10 * age if name != 'current' else 500)
+                    os.utime(run_dir / 'manifest.json', (stamp, stamp))
+                (packages / f'bycoda_1.0.0_2026-01-01_{name.removesuffix("-host")}_x64-setup.exe').write_text('p')
+                (packages / f'bycoda_1.0.0_2026-01-01_{name.removesuffix("-host")}_x64-setup.exe.manifest.json').write_text('{}')
+            os.utime(runs / 'newer' / 'manifest.json', (2_000_000, 2_000_000))
+            (runs / 'recovery' / 'rollback-app').mkdir()
+            write_json(runs / 'recovery' / 'rollback-app' / 'windows-recovery.json', {})
+            write_json(jobs / 'app.json', {'id': 'busy', 'state': 'waiting'})
+            write_json(jobs / 'host.json', {'id': 'older-a', 'state': 'installed'})
+            local_install.prune_superseded_runs(runs / 'current', jobs)
+            self.assertEqual(sorted(path.name for path in runs.iterdir()),
+                             ['busy', 'current', 'newer', 'recovery', 'unfinished'])
+            self.assertEqual(sorted(path.name for path in packages.iterdir()),
+                             sorted(f'bycoda_1.0.0_2026-01-01_{name}_x64-setup.exe{suffix}'
+                                    for name in ('busy', 'current', 'newer', 'recovery', 'unfinished')
+                                    for suffix in ('', '.manifest.json')))
+
+    def test_prune_superseded_runs_ignores_a_release_outside_runs(self):
+        with temp_dir() as folder:
+            release = pathlib.Path(folder) / 'elsewhere' / 'current'
+            sibling = release.parent / 'older'
+            for path in (release, sibling):
+                path.mkdir(parents=True)
+                write_json(path / 'manifest.json', {'id': path.name})
+            local_install.prune_superseded_runs(release, pathlib.Path(folder) / 'none')
+            self.assertTrue(sibling.exists())
+
     @unittest.skipUnless(os.name == 'nt', 'Windows-native pnpm manager cache')
     def test_exact_cached_pnpm_does_not_mutate_global_shim_or_accept_wrong_version(self):
         from local_update import cached_pnpm_environment

@@ -126,7 +126,7 @@ export function extractToolPreview(
     };
   }
 
-  if (kind === "shell") return shellPreview(title, update, tool);
+  if (kind === "shell") return shellPreview(rawKind, title, update, tool);
 
   const fileName = path ? basename(path) : undefined;
 
@@ -218,32 +218,45 @@ export function extractToolPreview(
 }
 
 function shellPreview(
+  rawKind: string,
   title: string | undefined,
   update: Record<string, unknown>,
   tool: Record<string, unknown>,
 ): ToolPreview | undefined {
   const command = extractShellCommand(update, tool);
+  const execute = isExecuteTool(rawKind, title);
   const inferred = command ? inferShellIntent(command) : undefined;
-  if (!inferred) return undefined;
-  const inferredPath = inferred.path ? normalizePath(inferred.path) : undefined;
-  if (inferred.verb === "Find" && inferred.query) {
-    return {
-      kind: "shell",
-      title,
-      path: inferredPath,
-      fileName: inferredPath ? basename(inferredPath) : undefined,
-      query: inferred.query,
-      inspection: retainToolInspection("command", command!),
-    };
+  if (inferred) {
+    const inspection = retainToolInspection("command", command!);
+    const previewTitle = inspection.text;
+    const inferredPath = inferred.path ? normalizePath(inferred.path) : undefined;
+    if (inferred.verb === "Find" && inferred.query) {
+      return {
+        kind: "shell",
+        title: previewTitle,
+        path: inferredPath,
+        fileName: inferredPath ? basename(inferredPath) : undefined,
+        query: inferred.query,
+        inspection,
+      };
+    }
+    if (inferredPath) {
+      return {
+        kind: "shell",
+        title: previewTitle,
+        path: inferredPath,
+        fileName: basename(inferredPath),
+        startLine: inferred.startLine,
+        inspection,
+      };
+    }
   }
-  if (!inferredPath) return undefined;
+  if (!execute || !command) return undefined;
+  const inspection = retainToolInspection("command", command);
   return {
     kind: "shell",
-    title,
-    path: inferredPath,
-    fileName: basename(inferredPath),
-    startLine: inferred.startLine,
-    inspection: retainToolInspection("command", command!),
+    title: inspection.text,
+    inspection,
   };
 }
 

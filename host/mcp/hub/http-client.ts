@@ -1,0 +1,351 @@
+import { createHash } from "node:crypto";
+import { redactSecretValues } from "../../secrets/secret-redact";
+import { CLIENT_DEADLINE_MS, type McpHub } from "./hub";
+import type { InventoryDefinition } from "./inventory";
+import { expandPlaceholders } from "./inventory-sources";
+import type { OAuthServerRef } from "./oauth/manager";
+import { McpHttpSessions, type McpHttpConnection } from "./http-sessions";
+import { permitsPrivateHeaders } from "./project-credentials";
+import type { ExternalMcpToolsOptions } from "./external-tools";
+
+const MAX_HTTP_BYTES = 4 * 1024 * 1024;
+export const MAX_HTTP_CACHE_ENTRIES = 500;
+
+const CLIENT_INFO = { name: "bycoda-mcp-on-demand", version: "1" };
+/** The Hub's client handshake; stdio connections receive the same parameters. */
+export const INIT_PARAMS = {
+  protocolVersion: "2025-06-18",
+  capabilities: {
+    extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } },
+  },
+  clientInfo: CLIENT_INFO,
+};
+
+export class McpConnectionError extends Error {
+  constructor(
+    readonly reason: "sign-in" | "forbidden" | "credentials" | "timeout",
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export type Rpc = ((
+  method: string,
+  params: Record<string, unknown>,
+) => Promise<Record<string, any>>) & {
+  close?: () => Promise<void>;
+};
+export type ProjectCredential = Awaited<ReturnType<McpHub["projectCredentialsFor"]>>;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+
+/** Streamable HTTP client for the http connections the Hub reaches with its own credentials. */
+export class McpHttpClient {
+  private readonly authRequired = new Set<string>();
+  private readonly sessions = new McpHttpSessions();
+
+  constructor(
+    private readonly options: Pick<ExternalMcpToolsOptions, "hub" | "httpAuth" | "fetch">,
+  ) {
+    options.hub.onConnectionReset?.(() => {
+      this.sessions.clear();
+      this.authRequired.clear();
+    });
+  }
+
+  oauthRef(def: InventoryDefinition, cwd?: string): OAuthServerRef {
+    return this.options.hub.oauthServerRef?.(def, cwd) ?? { name: def.name, url: def.url! };
+  }
+
+  cacheKey(def: InventoryDefinition, cwd?: string, credential?: ProjectCredential) {
+    return JSON.stringify([
+      cwd,
+      def.name,
+      def.url,
+      credential?.revision,
+      this.options.hub.configurationGeneration?.(),
+    ]);
+  }
+
+  /** The server last refused this connection for a missing sign-in. */
+  signInRequired(def: InventoryDefinition, cwd: string | undefined): boolean {
+    return this.authRequired.has(this.cacheKey(def, cwd));
+  }
+
+  /**
+   * One request from a wired session to an http connection the Hub hosts. The Hub keeps the
+   * upstream session and its credentials, so the caller only ever sees results.
+   */
+  async forward(
+    def: InventoryDefinition,
+    cwd: string | undefined,
+    message: Record<string, any>,
+  ): Promise<Record<string, unknown> | undefined> {
+    // The Hub runs the upstream handshake itself; a client notification has nothing to reach.
+    if (message.id === undefined) return undefined;
+    const reply = (result: unknown) => ({ jsonrpc: "2.0", id: message.id, result });
+    if (message.method === "ping") return reply({});
+    const credential = await this.options.hub.projectCredentialsFor?.(cwd, def);
+    const rpc = await this.rpc(def, cwd, CLIENT_DEADLINE_MS, credential);
+    try {
+      return reply(await rpc(message.method, isRecord(message.params) ? message.params : {}));
+    } finally {
+      await rpc.close?.();
+    }
+  }
+
+  /** Pool by effective credential material, profile alias and owning scope. */
+  async rpc(
+    def: InventoryDefinition,
+    cwd: string | undefined,
+    deadlineMs: number,
+    credential: ProjectCredential,
+    fresh = false,
+    profile?: { auth: Record<string, string>; signal: AbortSignal },
+  ): Promise<Rpc> {
+    const auth =
+      profile?.auth ??
+      credential?.values ??
+      (await this.options.httpAuth?.(this.oauthRef(def, cwd)));
+    if (!auth && (await this.options.hub.oauthProjectScoped?.(def, cwd)))
+      throw new McpConnectionError("sign-in", `${def.name} requires project sign-in.`);
+    const base = new Headers({
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+    });
+    try {
+      for (const [key, value] of Object.entries(def.headers ?? {})) {
+        const inherited = expandPlaceholders(value, process.env).replace(
+          /\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g,
+          (_match, name) => process.env[name] ?? "",
+        );
+        if (inherited.trim()) base.set(key, inherited);
+      }
+      for (const [key, value] of Object.entries(auth ?? {})) base.set(key, value);
+    } catch {
+      throw new McpConnectionError("credentials", `${def.name} has invalid HTTP headers.`);
+    }
+    if (def.profile && (auth || def.headers) && !permitsPrivateHeaders(def.url!))
+      throw new Error("Private MCP headers require HTTPS or a loopback IP.");
+    const signal = profile?.signal ?? AbortSignal.timeout(Math.min(deadlineMs, CLIENT_DEADLINE_MS));
+    const connect = () => this.connection(def, cwd, base, credential, auth);
+    if (fresh) {
+      const connection = connect();
+      return Object.assign(
+        (method: string, params: Record<string, unknown>) =>
+          connection.send(method, params, signal),
+        { close: connection.close },
+      );
+    }
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify([...base]))
+      .digest("hex");
+    const scope =
+      def.profile?.scope === "user" &&
+      credential?.scope !== "project" &&
+      !(await this.options.hub.oauthProjectScoped?.(def, cwd))
+        ? undefined
+        : cwd;
+    return this.sessions.acquire(
+      JSON.stringify([this.cacheKey(def, scope, credential), def.profile?.id, fingerprint]),
+      connect,
+      signal,
+    );
+  }
+
+  private connection(
+    def: InventoryDefinition,
+    cwd: string | undefined,
+    base: Headers,
+    credential: ProjectCredential,
+    auth?: Record<string, string>,
+  ): McpHttpConnection {
+    const doFetch = this.options.fetch ?? fetch;
+    let session: string | undefined;
+    let protocol: string | undefined;
+    let id = 0;
+    let initialization: Promise<Record<string, any>> | undefined;
+    let currentAuth = auth?.Authorization;
+    const secrets = Object.keys({ ...def.headers, ...auth }).flatMap((name) => {
+      const value = base.get(name);
+      if (!value) return [];
+      const bearer = /^Bearer\s+(.+)$/i.exec(value)?.[1];
+      return [{ name: "mcp", value }, ...(bearer ? [{ name: "mcp", value: bearer }] : [])];
+    });
+    const endpoint = URL.parse(def.url!);
+    if (endpoint)
+      for (const value of endpoint.searchParams.values()) secrets.push({ name: "mcp", value });
+    const post = async (
+      body: Record<string, unknown>,
+      signal: AbortSignal,
+      allowRefreshRetry = true,
+    ): Promise<Response> => {
+      const headers = new Headers(base);
+      if (session) headers.set("Mcp-Session-Id", session);
+      if (protocol) headers.set("MCP-Protocol-Version", protocol);
+      const response = await doFetch(def.url!, {
+        method: "POST",
+        redirect: "error",
+        signal,
+        headers,
+        body: JSON.stringify(body),
+      });
+      if (response.status === 401 || response.status === 403) {
+        await response.body?.cancel().catch(() => undefined);
+        if (credential)
+          throw new McpConnectionError(
+            "credentials",
+            `${def.name} rejected its saved credentials.`,
+          );
+        if (response.status === 403)
+          throw new McpConnectionError(
+            "forbidden",
+            `${def.name} refused access. Check the connected account's permissions.`,
+          );
+        if (currentAuth) {
+          const ref = this.oauthRef(def, cwd);
+          await this.options.hub.rejectHttpAuth?.(ref, currentAuth).catch(() => undefined);
+          // Refresh once transparently on 401 before asking the owner to sign in again.
+          if (allowRefreshRetry && this.options.httpAuth) {
+            const refreshed = await this.options.httpAuth(ref).catch(() => undefined);
+            if (refreshed?.Authorization && refreshed.Authorization !== currentAuth) {
+              currentAuth = refreshed.Authorization;
+              base.set("Authorization", currentAuth);
+              const bearer = /^Bearer\s+(.+)$/i.exec(currentAuth)?.[1];
+              secrets.push({ name: "mcp", value: currentAuth });
+              if (bearer) secrets.push({ name: "mcp", value: bearer });
+              return await post(body, signal, false);
+            }
+          }
+        }
+        if (!credential) {
+          this.authRequired.add(this.cacheKey(def, cwd));
+          if (this.authRequired.size > MAX_HTTP_CACHE_ENTRIES)
+            this.authRequired.delete(this.authRequired.keys().next().value!);
+        }
+        throw new McpConnectionError("sign-in", `${def.name} requires sign-in.`);
+      }
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        throw new Error(`${def.name} MCP returned HTTP ${response.status}.`);
+      }
+      session = response.headers.get("mcp-session-id") ?? session;
+      return response;
+    };
+    const send = async (method: string, params: Record<string, unknown>, signal: AbortSignal) => {
+      const requestId = ++id;
+      const response = await post({ jsonrpc: "2.0", id: requestId, method, params }, signal);
+      const message = await readReply(response, requestId);
+      if (message.error) {
+        throw new Error(`${def.name} MCP request failed.`);
+      }
+      return redactSecretValues((message.result ?? {}) as Record<string, any>, secrets);
+    };
+    const handshake = async (signal: AbortSignal) => {
+      const init = await send("initialize", INIT_PARAMS, signal);
+      protocol = typeof init.protocolVersion === "string" ? init.protocolVersion : undefined;
+      const notified = await post({ jsonrpc: "2.0", method: "notifications/initialized" }, signal);
+      await notified.body?.cancel().catch(() => undefined);
+      return init;
+    };
+    const request: McpHttpConnection["send"] = async (method, params, signal) => {
+      try {
+        signal.throwIfAborted();
+        let init: Record<string, any>;
+        if (initialization) {
+          let abort: () => void;
+          const cancelled = new Promise<never>((_resolve, reject) => {
+            abort = () => reject(signal.reason);
+            signal.addEventListener("abort", abort, { once: true });
+          });
+          try {
+            init = await Promise.race([initialization, cancelled]);
+          } finally {
+            signal.removeEventListener("abort", abort!);
+          }
+        } else {
+          init = await (initialization = handshake(signal));
+        }
+        signal.throwIfAborted();
+        if (method === "initialize") return init;
+        return await send(method, params, signal);
+      } catch (error) {
+        if (signal.aborted) throw new McpConnectionError("timeout", `${def.name} MCP timed out.`);
+        if (error instanceof McpConnectionError) throw error;
+        throw new Error(`${def.name} MCP request failed.`);
+      }
+    };
+    const close = async () => {
+      if (!session) return;
+      const headers = new Headers(base);
+      headers.set("Mcp-Session-Id", session);
+      if (protocol) headers.set("MCP-Protocol-Version", protocol);
+      try {
+        const response = await doFetch(def.url!, {
+          method: "DELETE",
+          redirect: "error",
+          signal: AbortSignal.timeout(750),
+          headers,
+        });
+        await response.body?.cancel();
+      } catch {
+        // Session teardown is optional and cannot change a settled tool result.
+      }
+    };
+    return { send: request, close };
+  }
+}
+
+/** Reads the requested reply without waiting for an event stream to close. */
+async function readReply(response: Response, id: number): Promise<Record<string, any>> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("MCP response had no reply.");
+  const decoder = new TextDecoder();
+  const streaming = (response.headers.get("content-type") ?? "").includes("text/event-stream");
+  let pending = "";
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      bytes += value?.length ?? 0;
+      if (bytes > MAX_HTTP_BYTES) throw new Error("MCP response is too large.");
+      pending += decoder.decode(value, { stream: !done });
+      if (streaming) {
+        let separator = /\r?\n\r?\n/.exec(pending);
+        while (separator) {
+          const event = pending.slice(0, separator.index);
+          pending = pending.slice(separator.index + separator[0].length);
+          const data = event
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trimStart())
+            .join("\n");
+          if (data) {
+            const message: unknown = parseEvent(data);
+            if (isRecord(message) && message.id === id) return message;
+          }
+          separator = /\r?\n\r?\n/.exec(pending);
+        }
+      }
+      if (done) break;
+    }
+    if (!streaming) {
+      const message: unknown = JSON.parse(pending);
+      if (isRecord(message) && message.id === id) return message;
+    }
+    throw new Error("MCP response had no reply.");
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+function parseEvent(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}

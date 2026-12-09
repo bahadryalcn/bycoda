@@ -5092,7 +5092,7 @@ describe("headless session ownership", () => {
     ]);
   });
 
-  it("applies host skill instructions while retaining the original user transcript", async () => {
+  it("points the turn at host skill files while retaining the original user transcript", async () => {
     const { engine, store, turns, id, directory, waitForTurnStart } = await setup("claude");
     const folder = join(directory, ".agents/skills/remote-review");
     mkdirSync(folder, { recursive: true });
@@ -5109,7 +5109,11 @@ describe("headless session ownership", () => {
     );
     await waitForTurnStart();
     expect(turns).toHaveLength(1);
-    expect(turns[0].input.text).toContain("Use the host review checklist");
+    expect(turns[0].input.text).toContain("Message:\n\n/remote-review inspect\n");
+    expect(turns[0].input.text).toMatch(
+      /- remote-review: Skill file: .*remote-review[\\/]SKILL\.md/,
+    );
+    expect(turns[0].input.text).not.toContain("Use the host review checklist");
     expect(
       (await store.session(id)).session.blocks.find((block) => block.role === "user")?.text,
     ).toBe("/remote-review inspect");
@@ -7035,4 +7039,26 @@ it("routes first-turn title generation through text.title and strips attachment 
       "antigravity · Remove working indicator background",
     ),
   );
+});
+
+it("runs the archive hook once per archive, and a failing hook keeps the archive", async () => {
+  const { engine, store, id } = await setup();
+  const onArchived = vi.fn(async () => undefined);
+  engine.onArchived = onArchived;
+  await engine.updateSession(id, { title: "Renamed" });
+  await engine.updateSession(id, { archived: false });
+  expect(onArchived).not.toHaveBeenCalled();
+  await engine.updateSession(id, { archived: true });
+  expect(onArchived).toHaveBeenCalledWith(id);
+  await engine.updateSession(id, { archived: false });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  onArchived.mockRejectedValueOnce(new Error("store busy"));
+  try {
+    await expect(engine.updateSession(id, { archived: true })).resolves.toBeDefined();
+    expect(warn).toHaveBeenCalledWith("Archived session cleanup failed:", expect.any(Error));
+  } finally {
+    warn.mockRestore();
+  }
+  expect((await store.session(id)).archived).toBe(true);
+  expect(onArchived).toHaveBeenCalledTimes(2);
 });

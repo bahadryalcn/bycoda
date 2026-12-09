@@ -1,6 +1,7 @@
 //! Literal, non-secret remote environment. Never changes the local SSH environment.
 use crate::{
     ssh_group_defaults::{self, LiteralEnvironment, RemoteShellKind},
+    ssh_remote_shell::{self, PowerShellProgram, TerminalPlatform},
     ssh_security::SshEndpoint,
     ssh_shell_integration::ShellIntegration,
 };
@@ -45,14 +46,73 @@ pub(crate) fn prologue(
                 .collect();
             let data = STANDARD
                 .encode(serde_json::to_vec(&values).map_err(|_| "Invalid remote environment")?);
-            Ok(format!("$__bycodaEnv=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{data}'))|Microsoft.PowerShell.Utility\\ConvertFrom-Json -AsHashtable;foreach($__bycodaEntry in $__bycodaEnv.GetEnumerator()){{[Environment]::SetEnvironmentVariable([string]$__bycodaEntry.Key,[string]$__bycodaEntry.Value,'Process')}};\n"))
+            // PSObject.Properties instead of -AsHashtable (PowerShell 6+): runs on Windows PowerShell 5.1 too.
+            Ok(format!("$__bycodaEnv=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{data}'))|Microsoft.PowerShell.Utility\\ConvertFrom-Json;foreach($__bycodaEntry in $__bycodaEnv.PSObject.Properties){{[Environment]::SetEnvironmentVariable([string]$__bycodaEntry.Name,[string]$__bycodaEntry.Value,'Process')}};\n"))
         }
     }
+}
+
+/// How an interactive terminal starts: the integration mode plus the PowerShell
+/// executable the server provides.
+pub(crate) struct TerminalLaunch<'a> {
+    pub(crate) mode: Option<&'a str>,
+    pub(crate) powershell: PowerShellProgram,
+}
+
+/// Picks the integration for a terminal. `auto` on a server of unknown platform is
+/// never wrapped in `sh -c` blindly: a Windows OpenSSH server gets PowerShell
+/// (`pwsh`, else Windows PowerShell 5.1) or a plain login shell instead.
+pub(crate) fn terminal_launch<'a>(
+    endpoint: &SshEndpoint,
+    requested: Option<&'a str>,
+) -> TerminalLaunch<'a> {
+    let mode = integration_mode(endpoint, requested);
+    let declared = endpoint
+        .runtime_configuration
+        .as_ref()
+        .and_then(|config| config.shell_kind);
+    let mut launch = TerminalLaunch {
+        mode,
+        powershell: PowerShellProgram::Pwsh,
+    };
+    if endpoint.http_proxy.is_some() {
+        return launch; // shortcut: probe cannot use the later proxy lease; upgrade with a shared lease.
+    }
+    match mode {
+        Some("powershell") => {
+            if let Ok(program) = ssh_remote_shell::resolve_powershell(endpoint, &[]) {
+                launch.powershell = program;
+            }
+        }
+        Some("auto") if declared.is_none() => {
+            match ssh_remote_shell::detect_terminal_platform(endpoint) {
+                TerminalPlatform::PowerShell(program) => {
+                    launch.mode = Some("powershell");
+                    launch.powershell = program;
+                }
+                TerminalPlatform::Plain => launch.mode = None,
+                TerminalPlatform::Posix | TerminalPlatform::Unknown => {}
+            }
+        }
+        _ => {}
+    }
+    launch
 }
 
 pub(crate) fn remote_command(
     endpoint: &SshEndpoint,
     integration: Option<&ShellIntegration>,
+) -> Result<Option<String>, String> {
+    let program = integration
+        .map(ShellIntegration::powershell_program)
+        .unwrap_or(PowerShellProgram::Pwsh);
+    remote_command_with(endpoint, integration, program)
+}
+
+pub(crate) fn remote_command_with(
+    endpoint: &SshEndpoint,
+    integration: Option<&ShellIntegration>,
+    program: PowerShellProgram,
 ) -> Result<Option<String>, String> {
     let Some(configuration) = &endpoint.runtime_configuration else {
         return Ok(integration.map(ShellIntegration::remote_command));
@@ -77,7 +137,7 @@ pub(crate) fn remote_command(
     } else {
         match shell {
             RemoteShellKind::Posix => format!("sh -c {}", crate::remote_ssh::shell_quote(&format!("{prologue}exec \"${{SHELL:-/bin/sh}}\" -l"))),
-            RemoteShellKind::Powershell => format!("pwsh -NoLogo -NoExit -Command \"[ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{}'))).Invoke()\"", STANDARD.encode(prologue.as_bytes())),
+            RemoteShellKind::Powershell => format!("{} -NoLogo -NoExit -Command \"[ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{}'))).Invoke()\"", program.executable(), STANDARD.encode(prologue.as_bytes())),
         }
     };
     // Windows OpenSSH's default command shell has a smaller limit than the
@@ -228,6 +288,44 @@ mod tests {
             Some(&ShellIntegration::for_shell("powershell").unwrap())
         )
         .is_err());
+    }
+    #[test]
+    fn powershell_prologue_runs_on_windows_powershell_5_1() {
+        let script = prologue(
+            &[LiteralEnvironment {
+                name: "APP_MESSAGE".into(),
+                value: "v".into(),
+            }],
+            RemoteShellKind::Powershell,
+        )
+        .unwrap();
+        // -AsHashtable exists only in PowerShell 6+.
+        assert!(!script.contains("AsHashtable"));
+        assert!(script.contains("PSObject.Properties"));
+    }
+    #[test]
+    fn windows_powershell_hosts_the_terminal_when_pwsh_is_missing() {
+        let target = endpoint(RemoteShellKind::Powershell, "production");
+        let plain = remote_command_with(&target, None, PowerShellProgram::WindowsPowerShell)
+            .unwrap()
+            .unwrap();
+        assert!(plain.starts_with("powershell.exe -NoLogo -NoExit -Command "));
+        let mut integration = ShellIntegration::for_shell("powershell").unwrap();
+        assert!(integration.remote_command().starts_with("pwsh "));
+        integration.set_powershell_program(PowerShellProgram::WindowsPowerShell);
+        let integrated = remote_command(&target, Some(&integration))
+            .unwrap()
+            .unwrap();
+        assert!(integrated.starts_with("powershell.exe -NoLogo -NoProfile -NoExit -Command "));
+        assert!(integrated.len() < 8000);
+    }
+    #[test]
+    fn declared_posix_auto_terminal_keeps_the_sh_wrapper_without_probing() {
+        let target = endpoint(RemoteShellKind::Posix, "v");
+        let launch = terminal_launch(&target, Some("auto"));
+        assert_eq!(launch.mode, Some("auto"));
+        let bash = terminal_launch(&target, Some("bash"));
+        assert_eq!(bash.mode, Some("bash"));
     }
     #[test]
     fn minimal_environment_fits_integrated_powershell_command_budget() {

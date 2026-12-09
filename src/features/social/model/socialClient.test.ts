@@ -249,6 +249,42 @@ describe("socialClient video upload resume", () => {
     expect(modes().at(-1)).toBe("cancel");
   });
 
+  // #1860: a Host that reports a window gets that many chunks in flight, never more.
+  it("keeps the Host's window of chunks in flight and cancels only after they settle", async () => {
+    let active = 0;
+    let peak = 0;
+    host(async (params) => {
+      if (params.mode === "begin") return { uploadId: "u1", offset: 0, window: 3 };
+      if (params.mode !== "chunk") return { uploadId: "u1" };
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active--;
+      return { uploadId: "u1", offset: (params.offset ?? 0) + MIB };
+    });
+    await upload(video(5 * MIB));
+    expect(peak).toBe(3);
+    expect(modes().at(-1)).toBe("finish");
+
+    remoteRequest.mockReset();
+    active = 0;
+    host(async (params) => {
+      if (params.mode === "begin") return { uploadId: "u1", offset: 0, window: 3 };
+      if (params.mode === "chunk") {
+        active++;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active--;
+        throw new Error("Host rejected request: Video chunks must be bounded and sequential.");
+      }
+      // Cancel must find no chunk still running.
+      if (params.mode === "cancel") expect(active).toBe(0);
+      return { uploadId: "u1" };
+    });
+    await expect(upload(video(5 * MIB))).rejects.toThrow("sequential");
+    expect(modes().at(-1)).toBe("cancel");
+    expect(modes().filter((mode) => mode === "chunk")).toHaveLength(3);
+  });
+
   it("keeps earlier chunks and resumes only the failed one, reporting progress in order", async () => {
     const progress: number[] = [];
     host((params, count) => {

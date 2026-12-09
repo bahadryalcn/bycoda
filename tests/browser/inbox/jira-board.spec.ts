@@ -401,15 +401,17 @@ test("failed moves preserve the original card and remain visible", async ({ page
 test("split method selection preserves the explicit merge confirmation", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/tests/browser/inbox/jira-board.html?uiControls");
-  await page.getByRole("button", { name: "Merge options", exact: true }).click();
-  await page.getByRole("menuitemradio", { name: "Squash and merge", exact: true }).click();
+  await page.getByRole("button", { name: "Pull request actions", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: /^Squash and merge/ }).click();
   const mutations = () =>
     page.evaluate(() =>
       (
         window as unknown as {
           jiraFixtureCalls: { command: string; args: Record<string, unknown> }[];
         }
-      ).jiraFixtureCalls.filter((call) => call.command === "git_github_pr_action"),
+      ).jiraFixtureCalls.filter(
+        (call) => call.command === "remote_request" && call.args.method === "pullRequests.action",
+      ),
     );
   expect(await mutations()).toHaveLength(0);
   await page.getByRole("button", { name: "Squash and merge", exact: true }).click();
@@ -424,7 +426,10 @@ test("split method selection preserves the explicit merge confirmation", async (
     .getByRole("button", { name: "Squash and merge", exact: true })
     .click();
   await expect.poll(async () => (await mutations()).length).toBe(1);
-  expect((await mutations())[0].args.action).toBe("squash");
+  const params = (await mutations())[0].args.params as Record<string, unknown>;
+  expect(params.action).toBe("merge");
+  expect(params.method).toBe("squash");
+  expect(params.expectedHeadSha).toBe("a".repeat(40));
 });
 
 test("searchable project membership retains unloaded exclusions and clears explicitly", async ({

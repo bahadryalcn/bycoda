@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import type { StoreMutationTopic } from "../store-db";
 import { branchCache } from "../git/git-actions";
 import type { HostStreamTarget } from "../transport/ws/subscriptions";
+import { PullRequestRefreshRings } from "../pull-requests/refresh-ring";
 import { createSubscriptionsRuntime } from "./subscriptions";
 
 const conversationDelegation = { communication: { subscribeMessageChanges: () => () => {} } };
@@ -29,7 +30,8 @@ it("does not refresh sibling session streams when another session of the project
   const noop = { onDelete: undefined, onChange: undefined };
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
-    pullRequestWatch: {},
+    pullRequestWatches: {},
+    pullRequests: {},
     engine: { store },
     tasks: noop,
     epics: noop,
@@ -85,7 +87,8 @@ it("prunes stream version entries of retired targets on the aging timer, not onl
     const noop = { onDelete: undefined, onChange: undefined };
     const runtime = createSubscriptionsRuntime({
       conversationDelegation,
-      pullRequestWatch: {},
+      pullRequestWatches: {},
+      pullRequests: {},
       engine: { store },
       tasks: noop,
       epics: noop,
@@ -159,6 +162,11 @@ function environmentRuntime() {
     },
     directoryProjects: async () =>
       state.projects.map(({ registered: _registered, ...project }) => project),
+    project: async (id: string) => {
+      const project = state.projects.find((entry) => entry.id === id);
+      if (!project) throw new Error("Project not found");
+      return project;
+    },
     projectVersion: () => 1,
     versions: { scope: () => 1, session: () => 1 },
     subscribeChanges: () => () => undefined,
@@ -166,11 +174,18 @@ function environmentRuntime() {
     subscribeAuthorityChanges: () => () => undefined,
     subscribeAuthorizationChanges: () => () => undefined,
   };
+  const rings = new PullRequestRefreshRings({ streamId: "stream-1", now: () => 5 });
+  const pullRequests: {
+    onRefresh?: (projectId: string) => void;
+    refreshSnapshot: (projectId: string) => unknown;
+  } = { refreshSnapshot: (projectId) => rings.snapshot(projectId) };
+  rings.onRefresh = (projectId) => pullRequests.onRefresh?.(projectId);
   const noop = { onDelete: undefined, onChange: undefined };
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
     engine: { store },
-    pullRequestWatch: {},
+    pullRequestWatches: {},
+    pullRequests,
     tasks: noop,
     epics: noop,
     automations: noop,
@@ -221,7 +236,7 @@ function environmentRuntime() {
     });
     opened.activate();
   };
-  return { runtime, state, live, events, open };
+  return { runtime, state, live, events, open, rings, pullRequests };
 }
 
 it("publishes the whole project directory on the environment stream and keeps the legacy projects field", async () => {
@@ -339,7 +354,7 @@ it("routes registry, crew, watch and session storage changes", async ({ onTestFi
   };
   const noop = { onDelete: undefined, onChange: undefined };
   const notifyWatch = vi.fn();
-  const pullRequestWatch = { onChange: notifyWatch };
+  const pullRequestWatches = { onChange: notifyWatch };
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
     engine: { store },
@@ -352,7 +367,8 @@ it("routes registry, crew, watch and session storage changes", async ({ onTestFi
     desktop: { live: noop },
     signal: { notify: () => undefined },
     catalogs: noop,
-    pullRequestWatch,
+    pullRequestWatches,
+    pullRequests: {},
   } as never);
   onTestFinished(() => runtime.unsubscribeChanges());
   const invalidate = vi.spyOn(runtime.subscriptionHub, "invalidate");
@@ -391,7 +407,7 @@ it("routes registry, crew, watch and session storage changes", async ({ onTestFi
   expect(invalidate.mock.calls).toEqual([[project]]);
   invalidate.mockClear();
 
-  pullRequestWatch.onChange();
+  pullRequestWatches.onChange();
   expect(notifyWatch).toHaveBeenCalledOnce();
   expect(invalidate.mock.calls).toEqual([[project]]);
   invalidate.mockClear();
@@ -491,7 +507,8 @@ it("wakes only session streams for a live save, without the environment or globa
   const noop = { onDelete: undefined, onChange: undefined };
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
-    pullRequestWatch: {},
+    pullRequestWatches: {},
+    pullRequests: {},
     engine: { store },
     tasks: noop,
     epics: noop,
@@ -539,6 +556,49 @@ it("loads a stream at most about four times a second however fast it is woken", 
     expect(events.at(-1)).toMatchObject({ data: { sessions: [{ title: "a 20" }] } });
     runtime.subscriptionHub.close();
     runtime.unsubscribeChanges();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("streams a project's pull request refresh ring and reloads it when that project changes", async () => {
+  vi.useFakeTimers();
+  try {
+    const { runtime, events, open, rings, pullRequests } = environmentRuntime();
+    const ref = { host: "github.com" as const, repo: "acme/app", number: 1 };
+    open("prs", undefined, { kind: "pullRequests", projectId: "a" });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      kind: "snapshot",
+      data: { streamId: "stream-1", revision: 0, changes: [], notices: [] },
+    });
+    rings.change("a", ref, "poll", ["snapshot", "checks"]);
+    runtime.subscriptionHub.acknowledge("connection", "prs", events.at(-1)!.cursor);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(events.at(-1)).toMatchObject({
+      data: {
+        revision: 1,
+        changes: [
+          { seq: 1, key: "github.com/acme/app#1", reason: "poll", parts: ["snapshot", "checks"] },
+        ],
+      },
+    });
+    // Another project's change does not reload this stream.
+    const count = events.length;
+    rings.change("b", ref, "mutation", ["detail"]);
+    runtime.subscriptionHub.acknowledge("connection", "prs", events.at(-1)!.cursor);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(events).toHaveLength(count);
+    // A project this Host does not have streams nothing.
+    open("gone", undefined, { kind: "pullRequests", projectId: "missing" });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(
+      events.some((event) => event.subscriptionId === "gone" && event.kind === "snapshot"),
+    ).toBe(false);
+    runtime.subscriptionHub.close();
+    runtime.unsubscribeChanges();
+    expect(pullRequests.onRefresh).toBeUndefined();
   } finally {
     vi.useRealTimers();
   }

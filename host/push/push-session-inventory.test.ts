@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HostSessionSummary } from "../../src/features/connections/model/protocol";
 import type { sendExpoPush } from "./expo-push";
-import { createPushSessionInventory } from "./push-session-inventory";
+import { createPushSessionInventory, pushInventoryScopes } from "./push-session-inventory";
 import { DESKTOP_PRESENCE_MS, PushNotifications } from "./push-service";
 import type { PushDeviceStore, PushRecipient } from "./push-store";
 
@@ -44,6 +44,13 @@ function inventory(projects: string[], options: { safetyMs?: number } = {}) {
 }
 
 describe("push session inventory", () => {
+  it("scans the projectless scope next to the registered projects", () => {
+    expect(pushInventoryScopes(["a", "b"])).toEqual(["bycoda-projectless-sessions", "a", "b"]);
+    expect(pushInventoryScopes(["bycoda-projectless-sessions"])).toEqual([
+      "bycoda-projectless-sessions",
+    ]);
+  });
+
   it("lists every project once and reuses the result until something changes", async () => {
     const host = inventory(["a", "b", "c"]);
     const first = await host.subject.read();

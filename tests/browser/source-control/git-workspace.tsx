@@ -17,6 +17,7 @@ import { BranchManagerDialog } from "../../../src/features/source-control/ui/Bra
 import { GitConflictCompare } from "../../../src/features/source-control/ui/GitConflictCompare";
 import { AppConfirmHost } from "../../../src/app/shell/AppConfirmHost";
 import type { Worktree } from "../../../src/features/source-control/model/worktrees";
+import { answerPullRequestHost, fixturePullRequestDetail } from "../support/pullRequestHost";
 import "../../../src/styles/index.css";
 // Eagerly include the workspace in fixture discovery so Vite optimizes its
 // desktop dependencies before the scenario opens the lazy production surface.
@@ -74,6 +75,26 @@ const prFixture = (() => {
     checks: [...rest, ...passed],
   };
 })();
+const HOST_CHECK_STATUS = { pass: "success", fail: "failure", pending: "running" } as const;
+/** `prFixture` as the Host's pull request detail, which also serves as its snapshot. */
+function fixturePullRequest() {
+  const fixture = prFixture!;
+  return fixturePullRequestDetail({
+    repo: "bycoda/bycoda",
+    number: fixture.pr.number,
+    title: fixture.pr.title,
+    headSha: commits[0].sha.padEnd(40, "0").slice(0, 40),
+    headBranch: "main",
+    checks: fixture.checks.map((check) => ({
+      name: check.name,
+      workflow: check.workflow,
+      status: HOST_CHECK_STATUS[check.state as keyof typeof HOST_CHECK_STATUS],
+      url: check.url,
+      startedAt: check.startedAt,
+      ...(check.completedAt ? { completedAt: check.completedAt } : {}),
+    })),
+  });
+}
 const blameAuthors = [
   "Bahar Kaya-Yıldırım (contractor, platform infrastructure)",
   "Deniz Yılmaz",
@@ -446,9 +467,17 @@ Object.assign(window, {
       }
       if (command === "git_operation_state") return operation;
       if (command === "git_conflicts") return conflicts.map((f) => f.relative);
-      if (command === "git_pr_status") return prFixture ? prFixture.pr : null;
-      if (command === "git_github_pr_checks" && prFixture)
-        return { headOid: commits[0].sha, checks: prFixture.checks };
+      // The branch's pull request and its checks come from the Host's pull request service.
+      const pullRequestHost = answerPullRequestHost(command, args, (method, params) => {
+        const pullRequest = prFixture ? fixturePullRequest() : null;
+        if (method === "pullRequests.forBranch") return { snapshot: pullRequest };
+        if (!pullRequest) return undefined;
+        if (method === "pullRequests.detail") return pullRequest;
+        if (method === "pullRequests.snapshot")
+          return { snapshots: (params.refs as unknown[]).map(() => pullRequest) };
+        return undefined;
+      });
+      if (pullRequestHost !== undefined) return pullRequestHost;
       if (command === "git_head_message") return "Improve workspace navigation";
       if (command === "git_tags" || command === "stat_files") return [];
       if (command === "plugin:dialog|ask" || command === "plugin:dialog|confirm") return true;

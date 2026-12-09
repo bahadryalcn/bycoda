@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   CircleDot,
   CircleX,
+  ExternalLink,
   GitCompare,
   GitMerge,
   GitPullRequest,
@@ -33,7 +34,11 @@ import { UserLinkIcon } from "./UserLinkIcon";
 import { TranscriptSessionId } from "./TranscriptSessionId";
 import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
 import { IntegrationLinkChip } from "./IntegrationLinkChip";
+import { PullRequestPanelContext } from "./PrWatchMessageRow";
+import { pullRequestOpensInPanel } from "../model/pullRequestLinkRoute";
+import { openExternal } from "../../../platform/tauri/openExternal";
 import { InboxProviderMark } from "../../inbox/public/workItemMentions";
+import { PrLiveStatus } from "../../pull-requests/public/snapshot";
 import {
   WORK_ITEM_PROVIDER_NAMES,
   type CodeHostWorkItem,
@@ -84,6 +89,37 @@ export function UserLinkPreview({
   return <GenericLinkPreview key={`${cwd ?? ""}:${link.url}`} link={link} cwd={cwd} />;
 }
 
+/** The pull request a GitHub link names, as the Host's pull request service reads it. */
+function githubPullRequestRef(target: CodeHostWorkItem) {
+  return { host: "github.com" as const, repo: target.repo, number: target.number };
+}
+
+const openOnSite = (url: string) => void openExternal(url).catch(() => undefined);
+
+/**
+ * Where a plain click on a work item link opens in the app (`onOpen`), absent when it has no
+ * in-app place and the link opens in the browser. A pull request of the chat's project opens in
+ * the session's pull request panel (as the watch row and composer line do); any other item, or a
+ * pull request the panel cannot show, opens as a document beside the conversation.
+ */
+function useWorkItemOpener(target: WorkItemLink, cwd: string | undefined): { onOpen?: () => void } {
+  const openItem = useContext(ChatIntegrationOpenContext);
+  const pullRequestPanel = useContext(PullRequestPanelContext);
+  const panel = target.provider === "github" && target.kind === "pr" ? pullRequestPanel : null;
+  const elsewhere = () => (openItem ? openItem(target, cwd) : openOnSite(target.url));
+  if (panel && target.provider === "github")
+    return {
+      onOpen: () => {
+        const { repo, number, url } = target;
+        void pullRequestOpensInPanel(cwd, repo).then(
+          (inPanel) => (inPanel ? panel({ kind: "pr", repo, number, url }) : elsewhere()),
+          elsewhere,
+        );
+      },
+    };
+  return openItem ? { onOpen: () => elsewhere() } : {};
+}
+
 function WorkItemLinkChip({
   target,
   cwd,
@@ -101,7 +137,7 @@ function WorkItemLinkChip({
   onActivate?: () => void;
 } & Omit<React.ComponentProps<typeof Link>, "href" | "children" | "target">) {
   const t = useT();
-  const openItem = useContext(ChatIntegrationOpenContext);
+  const { onOpen: open } = useWorkItemOpener(target, cwd);
   const provider = WORK_ITEM_PROVIDER_NAMES[target.provider];
   const kind =
     target.kind === "pr"
@@ -123,20 +159,24 @@ function WorkItemLinkChip({
       aria-label={accessibleLabel ? `${provider} · ${accessibleLabel}` : undefined}
       className={`mx-0.5 inline-flex max-w-full items-center gap-1 ${compact ? "align-middle" : "align-[-0.25em]"}`}
       onClick={(event) => {
-        if (
-          event.defaultPrevented ||
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        )
-          return;
+        if (event.defaultPrevented || event.button !== 0 || event.shiftKey || event.altKey) return;
         event.stopPropagation();
         onActivate?.();
-        if (!openItem) return;
+        // Mod-click opens the item on its site, as the session list badge does.
+        if (event.metaKey || event.ctrlKey) {
+          event.preventDefault();
+          openOnSite(target.url);
+          return;
+        }
+        if (!open) return;
         event.preventDefault();
-        openItem(target, cwd);
+        open();
+      }}
+      onAuxClick={(event) => {
+        if (event.button !== 1 || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openOnSite(target.url);
       }}
     >
       <Text
@@ -153,6 +193,9 @@ function WorkItemLinkChip({
           {provider} · {numberRef ? `${kind} ` : ""}
           {target.ref}
         </Text>
+        {target.provider === "github" && target.kind === "pr" ? (
+          <PrLiveStatus cwd={cwd} pullRequest={githubPullRequestRef(target)} />
+        ) : null}
       </Text>
       {label ? (
         <Text size="caption" tone="secondary" truncate>
@@ -299,7 +342,7 @@ function GithubWorkItemPreview({
 }) {
   const workItem = target;
   const t = useT();
-  const openItem = useContext(ChatIntegrationOpenContext);
+  const { onOpen: open } = useWorkItemOpener(target, cwd);
   const mounted = useRef(true);
   const requestStarted = useRef(false);
   const [item, setItem] = useState<GithubWorkItem | null>(() =>
@@ -391,17 +434,22 @@ function GithubWorkItemPreview({
         <Text as="div" size="inherit" tone="neutral">
           <GithubWorkItemCard
             parsed={workItem}
+            cwd={cwd}
             item={item}
             details={details}
             loadState={loadState}
             open={
-              openItem
+              open
                 ? () => {
                     hover.close();
-                    openItem(target, cwd);
+                    open();
                   }
                 : undefined
             }
+            openOnGithub={() => {
+              hover.close();
+              openOnSite(target.url);
+            }}
           />
         </Text>
       ))}
@@ -411,16 +459,21 @@ function GithubWorkItemPreview({
 
 function GithubWorkItemCard({
   parsed,
+  cwd,
   item,
   details,
   loadState,
   open,
+  openOnGithub,
 }: {
   parsed: CodeHostWorkItem;
+  cwd?: string;
   item: GithubWorkItem | null;
   details: GithubWorkItemDetails | null;
   loadState: "idle" | "loading" | "ready" | "unavailable";
+  /** Shows the item in the app; absent when the link has no place there. */
   open?: () => void;
+  openOnGithub: () => void;
 }) {
   const t = useT();
   const status = workItemStatus(parsed.kind, item, t);
@@ -437,14 +490,29 @@ function GithubWorkItemCard({
         <Text size="inherit" tone="secondary" weight="medium" truncate className="min-w-0 flex-1">
           {parsed.repo}
         </Text>
-        <Badge tone="neutral" icon={<status.Icon tone={status.tone} aria-hidden="true" />}>
-          {status.label}
-        </Badge>
+        {parsed.kind === "pr" ? (
+          <PrLiveStatus
+            cwd={cwd}
+            pullRequest={githubPullRequestRef(parsed)}
+            fallback={<WorkItemStatusBadge status={status} />}
+          />
+        ) : (
+          <WorkItemStatusBadge status={status} />
+        )}
         {open ? (
           <Button variant="secondary" size="sm" onClick={open}>
             {t("Show details")}
           </Button>
         ) : null}
+        <Button
+          variant="ghost"
+          size="sm"
+          iconOnly
+          label={t("Open on GitHub")}
+          onClick={openOnGithub}
+        >
+          <ExternalLink className="icon-sm" />
+        </Button>
       </Text>
 
       {item ? (
@@ -629,6 +697,14 @@ function GithubAvatar({
 }
 
 type Translate = typeof t;
+
+function WorkItemStatusBadge({ status }: { status: ReturnType<typeof workItemStatus> }) {
+  return (
+    <Badge tone="neutral" icon={<status.Icon tone={status.tone} aria-hidden="true" />}>
+      {status.label}
+    </Badge>
+  );
+}
 
 function workItemStatus(
   kind: CodeHostWorkItem["kind"],

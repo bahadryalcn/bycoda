@@ -418,7 +418,9 @@ function WorkspaceMainAreaComponent({
                 onOpenInboxSession(sessionId);
               }}
               key={panel.sessionId}
+              sessionId={panel.sessionId}
               target={panel.item}
+              openTab={panel.tab}
               cwd={panel.cwd}
               recents={visibleRecents}
               visible={

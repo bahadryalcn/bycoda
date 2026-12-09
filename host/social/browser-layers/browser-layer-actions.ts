@@ -4,6 +4,7 @@ import { onNeedsHumanResolved } from "../execution/social-human-review";
 import { readBrowserSettings, writeBrowserSettings } from "./browser-settings";
 import { RecipeHealing } from "./healing";
 import { NeedsHumanQueue } from "./needs-human";
+import { readNeedsHumanScreenshot } from "./needs-human-screenshots";
 import type { NeedsHumanItem, NeedsHumanKind, RecipeSuggestion } from "./types";
 
 const ID_MAX = 200;
@@ -80,6 +81,17 @@ export const browserLayerActions: SocialActionModule = {
         onResolved: onNeedsHumanResolved(ctx.service),
       }).resolve(requireId(input.id), ctx.principal);
       return {};
+    },
+  },
+  "browser.needsHuman.screenshot": {
+    readOnly: true,
+    // A capture of a signed-in page is private to the owner; AI tools and guests never read it.
+    ownerOnly: true,
+    run: async (ctx, input) => {
+      const id = requireId(input.id);
+      const item = (await new NeedsHumanQueue(ctx.store).list()).find((open) => open.id === id);
+      const image = await readNeedsHumanScreenshot(item?.screenshotId);
+      return image === undefined ? {} : { image };
     },
   },
   "browser.settings.get": {

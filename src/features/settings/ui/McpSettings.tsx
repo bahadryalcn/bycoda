@@ -781,8 +781,12 @@ function McpConnections({
                     renderItem={(entry) => {
                       const status = statusOf(entry);
                       const signingIn = !!hub.signingIn && hub.signingIn === entry.hub?.name;
+                      // A session asked the owner to sign in here; signing in answers it.
+                      const requested =
+                        !!entry.hub &&
+                        !!hub.signInRequests?.some((request) => request.server === entry.hub!.name);
                       const signIn =
-                        status === "sign-in" || status === "expired"
+                        status === "sign-in" || status === "expired" || requested
                           ? quickSignIn(entry)
                           : undefined;
                       const transport = (
@@ -848,7 +852,9 @@ function McpConnections({
                           ? undefined
                           : statusLabel(status);
                       const alwaysShowAction =
-                        signingIn || (!!signIn && status === "sign-in") || !!rowWarning;
+                        signingIn ||
+                        (!!signIn && (status === "sign-in" || requested)) ||
+                        !!rowWarning;
                       return (
                         <CollectionRow
                           key={entry.name}
@@ -868,6 +874,7 @@ function McpConnections({
                             entry.hub?.overridesGlobal
                               ? t("Overrides global connection")
                               : undefined,
+                            requested ? t("Sign-in requested") : undefined,
                             account,
                             loadingText,
                           ]

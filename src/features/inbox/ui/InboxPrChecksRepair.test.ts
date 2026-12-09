@@ -1,15 +1,46 @@
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+const { hostFeatureRequest, checkLog } = vi.hoisted(() => ({
+  hostFeatureRequest: vi.fn(),
+  /** Answers `pullRequests.checkLog`: GitHub check details come from the Host. */
+  checkLog: vi.fn(),
+}));
+vi.mock("../../connections/public/hostFeatureClient", () => ({
+  hostFeatureRequest,
+  featureHost: vi.fn(),
+  hostSupports: vi.fn(async () => true),
+}));
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
-import { InboxPrChecks } from "./InboxPrChecks";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { InboxPrChecks as RawInboxPrChecks } from "./InboxPrChecks";
 import { buildCiRepairRequest } from "../model/ciRepair";
 import { trackCiRepair } from "../model/ciRepairTracking";
 import { CheckRepairProgress } from "./CheckRepairProgress";
 import type { GithubPrChecksView } from "../hooks/useGithubPrChecks";
+import { withQueryClient } from "../../../../tests/browser/support/queryTest";
 
 // @vitest-environment happy-dom
 const roots: Root[] = [];
+/** Check rows read GitHub logs through the app's query client. */
+const InboxPrChecks = withQueryClient(RawInboxPrChecks);
+/** An empty `pullRequests.checkLog` answer. */
+const emptyLog = { log: "", truncated: false, steps: [], annotations: [] };
+/** A GitHub Actions job as the Host reports it: its check id and a readable log. */
+const actionsJob = (job: number) => ({
+  url: `https://github.com/acme/web/actions/runs/1/job/${job}`,
+  checkId: `check:${job}`,
+  hasLog: true,
+});
+beforeEach(() => {
+  checkLog.mockReset();
+  hostFeatureRequest
+    .mockReset()
+    .mockImplementation((_cwd: string, _capability: string, method: string, params: unknown) =>
+      method === "pullRequests.checkLog"
+        ? checkLog(params)
+        : Promise.reject(new Error(`Unexpected ${method}`)),
+    );
+});
 
 it("only marks the selected job as repairing when check names repeat", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -194,12 +225,7 @@ it.each([1, 0.8])(
   "reveals and expands the repaired check inside its PR scroller at scale %s",
   async (scale) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    const { invoke } = await import("@tauri-apps/api/core");
-    vi.mocked(invoke).mockResolvedValue({
-      steps: [],
-      annotations: [],
-      notice: null,
-    });
+    checkLog.mockResolvedValue(emptyLog);
     const host = document.createElement("div");
     const rowToggle = (os: string) =>
       Array.from(host.querySelectorAll("summary")).find(
@@ -228,18 +254,19 @@ it.each([1, 0.8])(
       name: "Unit tests / Linux",
       workflow: "CI",
       state: "fail" as const,
-      url: "https://github.com/acme/web/actions/runs/1/job/1",
+      ...actionsJob(1),
       startedAt: null,
       completedAt: null,
     };
     const windows = {
       ...linux,
       name: "Unit tests / Windows",
-      url: "https://github.com/acme/web/actions/runs/1/job/2",
+      ...actionsJob(2),
     };
     const props = {
       cwd: `/single-followup-${scale}`,
       repo: "acme/web",
+      number: 42,
       onRefresh() {},
       repair: {
         number: 42,
@@ -286,7 +313,7 @@ it.each([1, 0.8])(
                 {
                   ...linux,
                   state: "pass",
-                  url: "https://github.com/acme/web/actions/runs/2/job/3",
+                  ...actionsJob(3),
                   startedAt: new Date(Date.now() + 1000).toISOString(),
                 },
                 windows,
@@ -734,9 +761,8 @@ it("starts a repair with all failed checks and the selected project chat", async
 it("does not start a repair after leaving checks while details load", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const { CheckRepairForm } = await import("./CheckRepairForm");
-  const { invoke } = await import("@tauri-apps/api/core");
   let resolve!: (value: unknown) => void;
-  vi.mocked(invoke).mockImplementation(
+  checkLog.mockImplementation(
     () =>
       new Promise((done) => {
         resolve = done;
@@ -756,7 +782,7 @@ it("does not start a repair after leaving checks while details load", async () =
             name: "lint",
             state: "fail",
             workflow: "CI",
-            url: "https://github.com/acme/web/actions/runs/1/job/2",
+            ...actionsJob(2),
             startedAt: null,
             completedAt: null,
           },
@@ -776,7 +802,8 @@ it("does not start a repair after leaving checks while details load", async () =
   );
   act(() => root.unmount());
   host.remove();
-  await act(async () => resolve({ steps: [], annotations: [], notice: null }));
+  expect(checkLog).toHaveBeenCalledTimes(1);
+  await act(async () => resolve(emptyLog));
   expect(start).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
 });
@@ -784,9 +811,8 @@ it("does not start a repair after leaving checks while details load", async () =
 it("prepares several CI jobs concurrently before starting a repair", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const { CheckRepairForm } = await import("./CheckRepairForm");
-  const { invoke } = await import("@tauri-apps/api/core");
   const resolveDetails: Array<(value: unknown) => void> = [];
-  vi.mocked(invoke).mockImplementation(
+  checkLog.mockImplementation(
     () =>
       new Promise((resolve) => {
         resolveDetails.push(resolve);
@@ -805,7 +831,7 @@ it("prepares several CI jobs concurrently before starting a repair", async () =>
           name: `tests-${index}`,
           state: "fail" as const,
           workflow: "CI",
-          url: `https://github.com/acme/web/actions/runs/1/job/${index + 1}`,
+          ...actionsJob(index + 1),
           startedAt: null,
           completedAt: null,
         })),
@@ -823,11 +849,11 @@ it("prepares several CI jobs concurrently before starting a repair", async () =>
       .click(),
   );
   expect(resolveDetails).toHaveLength(3);
-  await act(async () => resolveDetails[0]({ steps: [], annotations: [], notice: null }));
+  await act(async () => resolveDetails[0](emptyLog));
   expect(resolveDetails).toHaveLength(4);
   await act(async () => {
     for (const resolve of resolveDetails.slice(1)) {
-      resolve({ steps: [], annotations: [], notice: null });
+      resolve(emptyLog);
     }
   });
   expect(start).toHaveBeenCalledTimes(1);
@@ -892,9 +918,8 @@ it.each(["refreshing", "failed"] as const)(
   "keeps a pending repair through a %s checks refresh",
   async (refreshState) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    const { invoke } = await import("@tauri-apps/api/core");
     let resolveDetails!: (value: unknown) => void;
-    vi.mocked(invoke).mockImplementation(
+    checkLog.mockImplementation(
       () =>
         new Promise((resolve) => {
           resolveDetails = resolve;
@@ -908,7 +933,7 @@ it.each(["refreshing", "failed"] as const)(
       name: "lint",
       state: "fail" as const,
       workflow: "CI",
-      url: "https://github.com/acme/web/actions/runs/1/job/2",
+      ...actionsJob(2),
       startedAt: null,
       completedAt: null,
     };
@@ -952,7 +977,7 @@ it.each(["refreshing", "failed"] as const)(
     expect(
       document.querySelector('[role="dialog"][aria-label="Fix checks with AI"]'),
     ).not.toBeNull();
-    await act(async () => resolveDetails({ steps: [], annotations: [], notice: null }));
+    await act(async () => resolveDetails(emptyLog));
     expect(start).toHaveBeenCalledTimes(1);
   },
 );

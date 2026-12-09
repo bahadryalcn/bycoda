@@ -822,6 +822,11 @@ function DevicePanelSurface({
     const requestScope = scope;
     const leaseId = controlLeaseRef.current?.leaseId;
     if (!leaseId) return;
+    // iOS input uses screen points; the Host maps these frame pixels to them.
+    const input =
+      device?.platform === "ios" && screenSize.width && screenSize.height
+        ? { ...command, frame: { width: screenSize.width, height: screenSize.height } }
+        : command;
     const refreshStill = !streaming && !live;
     const current = () =>
       mounted.current && currentScope.current === requestScope && selectedRef.current === deviceId;
@@ -838,7 +843,7 @@ function DevicePanelSurface({
       )
         return;
       try {
-        const output = await api.action(deviceId, command, lease.leaseId);
+        const output = await api.action(deviceId, input, lease.leaseId);
         if (!current()) return;
         setOutput(output);
         if (errorOperationRef.current === "press" || errorOperationRef.current === "swipe")
@@ -1289,6 +1294,27 @@ function DevicePanelSurface({
   }, [api, probeTouch, deviceStatus.reload]);
   const liveTouchSupported =
     !!api.touch && (status?.touchProtocol === 1 || (probeTouch && touchHost === api));
+  const probeFrameInput = visible && !!status?.running && device?.platform === "ios";
+  const [frameInputHost, setFrameInputHost] = useState<DevicePanelApi>();
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- probes whether the Host maps frame pixels to iOS points before iOS screens take pointer input
+  useEffect(() => {
+    let current = true;
+    setFrameInputHost(undefined);
+    if (probeFrameInput && api.frameInputAvailable) {
+      void api.frameInputAvailable().then(
+        (available) => {
+          if (current && available) setFrameInputHost(api);
+        },
+        () => {},
+      );
+    }
+    return () => {
+      current = false;
+    };
+  }, [api, probeFrameInput, deviceStatus.reload]);
+  // Android takes device pixels directly; iOS needs a Host that maps frame pixels to points.
+  const pointerInput =
+    device?.platform === "android" || (device?.platform === "ios" && frameInputHost === api);
   const hasInspection = !!inspection;
   // A live touch belongs to one target, lease and fresh, controllable screen. Leaving any of them
   // (switch, hide, permission or lease loss, stale frame, annotation, inspection, resize) or
@@ -1573,10 +1599,7 @@ function DevicePanelSurface({
                         : undefined
                     }
                     data-device-interactive={
-                      controlEnabled &&
-                      !frameStale &&
-                      !captureFailed &&
-                      device?.platform === "android"
+                      controlEnabled && !frameStale && !captureFailed && pointerInput
                         ? true
                         : undefined
                     }
@@ -1599,7 +1622,7 @@ function DevicePanelSurface({
                         !frameStale &&
                         !captureFailed &&
                         !inspection &&
-                        device?.platform === "android" &&
+                        pointerInput &&
                         screenSize.width &&
                         screenSize.height
                       )
@@ -1620,13 +1643,7 @@ function DevicePanelSurface({
                         }
                         return;
                       }
-                      if (
-                        !controlEnabled ||
-                        device?.platform !== "android" ||
-                        captureFailed ||
-                        frameStale
-                      )
-                        return;
+                      if (!controlEnabled || !pointerInput || captureFailed || frameStale) return;
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
                         if (!screenSize.width || !screenSize.height) return;
@@ -1664,7 +1681,7 @@ function DevicePanelSurface({
                       }
                       if (
                         !controlEnabled ||
-                        device?.platform !== "android" ||
+                        !pointerInput ||
                         event.button !== 0 ||
                         captureFailed ||
                         frameStale
@@ -1682,7 +1699,11 @@ function DevicePanelSurface({
                       // One touch at a time; a second pointer never disturbs it.
                       if (liveTouch.current && !liveTouch.current.session.closed) return;
                       target.setPointerCapture(event.pointerId);
-                      if (liveTouchSupported && controlLease?.leaseId) {
+                      if (
+                        liveTouchSupported &&
+                        device?.platform === "android" &&
+                        controlLease?.leaseId
+                      ) {
                         gesture.current = null;
                         startLiveTouch(
                           touchPoint(event, bounds),
@@ -1822,10 +1843,7 @@ function DevicePanelSurface({
                         key={inspection?.inspectionId ?? "device-live-frame"}
                         alt={t("Current device screen")}
                         className={
-                          controlEnabled &&
-                          !frameStale &&
-                          !captureFailed &&
-                          device?.platform === "android"
+                          controlEnabled && !frameStale && !captureFailed && pointerInput
                             ? "host-frame-interactive"
                             : undefined
                         }

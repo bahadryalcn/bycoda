@@ -6,7 +6,7 @@ import {
   externalMcpCatalog,
   managedDiscoveryResult,
   toolAuthorizationScope,
-} from "../mcp/mcp-http";
+} from "../mcp/http/grant-scope";
 import { MCP_GROUPS, type McpGrant } from "../mcp/mcp-tokens";
 import { runSocialMcp } from "../social/social-tools";
 import {

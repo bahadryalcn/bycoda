@@ -5,7 +5,7 @@ type BrowserInputPage = {
   goForward?(options: { waitUntil: "commit"; timeout: number }): Promise<unknown>;
   evaluate?: <T, A>(callback: (arg: A) => T, arg: A) => Promise<T>;
   mouse: {
-    click(x: number, y: number): Promise<void>;
+    click(x: number, y: number, options?: { button?: "right"; clickCount?: number }): Promise<void>;
     wheel(x: number, y: number): Promise<void>;
     move?(x: number, y: number): Promise<void>;
     down?(options: PointerPress): Promise<void>;
@@ -143,6 +143,15 @@ export async function applyBrowserInput(
   } else if (params.kind === "click") {
     const { x, y } = position(params, viewport, "Invalid click position");
     await page.mouse.click(x, y);
+  } else if (params.kind === "doubleClick" || params.kind === "rightClick") {
+    const { x, y } = position(params, viewport, "Invalid click position");
+    if (params.kind === "doubleClick") await page.mouse.click(x, y, { clickCount: 2 });
+    else await page.mouse.click(x, y, { button: "right" });
+  } else if (params.kind === "hover") {
+    const { x, y } = position(params, viewport, "Invalid hover position");
+    if (!page.mouse.move) throw new Error("Pointer input is unavailable on this host browser");
+    await page.mouse.move(x, y);
+    return cursorAt(page, x, y);
   } else if (params.kind === "pointer") {
     const { x, y } = position(params, viewport, "Invalid pointer position");
     const button = params.button ?? "left";

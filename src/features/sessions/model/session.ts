@@ -28,6 +28,7 @@ import { applySessionDefaults, providerSessionDefaults } from "./providerSession
 import { HARNESSES, HARNESS_LABEL, HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
 import type { HarnessId } from "../../../shared/model/harnessIdentity";
 import type { InterjectionMeta } from "../../../shared/model/interjection";
+import type { PullRequestWakeNotification } from "../../../shared/model/host-contracts/pull-requests";
 
 export { HARNESSES, HARNESS_LABEL, HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
 export type { HarnessId } from "../../../shared/model/harnessIdentity";
@@ -447,6 +448,11 @@ export type SessionMessageAuthor =
       name: string;
       reason: string;
       operationId?: string;
+      /**
+       * A pull request watch wake (`reason: "pr-watch"`): what each watched pull request did.
+       * Transcript blocks only; a queue row never carries it. Read it with `readPrWatchWake`.
+       */
+      pullRequests?: PullRequestWakeNotification[];
     };
 export type AssistantSessionManagement = {
   assistant: true;

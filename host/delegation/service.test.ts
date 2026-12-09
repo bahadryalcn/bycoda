@@ -1349,6 +1349,27 @@ describe("recursion and caller checks", () => {
     ]);
   });
 
+  it("reads a child's MCP delegation from its run record even without the settings marker", async () => {
+    setup({ subagents: [codexFive], advisor: codexSix });
+    const childId = String((await delegate("mcp-child")).sessionId);
+    const advisorId = String((await consult("mcp-advisor")).sessionId);
+    for (const id of [childId, advisorId])
+      delete (host.entries.get(id)!.session.modelSettings as Record<string, string>)[
+        DELEGATION_PARENT_KEY
+      ];
+    expect(await delegation.mcpDelegation(childId)).toEqual({
+      kind: "subagent",
+      parentSessionId: "parent",
+      readOnly: false,
+    });
+    expect(await delegation.mcpDelegation(advisorId)).toEqual({
+      kind: "advisor",
+      parentSessionId: "parent",
+      readOnly: true,
+    });
+    expect(await delegation.mcpDelegation("parent")).toBeUndefined();
+  });
+
   it("keeps an advisor from starting agents runs", async () => {
     setup({ subagents: [codexFive], advisor: codexSix });
     const advisor = await consult("adv-1");

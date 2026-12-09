@@ -14,6 +14,10 @@ import type { ConversationToolsBridge } from "../../core/conversationToolsBridge
 
 const bridge = vi.hoisted(() => vi.fn<() => Promise<ConversationToolsBridge | null>>());
 const acpSend = vi.hoisted(() => vi.fn());
+/** The Host's `harness_hub_tool_scope` answer; no other provider command reaches it here. */
+const providerCommand = vi.hoisted(() =>
+  vi.fn(async (_command: string, _args: Record<string, unknown>): Promise<unknown> => undefined),
+);
 vi.mock("../../core/conversationToolsBridge", async (read) => ({
   ...(await read<typeof import("../../core/conversationToolsBridge")>()),
   conversationToolsBridge: bridge,
@@ -174,6 +178,7 @@ vi.mock("../../core/child", () =>
           : "http://127.0.0.1:4096",
     harnessHttp,
     captureHostHarnessHttp,
+    invokeProviderCommand: providerCommand,
     killChild,
     openHarnessSse: async () => undefined,
     resolveOpenCodeBinary: async () => ({ path: "/fake/opencode" }),
@@ -2138,6 +2143,76 @@ describe("OpenCode child permission routing", () => {
       ["/permission/permission_b/reply", { reply: "reject" }],
       ["/permission/permission_a/reply", { reply: "once" }],
     ]);
+  });
+
+  it("lets the Host's approval stand in for a wired Hub tool OpenCode names `<server>_<tool>`", async () => {
+    providerCommand.mockClear();
+    providerCommand.mockImplementation(async (_command, args) =>
+      args.toolName === "my_server_search" ? "host" : undefined,
+    );
+    const ask = (id: string, permission: string) =>
+      onSseEvent?.({
+        type: "permission.asked",
+        properties: {
+          id,
+          sessionID: "session_1",
+          permission,
+          patterns: ["*"],
+          metadata: {},
+          tool: { messageID: "message_hub", callID: `call_${id}` },
+        },
+      });
+    try {
+      const events: HarnessEvent[] = [];
+      const { done } = await startTurn(events);
+      ask("hub_tool", "my_server_search");
+      await waitFor(
+        () =>
+          harnessHttp.mock.calls.some(
+            ([input]) => new URL(input.url).pathname === "/permission/hub_tool/reply",
+          ),
+        "Host-gated reply",
+      );
+      expect(providerCommand).toHaveBeenCalledWith("harness_hub_tool_scope", {
+        sessionId: expect.any(String),
+        toolName: "my_server_search",
+        naming: "opencode",
+      });
+      expect(events.some((event) => event.type === "approval.requested")).toBe(false);
+
+      // The Host does not claim it (the owner's own server): OpenCode's prompt stays.
+      ask("own_tool", "my_server_admin_reset");
+      // A built-in permission never asks the Host, even when a wired key could prefix it.
+      askPermission("session_1", "builtin");
+      await waitFor(
+        () => events.filter((event) => event.type === "approval.requested").length >= 2,
+        "both prompts",
+      );
+      expect(providerCommand).not.toHaveBeenCalledWith(
+        "harness_hub_tool_scope",
+        expect.objectContaining({ toolName: "external_directory" }),
+      );
+      for (const approval of events.filter((event) => event.type === "approval.requested"))
+        respondOpenCodeApproval("opencode-live", approval.requestId, "deny", approval.occurrenceId);
+      idle();
+      await done;
+      const replies = harnessHttp.mock.calls.filter(([input]) =>
+        input.url.includes("/permission/"),
+      );
+      expect(replies).toHaveLength(3);
+      expect(
+        replies.map(([input]) => [new URL(input.url).pathname, JSON.parse(input.body!)]),
+      ).toEqual(
+        expect.arrayContaining([
+          ["/permission/hub_tool/reply", { reply: "once" }],
+          ["/permission/own_tool/reply", { reply: "reject" }],
+          ["/permission/builtin/reply", { reply: "reject" }],
+        ]),
+      );
+    } finally {
+      providerCommand.mockReset();
+      providerCommand.mockImplementation(async () => undefined);
+    }
   });
 
   it("surfaces ancestry lookup errors instead of silently losing requests", async () => {

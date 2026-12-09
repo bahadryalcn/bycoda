@@ -36,7 +36,10 @@ export type NotificationHistoryEntry = {
   sessionId: string;
   /** Project of the conversation; empty for entries with a background `target`. */
   cwd: string;
-  /** `background:tasks|automations|summary|account|assistant`; absent for conversations. */
+  /**
+   * `background:tasks|automations|summary|account|assistant`, or what a click opens beside a
+   * conversation (a pull request wake); absent for other conversation rows.
+   */
   target?: string;
   title: string;
   /** Absent in entries stored before the provider was recorded. */

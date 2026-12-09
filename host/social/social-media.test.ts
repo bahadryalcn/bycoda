@@ -195,6 +195,41 @@ describe("Owner-only host video ingestion", () => {
     clock += 9 * minute;
     await expect(uploads.call("owner", { mode: "status", uploadId })).rejects.toThrow("expired");
   });
+  // #1860: pipelined chunks arrive out of order and still commit in offset order.
+  it("commits chunks that arrive ahead of the committed offset in order", async () => {
+    const s = await fixture();
+    const { uploadId } = await s.uploads.call("owner", { mode: "begin", size: bytes.length });
+    const send = (from: number, to: number) =>
+      s.uploads.call("owner", {
+        mode: "chunk",
+        uploadId,
+        offset: from,
+        base64: bytes.subarray(from, to).toString("base64"),
+      });
+    const last = send(12, 16);
+    const middle = send(4, 12);
+    await expect(s.uploads.call("owner", { mode: "status", uploadId })).resolves.toMatchObject({
+      offset: 0,
+    });
+    await send(0, 4);
+    await expect(Promise.all([middle, last])).resolves.toHaveLength(2);
+    await s.uploads.call("owner", { mode: "finish", uploadId });
+    expect(await readFile(join(s.directory, "media", uploadId))).toEqual(bytes);
+  });
+  it("refuses cancel while chunks are in flight and rejects chunks too far ahead", async () => {
+    const s = await fixture();
+    const size = 10 * 1024 * 1024;
+    const { uploadId } = await s.uploads.call("owner", { mode: "begin", size }, true);
+    const piece = Buffer.alloc(1, 1).toString("base64");
+    const parked = s.uploads.call("owner", { mode: "chunk", uploadId, offset: 1, base64: piece });
+    await expect(s.uploads.call("owner", { mode: "cancel", uploadId })).rejects.toThrow("busy");
+    await expect(
+      s.uploads.call("owner", { mode: "chunk", uploadId, offset: 9 * 1024 * 1024, base64: piece }),
+    ).rejects.toThrow("sequential");
+    await s.uploads.call("owner", { mode: "chunk", uploadId, offset: 0, base64: piece });
+    await parked;
+    await s.uploads.call("owner", { mode: "cancel", uploadId });
+  });
   // #1860: a 60 GiB YouTube upload was expired at 4 hours although `begin` accepted it.
   it("gives a large upload a lifetime that scales with its declared size", async () => {
     const { directory } = await fixture();

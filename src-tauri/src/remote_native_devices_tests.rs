@@ -1,5 +1,5 @@
 use super::*;
-use crate::host_ws::tests::{accept, descriptor, hello, http_chunk, next, result, Server};
+use crate::host_ws::tests::{accept, descriptor, hello, next, result, serve_bulk, Server};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -354,15 +354,7 @@ fn real_bulk_stays_charged_through_final_use_and_both_original_callers_fence_dis
         hello(&mut target, &["devices.capture"], "host.1").await;
         let request = next(&mut target).await;
         result(&mut target, &request, json!({"$bulk":descriptor(&data)})).await;
-        for offset in (0..data.len()).step_by(65536) {
-            let (stream, _) = listener.accept().await.unwrap();
-            let data = data.clone();
-            tokio::task::spawn_blocking(move || {
-                http_chunk(stream.into_std().unwrap(), &data, offset, None, None)
-            })
-            .await
-            .unwrap();
-        }
+        serve_bulk(&listener, &data, 0).await;
         tokio::task::spawn_blocking(move || finished.recv_timeout(Duration::from_secs(3)).unwrap())
             .await
             .unwrap();
@@ -690,15 +682,7 @@ fn original_grant_expiry_after_decoded_preview_bulk_only_forwards_unknown_to_iss
         assert_eq!(request["method"], "devices.preview");
         assert_eq!(request["params"]["requestId"], "original-preview");
         result(&mut target, &request, json!({"$bulk":descriptor(&data)})).await;
-        for offset in (0..data.len()).step_by(65536) {
-            let (stream, _) = listener.accept().await.unwrap();
-            let data = data.clone();
-            tokio::task::spawn_blocking(move || {
-                http_chunk(stream.into_std().unwrap(), &data, offset, None, None)
-            })
-            .await
-            .unwrap();
-        }
+        serve_bulk(&listener, &data, 0).await;
         let finish = next(&mut issuer).await;
         assert_eq!(
             finish["method"],

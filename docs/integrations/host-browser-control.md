@@ -93,6 +93,66 @@ so pages opened in it are visible to other authorized devices. Live frames are
 JPEG pictures over the existing authenticated RPC, not a video stream or an
 automatic agent browser automation protocol.
 
+## Agent browser tools
+
+Agent conversations drive the shared browser through `browser.*` tools. Every call is
+scoped to the conversation's own browser; mutations use its 30-second lease and the
+one-operation gate, and page content is always untrusted data. Hosts advertise the
+additions as `browser.input.v2`, `browser.dialog.v1`, `browser.wait.v1`,
+`browser.appearance.v1`, `browser.evaluate.v1` and `browser.settings.v1`.
+
+- **`browser.input`** takes a `ref` from `browser.read` (or `x`/`y` for pointer kinds)
+  and these kinds: `click`, `hover`, `doubleClick`, `rightClick`, `scroll`, `text`, `key`,
+  `select` (a native `<select>`, `values` are option values or labels, 1 to 20; the
+  result returns `selected`), `check` (`checked` true or false), `upload` and `drag`
+  (`ref` to `targetRef`). Refs are revalidated as before. `browser.read` also lists
+  hidden `input[type=file]` elements, with `inputType: "file"`.
+- **Upload** is for agent conversations only. The Host refuses it from the owner RPC,
+  Rooms and voice (`BROWSER_AGENT_ONLY`). The root is the session's own execution
+  folder (its worktree), chosen by the Host and never by the caller. Each of up to 10
+  absolute paths must resolve, symlinks followed, to a regular file inside that root,
+  and all files together are at most 50 MiB. Otherwise the call fails with
+  `BROWSER_UPLOAD_PATH`. The Host opens the files itself and gives the page their
+  contents, never a path.
+- **Dialogs.** Chromium holds an `alert`, `confirm` or `prompt` only when the lease
+  holder can answer it: an agent conversation, a Room assistant, or a panel whose
+  `browser.claim` passed `dialogs: true` (the desktop panel does so when the Host
+  advertises `browser.dialog.v1`). Any other dialog is dismissed at once, as before, and
+  `beforeunload` is always accepted. A held dialog appears as `dialog: {id, type,
+  message, defaultValue?}` in status, read and frame results, and in the result of an
+  action that opened it; an operation in flight returns at once instead of hanging.
+  Answer with `browser.dialog {leaseId, dialogId, accept, promptText?}`. While it is
+  open the page is blocked, and `browser.input`, `browser.read`, `browser.open`,
+  `browser.resize` and `browser.evaluate` refuse with `BROWSER_DIALOG_PENDING`;
+  `browser.frame` returns the last picture plus the dialog. An unanswered dialog is
+  dismissed after 120 seconds, on release or on a claim that cannot answer, and when the
+  page closes. The desktop panel shows a dialog bar with the message, a text field for
+  `prompt` and Accept and Dismiss.
+- **`browser.wait`** `{text?, ref?, urlIncludes?, timeoutMs?}` waits until every given
+  condition holds (default 10 s, at most 30 s). It needs no lease, runs outside the
+  operation gate so input is not held behind it, and returns `{matched: true, url,
+  title}` or fails with `BROWSER_WAIT_TIMEOUT` naming the unmet conditions. It is
+  refused during element selection. If a dialog opens it returns `matched: false` with
+  the dialog.
+- **`browser.appearance`** `{leaseId, colorScheme}` sets `prefers-color-scheme` to
+  `light`, `dark` or `system`. The value, reported as `colorScheme` in status, stays
+  through navigation until changed or until the browser page is closed. The desktop
+  panel offers it as **Page appearance** in the viewport menu.
+- **`browser.evaluate`** `{leaseId, expression, awaitPromise?}` runs one JavaScript
+  expression (up to 16,000 characters) in the page and returns its JSON value, capped at
+  64 KiB with `truncated: true`. It is for agent conversations only, never the owner
+  RPC, Rooms or voice. Gates, in order: the owner switch **Agents can run page scripts**
+  in Settings > Tools > Browser must be on (stored with the browser profile settings,
+  off by default; only the owner can change it through `browser.profiles.update`
+  `setAgentScripts`), or the call fails with `BROWSER_SCRIPTS_OFF`; the page must be
+  open in the isolated profile, whatever its address, or it fails with
+  `BROWSER_SCRIPTS_PROFILE`, so a script never sees imported cookies or sign-ins. A
+  script that runs past 15 seconds cannot be cancelled: the Host disposes the page,
+  recreates a blank one and fails with `BROWSER_SCRIPT_TIMEOUT`. Annotation tools still
+  run no scripts.
+
+The default recording rate is 10 frames per second (it was 4); recordings stay WebM.
+
 ## Select an element for a conversation
 
 The terminal area's Host browser tool offers **Select element and add to composer**
