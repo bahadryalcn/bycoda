@@ -41813,6 +41813,12 @@
                 "properties": {
                   "aliasTarget": { "type": "string" },
                   "contextWindow": { "type": "number" },
+                  "fastVariant": {
+                    "additionalProperties": false,
+                    "properties": { "id": { "type": "string" }, "nativeId": { "type": "string" } },
+                    "required": ["id", "nativeId"],
+                    "type": "object"
+                  },
                   "free": { "type": "boolean" },
                   "harness": {
                     "enum": [
@@ -114194,5 +114200,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "8921785c2245d86c4e9a3d38ce12c8ccf5ccf41e519d1e40decffada885e6ffb"
+  "schemaHash": "3402b4e4be7f5d2e18ee21556c6bb73b16884a3803c647d48ad0e29de83f4e97"
 }

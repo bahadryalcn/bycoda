@@ -144,6 +144,11 @@ export function createProjectsRuntime(
         dependencies.startWorkspaceActivity(cwd, "mutation", "workspace-command"),
     },
   );
+  const resolveModelCatalogCwd = async (projectId: unknown): Promise<string> => {
+    if (typeof projectId !== "string" || !projectId.trim()) return homedir();
+    const project = await dependencies.engine.store.findProject(projectId);
+    return project?.cwd ?? homedir();
+  };
   const models = async (
     projectId?: unknown,
     progressive = false,
@@ -151,9 +156,7 @@ export function createProjectsRuntime(
     options?: ModelCatalogReadOptions,
   ): Promise<HostModelCatalog> => {
     const catalog = await catalogs.read(
-      typeof projectId === "string"
-        ? (await dependencies.engine.store.project(projectId)).cwd
-        : homedir(),
+      await resolveModelCatalogCwd(projectId),
       progressive,
       force,
       options,

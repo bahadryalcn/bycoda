@@ -1831,16 +1831,20 @@ export class HostStore {
       );
     });
   }
-  async project(id: string): Promise<HostProject> {
+  async findProject(id: string): Promise<HostProject | undefined> {
     return this.db.readScope(async () => {
       // The reserved row exists for the foreign key; project, Git and path features
       // all resolve through here and must never see it.
       const row = isProjectlessScope(id)
         ? undefined
         : await this.db.prepare("SELECT * FROM projects WHERE id=?").get(id);
-      if (!row) throw new Error("Project is not registered on this machine");
-      return row as unknown as HostProject;
+      return row as unknown as HostProject | undefined;
     });
+  }
+  async project(id: string): Promise<HostProject> {
+    const row = await this.findProject(id);
+    if (!row) throw new Error("Project is not registered on this machine");
+    return row;
   }
   async projects(): Promise<HostProject[]> {
     return this.db.readScope(async () => {

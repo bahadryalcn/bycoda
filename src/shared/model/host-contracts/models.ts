@@ -6,7 +6,18 @@ export const ModelsListParamsSchema = z.strictObject({
   progressive: z.boolean().optional(),
   refresh: z.boolean().optional(),
 });
-const choice = z.strictObject({ value: z.string(), label: z.string() });
+export const CatalogModelSettingChoiceSchema = z.strictObject({
+  value: z.string(),
+  label: z.string(),
+});
+export const CatalogModelSettingSchema = z.strictObject({
+  id: z.string(),
+  label: z.string(),
+  kind: z.enum(["select", "toggle"]),
+  value: z.string(),
+  options: z.array(CatalogModelSettingChoiceSchema),
+  description: z.string().optional(),
+});
 export const CatalogModelSchema = z.strictObject({
   id: z.string(),
   name: z.string(),
@@ -15,18 +26,8 @@ export const CatalogModelSchema = z.strictObject({
   nativeId: z.string().optional(),
   aliasTarget: z.string().optional(),
   provider: z.strictObject({ id: z.string(), name: z.string() }).optional(),
-  settings: z
-    .array(
-      z.strictObject({
-        id: z.string(),
-        label: z.string(),
-        kind: z.enum(["select", "toggle"]),
-        value: z.string(),
-        options: z.array(choice),
-        description: z.string().optional(),
-      }),
-    )
-    .optional(),
+  settings: z.array(CatalogModelSettingSchema).optional(),
+  fastVariant: z.strictObject({ id: z.string(), nativeId: z.string() }).optional(),
   contextWindow: z.number().optional(),
   free: z.boolean().optional(),
 });
