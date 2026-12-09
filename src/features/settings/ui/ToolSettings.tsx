@@ -6,11 +6,18 @@ import {
   validBrowserViewportDimension,
 } from "../../../shared/lib/browserViewport";
 import { isTauri } from "@tauri-apps/api/core";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { StatusBadge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
-import { AppWindow, ArrowDownCircle, Globe, RefreshCw, Terminal } from "../../../shared/ui/icons";
+import { AppWindow, Globe, RefreshCw, Terminal } from "../../../shared/ui/icons";
 import { errorText } from "../../../shared/lib/errors";
 import { toolSettingsTabForAnchor, type ToolSettingsTab } from "../model/toolSettingsSections";
 import {
@@ -44,9 +51,11 @@ import {
 } from "../../../shared/model/host-contracts/native-devices";
 import {
   checkHostBykitUpdate,
+  getHostBykitSnapshot,
   installHostBykitUpdate,
   loadHostBykitStatus,
   saveHostBykitAutoUpdate,
+  subscribeHostBykit,
   type HostBykitPlatform,
   type HostBykitSource,
   type HostBykitStatus,
@@ -704,6 +713,11 @@ type BykitUpdateNotice =
 export function BykitSettingsPage() {
   useLocale();
   const tauri = isTauri();
+  const shared = useSyncExternalStore(
+    subscribeHostBykit,
+    getHostBykitSnapshot,
+    getHostBykitSnapshot,
+  );
   const [readiness, setReadiness] = useState<BykitReadiness>(() =>
     tauri ? { state: "loading" } : { state: "unknown" },
   );
@@ -731,9 +745,13 @@ export function BykitSettingsPage() {
     };
   }, [tauri]);
 
-  const status = readiness.state === "ready" ? readiness.status : null;
-  const isUpdating = updating || status?.updating === true;
-  const isChecking = checkingUpdates || status?.checking === true;
+  const effectiveReadiness: BykitReadiness =
+    readiness.state === "ready" && shared.status
+      ? { state: "ready", status: shared.status }
+      : readiness;
+  const status = effectiveReadiness.state === "ready" ? effectiveReadiness.status : null;
+  const isUpdating = updating || shared.updating || status?.updating === true;
+  const isChecking = checkingUpdates || shared.checking || status?.checking === true;
   const busy = isChecking || isUpdating;
   const canManageUpdates = tauri && status !== null;
   const hasUpdateAction = Boolean(
@@ -818,9 +836,9 @@ export function BykitSettingsPage() {
       .finally(() => setSavingAutoUpdate(false));
   };
 
-  const { badge, description: statusDescription } = bykitReadinessView(readiness, {
-    checkingUpdates,
-    updating,
+  const { badge, description: statusDescription } = bykitReadinessView(effectiveReadiness, {
+    checkingUpdates: isChecking,
+    updating: isUpdating,
     hasUpdateAction,
     hasCheckAction: canManageUpdates,
   });
@@ -851,10 +869,6 @@ export function BykitSettingsPage() {
       </SettingsFeedback>
     ) : notice?.kind === "current" ? (
       <SettingsFeedback state="success">{t("Up to date")}</SettingsFeedback>
-    ) : status?.autoUpdate === false && status.updateAvailable && status.latestVersion && !busy ? (
-      <SettingsFeedback state="info">
-        {t("bykit v{p0} is available. Automatic updates are off.", { p0: status.latestVersion })}
-      </SettingsFeedback>
     ) : undefined;
 
   return (
@@ -885,10 +899,9 @@ export function BykitSettingsPage() {
               loading={isUpdating}
               loadingLabel={t("Updating…")}
               disabled={busy}
-              startIcon={<ArrowDownCircle className="icon-sm" strokeWidth={1.75} aria-hidden />}
               onClick={onInstallUpdate}
             >
-              {t("Update to {p0}", { p0: `v${status.latestVersion}` })}
+              {t("Update")}
             </Button>
           ) : null}
           {canManageUpdates ? (
@@ -896,13 +909,15 @@ export function BykitSettingsPage() {
               type="button"
               size="sm"
               variant="ghost"
+              iconOnly
+              label={t("Check for updates")}
+              tooltip={t("Check for updates")}
               loading={isChecking && !isUpdating}
               loadingLabel={t("Checking…")}
               disabled={busy}
-              startIcon={<RefreshCw className="icon-sm" strokeWidth={1.75} aria-hidden />}
               onClick={onCheckUpdates}
             >
-              {t("Check for updates")}
+              <RefreshCw className="icon-sm" strokeWidth={1.75} aria-hidden />
             </Button>
           ) : null}
         </div>

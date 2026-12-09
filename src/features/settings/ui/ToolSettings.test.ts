@@ -19,11 +19,15 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   isTauri: () => mockBykit.isTauri(),
 }));
 
+const emptyBykitSnapshot = { status: null, checking: false, updating: false };
+
 vi.mock("../model/hostBykitStatus", () => ({
   loadHostBykitStatus: () => mockBykit.loadHostBykitStatus(),
   checkHostBykitUpdate: () => mockBykit.checkHostBykitUpdate(),
   installHostBykitUpdate: () => mockBykit.installHostBykitUpdate(),
   saveHostBykitAutoUpdate: (enabled: boolean) => mockBykit.saveHostBykitAutoUpdate(enabled),
+  getHostBykitSnapshot: () => emptyBykitSnapshot,
+  subscribeHostBykit: () => () => {},
 }));
 import {
   SettingsPageResetRegistry,
@@ -586,8 +590,9 @@ it("supports checking for updates, installing an update, and toggling auto-updat
     const statusRow = () => container.querySelector('[data-setting-id="bykit-status"]')!;
     const autoRow = () => container.querySelector('[data-setting-id="bykit-auto-update"]')!;
     const buttonByText = (label: string) =>
-      [...statusRow().querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-        button.textContent?.includes(label),
+      [...statusRow().querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) =>
+          button.textContent?.trim() === label || button.getAttribute("aria-label") === label,
       );
     const autoToggle = () =>
       autoRow().querySelector<HTMLButtonElement>(
@@ -620,7 +625,7 @@ it("supports checking for updates, installing an update, and toggling auto-updat
     expect(mockBykit.saveHostBykitAutoUpdate).toHaveBeenCalledWith(false);
     expect(autoToggle().getAttribute("aria-checked")).toBe("false");
 
-    // Manual update check finds v0.4.9 and surfaces the notice + Update button.
+    // Manual update check finds v0.4.9 and surfaces a single concise badge + Update button without repeating the version.
     mockBykit.checkHostBykitUpdate.mockResolvedValueOnce({
       available: true,
       enabled: true,
@@ -641,14 +646,13 @@ it("supports checking for updates, installing an update, and toggling auto-updat
     expect(statusRow().querySelector('[data-status="warning"]')?.textContent).toBe(
       "v0.4.6 → v0.4.9",
     );
-    expect(statusRow().textContent).toContain(
-      "bykit v0.4.9 is available. Automatic updates are off.",
-    );
-    expect(buttonByText("Update to v0.4.9")).toBeDefined();
+    expect(statusRow().textContent).not.toContain("Automatic updates are off");
+    expect((statusRow().textContent ?? "").match(/0\.4\.9/g)).toHaveLength(1);
+    expect(buttonByText("Update")).toBeDefined();
 
     // A failed install shows error feedback with a retry action.
     mockBykit.installHostBykitUpdate.mockRejectedValueOnce(new Error("checksum mismatch"));
-    await act(async () => buttonByText("Update to v0.4.9")!.click());
+    await act(async () => buttonByText("Update")!.click());
     expect(statusRow().textContent).toContain("Could not update bykit.");
 
     // Retrying install succeeds and updates the badge + success message.
@@ -671,7 +675,7 @@ it("supports checking for updates, installing an update, and toggling auto-updat
     expect(mockBykit.installHostBykitUpdate).toHaveBeenCalledTimes(2);
     expect(statusRow().querySelector('[data-status="done"]')?.textContent).toBe("Ready · v0.4.9");
     expect(statusRow().textContent).toContain("Updated bykit to v0.4.9.");
-    expect(buttonByText("Update to v0.4.9")).toBeUndefined();
+    expect(buttonByText("Update")).toBeUndefined();
 
     // Checking when already current shows "Up to date".
     mockBykit.checkHostBykitUpdate.mockResolvedValueOnce({
@@ -735,12 +739,13 @@ it("keeps updating and checking progress inside the active button instead of dup
     await act(async () => root.render(createElement(BykitSettingsPage)));
     const statusRow = () => container.querySelector('[data-setting-id="bykit-status"]')!;
     const buttonByText = (label: string) =>
-      [...statusRow().querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-        button.textContent?.includes(label),
+      [...statusRow().querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) =>
+          button.textContent?.trim() === label || button.getAttribute("aria-label") === label,
       );
 
     // Clicking Update shows progress on the Update button only, with no sibling Updating… badge.
-    await act(async () => buttonByText("Update to v0.4.9")!.click());
+    await act(async () => buttonByText("Update")!.click());
     expect(statusRow().querySelector('[data-status="running"]')).toBeNull();
     expect(statusRow().querySelector('button[aria-busy="true"]')?.textContent).toContain(
       "Updating…",
@@ -767,9 +772,7 @@ it("keeps updating and checking progress inside the active button instead of dup
     // Clicking Check for updates shows progress on the Check button only, with no sibling Checking badge.
     await act(async () => buttonByText("Check for updates")!.click());
     expect(statusRow().querySelector('[data-status="running"]')).toBeNull();
-    expect(statusRow().querySelector('button[aria-busy="true"]')?.textContent).toContain(
-      "Checking…",
-    );
+    expect(statusRow().querySelector('button[aria-busy="true"]')).not.toBeNull();
 
     await act(async () => {
       resolveCheck({

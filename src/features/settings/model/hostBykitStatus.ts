@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { createStore } from "../../../shared/lib/store";
 import { remoteRequest } from "../../connections/public/connections";
 import type { RemoteMachine } from "../../connections";
 
@@ -20,6 +21,33 @@ export interface HostBykitStatus {
   updating?: boolean;
   updateError?: string | null;
   checkedAt?: number | null;
+}
+
+export interface HostBykitStoreSnapshot {
+  status: HostBykitStatus | null;
+  checking: boolean;
+  updating: boolean;
+}
+
+let storeSnapshot: HostBykitStoreSnapshot = {
+  status: null,
+  checking: false,
+  updating: false,
+};
+const storeListeners = createStore();
+let inflightInstall: Promise<HostBykitStatus | null> | null = null;
+
+function patchStore(patch: Partial<HostBykitStoreSnapshot>) {
+  storeSnapshot = { ...storeSnapshot, ...patch };
+  storeListeners.notify();
+}
+
+export function getHostBykitSnapshot(): HostBykitStoreSnapshot {
+  return storeSnapshot;
+}
+
+export function subscribeHostBykit(listener: () => void): () => void {
+  return storeListeners.subscribe(listener);
 }
 
 function isHostBykitSource(value: unknown): value is HostBykitSource {
@@ -91,21 +119,43 @@ export async function loadHostBykitStatus(): Promise<HostBykitStatus | null> {
   const response = await remoteRequest<unknown>(machine.id, "host.settings.get", {
     includeUsage: false,
   });
-  return parseHostBykitStatus(response);
+  const parsed = parseHostBykitStatus(response);
+  if (parsed) patchStore({ status: parsed });
+  return parsed;
 }
 
 /** Checks GitHub for a newer bykit release on this computer's Host without downloading it. */
 export async function checkHostBykitUpdate(): Promise<HostBykitStatus | null> {
-  const machine = await localHost();
-  const response = await remoteRequest<unknown>(machine.id, "bykit.update.check", {});
-  return parseHostBykitStatus(response);
+  patchStore({ checking: true });
+  try {
+    const machine = await localHost();
+    const response = await remoteRequest<unknown>(machine.id, "bykit.update.check", {});
+    const parsed = parseHostBykitStatus(response);
+    if (parsed) patchStore({ status: parsed });
+    return parsed;
+  } finally {
+    patchStore({ checking: false });
+  }
 }
 
 /** Downloads, verifies SHA-256, and installs the latest bykit release on this computer's Host. */
-export async function installHostBykitUpdate(): Promise<HostBykitStatus | null> {
-  const machine = await localHost();
-  const response = await remoteRequest<unknown>(machine.id, "bykit.update.install", {});
-  return parseHostBykitStatus(response);
+export function installHostBykitUpdate(): Promise<HostBykitStatus | null> {
+  if (inflightInstall) return inflightInstall;
+  patchStore({ updating: true });
+  const run = (async () => {
+    try {
+      const machine = await localHost();
+      const response = await remoteRequest<unknown>(machine.id, "bykit.update.install", {});
+      const parsed = parseHostBykitStatus(response);
+      if (parsed) patchStore({ status: parsed });
+      return parsed;
+    } finally {
+      inflightInstall = null;
+      patchStore({ updating: false });
+    }
+  })();
+  inflightInstall = run;
+  return run;
 }
 
 /** Persists the Host's automatic bykit update policy and returns the refreshed status. */
@@ -118,5 +168,7 @@ export async function saveHostBykitAutoUpdate(enabled: boolean): Promise<HostByk
     false,
     true,
   );
-  return parseHostBykitStatus(response);
+  const parsed = parseHostBykitStatus(response);
+  if (parsed) patchStore({ status: parsed });
+  return parsed;
 }
