@@ -1,4 +1,5 @@
 import type { HostSessionSummary } from "../../src/features/connections/model/protocol";
+import { PROJECTLESS_PROJECT_ID } from "../../src/shared/model/host-contracts/projectless-sessions";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 
 /**
@@ -17,6 +18,14 @@ type Options = {
   now?: () => number;
   safetyMs?: number;
 };
+
+/** Registered projects plus the projectless scope: chats without a project notify phones too. */
+export function pushInventoryScopes(registeredProjectIds: readonly string[]): string[] {
+  return [
+    PROJECTLESS_PROJECT_ID,
+    ...registeredProjectIds.filter((id) => id !== PROJECTLESS_PROJECT_ID),
+  ];
+}
 
 /**
  * Every top-level conversation on this Host for the push scan. The scan runs on a short timer, but

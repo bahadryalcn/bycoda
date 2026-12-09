@@ -3,7 +3,7 @@ import { ApprovalStore } from "../approvals/approval-store";
 import { AssistantPushLedger, withoutHeardFollowedWork } from "../push/push-assistant";
 import { createSocialPushSource, SocialPushLedger } from "../push/push-social";
 import { PushNotifications } from "../push/push-service";
-import { createPushSessionInventory } from "../push/push-session-inventory";
+import { createPushSessionInventory, pushInventoryScopes } from "../push/push-session-inventory";
 import { PushDeviceStore } from "../push/push-store";
 import { tickAssistantTelegram } from "../push/push-telegram";
 import type { SocialAccount } from "../../src/features/social/model/social";
@@ -36,7 +36,9 @@ export function createPushRuntime(
   // Project lists are re-read only after a store change or the safety interval.
   const sessionInventory = createPushSessionInventory({
     projectIds: async () =>
-      (await dependencies.engine.store.projects()).map((project) => project.id),
+      pushInventoryScopes(
+        (await dependencies.engine.store.projects()).map((project) => project.id),
+      ),
     list: async (projectId) => (await dependencies.projectSessionList(projectId)).list,
     watch: (changed) => dependencies.engine.store.subscribeChanges(changed),
   });
