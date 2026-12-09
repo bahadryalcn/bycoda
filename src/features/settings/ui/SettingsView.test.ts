@@ -810,12 +810,9 @@ describe("settings pages", () => {
     await render("worktrees", { embedded: true, onClose, onToggleMaximize });
     expect(container.querySelector(".bycoda-settings-titlebar")).toBeNull();
     expect(container.querySelector('[aria-label="Back to workspace"]')).toBeNull();
-    // Wide sections opt into the wide track while ordinary preference pages stay bounded.
-    expect(
-      container
-        .querySelector("[data-settings-presentation]")
-        ?.getAttribute("data-settings-presentation"),
-    ).toBe("wide");
+    // Every section shares one unified column width: no per-page presentation attribute.
+    expect(container.querySelector("[data-settings-presentation]")).toBeNull();
+    expect(container.querySelector("[data-settings-full]")).toBeNull();
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     });
@@ -859,6 +856,14 @@ describe("settings pages", () => {
       container.querySelector("[data-app-settings]")?.hasAttribute("data-settings-maximized"),
     ).toBe(true);
     expect(container.querySelector('button[aria-label="Restore size"]')).not.toBeNull();
+  });
+
+  it("mounts skills inside the unified settings column without presentation overrides", async () => {
+    await render("skills", { embedded: true, onToggleMaximize: vi.fn() });
+    expect(container.querySelector("[data-settings-presentation]")).toBeNull();
+    expect(container.querySelector("[data-settings-full]")).toBeNull();
+    const workspace = container.querySelector('[data-settings-section="skills"]');
+    expect(workspace?.classList.contains("bycoda-settings-workspace")).toBe(true);
   });
 
   it.each(["row", "column"])(

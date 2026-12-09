@@ -1701,11 +1701,7 @@ export function settingsSectionDescription(id: SettingsSectionId): string {
   );
 }
 
-export {
-  AUTOMATIC_SAVE_SECTIONS,
-  settingsSectionPresentation,
-  type SettingsPresentation,
-} from "./settingsPageMetadata";
+export { AUTOMATIC_SAVE_SECTIONS } from "./settingsPageMetadata";
 
 export function loadSettingsSection(): SettingsSectionId {
   try {

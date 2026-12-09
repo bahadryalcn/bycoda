@@ -234,7 +234,7 @@
       "shared-internal-selector": 1
     },
     "src/features/settings/ui/BycodaSettings.css": {
-      "shared-internal-selector": 6
+      "shared-internal-selector": 4
     },
     "src/features/settings/ui/ChatSettings.css": {
       "feature-typography": 1

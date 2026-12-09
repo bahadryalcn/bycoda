@@ -1,17 +1,13 @@
 /* Shared settings frame: one header row, one shared content column, open topics.
    Pages compose Group / Row from src/shared/ui/settings and never reskin them. */
 .bycoda-settings-workbench {
-  /* Bounded form pages use a comfortable reading column (54rem); wide collections/tables use 76rem;
-     maximized widens both proportionally. Controls keep their natural sizes inside the column. */
-  --settings-column: 54rem;
-  --settings-column-maximized: 68rem;
+  /* One shared column for every settings section (preferences, collections, tables and list/detail
+     libraries); no page opts into another width. Maximizing widens it for every page alike. */
+  --settings-column: 76rem;
+  --settings-column-maximized: 92rem;
   --settings-group-gap: 28px;
   container-type: inline-size;
   container-name: settings-workbench;
-}
-.bycoda-settings-workbench[data-settings-presentation="wide"] {
-  --settings-column: 76rem;
-  --settings-column-maximized: 92rem;
 }
 .settings-page-bar,
 .bycoda-settings-form {
@@ -154,16 +150,18 @@
   --settings-column: var(--settings-column-maximized);
 }
 
-/* A list/detail library owns the whole panel; its header row spans the same edges as the library. */
-.bycoda-settings-panel[data-settings-full] > .settings-page-bar > .settings-page-bar-inner {
-  max-inline-size: none;
-  margin-inline: 0;
-  padding-inline-start: 16px;
-}
-.bycoda-settings-panel[data-settings-full]:not([data-settings-embedded] *)
-  > .settings-page-bar
-  > .settings-page-bar-inner {
-  padding-inline-end: 16px;
+/* Full-height list/detail pages (Skills) own internal scrollers while sharing the same column
+   width and left alignment as form pages (16px outer + 16px internal header = 32px). */
+.bycoda-settings-workspace {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  inline-size: 100%;
+  max-inline-size: var(--settings-column);
+  margin-inline: auto;
+  min-block-size: 0;
+  min-inline-size: 0;
+  padding-inline: 16px;
 }
 
 /* Inside an overlay the shared close action sits at the top-right corner; keep the page actions clear of it. */
@@ -194,6 +192,9 @@
   }
   .bycoda-settings-form {
     padding: 8px 16px 48px;
+  }
+  .bycoda-settings-workspace {
+    padding-inline: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

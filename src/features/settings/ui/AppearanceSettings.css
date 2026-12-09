@@ -77,7 +77,6 @@
   display: grid;
   gap: 8px;
   inline-size: 100%;
-  max-inline-size: 72rem;
 }
 .appearance-modes {
   grid-template-columns: repeat(3, minmax(0, 1fr));
