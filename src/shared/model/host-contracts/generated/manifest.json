@@ -49780,6 +49780,7 @@
           {
             "additionalProperties": false,
             "properties": {
+              "argumentsPreview": { "maxLength": 262144, "type": "string" },
               "server": { "type": "string" },
               "status": { "const": "confirm", "type": "string" },
               "tool": { "type": "string" }
@@ -107998,5 +107999,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "ee05b2f233ed97770202c6710ad78b822295a2065d12f9d44ae007767b7917b6"
+  "schemaHash": "6c592413bdbc51e580469fffb3b40ec84f3d5ba3c6f63227dfa0c593bc4c3d95"
 }
