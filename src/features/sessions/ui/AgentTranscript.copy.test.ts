@@ -372,3 +372,182 @@ it("saves the user prompt to Notes from the action row outside the bubble", asyn
   expect(onSaveNote).toHaveBeenCalledWith("Keep this prompt\nWith its formatting");
   expect(save!.getAttribute("aria-label")).toBe("Saved to Notes");
 });
+
+it("shows response actions on settled turns without durationMs (imported, recovered, or paged mid-turn)", async () => {
+  const branch = {
+    blockedReason: () => undefined,
+    branch: vi.fn(),
+    openSource: vi.fn(),
+  };
+  for (const blocks of [
+    // Imported or recovered turn: user block exists, but no durationMs was recorded.
+    [
+      { id: "imported-user", role: "user" as const, text: "Explain this", startedAt: 1_000 },
+      { id: "imported-answer", role: "assistant" as const, text: "Here is the explanation." },
+    ],
+    // Long turn paged past the 100-block window: user block is outside the loaded page.
+    [
+      {
+        id: "paged-tool",
+        role: "tool" as const,
+        text: "Read file",
+        tool: { kind: "read", status: "completed" },
+      },
+      { id: "paged-answer", role: "assistant" as const, text: "Finished the long turn." },
+    ],
+  ]) {
+    await act(async () =>
+      root.render(
+        createElement(AgentTranscript, {
+          blocks,
+          harness: "claude",
+          branch,
+          onSaveNote: vi.fn(),
+          onHandoff: vi.fn(),
+          onSecondOpinion: vi.fn(),
+        }),
+      ),
+    );
+    const toolbar = container.querySelector('[role="toolbar"][aria-label="Message actions"]');
+    expect(toolbar).not.toBeNull();
+    const labels = [...toolbar!.querySelectorAll<HTMLButtonElement>("[data-fbg-item]")].map(
+      (item) => item.getAttribute("aria-label"),
+    );
+    expect(labels).toEqual([
+      "Copy response",
+      "Save as note",
+      "Branch from here",
+      "Handoff",
+      "Second opinion",
+    ]);
+    // Untimed turns must not fabricate a duration label or completion timestamp.
+    const row = container.querySelector("[data-transcript-actions-row]")!;
+    expect(row.getAttribute("aria-label")).toBeNull();
+    expect(row.querySelector("time")).toBeNull();
+  }
+});
+
+it("shows response actions, metrics, and completion time on the final reply of a steered run", async () => {
+  const startedAt = new Date(2026, 8, 17, 10, 0).getTime();
+  const durationMs = 240_000;
+  const branch = {
+    blockedReason: () => undefined,
+    branch: vi.fn(),
+    openSource: vi.fn(),
+  };
+  await act(async () =>
+    root.render(
+      createElement(AgentTranscript, {
+        blocks: [
+          {
+            id: "u1",
+            role: "user",
+            text: "Build the film",
+            startedAt,
+            durationMs,
+            turnMetrics: { inputTokens: 200, outputTokens: 50 },
+            turnModel: { harness: "claude", id: "claude:opus-5", name: "Opus 5" },
+          },
+          {
+            id: "t1",
+            role: "tool",
+            text: "Run ffmpeg",
+            tool: { kind: "shell", status: "completed" },
+          },
+          { id: "s1", role: "user", text: "Keep the archive", continuationOf: "u1" },
+          { id: "a2", role: "assistant", text: "Kept the archive until you confirm." },
+        ],
+        harness: "claude",
+        branch,
+        onSaveNote: vi.fn(),
+        onHandoff: vi.fn(),
+        onSecondOpinion: vi.fn(),
+      }),
+    ),
+  );
+  // The earlier tool-only part of the steered run does not emit a premature receipt row.
+  const firstTurn = container.querySelector('[data-transcript-turn="u1"]')!;
+  expect(firstTurn.querySelector("[data-transcript-actions-row]")).toBeNull();
+
+  // The final steered turn gets all six response actions and the run's completion timestamp.
+  const steeredTurn = container.querySelector('[data-transcript-turn="s1"]')!;
+  const toolbar = steeredTurn.querySelector('[role="toolbar"][aria-label="Message actions"]');
+  expect(toolbar).not.toBeNull();
+  const labels = [...toolbar!.querySelectorAll<HTMLButtonElement>("[data-fbg-item]")].map((item) =>
+    item.getAttribute("aria-label"),
+  );
+  expect(labels).toEqual([
+    "Copy response",
+    "Save as note",
+    "Branch from here",
+    "Handoff",
+    "Second opinion",
+    expect.stringContaining("Turn metrics"),
+  ]);
+  const completionTime = steeredTurn.querySelector("[data-transcript-actions-row] time");
+  expect(completionTime?.getAttribute("datetime")).toBe(
+    new Date(startedAt + durationMs).toISOString(),
+  );
+});
+
+it("keeps intermediate steered reply actions while placing run metrics and timestamp at the end", async () => {
+  const startedAt = new Date(2026, 8, 17, 10, 0).getTime();
+  const durationMs = 120_000;
+  await act(async () =>
+    root.render(
+      createElement(AgentTranscript, {
+        blocks: [
+          {
+            id: "u1",
+            role: "user",
+            text: "Start",
+            startedAt,
+            durationMs,
+            turnMetrics: { inputTokens: 100, outputTokens: 20 },
+          },
+          { id: "a1", role: "assistant", text: "Intermediate answer." },
+          { id: "s1", role: "user", text: "One more thing", continuationOf: "u1" },
+          { id: "a2", role: "assistant", text: "Final answer." },
+        ],
+        harness: "claude",
+        onSaveNote: vi.fn(),
+        onHandoff: vi.fn(),
+        onSecondOpinion: vi.fn(),
+      }),
+    ),
+  );
+  const firstRow = container.querySelector(
+    '[data-transcript-turn="u1"] [data-transcript-actions-row]',
+  );
+  expect(firstRow).not.toBeNull();
+  expect(firstRow!.querySelector('[aria-label="Copy response"]')).not.toBeNull();
+  expect(firstRow!.querySelector('[aria-label^="Turn metrics"]')).toBeNull();
+  expect(firstRow!.querySelector("time")).toBeNull();
+
+  const finalRow = container.querySelector(
+    '[data-transcript-turn="s1"] [data-transcript-actions-row]',
+  );
+  expect(finalRow).not.toBeNull();
+  expect(finalRow!.querySelector('[aria-label="Copy response"]')).not.toBeNull();
+  expect(finalRow!.querySelector('[aria-label^="Turn metrics"]')).not.toBeNull();
+  expect(finalRow!.querySelector("time")?.getAttribute("datetime")).toBe(
+    new Date(startedAt + durationMs).toISOString(),
+  );
+});
+
+it("does not show response actions while a turn without durationMs is still live", async () => {
+  await act(async () =>
+    root.render(
+      createElement(AgentTranscript, {
+        blocks: [
+          { id: "u1", role: "user", text: "Working" },
+          { id: "a1", role: "assistant", text: "Streaming answer...", streaming: true },
+        ],
+        busy: true,
+        harness: "claude",
+        onSaveNote: vi.fn(),
+      }),
+    ),
+  );
+  expect(container.querySelector("[data-transcript-actions-row]")).toBeNull();
+});

@@ -850,6 +850,9 @@ function AgentTranscriptComponent({
               const turnNumber = index + 1;
               const isLastTurn = turnNumber === turns.length;
               const settled = !(busy && index >= runStart);
+              const continuedBySteer = isContinuedBySteer(turns, index, managed);
+              const runReceipt =
+                settled && !continuedBySteer ? steeredRunOwner(turns, index, managed) : undefined;
               const live = visible && !settled && !preparingHandoff;
               // One turn shows the run's status: the run's first, where its clock already is, or
               // the last while the dock owns the clock.
@@ -893,6 +896,8 @@ function AgentTranscriptComponent({
                   }
                   managed={managed}
                   settled={settled}
+                  continuedBySteer={continuedBySteer}
+                  runReceipt={runReceipt}
                   showStoppedStatus={turnCache.showsStoppedStatus(turn[0].id)}
                   live={live}
                   activeTurnVisible={visible && !settled}
@@ -1112,6 +1117,10 @@ type TurnProps = {
   allowMountReveal: boolean;
   managed: boolean;
   settled: boolean;
+  /** Another steer turn immediately continues this run, so the final receipt moves there. */
+  continuedBySteer: boolean;
+  /** Run owner holding duration, metrics and completion time for the last turn of a steered run. */
+  runReceipt?: Block;
   live: boolean;
   activeTurnVisible: boolean;
   /** A later turn of the same run already has output, so this turn's last work group is over. */
@@ -1195,6 +1204,8 @@ const Turn = memo(function Turn({
   allowMountReveal,
   managed,
   settled,
+  continuedBySteer,
+  runReceipt,
   live,
   activeTurnVisible,
   workMovedOn,
@@ -1248,6 +1259,12 @@ const Turn = memo(function Turn({
   const format = useFormat();
   const userBlock = turnUserBlock(turn, managed);
   const durationMs = userBlock?.durationMs;
+  const receiptBlock = continuedBySteer ? undefined : (runReceipt ?? userBlock);
+  const receiptDurationMs = receiptBlock?.durationMs;
+  const receiptStartedAt = receiptBlock?.startedAt;
+  const receiptMetrics = receiptBlock?.turnMetrics;
+  const hasOutput = hasTurnCopyText(turn);
+  const showTurnActions = settled && (receiptDurationMs != null || hasOutput);
   // Proposals are turn results, like the changes card. Keep them out
   // of the live work and append them after all of the lead's output.
   const proposals = turn.filter((block) => block.orchestration);
@@ -1271,7 +1288,6 @@ const Turn = memo(function Turn({
   // private-reasoning placeholder, with the same words plus how long.
   const initialThinkingInLine =
     live && activityPhase === "thinking" && !activityAfterSilence ? initialThinkingAt : -1;
-  const startedAt = userBlock?.startedAt;
   // The agent starting its answer is the end of the work: fold the
   // groups then, not when the turn finally settles, so the collapse
   // never lands under the text you have already started reading.
@@ -1282,7 +1298,7 @@ const Turn = memo(function Turn({
   const workStillRunning = activityStillRunning(turn);
   // New turns carry immutable model provenance. Legacy turns do not,
   // so omit their model instead of rewriting history from the picker.
-  const turnModel = userBlock?.turnModel;
+  const turnModel = userBlock?.turnModel ?? runReceipt?.turnModel;
   const turnId = turn[0].id;
   // Work the turn has already answered for folds away behind one line,
   // leaving the prompt and the answer to it.
@@ -1561,7 +1577,7 @@ const Turn = memo(function Turn({
     replyRows.some((row) => row.id !== lineRow.id || showFoldLine) ||
     !!(activityPhase && activityLabel) ||
     !!latestTurnAccessory ||
-    (durationMs != null && settled) ||
+    showTurnActions ||
     (settled && proposals.some((block) => block.orchestration?.status !== "planning"));
   const replyContent = (
     <>
@@ -1600,13 +1616,18 @@ const Turn = memo(function Turn({
       {showStoppedStatus ? <StoppedTurnStatus embedded /> : null}
       {/* The accessory keeps the pane's props, which go stale once parked. */}
       {latestTurnAccessory ? latestTurnAccessory : null}
-      {durationMs != null && settled ? (
+      {showTurnActions ? (
         <TurnDuration
-          elapsedMs={durationMs}
-          metrics={userBlock?.turnMetrics}
-          labelHidden={showFoldLine}
+          elapsedMs={receiptDurationMs ?? null}
+          metrics={receiptMetrics}
+          labelHidden={showFoldLine || receiptDurationMs == null || !!runReceipt}
           modelName={turnModelName}
-          completedAt={startedAt != null ? startedAt + durationMs : undefined}
+          completedAt={
+            receiptStartedAt != null && receiptDurationMs != null
+              ? receiptStartedAt + receiptDurationMs
+              : undefined
+          }
+          stopped={receiptBlock?.turnOutcome === "stopped"}
           turn={turn}
           onSaveNote={onSaveNote}
           harness={turnHarness}
@@ -1884,6 +1905,7 @@ function TurnDuration({
   modelName,
   harness,
   completedAt,
+  stopped = false,
   turn,
   onSaveNote,
   fromHarness,
@@ -1898,6 +1920,7 @@ function TurnDuration({
   modelName?: string;
   harness?: HarnessId;
   completedAt?: number;
+  stopped?: boolean;
   /** The turn's blocks; its text is only gathered when copy or save is used. */
   turn: Block[];
   onSaveNote?: (text: string) => void | Promise<void>;
@@ -1909,7 +1932,8 @@ function TurnDuration({
 }) {
   const t = useT();
   const format = useFormat();
-  const label = formatWorkingDuration(t, format, elapsedMs, modelName, true);
+  const label =
+    elapsedMs != null ? formatWorkingDuration(t, format, elapsedMs, modelName, true) : undefined;
   const hasOutput = hasTurnCopyText(turn);
   const getText = useCallback(() => turnCopyText(turn), [turn]);
   const branch = useContext(TranscriptBranchContext);
@@ -1927,9 +1951,8 @@ function TurnDuration({
       className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2.5 pt-1 pb-3 font-sans text-ui-body text-(--transcript-ink-chrome)"
     >
       <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
-        {hasOutput ? null : turn.some(
-            (block) => block.role === "user" && block.turnOutcome === "stopped",
-          ) ? (
+        {hasOutput ? null : stopped ||
+          turn.some((block) => block.role === "user" && block.turnOutcome === "stopped") ? (
           <X className="icon-sm" strokeWidth={1.75} />
         ) : (
           <Check className="icon-sm" strokeWidth={1.75} />
@@ -2004,7 +2027,7 @@ function TurnDuration({
           ]}
         />
       </span>
-      {labelHidden ? null : (
+      {labelHidden || !label ? null : (
         <span className="flex min-w-0 items-center gap-2.5">
           <span className="flex min-w-0 items-center gap-1.5">
             {harness ? <HarnessIcon harness={harness} className="size-3.5 shrink-0" /> : null}
@@ -2016,7 +2039,7 @@ function TurnDuration({
       )}
       {completedAt != null ? (
         <span className="flex shrink-0 items-center gap-2.5">
-          {labelHidden ? null : dot}
+          {labelHidden || !label ? null : dot}
           <Timestamp
             value={completedAt}
             className="shrink-0 text-ui-secondary text-(--transcript-ink-faint)"
@@ -3170,6 +3193,31 @@ function runStartIndex(turns: Block[][]): number {
   let index = turns.length - 1;
   while (index > 0 && turns[index][0].continuationOf) index--;
   return index;
+}
+
+/** True when the immediately following turn steers the same run, so the run's receipt moves there. */
+function isContinuedBySteer(turns: Block[][], index: number, managed: boolean): boolean {
+  const current = turnUserBlock(turns[index], managed);
+  if (!current) return false;
+  const nextContinuation = turnUserBlock(turns[index + 1] ?? [], managed)?.continuationOf;
+  if (!nextContinuation) return false;
+  return (
+    nextContinuation === current.id ||
+    (!!current.continuationOf && nextContinuation === current.continuationOf)
+  );
+}
+
+/** The prompt that owns a steered run, resolved along `continuationOf` links. */
+function steeredRunOwner(turns: Block[][], index: number, managed: boolean): Block | undefined {
+  let ownerId = turnUserBlock(turns[index], managed)?.continuationOf;
+  if (!ownerId) return undefined;
+  for (let i = index - 1; i >= 0; i--) {
+    const user = turnUserBlock(turns[i], managed);
+    if (user?.id !== ownerId) continue;
+    if (!user.continuationOf) return user;
+    ownerId = user.continuationOf;
+  }
+  return undefined;
 }
 
 function hasTurnOutput(turn: Block[]): boolean {
