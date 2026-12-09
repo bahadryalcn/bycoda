@@ -14,6 +14,7 @@ import {
   CheckCircle,
   CircleDashed,
   CircleX,
+  Clock,
   MessageSquare,
   type IconComponent,
 } from "../../../shared/ui/icons";
@@ -235,6 +236,17 @@ const states: Record<
     Icon: "spinner",
     color: active,
   },
+  approval: {
+    get label() {
+      return t("Awaiting approval");
+    },
+    get summary() {
+      return t("Awaiting approval");
+    },
+    count: (p0: string) => t("{p0} awaiting approval", { p0 }),
+    Icon: Clock,
+    color: "warning",
+  },
   cancel: {
     get label() {
       return t("CI cancelled");
@@ -310,6 +322,7 @@ const repairPriority: RepairState[] = [
   "stale",
   "refreshing",
   "pending",
+  "approval",
   "waiting",
   "interrupted",
   "stopped",
@@ -395,7 +408,15 @@ function RepairCard({
               >
                 {[...counts].map(([state, count]) => (
                   <Badge key={state} tone={states[state].color} size="xs" appearance="subtle">
-                    {["pass", "fail", "pending", "cancel", "skipping", "unknown"].includes(state)
+                    {[
+                      "pass",
+                      "fail",
+                      "pending",
+                      "approval",
+                      "cancel",
+                      "skipping",
+                      "unknown",
+                    ].includes(state)
                       ? single
                         ? states[state].label
                         : states[state].count(formatNumber(count))

@@ -6,10 +6,11 @@ import { useGithubPrChecks, type GithubPrChecksView } from "./useGithubPrChecks"
 import type { GithubPrChecks } from "../model/githubPrChecks";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
 
-const { fetchGithubPrChecks } = vi.hoisted(() => ({
-  fetchGithubPrChecks: vi.fn(),
+// Revisions steer the native (GitLab, Azure DevOps) read; GitHub reads through the Host.
+const { fetchNativePrChecks } = vi.hoisted(() => ({
+  fetchNativePrChecks: vi.fn(),
 }));
-vi.mock("../model/githubPrChecks", () => ({ fetchGithubPrChecks }));
+vi.mock("../model/prChecks", () => ({ fetchPrChecks: fetchNativePrChecks }));
 const check = (headOid: string): GithubPrChecks => ({ headOid, checks: [] });
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -23,6 +24,7 @@ function deferred<T>() {
 let view: GithubPrChecksView;
 function Consumer({ revision }: { revision: number }) {
   view = useGithubPrChecks({
+    provider: "azuredevops",
     cwd: "/work",
     repo: "a/b",
     number: 1,
@@ -38,7 +40,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
   vi.restoreAllMocks();
-  fetchGithubPrChecks.mockReset();
+  fetchNativePrChecks.mockReset();
   vi.unstubAllGlobals();
 });
 
@@ -50,11 +52,11 @@ it.each(["resolve", "reject"] as const)(
     document.body.append(container);
     const root = createRoot(container);
     roots.push(root);
-    fetchGithubPrChecks.mockResolvedValueOnce(check("initial"));
+    fetchNativePrChecks.mockResolvedValueOnce(check("initial"));
     await act(async () => root.render(createElement(Wrapped, { revision: 0 })));
     const old = deferred<GithubPrChecks>();
     const replacement = deferred<GithubPrChecks>();
-    fetchGithubPrChecks.mockReturnValueOnce(old.promise).mockReturnValueOnce(replacement.promise);
+    fetchNativePrChecks.mockReturnValueOnce(old.promise).mockReturnValueOnce(replacement.promise);
     await act(async () => view.refresh());
     await act(async () => root.render(createElement(Wrapped, { revision: 1 })));
     expect(view.stale).toBe(true);

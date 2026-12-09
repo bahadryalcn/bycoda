@@ -50,11 +50,35 @@ import { gitlabWorkItemComment, gitlabWorkItemThread } from "../model/gitlab";
 import { azureDevOpsWorkItemComment, azureDevOpsWorkItemThread } from "../model/azureDevOps";
 import { AgentMarkdown } from "../../sessions/ui/AgentMarkdown";
 import { SurfaceSelection } from "../../sessions/ui/SurfaceSelection";
-import { InboxComments, InboxCommentForm, type InboxReplyTarget } from "./InboxComments";
-import { InboxPrDiff } from "./InboxPrDiff";
+import {
+  conversationOnly,
+  InboxComments,
+  InboxCommentForm,
+  inboxThreadCounts,
+  type InboxReplyTarget,
+} from "./InboxComments";
+import { InboxHostPrDiff, InboxPrDiff } from "./InboxPrDiff";
 import { InboxRelativeTime, hasInboxRelativeTime } from "./InboxRelativeTime";
 import { InboxPrChecks, PrChecksTab } from "./InboxPrChecks";
-import { GithubPrActions } from "./InboxPrActions";
+import { useQueryClient } from "@tanstack/react-query";
+import { PULL_REQUEST_CONFIRM } from "../../../shared/model/host-contracts/pull-requests";
+import {
+  PrChecksPill,
+  PrCodeTab,
+  PrGuideTab,
+  PrHeader,
+  PrMergeControl,
+  PrReviewSubmit,
+  PrSummaryTab,
+  PrTimelineTab,
+  PrWatchButton,
+  pullRequestErrorMessage,
+  pullRequestKeys,
+  pullRequestRequest,
+  usePullRequestDetail,
+  useReviewGuideSettings,
+  type TimelineOrder,
+} from "../../pull-requests/public/panel";
 import {
   InboxProjectOption,
   inboxStatusMark,
@@ -91,6 +115,7 @@ export function InboxDetail({
   onItemChange,
   onJiraStatusChange,
   externalUrl,
+  sessionId,
 }: {
   item: InboxItem;
   cwd: string;
@@ -107,6 +132,8 @@ export function InboxDetail({
   onItemChange?: (item: InboxItem) => void;
   onJiraStatusChange?: (status: JiraIssueStatus) => void;
   externalUrl?: string;
+  /** The session this panel is open beside; its linked pull request can be watched from here. */
+  sessionId?: string;
 }) {
   const t = useT();
   const { formatNumber } = useFormat();
@@ -114,7 +141,10 @@ export function InboxDetail({
   const panel = mode !== "inbox";
   const tabsId = useId();
   const [diffFocusPath, setDiffFocusPath] = useState<string | undefined>();
-  const [tab, setTab] = useState<"summary" | "code" | "checks">("summary");
+  const [tab, setTab] = useState<"summary" | "code" | "checks" | "guide" | "timeline">("summary");
+  const [revealChecks, setRevealChecks] = useState(0);
+  const [timelineOrder, setTimelineOrder] = useState<TimelineOrder>("newest");
+  const queryClient = useQueryClient();
   const [diffMode, setDiffMode] = useState<"hunks" | "full">("hunks");
   const fullFile = inboxShowsFullFileDiff(item) && diffMode === "full";
   const {
@@ -140,7 +170,16 @@ export function InboxDetail({
     setThread,
     threadLoading,
     threadError,
+    pullRequest,
   } = useInboxDetailData(item, revision, tab, fullFile, panel);
+  // A GitHub pull request read through the Host gets the full panel: header, merge control,
+  // Summary · Guide · Timeline · Code. GitLab, Azure DevOps and checkout-less GitHub pull
+  // requests keep the read-only Summary · Code · Checks layout below.
+  const hostDetail = usePullRequestDetail(pullRequest?.cwd, pullRequest?.ref, !!pullRequest).data;
+  // A Host without review guides hides the Guide tab; it shows while that is still unknown.
+  const guideTab =
+    useReviewGuideSettings(pullRequest?.cwd, !!pullRequest).data?.supported !== false;
+  if (tab === "guide" && !guideTab) setTab("summary");
   const externalActionLabel =
     item.kind === "pr"
       ? gitlab
@@ -212,32 +251,37 @@ export function InboxDetail({
     poll: visible,
     revision,
   });
-  const prChecksOverall = prChecksEnabled
-    ? summarizePrChecks(
-        {
-          loading: prChecksView.loading,
-          error: prChecksView.error,
-          checks: prChecksView.checks?.checks ?? null,
-        },
-        t,
-        formatNumber,
-      )
-    : null;
-
-  const mergeBlocker = [
-    ["REVIEW_REQUIRED", "CHANGES_REQUESTED"].includes(reviewDecision.toUpperCase())
-      ? reviewLabel
-      : "",
-    prChecksOverall?.kind === "fail"
-      ? t("Failing checks: {p0}", { p0: formatNumber(prChecksOverall.failed) })
-      : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  // Checks that cannot be read here (no checkout, outdated Host) get no tab, never "No checks".
+  const prChecksOverall =
+    prChecksEnabled && !prChecksView.unavailable
+      ? summarizePrChecks(
+          {
+            loading: prChecksView.loading,
+            error: prChecksView.error,
+            checks: prChecksView.checks?.checks ?? null,
+          },
+          t,
+          formatNumber,
+        )
+      : null;
+  if (tab === "checks" && prChecksView.unavailable) setTab("summary");
 
   const refreshPostedThread = async () => {
     setThreadRefreshing(true);
     try {
+      if (pullRequest) {
+        // Past the Host cache, so the stream and every other reader see the new comment too.
+        const activity = await pullRequestRequest(pullRequest.cwd, "pullRequests.activity", {
+          ref: pullRequest.ref,
+          fresh: true,
+        });
+        queryClient.setQueryData(
+          pullRequestKeys.part(pullRequest.cwd, "activity", pullRequest.ref),
+          activity,
+        );
+        setPostRefreshError(null);
+        return;
+      }
       const next = linear
         ? await linearIssueThread(item.id ?? "", { force: true })
         : jira
@@ -256,7 +300,7 @@ export function InboxDetail({
       if (next) setThread(next);
       setPostRefreshError(null);
     } catch (err: unknown) {
-      setPostRefreshError(errorText(err));
+      setPostRefreshError(pullRequest ? pullRequestErrorMessage(err, t) : errorText(err));
     } finally {
       setThreadRefreshing(false);
     }
@@ -279,6 +323,13 @@ export function InboxDetail({
         await gitlabWorkItemComment(item.repo, gitlabKind, item.number, body);
       } else if (azureDevOpsKind) {
         await azureDevOpsWorkItemComment(item.repo, azureDevOpsKind, item.number, body);
+      } else if (pullRequest) {
+        await pullRequestRequest(pullRequest.cwd, "pullRequests.comment", {
+          ref: pullRequest.ref,
+          body,
+          ...(replyTo?.threadId ? { threadId: replyTo.threadId } : {}),
+          confirm: PULL_REQUEST_CONFIRM.comment,
+        });
       } else {
         if (!githubKind) throw new Error("Unknown inbox item");
         await githubWorkItemComment(item.projectPath, item.repo, githubKind, item.number, body, {
@@ -290,7 +341,7 @@ export function InboxDetail({
       setReplyTo(null);
       await refreshPostedThread();
     } catch (err: unknown) {
-      setPostError(errorText(err));
+      setPostError(pullRequest ? pullRequestErrorMessage(err, t) : errorText(err));
       throw err;
     } finally {
       postingRef.current = false;
@@ -347,22 +398,361 @@ export function InboxDetail({
     </Text>
   );
 
+  const relatedRow =
+    !panel && relatedSessions.length > 0 ? (
+      <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
+        <Text
+          size="caption"
+          tone="secondary"
+          className="me-0.5 inline-flex shrink-0 items-center gap-1"
+        >
+          <MessageMultiple className="icon-sm" strokeWidth={1.75} />
+          {t("Related")} {relatedSessions.length === 1 ? t("thread") : t("threads")}
+        </Text>
+        {relatedSessions.map((session) => {
+          const title = sessionDisplayTitle(session.title, session.harness);
+          return (
+            <Button
+              variant="ghost"
+              key={session.id}
+              type="button"
+              tooltip={title}
+              tooltipWhen="overflow"
+              onClick={() => void onOpenSession?.(session.id)}
+              className="min-w-0 max-w-64"
+            >
+              <Text size="inherit" tone="inherit" truncate>
+                {title}
+              </Text>
+              {session.archived ? (
+                <Text size="inherit" tone="secondary" className="shrink-0">
+                  {t("Archived")}
+                </Text>
+              ) : null}
+            </Button>
+          );
+        })}
+      </div>
+    ) : null;
+  const startErrorRow = startError ? (
+    <InlineError details={startError}>{t("Could not start the session.")}</InlineError>
+  ) : null;
+
+  const codeContextControl = inboxShowsFullFileDiff(item) ? (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <SegmentedControl
+        label={t("Diff context")}
+        selectionRole="pressed"
+        value={diffMode}
+        onValueChange={(next) => setDiffMode(next === "full" ? "full" : "hunks")}
+        options={[
+          { value: "hunks", label: t("Hunks") },
+          { value: "full", label: t("Full file") },
+        ]}
+      />
+      {baseRef && headRef ? (
+        <Text size="caption" tone="secondary" className="inline-flex min-w-0 items-center gap-1">
+          <GitCompare className="icon-xs shrink-0" aria-hidden="true" />
+          <span className="wrap-anywhere">
+            {baseRef} ← {headRef}
+          </span>
+          <CopyBranchNameButton branch={headRef} />
+        </Text>
+      ) : null}
+    </div>
+  ) : undefined;
+  const codeBody =
+    diffLoading && !prDiff ? (
+      <LoadingText inset="panel" className="justify-center" />
+    ) : diffError && !prDiff ? (
+      <InboxLoadError title={t("Could not load the code changes.")} error={diffError} />
+    ) : prDiff ? (
+      <>
+        {diffLoading ? <LoadingText /> : null}
+        {diffError ? (
+          <InboxLoadError title={t("Could not load the code changes.")} error={diffError} />
+        ) : null}
+        <InboxPrDiff
+          key={inboxItemKey(item)}
+          diff={prDiff}
+          fullFile={fullFile}
+          focusPath={diffFocusPath}
+          contextControl={codeContextControl}
+        />
+      </>
+    ) : (
+      <EmptyState size="inline" kind="empty" description={t("No file changes")} />
+    );
+
+  const checksBody = (
+    <InboxPrChecks
+      view={prChecksView}
+      onRefresh={prChecksView.refresh}
+      cwd={item.projectPath || cwd}
+      repo={item.repo}
+      number={item.number}
+      repair={
+        onRepairChecks && prChecksEnabled && item.projectPath
+          ? {
+              number: item.number,
+              provider: prChecksView.provider,
+              instance: prChecksView.checks?.instance,
+              url: item.url,
+              onOpenSession,
+              sessions: (repairSessions ?? []).filter(
+                (session) =>
+                  !session.archived &&
+                  !session.orchestrationLeadId &&
+                  sameProjectPath(session.cwd, item.projectPath),
+              ),
+              onStart: (request, sessionId) => onRepairChecks(item, request, sessionId),
+            }
+          : undefined
+      }
+    />
+  );
+
+  const refreshNotice = error ? (
+    <InboxLoadError
+      title={t("Could not refresh this item.")}
+      error={error}
+      retrying={retrying}
+      onRetry={() => void retry()}
+    />
+  ) : null;
+  const replyMode = linear ? "parent" : jira || gitlab || azuredevops ? undefined : "thread";
+  const onReply = (next: InboxReplyTarget) => {
+    if (!posting) setReplyTo(next);
+  };
+  const commentTail = (
+    <>
+      {postRefreshError ? (
+        <Alert
+          tone="warning"
+          action={{
+            label: t("Retry refresh"),
+            pending: threadRefreshing,
+            onClick: () => void refreshPostedThread(),
+          }}
+        >
+          <p>{t("Comment sent. Could not refresh the conversation.")}</p>
+          <ErrorDetails detail={postRefreshError} />
+        </Alert>
+      ) : null}
+      <InboxCommentForm
+        draftKey={`${commentScope}:${replyTo?.threadId || replyTo?.id || "comment"}`}
+        target={providerLabel(item.provider)}
+        replyTo={replyTo}
+        posting={posting}
+        error={postError}
+        onCancelReply={() => {
+          setReplyTo(null);
+          setPostError(null);
+        }}
+        onSubmit={postComment}
+      />
+    </>
+  );
+  const selectTab = (next: typeof tab) => {
+    if (next === "code") setDiffFocusPath(undefined);
+    setTab(next);
+  };
+
+  if (pullRequest) {
+    const counts = thread ? inboxThreadCounts(thread) : null;
+    return (
+      <Tabs id={tabsId} value={tab} onValueChange={selectTab} panels="shared">
+        <div className="flex h-full min-h-0 min-w-0 flex-col">
+          <div
+            data-inbox-detail-header
+            {...surfaceAttributes({ frame: "pane", edge: "bottom" }, "shrink-0")}
+          >
+            <div
+              className={`flex w-full min-w-0 flex-col gap-2 px-4 pt-3 ${panel ? "" : "mx-auto max-w-3xl"}`}
+            >
+              <PrHeader
+                pullRequest={pullRequest.ref}
+                url={externalUrl || item.url}
+                title={hostDetail?.title || item.title}
+                detail={hostDetail}
+                reserveEnd={mode === "panel"}
+                actions={
+                  sessionId || onDiscuss ? (
+                    <>
+                      <PrWatchButton
+                        cwd={cwd}
+                        sessionId={sessionId}
+                        pullRequest={pullRequest.ref}
+                        open={hostDetail?.state === "open"}
+                      />
+                      {onDiscuss ? (
+                        <Button variant="secondary" type="button" onClick={onDiscuss}>
+                          <MessageSquare className="icon-sm" strokeWidth={1.75} /> {t("Ask")}
+                        </Button>
+                      ) : null}
+                    </>
+                  ) : null
+                }
+                merge={
+                  hostDetail ? (
+                    <PrMergeControl
+                      cwd={pullRequest.cwd}
+                      detail={hostDetail}
+                      onResolveConflicts={onDiscuss}
+                      onDetail={(next) =>
+                        onItemChange?.({
+                          ...item,
+                          title: next.title,
+                          state: next.state,
+                          draft: next.isDraft,
+                          updatedAt: next.updatedAt,
+                        })
+                      }
+                    />
+                  ) : null
+                }
+              >
+                {relatedRow}
+                {startErrorRow}
+              </PrHeader>
+              <div className="flex h-9 min-w-0 items-center gap-2">
+                <TabList label={t("Pull request sections")} className="min-w-0">
+                  <Tab value="summary">{t("Summary")}</Tab>
+                  {guideTab ? <Tab value="guide">{t("Guide")}</Tab> : null}
+                  <Tab value="timeline">{t("Timeline")}</Tab>
+                  <Tab value="code">{t("Code")}</Tab>
+                </TabList>
+                {hostDetail ? (
+                  <PrChecksPill
+                    checks={hostDetail.checks}
+                    onSelect={() => {
+                      selectTab("summary");
+                      setRevealChecks((count) => count + 1);
+                    }}
+                  />
+                ) : null}
+              </div>
+            </div>
+          </div>
+          <TabPanel
+            ref={detailLock}
+            data-inbox-detail-scroll=""
+            // relative: absolutely positioned children (sr-only text) stay inside the scroller.
+            className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
+          >
+            <div
+              className={`flex w-full min-w-0 flex-col gap-4 px-4 py-4 ${tab === "code" ? "" : "mx-auto max-w-3xl"}`}
+            >
+              {tab === "code" ? (
+                <PrCodeTab
+                  cwd={pullRequest.cwd}
+                  pullRequest={pullRequest.ref}
+                  detail={hostDetail}
+                  fullContext={fullFile}
+                  renderDiff={(code) => (
+                    <InboxHostPrDiff
+                      key={inboxItemKey(item)}
+                      diff={code.diff}
+                      fullFile={fullFile}
+                      focusPath={diffFocusPath}
+                      contextControl={codeContextControl}
+                      fileAccessory={code.fileAccessory}
+                      lineComments={code.lineComments}
+                    />
+                  )}
+                />
+              ) : tab === "guide" ? (
+                <PrGuideTab
+                  cwd={pullRequest.cwd}
+                  pullRequest={pullRequest.ref}
+                  headSha={hostDetail?.headSha}
+                />
+              ) : tab === "timeline" ? (
+                <PrTimelineTab
+                  counts={counts}
+                  order={timelineOrder}
+                  onOrderChange={setTimelineOrder}
+                >
+                  <InboxComments
+                    thread={thread}
+                    loading={threadLoading}
+                    error={threadError}
+                    cwd={markdownCwd}
+                    provider={item.provider}
+                    replyMode={replyMode}
+                    onReply={(next) => {
+                      onReply(next);
+                      selectTab("summary");
+                    }}
+                    header={false}
+                    order={timelineOrder}
+                  />
+                </PrTimelineTab>
+              ) : loading && !details ? (
+                <LoadingText inset="panel" className="justify-center" />
+              ) : error && !details ? (
+                <InboxLoadError
+                  title={t("Could not load this item.")}
+                  error={error}
+                  retrying={retrying}
+                  onRetry={() => void retry()}
+                />
+              ) : (
+                <PrSummaryTab
+                  cwd={pullRequest.cwd}
+                  detail={hostDetail}
+                  notice={refreshNotice}
+                  revealChecks={revealChecks}
+                  description={
+                    <InboxDescriptionSummary
+                      body={details?.body ?? ""}
+                      cwd={markdownCwd}
+                      remoteMediaBaseUrl={item.url}
+                    />
+                  }
+                  checks={checksBody}
+                  review={
+                    hostDetail ? (
+                      <PrReviewSubmit cwd={pullRequest.cwd} detail={hostDetail} />
+                    ) : undefined
+                  }
+                  commentCount={
+                    thread ? inboxThreadCounts(conversationOnly(thread)).comments : null
+                  }
+                  comments={
+                    <>
+                      <InboxComments
+                        thread={thread ? conversationOnly(thread) : null}
+                        loading={threadLoading}
+                        error={threadError}
+                        cwd={markdownCwd}
+                        provider={item.provider}
+                        replyMode={replyMode}
+                        onReply={onReply}
+                        header={false}
+                      />
+                      {commentTail}
+                    </>
+                  }
+                />
+              )}
+            </div>
+          </TabPanel>
+        </div>
+      </Tabs>
+    );
+  }
+
   return (
-    <Tabs
-      id={tabsId}
-      value={tab}
-      onValueChange={(next) => {
-        if (next === "code") setDiffFocusPath(undefined);
-        setTab(next);
-      }}
-      panels="shared"
-    >
+    <Tabs id={tabsId} value={tab} onValueChange={selectTab} panels="shared">
       <div className="flex h-full min-h-0 min-w-0 flex-col">
         {panel ? identityRow : null}
         <div
           ref={panel ? detailLock : undefined}
           data-inbox-detail-scroll={panel ? "" : undefined}
-          className={panel ? "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none" : "contents"}
+          className={
+            panel ? "relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none" : "contents"
+          }
         >
           <div
             data-inbox-detail-header
@@ -481,41 +871,7 @@ export function InboxDetail({
                 {githubWorkspace ? (
                   <BadgeList label={t("Labels")} rows={2} items={inboxLabelItems(item.labels)} />
                 ) : null}
-                {!panel && relatedSessions.length > 0 ? (
-                  <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto">
-                    <Text
-                      size="caption"
-                      tone="secondary"
-                      className="me-0.5 inline-flex shrink-0 items-center gap-1"
-                    >
-                      <MessageMultiple className="icon-sm" strokeWidth={1.75} />
-                      {t("Related")} {relatedSessions.length === 1 ? t("thread") : t("threads")}
-                    </Text>
-                    {relatedSessions.map((session) => {
-                      const title = sessionDisplayTitle(session.title, session.harness);
-                      return (
-                        <Button
-                          variant="ghost"
-                          key={session.id}
-                          type="button"
-                          tooltip={title}
-                          tooltipWhen="overflow"
-                          onClick={() => void onOpenSession?.(session.id)}
-                          className="min-w-0 max-w-64"
-                        >
-                          <Text size="inherit" tone="inherit" truncate>
-                            {title}
-                          </Text>
-                          {session.archived ? (
-                            <Text size="inherit" tone="secondary" className="shrink-0">
-                              {t("Archived")}
-                            </Text>
-                          ) : null}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                ) : null}
+                {relatedRow}
                 <div
                   className="flex min-w-0 flex-wrap items-center gap-2 pt-0.5"
                   data-inbox-detail-actions
@@ -589,16 +945,6 @@ export function InboxDetail({
                     data-inbox-actions="public"
                     className="ms-auto flex min-w-0 flex-wrap items-center gap-2"
                   >
-                    {githubKind === "pr" ? (
-                      <GithubPrActions
-                        item={item}
-                        baseRef={baseRef}
-                        headRef={headRef}
-                        reviewedHeadOid={prDiff?.headOid || details?.headRefOid}
-                        mergeBlocker={mergeBlocker}
-                        onChange={onItemChange}
-                      />
-                    ) : null}
                     {panel ? null : (
                       <Button
                         variant="secondary"
@@ -614,11 +960,7 @@ export function InboxDetail({
                     )}
                   </div>
                 </div>
-                {startError ? (
-                  <InlineError details={startError}>
-                    {t("Could not start the session.")}
-                  </InlineError>
-                ) : null}
+                {startErrorRow}
               </header>
               {isPr ? (
                 <div className="flex h-9 items-center">
@@ -653,91 +995,17 @@ export function InboxDetail({
             tabbed={isPr}
             ref={panel ? undefined : detailLock}
             data-inbox-detail-scroll={panel ? undefined : ""}
-            className={panel ? "min-w-0" : "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"}
+            className={
+              panel ? "min-w-0" : "relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
+            }
           >
             <div
               className={`flex w-full min-w-0 flex-col gap-4 px-4 py-4 ${tab === "code" ? "" : tab === "checks" ? "mx-auto max-w-5xl" : "mx-auto max-w-3xl"}`}
             >
               {isPr && tab === "code" ? (
-                diffLoading && !prDiff ? (
-                  <LoadingText inset="panel" className="justify-center" />
-                ) : diffError && !prDiff ? (
-                  <InboxLoadError title={t("Could not load the code changes.")} error={diffError} />
-                ) : prDiff ? (
-                  <>
-                    {diffLoading ? <LoadingText /> : null}
-                    {diffError ? (
-                      <InboxLoadError
-                        title={t("Could not load the code changes.")}
-                        error={diffError}
-                      />
-                    ) : null}
-                    <InboxPrDiff
-                      key={inboxItemKey(item)}
-                      diff={prDiff}
-                      fullFile={fullFile}
-                      focusPath={diffFocusPath}
-                      contextControl={
-                        inboxShowsFullFileDiff(item) ? (
-                          <div className="flex min-w-0 flex-wrap items-center gap-2">
-                            <SegmentedControl
-                              label={t("Diff context")}
-                              selectionRole="pressed"
-                              value={diffMode}
-                              onValueChange={(next) =>
-                                setDiffMode(next === "full" ? "full" : "hunks")
-                              }
-                              options={[
-                                { value: "hunks", label: t("Hunks") },
-                                { value: "full", label: t("Full file") },
-                              ]}
-                            />
-                            {baseRef && headRef ? (
-                              <Text
-                                size="caption"
-                                tone="secondary"
-                                className="inline-flex min-w-0 items-center gap-1"
-                              >
-                                <GitCompare className="icon-xs shrink-0" aria-hidden="true" />
-                                <span className="wrap-anywhere">
-                                  {baseRef} ← {headRef}
-                                </span>
-                                <CopyBranchNameButton branch={headRef} />
-                              </Text>
-                            ) : null}
-                          </div>
-                        ) : undefined
-                      }
-                    />
-                  </>
-                ) : (
-                  <EmptyState size="inline" kind="empty" description={t("No file changes")} />
-                )
+                codeBody
               ) : isPr && tab === "checks" ? (
-                <InboxPrChecks
-                  view={prChecksView}
-                  onRefresh={prChecksView.refresh}
-                  cwd={item.projectPath || cwd}
-                  repo={item.repo}
-                  repair={
-                    onRepairChecks && prChecksEnabled && item.projectPath
-                      ? {
-                          number: item.number,
-                          provider: prChecksView.provider,
-                          instance: prChecksView.checks?.instance,
-                          url: item.url,
-                          onOpenSession,
-                          sessions: (repairSessions ?? []).filter(
-                            (session) =>
-                              !session.archived &&
-                              !session.orchestrationLeadId &&
-                              sameProjectPath(session.cwd, item.projectPath),
-                          ),
-                          onStart: (request, sessionId) => onRepairChecks(item, request, sessionId),
-                        }
-                      : undefined
-                  }
-                />
+                checksBody
               ) : loading && !details ? (
                 <LoadingText inset="panel" className="justify-center" />
               ) : error && !details ? (
@@ -749,14 +1017,7 @@ export function InboxDetail({
                 />
               ) : (
                 <>
-                  {error ? (
-                    <InboxLoadError
-                      title={t("Could not refresh this item.")}
-                      error={error}
-                      retrying={retrying}
-                      onRetry={() => void retry()}
-                    />
-                  ) : null}
+                  {refreshNotice}
                   {panel ? (
                     <InboxDescriptionSummary
                       body={details?.body ?? ""}
@@ -792,38 +1053,10 @@ export function InboxDetail({
                     error={threadError}
                     cwd={markdownCwd}
                     provider={item.provider}
-                    replyMode={
-                      linear ? "parent" : jira || gitlab || azuredevops ? undefined : "thread"
-                    }
-                    onReply={(next) => {
-                      if (!posting) setReplyTo(next);
-                    }}
+                    replyMode={replyMode}
+                    onReply={onReply}
                   />
-                  {postRefreshError ? (
-                    <Alert
-                      tone="warning"
-                      action={{
-                        label: t("Retry refresh"),
-                        pending: threadRefreshing,
-                        onClick: () => void refreshPostedThread(),
-                      }}
-                    >
-                      <p>{t("Comment sent. Could not refresh the conversation.")}</p>
-                      <ErrorDetails detail={postRefreshError} />
-                    </Alert>
-                  ) : null}
-                  <InboxCommentForm
-                    draftKey={`${commentScope}:${replyTo?.threadId || replyTo?.id || "comment"}`}
-                    target={providerLabel(item.provider)}
-                    replyTo={replyTo}
-                    posting={posting}
-                    error={postError}
-                    onCancelReply={() => {
-                      setReplyTo(null);
-                      setPostError(null);
-                    }}
-                    onSubmit={postComment}
-                  />
+                  {commentTail}
                 </>
               )}
             </div>

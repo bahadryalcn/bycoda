@@ -1,3 +1,4 @@
+import { QueryClientContext } from "@tanstack/react-query";
 import { globalSessionKey } from "../../features/sessions/model/globalRecentSessions";
 import { isProjectlessCwd } from "../../features/sessions/model/recentSessions";
 import { errorText } from "../../shared/lib/errors";
@@ -90,6 +91,18 @@ import { t, useFormat, useLocale, useT } from "../../shared/i18n";
 import { formatGitLabel } from "./sessionGitLabel";
 import { PRODUCT_IDENTITY } from "../../shared/lib/productIdentity";
 import { prefetchGithubWorkItem } from "../../features/inbox/model/githubTasks";
+import {
+  PrSessionBadge,
+  cachedPullRequestLinks,
+  prSessionBadgeLabel,
+  sessionBadgeItem,
+  setPullRequestWatch,
+  useProjectPullRequestSummaries,
+} from "../../features/pull-requests/public/sessionBadge";
+import { pullRequestErrorMessage } from "../../features/pull-requests/public/snapshot";
+import { PullRequestOpenContext } from "../../features/source-control/ui/PullRequestOpenContext";
+import { sessionForPullRequest } from "../workspace/bridges/useLinkedWorkItemPanels";
+import { parseGithubWorkItemUrl } from "../../shared/lib/githubWorkItem";
 import { confirmSessionDelete } from "../../features/sessions/model/confirmSessionDelete";
 import { SessionDeletionNotice } from "../../features/sessions/ui/SessionDeletionNotice";
 import { SessionShortActivityDate } from "../../features/sessions/ui/SessionShortActivityDate";
@@ -122,7 +135,6 @@ import {
   FolderPlus,
   FolderTree,
   GitBranch,
-  GitPullRequest,
   ListFilter,
   MessageMultiple,
   NewSession,
@@ -1067,6 +1079,23 @@ function SidebarComponent({
   );
   const gitRoot = workspaceSourceControlRoot(cwd, executionGitRoot, workspacePaths);
   const repositoryPaths = sameProjectPath(gitRoot, cwd) ? workspacePaths : undefined;
+  // Source Control's pull request opens in the same panel as the session badge, beside the
+  // active session (or one that links it); a remote project's panel is not available here.
+  const queryClient = useContext(QueryClientContext);
+  const openSourceControlPullRequest =
+    onOpenInboxItem && !remoteProject
+      ? (url: string) => {
+          const item = parseGithubWorkItemUrl(url);
+          // The links the session badges already read; no request just to pick a session.
+          const links = queryClient ? cachedPullRequestLinks(queryClient, cwd) : [];
+          const sessionId =
+            item?.kind === "pr"
+              ? sessionForPullRequest(sessions, item, activeSessionId, links)
+              : undefined;
+          if (item && sessionId) onOpenInboxItem(item, sessionId);
+          else void openExternal(url).catch(() => undefined);
+        }
+      : null;
   const [initialWidth] = useState(loadSessionSidebarWidth);
   const { setPaneRef: attachSidebarPane, sashProps } = useDragResize({
     min: MIN_WIDTH,
@@ -2324,6 +2353,26 @@ function SidebarComponent({
     globalActionMenu ? menuSessions.map((session) => session.id) : menuSessionIds,
   );
   const multipleMenuSessions = (globalActionMenu ? globalMenuKeys : menuSessionIds).length > 1;
+  // The pull request the menu session's badge shows can be watched when it is open and unwatched;
+  // the project's links read is the one the session rows already share.
+  const menuLinkSession = !globalActionMenu && !multipleMenuSessions ? menuSessions[0] : undefined;
+  const menuPullRequests = useProjectPullRequestSummaries(
+    menuLinkSession?.cwd,
+    menuLinkSession?.linkedWorkItem?.kind === "pr",
+  );
+  const menuPullRequest = menuLinkSession
+    ? sessionBadgeItem({
+        linkedWorkItem: menuLinkSession.linkedWorkItem,
+        // Links name Host sessions; a remote tab reads the session it is bound to.
+        pullRequests: menuPullRequests.get(
+          remoteBindings.sessionFor(menuLinkSession.id) ?? menuLinkSession.id,
+        ),
+      })?.pullRequest
+    : undefined;
+  const watchablePullRequest =
+    menuPullRequest && !menuPullRequest.watching && (menuPullRequest.state ?? "open") === "open"
+      ? menuPullRequest
+      : undefined;
   const menuTitlePending =
     !!menuSessions[0] && !!titleActions[globalSessionKey(menuSessions[0])]?.pending;
   // Conversations a live crew runs are archived, deleted and stopped from Crews only.
@@ -2566,6 +2615,16 @@ function SidebarComponent({
                 },
               ]
             : []),
+          ...(watchablePullRequest
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "watch-pull-request",
+                  label: t("Watch pull request #{p0}", { p0: watchablePullRequest.number }),
+                  description: t("Wake this chat when the checks finish"),
+                },
+              ]
+            : []),
           {
             kind: "item",
             id: "reminder",
@@ -2784,6 +2843,17 @@ function SidebarComponent({
     if (id === "link-work-item") {
       if (menuSessions[0])
         setLinkingSession({ session: menuSessions[0], global: globalActionMenu });
+      return;
+    }
+    if (id === "watch-pull-request") {
+      if (menuLinkSession && watchablePullRequest && queryClient)
+        void setPullRequestWatch(queryClient, {
+          cwd: menuLinkSession.cwd,
+          linkId: watchablePullRequest.linkId,
+          watching: true,
+        }).catch((error: unknown) =>
+          onGlobalActionFailure(new Error(pullRequestErrorMessage(error))),
+        );
       return;
     }
     if (globalActionMenu) {
@@ -4517,21 +4587,23 @@ function SidebarComponent({
         </layoutMotion.div>
         {tab === "changes" ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <SourceControl
-              cwd={gitRoot}
-              sessionCwd={remoteProject ? undefined : sessionGitCwd}
-              repositoryPaths={repositoryPaths}
-              onOpenRepository={onOpenRepository}
-              enabled={panelOpen}
-              textHarness={textHarness}
-              selectedPath={selectedDiffPath}
-              selectedKind={selectedDiffKind}
-              selectedSha={selectedCommitSha}
-              onOpenFile={onOpenDiff ?? ((path) => onOpenFile(path, undefined, { exact: true }))}
-              onOpenInEditor={(path, pin) => onOpenFile(path, undefined, { exact: true, pin })}
-              onOpenAllChanges={onOpenAllChanges ?? (() => {})}
-              onOpenCommit={onOpenCommit ?? (() => {})}
-            />
+            <PullRequestOpenContext.Provider value={openSourceControlPullRequest}>
+              <SourceControl
+                cwd={gitRoot}
+                sessionCwd={remoteProject ? undefined : sessionGitCwd}
+                repositoryPaths={repositoryPaths}
+                onOpenRepository={onOpenRepository}
+                enabled={panelOpen}
+                textHarness={textHarness}
+                selectedPath={selectedDiffPath}
+                selectedKind={selectedDiffKind}
+                selectedSha={selectedCommitSha}
+                onOpenFile={onOpenDiff ?? ((path) => onOpenFile(path, undefined, { exact: true }))}
+                onOpenInEditor={(path, pin) => onOpenFile(path, undefined, { exact: true, pin })}
+                onOpenAllChanges={onOpenAllChanges ?? (() => {})}
+                onOpenCommit={onOpenCommit ?? (() => {})}
+              />
+            </PullRequestOpenContext.Provider>
           </div>
         ) : null}
         {showSidebarFooter ? (
@@ -5943,6 +6015,14 @@ const SessionCard = memo(function SessionCard({
   // row, on that machine) and left unsent. The session being typed in already shows its
   // composer, so only other rows are marked.
   const unsentComposerDraft = useUnsentComposerDraft(session.id, !isActive);
+  // The Host stamps a pull request `linkedWorkItem` on every session with links, so only projects
+  // with links read them; all rows of a project share one project-wide read.
+  const projectPullRequests = useProjectPullRequestSummaries(
+    session.cwd,
+    session.linkedWorkItem?.kind === "pr",
+  );
+  // Links name Host sessions; a remote tab's row reads the session it is bound to.
+  const linkSessionId = useRemoteSessionBindings().sessionFor(session.id) ?? session.id;
   const remoteUnsentDraft = isRemoteProjectPath(session.cwd) && !!session.unsentDraft;
   const draft = !!session.draft || unsentComposerDraft || (!isActive && remoteUnsentDraft);
   const orchestrationExpanded = !!orchestration && (isActive || isSelected || busy);
@@ -6009,6 +6089,12 @@ const SessionCard = memo(function SessionCard({
   );
 
   const linkedWorkItem = session.linkedWorkItem;
+  // The user's link, or the newest pull request the Host links to this session (an agent's too),
+  // with its state and checks from the project's links.
+  const badge = sessionBadgeItem({
+    linkedWorkItem,
+    pullRequests: projectPullRequests.get(linkSessionId),
+  });
   const linkedUpdateDot = linkedUpdate ? (
     <Tooltip
       label={
@@ -6020,7 +6106,9 @@ const SessionCard = memo(function SessionCard({
       <StatusDot label={t("Linked work item updated")} />
     </Tooltip>
   ) : null;
-  const workItemBadge = linkedWorkItem ? (
+  const badgeItem = badge?.item;
+  const badgeStatus = badge ? prSessionBadgeLabel(badge.pullRequest, t, format.formatNumber) : "";
+  const workItemBadge = badgeItem ? (
     <Button
       variant="ghost"
       motion="none"
@@ -6028,56 +6116,56 @@ const SessionCard = memo(function SessionCard({
       data-no-drag
       data-tauri-drag-region="false"
       tooltip={
-        linkedWorkItem.kind === "pr"
+        badgeItem.kind === "pr"
           ? t("Open PR #{p1} beside this session ({p2}-click for GitHub)", {
-              p1: linkedWorkItem.number,
+              p1: badgeItem.number,
               p2: MOD,
             })
           : t("Open issue #{p1} beside this session ({p2}-click for GitHub)", {
-              p1: linkedWorkItem.number,
+              p1: badgeItem.number,
               p2: MOD,
             })
       }
       aria-label={
-        linkedWorkItem.kind === "pr"
-          ? t("Open PR #{p1}", {
-              p1: linkedWorkItem.number,
-            })
+        badgeItem.kind === "pr"
+          ? `${t("Open PR #{p1}", { p1: badgeItem.number })}${badgeStatus ? `, ${badgeStatus}` : ""}`
           : t("Open issue #{p1}", {
-              p1: linkedWorkItem.number,
+              p1: badgeItem.number,
             })
       }
       onMouseEnter={() => {
-        if (onOpenWorkItem) prefetchGithubWorkItem(session.cwd, linkedWorkItem);
+        if (onOpenWorkItem) prefetchGithubWorkItem(session.cwd, badgeItem);
       }}
       onFocus={() => {
-        if (onOpenWorkItem) prefetchGithubWorkItem(session.cwd, linkedWorkItem);
+        if (onOpenWorkItem) prefetchGithubWorkItem(session.cwd, badgeItem);
       }}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
         if (event.metaKey || event.ctrlKey) {
-          void openExternal(linkedWorkItem.url).catch(() => undefined);
+          void openExternal(badgeItem.url).catch(() => undefined);
           return;
         }
-        if (onOpenWorkItem) onOpenWorkItem(linkedWorkItem, session.id);
-        else void openExternal(linkedWorkItem.url).catch(() => undefined);
+        if (onOpenWorkItem) onOpenWorkItem(badgeItem, session.id);
+        else void openExternal(badgeItem.url).catch(() => undefined);
       }}
       onAuxClick={(event) => {
         if (event.button !== 1) return;
         event.preventDefault();
         event.stopPropagation();
-        void openExternal(linkedWorkItem.url).catch(() => undefined);
+        void openExternal(badgeItem.url).catch(() => undefined);
       }}
       className="flex shrink-0 items-center gap-0.5 tabular-nums"
     >
-      {linkedWorkItem.kind === "pr" ? (
-        <GitPullRequest className="icon-xs" strokeWidth={1.75} />
+      {badgeItem.kind === "pr" ? (
+        <PrSessionBadge number={badgeItem.number} pullRequest={badge?.pullRequest} />
       ) : (
-        <CircleDot className="icon-xs" strokeWidth={1.75} />
+        <>
+          <CircleDot className="icon-xs" strokeWidth={1.75} />
+          <span>#{badgeItem.number}</span>
+        </>
       )}
-      <span>#{linkedWorkItem.number}</span>
     </Button>
   ) : null;
 
@@ -6587,7 +6675,7 @@ const SessionCard = memo(function SessionCard({
   const timeYields =
     trailingActionCount > 0 &&
     idle &&
-    (!compact || (!linkedWorkItem && !session.automationId && !orchestration));
+    (!compact || (!badgeItem && !session.automationId && !orchestration));
   const statusSlot = (
     <span className="flex shrink-0 items-center gap-1.5">
       {linkedUpdateDot}

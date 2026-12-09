@@ -227,3 +227,85 @@ it("rejects a sync push over the op limit before opening a store transaction", a
   );
   expect(transaction).toHaveBeenCalledTimes(1);
 });
+
+it("records an owner-linked pull request as a user link of the pull request service", async () => {
+  const add = vi.fn(async () => ({ link: {}, created: true }));
+  const changed = vi.fn();
+  const updateSession = vi.fn(async () => ({ ok: true }));
+  const dependencies = {
+    engine: {
+      store: {
+        assertAuthority: async () => true,
+        session: async () => ({ projectId: "p1" }),
+      },
+      updateSession,
+    },
+    pullRequests: { links: { add }, changed },
+  };
+  const update = (linkedWorkItem: unknown) =>
+    handleSessionsRpc(
+      dependencies as never,
+      {
+        input: { method: "sessions.update" },
+        params: { sessionId: "s1", projectId: "p1", linkedWorkItem },
+      } as never,
+    );
+  const ref = { host: "github.com", repo: "acme/app", number: 5 };
+  await update({
+    kind: "pr",
+    repo: "acme/app",
+    number: 5,
+    url: "https://github.com/acme/app/pull/5",
+  });
+  expect(add).toHaveBeenCalledWith({ sessionId: "s1", projectId: "p1", ref, source: "user" });
+  expect(changed).toHaveBeenCalledWith(ref, ["p1"], "mutation", ["links"]);
+  add.mockClear();
+  await update({
+    kind: "issue",
+    repo: "acme/app",
+    number: 6,
+    url: "https://github.com/acme/app/issues/6",
+  });
+  await update(null);
+  expect(add).not.toHaveBeenCalled();
+  // A failed link never undoes the session update.
+  add.mockRejectedValueOnce(new Error("store busy"));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  await expect(
+    update({ kind: "pr", repo: "acme/app", number: 5, url: "https://github.com/acme/app/pull/5" }),
+  ).resolves.toBeUndefined();
+  expect(warn).toHaveBeenCalled();
+  warn.mockRestore();
+  expect(updateSession).toHaveBeenCalledTimes(4);
+});
+
+it("ends an archived session's pull request watches", async () => {
+  const sessionArchived = vi.fn(async () => {});
+  const updateSession = vi.fn(async () => ({ ok: true }));
+  const dependencies = {
+    engine: {
+      store: {
+        db: { prepare: () => ({ get: async () => undefined }) },
+        assertAuthority: async () => true,
+        session: async () => ({ projectId: "p1" }),
+        pairedDevices: async () => ({ devices: [] }),
+      },
+      updateSession,
+    },
+    remoteActivity: { record: vi.fn() },
+    pullRequests: { sessionArchived },
+  };
+  const update = (archived: boolean) =>
+    handleSessionsRpc(
+      dependencies as never,
+      {
+        input: { method: "sessions.update" },
+        params: { sessionId: "s1", projectId: "p1", archived },
+      } as never,
+    );
+  await update(false);
+  expect(sessionArchived).not.toHaveBeenCalled();
+  await update(true);
+  expect(updateSession).toHaveBeenCalledTimes(2);
+  expect(sessionArchived).toHaveBeenCalledWith("s1");
+});

@@ -37,6 +37,8 @@ type WorkItemDocumentProps = {
   cwd: string;
   recents?: RecentProject[];
   visible?: boolean;
+  /** The session the panel belongs to; its linked pull request gets a Watch action. */
+  sessionId?: string;
 };
 
 const NO_PROJECTS: RecentProject[] = [];
@@ -49,6 +51,7 @@ export function WorkItemDocument({
   cwd,
   recents = NO_PROJECTS,
   visible = true,
+  sessionId,
 }: WorkItemDocumentProps) {
   useLocale();
   const logos = useTabGroupLogos();
@@ -106,6 +109,7 @@ export function WorkItemDocument({
           onOpenSession={onOpenSession}
           onItemChange={setItem}
           externalUrl={chatTarget ? externalUrl : undefined}
+          sessionId={sessionId}
         />
       ) : chatTarget && loading ? (
         <Text

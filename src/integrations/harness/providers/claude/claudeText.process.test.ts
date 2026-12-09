@@ -545,3 +545,53 @@ it("says why when the CLI refuses the read-only limit, and never runs without it
   expect((error as Error).message).toContain("Update Claude Code");
   expect(mocks.spawn).toHaveBeenCalledOnce();
 });
+
+it("runs an untrusted-checkout prompt in its own process beside a busy shared one", async () => {
+  mocks.hold = true;
+  const shared = runClaudeTextPrompt({ cwd: "/project", prompt: "Long helper" }).catch(
+    (error: unknown) => error,
+  );
+  await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledOnce());
+  mocks.hold = false;
+  await expect(
+    runClaudeTextPrompt({
+      cwd: "/guides/run/checkout",
+      prompt: "Tour",
+      intent: "plan",
+      ephemeral: true,
+      untrustedCwd: true,
+      modelSettings: { nativeTools: "read-only" },
+    }),
+  ).resolves.toBe("answer");
+  expect(mocks.spawn).toHaveBeenCalledTimes(2);
+  const [sharedChild, , sharedArgs] = mocks.spawn.mock.calls[0]!;
+  const [ownChild, , ownArgs, ownCwd] = mocks.spawn.mock.calls[1]!;
+  expect(ownChild).not.toBe(sharedChild);
+  expect(ownCwd).toBe("/guides/run/checkout");
+  expect(ownArgs).toContain("--setting-sources=user");
+  expect(ownArgs.slice(ownArgs.indexOf("--tools"), ownArgs.indexOf("--tools") + 2)).toEqual([
+    "--tools",
+    "Read,Grep,Glob",
+  ]);
+  expect(ownArgs).toEqual(expect.arrayContaining(["--permission-mode", "plan"]));
+  expect(sharedArgs.some((arg: string) => arg.startsWith("--setting-sources"))).toBe(false);
+  // Only the own process ended; the shared one still owns its turn.
+  expect(mocks.kill).toHaveBeenCalledTimes(1);
+  expect(mocks.kill.mock.calls[0]![0]).toBe(ownChild);
+  await stopClaudeTextPrompt();
+  expect(await shared).toBeInstanceOf(Error);
+});
+
+it("refuses an untrusted-checkout prompt on a saved thread", async () => {
+  await expect(
+    runClaudeTextPrompt({
+      cwd: "/guides/run/checkout",
+      prompt: "Tour",
+      ephemeral: false,
+      threadId: "t1",
+      untrustedCwd: true,
+      operationContext: undefined,
+    }),
+  ).rejects.toThrow("new ephemeral thread");
+  expect(mocks.spawn).not.toHaveBeenCalled();
+});

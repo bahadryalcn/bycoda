@@ -2,7 +2,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearInboxCache,
-  githubPrAction,
   githubWorkItem,
   inboxItemKey,
   type GithubWorkItem,
@@ -18,11 +17,17 @@ import {
   resolveLinkedWorkItem,
 } from "./sessionWorkItem";
 
+const { hostFeatureRequest } = vi.hoisted(() => ({ hostFeatureRequest: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../../connections/public/hostFeatureClient", () => ({
+  hostFeatureRequest,
+  featureHost: vi.fn(),
+}));
 
 beforeEach(() => {
   clearInboxCache();
   vi.mocked(invoke).mockReset();
+  hostFeatureRequest.mockReset();
 });
 
 describe("session work items", () => {
@@ -138,6 +143,32 @@ describe("session work items", () => {
     });
   });
 
+  it("resolves 'this PR' to the branch's pull request the Host finds", async () => {
+    hostFeatureRequest.mockResolvedValueOnce({
+      snapshot: {
+        ref: { host: "github.com", repo: "upstream/codex", number: 9 },
+        url: "https://github.com/upstream/codex/pull/9",
+      },
+    });
+    await expect(resolveLinkedWorkItem("Review this PR", "/tmp/codex", null)).resolves.toEqual({
+      kind: "pr",
+      repo: "upstream/codex",
+      number: 9,
+      url: "https://github.com/upstream/codex/pull/9",
+    });
+    expect(hostFeatureRequest).toHaveBeenCalledWith(
+      "/tmp/codex",
+      "pullRequests.service.v1",
+      "pullRequests.forBranch",
+      { cwd: "/tmp/codex" },
+    );
+    hostFeatureRequest.mockResolvedValueOnce({ snapshot: null });
+    await expect(resolveLinkedWorkItem("Fix the PR", "/tmp/codex", null)).resolves.toBeNull();
+    hostFeatureRequest.mockRejectedValueOnce(new Error("Update bycoda Host"));
+    await expect(resolveLinkedWorkItem("Fix the PR", "/tmp/codex", null)).resolves.toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
   it("fetches an exact cache miss once and reuses that result", async () => {
     const result: GithubWorkItem = {
       kind: "pr",
@@ -173,37 +204,6 @@ describe("session work items", () => {
       repo: "openai/codex",
       kind: "pr",
       number: 42,
-    });
-  });
-
-  it("runs a pull request action and caches the refreshed result", async () => {
-    const reviewedHeadOid = "a".repeat(40);
-    const merged: GithubWorkItem = {
-      kind: "pr",
-      repo: "openai/codex",
-      number: 42,
-      title: "Faster linked navigation",
-      url: "https://github.com/openai/codex/pull/42",
-      state: "merged",
-      updatedAt: "2026-09-09T12:05:00Z",
-      labels: [],
-      assignees: [],
-      draft: false,
-    };
-    vi.mocked(invoke).mockResolvedValue(merged);
-
-    await expect(
-      githubPrAction("/tmp/codex", "openai/codex", 42, "squash", reviewedHeadOid),
-    ).resolves.toEqual(merged);
-    await expect(githubWorkItem("/tmp/codex", "openai/codex", "pr", 42)).resolves.toEqual(merged);
-
-    expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith("git_github_pr_action", {
-      cwd: "/tmp/codex",
-      repo: "openai/codex",
-      number: 42,
-      action: "squash",
-      expectedHeadOid: reviewedHeadOid,
     });
   });
 

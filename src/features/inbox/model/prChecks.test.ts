@@ -5,10 +5,52 @@ import { fetchCheckDetails, fetchPrChecks, hasCheckDetails, localizeCheckNotice 
 import { filterCodeHostScopes, readHiddenScopes, saveHiddenScopes } from "./codeHostScopes";
 import { buildCiRepairRequest } from "./ciRepair";
 import type { InboxItem } from "./githubTasks";
+const { hostFeatureRequest } = vi.hoisted(() => ({ hostFeatureRequest: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../../connections/public/hostFeatureClient", () => ({
+  hostFeatureRequest,
+  featureHost: vi.fn(),
+}));
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
+  hostFeatureRequest.mockReset();
   localStorage.clear();
+});
+it("reads a GitHub Actions job's details from the Host and nothing for other checks", async () => {
+  const check = {
+    name: "unit",
+    workflow: "CI",
+    state: "fail" as const,
+    url: "https://github.com/acme/web/actions/runs/1/job/2",
+    startedAt: null,
+    completedAt: null,
+    checkId: "check:2",
+    hasLog: true,
+  };
+  hostFeatureRequest.mockResolvedValue({
+    log: "boom",
+    truncated: false,
+    steps: [{ name: "Test", status: "failure" }],
+    annotations: [],
+  });
+  expect(hasCheckDetails(check)).toBe(true);
+  expect(await fetchCheckDetails("/w", "acme/web", 7, check)).toMatchObject({
+    log: "boom",
+    steps: [{ name: "Test", state: "fail" }],
+    notice: null,
+  });
+  expect(hostFeatureRequest).toHaveBeenCalledWith(
+    "/w",
+    "pullRequests.service.v1",
+    "pullRequests.checkLog",
+    { ref: { host: "github.com", repo: "acme/web", number: 7 }, checkId: "check:2" },
+  );
+  hostFeatureRequest.mockClear();
+  const status = { ...check, hasLog: false };
+  expect(hasCheckDetails(status)).toBe(false);
+  expect(await fetchCheckDetails("/w", "acme/web", 7, status)).toHaveProperty("notice");
+  expect(hostFeatureRequest).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
 });
 it("reads GitLab checks and logs through a structured native reference instead of an external URL", async () => {
   vi.mocked(invoke).mockResolvedValueOnce({
@@ -16,7 +58,7 @@ it("reads GitLab checks and logs through a structured native reference instead o
     checks: [],
     instance: "https://git.example",
   });
-  expect(await fetchPrChecks("gitlab", "", "group/repo", 7)).toMatchObject({
+  expect(await fetchPrChecks("gitlab", "group/repo", 7)).toMatchObject({
     provider: "gitlab",
     instance: "https://git.example",
   });
@@ -40,8 +82,8 @@ it("reads GitLab checks and logs through a structured native reference instead o
     annotations: [],
     log: "failure",
   });
-  expect(hasCheckDetails(check, "group/repo")).toBe(true);
-  expect(await fetchCheckDetails("", "group/repo", check)).toMatchObject({
+  expect(hasCheckDetails(check)).toBe(true);
+  expect(await fetchCheckDetails("", "group/repo", 7, check)).toMatchObject({
     log: "failure",
   });
   expect(invoke).toHaveBeenLastCalledWith("gitlab_check_details", {
@@ -64,7 +106,7 @@ it("routes the Azure policy build detail to the right command and does not follo
     detailsRef: { project: "p", buildId: "56" },
   };
   vi.mocked(invoke).mockResolvedValue({ steps: [], annotations: [] });
-  await fetchCheckDetails("", "p/repo", check);
+  await fetchCheckDetails("", "p/repo", 7, check);
   expect(invoke).toHaveBeenLastCalledWith("azure_devops_check_details", {
     repo: "p/repo",
     project: "p",
@@ -72,9 +114,9 @@ it("routes the Azure policy build detail to the right command and does not follo
     expectedInstance: "https://dev.azure.com/org",
   });
   vi.mocked(invoke).mockClear();
-  expect(await fetchCheckDetails("", "p/repo", { ...check, detailsRef: undefined })).toHaveProperty(
-    "notice",
-  );
+  expect(
+    await fetchCheckDetails("", "p/repo", 7, { ...check, detailsRef: undefined }),
+  ).toHaveProperty("notice");
   expect(invoke).not.toHaveBeenCalled();
 });
 it("hides the project without a local checkout and separates preferences per instance/provider", () => {

@@ -3,7 +3,6 @@ import { downloadRemoteChunks, retryTransient, type RemoteChunk } from "./fs/rem
 export type { MovePathResult } from "./fs/pathMutations";
 import { invoke as invokeLocal } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { withGithubRead } from "../../shared/lib/githubReadGate";
 import { open } from "@tauri-apps/plugin-dialog";
 import { t } from "../../shared/i18n/core";
 import { bytesToBase64, decodeBase64 } from "../../shared/lib/base64";
@@ -677,15 +676,6 @@ export type GitPr = {
   url: string;
   state: string;
 };
-
-/** Keep the remote router: accounts on another host have a separate quota. */
-export function githubReadScope(cwd: string): string {
-  return cwd.startsWith(REMOTE_PATH_PREFIX) ? (cwd.split("/")[2] ?? cwd) : "local";
-}
-
-export function gitPrStatus(cwd: string): Promise<GitPr | null> {
-  return withGithubRead(() => invoke<GitPr | null>("git_pr_status", { cwd }), githubReadScope(cwd));
-}
 
 export function gitPrCreate(
   cwd: string,

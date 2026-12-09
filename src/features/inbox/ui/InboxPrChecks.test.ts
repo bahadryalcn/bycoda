@@ -1,28 +1,35 @@
 // @vitest-environment happy-dom
 import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { LOADING_DELAY_MS } from "../../../shared/hooks/useDelayedVisible";
-import { act, createElement } from "react";
+import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InboxPrChecks, PrChecksTab } from "./InboxPrChecks";
+import { InboxPrChecks as RawInboxPrChecks, PrChecksTab } from "./InboxPrChecks";
 import { Tabs } from "../../../shared/ui/Tabs";
+import { createAppQueryClient } from "../../../shared/lib/queryClient";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
+import { fixturePullRequestDetail } from "../../../../tests/browser/support/pullRequestHost";
 import {
   InboxDetail as RawInboxDetail,
   LinkedWorkItemPanel as RawLinkedWorkItemPanel,
 } from "./InboxView";
 import type { GithubPrChecksView } from "../hooks/useGithubPrChecks";
-import type {
-  GithubCheckDetails,
-  GithubPrCheck,
-  GithubPrChecksOverall,
-} from "../model/githubPrChecks";
+import type { GithubPrCheck, GithubPrChecksOverall } from "../model/githubPrChecks";
 
-const { openUrl, invoke } = vi.hoisted(() => ({
+const { openUrl, invoke, hostFeatureRequest, checkLog } = vi.hoisted(() => ({
   openUrl: vi.fn(),
   invoke: vi.fn(),
+  hostFeatureRequest: vi.fn(),
+  /** Answers `pullRequests.checkLog` for the GitHub check drawer. */
+  checkLog: vi.fn(),
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
+// GitHub pull requests are read through the Host's pull request service.
+vi.mock("../../connections/public/hostFeatureClient", () => ({
+  hostFeatureRequest,
+  featureHost: vi.fn(),
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke, isTauri: () => false }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
@@ -36,6 +43,39 @@ vi.mock("@tauri-apps/api/window", () => ({
 
 const InboxDetail = withQueryClient(RawInboxDetail);
 const LinkedWorkItemPanel = withQueryClient(RawLinkedWorkItemPanel);
+/** The checks list's own client, so a test can stand in for the Host's refresh stream. */
+const checksClient = createAppQueryClient();
+function InboxPrChecks(props: ComponentProps<typeof RawInboxPrChecks>) {
+  return createElement(
+    QueryClientProvider,
+    { client: checksClient },
+    createElement(RawInboxPrChecks, props),
+  );
+}
+
+type HostCheckLog = {
+  log: string;
+  truncated: boolean;
+  steps: { name: string; status: string; startedAt?: string; completedAt?: string }[];
+  annotations: { path: string; line: number; level: string; message: string }[];
+};
+const hostLog = (overrides: Partial<HostCheckLog> = {}): HostCheckLog => ({
+  log: "",
+  truncated: false,
+  steps: [],
+  annotations: [],
+  ...overrides,
+});
+/** A GitHub Actions job as the Host reports it: its check id and a readable log. */
+const actionsJob = (overrides: Partial<GithubPrCheck> = {}) =>
+  check({
+    url: "https://github.com/acme/web/actions/runs/9/job/123",
+    checkId: "check:123",
+    hasLog: true,
+    ...overrides,
+  });
+const checkLogCalls = () =>
+  hostFeatureRequest.mock.calls.filter(([, , method]) => method === "pullRequests.checkLog");
 
 function view(overrides: Partial<GithubPrChecksView> = {}): GithubPrChecksView {
   return {
@@ -67,6 +107,15 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   invoke.mockReset();
   openUrl.mockReset();
+  checkLog.mockReset();
+  hostFeatureRequest
+    .mockReset()
+    .mockImplementation((_cwd: string, _capability: string, method: string, params: unknown) =>
+      method === "pullRequests.checkLog"
+        ? checkLog(params)
+        : Promise.reject(new Error(`Unexpected ${method}`)),
+    );
+  checksClient.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -95,18 +144,20 @@ const stepsDetails = () =>
   )!;
 
 it("keeps expanded details on the same check when checks share a URL", async () => {
-  invoke.mockResolvedValue({ steps: [], annotations: [], notice: null });
-  const first = check({
+  checkLog.mockResolvedValue(hostLog());
+  const first = actionsJob({
     name: "build",
     url: "https://github.com/acme/web/actions/runs/1/job/2",
+    checkId: "check:2",
   });
-  const second = { ...first, name: "lint" };
+  const second = { ...first, name: "lint", checkId: "check:3" };
   const show = async (checks: GithubPrCheck[]) => {
     await act(async () =>
       root.render(
         createElement(InboxPrChecks, {
           cwd: "/tmp/web",
           repo: "acme/web",
+          number: 7,
           onRefresh() {},
           view: view({ checks: { headOid: "abc", checks } }),
         }),
@@ -153,20 +204,19 @@ it("filters attention checks without hiding cancelled or unknown outcomes", asyn
 
 it("shows annotation source from the checked commit and links to that same revision", async () => {
   const headOid = "a".repeat(40);
+  checkLog.mockResolvedValue(
+    hostLog({
+      annotations: [
+        {
+          path: "src/preview test.ts",
+          line: 2,
+          level: "failure",
+          message: "Assertion failed\nExpected: 200\nReceived: 500",
+        },
+      ],
+    }),
+  );
   invoke.mockImplementation(async (command) => {
-    if (command === "git_github_check_details")
-      return {
-        steps: [],
-        notice: null,
-        annotations: [
-          {
-            path: "src/preview test.ts",
-            line: 2,
-            level: "failure",
-            message: "Assertion failed\nExpected: 200\nReceived: 500",
-          },
-        ],
-      };
     if (command === "git_commit_file_diff")
       return {
         current: "const status = response.status;\nexpect(status).toBe(200);\nfinish();",
@@ -180,18 +230,10 @@ it("shows annotation source from the checked commit and links to that same revis
     createElement(InboxPrChecks, {
       cwd: "/tmp/web",
       repo: "acme/web",
+      number: 7,
       onRefresh: () => {},
       view: view({
-        checks: {
-          headOid,
-          checks: [
-            check({
-              name: "Tests",
-              state: "fail",
-              url: "https://github.com/acme/web/actions/runs/9/job/123",
-            }),
-          ],
-        },
+        checks: { headOid, checks: [actionsJob({ name: "Tests", state: "fail" })] },
       }),
     }),
   );
@@ -212,51 +254,45 @@ it("shows annotation source from the checked commit and links to that same revis
 });
 
 it("opens the only failed Actions job and shows its failed step and error", async () => {
-  invoke.mockResolvedValueOnce({
-    steps: [
-      { name: "Install", state: "pass", startedAt: null, completedAt: null },
-      {
-        name: "Run tests",
-        state: "fail",
-        startedAt: "2030-01-01T10:00:00Z",
-        completedAt: "2030-01-01T10:00:12Z",
-      },
-    ],
-    annotations: [
-      {
-        path: "src/app.test.ts",
-        line: 42,
-        message: "Expected 2, received 1",
-        level: "failure",
-      },
-    ],
-    notice: null,
-  });
+  checkLog.mockResolvedValueOnce(
+    hostLog({
+      steps: [
+        { name: "Install", status: "success" },
+        {
+          name: "Run tests",
+          status: "failure",
+          startedAt: "2030-01-01T10:00:00Z",
+          completedAt: "2030-01-01T10:00:12Z",
+        },
+      ],
+      annotations: [
+        {
+          path: "src/app.test.ts",
+          line: 42,
+          message: "Expected 2, received 1",
+          level: "failure",
+        },
+      ],
+    }),
+  );
   render(
     createElement(InboxPrChecks, {
       cwd: "/tmp/web",
       repo: "acme/web",
+      number: 7,
       view: view({
-        checks: {
-          headOid: "abc",
-          checks: [
-            check({
-              name: "Windows",
-              state: "fail",
-              url: "https://github.com/acme/web/actions/runs/9/job/123",
-            }),
-          ],
-        },
+        checks: { headOid: "abc", checks: [actionsJob({ name: "Windows", state: "fail" })] },
       }),
       onRefresh: () => {},
     }),
   );
   await act(async () => {});
-  expect(invoke).toHaveBeenCalledWith("git_github_check_details", {
-    cwd: "/tmp/web",
-    repo: "acme/web",
-    jobId: "123",
-  });
+  expect(hostFeatureRequest).toHaveBeenCalledWith(
+    "/tmp/web",
+    "pullRequests.service.v1",
+    "pullRequests.checkLog",
+    { ref: { host: "github.com", repo: "acme/web", number: 7 }, checkId: "check:123" },
+  );
   expect(container.textContent).toContain("1 failed");
   expect(container.textContent).toContain("Failed at Run tests");
   expect(container.textContent).toContain("Expected 2, received 1");
@@ -271,24 +307,22 @@ it("opens the only failed Actions job and shows its failed step and error", asyn
   expect(container.textContent).toContain("Failed at Run tests");
 });
 
-it("keeps expanded evidence while polling a pending job and shows new steps", async () => {
-  const details: GithubCheckDetails = {
-    steps: [{ name: "Install", state: "pass", startedAt: null, completedAt: null }],
+it("keeps expanded evidence while the Host refreshes a pending job and shows new steps", async () => {
+  const details = hostLog({
+    steps: [{ name: "Install", status: "success" }],
     annotations: Array.from({ length: 6 }, (_, index) => ({
       path: "src/app.ts",
       line: 1,
       message: `Annotation ${index + 1}`,
       level: "failure",
     })),
-    notice: null,
-  };
-  let finishRefresh!: (value: GithubCheckDetails) => void;
-  const refreshed = new Promise<GithubCheckDetails>((resolve) => {
+  });
+  let finishRefresh!: (value: HostCheckLog) => void;
+  const refreshed = new Promise<HostCheckLog>((resolve) => {
     finishRefresh = resolve;
   });
-  const loadDetails = vi.fn().mockResolvedValueOnce(details).mockReturnValue(refreshed);
+  checkLog.mockResolvedValueOnce(details).mockReturnValue(refreshed);
   invoke.mockImplementation((command) => {
-    if (command === "git_github_check_details") return loadDetails();
     if (command === "git_commit_file_diff")
       return Promise.resolve({
         current: "source preview",
@@ -298,16 +332,13 @@ it("keeps expanded evidence while polling a pending job and shows new steps", as
       });
     throw new Error(`Unexpected command: ${command}`);
   });
-  const job = check({
-    name: "Windows",
-    state: "pending",
-    url: "https://github.com/acme/web/actions/runs/9/job/123",
-  });
+  const job = actionsJob({ name: "Windows", state: "pending" });
   const show = () =>
     render(
       createElement(InboxPrChecks, {
         cwd: "/tmp/web",
         repo: "acme/web",
+        number: 7,
         onRefresh() {},
         view: view({
           checks: { headOid: "a".repeat(40), checks: [{ ...job }] },
@@ -324,7 +355,10 @@ it("keeps expanded evidence while polling a pending job and shows new steps", as
   const steps = stepsDetails();
   steps.open = true;
   expect(container.textContent).toContain("Annotation 6");
+  // The Host's refresh stream reports a changed check: the log read runs again.
+  await act(async () => void checksClient.invalidateQueries({ queryKey: ["pullRequests"] }));
   show();
+  expect(checkLogCalls()).toHaveLength(2);
   expect(container.textContent).toContain("Annotation 6");
   expect(container.textContent).toContain("source preview");
   expect(container.textContent).not.toContain("Loading steps");
@@ -332,15 +366,7 @@ it("keeps expanded evidence while polling a pending job and shows new steps", as
   await act(async () =>
     finishRefresh({
       ...details,
-      steps: [
-        ...details.steps,
-        {
-          name: "Run tests",
-          state: "pending",
-          startedAt: null,
-          completedAt: null,
-        },
-      ],
+      steps: [...details.steps, { name: "Run tests", status: "running" }],
     }),
   );
   expect(container.textContent).toContain("Run tests");
@@ -352,24 +378,9 @@ it("keeps expanded evidence while polling a pending job and shows new steps", as
 });
 
 it("clears the old failed step when a collapsed job is refreshed", async () => {
-  invoke.mockResolvedValue({
-    steps: [
-      {
-        name: "Old failure",
-        state: "fail",
-        startedAt: null,
-        completedAt: null,
-      },
-    ],
-    annotations: [],
-    notice: null,
-  });
-  const job = check({
-    name: "Windows",
-    state: "fail",
-    url: "https://github.com/acme/web/actions/runs/9/job/123",
-  });
-  const props = { cwd: "/tmp/web", repo: "acme/web", onRefresh: () => {} };
+  checkLog.mockResolvedValue(hostLog({ steps: [{ name: "Old failure", status: "failure" }] }));
+  const job = actionsJob({ name: "Windows", state: "fail" });
+  const props = { cwd: "/tmp/web", repo: "acme/web", number: 7, onRefresh: () => {} };
   render(
     createElement(InboxPrChecks, {
       ...props,
@@ -392,12 +403,8 @@ it("clears the old failed step when a collapsed job is refreshed", async () => {
 });
 
 it("opens a job that fails during polling and lets the user retry unavailable details", async () => {
-  const job = check({
-    name: "Linux",
-    state: "pending",
-    url: "https://github.com/acme/web/actions/runs/9/job/124",
-  });
-  const props = { cwd: "/tmp/web", repo: "acme/web", onRefresh: () => {} };
+  const job = actionsJob({ name: "Linux", state: "pending", checkId: "check:124" });
+  const props = { cwd: "/tmp/web", repo: "acme/web", number: 7, onRefresh: () => {} };
   render(
     createElement(InboxPrChecks, {
       ...props,
@@ -405,8 +412,8 @@ it("opens a job that fails during polling and lets the user retry unavailable de
     }),
   );
   await act(async () => {});
-  expect(invoke).not.toHaveBeenCalled();
-  invoke.mockRejectedValueOnce(new Error("Request timed out"));
+  expect(checkLogCalls()).toHaveLength(0);
+  checkLog.mockRejectedValueOnce(new Error("Request timed out"));
   render(
     createElement(InboxPrChecks, {
       ...props,
@@ -419,11 +426,7 @@ it("opens a job that fails during polling and lets the user retry unavailable de
   expect(rowOpen("Linux")).toBe(true);
   expect(container.textContent).toContain("Could not load job details.");
   expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
-  invoke.mockResolvedValueOnce({
-    steps: [{ name: "Build", state: "fail", startedAt: null, completedAt: null }],
-    annotations: [],
-    notice: null,
-  });
+  checkLog.mockResolvedValueOnce(hostLog({ steps: [{ name: "Build", status: "failure" }] }));
   await act(async () =>
     Array.from(container.querySelectorAll("button"))
       .find((button) => button.textContent === "Retry details")
@@ -624,9 +627,13 @@ it("keeps rows compact enough for a 360 px panel", () => {
     }),
   );
   const row = rows.querySelector("li button");
-  expect(row?.className).toContain("w-full");
+  expect(row?.className).toContain("min-w-0");
   const name = row?.querySelector("[data-truncate]");
   expect(name?.className).toContain("min-w-0");
+  // The name column follows the checks list's width, so status badges share one column.
+  expect(name?.closest("[data-check-name]")?.parentElement?.parentElement?.className).toContain(
+    "100cqw",
+  );
   expect(row?.textContent).not.toContain(
     "pushes the row wide", // nothing renders untruncated even for long names
   );
@@ -645,41 +652,59 @@ const prItem = {
   repo: "acme/web",
 };
 
-const checksAnswer = {
-  headOid: "abc123",
+const detailAnswer = fixturePullRequestDetail({
+  repo: "acme/web",
+  number: 157,
+  title: "Ship the checks tab",
+  headSha: "a".repeat(40),
+  author: "octocat",
+  headBranch: "checks-tab",
   checks: [
     {
+      id: "check-9",
       name: "build",
       workflow: "CI",
-      state: "pass",
+      required: true,
+      status: "success",
       url: "https://github.com/acme/web/actions/runs/9",
       startedAt: "2026-09-11T08:00:00Z",
       completedAt: "2026-09-11T08:01:00Z",
     },
   ],
-};
+});
 
 function mockBackend() {
-  invoke.mockImplementation((command: string, args: Record<string, unknown>) => {
-    if (command === "git_github_pr_checks") {
-      return Promise.resolve(checksAnswer);
-    }
+  invoke.mockImplementation((command: string) => {
     if (command === "git_github_work_item") {
       return Promise.resolve(prItem);
     }
     return Promise.reject(new Error("No native bridge"));
   });
+  hostFeatureRequest.mockImplementation((_cwd: string, _capability: string, method: string) =>
+    method === "pullRequests.detail"
+      ? Promise.resolve(detailAnswer)
+      : Promise.reject(new Error("Not in this fixture")),
+  );
 }
+const detailCalls = () =>
+  hostFeatureRequest.mock.calls.filter(([, , method]) => method === "pullRequests.detail");
+const detailRead = [
+  "/tmp/web",
+  "pullRequests.service.v1",
+  "pullRequests.detail",
+  { ref: { host: "github.com", repo: "acme/web", number: 157 } },
+];
 
 const flush = () => act(async () => {});
 
-describe("Checks tab user behavior", () => {
+describe("Checks in a GitHub pull request's Summary", () => {
   beforeEach(() => {
     invoke.mockReset();
     openUrl.mockReset();
+    hostFeatureRequest.mockReset();
   });
 
-  it("loads checks on open in the inbox even while Summary is active", async () => {
+  it("shows the checks in Summary on open in the inbox, with the pill at the tab row end", async () => {
     mockBackend();
     render(
       createElement(InboxDetail, {
@@ -693,24 +718,22 @@ describe("Checks tab user behavior", () => {
       }),
     );
     await flush();
-    expect(invoke).toHaveBeenCalledWith("git_github_pr_checks", {
-      cwd: "/tmp/web",
-      repo: "acme/web",
-      number: 157,
-    });
+    expect(hostFeatureRequest).toHaveBeenCalledWith(...detailRead);
     const summaryTab = container.querySelector<HTMLButtonElement>(
       'button[role="tab"][aria-selected="true"]',
     );
     expect(summaryTab?.textContent).toContain("Summary");
+    expect(container.querySelector('button[role="tab"][aria-label^="Checks"]')).toBeNull();
 
-    const checksTab = container.querySelector<HTMLButtonElement>(
-      'button[role="tab"][aria-label="Checks: 1 passed"]',
-    );
-    expect(checksTab).not.toBeNull();
+    const pill = buttonByLabel("1 of 1 checks passed");
+    expect(pill?.textContent).toContain("1/1");
     await act(async () => {
-      checksTab?.click();
+      pill?.click();
     });
-    expect(container.textContent).toContain("build");
+    expect(
+      container.querySelector('button[role="tab"][aria-selected="true"]')?.textContent,
+    ).toContain("Summary");
+    expect(container.querySelector("[data-pr-summary-checks]")?.textContent).toContain("build");
     expect(container.textContent).toContain("CI · Passed · 1m 00s");
     const row = buttonByLabel("build · Passed, took 1m 00s, CI");
     await act(async () => {
@@ -718,10 +741,9 @@ describe("Checks tab user behavior", () => {
     });
     expect(openUrl).toHaveBeenCalledWith("https://github.com/acme/web/actions/runs/9");
 
-    // An inbox revision change revalidates the same PR.
-    const checksCalls = () =>
-      invoke.mock.calls.filter(([command]) => command === "git_github_pr_checks");
-    expect(checksCalls()).toHaveLength(1);
+    // The detail and the checks share one Host read; an inbox revision change does not repeat
+    // it, because the Host's refresh stream reports what changed.
+    expect(detailCalls()).toHaveLength(1);
     render(
       createElement(InboxDetail, {
         item: { ...prItem, projectPath: "/tmp/web", provider: "github" },
@@ -734,10 +756,11 @@ describe("Checks tab user behavior", () => {
       }),
     );
     await flush();
-    expect(checksCalls()).toHaveLength(2);
+    expect(detailCalls()).toHaveLength(1);
+    expect(invoke.mock.calls.some(([command]) => command === "git_github_pr_checks")).toBe(false);
   });
 
-  it("loads checks in the linked side panel where revision stays 0", async () => {
+  it("shows checks in the linked side panel where revision stays 0", async () => {
     mockBackend();
     render(
       createElement(LinkedWorkItemPanel, {
@@ -754,22 +777,9 @@ describe("Checks tab user behavior", () => {
     );
     await flush();
     await flush();
-    expect(invoke).toHaveBeenCalledWith("git_github_pr_checks", {
-      cwd: "/tmp/web",
-      repo: "acme/web",
-      number: 157,
-    });
-    expect(
-      container.querySelector('button[role="tab"][aria-label="Checks: 1 passed"]'),
-    ).not.toBeNull();
-    await act(async () => {
-      (
-        container.querySelector(
-          'button[role="tab"][aria-label="Checks: 1 passed"]',
-        ) as HTMLButtonElement
-      )?.click();
-    });
-    expect(container.textContent).toContain("build");
+    expect(hostFeatureRequest).toHaveBeenCalledWith(...detailRead);
+    expect(buttonByLabel("1 of 1 checks passed")).not.toBeNull();
+    expect(container.querySelector("[data-pr-summary-checks]")?.textContent).toContain("build");
   });
 });
 

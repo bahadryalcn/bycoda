@@ -202,6 +202,6 @@ open the saved comment, file path and source line.
 
 ## GitHub CLI
 
-GitHub inbox items and pull request watches use the GitHub CLI (`gh`). bycoda installs a
+GitHub inbox items and [pull request tracking](pull-requests.md) use the GitHub CLI (`gh`). bycoda installs a
 pinned GitHub CLI automatically on first use when none is found. Signing in to GitHub is
 still required: run `gh auth login` on this computer, or follow the message bycoda shows.

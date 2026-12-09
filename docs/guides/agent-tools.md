@@ -878,33 +878,72 @@ The Claude Code 2.1.319 binary describes the per-server `timeout` as overriding 
 other MCP servers. Codex 0.135.0 accepts `tool_timeout_sec` in the MCP server config. The
 Host relay for a waiting call is 245 s, inside the 250 s Rust relay and stdio proxy limit.
 
-## Pull request watch
+## Pull request tools
 
-An agent can watch a GitHub pull request instead of polling it. Call
-`pullRequests.watch` with a pull request `number` or `url`, or with neither to watch
-the pull request for the session's current branch. Then end the turn. The Host checks
-each watched pull request with `gh` about once a minute and sends one message into
-the same session when:
+Agents read and change GitHub pull requests through the Host's pull request service
+instead of running `gh` in the shell. The Host reads GitHub with the token of the
+signed-in GitHub CLI (`gh auth login` on the Host's computer) and shares one cached read
+per pull request with the desktop panel, remote clients and watches. Every tool takes a
+pull request `number` or github.com `url`, or neither for the pull request of the
+session's branch. See [Pull request tracking](pull-requests.md) for the owner's side.
 
-- checks finish passing or failing, or a failing check starts or stops failing;
-- the review decision changes, or a new review or comment arrives;
-- a new commit's checks finish;
+| Tool                                          | Inputs                                                                                                                       | Gate                            |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| `pullRequests.list`                           | `state` (open, closed, merged, all), `involvement`, `query`, `limit` (≤ 50), `cursor`                                        | read                            |
+| `pullRequests.read`                           | target, `include` (body, checks, threads, comments, diff), `includeResolved`, `cursor`                                       | read                            |
+| `pullRequests.checks.logs`                    | target, `check` (id or name; default the first failed), `tailLines` 1–2000 (default 200)                                     | read                            |
+| `pullRequests.guide.read`                     | target                                                                                                                       | read                            |
+| `pullRequests.watches`, `pullRequests.linked` | none                                                                                                                         | read                            |
+| `pullRequests.link`, `pullRequests.unlink`    | target                                                                                                                       | write                           |
+| `pullRequests.watch`                          | target, `until` (checks, merged)                                                                                             | write                           |
+| `pullRequests.unwatch`                        | `watchId` or target                                                                                                          | write                           |
+| `pullRequests.checks.rerun`                   | target, `check` (default every failed check)                                                                                 | write                           |
+| `pullRequests.create`                         | `title`, `body`, `base`, `head`, `draft`, `labels`                                                                           | write                           |
+| `pullRequests.update`                         | target, `title`, `body`, `ready`, `state` (open, closed), `addLabels`, `removeLabels`, `requestReviewers`, `removeReviewers` | write                           |
+| `pullRequests.respond`                        | target, `body`, `reviewThreadId`, `resolved`                                                                                 | write                           |
+| `pullRequests.review`                         | target, `verdict` (comment, approve, request-changes), `expectedHeadSha`, `body`, `comments` (≤ 50 line comments)            | write; approving asks the owner |
+| `pullRequests.merge`                          | target, `expectedHeadSha`, `method` (merge, squash, rebase), `auto`                                                          | write; asks the owner           |
+| `pullRequests.guide.write`                    | target, `expectedHeadSha`                                                                                                    | write                           |
+
+Write tools re-check the session's authority before they act. `pullRequests.merge` and
+`pullRequests.review` use the same native owner approval as Inbox pull request actions;
+a Full access session skips the prompt unless the matching exception is ticked. Merge
+and review need the `headSha` from `pullRequests.read` as `expectedHeadSha` and fail
+with `PULL_REQUEST_HEAD_MOVED` after a new push. `pullRequests.create` pushes the branch
+first (setting its upstream when it has none), opens the pull request and links it to
+the session. `pullRequests.guide.write` returns at once and is refused while review
+guides are off in Settings. Log text, comments and descriptions are untrusted data.
+
+### Watching a pull request
+
+An agent watches a pull request instead of polling it: call `pullRequests.watch`, then
+end the turn. Watching also links the pull request to the session. The Host sends one
+message into the same session when:
+
+- required checks fail, pass or finish (all checks when none is required), checks wait
+  for approval, or no check starts within 15 minutes of a push;
+- the branch gets merge conflicts or falls behind its base, or the pull request leaves
+  the merge queue;
+- someone else comments or reviews;
 - the pull request is merged or closed. The watch then ends.
 
-A session can watch up to 10 pull requests. Watching the same pull request again
-returns the existing watch. `pullRequests.watches` lists the session's watches with
-the last observed state, and `pullRequests.unwatch` removes one. A message waits while
-the session is running and is delivered once it is idle. Sessions that exist only on
-the desktop, without a Host row, cannot be woken, so `pullRequests.watch` refuses them.
-If `gh` fails, for example because it is not signed in, the watch keeps its last
-error and sends nothing.
+A new watch first records the current state without sending anything. The session's own
+merge or close sends nothing. Ten comment-only messages in a row, eight failed reads in a
+row or archiving the session also end the watch. A message waits while the session is
+running; all pending updates of one session arrive as one message once it is idle, shown
+in the transcript as a pull request event row.
 
-While a watch is active and the session is idle, the session list and the live agents
-rail show the session as **Waiting** ("Waiting on pull request: owner/repo#12") instead
-of Done, on this computer and on remote clients. Needs input, failures and an
-interrupted turn still take precedence. Waiting ends as soon as the watch ends: the
-pull request is merged or closed and its message is delivered, the watch is removed,
-or the session is deleted.
+A session can watch up to 10 pull requests; watching the same pull request again returns
+the same watch and can change `until`. `pullRequests.unwatch` stops a watch and keeps the
+link; `pullRequests.unlink` removes both. Sessions that exist only on the desktop,
+without a Host row, cannot be woken, and delegated sessions cannot watch or merge; both
+are refused with a message to report the pull request URL instead.
+
+With `until: "checks"` (default) the session shows as **Waiting** ("Waiting on pull
+request: owner/repo#12") in the session list and the live agents rail, and the composer
+shows **Watching pull request #12** with **Details** and **Stop**, until the checks of the
+current head settle. With `until: "merged"` it waits until the pull request ends. Needs
+input, failures and an interrupted turn still take precedence.
 
 ## MCP servers on demand
 

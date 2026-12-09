@@ -1,6 +1,13 @@
 import { errorText } from "../../../shared/lib/errors";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
+import { usePullRequestSnapshot } from "../../pull-requests/public/snapshot";
+import {
+  githubPullRequestRef,
+  snapshotIsCurrent,
+  workItemFromSnapshot,
+} from "../model/pullRequestReads";
 import type { LinkedWorkItem } from "../../sessions/model/session";
 import {
   githubWorkItem,
@@ -62,9 +69,22 @@ export function useGithubWorkItem(
   const setItem = useStableCallback((next: InboxItem) => {
     queryClient.setQueryData(queryKey, next);
   });
+  // A pull request follows the Host's snapshot (kept current by its refresh stream) instead of
+  // being read again; labels and assignees stay from the one native read.
+  const prRef =
+    target?.kind === "pr" && cwd ? githubPullRequestRef(target.repo, target.number) : undefined;
+  const live = usePullRequestSnapshot(cwd, prRef, enabled && !!prRef).data;
+  const read = query.data;
+  const item = useMemo(
+    () =>
+      read && live && snapshotIsCurrent(live, read.updatedAt)
+        ? { ...read, ...workItemFromSnapshot(live, { ...read, kind: "pr" }), kind: read.kind }
+        : read,
+    [read, live],
+  );
   const error = query.error;
   return {
-    item: target ? (query.data ?? null) : null,
+    item: target ? (item ?? null) : null,
     loading: target != null && query.isPending,
     error: error ? errorText(error) : null,
     setItem,

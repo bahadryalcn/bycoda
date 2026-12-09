@@ -33,6 +33,7 @@ export * from "./worktree-sessions";
 export * from "./session-import";
 export * from "./session-search";
 export * from "./side-threads";
+export * from "./pull-requests";
 export * from "./projects";
 export * from "./tasks";
 export * from "./task-stop";

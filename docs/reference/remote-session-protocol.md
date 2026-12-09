@@ -353,11 +353,18 @@ The phone suppresses the banner for the conversation it is showing.
 Desktops and phones must keep reaching a Host across ordinary Host updates.
 `HOST_PROTOCOL_VERSION` in `src/features/connections/model/protocol.ts` is bumped
 only for a change an existing client cannot survive: a removed or reshaped method,
-payload or field. Additive changes never bump it: new providers, capabilities,
-methods and optional fields are ignored by clients that do not know them. In
-particular a Host that advertises a provider the client build does not know stays
-reachable; `knownRemoteProviders` drops the unknown provider from the offered list
-instead of rejecting the Host.
+payload or field. Additive changes never bump it, but only some changes are
+additive. New providers, capabilities and methods are ignored by clients that do
+not know them. Typed results are not: clients parse every method result,
+subscription payload and queue row with the strict schema of their own build, so
+a new key or enum value in a released schema, optional or not, makes the whole
+result unreadable on installed builds. New data therefore goes into a new
+capability-gated method, or into the open JSON of a session or block (`session` and
+`blocks`, including each block's `author`, are open `JsonObjectSchema` values), and the client derives
+what it shows from there. `released-wire.test.ts` holds every released result to
+the shapes frozen in `generated/released-results.json`. A Host that advertises a
+provider the client build does not know stays reachable; `knownRemoteProviders`
+drops the unknown provider from the offered list instead of rejecting the Host.
 
 When versions do differ, `protocolMismatchMessage` produces the text every side
 shows, written for the person holding the client: a newer Host asks them to update

@@ -200,6 +200,15 @@ describe("buildClaudeSpawnArgs", () => {
     expect(args).not.toContain("--permission-prompt-tool");
   });
 
+  it("reads only user settings in an isolated run that asks for it", () => {
+    const args = buildClaudeSpawnArgs({ isolated: true, settingSources: "user" });
+    expect(args).toContain("--setting-sources=user");
+    expect(args.filter((arg) => arg.startsWith("--setting-sources"))).toHaveLength(1);
+    expect(
+      buildClaudeSpawnArgs({ isolated: true }).some((arg) => arg.startsWith("--setting-sources")),
+    ).toBe(false);
+  });
+
   it("pre-allows only the listed rules in isolated sessions and never when unset", () => {
     expect(buildClaudeSpawnArgs({ isolated: true })).not.toContain("--allowedTools");
     const args = buildClaudeSpawnArgs({

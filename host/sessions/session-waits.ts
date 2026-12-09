@@ -24,12 +24,32 @@ export function hostTurnWait(
 }
 
 /**
- * Stamps a project's list rows with their pending wake sources and, for an idle
- * parent, its running delegated children. Rows without either keep their identity.
+ * What a session's linked pull requests add to its list row. Only released row fields: clients
+ * read the pull request summaries from `pullRequests.links`, because installed clients refuse a
+ * row with any key they do not know.
+ */
+export type SessionPullRequestDecoration = {
+  /** Watches that hold the session, newest first. */
+  wakeSources: readonly SessionWakeSource[];
+  /** The newest linked pull request. */
+  linked?: { repo: string; number: number; url: string };
+};
+
+/** The newest linked pull request, for a session that names no work item of its own. */
+function linkedPullRequest(linked: SessionPullRequestDecoration["linked"]) {
+  return linked
+    ? { kind: "pr" as const, repo: linked.repo, number: linked.number, url: linked.url }
+    : undefined;
+}
+
+/**
+ * Stamps a project's list rows with their pending wake sources, the newest linked pull request
+ * as the work item and, for an idle parent, its running delegated children. Rows without any
+ * keep their identity.
  */
 export function withSessionWaits(
   rows: readonly HostSessionSummary[],
-  wakeSources: ReadonlyMap<string, readonly SessionWakeSource[]>,
+  decorations: ReadonlyMap<string, SessionPullRequestDecoration>,
 ): HostSessionSummary[] {
   const children = new Map<string, HostSessionSummary[]>();
   for (const row of rows) {
@@ -40,7 +60,9 @@ export function withSessionWaits(
     else children.set(parentId, [row]);
   }
   return rows.map((row) => {
-    const sources = wakeSources.get(row.id);
+    const decoration = decorations.get(row.id);
+    const sources = decoration?.wakeSources.slice(0, 10);
+    const linked = row.linkedWorkItem ? undefined : linkedPullRequest(decoration?.linked);
     const delegated =
       row.status === "running" || row.needsInput
         ? null
@@ -50,11 +72,12 @@ export function withSessionWaits(
               startedAt: child.delegationParent?.startedAt,
             })),
           );
-    if (!sources?.length && !delegated) return row;
+    if (!sources?.length && !linked && !delegated) return row;
     return {
       ...row,
       ...(delegated ? { waiting: delegated } : {}),
       ...(sources?.length ? { wakeSources: [...sources] } : {}),
+      ...(linked ? { linkedWorkItem: linked } : {}),
     };
   });
 }
