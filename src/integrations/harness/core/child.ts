@@ -326,6 +326,13 @@ export function captureChildControlTurn(handle: ChildProcessHandle): ControlTurn
   return childState(handle).nativeControlTurn;
 }
 
+/** Whether this process handle was constructed for a sessionless management or utility role. */
+export function childProcessPurpose(
+  handle: ChildProcessHandle,
+): "management" | "utility" | undefined {
+  return processStates.get(handle)?.purpose;
+}
+
 function isOpaqueHostCapability(value: unknown): value is object {
   if (!value || typeof value !== "object" || !Object.isFrozen(value)) return false;
   const prototype: unknown = Object.getPrototypeOf(value);

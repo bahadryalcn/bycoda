@@ -64,14 +64,19 @@ import { ProviderBinaryUnavailableError } from "../process";
 
 const rpcLog = createLogger("host.rpc");
 const SLOW_RPC_MS = 2_000;
+/** External provider quota/limit queries regularly take 2.5–4.5 s over provider APIs/CLIs. */
+const EXTERNAL_SLOW_RPC_MS = 10_000;
+const EXTERNAL_SLOW_METHODS = new Set(["usage.quota.read", "usage.limits.read"]);
 /**
  * Time a method may take before it counts as slow. A held poll is entitled to the wait the
  * Host really holds it for. A method that runs an owner command or an assistant turn lasts
- * as long as that work, which has its own deadline, so it is never reported. Every other
- * method, including the `sessions.desktopLive` heartbeat, gets SLOW_RPC_MS alone.
+ * as long as that work, which has its own deadline, so it is never reported. External provider
+ * quota reads use a higher threshold so routine network round-trips do not flood slow-call logs.
+ * Every other method, including the `sessions.desktopLive` heartbeat, gets SLOW_RPC_MS alone.
  */
 export function slowRpcThresholdMs(method: string, params: Record<string, unknown>): number {
   if (method === "workspace.run" || method === "assistant.request") return Infinity;
+  if (EXTERNAL_SLOW_METHODS.has(method)) return EXTERNAL_SLOW_RPC_MS;
   return SLOW_RPC_MS + heldPollWaitMs(method, params);
 }
 

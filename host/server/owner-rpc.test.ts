@@ -99,6 +99,13 @@ it("does not report a held poll as slow for the wait its caller asked for", asyn
   expect(unheld.log).toContain("slow call method=machine.changes ms=2100");
 });
 
+it("gives external provider quota and limits reads a higher slow-call threshold", () => {
+  expect(slowRpcThresholdMs("usage.quota.read", {})).toBe(10_000);
+  expect(slowRpcThresholdMs("usage.limits.read", {})).toBe(10_000);
+  expect(slowRpcThresholdMs("sessions.list", {})).toBe(2_000);
+  expect(slowRpcThresholdMs("workspace.run", {})).toBe(Infinity);
+});
+
 it("reports a call that queued past its threshold before a quick handler", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bycoda-rpc-trace-"));
   dirs.push(dir);

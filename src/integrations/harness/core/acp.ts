@@ -13,7 +13,7 @@ import {
   hubPermissionScope,
 } from "./conversationToolsBridge";
 import { nativeOutputSink, type NativeOutputWork } from "./nativeOutputDelivery";
-import type { ChildProcessHandle, ChildTurnWriter } from "./child";
+import { childProcessPurpose, type ChildProcessHandle, type ChildTurnWriter } from "./child";
 import { homeDir } from "../../../platform/tauri/fs";
 
 export type { JsonRpcMessage };
@@ -42,6 +42,8 @@ export type AcpClientOptions = {
   provider?: string;
   /** True outside plan turns: a Host-gated MCP call is then allowed without the agent's prompt. */
   hostGated?: () => boolean;
+  /** True for helper/probe/text processes that own no stored conversation and must not request session tool grants. */
+  sessionless?: boolean;
 };
 
 export type AcpWriterView = Pick<
@@ -53,6 +55,7 @@ export type AcpWriterView = Pick<
 export class AcpClient {
   private readonly rpc: JsonRpcClient;
   private readonly sessionId: string;
+  private readonly sessionless: boolean;
 
   constructor(
     child: ChildProcessHandle,
@@ -60,6 +63,7 @@ export class AcpClient {
     private readonly options: AcpClientOptions = {},
   ) {
     this.sessionId = child.sessionId;
+    this.sessionless = options.sessionless === true || childProcessPurpose(child) !== undefined;
     const rpcHandlers: JsonRpcHandlers = {
       onNotification: (method, params, work) =>
         this.handlers.onNotification?.(method, params, work),
@@ -188,6 +192,7 @@ export class AcpClient {
       });
     }
     if (
+      !this.sessionless &&
       SESSION_METHODS.includes(method) &&
       params &&
       typeof params === "object" &&
