@@ -20,35 +20,44 @@ for (const { theme, width } of themeByWidth([1280]))
     });
   });
 
+async function prepareClipboard(
+  page: Parameters<Parameters<typeof test>[1]>[0]["page"],
+  context: Parameters<Parameters<typeof test>[1]>[0]["context"],
+  browserName: string,
+  testInfo: Parameters<Parameters<typeof test>[1]>[1],
+) {
+  if (browserName === "webkit") {
+    // WebKit cannot grant clipboard permissions through Playwright. Capture the actual
+    // clipboard API payload; Chromium still checks its real clipboard.
+    testInfo.annotations.push({
+      type: "clipboard",
+      description:
+        "WebKit verifies clipboard API payloads with a fixture shim; Chromium verifies the real clipboard.",
+    });
+    await page.addInitScript(() => {
+      let clipboardText = "";
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            clipboardText = text;
+          },
+          readText: async () => clipboardText,
+        },
+      });
+    });
+  } else {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  }
+}
+
 for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
   test(`external MCP lifecycle ${theme} ${width}`, async ({
     page,
     context,
     browserName,
   }, testInfo) => {
-    if (browserName === "webkit") {
-      // WebKit cannot grant clipboard permissions through Playwright. Capture the actual
-      // clipboard API payload; Chromium still checks its real clipboard.
-      testInfo.annotations.push({
-        type: "clipboard",
-        description:
-          "WebKit verifies clipboard API payloads with a fixture shim; Chromium verifies the real clipboard.",
-      });
-      await page.addInitScript(() => {
-        let clipboardText = "";
-        Object.defineProperty(navigator, "clipboard", {
-          configurable: true,
-          value: {
-            writeText: async (text: string) => {
-              clipboardText = text;
-            },
-            readText: async () => clipboardText,
-          },
-        });
-      });
-    } else {
-      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    }
+    await prepareClipboard(page, context, browserName, testInfo);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/settings/external-mcp.html?theme=${theme}`);
@@ -243,9 +252,13 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     });
   });
 
-  test(`external MCP remote access ${theme} ${width}`, async ({ page, context }) => {
+  test(`external MCP remote access ${theme} ${width}`, async ({
+    page,
+    context,
+    browserName,
+  }, testInfo) => {
     const address = "https://remote-fixture.trycloudflare.com/mcp";
-    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await prepareClipboard(page, context, browserName, testInfo);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/settings/external-mcp.html?theme=${theme}`);

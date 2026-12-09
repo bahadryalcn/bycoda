@@ -1661,7 +1661,13 @@ export async function hostFeatureRequest<T>(..._args: unknown[]): Promise<T> {
 export async function listHostToolMachines(): Promise<never[]> {
   return [];
 }
+export async function hostToolSupports(): Promise<boolean> {
+  return false;
+}
 export async function deviceTouchAvailable(): Promise<boolean> {
+  return false;
+}
+export async function deviceFrameInputAvailable(): Promise<boolean> {
   return false;
 }
 export async function subscribeDeviceVideo(): Promise<never> {

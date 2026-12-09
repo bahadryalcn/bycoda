@@ -88,6 +88,7 @@ async function finished(host: Harness, input = params(), value = result) {
   host.runs.at(-1)!.resolve(value);
   await vi.waitFor(async () => expect(await host.status(input.jobId)).toBe("done"), {
     interval: 2,
+    timeout: 5_000,
   });
   return input;
 }

@@ -7,17 +7,50 @@ import type { Locator, Page } from "@playwright/test";
  */
 export async function scrollToAsReader(page: Page, target: Locator, center = false) {
   const viewport = page.viewportSize()!;
-  await page.mouse.move(center ? 24 : viewport.width - 24, viewport.height / 2);
+  const wheelPoint = await target
+    .evaluate((node, preferLeftGutter) => {
+      let current: Element | null = node.parentElement;
+      while (current) {
+        const style = getComputedStyle(current);
+        const scrollable =
+          (style.overflowY === "auto" || style.overflowY === "scroll") &&
+          current.scrollHeight > current.clientHeight + 1;
+        if (scrollable) {
+          const rect = current.getBoundingClientRect();
+          const inset = Math.min(24, Math.max(4, rect.width / 4));
+          return {
+            x: preferLeftGutter ? rect.left + inset : rect.right - inset,
+            y: rect.top + rect.height / 2,
+          };
+        }
+        current = current.parentElement;
+      }
+      return null;
+    }, center)
+    .catch(() => null);
+  await page.mouse.move(
+    wheelPoint ? wheelPoint.x : center ? 24 : viewport.width - 24,
+    wheelPoint ? wheelPoint.y : viewport.height / 2,
+  );
+  let stalled = 0;
+  let lastY: number | null = null;
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const box = await target.boundingBox();
     if (box) {
       const midpoint = box.y + box.height / 2;
+      const inViewport = box.y >= 0 && box.y + box.height <= viewport.height;
       if (
-        center
-          ? midpoint >= viewport.height / 4 && midpoint <= viewport.height * 0.65
-          : box.y >= 0 && box.y + box.height <= viewport.height
+        center ? midpoint >= viewport.height / 4 && midpoint <= viewport.height * 0.65 : inViewport
       )
         return;
+      if (lastY !== null && Math.abs(box.y - lastY) < 1) {
+        stalled += 1;
+        // At the top or bottom scroll boundary, a row already inside the viewport cannot center further.
+        if (stalled >= 2 && inViewport) return;
+      } else {
+        stalled = 0;
+      }
+      lastY = box.y;
     }
     const delta = box ? box.y + box.height / 2 - viewport.height / 2 : -viewport.height;
     await page.mouse.wheel(0, delta);

@@ -172,8 +172,20 @@ export async function listHostToolMachines() {
   return toolMachines;
 }
 
+export async function hostToolSupports(
+  _cwd: string,
+  _target: HostToolTarget,
+  _capability: string,
+): Promise<boolean> {
+  return false;
+}
+
 export async function deviceTouchAvailable() {
   return new URLSearchParams(location.search).has("liveDeviceTouch");
+}
+
+export async function deviceFrameInputAvailable() {
+  return new URLSearchParams(location.search).has("liveDeviceFrameInput");
 }
 
 export async function subscribeDeviceVideo() {

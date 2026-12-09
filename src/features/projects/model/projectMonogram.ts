@@ -393,6 +393,8 @@ function currentPeerNames(): string[] {
   return names;
 }
 
+const EMPTY_SLOTS: ReadonlyMap<string, BaseAssignment> = new Map();
+
 function cachedPeerBaseSlots(): ReadonlyMap<string, BaseAssignment> {
   const peers = currentPeerNames();
   const key = peers.join("\0");
@@ -401,6 +403,14 @@ function cachedPeerBaseSlots(): ReadonlyMap<string, BaseAssignment> {
     cachedPeerSlots = assignBaseSlots(peers);
   }
   return cachedPeerSlots;
+}
+
+export function useProjectMonogramSlots(): ReadonlyMap<string, BaseAssignment> {
+  return useSyncExternalStore(
+    subscribeProjectMonogramVariants,
+    cachedPeerBaseSlots,
+    () => EMPTY_SLOTS,
+  );
 }
 
 const MONOGRAM_VARIANTS_KEY = "bycoda:project-monogram-variants";
@@ -482,6 +492,29 @@ export function useProjectMonogramVariant(name: string): number {
 
 let cachedExplicitPeersRef: readonly string[] | undefined;
 let cachedExplicitPeersSlots: ReadonlyMap<string, BaseAssignment> = new Map();
+
+/**
+ * Pure monogram resolution from already-subscribed base slots and variant index.
+ * Reads no storage or module `let` state so React Compiler compiles components calling it.
+ */
+export function resolveMonogramFromSlots(
+  name: string,
+  slots: ReadonlyMap<string, BaseAssignment>,
+  variant: number,
+  color?: string | null,
+): ProjectMonogram {
+  const seed = normalizeSeed(name);
+  const slot = slots.get(seed) ?? assignBaseSlots([name]).get(seed)!;
+  const clampedVariant = Math.max(0, Math.floor(variant));
+  const shapeIndex = (slot.shapeIndex + clampedVariant) % MONOGRAM_SILHOUETTES.length;
+  const overrideHue = extractHueFromColor(color);
+  const colorHsl: Hsl =
+    overrideHue !== null
+      ? [overrideHue, 78, 42]
+      : SOLID_PALETTE[(slot.paletteIndex + clampedVariant) % SOLID_PALETTE.length];
+
+  return buildMonogram(slot.seed, slot.firstChar, slot.secondChar, colorHsl, shapeIndex);
+}
 
 /**
  * Resolve one project or group monogram, avoiding collisions with all known projects and groups.

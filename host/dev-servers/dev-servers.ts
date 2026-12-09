@@ -918,8 +918,21 @@ export class DevServersService {
       const protectedPids = new Set([process.pid]);
       let ancestor = processes.find((entry) => entry.pid === process.pid);
       while (ancestor?.parentPid && !protectedPids.has(ancestor.parentPid)) {
+        const parent = processes.find((entry) => entry.pid === ancestor!.parentPid);
+        // On Windows, an exited ancestor's PID can be recycled for a newly spawned child.
+        // A true ancestor never starts after its child and is never a direct child of this process.
+        if (parent) {
+          if (parent.parentPid === process.pid) break;
+          if (
+            /^\d+$/.test(parent.startedAt) &&
+            /^\d+$/.test(ancestor.startedAt) &&
+            BigInt(parent.startedAt) > BigInt(ancestor.startedAt)
+          ) {
+            break;
+          }
+        }
         protectedPids.add(ancestor.parentPid);
-        ancestor = processes.find((entry) => entry.pid === ancestor!.parentPid);
+        ancestor = parent;
       }
       if (protectedPids.has(root.pid))
         throw new Error("The host process or its terminal parent cannot be stopped.");

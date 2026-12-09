@@ -3,7 +3,8 @@ import codeGlyphs from "../../../assets/identity/project-code-glyphs.svg?no-inli
 import { MASCOT_GRID, normalizeProjectMascotName, projectMascot } from "../model/projectMascots";
 import {
   MONOGRAM_GRID,
-  resolveProjectMonogram,
+  resolveMonogramFromSlots,
+  useProjectMonogramSlots,
   useProjectMonogramVariant,
 } from "../model/projectMonogram";
 import { useDecorativeMotionEnabled } from "../../settings/public/decorativeMotion";
@@ -50,12 +51,13 @@ export const ProjectMascot = memo(function ProjectMascot({
   const clipId = `project-code-${id}`;
   const gradientId = `project-color-${id}`;
   const motionEnabled = useDecorativeMotionEnabled();
+  const monogramSlots = useProjectMonogramSlots();
   const monogramVariant = useProjectMonogramVariant(project);
   const animate = active && motionEnabled;
   const baseClass = `project-sigil ${className} ${animate ? "bycoda-sigil-active" : ""}`;
 
   if (!renderSigil) {
-    const monogram = resolveProjectMonogram(project, { color, variant: monogramVariant });
+    const monogram = resolveMonogramFromSlots(project, monogramSlots, monogramVariant, color);
     return (
       <svg
         aria-hidden
