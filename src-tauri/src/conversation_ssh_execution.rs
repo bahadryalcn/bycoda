@@ -2,8 +2,8 @@
 //! Receipts are memory-only and never replayed after restart. No trust or credential import.
 use crate::{
     remote::{NativeServiceChannel, NativeServiceReply},
-    ssh_execution::POSIX_REMOTE_SHELL,
     ssh_group_defaults::RemoteShellKind,
+    ssh_remote_shell::{PowerShellProgram, RemoteFlavor},
     ssh_security::SshEndpoint,
 };
 use serde_json::{json, Value};
@@ -517,12 +517,12 @@ fn literal(value: &str) -> String {
     out.push('"');
     out
 }
-fn prepare(endpoint: &SshEndpoint, script: &str) -> Result<(Command, Vec<u8>), String> {
-    let shell = endpoint
-        .runtime_configuration
-        .as_ref()
-        .and_then(|c| c.shell_kind)
-        .unwrap_or(RemoteShellKind::Posix);
+fn prepare(
+    endpoint: &SshEndpoint,
+    script: &str,
+    flavor: RemoteFlavor,
+) -> Result<(Command, Vec<u8>), String> {
+    let shell = flavor.kind();
     let mut args = crate::ssh_security::connection_args(endpoint)?;
     args.extend([
         "-o".into(),
@@ -530,11 +530,7 @@ fn prepare(endpoint: &SshEndpoint, script: &str) -> Result<(Command, Vec<u8>), S
         "-T".into(),
         "--".into(),
         endpoint.host.clone(),
-        match shell {
-            RemoteShellKind::Posix => POSIX_REMOTE_SHELL,
-            RemoteShellKind::Powershell => "pwsh -NoLogo -NoProfile -NonInteractive -Command -",
-        }
-        .into(),
+        flavor.stdin_command(),
     ]);
     let mut input = endpoint
         .runtime_configuration
@@ -946,7 +942,19 @@ pub(super) fn call(
         crate::server_inventory::resolve_ssh_endpoint(app, &server)?,
     )?;
     let reviewed_digest = endpoint_digest(&endpoint)?;
-    let (mut command, stdin) = prepare(&endpoint, &script)?;
+    // Validates the request now; the shell is resolved on the server after approval.
+    let declared = endpoint
+        .runtime_configuration
+        .as_ref()
+        .and_then(|c| c.shell_kind);
+    prepare(
+        &endpoint,
+        &script,
+        match declared {
+            Some(RemoteShellKind::Powershell) => RemoteFlavor::PowerShell(PowerShellProgram::Pwsh),
+            _ => RemoteFlavor::Posix,
+        },
+    )?;
     let job = {
         let mut jobs = jobs().lock().map_err(|_| "SSH executions unavailable")?;
         evict_expired(&mut jobs, Instant::now());
@@ -1007,11 +1015,10 @@ pub(super) fn call(
         };
         check(request, issuer, taken)?;
         check_room()?;
-        let shell = endpoint
-            .runtime_configuration
-            .as_ref()
-            .and_then(|c| c.shell_kind)
-            .unwrap_or(RemoteShellKind::Posix);
+        let shell = match declared {
+            Some(kind) => format!("{kind:?}"),
+            None => "Detected on the server (sh, else PowerShell)".to_owned(),
+        };
         let source = match &key.source {
             SshSource::Session { project, session } => format!(
                 "Project: {}\nSession: {}",
@@ -1094,6 +1101,13 @@ pub(super) fn call(
         check_room()?;
         // Anonymous proxy only. No credentials are read, imported, or borrowed from a terminal.
         let proxy = crate::ssh_security::start_http_proxy_authorized(&endpoint, None)?;
+        // Without a declared shell type, sh is used when present, else PowerShell (Windows OpenSSH).
+        let flavor = crate::ssh_remote_shell::resolve_declared(
+            &endpoint,
+            declared,
+            &crate::ssh_remote_shell::proxy_environment(proxy.as_ref()),
+        )?;
+        let (mut command, stdin) = prepare(&endpoint, &script, flavor)?;
         if let Some(proxy) = &proxy {
             command.envs(proxy.environment());
         }
@@ -1566,6 +1580,33 @@ mod tests {
         assert_eq!(page["truncated"], true);
         assert_eq!(page["totalBytes"], OUTPUT_LIMIT + 99);
         assert_eq!(page["output"], "xxxxxxxxxxxx");
+    }
+    #[test]
+    fn prepared_command_names_the_resolved_remote_shell() {
+        let endpoint = SshEndpoint {
+            host: "fixture.invalid".into(),
+            port: 22,
+            ..Default::default()
+        };
+        let remote = |flavor| {
+            let (command, input) = prepare(&endpoint, "Get-Service", flavor).unwrap();
+            let last = command
+                .get_args()
+                .last()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            (last, String::from_utf8(input).unwrap())
+        };
+        let (shell, input) = remote(RemoteFlavor::PowerShell(
+            PowerShellProgram::WindowsPowerShell,
+        ));
+        assert_eq!(
+            shell,
+            "powershell.exe -NoLogo -NoProfile -NonInteractive -Command -"
+        );
+        assert_eq!(input, "Get-Service\n");
+        assert!(remote(RemoteFlavor::Posix).0.starts_with("sh -c "));
     }
     #[test]
     fn configuration_digest_binds_target_and_runtime() {

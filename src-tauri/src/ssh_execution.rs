@@ -1067,17 +1067,20 @@ fn prepare_process_with_options(
     let proxy =
         ssh_security::start_http_proxy_authorized(&endpoint, target.proxy_grant.as_deref())?;
     let mut args = ssh_security::connection_args(&endpoint)?;
+    // PowerShell runs as pwsh when present, else Windows PowerShell 5.1 (stock Windows OpenSSH).
+    let remote_shell = crate::ssh_remote_shell::resolve_declared(
+        &endpoint,
+        Some(book.shell),
+        &crate::ssh_remote_shell::proxy_environment(proxy.as_ref()),
+    )?
+    .stdin_command();
     args.extend([
         "-o".into(),
         "BatchMode=yes".into(),
         "-T".into(),
         "--".into(),
         endpoint.host.clone(),
-        match book.shell {
-            RemoteShellKind::Posix => POSIX_REMOTE_SHELL,
-            RemoteShellKind::Powershell => "pwsh -NoLogo -NoProfile -NonInteractive -Command -",
-        }
-        .into(),
+        remote_shell,
     ]);
     let mut input = endpoint
         .runtime_configuration

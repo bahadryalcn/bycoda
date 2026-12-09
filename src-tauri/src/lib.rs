@@ -115,6 +115,7 @@ pub mod ssh_http_proxy;
 mod ssh_http_proxy_credentials;
 mod ssh_jump_config;
 mod ssh_keys;
+mod ssh_remote_shell;
 mod ssh_runbooks;
 mod ssh_security;
 mod ssh_sftp;
