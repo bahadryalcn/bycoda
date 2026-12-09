@@ -49,12 +49,10 @@ export async function bridgedLaunch(
       socialSpawnArgs(binaryProvider, args, social),
       logs,
     );
-    // A child gets bycoda's own tools only, so the Host MCP hub's user servers are not wired in.
-    const scoped =
-      bycodaMcpOnly && conversation ? { ...conversation, externalMcp: undefined } : conversation;
-    const launchArgs = conversationToolsSpawnArgs(binaryProvider, withLogs, scoped);
+    // A child's Hub servers arrive already narrowed to its parent's wired ones by the Host.
+    const launchArgs = conversationToolsSpawnArgs(binaryProvider, withLogs, conversation);
     const bycodaServers = [
-      scoped && "bycoda-conversation",
+      conversation && "bycoda-conversation",
       social && "bycoda-social",
       logs && "bycoda-runtime-logs",
     ].filter(Boolean);

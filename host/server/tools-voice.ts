@@ -26,7 +26,7 @@ import {
 import { isManagementAction } from "../conversation/conversation-management-tools";
 import { THREAD_CREW_WRITES } from "../conversation/conversation-thread-crew-tools";
 import { isDesktopControlConversationTool } from "../conversation/conversation-desktop-control-tools";
-import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/mcp-http";
+import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/http/grant-scope";
 import { serializedResponse } from "../sync/sync-transfer";
 import { runWithVoiceCallBudget, withVoiceDisclosureStage } from "../voice/voice-call-budget";
 import { HostVoiceToolDisclosure } from "../voice/voice-tool-disclosure";

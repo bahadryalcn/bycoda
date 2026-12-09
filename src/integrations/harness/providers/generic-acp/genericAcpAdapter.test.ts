@@ -228,6 +228,39 @@ it("allows only read/search permissions during planning even without native mode
   expect(events.some((event) => event.type === "approval.requested")).toBe(true);
 });
 
+it("allows every permission without a prompt in Full access and asks otherwise", async () => {
+  const options = [
+    { kind: "allow_once", optionId: "once" },
+    { kind: "allow_always", optionId: "always" },
+    { kind: "reject_once", optionId: "no" },
+  ];
+  await sendGenericAcpTurn(input("build"));
+  await mock.handlers.onRequest!(1, "session/request_permission", {
+    toolCall: { kind: "execute" },
+    options,
+  });
+  expect(mock.respond).toHaveBeenLastCalledWith(1, {
+    outcome: { outcome: "selected", optionId: "always" },
+  });
+  await mock.handlers.onRequest!(2, "session/request_permission", {
+    toolCall: { kind: "edit" },
+    options: options.filter((option) => option.kind !== "allow_always"),
+  });
+  expect(mock.respond).toHaveBeenLastCalledWith(2, {
+    outcome: { outcome: "selected", optionId: "once" },
+  });
+  expect(events.some((event) => event.type === "approval.requested")).toBe(false);
+  // The mode follows each turn.
+  await sendGenericAcpTurn({ ...input("build"), runtimeMode: "supervised" });
+  void mock.handlers.onRequest!(3, "session/request_permission", {
+    toolCall: { kind: "execute" },
+    options,
+  });
+  await vi.waitFor(() =>
+    expect(events.some((event) => event.type === "approval.requested")).toBe(true),
+  );
+});
+
 it("cancels a plan permission when the safe option is absent", async () => {
   await sendGenericAcpTurn(input("plan"));
   await mock.handlers.onRequest!(1, "session/request_permission", {

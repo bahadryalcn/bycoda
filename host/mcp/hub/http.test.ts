@@ -237,6 +237,42 @@ describe("hubbed MCP route", () => {
     ).toBe(406);
   });
 
+  it("refuses a request without an id unless it is a notification", async () => {
+    await start();
+    const callTool = vi.fn(async () => ({ content: [] }));
+    const route = new ExternalMcpRoute(hub!, {
+      principalForToken: async () => ({ kind: "session", sessionId: "session-1", projectId: "p" }),
+      projectCwd: async () => undefined,
+    });
+    const other = createServer((request, response) => {
+      void route.handle(request, response, request.url!.slice(EXT_ROUTE_PREFIX.length), callTool);
+    });
+    await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+    try {
+      const url = `http://127.0.0.1:${(other.address() as { port: number }).port}${EXT_ROUTE_PREFIX}fake-a`;
+      for (const method of ["tools/call", "tools/list", "resources/read"]) {
+        const response = await fetch(url, {
+          method: "POST",
+          headers: headers(SESSION),
+          body: JSON.stringify({ jsonrpc: "2.0", method, params: { name: "echo" } }),
+        });
+        expect(response.status, method).toBe(400);
+        expect(await response.json()).toMatchObject({
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32600 },
+        });
+      }
+      expect(callTool).not.toHaveBeenCalled();
+      expect((await hub!.status()).running).toBe(0);
+    } finally {
+      await new Promise<void>((resolve) => {
+        other.close(() => resolve());
+        other.closeAllConnections();
+      });
+    }
+  });
+
   it("returns 202 for notifications and never runs a child for them", async () => {
     const base = await start();
     const response = await fetch(`${base}fake-a`, {

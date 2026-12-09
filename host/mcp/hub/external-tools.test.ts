@@ -516,7 +516,7 @@ describe("HubExternalMcpTools", () => {
       configured: true,
     });
     calls.length = 0;
-    const wired = await tools.forward((await hub.hosted(http.name, first))!, first, {
+    const wired = await tools.http.forward((await hub.hosted(http.name, first))!, first, {
       jsonrpc: "2.0",
       id: 7,
       method: "tools/list",
@@ -524,7 +524,7 @@ describe("HubExternalMcpTools", () => {
     expect(wired).toEqual({ jsonrpc: "2.0", id: 7, result: { tools: [{ name: "list" }] } });
     expect(new Set(calls)).toEqual(new Set(["Bearer provider-config"]));
     expect(
-      await tools.forward((await hub.hosted(http.name, first))!, first, {
+      await tools.http.forward((await hub.hosted(http.name, first))!, first, {
         jsonrpc: "2.0",
         method: "notifications/initialized",
       }),

@@ -9,6 +9,8 @@ const callers = new WeakMap<object, SessionCaller>();
 
 export type SessionHubLaunch = Readonly<{
   wiredServers: readonly string[];
+  /** Permission mode the provider process was launched with, when it has a native reviewer. */
+  launchMode?: string;
   tokenForGroup: (group: "social" | "runtime-logs") => Promise<string | undefined>;
 }>;
 const hubLaunches = new WeakMap<object, SessionHubLaunch>();

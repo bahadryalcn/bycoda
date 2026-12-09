@@ -465,9 +465,9 @@ export async function compactClaudeContext(input: CompactContextInput): Promise<
       async () => {
         const chrome = await chromeAccess(input);
         const bykitHook = await bykitHookCommand(input);
-        const mcpGeneration = bycodaMcpOnly(input.modelSettings)
-          ? undefined
-          : (await conversationToolsBridge(input.sessionId))?.externalMcp?.generation;
+        // A delegated child gets its parent's wired Hub servers too, so it follows republishing.
+        const mcpGeneration = (await conversationToolsBridge(input.sessionId))?.externalMcp
+          ?.generation;
         const settingsKey = settingsKeyFor(input, chrome, mcpGeneration, bykitHook);
         let live = liveByThread.get(input.sessionId);
         if (!live || live.cwd !== input.cwd || live.settingsKey !== settingsKey) {
@@ -993,9 +993,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   const bykitHook = await bykitHookCommand(input);
   assertProviderOperation(input.operationContext);
   const bridgeLookupStart = monotonicNow();
-  const bridge = bycodaMcpOnly(input.modelSettings)
-    ? null
-    : await conversationToolsBridge(input.sessionId);
+  const bridge = await conversationToolsBridge(input.sessionId);
   const bridgeLookupMs = Math.round(elapsedSince(bridgeLookupStart));
   const mcpGeneration = bridge?.externalMcp?.generation;
   assertProviderOperation(input.operationContext);
@@ -2111,6 +2109,17 @@ async function handleControlRequest(
         await nativeOutputSink(outputWork, writeJson)(
           live,
           buildControlResponse(control.requestId, toClaudePermissionResult("allow", input)),
+        );
+        return;
+      }
+
+      // The Host's MCP approval is the one prompt for a Hub-gated call. In auto mode this request
+      // means Claude's reviewer wants a person, so this prompt stays and the Host then allows it.
+      if (hubScope === "host" && live.runtimeMode !== "auto") {
+        const decision = live.cancelled || live.muteUpdates ? "deny" : "allow";
+        await nativeOutputSink(outputWork, writeJson)(
+          live,
+          buildControlResponse(control.requestId, toClaudePermissionResult(decision, input)),
         );
         return;
       }

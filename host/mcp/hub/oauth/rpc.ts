@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { McpHub } from "../hub";
 import { hubGatewayTools } from "../external-tools";
+import { hubSignInRequests, type SignInClaimMode } from "./sign-in-requests";
 
 const NAME = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/);
 const INPUT = z.object({
@@ -22,7 +23,31 @@ const COMPLETE_RELAY_INPUT = z
   .refine(({ code, error }) => Boolean(code) !== Boolean(error));
 const COMPLETE_URL_INPUT = z.object({ callbackUrl: z.string().min(1).max(8192) });
 
+const REQUEST_INPUT = z.strictObject({ id: z.string().uuid() });
+
 export const isOAuthMethod = (method: string) => method.startsWith("mcp.oauth.");
+export const isSignInRequestMethod = (method: string) => method.startsWith("mcp.oauth.pending.");
+
+/**
+ * Owner RPCs for sessions' sign-in requests. `list` is secret-free; `claim` is atomic across
+ * devices and answers what the claiming device passes to `mcp.oauth.start`; `dismiss` closes
+ * the request everywhere. `mode` follows the claiming credential: phones paste the callback.
+ */
+export function signInRequestRpc(
+  hub: McpHub,
+  method: string,
+  input: Record<string, unknown>,
+  mode: SignInClaimMode,
+) {
+  const requests = hubSignInRequests(hub);
+  if (method === "mcp.oauth.pending.list") return { requests: requests.list() };
+  const parsed = REQUEST_INPUT.safeParse(input);
+  if (!parsed.success) throw new Error("Invalid MCP sign-in request.");
+  if (method === "mcp.oauth.pending.claim") return requests.claim(parsed.data.id, mode);
+  if (method === "mcp.oauth.pending.dismiss")
+    return { dismissed: requests.dismiss(parsed.data.id) };
+  throw new Error("Unsupported sign-in operation.");
+}
 
 /** Owner RPCs. The server URL always comes from the Host inventory, never from the caller. */
 export async function oauthRpc(hub: McpHub, method: string, input: Record<string, unknown>) {
@@ -64,7 +89,10 @@ export async function oauthRpc(hub: McpHub, method: string, input: Record<string
     const start = START_INPUT.safeParse(input);
     if (!start.success) throw new Error("Invalid MCP callback port.");
     const withSecrets = await hub.oauthServerRefWithSecrets(def, parsed.data.cwd);
-    return await hub.oauth.start(withSecrets, start.data.callbackPort);
+    const started = await hub.oauth.start(withSecrets, start.data.callbackPort);
+    // This device now runs the sign-in a session asked for: the others stop offering it.
+    hubSignInRequests(hub).settle(withSecrets);
+    return started;
   }
   if (method === "mcp.oauth.complete") {
     if ("callbackUrl" in input && input.callbackUrl !== undefined) {

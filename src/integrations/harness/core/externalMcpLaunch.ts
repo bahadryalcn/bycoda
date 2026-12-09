@@ -25,11 +25,19 @@ export type ExternalMcpServer = {
 export type ExternalMcp = {
   servers: ExternalMcpServer[];
   disable: { claude: string[]; codex: string[]; opencode?: string[] };
+  /** Server names other agents load from their own configuration, by inventory provider. */
+  native?: Record<string, string[]>;
   generation?: number;
 };
 
+/**
+ * Whether a launch of this provider wires the servers the loading policy loads with the session,
+ * when the Host has no record of that launch. Pi and Oh My Pi have no MCP transport and reach the
+ * Hub through the Host CLI. A delegated child gets only its parent's wired servers, so the policy
+ * says nothing about it.
+ */
 export const wiresHostedMcp = (provider: string, delegated: boolean) =>
-  !delegated && ["claude", "codex", "opencode"].includes(provider);
+  !delegated && provider !== "pi" && provider !== "omp";
 
 /** Scoped session token; passed by env reference only, never as an argv value. */
 const HUB_TOKEN_ENV = "BYCODA_CONVERSATION_TOKEN";
@@ -88,7 +96,9 @@ export function opencodeLaunchEnv(
   return content ? { OPENCODE_CONFIG_CONTENT: content } : undefined;
 }
 const MAX_SERVERS = 100;
-const NAME = /^[A-Za-z0-9_-]{1,64}$/;
+/** Hub names may carry dots; the key Codex sees may not (see BARE_KEY). */
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const CODEX_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 /** Our own servers are wired separately and must never be shadowed by hub entries. */
 const RESERVED = new Set(["bycoda-conversation", "bycoda-social", "bycoda-runtime-logs"]);
 
@@ -128,7 +138,7 @@ function parseServer(value: unknown): ExternalMcpServer | undefined {
   const { name, kind, sources, passthrough } = value;
   if (typeof name !== "string" || !NAME.test(name) || RESERVED.has(name)) return undefined;
   const codexName = value.codexName === undefined ? name : value.codexName;
-  if (typeof codexName !== "string" || !NAME.test(codexName) || RESERVED.has(codexName))
+  if (typeof codexName !== "string" || !CODEX_NAME.test(codexName) || RESERVED.has(codexName))
     return undefined;
   if (kind !== "stdio" && kind !== "http") return undefined;
   const list = strings(sources);
@@ -187,9 +197,19 @@ export function parseExternalMcp(value: unknown): ExternalMcp | undefined {
     if (!server.passthrough) codexNames.add(server.codexName);
     servers.push(server);
   }
+  // Only a hint for skipping duplicates: a malformed list is dropped, never the hub wiring.
+  const native = isRecord(value.native)
+    ? Object.fromEntries(
+        Object.entries(value.native).flatMap(([provider, list]) => {
+          const names = strings(list);
+          return names ? [[provider, names] as const] : [];
+        }),
+      )
+    : undefined;
   return {
     servers,
     disable: { claude, codex, opencode },
+    ...(native && Object.keys(native).length ? { native } : {}),
     ...(generation !== undefined ? { generation } : {}),
   };
 }
@@ -269,15 +289,21 @@ export function codexExternalMcpConfig(
 }
 
 /**
- * Thread overrides for a delegated child: every configured MCP server except bycoda's own is
- * disabled for this thread only; no config file is touched. `shortcut`: names with a dot cannot
- * be addressed (see BARE_KEY) and stay enabled, upgrade when Codex accepts quoted keys.
+ * Thread overrides for a delegated child: every configured MCP server except bycoda's own and
+ * the Hub servers wired for it (`keep`, already narrowed to its parent's) is disabled for this
+ * thread only; no config file is touched. `shortcut`: names with a dot cannot be addressed (see
+ * BARE_KEY) and stay enabled, upgrade when Codex accepts quoted keys.
  */
-export function codexBycodaOnlyMcpConfig(config: Record<string, unknown>): Record<string, unknown> {
+export function codexBycodaOnlyMcpConfig(
+  config: Record<string, unknown>,
+  keep: readonly string[] = [],
+): Record<string, unknown> {
   const servers = isRecord(config.mcp_servers) ? config.mcp_servers : {};
   return Object.fromEntries(
     Object.keys(servers)
-      .filter((name) => BARE_KEY.test(name) && name !== "bycoda-conversation")
+      .filter(
+        (name) => BARE_KEY.test(name) && name !== "bycoda-conversation" && !keep.includes(name),
+      )
       .map((name) => [`mcp_servers.${name}.enabled`, false]),
   );
 }
@@ -302,7 +328,14 @@ export function codexThreadMcpConfig(
     "bycoda-conversation" in servers;
   return {
     ...(external ? codexExternalMcpConfig(external, config) : {}),
-    ...(bycodaMcpOnly(settings) ? codexBycodaOnlyMcpConfig(config) : {}),
+    ...(bycodaMcpOnly(settings)
+      ? codexBycodaOnlyMcpConfig(
+          config,
+          (external?.servers ?? []).flatMap((server) =>
+            server.passthrough ? [] : [server.codexName],
+          ),
+        )
+      : {}),
     // Advisors run in Codex Plan mode (`approvalPolicy: "never"`), where Codex rejects
     // `conversation_tools_call` unless pre-approved. The Host already restricts advisor calls
     // on `bycoda-conversation` to passive reads and `agents.send` to parent.
@@ -328,6 +361,7 @@ export function narrowExternalMcp(external: ExternalMcp, allow: readonly string[
         ...dropped.flatMap((server) => server.passthrough?.aliases.opencode ?? [server.name]),
       ],
     },
+    ...(external.native ? { native: external.native } : {}),
     ...(external.generation !== undefined ? { generation: external.generation } : {}),
   };
 }

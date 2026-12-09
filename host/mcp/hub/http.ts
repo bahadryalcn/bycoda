@@ -43,6 +43,8 @@ export class ExternalMcpRoute {
     response: ServerResponse,
     name: string,
     callTool?: (token: string, params: unknown) => Promise<unknown>,
+    /** Narrows a `tools/list` page to the tools this session may call. */
+    listTools?: (token: string, tools: unknown[]) => Promise<unknown[]>,
   ): Promise<true> {
     const reject = (status: number, message: string, stage = false) => {
       if (stage) response.setHeader("X-Bycoda-Auth-Stage", "before-dispatch");
@@ -118,6 +120,17 @@ export class ExternalMcpRoute {
           id: null,
           error: { code: -32600, message: "Invalid JSON-RPC request." },
         });
+      // Only a notification may omit its id; an id-less call would bypass the tool-call gate.
+      if (message.id === undefined && !message.method.startsWith("notifications/"))
+        return this.send(
+          response,
+          {
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32600, message: "A JSON-RPC request needs an id." },
+          },
+          400,
+        );
       let reply: Record<string, unknown> | undefined;
       // A client that disconnects while its call waits for a process slot stops waiting.
       const gone = new AbortController();
@@ -141,8 +154,14 @@ export class ExternalMcpRoute {
         } else {
           reply =
             target.kind === "http"
-              ? await hubGatewayTools(this.hub).forward(target, cwd, message)
+              ? await hubGatewayTools(this.hub).http.forward(target, cwd, message)
               : await this.hub.serve(name, principal.sessionId, message, cwd, gone.signal);
+          const result = reply?.result as { tools?: unknown } | undefined;
+          if (message.method === "tools/list" && listTools && Array.isArray(result?.tools))
+            reply = {
+              ...reply,
+              result: { ...result, tools: await listTools(token, result.tools) },
+            };
         }
       } catch (error) {
         if (message.id === undefined) {
@@ -166,8 +185,8 @@ export class ExternalMcpRoute {
     }
   }
 
-  private send(response: ServerResponse, body: unknown): true {
-    response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  private send(response: ServerResponse, body: unknown, status = 200): true {
+    response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     response.end(JSON.stringify(body));
     return true;
   }

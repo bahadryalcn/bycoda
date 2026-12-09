@@ -4,7 +4,7 @@ import {
   type LiveStreamReport,
 } from "../../src/shared/model/host-contracts/live-stream";
 import { callLiveStreamConversationTool, requestLiveStreamStreamApproval } from "./tools";
-import { externalMcpCatalog, managedMcpCatalog, mcpCatalog } from "../mcp/mcp-http";
+import { externalMcpCatalog, managedMcpCatalog, mcpCatalog } from "../mcp/http/grant-scope";
 import { validateSessionConversationTool } from "../conversation/conversation-tools";
 import type { ApprovedLiveTarget } from "./social-broadcast";
 

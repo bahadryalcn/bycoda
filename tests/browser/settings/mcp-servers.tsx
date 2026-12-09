@@ -197,6 +197,19 @@ mockIPC(
           },
         ],
         managedServers: true,
+        ...(search.has("memoryStop")
+          ? {
+              memoryLimitBytes: 2 * 1024 ** 3,
+              memoryStops: [
+                {
+                  name: "firebase",
+                  scope: "session",
+                  rssBytes: 2_684_354_560,
+                  at: 1_796_181_000_000,
+                },
+              ],
+            }
+          : {}),
       };
     if (method === "mcp.hub.servers" && body.action === "add") {
       const name = String(body.name);

@@ -109,7 +109,7 @@ import {
 } from "./codexGoal";
 import { trackAgentRow } from "./codexAgentRows";
 import { codexThreadConfig } from "./codexSubagentLimits";
-import { conversationToolsBridge } from "../../core/conversationToolsBridge";
+import { conversationToolsBridge, hubServerScope } from "../../core/conversationToolsBridge";
 import { codexThreadMcpConfig, codexThreadMcpNeeded } from "../../core/externalMcpLaunch";
 import { snapshotRemainder } from "../../core/streamText";
 import type {
@@ -2419,7 +2419,15 @@ async function handleServerRequest(
           )();
           return;
         }
-        if (!live.planning && live.runtimeMode === "full-access") {
+        // A Hub server only answers requests, so a confirmation naming one is Codex's own consent
+        // for a call the Host's approval policy gates; the Host prompt is the one prompt.
+        const server = stringField(asRecord(params), "serverName");
+        if (
+          !live.planning &&
+          (live.runtimeMode === "full-access" ||
+            (server !== undefined &&
+              (await hubServerScope(live.handle.sessionId, server)) === "host"))
+        ) {
           await nativeOutputSink(outputWork, () =>
             live.rpc.respond(id, {
               action: "accept",

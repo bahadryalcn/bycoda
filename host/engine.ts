@@ -281,6 +281,7 @@ import { relayProviderSession, requeueUnsentRelay } from "./sessions/subagent-re
 import { SECOND_OPINION_TITLE } from "../src/features/sessions/model/secondOpinion";
 import { readHandoffCard } from "../src/features/sessions/model/handoffCard";
 import { utilityCompletionProof } from "./sessions/utility-completion-proof";
+import { mcpAppModelContexts } from "./mcp/hub/app-model-context";
 
 function assertModelProvider(harness: RemoteProvider, model: string): void {
   if (!modelBelongsToHarness(harness, model))
@@ -6141,7 +6142,14 @@ export class HostEngine {
               fitHandoff = undefined;
               if (!references) throw new Error("Turn cancelled");
               const { prompt: referencedPrompt, images } = references;
-              const message = withReferences(referencedPrompt, context);
+              // MCP App views' context goes with this turn once. After a provider command it
+              // would become the command's argument, so it waits for the next turn.
+              const message = withReferences(
+                referencedPrompt,
+                nativeCommand === "no"
+                  ? [...context, ...mcpAppModelContexts.take(session.id)]
+                  : context,
+              );
               const sentFiles = images.length ? [...(attachments ?? []), ...images] : attachments;
               if (this.closing || active.cancelled) throw new Error("Turn cancelled");
               const thread = {

@@ -51,3 +51,47 @@ the offer leaves the conversation and the current composer draft intact.
 A session may open the provider's sign-in page for the owner. The owner's browser
 consent stays the approval: the session never receives the address or a credential,
 and the login is saved for the session's project.
+
+## Hub parity across providers (2026-12-09)
+
+Owner request, 2026-12-09 (translated):
+
+> Let's do these [MCP Apps: tools/call, resources/read, updateModelContext, fullscreen and
+> mobile rendering; an OAuth authorization server for external clients instead of manual
+> tokens, so remote connection becomes possible]. I also want to support all providers.
+> In permissions the user can choose these 4 options [Supervised, Auto-accept edits, Auto,
+> Full access]; it has to be adjusted to them. If the provider supplies this information,
+> we can ask for approval according to what it supplies. Full access: no approval at all.
+> Fix and improve all of our weak points too. Split the code if it is too long.
+
+Interpretation, not the owner's words: advisor decisions adopted for this request that
+change lasting contracts.
+
+- Auto: no inference that a provider "already reviewed" a call. A static verified-reviewer
+  table, keyed by provider and the mode its process was launched with, lists only providers
+  whose reviewer is shown to see MCP calls (Claude in Auto). Codex `auto_review` and Grok
+  `autoMode` stay unlisted until shown. There is no Host decision-model reviewer; every
+  other Auto call asks the owner, remembered per conversation and tool.
+- Annotation trust and pinning: read hints count only for owner-level sources (Hub-managed
+  or user-level provider files). A connection a repository file declares asks until the
+  owner approves. A tool's first classification is pinned per session, so a flip to read
+  keeps asking. Read-tool arguments can still carry data out.
+- Single prompt: the Host policy is the one prompt. Providers allow a Host-gated call
+  natively only by the launch's recorded wired servers, never by name shape, and fail
+  closed to their own prompt. Plan mode keeps denying non-read calls before the Host.
+- Consent by match code: the owner enters the code the browser page shows on a desktop
+  or phone. Owners see a consent only once that page shows the code; consents expire after two
+  minutes, are rate-limited and default to deny; the first decision wins. Tokens are
+  opaque, hashed and bound to their resource, and never valid on `/rpc`, `/mcp/ext` or
+  WebSocket. The issuer comes from the configured origin, never from request headers.
+- Remote access is off by default and OAuth-only: only the tunnel ingress whose `Host`
+  equals the configured public origin is admitted. The desktop TLS listener shares that
+  ingress by design. Manual tokens and `/mcp/ext` stay local.
+- Device sign-in: one Host record; an atomic claim closes it on other devices. A desktop
+  uses the existing loopback relay, a phone pastes the callback address (an https Host
+  callback is deferred), and the Host browser opens only when the Host's own desktop is
+  in use.
+- Delegated children get their parent's wired servers intersected with the crew
+  allowlist. Advisors and chat-only children call read tools only. Children never sign in
+  or change connections. Their approvals name the child and never inherit the parent's
+  remembered approvals, and a child's mode never exceeds its parent's.
