@@ -7,6 +7,28 @@ import { HarnessUpdateNotice } from "./HarnessUpdateNotice";
 import { updateHarnessCli } from "../../../integrations/harness/core/child";
 
 let claimed = false;
+const bykitMock = vi.hoisted(() => ({
+  isTauri: vi.fn(() => false),
+  loadHostBykitStatus: vi.fn(),
+  checkHostBykitUpdate: vi.fn(),
+  installHostBykitUpdate: vi.fn(),
+  snapshot: { status: null, checking: false, updating: false } as {
+    status: unknown;
+    checking: boolean;
+    updating: boolean;
+  },
+}));
+vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
+  isTauri: () => bykitMock.isTauri(),
+}));
+vi.mock("../../settings/public/hostBykitStatus", () => ({
+  loadHostBykitStatus: () => bykitMock.loadHostBykitStatus(),
+  checkHostBykitUpdate: () => bykitMock.checkHostBykitUpdate(),
+  installHostBykitUpdate: () => bykitMock.installHostBykitUpdate(),
+  getHostBykitSnapshot: () => bykitMock.snapshot,
+  subscribeHostBykit: () => () => {},
+}));
 vi.mock("../../../platform/tauri/hostCommand", () => ({
   hostCommand: vi.fn(async (command: string, args?: { provider: string }) => {
     if (command === "update.claimLaunchCheck") {
@@ -226,6 +248,104 @@ describe("HarnessUpdateNotice", () => {
       await act(async () => root.render(createElement(Notice)));
       expect(document.body.querySelector('[aria-label="Harness updates"]')).toBeNull();
     } finally {
+      act(() => root.unmount());
+    }
+  });
+
+  it("shows bykit in the top-right update toast when auto-update is off and updates it inline", async () => {
+    vi.resetModules();
+    claimed = false;
+    installed = "2.1.285 (Claude Code)";
+    openCodeInstalled = "opencode v2.0.26";
+    bykitMock.isTauri.mockReturnValue(true);
+    bykitMock.loadHostBykitStatus.mockResolvedValueOnce({
+      available: true,
+      enabled: true,
+      source: "managed",
+      version: "0.4.6",
+      platform: "windows",
+      missingTools: [],
+      latestVersion: "0.4.9",
+      updateAvailable: true,
+      autoUpdate: false,
+    });
+    const { HarnessUpdateNotice: Notice } = await import("./HarnessUpdateNotice");
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () => root.render(createElement(Notice)));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      const notice = document.body.querySelector('[aria-label="Harness updates"]')!;
+      expect(notice).not.toBeNull();
+      expect(notice.textContent).toContain("Update available");
+      expect(notice.textContent).toContain("bykit");
+      expect(notice.textContent).toContain("0.4.6 → 0.4.9");
+
+      // Failure surfaces inline error + Retry.
+      bykitMock.installHostBykitUpdate.mockRejectedValueOnce(new Error("checksum mismatch"));
+      const updateButton = () =>
+        Array.from(notice.querySelectorAll("button")).find(
+          (button) => button.textContent === "Update" || button.textContent === "Retry",
+        )!;
+      await act(async () => {
+        updateButton().click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(notice.textContent).toContain("Could not update bykit.");
+      expect(updateButton().textContent).toBe("Retry");
+
+      // Retry installs and shows Updated to 0.4.9 without provider model-discovery text.
+      bykitMock.installHostBykitUpdate.mockResolvedValueOnce({
+        available: true,
+        enabled: true,
+        source: "managed",
+        version: "0.4.9",
+        platform: "windows",
+        missingTools: [],
+        latestVersion: "0.4.9",
+        updateAvailable: false,
+        autoUpdate: false,
+      });
+      await act(async () => {
+        updateButton().click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(notice.textContent).toContain("Updated to 0.4.9");
+      expect(notice.textContent).not.toContain("Model discovery can be retried in Providers.");
+    } finally {
+      bykitMock.isTauri.mockReturnValue(false);
+      act(() => root.unmount());
+    }
+  });
+
+  it("skips the top-right bykit toast when automatic bykit updates are enabled", async () => {
+    vi.resetModules();
+    claimed = false;
+    installed = "2.1.285 (Claude Code)";
+    openCodeInstalled = "opencode v2.0.26";
+    bykitMock.isTauri.mockReturnValue(true);
+    bykitMock.loadHostBykitStatus.mockResolvedValueOnce({
+      available: true,
+      enabled: true,
+      source: "managed",
+      version: "0.4.6",
+      platform: "windows",
+      missingTools: [],
+      latestVersion: "0.4.9",
+      updateAvailable: true,
+      autoUpdate: true,
+    });
+    const { HarnessUpdateNotice: Notice } = await import("./HarnessUpdateNotice");
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () => root.render(createElement(Notice)));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(document.body.querySelector('[aria-label="Harness updates"]')).toBeNull();
+    } finally {
+      bykitMock.isTauri.mockReturnValue(false);
       act(() => root.unmount());
     }
   });
