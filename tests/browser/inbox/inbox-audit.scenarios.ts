@@ -17,14 +17,22 @@ test.describe("Inbox audit", () => {
     await form.getByRole("button", { name: "Reply", exact: true }).click();
     await expect(form.getByText("Could not post the comment.")).toBeVisible();
     await expect(editor).toHaveText("Reply draft");
+    // GitHub pull request comments are written through the Host's pull request service.
     const writes = await page.evaluate(() =>
       (
-        window as unknown as { jiraFixtureCalls: { command: string; args: unknown }[] }
-      ).jiraFixtureCalls.filter(({ command }) => command === "git_github_work_item_comment"),
+        window as unknown as {
+          jiraFixtureCalls: { command: string; args: Record<string, unknown> }[];
+        }
+      ).jiraFixtureCalls.filter(
+        ({ command, args }) =>
+          command === "remote_request" && args.method === "pullRequests.comment",
+      ),
     );
     expect(writes).toEqual([
       expect.objectContaining({
-        args: expect.objectContaining({ body: "**Reply draft**", inReplyTo: "audit-comment" }),
+        args: expect.objectContaining({
+          params: expect.objectContaining({ body: "**Reply draft**", threadId: "audit-comment" }),
+        }),
       }),
     ]);
   });

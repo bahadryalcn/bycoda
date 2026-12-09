@@ -117,6 +117,9 @@ Object.assign(window, {
 function auditPullRequest(method: string, params: Record<string, unknown>): unknown {
   const ref = params.ref as { repo: string; number: number } | undefined;
   if (!ref) return undefined;
+  // Like the native provider writes below, Host writes are blocked offline.
+  if (method === "pullRequests.comment")
+    throw new Error("Offline fixture: provider writes are blocked");
   const state = new URLSearchParams(location.search).get("auditState");
   if (state === "loading") return new Promise(() => {});
   if (readError) throw new Error("Offline fixture: access temporarily unavailable");

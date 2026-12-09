@@ -8,6 +8,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { clearInboxCache, type InboxItem } from "../model/githubTasks";
 import { createAppQueryClient } from "../../../shared/lib/queryClient";
 import { pullRequestKeys } from "../../pull-requests/public/panel";
+import { PULL_REQUESTS_SERVICE_CAPABILITY } from "../../../shared/model/host-contracts/pull-requests";
 import type { LinkedWorkItem } from "../../sessions/model/session";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
@@ -77,6 +78,11 @@ function renderHostDetail(
     headBranch: "feature/inbox-branch-copy",
     ...input,
   });
+  // The Host already answered the pull request service probe, so GitHub checks read its detail.
+  client.setQueryData(
+    [...pullRequestKeys.checkout("/tmp/web"), "capability", PULL_REQUESTS_SERVICE_CAPABILITY],
+    true,
+  );
   client.setQueryData(pullRequestKeys.part("/tmp/web", "detail", ref), {
     ...detail,
     viewer: { ...detail.viewer, canMerge: !!viewer.canMerge, canUpdate: !!viewer.canMerge },

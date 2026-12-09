@@ -483,47 +483,52 @@ createRoot(document.getElementById("root")!).render(
   ) : new URLSearchParams(location.search).has("commentEditor") ? (
     <CommentEditorFixture />
   ) : new URLSearchParams(location.search).has("checks-fixture") ? (
-    <main style={{ padding: 24, maxWidth: 720 }}>
-      <InboxPrChecks
-        view={{
-          checks: {
-            headOid: "abc",
-            checks: [
-              {
-                name: "Build",
-                workflow: "CI",
-                state: "fail",
-                url: null,
-                startedAt: null,
-                completedAt: null,
-              },
-              {
-                name: "Tests",
-                workflow: "CI",
-                state: "pending",
-                url: null,
-                startedAt: null,
-                completedAt: null,
-              },
-              {
-                name: "Lint",
-                workflow: "CI",
-                state: "pass",
-                url: null,
-                startedAt: null,
-                completedAt: null,
-              },
-            ],
-          },
-          loading: false,
-          refreshing: false,
-          error: null,
-          stale: false,
-          refresh: () => {},
-        }}
-        onRefresh={() => {}}
-      />
-    </main>
+    // Check rows read GitHub logs through the app's query client, as in the app.
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <main style={{ padding: 24, maxWidth: 720 }}>
+        <InboxPrChecks
+          view={{
+            checks: {
+              headOid: "abc",
+              checks: [
+                {
+                  name: "Build",
+                  workflow: "CI",
+                  state: "fail",
+                  url: null,
+                  startedAt: null,
+                  completedAt: null,
+                },
+                {
+                  name: "Tests",
+                  workflow: "CI",
+                  state: "pending",
+                  url: null,
+                  startedAt: null,
+                  completedAt: null,
+                },
+                {
+                  name: "Lint",
+                  workflow: "CI",
+                  state: "pass",
+                  url: null,
+                  startedAt: null,
+                  completedAt: null,
+                },
+              ],
+            },
+            loading: false,
+            refreshing: false,
+            error: null,
+            stale: false,
+            refresh: () => {},
+          }}
+          onRefresh={() => {}}
+        />
+      </main>
+    </QueryClientProvider>
   ) : new URLSearchParams(location.search).has("evidence-fixture") ? (
     <main style={{ padding: 24, maxWidth: 720 }}>
       <CheckEvidence

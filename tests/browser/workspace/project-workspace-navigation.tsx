@@ -272,59 +272,64 @@ function Fixture() {
   const [cwd, setCwd] = useState("G:/wallet/api");
   const [review, setReview] = useState("");
   const [renamedFolder, setRenamedFolder] = useState("");
+  // Source Control reads the branch's pull request through the app's query client, as in the app.
   return (
-    <div className="flex h-screen bg-background-base text-content">
-      <ProjectRail
-        visible={!worktreesDemo}
-        cwd={cwd}
-        recents={(nestedWorkspaces
-          ? ["G:/shop", "G:/shop/api", "G:/docs", "G:/docs/api", "G:/tools"]
-          : ["G:/wallet", "G:/wallet/api", "G:/wallet/mobile", "G:/team/service"]
-        ).map((path) => ({ path, openedAt: 1 }))}
-        onSelectProject={setCwd}
-        onOpenProject={() => {}}
-        onOpenServers={() => {}}
-        onOpenNotes={() => {}}
-        onOpenTasks={() => {}}
-        onRenameProjectFolder={async (path, name) => {
-          setRenamedFolder(`${path}:${name}`);
-        }}
-      />
-      <div
-        className={
-          worktreesDemo
-            ? "flex h-full min-w-0 flex-1 flex-col"
-            : "flex h-full w-[520px] min-w-0 flex-col border-e border-stroke"
-        }
-      >
-        <output aria-label="Selected project" className="p-3">
-          {cwd}
-        </output>
-        {worktreesDemo ? (
-          // The sidebar header is the only worktree selector; the panel follows its focus.
-          <div className="shrink-0 px-2 py-1">
-            <SidebarWorktreeSwitcher cwd={cwd} onSelect={(next) => setWorktreeFocus(cwd, next)} />
-          </div>
-        ) : null}
-        <SourceControl
+    <QueryClientProvider client={layoutClient}>
+      <div className="flex h-screen bg-background-base text-content">
+        <ProjectRail
+          visible={!worktreesDemo}
           cwd={cwd}
-          enabled
-          repositoryPaths={cwd === "G:/wallet" ? ["G:/wallet/api", "G:/wallet/mobile"] : undefined}
-          onOpenRepository={(request) =>
-            setReview(
-              `${request.type}:${request.cwd}:${"path" in request ? (request.path ?? "all") : request.commit.sha}`,
-            )
-          }
-          onOpenFile={() => {}}
-          onOpenAllChanges={() => {}}
-          onOpenCommit={() => {}}
+          recents={(nestedWorkspaces
+            ? ["G:/shop", "G:/shop/api", "G:/docs", "G:/docs/api", "G:/tools"]
+            : ["G:/wallet", "G:/wallet/api", "G:/wallet/mobile", "G:/team/service"]
+          ).map((path) => ({ path, openedAt: 1 }))}
+          onSelectProject={setCwd}
+          onOpenProject={() => {}}
+          onOpenServers={() => {}}
+          onOpenNotes={() => {}}
+          onOpenTasks={() => {}}
+          onRenameProjectFolder={async (path, name) => {
+            setRenamedFolder(`${path}:${name}`);
+          }}
         />
+        <div
+          className={
+            worktreesDemo
+              ? "flex h-full min-w-0 flex-1 flex-col"
+              : "flex h-full w-[520px] min-w-0 flex-col border-e border-stroke"
+          }
+        >
+          <output aria-label="Selected project" className="p-3">
+            {cwd}
+          </output>
+          {worktreesDemo ? (
+            // The sidebar header is the only worktree selector; the panel follows its focus.
+            <div className="shrink-0 px-2 py-1">
+              <SidebarWorktreeSwitcher cwd={cwd} onSelect={(next) => setWorktreeFocus(cwd, next)} />
+            </div>
+          ) : null}
+          <SourceControl
+            cwd={cwd}
+            enabled
+            repositoryPaths={
+              cwd === "G:/wallet" ? ["G:/wallet/api", "G:/wallet/mobile"] : undefined
+            }
+            onOpenRepository={(request) =>
+              setReview(
+                `${request.type}:${request.cwd}:${"path" in request ? (request.path ?? "all") : request.commit.sha}`,
+              )
+            }
+            onOpenFile={() => {}}
+            onOpenAllChanges={() => {}}
+            onOpenCommit={() => {}}
+          />
+        </div>
+        <output aria-label="Selected review" className={worktreesDemo ? "sr-only" : "p-3"}>
+          {review}
+        </output>
+        <output aria-label="Renamed folder">{renamedFolder}</output>
       </div>
-      <output aria-label="Selected review" className={worktreesDemo ? "sr-only" : "p-3"}>
-        {review}
-      </output>
-      <output aria-label="Renamed folder">{renamedFolder}</output>
-    </div>
+    </QueryClientProvider>
   );
 }
 await languageReady;

@@ -2,6 +2,7 @@ import { fixtureLocalHost } from "./localHost";
 import {
   PULL_REQUESTS_GUIDE_CAPABILITY,
   PULL_REQUESTS_SERVICE_CAPABILITY,
+  PULL_REQUESTS_WRITE_CAPABILITY,
   type PrComment,
   type PullRequestActivity,
   type PullRequestCheck,
@@ -33,7 +34,11 @@ export function answerPullRequestHost(
   if (method === "environment.describe")
     return {
       environmentId: fixtureLocalHost.environmentId,
-      capabilities: [PULL_REQUESTS_SERVICE_CAPABILITY, PULL_REQUESTS_GUIDE_CAPABILITY],
+      capabilities: [
+        PULL_REQUESTS_SERVICE_CAPABILITY,
+        PULL_REQUESTS_WRITE_CAPABILITY,
+        PULL_REQUESTS_GUIDE_CAPABILITY,
+      ],
     };
   if (method === "projects.list") return [...projects.values()];
   if (method === "projects.open") {
