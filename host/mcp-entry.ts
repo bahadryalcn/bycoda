@@ -22,6 +22,9 @@ async function entry() {
     if (!name) throw new Error("External MCP server name required.");
     const { runExternalMcpProxy } = await import("./mcp/mcp-proxy");
     await runExternalMcpProxy(name);
+  } else if (command === "pre-tool-hook") {
+    const { runPreToolHookCli } = await import("./conversation/pre-tool-hook");
+    await runPreToolHookCli(process.argv[3]);
   } else {
     // A variable keeps esbuild from folding the full host into this light entry.
     const hostEntry = "./bycoda-host.mjs";

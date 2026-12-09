@@ -804,6 +804,9 @@ function nextCursor(key: string, offset: number, total: number) {
 }
 const ACTION_ALIASES: Record<string, string> = {
   "conversation:agents.send": "ask parent message reply",
+  "conversation:devServers.start":
+    "metro expo vite next webpack nuxt astro watcher watch daemon background process serve",
+  "conversation:devServers.list": "metro expo vite next ports running background process",
 };
 
 function selection(entries: readonly ManagedTool[], input: ToolSearchInput) {

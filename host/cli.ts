@@ -945,6 +945,11 @@ async function entry() {
     await runMcpProxy("conversation");
     return;
   }
+  if (command === "pre-tool-hook") {
+    const { runPreToolHookCli } = await import("./conversation/pre-tool-hook");
+    await runPreToolHookCli(args[1]);
+    return;
+  }
   if (command === "conversation" || command === "social" || command === "runtime-logs") {
     const { hubCoreTools, HUB_SEARCH, HUB_DESCRIBE, HUB_CALL } =
       await import("./conversation/tool-management");

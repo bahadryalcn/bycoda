@@ -82,6 +82,8 @@ describe("managed discovery across real tool catalogs", () => {
     ["open page and read console", "conversation:headless.page"],
     ["create task", "conversation:tasks.create"],
     ["ask parent", "conversation:agents.send"],
+    ["start metro", "conversation:devServers.start"],
+    ["watcher", "conversation:devServers.start"],
     ["conversation:tasks.create", "conversation:tasks.create"],
   ])("ranks the real catalog for %s", (query, id) => {
     const results = searchManagedTools(managedMcpCatalog(), { query, limit: 5 });

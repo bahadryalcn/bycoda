@@ -311,6 +311,35 @@ describe("buildClaudeSpawnArgs", () => {
     const bykitOff = buildClaudeSpawnArgs({});
     expect(JSON.parse(bykitOff[bykitOff.indexOf("--settings") + 1]).hooks).toBeUndefined();
   });
+
+  it("merges both bykit and Bycoda PreToolUse Bash hooks without duplication", () => {
+    const bykitCommand = "'/opt/bycoda/bin/bykit' hook claude";
+    const bycodaCommand = "/usr/bin/node /opt/bycoda/host.mjs pre-tool-hook claude";
+    const args = buildClaudeSpawnArgs({
+      bykitHookCommand: bykitCommand,
+      bycodaPreToolHookCommand: bycodaCommand,
+    });
+    const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
+    expect(settings.hooks).toEqual({
+      PreToolUse: [
+        {
+          matcher: "Bash",
+          hooks: [{ type: "command", command: bykitCommand }],
+        },
+        {
+          matcher: "Bash",
+          hooks: [{ type: "command", command: bycodaCommand }],
+        },
+      ],
+    });
+
+    const disabled = buildClaudeSpawnArgs({
+      settings: { disableAllHooks: true },
+      bykitHookCommand: bykitCommand,
+      bycodaPreToolHookCommand: bycodaCommand,
+    });
+    expect(JSON.parse(disabled[disabled.indexOf("--settings") + 1]).hooks).toBeUndefined();
+  });
 });
 
 describe("buildClaudeUserMessage", () => {

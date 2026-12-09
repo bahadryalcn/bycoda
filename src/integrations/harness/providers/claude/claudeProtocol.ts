@@ -272,31 +272,34 @@ function normalizeImageMime(mime: string): string {
 }
 
 /**
- * Merges a launch-time `bykit hook claude` PreToolUse hook into inline `--settings` JSON
- * without mutating caller settings or duplicating an existing entry. Claude Code merges
- * `--settings` hooks additively with user/project/local settings files.
+ * Merges launch-time PreToolUse Bash hooks (`bykit hook claude`, Bycoda `pre-tool-hook claude`)
+ * into inline `--settings` JSON without mutating caller settings or duplicating existing entries.
+ * Claude Code merges `--settings` hooks additively with user/project/local settings files.
  */
-function mergeClaudeBykitHook(
+function mergeClaudePreToolUseHooks(
   existing: ClaudeCliHooks | undefined,
-  command: string | undefined,
+  commands: readonly string[],
 ): ClaudeCliHooks | undefined {
-  if (!command) return existing;
-  const preToolUse = existing?.PreToolUse ?? [];
-  const alreadyPresent = preToolUse.some(
-    (entry) =>
-      entry.matcher === "Bash" &&
-      entry.hooks.some((hook) => hook.type === "command" && hook.command === command),
-  );
-  if (alreadyPresent) return existing;
+  if (!commands.length) return existing;
+  const preToolUse = [...(existing?.PreToolUse ?? [])];
+  let changed = false;
+  for (const command of commands) {
+    const alreadyPresent = preToolUse.some(
+      (entry) =>
+        entry.matcher === "Bash" &&
+        entry.hooks.some((hook) => hook.type === "command" && hook.command === command),
+    );
+    if (alreadyPresent) continue;
+    preToolUse.push({
+      matcher: "Bash",
+      hooks: [{ type: "command", command }],
+    });
+    changed = true;
+  }
+  if (!changed) return existing;
   return {
     ...existing,
-    PreToolUse: [
-      ...preToolUse,
-      {
-        matcher: "Bash",
-        hooks: [{ type: "command", command }],
-      },
-    ],
+    PreToolUse: preToolUse,
   };
 }
 
@@ -326,14 +329,14 @@ export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
   }
   if (input.advisor === "off") env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL = "1";
   if (input.leanContext) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
-  const bykitHook =
-    !input.isolated &&
-    input.settings?.disableAllHooks !== true &&
-    typeof input.bykitHookCommand === "string" &&
-    input.bykitHookCommand.trim()
-      ? input.bykitHookCommand.trim()
-      : undefined;
-  const hooks = mergeClaudeBykitHook(input.settings?.hooks, bykitHook);
+  const preToolCommands: string[] = [];
+  if (!input.isolated && input.settings?.disableAllHooks !== true) {
+    for (const raw of [input.bykitHookCommand, input.bycodaPreToolHookCommand]) {
+      const trimmed = typeof raw === "string" ? raw.trim() : "";
+      if (trimmed) preToolCommands.push(trimmed);
+    }
+  }
+  const hooks = mergeClaudePreToolUseHooks(input.settings?.hooks, preToolCommands);
   const settings: ClaudeCliSettings = {
     ...input.settings,
     ...(hooks ? { hooks } : {}),

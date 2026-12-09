@@ -19,7 +19,9 @@ import {
   conversationToolsBridge,
   hubPermissionScope,
   hubToolIdentity,
+  type ConversationToolsBridge,
 } from "../../core/conversationToolsBridge";
+import { formatPreToolHookCommand } from "../../core/preToolHookCommand";
 import { ClaudeQueryFence } from "./claudeQueryFence";
 import { ClaudeCommandLedger } from "./claudeCommandLedger";
 import { isReplayableRecord, timestampOf, userPromptText } from "./claudeTranscriptRecords";
@@ -466,9 +468,10 @@ export async function compactClaudeContext(input: CompactContextInput): Promise<
         const chrome = await chromeAccess(input);
         const bykitHook = await bykitHookCommand(input);
         // A delegated child gets its parent's wired Hub servers too, so it follows republishing.
-        const mcpGeneration = (await conversationToolsBridge(input.sessionId))?.externalMcp
-          ?.generation;
-        const settingsKey = settingsKeyFor(input, chrome, mcpGeneration, bykitHook);
+        const bridge = await conversationToolsBridge(input.sessionId);
+        const bycodaHook = bycodaPreToolHookCommand(input, bridge);
+        const mcpGeneration = bridge?.externalMcp?.generation;
+        const settingsKey = settingsKeyFor(input, chrome, mcpGeneration, bykitHook, bycodaHook);
         let live = liveByThread.get(input.sessionId);
         if (!live || live.cwd !== input.cwd || live.settingsKey !== settingsKey) {
           live = await ensureLive(input);
@@ -995,9 +998,10 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   const bridgeLookupStart = monotonicNow();
   const bridge = await conversationToolsBridge(input.sessionId);
   const bridgeLookupMs = Math.round(elapsedSince(bridgeLookupStart));
+  const bycodaHook = bycodaPreToolHookCommand(input, bridge);
   const mcpGeneration = bridge?.externalMcp?.generation;
   assertProviderOperation(input.operationContext);
-  const settingsKey = settingsKeyFor(input, chrome, mcpGeneration, bykitHook);
+  const settingsKey = settingsKeyFor(input, chrome, mcpGeneration, bykitHook, bycodaHook);
   const planning = input.intent === "plan";
   const existing = liveByThread.get(input.sessionId);
   const launchInstructions = input.launchInstructions ?? existing?.launchInstructions ?? "";
@@ -1080,6 +1084,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       ...launchOptions(input, canResume ? resume?.sessionId : undefined, claudeSessionId),
       chrome,
       ...(bykitHook ? { bykitHookCommand: bykitHook } : {}),
+      ...(bycodaHook ? { bycodaPreToolHookCommand: bycodaHook } : {}),
     };
 
     const live: Live = newLiveState({
@@ -3080,11 +3085,21 @@ async function bykitHookCommand(input: HarnessSessionInput): Promise<string | un
   return readBykitHookCommand?.().catch(() => undefined);
 }
 
+function bycodaPreToolHookCommand(
+  input: HarnessSessionInput,
+  bridge: ConversationToolsBridge | null,
+): string | undefined {
+  if (!bridge || !loadClaudeHooks()) return undefined;
+  if (claudeNativeLaunch(input).nativeReadOnly) return undefined;
+  return formatPreToolHookCommand(bridge, "claude");
+}
+
 function settingsKeyFor(
   input: HarnessSessionInput,
   chrome: boolean | undefined,
   mcpGeneration?: number,
   bykitHook?: string,
+  bycodaHook?: string,
 ): string {
   const account = input.providerAccountId ?? "default";
   const historyScope = input.privateDelegateHistory ? ":private" : "";
@@ -3102,7 +3117,7 @@ function settingsKeyFor(
     runtimeMode: input.runtimeMode,
     hooks: loadClaudeHooks(),
     // Folders are fixed at launch, so a change needs a fresh process.
-  })}:${additionalDirsFor(input.sessionId).join("|")}:${JSON.stringify(input.skillPolicy)}${claudeNativeLaunch(input).nativeReadOnly ? ":ro" : ""}${leanContext(input.modelSettings) ? ":lean" : ""}${bycodaMcpOnly(input.modelSettings) ? ":mcp" : ""}${mcpGeneration !== undefined ? `:mcpGen=${mcpGeneration}` : ""}${bykitHook ? `:bykitHook=${bykitHook}` : ""}`;
+  })}:${additionalDirsFor(input.sessionId).join("|")}:${JSON.stringify(input.skillPolicy)}${claudeNativeLaunch(input).nativeReadOnly ? ":ro" : ""}${leanContext(input.modelSettings) ? ":lean" : ""}${bycodaMcpOnly(input.modelSettings) ? ":mcp" : ""}${mcpGeneration !== undefined ? `:mcpGen=${mcpGeneration}` : ""}${bykitHook ? `:bykitHook=${bykitHook}` : ""}${bycodaHook ? `:bycodaHook=${bycodaHook}` : ""}`;
 }
 
 function launchOptions(
