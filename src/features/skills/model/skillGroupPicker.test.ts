@@ -127,3 +127,16 @@ it("reads a sent group's expanded members as the group again", async () => {
   ]);
   expect(skillGroupRuns("/a $b", groups)).toEqual([{ text: "/a $b" }]);
 });
+
+it("folds a copied sent message's member runs back into group tokens", async () => {
+  const { collapseSkillGroupRuns } = await import("./skillGroupPicker");
+  const groups = [
+    { name: "Mine", invocation: "bahadr", members: ["a", "b"] },
+    { name: "Design", invocation: "group-design", members: ["b", "c", "d"] },
+  ];
+  const text = "fix /a /b with /b /c /d and $a $b\n/a  /b /c";
+  expect(collapseSkillGroupRuns(text, groups)).toBe(
+    "fix /bahadr with /group-design and $bahadr\n/a  /b /c",
+  );
+  expect(collapseSkillGroupRuns(text, [])).toBe(text);
+});
