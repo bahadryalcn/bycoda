@@ -141,7 +141,7 @@ export function skillGroupExpansion(
 
 export type SkillGroupRun = {
   text: string;
-  group?: { name: string; members: readonly string[]; prefix: string };
+  group?: { name: string; invocation?: string; members: readonly string[]; prefix: string };
 };
 
 /**
@@ -150,7 +150,7 @@ export type SkillGroupRun = {
  */
 export function skillGroupRuns(
   text: string,
-  groups: readonly Pick<SkillGroupPickerItem, "name" | "members">[],
+  groups: readonly { name: string; invocation?: string; members: readonly string[] }[],
 ): SkillGroupRun[] {
   const tokens = skillInvocationTokens(text);
   // Longest first, so a group that contains another group's members wins.
@@ -173,11 +173,25 @@ export function skillGroupRuns(
     if (tokens[i].start > cursor) runs.push({ text: text.slice(cursor, tokens[i].start) });
     runs.push({
       text: text.slice(tokens[i].start, end),
-      group: { name: group.name, members: group.members, prefix },
+      group: { name: group.name, invocation: group.invocation, members: group.members, prefix },
     });
     cursor = end;
     i += group.members.length - 1;
   }
   if (cursor < text.length) runs.push({ text: text.slice(cursor) });
   return runs;
+}
+
+/**
+ * Paste-time inverse of `expandSkillGroupTokens`: a copied sent message's member runs become
+ * one group token again, so the draft shows the group chip instead of every member.
+ */
+export function collapseSkillGroupRuns(
+  text: string,
+  groups: readonly { name: string; invocation: string; members: readonly string[] }[],
+): string {
+  if (!groups.length) return text;
+  return skillGroupRuns(text, groups)
+    .map((run) => (run.group?.invocation ? run.group.prefix + run.group.invocation : run.text))
+    .join("");
 }

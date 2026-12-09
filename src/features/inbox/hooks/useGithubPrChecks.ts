@@ -1,13 +1,26 @@
 import { errorText } from "../../../shared/lib/errors";
-import { focusManager, useQuery } from "@tanstack/react-query";
+import { focusManager, skipToken, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import { fetchPrChecks, type CodeHostProvider } from "../model/prChecks";
+import {
+  fetchPrChecks,
+  type CodeHostProvider,
+  type NativeCodeHostProvider,
+} from "../model/prChecks";
 import { type GithubPrChecks } from "../model/githubPrChecks";
+import { githubPullRequestRef } from "../model/pullRequestReads";
+import { pullRequestChecksView, usePullRequestDetail } from "../../pull-requests/public/panel";
+import { usePullRequestSupport, type HostSupport } from "../../pull-requests/public/snapshot";
+import { useT } from "../../../shared/i18n";
 
 const POLL_MS = 30_000;
 
+/** `project`: no checkout to read GitHub checks through; `host`: its Host is outdated. */
+export type ChecksUnavailable = "project" | "host";
+
 export type GithubPrChecksView = {
   provider?: CodeHostProvider;
+  /** GitHub checks cannot be read here at all; the view says why instead of "no checks". */
+  unavailable?: ChecksUnavailable | null;
   checks: GithubPrChecks | null;
   /** Initial load: no results yet, so the view must not read as "no checks". */
   loading: boolean;
@@ -66,6 +79,74 @@ const accountGenerationOf = {
 
 const IDENTITY_LENGTH = 7;
 
+type PrChecksParams = {
+  provider?: CodeHostProvider;
+  cwd: string;
+  repo: string;
+  number: number;
+  enabled: boolean;
+  /** GitLab and Azure DevOps: open PRs poll; closed or merged ones load once and on demand. */
+  open: boolean;
+  poll?: boolean;
+  revision?: number;
+};
+
+/**
+ * A pull request's checks. GitHub reads come from the Host's pull request service, whose cache
+ * and refresh stream keep them current, so the desktop never polls GitHub; `open`, `poll` and
+ * `revision` only steer the GitLab and Azure DevOps reads, which stay native.
+ */
+export function useGithubPrChecks(params: PrChecksParams): GithubPrChecksView {
+  const provider = params.provider ?? "github";
+  const nativeProvider = provider === "github" ? undefined : provider;
+  const github = !nativeProvider;
+  const native = useNativePrChecks({
+    ...params,
+    provider: nativeProvider,
+    enabled: params.enabled && !github,
+  });
+  const t = useT();
+  const ref = github ? githubPullRequestRef(params.repo, params.number) : undefined;
+  const wanted = params.enabled && !!ref;
+  const support = usePullRequestSupport(params.cwd, wanted);
+  const enabled = wanted && support === "supported";
+  const detail = usePullRequestDetail(params.cwd, ref, enabled);
+  if (!github) return native;
+  const { refetch } = detail;
+  const view = pullRequestChecksView({
+    // A disabled read reports nothing, even when the cache still holds this pull request.
+    detail: enabled ? detail.data : undefined,
+    isFetching: enabled && detail.isFetching,
+    error: enabled ? detail.error : null,
+    refresh: () => {
+      if (enabled) void refetch({ cancelRefetch: false });
+    },
+    translate: t,
+  });
+  const unavailable = githubChecksUnavailable(wanted, params.cwd, support);
+  return {
+    ...view,
+    // The probe runs first; until it answers the list is loading, not empty.
+    loading: view.loading || (wanted && !unavailable && support === "pending"),
+    provider: "github",
+    unavailable,
+  };
+}
+
+/**
+ * Why GitHub checks cannot be read at all: no project checkout asks for them, or its Host has
+ * no pull request service. Null while they can be (or are not wanted).
+ */
+export function githubChecksUnavailable(
+  enabled: boolean,
+  cwd: string,
+  support: HostSupport,
+): ChecksUnavailable | null {
+  if (!enabled) return null;
+  if (!cwd || cwd === "~") return "project";
+  return support === "unsupported" ? "host" : null;
+}
+
 /**
  * Loads PR checks on mount regardless of the active tab, keeps them fresh for
  * open PRs while mounted and visible, and allows initial and manual loads only
@@ -79,33 +160,24 @@ const IDENTITY_LENGTH = 7;
  * until its own answer arrives. A failed read keeps the last good results of the
  * same PR and reports the error beside them.
  */
-export function useGithubPrChecks(params: {
-  provider?: CodeHostProvider;
-  cwd: string;
-  repo: string;
-  number: number;
-  enabled: boolean;
-  /** Open PRs poll; closed or merged ones load once and on demand. */
-  open: boolean;
-  poll?: boolean;
-  revision?: number;
-}): GithubPrChecksView {
-  const {
-    provider = "github",
+function useNativePrChecks(
+  params: Omit<PrChecksParams, "provider"> & { provider: NativeCodeHostProvider | undefined },
+): GithubPrChecksView {
+  const { provider, cwd, repo, number, enabled, open, poll = true, revision = 0 } = params;
+  const accountGeneration = useSyncExternalStore(
+    subscribeAccounts,
+    accountGenerationOf[provider ?? "github"],
+    accountGenerationOf[provider ?? "github"],
+  );
+  const identity = [
+    "inbox",
+    "prChecks",
+    provider ?? "",
+    accountGeneration,
     cwd,
     repo,
     number,
-    enabled,
-    open,
-    poll = true,
-    revision = 0,
-  } = params;
-  const accountGeneration = useSyncExternalStore(
-    subscribeAccounts,
-    accountGenerationOf[provider],
-    accountGenerationOf[provider],
-  );
-  const identity = ["inbox", "prChecks", provider, accountGeneration, cwd, repo, number] as const;
+  ] as const;
   const identityId = identity.join("\u0000");
   /** Last good results per identity; a failed read hands them back with its error. */
   const lastGood = useRef<{ identityId: string; checks: GithubPrChecks } | null>(null);
@@ -113,21 +185,24 @@ export function useGithubPrChecks(params: {
 
   const query = useQuery({
     queryKey: [...identity, revision] as const,
-    queryFn: async (): Promise<PrChecksRead> => {
-      try {
-        const checks = await fetchPrChecks(provider, cwd, repo, number);
-        // headOid and checks land together, so two commits never mix.
-        lastGood.current = { identityId, checks };
-        return { checks, error: null };
-      } catch (reason) {
-        const previous =
-          lastGood.current?.identityId === identityId ? lastGood.current.checks : null;
-        return {
-          checks: previous,
-          error: errorText(reason),
-        };
-      }
-    },
+    // GitHub has no native read; its checks come from the Host.
+    queryFn: provider
+      ? async (): Promise<PrChecksRead> => {
+          try {
+            const checks = await fetchPrChecks(provider, repo, number);
+            // headOid and checks land together, so two commits never mix.
+            lastGood.current = { identityId, checks };
+            return { checks, error: null };
+          } catch (reason) {
+            const previous =
+              lastGood.current?.identityId === identityId ? lastGood.current.checks : null;
+            return {
+              checks: previous,
+              error: errorText(reason),
+            };
+          }
+        }
+      : skipToken,
     enabled,
     // Keep the previous head on screen while a new revision of the same PR loads.
     placeholderData: (previous, previousQuery) =>

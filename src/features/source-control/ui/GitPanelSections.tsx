@@ -1,8 +1,16 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import {
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type RefObject,
+} from "react";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { t, useLocale } from "../../../shared/i18n/git";
+import { t, useLocale, useT } from "../../../shared/i18n/git";
 import { ContextMenu } from "../../../shared/ui/ContextMenu";
 import { Divider } from "../../../shared/ui/Divider";
+import { InlineMessage } from "../../../shared/ui/InlineError";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import type { GitHistoryCommit } from "../../../platform/tauri/fs";
 import { useDiffIndex } from "../hooks/useDiffIndex";
@@ -22,6 +30,7 @@ import {
 } from "./GitHistoryGraph";
 import { GitStashSection } from "./GitStashSection";
 import { GitPullRequestSection } from "./GitPullRequestSection";
+import { PullRequestOpenContext } from "./PullRequestOpenContext";
 import { usePrStatus } from "../hooks/usePrStatus";
 
 // Session-wide disclosure memory.
@@ -49,7 +58,10 @@ export function GitPanelSections({
   paneRef: RefObject<HTMLDivElement | null>;
   /** Lets the user choose which repository of an overview these sections show. */
   repositories?: SectionRepositoryChoice;
-  /** The checked-out branch with a remote; its open pull request shows above the graph. */
+  /**
+   * The checked-out branch with a remote; its open pull request shows above the graph.
+   * An overview leaves it out and reads the chosen repository's branch itself.
+   */
   pullRequestBranch?: string;
 }) {
   useLocale();
@@ -74,6 +86,9 @@ export function GitPanelSections({
 
   // Overview rows can include folders that only contain child repositories.
   if (repositories && (!index || index.repository === false)) return null;
+  // An overview names no branch; the chosen repository's own index does.
+  const prBranch =
+    pullRequestBranch ?? (repositories && index?.remote ? (index.branch ?? undefined) : undefined);
 
   return (
     <>
@@ -103,8 +118,8 @@ export function GitPanelSections({
           onOpenCommit={onOpenCommit}
         />
       ) : null}
-      {shown.pullRequest && pullRequestBranch ? (
-        <BranchPullRequest cwd={cwd} branch={pullRequestBranch} enabled={enabled} />
+      {shown.pullRequest && prBranch ? (
+        <BranchPullRequest cwd={cwd} branch={prBranch} enabled={enabled} />
       ) : null}
       {shown.graph && graphExpanded ? (
         <GraphResizeSash
@@ -154,7 +169,10 @@ export function GitPanelSections({
   );
 }
 
-/** Shows the section only while the branch has an open pull request. */
+/**
+ * Shows the section only while the branch has an open pull request; its expand button and title
+ * row open the app's pull request panel where the shell provides one.
+ */
 function BranchPullRequest({
   cwd,
   branch,
@@ -164,8 +182,29 @@ function BranchPullRequest({
   branch: string;
   enabled: boolean;
 }) {
-  const { pr } = usePrStatus(cwd, branch, enabled);
-  return pr?.state === "open" && pr.url ? <GitPullRequestSection cwd={cwd} pr={pr} /> : null;
+  const translate = useT();
+  const { pr, unsupported } = usePrStatus(cwd, branch, enabled);
+  const openPullRequest = useContext(PullRequestOpenContext);
+  if (unsupported)
+    return (
+      <div
+        {...surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0")}
+        data-git-pr-unsupported
+      >
+        <InlineMessage tone="neutral" inset="row" live="off">
+          {translate("Update bycoda Host to see pull requests.")}
+        </InlineMessage>
+      </div>
+    );
+  if (pr?.state !== "open" || !pr.url) return null;
+  const url = pr.url;
+  return (
+    <GitPullRequestSection
+      cwd={cwd}
+      pr={pr}
+      onFocus={openPullRequest ? () => openPullRequest(url) : undefined}
+    />
+  );
 }
 
 const SECTIONS: GitPanelSection[] = ["stashes", "pullRequest", "graph"];

@@ -288,6 +288,8 @@ export const BACKGROUND_NOTIFICATION_TARGETS = {
   socialHost: "background:social-host",
   /** Social accounts that need a new sign-in; the account id follows after a colon. */
   socialAccounts: "background:social-accounts",
+  /** Pull request news that belongs to no conversation (a finished review guide). */
+  pullRequests: "background:pull-requests",
 } as const;
 
 /** Assistant messages keep the same native delivery, mute and privacy gates. */
@@ -348,6 +350,66 @@ export async function notifyAssistant(input: {
     projectName: "",
     sessionTitle: "",
   });
+}
+
+/**
+ * A watched pull request woke a conversation the owner is not looking at. The project's
+ * "Pull requests" category gates the history row, the banner and the cue alike; a locked project
+ * is masked. The banner needs the global switch and an unfocused window; when none leaves, the
+ * linked-activity cue plays instead. Resolves true once the OS accepted the banner. A review
+ * guide run belongs to no conversation: it names its project (`cwd`) alone, and a click only
+ * brings the app forward.
+ */
+export async function notifyPullRequestWake(
+  input: (
+    | { session: { id: string; cwd: string }; cwd?: undefined }
+    | { session?: undefined; cwd: string }
+  ) & {
+    title: string;
+    body: string;
+    failed: boolean;
+    occurredAt: number;
+  },
+): Promise<boolean> {
+  const cwd = input.session?.cwd ?? input.cwd ?? "";
+  const project = sessionNotificationProject(cwd);
+  if (!project) return false;
+  const subject: NotificationSubject = {
+    projectId: project.id,
+    category: "pullRequests",
+    occurredAt: input.occurredAt,
+  };
+  if (!allowsProjectNotification(subject)) return false;
+  const locked = isProjectLocked(cwd);
+  const target = input.session?.id ?? BACKGROUND_NOTIFICATION_TARGETS.pullRequests;
+  logNotification({
+    kind: "notice",
+    ...(input.failed ? { tone: "danger" as const } : {}),
+    key: `pull-request:${input.session?.id ?? project.id}:${input.title}:${input.body}`,
+    title: input.title,
+    label: input.body,
+    ...(input.session ? { session: input.session } : { target }),
+    occurredAt: input.occurredAt,
+    locked,
+  });
+  const payload: NotificationPayload = {
+    sessionId: target,
+    kind: input.failed ? "failed" : "finished",
+    title: input.title,
+    subtitle: "",
+    body: input.body,
+    projectName: project.name,
+    sessionTitle: "",
+  };
+  const sent =
+    shouldNotify({
+      enabled: loadNotificationsEnabled(),
+      permission,
+      windowFocused,
+      sessionVisible: false,
+    }) && (await deliver(locked ? maskLockedNotification(payload) : payload));
+  if (!sent) playCue("linkedActivity", subject);
+  return sent;
 }
 
 /**

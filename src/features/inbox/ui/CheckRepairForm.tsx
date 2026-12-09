@@ -143,7 +143,7 @@ export function CheckRepairForm({
           const check = checks[index];
           let details;
           try {
-            details = await fetchCheckDetails(cwd, repo, check);
+            details = await fetchCheckDetails(cwd, repo, repair.number, check);
           } catch (reason) {
             if (String(reason).includes("instance changed")) throw reason;
             details = {

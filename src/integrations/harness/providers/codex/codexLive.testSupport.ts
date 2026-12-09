@@ -18,7 +18,13 @@ const saveGeneratedImage = vi.hoisted(() =>
 );
 const deleteGeneratedImages = vi.hoisted(() => vi.fn(async () => undefined));
 const mcpBridge = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
-vi.mock("../../core/conversationToolsBridge", () => ({ conversationToolsBridge: mcpBridge }));
+const hubServerScope = vi.hoisted(() =>
+  vi.fn(async (_session: unknown, _server: unknown): Promise<unknown> => undefined),
+);
+vi.mock("../../core/conversationToolsBridge", () => ({
+  conversationToolsBridge: mcpBridge,
+  hubServerScope,
+}));
 
 beforeEach(() => processConstructions.reset());
 vi.mock("../../core/child", () =>
@@ -223,4 +229,4 @@ export function clearOnLine() {
   onLine = undefined;
 }
 
-export { saveGeneratedImage, deleteGeneratedImages, mcpBridge };
+export { saveGeneratedImage, deleteGeneratedImages, mcpBridge, hubServerScope };

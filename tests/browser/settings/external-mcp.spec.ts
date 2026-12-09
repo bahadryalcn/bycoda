@@ -202,10 +202,87 @@ test("scope choices, Turkish copy and keyboard selection", async ({ page }) => {
 });
 
 for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`external MCP OAuth consent ${theme} ${width}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 1100 });
+    await page.goto(`/tests/browser/settings/external-mcp.html?theme=${theme}&consent`);
+    const request = page.getByRole("article").filter({ hasText: "Fixture MCP client" });
+    await expect(request).toBeVisible();
+    await expect(request.getByText("Unverified", { exact: true })).toBeVisible();
+    await expect(request.getByText("Returns to 127.0.0.1:53682")).toBeVisible();
+    mkdirSync("temp/verification/mcp-oauth-consent", { recursive: true });
+    await page.screenshot({
+      path: `temp/verification/mcp-oauth-consent/request-${theme}-${width}.png`,
+    });
+    const code = request.getByRole("textbox", { name: "Match code" });
+    await code.fill("zzz999");
+    await request.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(request).toContainText("The code does not match. 2 attempts left.");
+    await expect(code).toHaveValue("");
+    await request.getByRole("checkbox", { name: "MCP servers: Read" }).uncheck();
+    await code.fill("abc-234");
+    await request.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(request).toHaveCount(0);
+    const decision = JSON.parse((await page.locator("body").getAttribute("data-decision"))!);
+    expect(decision).toMatchObject({
+      approve: true,
+      code: "ABC234",
+      projectId: "project",
+      scopes: ["conversation:read"],
+      expiresInDays: 30,
+    });
+    await expect(
+      page.getByText("OAuth client · Returns to 127.0.0.1:53682", { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText("Fixture MCP client with a long display name")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await page.screenshot({
+      path: `temp/verification/mcp-oauth-consent/approved-${theme}-${width}.png`,
+    });
+  });
+
+  test(`external MCP remote access ${theme} ${width}`, async ({ page, context }) => {
+    const address = "https://remote-fixture.trycloudflare.com/mcp";
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/settings/external-mcp.html?theme=${theme}`);
+    const remote = page.getByRole("switch", { name: "Remote MCP access" });
+    await expect(remote).not.toBeChecked();
+    await remote.click();
+    await expect(remote).toBeChecked();
+    expect(JSON.parse((await page.locator("body").getAttribute("data-remote-set"))!)).toEqual({
+      enabled: true,
+    });
+    // No public tunnel in this fixture: a clear state instead of an address.
+    await expect(page.getByText("No public tunnel is running for this computer.")).toBeVisible();
+    await expect(page.getByText(address)).toHaveCount(0);
+    mkdirSync("temp/verification/mcp-remote", { recursive: true });
+    await page.screenshot({ path: `temp/verification/mcp-remote/no-tunnel-${theme}-${width}.png` });
+    for (const shown of ["light", "dark"] as const) {
+      await page.goto(`/tests/browser/settings/external-mcp.html?theme=${shown}&remote=on&tunnel`);
+      await expect(page.getByText(address)).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      await page.screenshot({ path: `temp/verification/mcp-remote/on-${shown}-${width}.png` });
+    }
+    await page.getByRole("button", { name: "Copy public MCP address" }).click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
+    await page.getByRole("switch", { name: "Remote MCP access" }).click();
+    await expect(page.getByRole("switch", { name: "Remote MCP access" })).not.toBeChecked();
+    await expect(page.getByText(address)).toHaveCount(0);
+  });
+
   test(`external MCP row appearance ${theme} ${width}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/settings/external-mcp.html?theme=${theme}&visual-rows`);
-    const rows = page.locator('[data-action-host][data-variant="settings"]');
+    // Token rows only; the remote access setting above them is a settings row too.
+    const rows = page
+      .locator('[data-action-host][data-variant="settings"]')
+      .filter({ hasText: "revoked" });
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(1)).toHaveCSS("border-block-start-width", "1px");
     await rows.nth(1).hover();

@@ -267,8 +267,9 @@ export async function createHostServer(
       conversationDelegation: () => projectsRuntime.conversationDelegation,
       conversationEpics: () => projectsRuntime.conversationEpics,
       conversationSecrets: () => projectsRuntime.conversationSecrets,
-      pullRequestWatch: () => projectsRuntime.pullRequestWatch,
-      pullRequestWatchTools: () => projectsRuntime.pullRequestWatchTools,
+      pullRequestWatches: () => projectsRuntime.pullRequestWatches,
+      pullRequestTools: () => projectsRuntime.pullRequestTools,
+      pullRequests: () => projectsRuntime.pullRequests,
       conversationProject: () => projectsRuntime.conversationProject,
       logMonitors: () => devicesRuntime.logMonitors,
       diagnostics: () => devicesRuntime.diagnostics,
@@ -453,6 +454,7 @@ export async function createHostServer(
     harnessCommands: desktopRecordsRuntime.harnessCommands,
     runtimeLogAccess: socialRuntime.current.runtimeLogAccess,
     conversationAccess: socialRuntime.current.conversationAccess,
+    conversationDelegation: projectsRuntime.conversationDelegation,
     closeResources: lifecycleRuntime.current.closeResources,
   });
 }

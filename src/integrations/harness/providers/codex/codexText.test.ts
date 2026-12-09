@@ -1,5 +1,6 @@
 import { processConstructions } from "../processConstruction.testSupport";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { spawnChild } from "../../core/child";
 import { runCodexTextPrompt } from "./codexText";
 import { CODEX_UTILITY_DISABLED_FEATURES } from "./codexUtilityIsolation";
 
@@ -9,6 +10,8 @@ const state = vi.hoisted(() => ({
   starts: [] as Record<string, unknown>[],
   threads: [] as Record<string, unknown>[],
   onRequest: undefined as ((method: string) => void) | undefined,
+  /** Holds the next turn until it settles. */
+  hold: undefined as Promise<void> | undefined,
 }));
 vi.mock("../../../../features/sessions/model/models", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../features/sessions/model/models")>()),
@@ -66,6 +69,9 @@ vi.mock("../../core/jsonRpc", () => ({
         return { thread: { id: "text-thread" } };
       }
       if (method === "turn/start") {
+        const hold = state.hold;
+        state.hold = undefined;
+        await hold;
         state.starts.push(params);
         const text = state.chunks.length
           ? state.chunks.join("")
@@ -94,6 +100,7 @@ afterEach(() => {
   state.starts.length = 0;
   state.threads.length = 0;
   state.onRequest = undefined;
+  state.hold = undefined;
 });
 
 it("starts no skill, connector or command from a one-shot prompt", async () => {
@@ -169,4 +176,36 @@ it("does not duplicate a streamed response when the completed snapshot arrives",
     timeoutMs: 100,
   });
   expect(JSON.parse(output).subject).toBe("Fix commit generation");
+});
+it("runs an untrusted-checkout prompt in its own app-server beside a busy shared one", async () => {
+  let release!: () => void;
+  state.hold = new Promise<void>((done) => (release = done));
+  const shared = runCodexTextPrompt({ cwd: "/project", prompt: "Long helper", timeoutMs: 5000 });
+  await vi.waitFor(() => expect(state.hold).toBeUndefined());
+  const own = await runCodexTextPrompt({
+    cwd: "/guides/run/checkout",
+    prompt: "Tour",
+    intent: "plan",
+    ephemeral: true,
+    untrustedCwd: true,
+    timeoutMs: 5000,
+  });
+  expect(JSON.parse(own).subject).toBe("Fix commit generation");
+  const spawns = vi.mocked(spawnChild).mock.calls.slice(-2);
+  expect(spawns.map((call) => call[3])).toEqual(["/project", "/guides/run/checkout"]);
+  expect(spawns[0]![0]).not.toBe(spawns[1]![0]);
+  expect(state.threads.at(-1)).toMatchObject({ cwd: "/guides/run/checkout", sandbox: "read-only" });
+  release();
+  await expect(shared).resolves.toContain("Fix commit generation");
+});
+it("refuses an untrusted-checkout prompt on a saved thread", async () => {
+  await expect(
+    runCodexTextPrompt({
+      cwd: "/guides/run/checkout",
+      prompt: "Tour",
+      ephemeral: false,
+      threadId: "t1",
+      untrustedCwd: true,
+    }),
+  ).rejects.toThrow("new ephemeral thread");
 });

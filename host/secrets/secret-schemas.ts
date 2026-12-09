@@ -116,7 +116,8 @@ export function parseSecretRun(input: Record<string, unknown>): SecretRunInput {
     if (typeof ref !== "string" || !SECRET_REF.test(ref)) throw new Error("Invalid secretRef.");
     env[name] = ref;
   }
-  // The session RPC deadline (120 s, mcp-http.ts) must outlive the command and its kill grace.
+  // The session RPC deadline (120 s, mcp/http/tool-calls.ts) must outlive the command and its
+  // kill grace.
   const timeout = input.timeoutSeconds ?? 60;
   if (!Number.isSafeInteger(timeout) || (timeout as number) < 1 || (timeout as number) > 100)
     throw new Error("Invalid timeoutSeconds.");

@@ -50,7 +50,10 @@ export function GitPullRequestSection({
 }: {
   cwd: string;
   pr: GitPr;
-  /** Opens the pull request on its own, as the graph opens its full view. */
+  /**
+   * Opens the pull request in the app's panel, as the graph opens its full view. Without it the
+   * expand button, title and passed-checks rows open the pull request in the browser.
+   */
   onFocus?: () => void;
 }) {
   useLocale();
@@ -87,7 +90,7 @@ export function GitPullRequestSection({
             <PrStatus
               loading={view.loading}
               failed={counts.fail}
-              running={counts.pending}
+              running={counts.pending + counts.approval}
               passed={counts.pass}
               total={counted}
             />

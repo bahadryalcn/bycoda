@@ -97,6 +97,8 @@ type LiveText = {
 let live: LiveText | null = null;
 let starting: ChildProcessHandle | null = null;
 let turns: Promise<void> = Promise.resolve();
+/** One-shot app-servers of untrusted-checkout runs; they never join `live` or the queue. */
+const ownRuns = new Set<LiveText>();
 
 function pickTextModel(requested?: string): string {
   const selected = requested?.trim();
@@ -128,7 +130,7 @@ function pickTextServiceTier(modelSettings?: Record<string, string>): string | u
 }
 
 export async function stopCodexTextPrompt(): Promise<void> {
-  await dropLive();
+  await settleProviderRetirements([dropLive(), ...[...ownRuns].map((run) => dropLive(run))]);
 }
 
 /** Start the shared Codex app-server in the background so the first prompt is fast. */
@@ -144,6 +146,10 @@ export function warmupCodexText(cwd: string): Promise<void> {
 /** Codex app-server turn that reuses a warm process, like Cursor text generation. */
 export async function runCodexTextPrompt(input: TextPromptInput): Promise<string> {
   input = captureTextInput(input);
+  // A run in someone else's checkout can take many minutes; the shared queue serves short
+  // helper prompts, so it runs beside the queue in an app-server of its own.
+  if (input.untrustedCwd)
+    return runTextOperation(input.operationContext, () => promptOnLive(input));
   const run = turns
     .catch(() => undefined)
     .then(() => runTextOperation(input.operationContext, () => promptOnLive(input)));
@@ -163,7 +169,9 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
   validateTextOutputLimit(input.maxOutputChars);
   if (input.compactBefore && (input.ephemeral !== false || !input.threadId || !input.onCompacted))
     throw new Error("Codex compaction requires its exact persistent utility thread and receipt.");
-  const session = await ensureLive(input);
+  if (input.untrustedCwd && (input.ephemeral === false || input.threadId || input.compactBefore))
+    throw new Error("A prompt in an untrusted checkout needs a new ephemeral thread.");
+  const session = input.untrustedCwd ? await startOwn(input) : await ensureLive(input);
   let writer: Awaited<ReturnType<typeof rpcTurnWriter>>;
   try {
     prepareTextProcess(session.process, input.operationContext);
@@ -408,6 +416,23 @@ async function confirmThread(
   }
 }
 
+/** A one-shot app-server beside the shared one, for a run in an untrusted checkout. */
+function startOwn(input: TextPromptInput): Promise<LiveText> {
+  const model = pickTextModel(input.model);
+  return startLive(
+    input.cwd,
+    input.providerAccountId,
+    model,
+    pickTextEffort(model, input.modelSettings),
+    pickTextServiceTier(input.modelSettings),
+    undefined,
+    true,
+    input.operationContext,
+    input,
+    true,
+  );
+}
+
 async function startLive(
   cwd: string,
   providerAccountId?: string,
@@ -418,22 +443,30 @@ async function startLive(
   ephemeral = true,
   operationContext?: HarnessOperationContext,
   retirement?: import("../../core/providerRetirement").ProviderRetirementObserver,
+  /** Neither replaces nor becomes `live`. */
+  own = false,
 ): Promise<LiveText> {
-  const previous = captureDrop();
+  const previous = own ? undefined : captureDrop();
   let stopping = Promise.resolve();
   const textProcess = createChildProcessHandle(
-    TEXT_CHILD_ID,
+    own ? `${TEXT_CHILD_ID}-${crypto.randomUUID()}` : TEXT_CHILD_ID,
     operationContext?.nativeControlTurn,
     operationContext?.nativeControlTurn ? undefined : "utility",
   );
   prepareTextProcess(textProcess, operationContext, true);
   const sessionRef: { session: LiveText | null } = { session: null };
+  const current = () =>
+    own
+      ? !!sessionRef.session && !sessionRef.session.closed && ownRuns.has(sessionRef.session)
+      : starting === textProcess;
   let admitted = false;
   try {
     retirements.admitPending(textProcess);
     admitted = true;
-    starting = textProcess;
-    stopping = dropLive(undefined, previous);
+    if (previous) {
+      starting = textProcess;
+      stopping = dropLive(undefined, previous);
+    }
     const rpc = new JsonRpcClient(
       textProcess,
       {
@@ -476,6 +509,7 @@ async function startLive(
     };
 
     sessionRef.session = session;
+    if (own) ownRuns.add(session);
 
     watchChild(
       textProcess,
@@ -492,7 +526,7 @@ async function startLive(
 
     await stopping;
     const { path } = await resolveCodexBinary();
-    if (starting !== textProcess) throw new Error("Codex text startup cancelled");
+    if (!current()) throw new Error("Codex text startup cancelled");
     await spawnChild(
       textProcess,
       path,
@@ -524,13 +558,14 @@ async function startLive(
     );
     await writer.notify("initialized", undefined);
     await openThread(session, writer, cwd, requestedThreadId, ephemeral);
-    if (starting !== textProcess || session.closed) throw new Error("Codex text startup cancelled");
-    live = session;
+    if (!current() || session.closed) throw new Error("Codex text startup cancelled");
+    if (!own) live = session;
     return session;
   } catch (error) {
     const session = sessionRef.session;
     if (session) {
       session.closed = true;
+      ownRuns.delete(session);
       session.rpc.close(error instanceof Error ? error : new Error(String(error)));
     }
     return preserveProviderFailure(
@@ -614,6 +649,7 @@ async function dropLive(
   if (live === current) live = null;
   if (starting === pending) starting = null;
   if (current) {
+    ownRuns.delete(current);
     current.closed = true;
     current.rpc.close();
   }

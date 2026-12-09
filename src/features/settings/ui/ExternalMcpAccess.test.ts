@@ -39,6 +39,8 @@ it.each(["rejection", "false-result"])(
     });
     mock.remote.mockImplementation(async (_id, method) => {
       if (method === "projects.list") return [{ id: "p", name: "Fixture", cwd: "/fixture" }];
+      if (method === "mcp.oauth.consents.list") return { consents: [] };
+      if (method === "mcp.remote.status") return { enabled: false, urls: [] };
       if (method === "mcp.tokens.list")
         return {
           tokens: [
@@ -111,6 +113,8 @@ it("shows translated tool group labels, keeps unknown ids, and formats expiry wi
   });
   mock.remote.mockImplementation(async (_id, method) => {
     if (method === "projects.list") return [{ id: "p", name: "Fixture", cwd: "/fixture" }];
+    if (method === "mcp.oauth.consents.list") return { consents: [] };
+    if (method === "mcp.remote.status") return { enabled: false, urls: [] };
     if (method === "mcp.tokens.list")
       return {
         tokens: [

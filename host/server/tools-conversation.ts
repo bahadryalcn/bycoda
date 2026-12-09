@@ -24,7 +24,7 @@ import {
   isMcpSignInTool,
 } from "../conversation/conversation-external-mcp-tools";
 import { isSecretTool } from "../secrets/secret-schemas";
-import { isPullRequestWatchTool } from "../pull-request-watch/pull-request-watch-tools";
+import { isPullRequestTool } from "../pull-requests/pull-request-tools";
 import { isSessionStartTool, startSession } from "../conversation/conversation-session-start";
 import { conversationVisibleProjects } from "../conversation/conversation-visible-projects";
 import { ownedByOtherWork } from "../sessions/session-owner";
@@ -82,7 +82,7 @@ import {
   requestLiveStreamStreamApproval,
 } from "../live-stream/tools";
 import { hubGatewayTools } from "../mcp/hub/external-tools";
-import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/mcp-http";
+import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/http/grant-scope";
 import { readHarnessSkill, searchHarnessSkills } from "../skills/harness-skills";
 import type { ServerBindings } from "./bindings";
 import type { HttpToolRequest } from "./http-tool-context";
@@ -118,7 +118,8 @@ export async function dispatchConversationTools(
     | "conversationEpics"
     | "conversationSecrets"
     | "mcpHub"
-    | "pullRequestWatchTools"
+    | "pullRequestTools"
+    | "gitService"
     | "conversationProject"
     | "browserRuntime"
     | "workspace"
@@ -168,7 +169,12 @@ export async function dispatchConversationTools(
                 (isPassiveManagedTool(tool) || tool.action === "agents.send"),
             )
           : undefined;
-      if (advisorCatalog && !advisorCatalog.some((tool) => tool.action === action))
+      // The MCP gateway itself limits an advisor to read tools (approval-policy.ts).
+      if (
+        advisorCatalog &&
+        !advisorCatalog.some((tool) => tool.action === action) &&
+        !isExternalMcpTool(action)
+      )
         throw new Error("Advisors can only read and message their parent.");
       if (role === "advisor" && action === "agents.send" && originalArgs.runId !== "parent")
         throw new Error("Advisors can message their parent only.");
@@ -343,14 +349,35 @@ export async function dispatchConversationTools(
           boundPrincipal,
           async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
         );
-      else if (isPullRequestWatchTool(action))
-        request.result = await dependencies.pullRequestWatchTools.call(
+      else if (isPullRequestTool(action)) {
+        const authorized = async () =>
+          !!(await dependencies.conversationAccess.principalForToken(request.token));
+        request.result = await dependencies.pullRequestTools.call(
           action,
           args,
           boundPrincipal,
-          async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
+          authorized,
+          {
+            delegated: role !== "owner",
+            projectCwd: project.cwd,
+            // The Host's own push (upstream set when missing), beside the running session.
+            push: async (checkout) => {
+              await dependencies.gitService.action(
+                { projectId, cwd: checkout, action: "push" },
+                { authorized },
+              );
+            },
+            // The same native approval inbox.prAction uses, Full access answer included.
+            approve: (operation) =>
+              dependencies.conversationWorkspace.approveInboxWrite(
+                operation,
+                project.cwd,
+                boundPrincipal,
+                authorized,
+              ),
+          },
         );
-      else if (isSessionStartTool(action))
+      } else if (isSessionStartTool(action))
         request.result = await startSession(
           args,
           boundPrincipal,
@@ -407,6 +434,15 @@ export async function dispatchConversationTools(
           runtimeMode: own.runtimeMode,
           authorized: async () =>
             !!(await dependencies.conversationAccess.principalForToken(request.token)),
+          parentSession: async (id) => {
+            const { session } = await dependencies.featureMeta(id);
+            return { runtimeMode: session.runtimeMode, title: session.title };
+          },
+          delegation: () =>
+            dependencies.conversationDelegation.mcpDelegation(
+              boundPrincipal.sessionId,
+              own.modelSettings,
+            ),
         });
       } else if (isSecretTool(action))
         request.result = await dependencies.conversationSecrets.call(

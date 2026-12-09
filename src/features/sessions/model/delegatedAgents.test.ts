@@ -90,6 +90,59 @@ it("keeps native calls without run metadata inspectable and skips internal calls
   expect(mapped[0].agentRun?.name).toBeTruthy();
 });
 
+it("preserves command previews, outputs, truncation and errors on delegated tool steps", () => {
+  const command = "pnpm test --run";
+  const okStep: Block = {
+    id: "ok-cmd",
+    role: "tool",
+    text: command,
+    tool: {
+      kind: "execute",
+      title: command,
+      status: "completed",
+      detail: "all green",
+      outputTruncated: true,
+      preview: {
+        kind: "shell",
+        title: command,
+        inspection: { kind: "command", text: command },
+      },
+    },
+  };
+  const failedStep: Block = {
+    id: "fail-cmd",
+    role: "tool",
+    text: "pnpm lint",
+    tool: {
+      kind: "execute",
+      title: "pnpm lint",
+      status: "failed",
+      detail: "lint failed",
+      output: "partial output",
+    },
+  };
+  const steps = delegatedAgentBlock(child("c-cmd", { blocks: [brief, okStep, failedStep] }))
+    .agentRun!.steps;
+  expect(steps).toEqual([
+    expect.objectContaining({
+      id: "ok-cmd",
+      toolKind: "execute",
+      status: "completed",
+      output: "all green",
+      outputTruncated: true,
+      preview: okStep.tool!.preview,
+    }),
+    expect.objectContaining({
+      id: "fail-cmd",
+      toolKind: "execute",
+      status: "failed",
+      detail: "lint failed",
+      output: "partial output",
+    }),
+  ]);
+  expect(steps[0]).not.toHaveProperty("detail");
+});
+
 it("preserves a child's native subagent metadata and live updates", () => {
   const native: Block = {
     id: "native-review",

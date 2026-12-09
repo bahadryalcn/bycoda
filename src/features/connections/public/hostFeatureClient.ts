@@ -2,6 +2,7 @@
 export {
   featureHost,
   hostFeatureRequest,
+  hostSupports,
   hostToolRequest,
   listHostToolMachines,
 } from "../model/hostFeatureClient";

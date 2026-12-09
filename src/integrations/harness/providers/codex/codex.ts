@@ -109,7 +109,7 @@ import {
 } from "./codexGoal";
 import { trackAgentRow } from "./codexAgentRows";
 import { codexThreadConfig } from "./codexSubagentLimits";
-import { conversationToolsBridge } from "../../core/conversationToolsBridge";
+import { conversationToolsBridge, hubServerScope } from "../../core/conversationToolsBridge";
 import { codexThreadMcpConfig, codexThreadMcpNeeded } from "../../core/externalMcpLaunch";
 import { snapshotRemainder } from "../../core/streamText";
 import type {
@@ -526,7 +526,7 @@ export async function steerCodexTurn(input: SteerTurnInput): Promise<void> {
     input.nativeControlTurn,
     input.operationContext,
   );
-  if (/(?:^|\s)\$[A-Za-z0-9]/.test(input.skillText ?? input.text))
+  if (/(?:^|\s)[/$][A-Za-z0-9]/.test(input.skillText ?? input.text))
     await loadCodexSkills(live, input.sessionId, rpc);
   if (live.cancelled) throw new Error("Follow-up cancelled because the turn was stopped");
   if (
@@ -1418,7 +1418,7 @@ async function refreshCodexSkills(
 async function runTurn(live: Live, input: SendTurnInput, rpc: JsonRpcWriterView): Promise<void> {
   // The first skill-bearing turn must wait for discovery; later turns refresh
   // so skills created or edited in this session are available immediately.
-  if (/(?:^|\s)\$[A-Za-z0-9]/.test(input.skillText ?? input.text))
+  if (/(?:^|\s)[/$][A-Za-z0-9]/.test(input.skillText ?? input.text))
     await loadCodexSkills(live, input.sessionId, rpc);
   if (live.cancelled) return;
   live.turnInput = input;
@@ -2419,7 +2419,15 @@ async function handleServerRequest(
           )();
           return;
         }
-        if (!live.planning && live.runtimeMode === "full-access") {
+        // A Hub server only answers requests, so a confirmation naming one is Codex's own consent
+        // for a call the Host's approval policy gates; the Host prompt is the one prompt.
+        const server = stringField(asRecord(params), "serverName");
+        if (
+          !live.planning &&
+          (live.runtimeMode === "full-access" ||
+            (server !== undefined &&
+              (await hubServerScope(live.handle.sessionId, server)) === "host"))
+        ) {
           await nativeOutputSink(outputWork, () =>
             live.rpc.respond(id, {
               action: "accept",

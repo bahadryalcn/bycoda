@@ -63,7 +63,7 @@ it("filters installed targets before name precedence and retains legacy/shared s
 
 it("keeps provider-targeted bodies out of search, exact reads and prompt expansion", async () => {
   const { cwd, home, skill } = fixture();
-  skill(cwd, "targeted", "codex", "PRIVATE PROVIDER BODY");
+  const targeted = skill(cwd, "targeted", "codex", "PRIVATE PROVIDER BODY");
   expect((await searchHarnessSkills(cwd, {}, home, undefined, [], "claude")).skills).toEqual([]);
   await expect(
     readHarnessSkill(cwd, { name: "targeted", source: "agents" }, home, undefined, [], "claude"),
@@ -71,18 +71,22 @@ it("keeps provider-targeted bodies out of search, exact reads and prompt expansi
   await expect(
     prepareHostSkillPrompt("$targeted check", cwd, home, undefined, "claude"),
   ).rejects.toThrow('not installed for provider "claude"');
-  await expect(
-    prepareHostSkillPrompt("$targeted check", cwd, home, undefined, "codex"),
-  ).resolves.toContain("PRIVATE PROVIDER BODY");
+  const sent = await prepareHostSkillPrompt("$targeted check", cwd, home, undefined, "codex");
+  expect(slashes(sent)).toContain(`Skill file: ${slashes(join(targeted, "SKILL.md"))}`);
+  expect(sent).not.toContain("PRIVATE PROVIDER BODY");
 });
+
+const slashes = (text: string) => text.replace(/\\/g, "/");
 
 it("expands eligible same-name fallback and preserves disabled-name gates", async () => {
   const { cwd, home, skill } = fixture();
-  skill(cwd, "review", "codex", "CODEX COPY");
-  skill(home, "review", "all", "SHARED COPY");
-  const prompt = await prepareHostSkillPrompt("$review check", cwd, home, undefined, "claude");
-  expect(prompt).toContain("SHARED COPY");
-  expect(prompt).not.toContain("CODEX COPY");
+  const codexCopy = skill(cwd, "review", "codex", "CODEX COPY");
+  const sharedCopy = skill(home, "review", "all", "SHARED COPY");
+  const prompt = slashes(
+    await prepareHostSkillPrompt("$review check", cwd, home, undefined, "claude"),
+  );
+  expect(prompt).toContain(`Skill file: ${slashes(join(sharedCopy, "SKILL.md"))}`);
+  expect(prompt).not.toContain(slashes(codexCopy));
   mkdirSync(join(home, ".bycoda-host"));
   writeFileSync(
     join(home, ".bycoda-host/skill-policy.json"),

@@ -40,7 +40,7 @@ import { SINGLE_OWNER_METHODS, handleSingleOwnerRpc } from "./rpc-single-owner";
 import { handleGroupLockRpc } from "../group-lock/rpc";
 import { handleTasksRpc } from "./rpc-tasks";
 import { handleTerminalsRpc } from "./rpc-terminals";
-import { handlePullRequestsRpc } from "./rpc-pull-requests";
+import { handlePullRequestsRpc, PULL_REQUESTS_OWNER_METHODS } from "./rpc-pull-requests";
 import { handleUsageRpc } from "./rpc-usage";
 import { handleActivityOwnerRpc, handleSessionLifecycleRpc } from "./rpc-account-platform";
 import { handleDecisionModelsRpc } from "./rpc-decision-models";
@@ -266,7 +266,7 @@ type Dependencies = Pick<
   ServerBindings,
   | "engine"
   | "featureDirectory"
-  | "pullRequestWatch"
+  | "pullRequests"
   | "managedWorkspaces"
   | "workspaceForOwnerRpc"
   | "withWorkspaceOwner"
@@ -341,6 +341,7 @@ type Dependencies = Pick<
   | "pushNotifications"
   | "approvals"
   | "conversationDesktop"
+  | "conversationDelegation"
   | "providers"
   | "genericAcp"
   | "catalogs"
@@ -514,6 +515,9 @@ const handlers: Record<
   "sessions.syncChunk": handleSessionsRpc,
   "sessions.block": handleSessionsRpc,
   "sessions.inlineVisual": handleSessionsRpc,
+  "sessions.mcpApp.callTool": handleSessionsRpc,
+  "sessions.mcpApp.readResource": handleSessionsRpc,
+  "sessions.mcpApp.modelContext": handleSessionsRpc,
   "sessions.workedTime": handleSessionsRpc,
   "sessions.get": handleSessionsRpc,
   "sessions.approvalGrants.list": handleSessionsRpc,
@@ -533,9 +537,9 @@ const handlers: Record<
   "usage.quotaHistory.read": handleUsageRpc,
   "usage.quotaHistory.import": handleUsageRpc,
   "usage.rows.read": handleUsageRpc,
-  "pullRequests.link": handlePullRequestsRpc,
-  "pullRequests.unlink": handlePullRequestsRpc,
-  "pullRequests.linked": handlePullRequestsRpc,
+  ...Object.fromEntries(
+    PULL_REQUESTS_OWNER_METHODS.map((method) => [method, handlePullRequestsRpc]),
+  ),
   "attachments.claim": handleSessionsRpc,
   "attachments.release": handleSessionsRpc,
   "attachments.claims": handleSessionsRpc,

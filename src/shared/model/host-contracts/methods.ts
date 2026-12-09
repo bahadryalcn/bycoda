@@ -49,6 +49,7 @@ import { z } from "zod";
 import { AssistantRequestSchema, AssistantResponseSchema } from "./assistant";
 import { DesktopControlRequestSchema, DesktopControlResponseSchema } from "./desktop-control";
 import { featureMethods } from "./feature-methods";
+import { pullRequestsMethods } from "./pull-requests";
 import { socialNativeMethods } from "./social-native-methods";
 import { DesktopHelperRequestSchema, DesktopHelperResponseSchema } from "./desktop-helper";
 import { hostRpcWireMethod } from "./aliases";
@@ -108,6 +109,7 @@ import {
   CommandsStatusResultSchema,
 } from "./session-commands";
 import { sessionReadMethods } from "./session-reads";
+import { mcpAppMethods } from "./mcp-apps";
 import {
   SessionsQueueGetParamsSchema,
   SessionsQueueChangeParamsSchema,
@@ -196,6 +198,13 @@ const sessionRead = (
   result: z.ZodType = JsonValueSchema,
 ): HostRpcMethodDefinition => ({
   ...read(params, result),
+  responseTimeoutMs: SLOW_READ_RESPONSE_TIMEOUT_MS,
+  requiredCapability: "transport.ws.sessions.v2",
+});
+/** A session request that is never replayed; it shares read capacity, not Stop's. */
+const sessionCommand = (params: z.ZodType, result: z.ZodType): HostRpcMethodDefinition => ({
+  ...control(params, result),
+  cost: "read",
   responseTimeoutMs: SLOW_READ_RESPONSE_TIMEOUT_MS,
   requiredCapability: "transport.ws.sessions.v2",
 });
@@ -440,6 +449,7 @@ export const HOST_RPC_METHODS = Object.freeze({
     DesktopHelperResponseSchema,
   ),
   ...featureMethods(workflowOperation),
+  ...pullRequestsMethods(workflowOperation),
   "native.delivery.epochs.open": nativeDeliveryOperation("native.delivery.epochs.open"),
   "native.delivery.epochs.status": nativeDeliveryOperation("native.delivery.epochs.status"),
   "native.delivery.epochs.compact": nativeDeliveryOperation("native.delivery.epochs.compact"),
@@ -1095,6 +1105,7 @@ export const HOST_RPC_METHODS = Object.freeze({
     true,
   ),
   ...sessionReadMethods(sessionRead),
+  ...mcpAppMethods(sessionCommand),
   "sessions.approvalGrants.list": {
     ...read(SessionApprovalGrantsParamsSchema, SessionApprovalGrantsResultSchema),
     requiredCapability: SESSION_APPROVAL_GRANTS_CAPABILITY,

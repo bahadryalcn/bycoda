@@ -34,6 +34,7 @@ import { TranscriptSessionId } from "./TranscriptSessionId";
 import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
 import { IntegrationLinkChip } from "./IntegrationLinkChip";
 import { InboxProviderMark } from "../../inbox/public/workItemMentions";
+import { PrLiveStatus } from "../../pull-requests/public/snapshot";
 import {
   WORK_ITEM_PROVIDER_NAMES,
   type CodeHostWorkItem,
@@ -82,6 +83,11 @@ export function UserLinkPreview({
   if (link.integrationPage)
     return <IntegrationLinkChip target={link.integrationPage} cwd={cwd} label={label} />;
   return <GenericLinkPreview key={`${cwd ?? ""}:${link.url}`} link={link} cwd={cwd} />;
+}
+
+/** The pull request a GitHub link names, as the Host's pull request service reads it. */
+function githubPullRequestRef(target: CodeHostWorkItem) {
+  return { host: "github.com" as const, repo: target.repo, number: target.number };
 }
 
 function WorkItemLinkChip({
@@ -153,6 +159,9 @@ function WorkItemLinkChip({
           {provider} · {numberRef ? `${kind} ` : ""}
           {target.ref}
         </Text>
+        {target.provider === "github" && target.kind === "pr" ? (
+          <PrLiveStatus cwd={cwd} pullRequest={githubPullRequestRef(target)} />
+        ) : null}
       </Text>
       {label ? (
         <Text size="caption" tone="secondary" truncate>
@@ -391,6 +400,7 @@ function GithubWorkItemPreview({
         <Text as="div" size="inherit" tone="neutral">
           <GithubWorkItemCard
             parsed={workItem}
+            cwd={cwd}
             item={item}
             details={details}
             loadState={loadState}
@@ -411,12 +421,14 @@ function GithubWorkItemPreview({
 
 function GithubWorkItemCard({
   parsed,
+  cwd,
   item,
   details,
   loadState,
   open,
 }: {
   parsed: CodeHostWorkItem;
+  cwd?: string;
   item: GithubWorkItem | null;
   details: GithubWorkItemDetails | null;
   loadState: "idle" | "loading" | "ready" | "unavailable";
@@ -437,9 +449,15 @@ function GithubWorkItemCard({
         <Text size="inherit" tone="secondary" weight="medium" truncate className="min-w-0 flex-1">
           {parsed.repo}
         </Text>
-        <Badge tone="neutral" icon={<status.Icon tone={status.tone} aria-hidden="true" />}>
-          {status.label}
-        </Badge>
+        {parsed.kind === "pr" ? (
+          <PrLiveStatus
+            cwd={cwd}
+            pullRequest={githubPullRequestRef(parsed)}
+            fallback={<WorkItemStatusBadge status={status} />}
+          />
+        ) : (
+          <WorkItemStatusBadge status={status} />
+        )}
         {open ? (
           <Button variant="secondary" size="sm" onClick={open}>
             {t("Show details")}
@@ -629,6 +647,14 @@ function GithubAvatar({
 }
 
 type Translate = typeof t;
+
+function WorkItemStatusBadge({ status }: { status: ReturnType<typeof workItemStatus> }) {
+  return (
+    <Badge tone="neutral" icon={<status.Icon tone={status.tone} aria-hidden="true" />}>
+      {status.label}
+    </Badge>
+  );
+}
 
 function workItemStatus(
   kind: CodeHostWorkItem["kind"],

@@ -31,7 +31,7 @@ it("serves a second pass over many projects from cache without rereading the reg
       },
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
-      pullRequestWatch: { wakeSources: () => new Map() },
+      pullRequestWatches: { sessionPullRequests: () => new Map() },
     } as never,
     (value) => {
       runtime = value;
@@ -88,7 +88,7 @@ it("reads an unchanged session source epoch without opening a write transaction"
       },
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
-      pullRequestWatch: { wakeSources: () => new Map() },
+      pullRequestWatches: { sessionPullRequests: () => new Map() },
     } as never,
     (value) => {
       runtime = value;

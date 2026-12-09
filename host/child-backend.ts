@@ -51,7 +51,9 @@ import {
   opencodeCompactionEnv,
 } from "./providers/opencode-launch-env";
 import { bridgeToolGroup } from "./mcp/hub/bridge";
-import { wiredMcpServerNames } from "./mcp/hub/member-hub";
+import { openCodeWiredTool, wiredHubTool, wiredMcpServers } from "./mcp/hub/member-hub";
+import { parseExternalMcp } from "../src/integrations/harness/core/externalMcpLaunch";
+import { launchPermissionMode } from "./mcp/hub/approval-policy";
 import { mcpReady } from "./mcp/mcp-readiness";
 import { providerAccountEnvironment } from "./providers/provider-accounts";
 import {
@@ -119,6 +121,8 @@ type ToolPreparation = {
   /** The run that starts the process these tools are for. It never changes when a run reuses it. */
   caller?: SessionCaller;
   hubLaunch?: SessionHubLaunch;
+  /** Keys the provider shows for wired Hub servers, and for its other configured servers. */
+  wiredKeys?: { hub: Set<string>; other: Set<string> };
   hubCapabilities?: Map<SessionToolGroup, SessionToolCapability>;
   conversationSpawn?: Promise<PreparedTool | undefined>;
   live: boolean;
@@ -136,6 +140,16 @@ export class HostChildBackend implements ChildBackend {
   private readonly toolRelay = new SessionToolsRelay();
   private readonly preparedTools = new Map<string, ToolPreparation>();
   private readonly activeTools = new Map<string, ToolPreparation>();
+  /** Hub servers a session's running processes wired; a delegated child gets at most these. */
+  private readonly wiredOf = (sessionId: string): readonly string[] | undefined => {
+    let wired: Set<string> | undefined;
+    for (const [key, tools] of this.activeTools) {
+      if (!tools.live || !tools.hubLaunch || key.replace(/#\d+$/, "") !== sessionId) continue;
+      wired ??= new Set();
+      for (const name of tools.hubLaunch.wiredServers) wired.add(name);
+    }
+    return wired && [...wired];
+  };
   private readonly spawnMetrics = new Map<string, ChildSpawnMetrics>();
   private readonly socialEnvironments = new Map<string, NodeJS.ProcessEnv>();
   private readonly runtimeLogEnvironments = new Map<string, NodeJS.ProcessEnv>();
@@ -293,8 +307,7 @@ export class HostChildBackend implements ChildBackend {
 
   async invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
     const id = String(args.sessionId ?? "");
-    if (command === "harness_hub_tool_scope")
-      return (await this.hubToolScope(id, args.group, args.toolId)) as T;
+    if (command === "harness_hub_tool_scope") return (await this.hubToolScope(id, args)) as T;
     if (command === "harness_auth_status") {
       const provider = args.provider;
       if (provider !== "claude" && provider !== "codex") return "unknown" as T;
@@ -346,7 +359,7 @@ export class HostChildBackend implements ChildBackend {
                     ),
                   }
                 : {}),
-              ...(await this.mcpHub?.externalMcp(tool.mcpUrl, tool.projectId, id)),
+              ...(await this.mcpHub?.externalMcp(tool.mcpUrl, tool.projectId, id, this.wiredOf)),
             }
           : null
       ) as T;
@@ -972,7 +985,12 @@ export class HostChildBackend implements ChildBackend {
           args.binaryProvider === "opencode" &&
           (launchArgs[0] === "acp" || launchArgs[0] === "serve")
         ) {
-          const published = await this.mcpHub?.externalMcp(tool.mcpUrl, tool.projectId, id);
+          const published = await this.mcpHub?.externalMcp(
+            tool.mcpUrl,
+            tool.projectId,
+            id,
+            this.wiredOf,
+          );
           Object.assign(env, opencodeLaunchEnv(published, launchArgs[0] === "acp" ? 2 : 1));
         }
       }
@@ -994,12 +1012,16 @@ export class HostChildBackend implements ChildBackend {
       }
       if (conversationGranted) {
         const preparation = tools;
+        const wired = wiredMcpServers(
+          providerArgs,
+          env.OPENCODE_CONFIG_CONTENT,
+          env.BYCODA_CONVERSATION_ENDPOINT,
+        );
+        const launchMode = launchPermissionMode(provider, providerArgs);
+        tools.wiredKeys = { hub: new Set(wired.keys), other: new Set(wired.otherKeys) };
         tools.hubLaunch = {
-          wiredServers: wiredMcpServerNames(
-            providerArgs,
-            env.OPENCODE_CONFIG_CONTENT,
-            env.BYCODA_CONVERSATION_ENDPOINT,
-          ),
+          wiredServers: wired.names,
+          ...(launchMode ? { launchMode } : {}),
           tokenForGroup: async (group) =>
             preparation.live
               ? await preparation.hubCapabilities?.get(group)?.upstreamToken()
@@ -1422,7 +1444,31 @@ export class HostChildBackend implements ChildBackend {
     return work;
   }
 
-  private async hubToolScope(sessionId: string, group: unknown, toolId: unknown) {
+  /**
+   * How a provider may treat one tool call without its own prompt: `read` for a passive Hub read,
+   * `host` for an MCP call the Host gates itself (a wired Hub server's tool, a Codex elicitation
+   * from one, or the gateway's MCP call). The wired check uses the names this launch recorded,
+   * never the shape of the tool name. Any doubt returns undefined, keeping the provider prompt.
+   */
+  private async hubToolScope(sessionId: string, args: Record<string, unknown>) {
+    const { group, toolId, toolName, server, naming } = args;
+    if (typeof toolName === "string" || typeof server === "string") {
+      const active = this.activeTools.get(sessionId);
+      if (!active?.live || !active.wiredKeys) return undefined;
+      if (naming !== "opencode")
+        return wiredHubTool(active.wiredKeys, { toolName, server }) ? ("host" as const) : undefined;
+      // OpenCode also loads servers from its own files, which its launch configuration does not
+      // list: the provider-only connections the Hub publishes count as its own keys.
+      if (!openCodeWiredTool(active.wiredKeys, toolName)) return undefined;
+      const tool = await active.groups.get("conversation")?.catch(() => undefined);
+      const published = tool
+        ? await this.mcpHub?.externalMcp(tool.mcpUrl, tool.projectId).catch(() => undefined)
+        : undefined;
+      const external = parseExternalMcp(published?.externalMcp);
+      if (!external || !active.live) return undefined;
+      const own = external.servers.flatMap((entry) => entry.passthrough?.aliases.opencode ?? []);
+      return openCodeWiredTool(active.wiredKeys, toolName, own) ? ("host" as const) : undefined;
+    }
     if (
       (group !== "conversation" && group !== "social" && group !== "runtime-logs") ||
       typeof toolId !== "string" ||
@@ -1465,6 +1511,12 @@ export class HostChildBackend implements ChildBackend {
         tool.effects.every((effect: unknown) => effect === "read" || effect === "presentation")
       )
         return "read";
+      // Every MCP call through the gateway reaches the Host's own approval policy.
+      if (
+        group === "conversation" &&
+        (tool.group === "external" || tool.action === "mcp.tools.call")
+      )
+        return "host";
     } catch {
       // A failed scope lookup leaves the existing provider approval in force.
     }
@@ -1607,6 +1659,9 @@ export class HostChildBackend implements ChildBackend {
           }
         }
         if (added) active.hubLaunch = { ...active.hubLaunch, wiredServers: [...wired] };
+        // ACP providers show these servers under their entry name.
+        active.wiredKeys ??= { hub: new Set(), other: new Set() };
+        for (const name of authorizedExt) active.wiredKeys.hub.add(name);
       }
     }
     return this.processLifecycles.write(

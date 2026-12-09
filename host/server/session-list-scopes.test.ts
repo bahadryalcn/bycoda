@@ -31,7 +31,7 @@ async function setup(projects: number) {
       },
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
-      pullRequestWatch: { wakeSources: () => new Map() },
+      pullRequestWatches: { sessionPullRequests: () => new Map() },
     } as never,
     (value) => {
       runtime = value;

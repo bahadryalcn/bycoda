@@ -25,7 +25,9 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentType,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import { FileTypeIcon } from "../../files/public/FileTypeIcon";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
@@ -82,6 +84,32 @@ export type UnifiedDiffFileModel = {
   canStageHunk?: boolean;
 };
 
+/** A line a review comment belongs to: `old` for removed lines, `new` for added and context. */
+export type DiffLineTarget = { path: string; side: "new" | "old"; line: number };
+export type DiffLineCommentDraft = DiffLineTarget & {
+  id: string;
+  body: string;
+  startLine?: number;
+};
+export type DiffLineCommentDraftsProps = {
+  drafts: readonly DiffLineCommentDraft[];
+  onEdit: (id: string, body: string) => void;
+  onRemove: (id: string) => void;
+};
+/** Review comments on lines. Without it the line composer only adds the comment to chat. */
+export type DiffLineComments = {
+  drafts: readonly DiffLineCommentDraft[];
+  /** The composer's review action, offered next to "Add to chat". */
+  label: string;
+  onAdd: (target: DiffLineTarget, body: string) => void;
+  /** Whether a line takes a review comment (a whole-file view shows lines outside the diff). */
+  canComment?: (target: DiffLineTarget) => boolean;
+  onEdit: (id: string, body: string) => void;
+  onRemove: (id: string) => void;
+  /** Renders one file's drafts under its patch; the drafts' owner supplies it. */
+  Drafts: ComponentType<DiffLineCommentDraftsProps>;
+};
+
 type FileLayout = "stacked" | "cards";
 type InitialExpansion = "all" | "first" | "none";
 
@@ -111,6 +139,9 @@ type Props = {
    * Lets a parent that loads bodies lazily fetch only what can be seen.
    */
   onSectionNeeded?: (id: string, needed: boolean) => void;
+  /** Extra control at the end of each file's header, such as a review's "Viewed" mark. */
+  fileAccessory?: (file: UnifiedDiffFileModel) => ReactNode;
+  lineComments?: DiffLineComments;
 };
 
 export function UnifiedDiffView({
@@ -130,6 +161,8 @@ export function UnifiedDiffView({
   onDiscardFile: onDiscardFileProp,
   onStageHunk: onStageHunkProp,
   onSectionNeeded: onSectionNeededProp,
+  fileAccessory,
+  lineComments,
 }: Props) {
   useLocale();
   // Callers rebuild these whenever their file list changes. A new identity wakes every
@@ -347,6 +380,8 @@ export function UnifiedDiffView({
                 onStageHunk={onStageHunk}
                 bindRef={bindFileRef}
                 onNeeded={onSectionNeeded}
+                accessory={fileAccessory}
+                lineComments={lineComments}
               />
             ))}
           </DiffOverviewContext.Provider>
@@ -381,6 +416,8 @@ type FileSectionProps = {
   onStageHunk?: (id: string, pos: number) => void;
   bindRef: (path: string, node: HTMLElement | null) => void;
   onNeeded?: (id: string, needed: boolean) => void;
+  accessory?: (file: UnifiedDiffFileModel) => ReactNode;
+  lineComments?: DiffLineComments;
 };
 
 const FileSection = memo(function FileSection({
@@ -402,6 +439,8 @@ const FileSection = memo(function FileSection({
   onStageHunk,
   bindRef,
   onNeeded,
+  accessory,
+  lineComments,
 }: FileSectionProps) {
   useLocale();
   const name = basename(file.path);
@@ -480,8 +519,10 @@ const FileSection = memo(function FileSection({
         onReveal(file.id, foldId, total, direction);
       }}
       onStageHunk={onStageHunk}
+      lineComments={lineComments}
     />
   ) : null;
+  const drafts = lineComments?.drafts.filter((draft) => draft.path === file.path) ?? [];
   // Keep a visited body mounted across viewport transitions: the live selection,
   // comment target and row window all belong to that subtree.
   const selectable =
@@ -559,6 +600,7 @@ const FileSection = memo(function FileSection({
             {showChrome && <Plus className="icon-sm" strokeWidth={1.75} />}
           </InlineAction>
         ) : null}
+        {accessory?.(file)}
       </ActionHost>
       {body && selectable ? (
         <SurfaceSelection context={`@${file.path}`} contentVersion={file.blocks}>
@@ -567,6 +609,13 @@ const FileSection = memo(function FileSection({
       ) : (
         body
       )}
+      {expanded && lineComments && drafts.length > 0 ? (
+        <lineComments.Drafts
+          drafts={drafts}
+          onEdit={lineComments.onEdit}
+          onRemove={lineComments.onRemove}
+        />
+      ) : null}
     </section>
   );
 }, equalFileSectionProps);
@@ -592,7 +641,9 @@ function equalFileSectionProps(previous: FileSectionProps, next: FileSectionProp
     previous.onDiscardFile === next.onDiscardFile &&
     previous.onStageHunk === next.onStageHunk &&
     previous.bindRef === next.bindRef &&
-    previous.onNeeded === next.onNeeded
+    previous.onNeeded === next.onNeeded &&
+    previous.accessory === next.accessory &&
+    previous.lineComments === next.lineComments
   );
 }
 
@@ -624,6 +675,7 @@ function FileBody({
   scrollerRef,
   onReveal,
   onStageHunk,
+  lineComments,
 }: {
   file: UnifiedDiffFileModel;
   reveals: Record<string, FoldReveal>;
@@ -634,6 +686,7 @@ function FileBody({
   scrollerRef: React.RefObject<HTMLDivElement | null>;
   onReveal: (foldId: string, direction: "up" | "down" | "all") => void;
   onStageHunk?: (id: string, pos: number) => void;
+  lineComments?: DiffLineComments;
 }) {
   useLocale();
   if (file.binary) return <EmptyBody>{t("Binary file changed")}</EmptyBody>;
@@ -655,6 +708,7 @@ function FileBody({
       scrollerRef={scrollerRef}
       onReveal={onReveal}
       onStageHunk={onStageHunk}
+      lineComments={lineComments}
     />
   );
 }
@@ -672,6 +726,7 @@ function VirtualRows({
   scrollerRef,
   onReveal,
   onStageHunk,
+  lineComments,
 }: {
   fileId: string;
   filePath: string;
@@ -686,6 +741,7 @@ function VirtualRows({
   scrollerRef: React.RefObject<HTMLDivElement | null>;
   onReveal: (foldId: string, direction: "up" | "down" | "all") => void;
   onStageHunk?: (id: string, pos: number) => void;
+  lineComments?: DiffLineComments;
 }) {
   useLocale();
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -1178,10 +1234,27 @@ function VirtualRows({
           path={filePath}
           target={commentTarget}
           onDismiss={() => setCommentTarget(null)}
+          review={lineComments ? lineReview(lineComments, filePath, commentTarget.line) : undefined}
         />
       ) : null}
     </>
   );
+}
+
+/**
+ * The composer's review action for one line; a line without a number on its side, or one the
+ * owner says takes no review comment, has none.
+ */
+function lineReview(comments: DiffLineComments, path: string, line: UnifiedLine) {
+  const side = line.kind === "del" ? "old" : "new";
+  const number = side === "old" ? line.oldNumber : line.newNumber;
+  if (number == null) return undefined;
+  const target = { path, side, line: number } as const;
+  if (comments.canComment && !comments.canComment(target)) return undefined;
+  return {
+    label: comments.label,
+    onAdd: (body: string) => comments.onAdd(target, body),
+  };
 }
 
 type Lane = "gutter" | "code";

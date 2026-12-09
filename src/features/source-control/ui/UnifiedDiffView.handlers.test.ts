@@ -94,4 +94,35 @@ describe("UnifiedDiffView handler identity", () => {
     await render(undefined);
     expect(flatten.calls).toBe(staged + 1);
   });
+
+  it("adds a review's file control and line drafts only when a caller passes them", async () => {
+    const files = [model("one"), model("two")];
+    await act(async () => root.render(createElement(UnifiedDiffView, { files })));
+    expect(container.querySelector("[data-accessory]")).toBeNull();
+    expect(container.querySelector("[data-drafts]")).toBeNull();
+
+    const Drafts = ({ drafts }: { drafts: readonly { id: string }[] }) =>
+      createElement("ul", { "data-drafts": drafts.map((draft) => draft.id).join(",") });
+    await act(async () =>
+      root.render(
+        createElement(UnifiedDiffView, {
+          files,
+          fileAccessory: (file) => createElement("span", { "data-accessory": file.path }),
+          lineComments: {
+            drafts: [{ id: "d1", path: "two.txt", side: "new", line: 1, body: "Rename" }],
+            label: "Add review comment",
+            onAdd: () => {},
+            onEdit: () => {},
+            onRemove: () => {},
+            Drafts,
+          },
+        }),
+      ),
+    );
+    const accessories = [...container.querySelectorAll<HTMLElement>("[data-accessory]")];
+    expect(accessories.map((node) => node.dataset.accessory)).toEqual(["one.txt", "two.txt"]);
+    const drafts = [...container.querySelectorAll<HTMLElement>("[data-drafts]")];
+    expect(drafts.map((node) => node.dataset.drafts)).toEqual(["d1"]);
+    expect(drafts[0]!.closest("[data-diff-file]")?.getAttribute("data-diff-file")).toBe("two.txt");
+  });
 });

@@ -404,6 +404,50 @@ it("automatically allows a verified Hub read and keeps approval for an unresolve
   await turn;
 });
 
+it.each([
+  ["supervised", false],
+  ["auto", true],
+] as const)(
+  "leaves a Host-gated MCP call to the Host's one prompt in %s mode",
+  async (runtimeMode, prompts) => {
+    const { turn, events } = await startTurn("s1", { runtimeMode });
+    invokeProviderCommand.mockResolvedValueOnce("host" as never);
+    emit({
+      type: "control_request",
+      request_id: "wired",
+      request: { subtype: "can_use_tool", tool_name: "mcp__docs__update", input: {} },
+    });
+    // In auto mode Claude's reviewer asked for a person, so its own prompt stays.
+    const answered = () =>
+      parse().some(
+        (entry) => (entry.response as { request_id?: string } | undefined)?.request_id === "wired",
+      );
+    await waitFor(
+      () => answered() || events.some((event) => event.type === "approval.requested"),
+      "wired call decision",
+    );
+    expect(invokeProviderCommand).toHaveBeenCalledWith("harness_hub_tool_scope", {
+      sessionId: "s1",
+      toolName: "mcp__docs__update",
+    });
+    expect(events.some((event) => event.type === "approval.requested")).toBe(prompts);
+    if (prompts) {
+      const approval = events.find((event) => event.type === "approval.requested")!;
+      respondClaudeApproval("s1", approval.requestId, "deny", approval.occurrenceId);
+    } else
+      expect(parse()).toContainEqual(
+        expect.objectContaining({
+          response: expect.objectContaining({
+            request_id: "wired",
+            response: expect.objectContaining({ behavior: "allow" }),
+          }),
+        }),
+      );
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await turn;
+  },
+);
+
 it("lets a planning advisor message its parent through the exact Hub action", async () => {
   const { turn } = await startTurn("s1", { intent: "plan" });
   const decisions = [

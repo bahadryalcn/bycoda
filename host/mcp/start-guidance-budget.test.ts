@@ -3,7 +3,7 @@ import { APP_SKILLS } from "../app-skills/app-skills";
 import { BYKIT_CHILD_HINT, BYKIT_HINT, formatBykitHint } from "../bykit/bykit-hint";
 import { hubCoreTools } from "../conversation/tool-management";
 import { agentToolAllowed } from "../delegation/tools";
-import { externalMcpCatalog, mcpCatalog } from "./mcp-http";
+import { externalMcpCatalog, mcpCatalog } from "./http/grant-scope";
 import { MCP_GROUPS, type McpGrant } from "./mcp-tokens";
 import { HARNESSES } from "../../src/shared/model/harnessIdentity";
 import { mcpClientGuidance } from "../../src/shared/model/bycoda-tool-guidance";

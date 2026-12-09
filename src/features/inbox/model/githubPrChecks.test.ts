@@ -1,25 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { invoke } from "@tauri-apps/api/core";
+import { describe, expect, it } from "vitest";
 import {
   checkDuration,
   checkStateLabel,
   countChecks,
   describeCheckCounts,
   describeCheckSummary,
-  fetchGithubPrChecks,
   isHttpUrl,
   sortChecks,
   summarizePrChecks,
   type GithubPrCheck,
 } from "./githubPrChecks";
-
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-
-const invokeMock = vi.mocked(invoke);
-
-afterEach(() => {
-  invokeMock.mockReset();
-});
 
 function check(overrides: Partial<GithubPrCheck> = {}): GithubPrCheck {
   return {
@@ -32,22 +22,6 @@ function check(overrides: Partial<GithubPrCheck> = {}): GithubPrCheck {
     ...overrides,
   };
 }
-
-describe("fetchGithubPrChecks", () => {
-  it("calls git_github_pr_checks with cwd, repo and number", async () => {
-    const answer = {
-      headOid: "abc123",
-      checks: [check()],
-    };
-    invokeMock.mockResolvedValue(answer);
-    await expect(fetchGithubPrChecks("/tmp/web", "acme/web", 7)).resolves.toBe(answer);
-    expect(invokeMock).toHaveBeenCalledWith("git_github_pr_checks", {
-      cwd: "/tmp/web",
-      repo: "acme/web",
-      number: 7,
-    });
-  });
-});
 
 describe("sortChecks", () => {
   it("groups fail, pending, cancel, unknown, pass, skipping and stays stable inside a group", () => {
@@ -181,6 +155,18 @@ describe("summarizePrChecks", () => {
     });
     expect(summary).toMatchObject({ kind: "fail", failed: 2 });
     expect(summary.description).toBe("2 failed, 1 passed");
+  });
+
+  it("keeps a run awaiting workflow approval unsettled and names it", () => {
+    const waiting = [check({ state: "approval" }), check()];
+    const summary = summarizePrChecks({ loading: false, error: null, checks: waiting });
+    expect(summary.kind).toBe("pending");
+    expect(summary.description).toBe("1 awaiting approval, 1 passed");
+    expect(checkStateLabel("approval")).toBe("Awaiting approval");
+    expect(sortChecks([check(), check({ state: "approval" })]).map((row) => row.state)).toEqual([
+      "approval",
+      "pass",
+    ]);
   });
 
   it("stays neutral for a skipping-only list while still saying the count", () => {

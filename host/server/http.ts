@@ -126,8 +126,9 @@ export function createHttpRuntime(
     | "conversationDelegation"
     | "conversationEpics"
     | "conversationSecrets"
-    | "pullRequestWatchTools"
-    | "pullRequestWatch"
+    | "pullRequestTools"
+    | "pullRequestWatches"
+    | "pullRequests"
     | "conversationProject"
     | "browserRuntime"
     | "workspace"
@@ -625,7 +626,8 @@ export function createHttpRuntime(
             params,
             token,
             response,
-            request.socket.remoteAddress,
+            // Forwarders connect from loopback; only a direct request may count as this computer.
+            ingress === "direct" ? request.socket.remoteAddress : undefined,
           )
         )
           return;

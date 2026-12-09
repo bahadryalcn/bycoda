@@ -23,6 +23,7 @@ import { isImeComposition } from "../../../shared/lib/keyboard";
 import { captureDraft, dropPastedText, insertRestoredText } from "../../../shared/lib/draftRestore";
 import {
   capturePastedTextAttachment,
+  MIN_PASTED_TEXT_LENGTH,
   placePastedText,
   type PastedTextAttachment,
 } from "../model/pastedTextAttachment";
@@ -71,6 +72,7 @@ import {
   serializeCitationDraft,
 } from "../model/citationTokens";
 import {
+  collapseSkillGroupRuns,
   expandSkillGroupTokens,
   skillGroupUnavailableMessage,
   unavailableSkillGroups,
@@ -652,6 +654,22 @@ function QueueEditContent({
         event.currentTarget,
         { ...draftRef.current, start, end },
         editDraftText(draftRef.current, edit.text, edit.caret),
+      );
+      return;
+    }
+    // A copied sent message carries each group as its members; the draft keeps one chip.
+    const folded = collapseSkillGroupRuns(text, references?.skillGroups ?? []);
+    if (target && !message && folded !== text && folded.length < MIN_PASTED_TEXT_LENGTH) {
+      event.preventDefault();
+      const { start, end, value } = target;
+      applyUndoableDraft(
+        event.currentTarget,
+        { ...draftRef.current, start, end },
+        editDraftText(
+          draftRef.current,
+          value.slice(0, start) + folded + value.slice(end),
+          start + folded.length,
+        ),
       );
       return;
     }

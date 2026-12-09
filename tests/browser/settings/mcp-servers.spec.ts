@@ -136,6 +136,30 @@ for (const width of [1280, 800, 480])
     await expect(page.getByRole("option", { name: "With every session" })).toBeVisible();
   });
 
+for (const theme of ["light", "dark"] as const)
+  for (const width of [1280, 800])
+    test(`MCP memory stop ${theme} ${width}`, async ({ page }) => {
+      const memoryOut = "temp/verification/mcp-memory";
+      mkdirSync(memoryOut, { recursive: true });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/tests/browser/settings/mcp-servers.html?memoryStop&theme=${theme}`);
+      const list = page.getByRole("region", { name: "MCP servers" });
+      await list.getByRole("button", { name: "Open firebase" }).click();
+      const detail = page.getByRole("dialog", { name: "firebase" });
+      await expect(
+        detail.getByText(
+          /^Stopped for using 2\.5 GB \(limit 2 GB\) at .+; it restarts on its next use\.$/,
+        ),
+      ).toBeVisible();
+      await page.screenshot({ path: `${memoryOut}/detail-${theme}-${width}.png` });
+      await page.keyboard.press("Escape");
+      await list.getByRole("button", { name: "Open stripe" }).click();
+      await expect(
+        page.getByRole("dialog", { name: "stripe" }).getByText(/^Stopped for using/),
+      ).toHaveCount(0);
+    });
+
 test("MCP without a profile shows the sign-out action", async ({ page }) => {
   await page.goto("/tests/browser/settings/mcp-servers.html?noProfile");
   await page.getByRole("button", { name: "Open linear" }).click();

@@ -7,7 +7,9 @@ import { saveHostSessionBinding } from "../../features/connections/model/session
 import { formatReminderTime } from "../../features/sessions/model/sessionReminders";
 import { HOVER_CARD_CLOSE_MS, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
 import { passTimeouts, tooltipText } from "../../shared/ui/testing/tooltipText.test-support";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Sidebar } from "./Sidebar";
+import { pullRequestLinksQuery } from "../../features/pull-requests/public/sessionBadge";
 import { saveExperimentalFeature } from "../../features/settings/public/experimentalFeatures";
 import { setSessionDeletionStatus } from "../../features/sessions/model/sessionDeletionStatus";
 import { loadSessionFolders } from "../../features/sessions/model/sessionFolders";
@@ -1726,6 +1728,59 @@ describe("sidebar linked work item updates", () => {
     act(() => pullRequest.click());
     expect(props.onOpenInboxItem).toHaveBeenCalledExactlyOnceWith(linkedWorkItem, "session-1");
     expect(props.onSelectSession).not.toHaveBeenCalled();
+  });
+
+  it("shows a pull request the agent linked, with its state and checks from the links", () => {
+    props.busySessionIds = new Set();
+    props.onOpenInboxItem = vi.fn();
+    const url = "https://github.com/acme/app/pull/7";
+    // The Host stamps the newest link as the row's work item; state and checks come from the
+    // project's links read, never from the row.
+    props.sessions = [
+      {
+        ...props.sessions[0],
+        linkedWorkItem: { kind: "pr", repo: "acme/app", number: 7, url },
+      },
+    ];
+    const client = new QueryClient();
+    client.setQueryData(pullRequestLinksQuery(props.sessions[0].cwd).queryKey, [
+      {
+        id: "link-1",
+        sessionId: "session-1",
+        projectId: "project-1",
+        ref: { host: "github.com", repo: "acme/app", number: 7 },
+        url,
+        source: "agent",
+        linkedAt: 1,
+        snapshot: {
+          state: "open",
+          isDraft: false,
+          checks: {
+            state: "failing",
+            total: 3,
+            running: 0,
+            passed: 1,
+            failed: 2,
+            awaitingApproval: 0,
+            requiredTotal: 0,
+            failing: ["web", "host"],
+          },
+        } as never,
+      },
+    ]);
+    act(() =>
+      root.render(createElement(QueryClientProvider, { client }, createElement(Sidebar, props))),
+    );
+
+    const pullRequest = card().querySelector<HTMLButtonElement>(
+      '[aria-label="Open PR #7, Open, 2 checks failed"]',
+    )!;
+    expect(pullRequest.querySelector('[data-pr-checks="failed"]')).not.toBeNull();
+    act(() => pullRequest.click());
+    expect(props.onOpenInboxItem).toHaveBeenCalledExactlyOnceWith(
+      { kind: "pr", repo: "acme/app", number: 7, url: "https://github.com/acme/app/pull/7" },
+      "session-1",
+    );
   });
 
   it("renders an unread dot without changing session order", () => {
