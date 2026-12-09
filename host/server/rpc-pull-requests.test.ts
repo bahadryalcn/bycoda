@@ -1,46 +1,77 @@
 import { describe, expect, it, vi } from "vitest";
-import { handlePullRequestsRpc } from "./rpc-pull-requests";
+import { pullRequestError } from "../../src/shared/model/host-contracts/pull-requests";
+import { HostDomainOutcomeError } from "../domains/context";
+import {
+  handlePullRequestsRpc,
+  PULL_REQUESTS_OWNER_METHODS,
+  pullRequestsSocketOperations,
+} from "./rpc-pull-requests";
+
+const SHA = "a".repeat(40);
+const ref = { host: "github.com", repo: "acme/app", number: 12 };
 
 function setup(projectId = "p1") {
-  const watch = vi.fn(async () => ({
-    watchId: "w1",
-    number: 12,
-    url: "https://github.com/a/b/pull/12",
-    state: "OPEN",
-  }));
-  const unwatch = vi.fn(async () => true);
-  const list = vi.fn(async () => [{ watchId: "w1" }]);
+  const service = {
+    assertProject: vi.fn(async (id: string) => {
+      if (id !== "p1") throw new Error("Project not found");
+    }),
+    legacyLink: vi.fn(async () => ({
+      watchId: "w1",
+      number: 12,
+      url: "https://github.com/acme/app/pull/12",
+      state: "OPEN",
+    })),
+    legacyUnlink: vi.fn(async () => ({ removed: true })),
+    legacyLinked: vi.fn(async () => ({ watches: [{ watchId: "w1" }] })),
+    detail: vi.fn(async () => ({ title: "PR" })),
+    action: vi.fn(async () => {
+      throw pullRequestError("HEAD_MOVED", "The pull request has new commits.");
+    }),
+    comment: vi.fn(async () => {
+      throw pullRequestError("NETWORK", "GitHub could not be reached");
+    }),
+  };
   const dependencies = {
-    pullRequestWatch: { watch, unwatch, list },
+    pullRequests: service,
     engine: { store: { session: async () => ({ projectId }) } },
   };
   const run = async (method: string, params: Record<string, unknown>) => {
-    const request = { input: { method }, params, result: undefined as unknown };
+    const request = {
+      input: { method },
+      params,
+      result: undefined as unknown,
+      domainContext: { authorized: async () => true },
+    };
     await handlePullRequestsRpc(dependencies as never, request as never);
     return request.result;
   };
-  return { run, watch, unwatch, list };
+  const context = { authorized: async () => true } as never;
+  return { run, service, operations: pullRequestsSocketOperations(service as never), context };
 }
 
-describe("pullRequests RPC", () => {
-  it("links by url or number through the watch service", async () => {
+describe("pullRequests owner RPC: mobile's original trio", () => {
+  it("links by url or number through the link store", async () => {
     const s = setup();
     expect(
       await s.run("pullRequests.link", { projectId: "p1", sessionId: "s1", number: 12 }),
-    ).toMatchObject({ number: 12, state: "OPEN" });
-    expect(s.watch).toHaveBeenCalledWith({ sessionId: "s1", projectId: "p1" }, { number: 12 });
+    ).toEqual({
+      watchId: "w1",
+      number: 12,
+      url: "https://github.com/acme/app/pull/12",
+      state: "OPEN",
+    });
+    expect(s.service.legacyLink).toHaveBeenCalledWith("p1", "s1", { number: 12 });
     await s.run("pullRequests.link", {
       projectId: "p1",
       sessionId: "s1",
-      url: "https://github.com/a/b/pull/12",
+      url: "https://github.com/acme/app/pull/12",
     });
-    expect(s.watch).toHaveBeenLastCalledWith(
-      { sessionId: "s1", projectId: "p1" },
-      { url: "https://github.com/a/b/pull/12" },
-    );
+    expect(s.service.legacyLink).toHaveBeenLastCalledWith("p1", "s1", {
+      url: "https://github.com/acme/app/pull/12",
+    });
   });
 
-  it("rejects bad input before touching the service", async () => {
+  it("rejects bad input with the messages installed builds show", async () => {
     const s = setup();
     await expect(
       s.run("pullRequests.link", {
@@ -48,14 +79,22 @@ describe("pullRequests RPC", () => {
         sessionId: "s1",
         url: "https://example.com/x",
       }),
-    ).rejects.toThrow(/github/);
+    ).rejects.toThrow("url must be a github.com pull request link.");
     await expect(
       s.run("pullRequests.link", { projectId: "p1", sessionId: "s1", number: 0 }),
-    ).rejects.toThrow(/positive/);
+    ).rejects.toThrow("number must be a positive integer.");
+    await expect(
+      s.run("pullRequests.link", {
+        projectId: "p1",
+        sessionId: "s1",
+        number: 13,
+        url: "https://github.com/acme/app/pull/12",
+      }),
+    ).rejects.toThrow("number does not match url.");
     await expect(
       s.run("pullRequests.unlink", { projectId: "p1", sessionId: "s1" }),
-    ).rejects.toThrow(/watchId/);
-    expect(s.watch).not.toHaveBeenCalled();
+    ).rejects.toThrow("watchId is required.");
+    expect(s.service.legacyLink).not.toHaveBeenCalled();
   });
 
   it("refuses a session of another project", async () => {
@@ -63,6 +102,7 @@ describe("pullRequests RPC", () => {
     await expect(
       s.run("pullRequests.linked", { projectId: "p1", sessionId: "s1" }),
     ).rejects.toThrow(/another project/);
+    expect(s.service.legacyLinked).not.toHaveBeenCalled();
   });
 
   it("unlinks and lists", async () => {
@@ -70,8 +110,57 @@ describe("pullRequests RPC", () => {
     expect(
       await s.run("pullRequests.unlink", { projectId: "p1", sessionId: "s1", watchId: "w1" }),
     ).toEqual({ removed: true });
+    expect(s.service.legacyUnlink).toHaveBeenCalledWith("p1", "s1", "w1");
     expect(await s.run("pullRequests.linked", { projectId: "p1", sessionId: "s1" })).toEqual({
       watches: [{ watchId: "w1" }],
     });
+  });
+});
+
+describe("pullRequests service methods", () => {
+  it("routes every service method over owner HTTP, but not the review guide yet", () => {
+    expect(PULL_REQUESTS_OWNER_METHODS).toContain("pullRequests.detail");
+    expect(PULL_REQUESTS_OWNER_METHODS).toContain("pullRequests.review.submit");
+    expect(PULL_REQUESTS_OWNER_METHODS).toContain("pullRequests.link");
+    expect(PULL_REQUESTS_OWNER_METHODS.some((method) => method.includes(".guide."))).toBe(false);
+  });
+
+  it("checks params against the contract before the service runs", async () => {
+    const s = setup();
+    expect(await s.run("pullRequests.detail", { projectId: "p1", ref, fresh: true })).toEqual({
+      title: "PR",
+    });
+    expect(s.service.detail).toHaveBeenCalledWith("p1", ref, true);
+    // A state change without the owner's confirmation never reaches GitHub.
+    await expect(
+      s.run("pullRequests.action", { projectId: "p1", ref, action: "merge", expectedHeadSha: SHA }),
+    ).rejects.toThrow();
+    await expect(s.run("pullRequests.detail", { projectId: "p9", ref })).rejects.toThrow(
+      "Project not found",
+    );
+    expect(s.service.action).not.toHaveBeenCalled();
+  });
+
+  it("keeps pull request error text on the socket and says whether anything changed", async () => {
+    const s = setup();
+    expect(Object.keys(s.operations)).not.toContain("pullRequests.guide.get");
+    const moved = await s.operations["pullRequests.action"]!(
+      {
+        projectId: "p1",
+        ref,
+        action: "merge",
+        expectedHeadSha: SHA,
+        confirm: "CHANGE_PR_STATE",
+      },
+      s.context,
+    ).catch((error: unknown) => error);
+    expect(moved).toBeInstanceOf(HostDomainOutcomeError);
+    expect((moved as HostDomainOutcomeError).message).toMatch(/^PULL_REQUEST_HEAD_MOVED:/);
+    expect((moved as HostDomainOutcomeError).delivery).toBe("not-sent");
+    const unknown = await s.operations["pullRequests.comment"]!(
+      { projectId: "p1", ref, body: "hi", confirm: "SEND_COMMENT" },
+      s.context,
+    ).catch((error: unknown) => error);
+    expect((unknown as HostDomainOutcomeError).delivery).toBe("unknown");
   });
 });

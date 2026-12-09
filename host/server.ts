@@ -269,6 +269,7 @@ export async function createHostServer(
       conversationSecrets: () => projectsRuntime.conversationSecrets,
       pullRequestWatch: () => projectsRuntime.pullRequestWatch,
       pullRequestWatchTools: () => projectsRuntime.pullRequestWatchTools,
+      pullRequests: () => projectsRuntime.pullRequests,
       conversationProject: () => projectsRuntime.conversationProject,
       logMonitors: () => devicesRuntime.logMonitors,
       diagnostics: () => devicesRuntime.diagnostics,

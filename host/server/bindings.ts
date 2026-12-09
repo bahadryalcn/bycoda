@@ -28,6 +28,7 @@ import { ConversationEpicTools } from "../conversation/conversation-epic-tools";
 import { ConversationSecretTools } from "../secrets/conversation-secret-tools";
 import type { PullRequestWatches } from "../pull-request-watch/pull-request-watch";
 import type { PullRequestWatchTools } from "../pull-request-watch/pull-request-watch-tools";
+import type { PullRequestService } from "../pull-requests/pull-request-service";
 import { ConversationManagementRuntime } from "../conversation/conversation-management-runtime";
 import {
   ConversationManagementTools,
@@ -344,6 +345,7 @@ export interface ServerBindings {
   conversationSecrets: ConversationSecretTools;
   pullRequestWatch: PullRequestWatches;
   pullRequestWatchTools: PullRequestWatchTools;
+  pullRequests: PullRequestService;
   conversationProject: ConversationProjectTools;
   logMonitors: RuntimeLogMonitors;
   diagnostics: ResourceDiagnostics;

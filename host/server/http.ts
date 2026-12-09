@@ -128,6 +128,7 @@ export function createHttpRuntime(
     | "conversationSecrets"
     | "pullRequestWatchTools"
     | "pullRequestWatch"
+    | "pullRequests"
     | "conversationProject"
     | "browserRuntime"
     | "workspace"

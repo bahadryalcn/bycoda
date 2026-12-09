@@ -51,6 +51,7 @@ export function createSubscriptionsRuntime(
     | "projectsService"
     | "projectSessionList"
     | "pullRequestWatch"
+    | "pullRequests"
     | "desktop"
     | "sessionRead"
     | "sessionService"
@@ -188,7 +189,9 @@ export function createSubscriptionsRuntime(
               ? `project:${target.projectId}`
               : target.kind === "models"
                 ? `models:${target.projectId ?? ""}`
-                : "environment";
+                : target.kind === "pullRequests"
+                  ? `pullRequests:${target.projectId}`
+                  : "environment";
         const lease = bulkTransfers.begin(principalId, resource);
         try {
           let value: unknown;
@@ -259,8 +262,12 @@ export function createSubscriptionsRuntime(
               }
             }
           } else if (target.kind === "pullRequests") {
-            // No pull request service is wired yet and `pullRequests.stream.v1` is not advertised.
-            return null;
+            // The project's refresh ring: what changed, never the pull requests themselves.
+            const project = await dependencies.engine.store
+              .project(target.projectId)
+              .catch(() => undefined);
+            if (!project || !(await context.authorized())) return null;
+            value = dependencies.pullRequests.refreshSnapshot(target.projectId);
           } else {
             if (
               !(await dependencies.engine.store.withReadCancellation(signal, () =>
@@ -460,6 +467,11 @@ export function createSubscriptionsRuntime(
     previousWatchChange?.();
     refreshProjectStreams();
   };
+  const previousPullRequestRefresh = dependencies.pullRequests.onRefresh;
+  dependencies.pullRequests.onRefresh = (projectId) => {
+    previousPullRequestRefresh?.(projectId);
+    subscriptionHub.invalidate({ kind: "pullRequests", projectId });
+  };
   const unsubscribeBranchChanges = branchCache.subscribeInvalidation(refreshProjectStreams);
   const unsubscribeChanges = () => {
     unsubscribeStoreChanges();
@@ -468,6 +480,7 @@ export function createSubscriptionsRuntime(
     unsubscribeDelegationMessages();
     unsubscribeBranchChanges();
     dependencies.pullRequestWatch.onChange = previousWatchChange;
+    dependencies.pullRequests.onRefresh = previousPullRequestRefresh;
     clearInterval(agingTimer);
     clearTimeout(modelsTimer);
     modelsTimer = undefined;

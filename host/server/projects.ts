@@ -27,6 +27,12 @@ import { SecretStore, osSecretValues } from "../secrets/secret-store";
 import { PullRequestWatches } from "../pull-request-watch/pull-request-watch";
 import { ghPrReader } from "../pull-request-watch/assistant-pr-reader";
 import { PullRequestWatchTools } from "../pull-request-watch/pull-request-watch-tools";
+import { GithubProvider } from "../pull-requests/github/github-provider";
+import { hostPullRequestGit } from "../pull-requests/pull-request-git";
+import { hostArchiveLinks } from "../pull-requests/pull-request-links";
+import { PullRequestService } from "../pull-requests/pull-request-service";
+import { PullRequestStorage } from "../pull-requests/pull-request-storage";
+import { resolveHostWorktreeAsync } from "../git/git-worktrees";
 import { ConversationProjectTools } from "../conversation/conversation-project-tools";
 import { ConversationRuntimeReadTools } from "../conversation/conversation-runtime-read-tools";
 import { ConversationStewardTools } from "../conversation/conversation-steward-tools";
@@ -194,6 +200,18 @@ export function createProjectsRuntime(
   // Session lists carry each watch as a wake source; a started or ended watch re-reads them.
   pullRequestWatch.onChange = () => signal.notify();
   const pullRequestWatchTools = new PullRequestWatchTools(pullRequestWatch);
+  // One GitHub client, cache and poll for every client and agent read of a pull request.
+  const pullRequests = new PullRequestService({
+    provider: new GithubProvider({ gh: workspace.gh }),
+    storage: new PullRequestStorage(dependencies.engine.store),
+    archive: hostArchiveLinks(dependencies.engine.store),
+    projects: {
+      project: (id) => dependencies.engine.store.project(id),
+      resolveWorktree: resolveHostWorktreeAsync,
+    },
+    sessions: { session: (id) => dependencies.engine.store.session(id) },
+    git: hostPullRequestGit,
+  });
   // Pull request and issue automations read through the same gh, never writing.
   dependencies.automations.bindGithub((cwd, args) => workspace.ghCommand(cwd, args));
   // The Room's Host-level watches read through the same gh, never writing.
@@ -272,6 +290,7 @@ export function createProjectsRuntime(
     conversationSecrets,
     pullRequestWatch,
     pullRequestWatchTools,
+    pullRequests,
     conversationTaskQueue,
     conversationDelegation,
     conversationStewards,
