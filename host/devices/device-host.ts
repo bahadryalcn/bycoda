@@ -932,7 +932,9 @@ export class DeviceHost {
         ].slice(0, 200);
         errors = errors.filter((error) => !error.toLowerCase().includes(nativePlatform));
       } else if (native.status === "rejected") {
-        // Preserve working hub results and expose the actionable SDK failure.
+        // Preserve working hub results and expose the actionable SDK failure. The
+        // hub's own error for this platform (Windows avdmanager.bat) is only noise.
+        errors = errors.filter((error) => !error.toLowerCase().includes(nativePlatform));
         errors.push(String(native.reason).slice(0, 500));
       }
     }
