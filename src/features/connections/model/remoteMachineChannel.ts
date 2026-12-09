@@ -650,10 +650,13 @@ function transportDemand(machineId: string, channel: Channel): MachineChangesReq
         !!environmentId &&
         !!cachedRemoteCapabilities(environmentId)?.includes(PROJECT_DELTA_CAPABILITY);
       let projectState: ProjectStreamState<HostSessionSummary> | undefined;
-      const onError = (error: unknown) =>
-        nativeConnectionFailureCode(error)
-          ? failWs(machineId, channel, error)
-          : failWsStream(machineId, channel, key, error);
+      const onError = (error: unknown) => {
+        const code = nativeConnectionFailureCode(error);
+        // Subscription identity/capacity/ownership rejections belong to this single stream:
+        // keep healthy sibling streams on WS and fall only this stream back to HTTP.
+        if (code && code !== "RPC_WS_SUBSCRIPTION") failWs(machineId, channel, error);
+        else failWsStream(machineId, channel, key, error);
+      };
       let release: () => void;
       try {
         release =

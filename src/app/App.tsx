@@ -873,6 +873,7 @@ function Workspace({
     sessionRecovery,
     lockSnapshot,
     sessions,
+    includeRail: !isDetachedSessionWindow(windowTransfer, toolWindow),
   });
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Hidden tabs read no transcript: copy each Host's listed state into them so Activity shows finished and asking turns.
   useEffect(
