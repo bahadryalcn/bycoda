@@ -1410,8 +1410,9 @@ it("keeps the plain project snapshot stream on a host without project deltas", a
 
 it("isolates RPC_WS_SUBSCRIPTION to the refused stream without detaching the route", async () => {
   const { port, emit, calls } = nativeFixture("ws-subscription-refused");
-  const baseRequest = port.request.getMockImplementation()!;
-  port.request.mockImplementation(async (method, params) => {
+  const requestMock = vi.mocked(port.request);
+  const baseRequest = requestMock.getMockImplementation()!;
+  requestMock.mockImplementation(async (method, params, options) => {
     if (
       method === "subscriptions.open" &&
       (params as { target?: { kind?: string } })?.target?.kind === "session"
@@ -1423,7 +1424,7 @@ it("isolates RPC_WS_SUBSCRIPTION to the refused stream without detaching the rou
         { code: "RPC_WS_SUBSCRIPTION" },
       );
     }
-    return baseRequest(method, params);
+    return baseRequest(method, params, options);
   });
   const errors = vi.fn();
   const stop = subscribeRemoteMachineChannel(
