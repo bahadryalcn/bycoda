@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.55]
+
+### Added
+
+- Added more interface languages, including right-to-left Arabic.
+- Added desktop network and device controls, repository cloning, and UDF document previews.
+
+### Changed
+
+- Improved project organization, session navigation, document editing, and appearance controls.
+- Updated direct connections, mobile pairing, and attachment transfers across computers.
+- Improved Antigravity session titles, model handling, and tool discovery.
+- Excluded browser UI locale catalogs from the bundled Host runtime so Host artifacts stay compact.
+
 ## [0.7.54]
 
 ### Added
