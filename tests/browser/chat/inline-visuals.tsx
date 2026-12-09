@@ -3,6 +3,7 @@ import { useState } from "react";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { InlineVisual } from "../../../src/features/sessions/ui/InlineVisual";
 import { McpAppSubmitContext } from "../../../src/features/sessions/ui/McpAppCard";
+import { InlineVisualHost } from "../../../src/features/sessions/hooks/useInlineVisualSource";
 import { TranscriptSessionId } from "../../../src/features/sessions/ui/TranscriptSessionId";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
 import { languageReady } from "../../../src/shared/i18n";
@@ -11,10 +12,40 @@ import "../../../src/styles/index.css";
 const params = new URLSearchParams(location.search);
 localStorage.setItem("bycoda.language", "en");
 mockWindows("inline-visual-fixture");
-const controls = { fail: params.has("error"), calls: [] as string[], sent: [] as string[] };
+const controls = {
+  fail: params.has("error"),
+  calls: [] as string[],
+  sent: [] as string[],
+  // Host requests the MCP app card made, and whether the fixture Host remembers the approval.
+  requests: [] as { method: string; params: Record<string, unknown> }[],
+  approved: params.has("full-access"),
+};
 Object.assign(window, { inlineVisualFixture: controls });
 mockIPC(
   async (command, args) => {
+    if (command === "remote_request") {
+      const { method, params: input } = args as {
+        method: string;
+        params: Record<string, unknown>;
+      };
+      controls.requests.push({ method, params: input });
+      if (method === "sessions.inlineVisual") return storedApp;
+      if (method === "sessions.mcpApp.modelContext") return { stored: true };
+      if (method === "sessions.mcpApp.callTool") {
+        if (!controls.approved && input.confirmed !== true)
+          return { status: "confirm", server: "Clerk", tool: input.name };
+        controls.approved = true;
+        return {
+          status: "ok",
+          result: {
+            untrusted: true,
+            source: "mcp-server",
+            data: { content: [], structuredContent: { status: "Suspended" } },
+          },
+        };
+      }
+      throw new Error("Fixture Host has no such method.");
+    }
     if (command === "create_html_preview") {
       controls.calls.push(command);
       if (controls.fail) throw new Error("Preview unavailable. Reload to try again.");
@@ -65,26 +96,35 @@ const storedApp = {
   html: `<!doctype html><style>
     table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--border)}
     th{color:var(--muted-foreground);font-weight:500}button{font:inherit;background:none;border:0;color:inherit;padding:0;text-align:left;cursor:pointer}
-    button strong,button small{display:block}button small,#status{color:var(--muted-foreground)}#status{margin:6px 12px;font-size:12px}
+    button strong,button small{display:block}button small,#status,#mode{color:var(--muted-foreground)}#status,#mode{font-size:12px}
+    .bar{display:flex;align-items:center;gap:8px;margin:8px 12px}.bar button{border:1px solid var(--border);border-radius:6px;padding:3px 8px}#status{margin-inline-start:auto}
   </style><table><thead><tr><th>User</th><th>Last sign-in</th><th>Created</th></tr></thead>
   <tbody><tr><td><button id="user" disabled><strong></strong><small>review@example.test</small></button></td><td>Never</td><td>Dec 3, 2026</td></tr></tbody></table>
-  <div id="status" role="status"></div><script>
+  <div class="bar"><button id="suspend" disabled>Suspend</button><button id="larger">View larger</button><button id="share">Share selection</button><span id="mode"></span><span id="status" role="status"></span></div><script>
     const button = document.querySelector('#user');
     const status = document.querySelector('#status');
+    const mode = document.querySelector('#mode');
     const post = (message) => parent.postMessage({jsonrpc:'2.0', ...message}, '*');
+    const done = {};
     let id = 1;
+    const ask = (method, params, then) => { done[++id] = then; post({id, method, params}); };
     addEventListener('message', ({data}) => {
-      if (data.id === 1 && data.result) post({method:'ui/notifications/initialized'});
+      if (data.id === 1 && data.result) { mode.textContent = data.result.hostContext.displayMode; post({method:'ui/notifications/initialized'}); }
+      if (data.method === 'ui/notifications/host-context-changed' && data.params.displayMode) mode.textContent = data.params.displayMode;
       if (data.method === 'ui/notifications/tool-input') button.dataset.application = data.params.arguments.application;
       if (data.method === 'ui/notifications/tool-result') {
         const user = data.params.structuredContent;
         button.querySelector('strong').textContent = user.name;
         button.disabled = false;
-        post({method:'ui/notifications/size-changed', params:{height:150}});
-        button.onclick = () => post({id:++id, method:'ui/message', params:{role:'user', content:[{type:'text',text:'Show me the user card for '+user.id+' (application '+button.dataset.application+').'}]}});
+        document.querySelector('#suspend').disabled = false;
+        post({method:'ui/notifications/size-changed', params:{height:190}});
+        button.onclick = () => ask('ui/message', {role:'user', content:[{type:'text',text:'Show me the user card for '+user.id+' (application '+button.dataset.application+').'}]}, (r) => status.textContent = r.error ? 'Declined' : 'Accepted');
       }
-      if (data.id > 1) status.textContent = data.error ? 'Declined' : 'Accepted';
+      if (data.id > 1 && done[data.id]) { done[data.id](data); delete done[data.id]; }
     });
+    document.querySelector('#suspend').onclick = () => ask('tools/call', {name:'suspend_user', arguments:{id:'user_fixture'}}, (r) => status.textContent = r.error ? 'Declined' : r.result.structuredContent.status);
+    document.querySelector('#larger').onclick = () => ask('ui/request-display-mode', {mode: mode.textContent === 'fullscreen' ? 'inline' : 'fullscreen'}, (r) => mode.textContent = r.result.mode);
+    document.querySelector('#share').onclick = () => ask('ui/update-model-context', {content:[{type:'text', text:'Selected user_fixture'}]}, (r) => status.textContent = r.error ? 'Not shared' : 'Shared');
     post({id, method:'ui/initialize', params:{protocolVersion:'2026-01-26'}});
   </script>`,
 };
@@ -104,14 +144,19 @@ function FixtureAppCard() {
   return (
     <TranscriptSessionId.Provider value={sessionId}>
       <McpAppSubmitContext.Provider value={params.has("read-only") ? undefined : recordSend}>
-        <InlineVisual
-          snapshot={{
-            version: 2,
-            id: "a".repeat(64),
-            title: storedApp.title,
-            height: storedApp.height,
-          }}
-        />
+        {/* A remote conversation: the card reaches its Host through the native request bridge. */}
+        <InlineVisualHost.Provider
+          value={{ machineId: "fixture-machine", environmentId: "fixture-environment", sessionId }}
+        >
+          <InlineVisual
+            snapshot={{
+              version: 2,
+              id: "a".repeat(64),
+              title: storedApp.title,
+              height: storedApp.height,
+            }}
+          />
+        </InlineVisualHost.Provider>
         {params.has("switcher") && (
           <button
             type="button"

@@ -38,6 +38,22 @@ export type OAuthClientGrant = {
   revokedAt?: number;
 };
 
+/** `mcp.remote.status` and `mcp.remote.set`: the owner's opt-in and the public MCP addresses. */
+export type RemoteMcpStatus = { enabled: boolean; urls: string[] };
+
+/** A Host answer as a status, or undefined when it is not one; only https addresses are shown. */
+export function readRemoteMcpStatus(value: unknown): RemoteMcpStatus | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { enabled, urls } = value as Record<string, unknown>;
+  if (typeof enabled !== "boolean" || !Array.isArray(urls)) return undefined;
+  return {
+    enabled,
+    urls: urls.filter(
+      (url): url is string => typeof url === "string" && url.startsWith("https://"),
+    ),
+  };
+}
+
 // Wire ids stay in the RPC payload; only display text is translated. An id this build does
 // not know (a future or removed group) is shown as stored.
 export function mcpGroupLabel(group: string) {

@@ -1845,3 +1845,75 @@ it("lets a delegated child call its parent's wired server under the parent's mod
   expect(approve).toHaveBeenCalledOnce();
   expect(upstreamCall).toHaveBeenCalledOnce();
 });
+
+it("lists only read tools of a wired server to an advisor, as the gateway catalog does", async () => {
+  const s = await setup();
+  const endpoint = "https://mcp.example.test/advisor-list";
+  const nativeFetch = globalThis.fetch;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
+    if (address !== endpoint) return nativeFetch(address, init);
+    if (init?.method === "DELETE") return new Response(null, { status: 204 });
+    const message = JSON.parse(String(init?.body));
+    const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+    if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (message.method === "initialize")
+      return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
+    if (message.method === "tools/list")
+      return reply({
+        tools: [
+          { name: "search", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } },
+          { name: "update", inputSchema: { type: "object" } },
+        ],
+      });
+    return reply({ content: [{ type: "text", text: "done" }] });
+  });
+  await s.rpc("mcp.hub.servers", {
+    action: "add",
+    name: "advisor-list",
+    projectId: s.project.id,
+    config: { url: endpoint },
+  });
+  const inventory = await s.rpc("mcp.hub.loading.get", { projectId: s.project.id });
+  const name: string = inventory.body.result.inventory.find(
+    (row: { managed?: { name: string } }) => row.managed?.name === "advisor-list",
+  ).name;
+  const create = (commandId: string, modelSettings = {}) =>
+    s.engine.command({
+      type: "create",
+      workspaceMode: "current",
+      commandId,
+      projectId: s.project.id,
+      harness: "codex",
+      model: "fixture",
+      runtimeMode: "full-access",
+      modelSettings,
+    });
+  const parent = await create("list-parent");
+  const link = (kind: string) => ({
+    delegationParent: JSON.stringify({
+      parentSessionId: parent.sessionId,
+      runId: "run",
+      kind,
+      model: "fixture",
+      startedAt: 1,
+    }),
+  });
+  const list = async (sessionId: string) => {
+    const { token } = await s.server.conversationAccess.issueSessionGrant(
+      sessionId,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => ({ wiredServers: [name], tokenForGroup: async () => undefined }),
+    );
+    const reply = await s.send(token, "tools/list", {}, `/mcp/ext/${name}`);
+    return reply.body.result.tools.map((tool: { name: string }) => tool.name);
+  };
+
+  expect(await list((await create("list-subagent", link("subagent"))).sessionId)).toEqual([
+    "search",
+    "update",
+  ]);
+  expect(await list((await create("list-advisor", link("advisor"))).sessionId)).toEqual(["search"]);
+});

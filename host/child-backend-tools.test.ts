@@ -646,3 +646,84 @@ it("records a Claude launch's permission mode and wired Hub keys for the provide
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
+
+it("matches OpenCode's `<server>_<tool>` names against the wired keys and its own servers", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bycoda-opencode-wired-"));
+  const script = join(directory, "opencode-fake.cjs");
+  await writeFile(script, "setTimeout(() => {}, 5000);");
+  let published = true;
+  const hub = {
+    externalMcp: vi.fn(async (mcpUrl: string | undefined) =>
+      published
+        ? {
+            externalMcp: {
+              servers: [
+                {
+                  name: "my_server",
+                  codexName: "my_server",
+                  url: `${new URL(mcpUrl!).origin}/mcp/ext/my_server`,
+                  kind: "stdio",
+                  sources: [],
+                },
+                // A provider-only connection OpenCode loads from its own file.
+                {
+                  name: "admin",
+                  codexName: "admin",
+                  url: "",
+                  kind: "http",
+                  sources: ["opencode"],
+                  passthrough: {
+                    aliases: { claude: [], codex: [], opencode: ["my_server_admin"] },
+                  },
+                },
+              ],
+              disable: { claude: [], codex: [], opencode: [] },
+            },
+          }
+        : undefined,
+    ),
+  };
+  const backend = new HostChildBackend(undefined, undefined, undefined, undefined, undefined, hub);
+  backend.setConversationAccess(
+    {
+      issueSessionGrant: vi.fn(async () => ({
+        token: "tok",
+        expiresAt: Date.now() + 60_000,
+        scope: { sessionId: "oc-wired", projectId: "p", provider: "opencode", environmentId: "e" },
+      })),
+    } as unknown as RuntimeLogAccess,
+    "http://127.0.0.1:1",
+  );
+  try {
+    await backend.invoke("harness_spawn", {
+      sessionId: "oc-wired",
+      binaryProvider: "opencode",
+      command: script,
+      cwd: directory,
+      args: ["serve", "--port", "0"],
+    });
+    const scope = (toolName: string) =>
+      backend.invoke("harness_hub_tool_scope", {
+        sessionId: "oc-wired",
+        toolName,
+        naming: "opencode",
+      });
+    expect(await scope("my_server_search")).toBe("host");
+    // The owner's own `my_server_admin` shows the same prefix: keep OpenCode's prompt.
+    expect(await scope("my_server_admin_reset")).toBeUndefined();
+    expect(await scope("external_directory")).toBeUndefined();
+    // Without the OpenCode naming the Claude/ACP shapes apply.
+    expect(
+      await backend.invoke("harness_hub_tool_scope", {
+        sessionId: "oc-wired",
+        toolName: "my_server_search",
+      }),
+    ).toBeUndefined();
+    // No publication to rule out the provider's own servers: fail closed.
+    published = false;
+    expect(await scope("my_server_search")).toBeUndefined();
+  } finally {
+    await backend.close();
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});

@@ -61,11 +61,13 @@ export type HubOptions = {
   idleMs?: Partial<Record<McpSharing, number>>;
   requestTimeoutMs?: number;
   stopGraceMs?: number;
-  /** A child over this resident memory on two consecutive samples is stopped. Defaults to `MEMORY_LIMIT_BYTES` (rss.ts). */
+  /** A child whose process tree is over this resident memory on two consecutive samples is
+   * stopped. Defaults to `MEMORY_LIMIT_BYTES` (rss.ts). */
   memoryLimitBytes?: number;
   /** Test seam. Defaults to `RSS_SAMPLE_MS` (rss.ts). */
   rssSampleMs?: number;
-  /** Test seam. Defaults to one OS query through `readRssBytes` (rss.ts). */
+  /** Test seam: process-tree bytes by launcher pid. Defaults to one OS process-table query
+   * through `readTreeRssBytes` (rss.ts). */
   readRss?: (pids: number[]) => Promise<Map<number, number>>;
   /** User config files; defaults to the host user's own Claude and Codex files. */
   files?: InventoryFiles;
@@ -676,8 +678,22 @@ export class McpHub {
     return cwd && this.discoveryRedactor ? await this.discoveryRedactor(cwd, value) : value;
   }
 
-  /** Resident memory is the memory watch's last sample (one OS query per 10 s while a child
-   * runs), so reading status never waits on the OS. */
+  /** The per-child memory limit and the children stopped for staying over it; each restarts on
+   * its next call. Secret-free, so the owner's inventory can show it. */
+  memoryReport() {
+    return {
+      memoryLimitBytes: this.memory.limitBytes,
+      memoryStops: this.memory.stops().map(({ child, rssBytes, at }) => ({
+        name: child.name,
+        scope: scopeOf(child),
+        rssBytes,
+        at,
+      })),
+    };
+  }
+
+  /** Resident memory is the memory watch's last sample of each child's process tree (one OS
+   * query per 10 s while a child runs), so reading status never waits on the OS. */
   async status() {
     const running = [...this.children.values()].filter((child) => child.proc);
     const definitions = await this.inventory();
@@ -696,14 +712,7 @@ export class McpHub {
         };
       }),
       rssSampledAt: this.memory.sampledAt || null,
-      memoryLimitBytes: this.memory.limitBytes,
-      /** Children stopped for staying over the limit; each restarts on its next call. */
-      memoryStops: this.memory.stops().map(({ child, rssBytes, at }) => ({
-        name: child.name,
-        scope: scopeOf(child),
-        rssBytes,
-        at,
-      })),
+      ...this.memoryReport(),
       inventory: {
         servers: definitions.length,
         stdio: definitions.filter((def) => def.kind === "stdio").length,

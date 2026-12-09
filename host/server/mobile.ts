@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import { hubSignInRequests } from "../mcp/hub/oauth/sign-in-requests";
 import { McpHttp } from "../mcp/mcp-http";
 import { LanDiscovery } from "../mobile/lan-discovery";
 import { MobileLanAccess, tailnetMobileAddresses } from "../mobile/mobile-lan";
@@ -196,6 +197,26 @@ export function createMobileRuntime(
       void dependencies.pushNotifications
         .mcpConsent(consentId)
         .catch((error: unknown) => console.warn("MCP consent push failed:", error)),
+    // The owner's remote MCP setting and the live public tunnels it admits.
+    remote: tunnels,
+  });
+  // Sessions' MCP sign-in requests reach the owner's phones; desktops read them by polling.
+  hubSignInRequests(dependencies.mcpHub).connect({
+    notify: (signInId) =>
+      void dependencies.pushNotifications
+        .mcpSignIn(signInId)
+        .catch((error: unknown) => console.warn("MCP sign-in push failed:", error)),
+    describe: async ({ projectId, sessionId }) => {
+      const store = dependencies.engine.store;
+      const [project, session] = await Promise.all([
+        projectId ? store.project(projectId).catch(() => undefined) : undefined,
+        store.session(sessionId).catch(() => undefined),
+      ]);
+      return {
+        ...(project ? { projectName: project.name, projectCwd: project.cwd } : {}),
+        ...(session?.session.title ? { sessionTitle: session.session.title } : {}),
+      };
+    },
   });
   return {
     mobilePairing,

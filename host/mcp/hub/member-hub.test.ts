@@ -3,7 +3,7 @@ import {
   CREW_TOOLS_KEY,
   DELEGATION_PARENT_KEY,
 } from "../../../src/shared/model/host-contracts/delegation";
-import { memberMcpHub, wiredHubTool, wiredMcpServers } from "./member-hub";
+import { memberMcpHub, openCodeWiredTool, wiredHubTool, wiredMcpServers } from "./member-hub";
 
 const hubServer = {
   name: "arc",
@@ -88,6 +88,41 @@ describe("wiredHubTool", () => {
     expect(wiredHubTool(keys, { server: "docs" })).toBe(true);
     expect(wiredHubTool(keys, { server: "mine" })).toBe(false);
     expect(wiredHubTool(keys, { server: "Docs" })).toBe(false);
+  });
+});
+
+describe("openCodeWiredTool", () => {
+  const keys = {
+    hub: new Set(["github", "my_server", "linear.app"]),
+    other: new Set(["bycoda-hub-hosted-stub"]),
+  };
+
+  it("matches OpenCode's `<key>_<tool>` names against the keys this launch wired", () => {
+    expect(openCodeWiredTool(keys, "github_create_issue")).toBe(true);
+    expect(openCodeWiredTool(keys, "my_server_search")).toBe(true);
+    expect(openCodeWiredTool(keys, "linear_app_list")).toBe(true);
+    expect(openCodeWiredTool(keys, "github_")).toBe(false);
+    expect(openCodeWiredTool(keys, "gitlab_create_issue")).toBe(false);
+    expect(openCodeWiredTool(keys, "my_search")).toBe(false);
+    expect(openCodeWiredTool(keys, "external_directory")).toBe(false);
+    expect(openCodeWiredTool(keys, undefined)).toBe(false);
+  });
+
+  it("keeps the prompt when another key the provider loads also prefixes the name", () => {
+    // The owner's own `github_enterprise` server shows `github_enterprise_delete_repo` too.
+    expect(openCodeWiredTool(keys, "github_enterprise_delete_repo", ["github_enterprise"])).toBe(
+      false,
+    );
+    const overlap = { hub: new Set(["docs_admin"]), other: new Set(["docs"]) };
+    expect(openCodeWiredTool(overlap, "docs_admin_reset")).toBe(false);
+    // Sanitized keys collide: `a.b` and `a_b` both show `a_b_`.
+    expect(openCodeWiredTool({ hub: new Set(["a.b"]), other: new Set(["a_b"]) }, "a_b_run")).toBe(
+      false,
+    );
+    // Two wired keys may overlap: either way the Host gates the call.
+    expect(openCodeWiredTool({ hub: new Set(["a", "a_b"]), other: new Set() }, "a_b_run")).toBe(
+      true,
+    );
   });
 });
 

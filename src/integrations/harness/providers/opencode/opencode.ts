@@ -132,7 +132,11 @@ async function socialAcpProgram(input: { sessionId: string; cwd: string; model: 
 }
 import { OpenCodeV2InboxTracker, type OpenCodeV2InboxOutcome } from "./opencodeV2Events";
 import { composeToolTitle, extractShellCommand, extractSkillName } from "../../core/preview";
-import { hubPermissionScope } from "../../core/conversationToolsBridge";
+import {
+  hubPermissionScope,
+  hubToolIdentity,
+  type HubPermissionScope,
+} from "../../core/conversationToolsBridge";
 import { streamTextDelta } from "../../core/streamText";
 import type {
   ApprovalDecision,
@@ -171,9 +175,45 @@ type PendingQuestion = QuestionDelivery & {
 import {
   createChildProcessHandle,
   associateChildHostRun,
+  invokeProviderCommand,
   type ChildProcessHandle,
 } from "../../core/child";
 import type { HostRunHandle } from "../../core/hostRun";
+
+/** OpenCode's own permissions that contain `_`: never an MCP tool, whatever servers are wired. */
+const OPENCODE_UNDERSCORE_PERMISSIONS = new Set(["external_directory", "doom_loop"]);
+
+/**
+ * OpenCode names an MCP tool `<server>_<tool>` and reports no server, so the Host matches the
+ * name against the server keys it recorded for this launch (`naming: "opencode"`); only its
+ * `host` answer lets the Host's own approval stand in for OpenCode's. A failed lookup keeps the
+ * OpenCode prompt.
+ */
+function openCodePermissionScope(
+  sessionId: string,
+  permission: string,
+  input: unknown,
+): HubPermissionScope | Promise<HubPermissionScope> {
+  if (
+    hubToolIdentity(permission) ||
+    !permission.includes("_") ||
+    permission.length > 512 ||
+    OPENCODE_UNDERSCORE_PERMISSIONS.has(permission)
+  )
+    return hubPermissionScope(sessionId, permission, input);
+  return Promise.resolve()
+    .then(() =>
+      invokeProviderCommand<unknown>("harness_hub_tool_scope", {
+        sessionId,
+        toolName: permission,
+        naming: "opencode",
+      }),
+    )
+    .then(
+      (scope) => (scope === "host" ? ("host" as const) : undefined),
+      () => undefined,
+    );
+}
 
 const operationTailsBySession = new Map<string, Promise<unknown>>();
 
@@ -1727,7 +1767,7 @@ async function handleEvent(live: Live, event: Record<string, unknown>): Promise<
             previewKind: preview?.kind,
           }) || permissionTitle(permission, patterns);
         const scope =
-          live.handle && hubPermissionScope(live.handle.sessionId, permission, metadata.input);
+          live.handle && openCodePermissionScope(live.handle.sessionId, permission, metadata.input);
         const hubScope = scope instanceof Promise ? await scope : scope;
         if (hubScope === "read") {
           await nativeOutputSink(outputWork, () => live.client.replyPermission(id, "once"))();

@@ -8,6 +8,7 @@ import {
   EXTERNAL_MCP_TOOLS,
   formatExternalMcpResult,
   type ExternalMcpCallContext,
+  type McpAppCaller,
 } from "./conversation-external-mcp-tools";
 import { conversationAuthorizationScope } from "./conversation-tools";
 import type { ExternalMcpTools } from "../mcp/hub/external-tools";
@@ -211,7 +212,7 @@ describe("ConversationExternalMcp", () => {
       expect(JSON.parse(output.content[1].text).data.text).toBe("done");
       expect(await readInlineVisual(dataDir, ref.id)).toMatchObject({
         html,
-        app: { server: "fs", sessionId: "s", input: { path: "a" }, result },
+        app: { server: "fs", tool: "write", sessionId: "s", input: { path: "a" }, result },
       });
     } finally {
       await rm(dataDir, { recursive: true, force: true });
@@ -491,5 +492,154 @@ describe("ConversationExternalMcp", () => {
       mcp.call("mcp.tools.call", { ...callArgs, requestId: "r2" }, context()),
     ]);
     expect(desktop.call).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("MCP App requests", () => {
+  function appFixture(options: { kind?: "read" | "write"; meta?: unknown; tool?: boolean } = {}) {
+    const base = fixture({ kind: options.kind });
+    const tools = Object.assign(base.tools, {
+      appTool: vi.fn(async (_ctx: unknown, _server: string, name: string) =>
+        options.tool === false ? undefined : { name, _meta: options.meta },
+      ),
+      readAppResource: vi.fn(async () => ({
+        contents: [{ uri: "ui://fs/view", mimeType: "text/html", text: "<b>v</b>" }],
+      })),
+    });
+    let live = true;
+    const caller = (extra: Partial<McpAppCaller> = {}): McpAppCaller => ({
+      sessionId: "s",
+      projectId: "p",
+      provider: "claude",
+      cwd: "/project",
+      modelSettings: { crewTools: "{}" },
+      runtimeMode: "supervised",
+      server: "fs",
+      authorized: () => live,
+      ...extra,
+    });
+    return { ...base, tools, caller, revoke: () => (live = false) };
+  }
+
+  it("asks the owner's client instead of the desktop relay and runs only once confirmed", async () => {
+    const { mcp, tools, desktop, caller } = appFixture();
+    await expect(mcp.callFromApp(caller(), "write", { a: 1 }, false)).resolves.toEqual({
+      status: "confirm",
+      server: "fs",
+      tool: "write",
+    });
+    expect(tools.call).not.toHaveBeenCalled();
+    const outcome = await mcp.callFromApp(caller(), "write", { a: 1 }, true);
+    expect(outcome).toEqual({
+      status: "ok",
+      result: {
+        untrusted: true,
+        source: "mcp-server",
+        data: { content: [{ type: "text", text: "done" }] },
+      },
+    });
+    expect(tools.call).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "s", projectId: "p", runtimeMode: "supervised" }),
+      expect.objectContaining({ server: "fs", tool: "write", arguments: { a: 1 } }),
+    );
+    // Remembered like a gateway approval: the next call and the model's own call do not ask.
+    await expect(mcp.callFromApp(caller(), "write", {}, false)).resolves.toMatchObject({
+      status: "ok",
+    });
+    await mcp.call(
+      "mcp.tools.call",
+      { ...callArgs, requestId: "after-app" },
+      {
+        principal,
+        cwd: "/project",
+        runtimeMode: "supervised",
+        authorized: () => true,
+      },
+    );
+    expect(desktop.call).not.toHaveBeenCalled();
+    // Another tool still asks.
+    await expect(mcp.callFromApp(caller(), "delete", {}, false)).resolves.toMatchObject({
+      status: "confirm",
+    });
+  });
+
+  it("never asks in Full access and runs trusted read tools in every mode", async () => {
+    const write = appFixture();
+    await expect(
+      write.mcp.callFromApp(write.caller({ runtimeMode: "full-access" }), "write", {}, false),
+    ).resolves.toMatchObject({ status: "ok" });
+    // An app call never passed a provider reviewer, so Auto asks.
+    await expect(
+      write.mcp.callFromApp(write.caller({ runtimeMode: "auto" }), "other", {}, false),
+    ).resolves.toMatchObject({ status: "confirm" });
+    const read = appFixture({ kind: "read" });
+    await expect(read.mcp.callFromApp(read.caller(), "list", {}, false)).resolves.toMatchObject({
+      status: "ok",
+    });
+  });
+
+  it("refuses tools hidden from the app or missing from the server", async () => {
+    const hidden = appFixture({ meta: { ui: { visibility: ["model"] } } });
+    await expect(hidden.mcp.callFromApp(hidden.caller(), "write", {}, true)).rejects.toThrow(
+      "not available to the app",
+    );
+    const missing = appFixture({ tool: false });
+    await expect(missing.mcp.callFromApp(missing.caller(), "write", {}, true)).rejects.toThrow(
+      "not available to the app",
+    );
+    expect(hidden.tools.call).not.toHaveBeenCalled();
+    expect(missing.tools.call).not.toHaveBeenCalled();
+  });
+
+  it("keeps a reviewer child to read tools and bounds a child by its parent's mode", async () => {
+    const advisor = appFixture();
+    await expect(
+      advisor.mcp.callFromApp(
+        advisor.caller({ modelSettings: childSettings("advisor") }),
+        "write",
+        {},
+        true,
+      ),
+    ).rejects.toThrow(/read-only MCP tools only/);
+    const child = appFixture();
+    await expect(
+      child.mcp.callFromApp(
+        child.caller({
+          runtimeMode: "full-access",
+          modelSettings: childSettings("subagent"),
+          parentSession: async () => ({ runtimeMode: "supervised" }),
+        }),
+        "write",
+        {},
+        false,
+      ),
+    ).resolves.toMatchObject({ status: "confirm" });
+  });
+
+  it("does not run or remember a confirmation once the device is revoked", async () => {
+    const { mcp, tools, caller, revoke } = appFixture();
+    revoke();
+    await expect(mcp.callFromApp(caller(), "write", {}, true)).rejects.toThrow(
+      "Session authority revoked.",
+    );
+    expect(tools.call).not.toHaveBeenCalled();
+  });
+
+  it("reads only ui:// resources of the record's server, as untrusted data", async () => {
+    const { mcp, tools, caller } = appFixture();
+    await expect(mcp.readFromApp(caller(), "ui://fs/view")).resolves.toEqual({
+      untrusted: true,
+      source: "mcp-server",
+      data: { contents: [{ uri: "ui://fs/view", mimeType: "text/html", text: "<b>v</b>" }] },
+    });
+    expect(tools.readAppResource).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: "s" }),
+      "fs",
+      "ui://fs/view",
+    );
+    await expect(mcp.readFromApp(caller(), "file:///etc/passwd")).rejects.toThrow(
+      "only ui:// resources",
+    );
+    expect(tools.readAppResource).toHaveBeenCalledTimes(1);
   });
 });

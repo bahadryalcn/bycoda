@@ -16249,5 +16249,14 @@
   "This request was already answered or expired.": "इस अनुरोध का उत्तर पहले ही दिया जा चुका है या यह समाप्त हो गया है।",
   "The decision could not be sent. Try again.": "निर्णय भेजा नहीं जा सका। फिर से कोशिश करें।",
   "Connection requests": "कनेक्शन अनुरोध",
-  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "OAuth समर्थित क्लाइंट को केवल पते की ज़रूरत होती है: ब्राउज़र में दिखाए गए कोड से उनका अनुरोध यहाँ स्वीकृत करें।"
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "OAuth समर्थित क्लाइंट को केवल पते की ज़रूरत होती है: ब्राउज़र में दिखाए गए कोड से उनका अनुरोध यहाँ स्वीकृत करें।",
+  "Stopped for using {p0} (limit {p1}) at {p2}; it restarts on its next use.": "{p0} उपयोग करने के कारण {p2} पर रोका गया (सीमा {p1}); अगले उपयोग पर यह फिर से शुरू होगा।",
+  "Remote MCP access": "रिमोट MCP पहुँच",
+  "Lets MCP clients on other computers connect through this computer's public tunnel. Each client signs in with OAuth and needs your approval with the code its browser shows. Tokens created here work only on this computer. Off by default.": "दूसरे कंप्यूटरों पर MCP क्लाइंट को इस कंप्यूटर की सार्वजनिक टनल के माध्यम से कनेक्ट होने देता है। हर क्लाइंट OAuth से साइन इन करता है और उसके ब्राउज़र में दिखाए गए कोड से आपकी मंज़ूरी चाहिए। यहाँ बनाए गए टोकन केवल इसी कंप्यूटर पर काम करते हैं। डिफ़ॉल्ट रूप से बंद।",
+  "Remote MCP access is unavailable. Refresh to try again.": "रिमोट MCP पहुँच उपलब्ध नहीं है। फिर से कोशिश करने के लिए रीफ़्रेश करें।",
+  "Remote MCP access could not be changed. Try again.": "रिमोट MCP पहुँच नहीं बदली जा सकी। फिर से कोशिश करें।",
+  "Copy public MCP address": "सार्वजनिक MCP पता कॉपी करें",
+  "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.": "इस कंप्यूटर के लिए कोई सार्वजनिक टनल नहीं चल रही है। सार्वजनिक MCP पता पाने के लिए कनेक्शन में एक टनल शुरू करें।",
+  "This app wants to run the {p0} tool.": "यह ऐप {p0} टूल चलाना चाहता है।",
+  "Sign-in requested": "साइन-इन का अनुरोध"
 }

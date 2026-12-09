@@ -58,13 +58,35 @@ export function directLoopbackOrigin(request: IncomingMessage, server: Server): 
   return `http://127.0.0.1:${address.port}`;
 }
 
-/** The parsed route of a loopback request; `true` once the request was refused. */
-export function loopbackMcpUrl(
+/**
+ * The configured public origin a remote request is for, else undefined. Only the tunnel
+ * ingress qualifies (public tunnels and the desktop TLS listener share it), never this
+ * computer's listener or the phone listener, and only when `Host` names one of `origins`
+ * exactly. The origin comes from configuration, never from `Host` or `X-Forwarded-*`.
+ */
+export function remoteMcpOrigin(
   request: IncomingMessage,
-  server: Server,
+  origins: () => readonly string[],
+): string | undefined {
+  const host = request.headers.host?.toLowerCase();
+  if (!host || requestIngress(request, undefined) !== "tunnel") return undefined;
+  for (const value of origins()) {
+    try {
+      const origin = new URL(value);
+      if (origin.protocol === "https:" && origin.host === host) return origin.origin;
+    } catch {
+      // A malformed configured origin admits nothing.
+    }
+  }
+  return undefined;
+}
+
+/** The parsed route of a request for `origin`; `true` once the request was refused. */
+export function mcpUrl(
+  request: IncomingMessage,
+  origin: string | undefined,
   reject: McpReject,
 ): URL | true {
-  const origin = directLoopbackOrigin(request, server);
   if (!origin || (request.headers.origin !== undefined && request.headers.origin !== origin))
     return reject(403, "Unsupported MCP host or origin.");
   try {
@@ -74,11 +96,43 @@ export function loopbackMcpUrl(
   }
 }
 
-/** OAuth tokens are bound to the route path they were issued for; manual grants have none. */
-function audienceMatches(identity: McpIdentity, pathname: string) {
+/** The parsed route of a loopback request; `true` once the request was refused. */
+export function loopbackMcpUrl(
+  request: IncomingMessage,
+  server: Server,
+  reject: McpReject,
+): URL | true {
+  return mcpUrl(request, directLoopbackOrigin(request, server), reject);
+}
+
+/**
+ * The issuer a 401 names and the realm tokens must belong to. Locally an OAuth token is bound
+ * to its route path and manual grants (no resource) are accepted; remotely only an OAuth token
+ * bound to the public origin plus the route path is.
+ */
+export type McpAudience = { issuer: string; remote: boolean };
+
+function audienceMatches(identity: McpIdentity, pathname: string, audience: McpAudience) {
   const resource = identity?.grant?.resource;
+  if (audience.remote) return !identity?.principal && resource === `${audience.issuer}${pathname}`;
   return resource === undefined || resource === pathname;
 }
+
+/** Requests per minute and in flight, per credential and for the whole gate. */
+export type McpLimits = { perToken: number; tokenActive: number; total: number; active: number };
+export const LOCAL_MCP_LIMITS: McpLimits = {
+  perToken: 240,
+  tokenActive: 16,
+  total: 1200,
+  active: 64,
+};
+/** Remote clients get a smaller share, with their own cap so they never starve local clients. */
+export const REMOTE_MCP_LIMITS: McpLimits = {
+  perToken: 60,
+  tokenActive: 4,
+  total: 300,
+  active: 16,
+};
 
 /** Reads the body up to `maxBytes`; undefined when it is larger. */
 export async function readMcpBody(
@@ -117,11 +171,14 @@ export class McpRequestGate {
     { start: number; count: number; active: number }
   >();
 
-  constructor(private readonly now: () => number) {}
+  constructor(
+    private readonly now: () => number,
+    private readonly limits: McpLimits = LOCAL_MCP_LIMITS,
+  ) {}
 
   /**
    * Checks run in this order and the first failure answers; `true` once refused. A 401 names
-   * the resource metadata of `issuer`'s authorization server (RFC 9728) when one is given.
+   * the resource metadata of the audience's authorization server (RFC 9728).
    */
   async admit(
     request: IncomingMessage,
@@ -129,15 +186,14 @@ export class McpRequestGate {
     url: URL,
     reject: McpReject,
     identity: (token: string, group: McpGroup) => Promise<McpIdentity>,
-    issuer?: string,
+    audience: McpAudience,
   ): Promise<McpAdmission | true> {
     const challenge = (error?: string) => {
       response.setHeader("X-Bycoda-Auth-Stage", "before-dispatch");
-      if (issuer)
-        response.setHeader(
-          "WWW-Authenticate",
-          `Bearer ${error ? `error="${error}", ` : ""}resource_metadata="${protectedResourceMetadataUrl(issuer, url.pathname)}"`,
-        );
+      response.setHeader(
+        "WWW-Authenticate",
+        `Bearer ${error ? `error="${error}", ` : ""}resource_metadata="${protectedResourceMetadataUrl(audience.issuer, url.pathname)}"`,
+      );
     };
     const pathGroup = url.pathname === "/mcp" ? undefined : url.pathname.slice(5);
     const queryGroup = url.searchParams.get("scope") ?? undefined;
@@ -164,7 +220,7 @@ export class McpRequestGate {
     );
     const allowed = groups.filter(
       (_group, index) =>
-        !!groupIdentities[index] && audienceMatches(groupIdentities[index], url.pathname),
+        !!groupIdentities[index] && audienceMatches(groupIdentities[index], url.pathname, audience),
     );
     if (!allowed.length) {
       challenge("invalid_token");
@@ -207,9 +263,15 @@ export class McpRequestGate {
       tokenWindow.start = now;
       tokenWindow.count = 0;
     }
-    const tokenExceeded = ++tokenWindow.count > 240;
-    const globalExceeded = ++this.window.count > 1200;
-    if (tokenExceeded || tokenWindow.active >= 16 || globalExceeded || this.window.active >= 64) {
+    const limits = this.limits;
+    const tokenExceeded = ++tokenWindow.count > limits.perToken;
+    const globalExceeded = ++this.window.count > limits.total;
+    if (
+      tokenExceeded ||
+      tokenWindow.active >= limits.tokenActive ||
+      globalExceeded ||
+      this.window.active >= limits.active
+    ) {
       const wait = Math.max(
         tokenExceeded ? tokenWindow.start + 60_000 - now : 0,
         globalExceeded ? this.window.start + 60_000 - now : 0,

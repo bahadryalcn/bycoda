@@ -16249,5 +16249,14 @@
   "This request was already answered or expired.": "Ta prośba otrzymała już odpowiedź lub wygasła.",
   "The decision could not be sent. Try again.": "Nie udało się wysłać decyzji. Spróbuj ponownie.",
   "Connection requests": "Prośby o połączenie",
-  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "Klienci obsługujący OAuth potrzebują tylko adresu: zatwierdź ich prośbę tutaj kodem wyświetlonym w przeglądarce."
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "Klienci obsługujący OAuth potrzebują tylko adresu: zatwierdź ich prośbę tutaj kodem wyświetlonym w przeglądarce.",
+  "Stopped for using {p0} (limit {p1}) at {p2}; it restarts on its next use.": "Zatrzymano {p2} z powodu użycia {p0} (limit {p1}); uruchomi się ponownie przy następnym użyciu.",
+  "Remote MCP access": "Zdalny dostęp MCP",
+  "Lets MCP clients on other computers connect through this computer's public tunnel. Each client signs in with OAuth and needs your approval with the code its browser shows. Tokens created here work only on this computer. Off by default.": "Pozwala klientom MCP na innych komputerach łączyć się przez publiczny tunel tego komputera. Każdy klient loguje się przez OAuth i wymaga Twojej zgody z kodem wyświetlanym w jego przeglądarce. Tokeny utworzone tutaj działają tylko na tym komputerze. Domyślnie wyłączone.",
+  "Remote MCP access is unavailable. Refresh to try again.": "Zdalny dostęp MCP jest niedostępny. Odśwież, aby spróbować ponownie.",
+  "Remote MCP access could not be changed. Try again.": "Nie udało się zmienić zdalnego dostępu MCP. Spróbuj ponownie.",
+  "Copy public MCP address": "Kopiuj publiczny adres MCP",
+  "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.": "Dla tego komputera nie działa żaden publiczny tunel. Uruchom go w Połączeniach, aby uzyskać publiczny adres MCP.",
+  "This app wants to run the {p0} tool.": "Ta aplikacja chce uruchomić narzędzie {p0}.",
+  "Sign-in requested": "Prośba o zalogowanie"
 }

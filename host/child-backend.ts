@@ -50,7 +50,8 @@ import {
   opencodeCompactionEnv,
 } from "./providers/opencode-launch-env";
 import { bridgeToolGroup } from "./mcp/hub/bridge";
-import { wiredHubTool, wiredMcpServers } from "./mcp/hub/member-hub";
+import { openCodeWiredTool, wiredHubTool, wiredMcpServers } from "./mcp/hub/member-hub";
+import { parseExternalMcp } from "../src/integrations/harness/core/externalMcpLaunch";
 import { launchPermissionMode } from "./mcp/hub/approval-policy";
 import { mcpReady } from "./mcp/mcp-readiness";
 import { providerAccountEnvironment } from "./providers/provider-accounts";
@@ -1441,11 +1442,23 @@ export class HostChildBackend implements ChildBackend {
    * never the shape of the tool name. Any doubt returns undefined, keeping the provider prompt.
    */
   private async hubToolScope(sessionId: string, args: Record<string, unknown>) {
-    const { group, toolId, toolName, server } = args;
+    const { group, toolId, toolName, server, naming } = args;
     if (typeof toolName === "string" || typeof server === "string") {
       const active = this.activeTools.get(sessionId);
       if (!active?.live || !active.wiredKeys) return undefined;
-      return wiredHubTool(active.wiredKeys, { toolName, server }) ? ("host" as const) : undefined;
+      if (naming !== "opencode")
+        return wiredHubTool(active.wiredKeys, { toolName, server }) ? ("host" as const) : undefined;
+      // OpenCode also loads servers from its own files, which its launch configuration does not
+      // list: the provider-only connections the Hub publishes count as its own keys.
+      if (!openCodeWiredTool(active.wiredKeys, toolName)) return undefined;
+      const tool = await active.groups.get("conversation")?.catch(() => undefined);
+      const published = tool
+        ? await this.mcpHub?.externalMcp(tool.mcpUrl, tool.projectId).catch(() => undefined)
+        : undefined;
+      const external = parseExternalMcp(published?.externalMcp);
+      if (!external || !active.live) return undefined;
+      const own = external.servers.flatMap((entry) => entry.passthrough?.aliases.opencode ?? []);
+      return openCodeWiredTool(active.wiredKeys, toolName, own) ? ("host" as const) : undefined;
     }
     if (
       (group !== "conversation" && group !== "social" && group !== "runtime-logs") ||

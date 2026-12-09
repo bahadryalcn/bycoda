@@ -4,15 +4,17 @@ import type { AddressInfo } from "node:net";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { McpHub } from "../hub";
 import type { InventoryDefinition } from "../inventory";
 import { HubExternalMcpTools } from "../external-tools";
+import { deviceSignInFlow } from "../session-sign-in";
 import { ConversationExternalMcp } from "../../../conversation/conversation-external-mcp-tools";
 import { discover } from "./discovery";
 import { McpOAuth } from "./manager";
 import { oauthFetch } from "./net";
-import { oauthRpc } from "./rpc";
+import { oauthRpc, signInRequestRpc } from "./rpc";
+import { McpSignInRequests } from "./sign-in-requests";
 
 const dirs: string[] = [];
 const servers: Server[] = [];
@@ -427,8 +429,8 @@ describe("owner RPC and publication", () => {
     expect(fake.requests.every((r) => !r.path.includes("evil"))).toBe(true);
   });
 
-  /** A session's tools over a real Hub; `open` stands in for the owner's browser. */
-  function sessionTools(fake: Fake, open: (url: string) => Promise<unknown>) {
+  /** A session's tools over a real Hub; `registry` replaces the Hub's own request registry. */
+  function sessionTools(fake: Fake, registry?: (hub: McpHub) => McpSignInRequests) {
     const s = setup(fake);
     const dir = mkdtempSync(join(tmpdir(), "bycoda-mcp-oauth-hub-"));
     dirs.push(dir);
@@ -444,12 +446,7 @@ describe("owner RPC and publication", () => {
     const tools = new HubExternalMcpTools({
       hub,
       httpAuth: (ref) => hub.httpAuth(ref),
-      signIn: {
-        start: (ref) => hub.oauth.start(ref),
-        pendingUntil: (ref) => hub.oauth.pendingUntil(ref),
-        cancel: (ref, state) => hub.oauth.cancelSignIn(ref, state),
-        open,
-      },
+      signIn: deviceSignInFlow(hub, registry?.(hub)),
     });
     const sessions = new ConversationExternalMcp(() => tools, {
       call: async () => {
@@ -463,15 +460,15 @@ describe("owner RPC and publication", () => {
     };
     return {
       hub,
+      cwd: dir,
       signIn: (server: string) => sessions.call("mcp.signIn", { server }, context),
       describe: (server: string) => sessions.call("mcp.servers.describe", { server }, context),
     };
   }
 
-  it("opens the owner's sign-in for a session, keeps one attempt open and then reaches the connection", async () => {
+  it("sends a session's sign-in to the owner's devices; the claiming device signs in for the session's project", async () => {
     const fake = await fakeServer({ profile: "available" });
-    const opened: string[] = [];
-    const session = sessionTools(fake, async (url) => void opened.push(url));
+    const session = sessionTools(fake);
 
     const first = await session.signIn("remote");
     expect(first).toEqual({
@@ -480,16 +477,42 @@ describe("owner RPC and publication", () => {
       signIn: "opened",
       expiresAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
     });
-    expect(opened).toHaveLength(1);
-    // The address carries the attempt's state, so only the owner's browser ever receives it.
-    const state = new URL(opened[0]).searchParams.get("state")!;
-    expect(JSON.stringify(first)).not.toContain(state);
-
-    // Asking again must not replace the listener the open page will return to.
+    // Asking again reports the request that is already waiting for a device.
     expect(await session.signIn("remote")).toMatchObject({ signIn: "waiting" });
-    expect(opened).toHaveLength(1);
 
-    const url = new URL(opened[0]);
+    const { requests } = signInRequestRpc(session.hub, "mcp.oauth.pending.list", {}, "relay") as {
+      requests: { id: string }[];
+    };
+    expect(requests).toEqual([
+      expect.objectContaining({ server: "remote", projectId: "project-1" }),
+    ]);
+    expect(JSON.stringify(requests)).not.toContain(fake.origin);
+    const id = requests[0].id;
+    expect(signInRequestRpc(session.hub, "mcp.oauth.pending.claim", { id }, "relay")).toEqual({
+      status: "claimed",
+      id,
+      name: "remote",
+      projectId: "project-1",
+      mode: "relay",
+      expiresAt: expect.any(Number),
+    });
+    expect(signInRequestRpc(session.hub, "mcp.oauth.pending.claim", { id }, "paste")).toEqual({
+      status: "closed",
+    });
+    expect(() =>
+      signInRequestRpc(session.hub, "mcp.oauth.pending.claim", { id: "../x" }, "relay"),
+    ).toThrow("Invalid MCP sign-in request.");
+
+    // The claiming device runs the existing owner flow; the session never sees its address.
+    const { authorizationUrl } = (await oauthRpc(session.hub, "mcp.oauth.start", {
+      name: "remote",
+      cwd: session.cwd,
+    })) as { authorizationUrl: string };
+    const waiting = await session.signIn("remote");
+    expect(waiting).toMatchObject({ signIn: "waiting" });
+    const url = new URL(authorizationUrl);
+    const state = url.searchParams.get("state")!;
+    expect(JSON.stringify([first, waiting])).not.toContain(state);
     fake.setChallenge(url.searchParams.get("code_challenge")!);
     const back = new URL(url.searchParams.get("redirect_uri")!);
     back.searchParams.set("code", "code-1");
@@ -501,29 +524,41 @@ describe("owner RPC and publication", () => {
       connection: "external:remote",
       signIn: "signed-in",
     });
-    expect(opened).toHaveLength(1);
     expect(await session.describe("remote")).toMatchObject({
       untrusted: true,
       data: { server: "remote", toolCount: 2 },
     });
   });
 
-  it("refuses a session's sign-in for unknown and local connections and frees a page that never opened", async () => {
+  it("refuses unknown and local connections; a Host fallback whose browser fails hands the request back", async () => {
     const fake = await fakeServer();
-    let fail = true;
-    const session = sessionTools(fake, async () => {
-      if (fail) throw new Error("no browser");
-    });
+    let opens = 0;
+    let requests!: McpSignInRequests;
+    const session = sessionTools(
+      fake,
+      (hub) =>
+        (requests = new McpSignInRequests({
+          fallbackMs: 0,
+          pendingUntil: (ref) => hub.oauth.pendingUntil(ref),
+          start: (ref) => hub.oauth.start(ref),
+          cancel: (ref, state) => hub.oauth.cancelSignIn(ref, state),
+          open: async () => {
+            opens++;
+            throw new Error("no browser");
+          },
+        })),
+    );
     await expect(session.signIn("other")).rejects.toThrow(
       "Unknown MCP connection. HTTP connections here: remote.",
     );
     await expect(session.signIn("local")).rejects.toThrow("local runs locally and has no sign-in.");
-    await expect(session.signIn("remote")).rejects.toThrow(
-      "The sign-in page could not be opened on the Host computer.",
-    );
-    // The failed attempt is gone, so the next request starts a new one instead of waiting.
-    fail = false;
+    requests.noteHostDesktop("window-1", true);
     expect(await session.signIn("remote")).toMatchObject({ signIn: "opened" });
+    await vi.waitFor(() => expect(opens).toBe(1));
+    // The Host's attempt is gone and the request waits for a device again.
+    await vi.waitFor(() => expect(requests.list()).toHaveLength(1));
+    expect(await session.signIn("remote")).toMatchObject({ signIn: "waiting" });
+    expect(requests.claim(requests.list()[0].id, "relay")).toMatchObject({ status: "claimed" });
   });
 
   it("reads only a declared account profile with the effective Host sign-in", async () => {

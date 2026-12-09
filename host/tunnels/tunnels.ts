@@ -138,6 +138,7 @@ export class ExternalTunnels {
   private repair?: TunnelRepair;
   private automaticHostAccess = false;
   private phonesOverPublic = false;
+  private remoteMcp = false;
   private automaticTimer?: ReturnType<typeof setTimeout>;
   private automaticFailures = 0;
   private automaticNotBefore = 0;
@@ -205,15 +206,8 @@ export class ExternalTunnels {
         if (setting.status === "corrupt") throw new Error("Invalid automatic tunnel setting");
         this.automaticHostAccess = setting.value ?? false;
         // Never on by default; damaged or unreadable state counts as off until the owner sets it.
-        this.phonesOverPublic = await readStateFile(join(this.directory, "phones.json"), (text) => {
-          const value = JSON.parse(text);
-          if (value.environmentId !== this.environmentId || typeof value.enabled !== "boolean")
-            throw new Error("Invalid public phone setting");
-          return value.enabled as boolean;
-        }).then(
-          (phones) => phones.status === "ok" && phones.value === true,
-          () => false,
-        );
+        this.phonesOverPublic = await this.readOptIn("phones.json");
+        this.remoteMcp = await this.readOptIn("remote-mcp.json");
       } catch {
         throw new TunnelError("storage-unavailable");
       }
@@ -295,33 +289,61 @@ export class ExternalTunnels {
     this.scheduleAutomatic();
   }
 
-  /** Whether phones may connect through public tunnels. Read at request time by the ingress. */
-  allowsPhonesOverPublic(): boolean {
-    return this.phonesOverPublic;
+  /** An owner opt-in file; anything but this environment's saved `true` reads as off. */
+  private async readOptIn(name: string): Promise<boolean> {
+    return await readStateFile(join(this.directory, name), (text) => {
+      const value = JSON.parse(text);
+      if (value.environmentId !== this.environmentId || typeof value.enabled !== "boolean")
+        throw new Error(`Invalid ${name}`);
+      return value.enabled as boolean;
+    }).then(
+      (setting) => setting.status === "ok" && setting.value === true,
+      () => false,
+    );
   }
 
   /** Owner-only. Writes first, so a failed write leaves the setting unchanged. */
-  setPhonesOverPublic(input: Record<string, unknown>): Promise<{ phonesOverPublic: boolean }> {
+  private setOptIn(name: string, input: Record<string, unknown>): Promise<boolean> {
     return this.serialized(async () => {
       await this.initialize();
       if (typeof input.enabled !== "boolean") throw new TunnelError("invalid-target");
       try {
         await writeFileAtomic(
-          join(this.directory, "phones.json"),
+          join(this.directory, name),
           JSON.stringify({ environmentId: this.environmentId, enabled: input.enabled }),
           { mode: 0o600 },
         );
       } catch {
         throw new TunnelError("storage-unavailable");
       }
-      this.phonesOverPublic = input.enabled;
-      return { phonesOverPublic: this.phonesOverPublic };
+      return input.enabled;
     });
   }
 
-  /** Live public Host addresses a phone may use; none unless the owner allowed it. */
-  publicPhoneUrls(): string[] {
-    if (!this.phonesOverPublic) return [];
+  /** Whether phones may connect through public tunnels. Read at request time by the ingress. */
+  allowsPhonesOverPublic(): boolean {
+    return this.phonesOverPublic;
+  }
+
+  async setPhonesOverPublic(
+    input: Record<string, unknown>,
+  ): Promise<{ phonesOverPublic: boolean }> {
+    this.phonesOverPublic = await this.setOptIn("phones.json", input);
+    return { phonesOverPublic: this.phonesOverPublic };
+  }
+
+  /** Whether external MCP clients may use the public tunnels. Read on every request. */
+  allowsRemoteMcp(): boolean {
+    return this.remoteMcp;
+  }
+
+  async setRemoteMcp(input: Record<string, unknown>): Promise<{ remoteMcp: boolean }> {
+    this.remoteMcp = await this.setOptIn("remote-mcp.json", input);
+    return { remoteMcp: this.remoteMcp };
+  }
+
+  /** Origins of live, owned https Host tunnels, whatever the provider. */
+  private liveHostOrigins(): string[] {
     return this.records
       .filter(
         (record) =>
@@ -331,6 +353,16 @@ export class ExternalTunnels {
           record.publicUrl?.startsWith("https://"),
       )
       .map((record) => record.publicUrl!);
+  }
+
+  /** Live public Host addresses a phone may use; none unless the owner allowed it. */
+  publicPhoneUrls(): string[] {
+    return this.phonesOverPublic ? this.liveHostOrigins() : [];
+  }
+
+  /** Public origins remote MCP clients may use (issuer and resource); none while off. */
+  remoteMcpOrigins(): string[] {
+    return this.remoteMcp ? this.liveHostOrigins() : [];
   }
 
   /** Only a live, owned Host tunnel may be advertised. */

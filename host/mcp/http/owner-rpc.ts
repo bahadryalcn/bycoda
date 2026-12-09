@@ -7,7 +7,7 @@ import { hubGatewayTools } from "../hub/external-tools";
 import { McpConnectionError } from "../hub/http-client";
 import { isLegacyControlClient } from "../hub/policy";
 import { sharingOf, type McpHub } from "../hub/hub";
-import { isOAuthMethod, oauthRpc } from "../hub/oauth/rpc";
+import { isOAuthMethod, isSignInRequestMethod, oauthRpc, signInRequestRpc } from "../hub/oauth/rpc";
 import {
   nativeMcpConfig,
   nativeMcpConfigInput,
@@ -43,6 +43,7 @@ const LOADING_SET_INPUT = z.object({
   /** Owner action: replace a corrupt loading file, keeping the damaged copy beside it. */
   repair: z.boolean().optional(),
 });
+const REMOTE_SET_INPUT = z.strictObject({ enabled: z.boolean() });
 
 /** Owner RPCs for MCP Settings: tokens, loading policy, Hub servers, checks, config and credentials. */
 export class McpOwnerRpc {
@@ -58,7 +59,7 @@ export class McpOwnerRpc {
   >();
 
   constructor(
-    private readonly options: Pick<McpHttpOptions, "store" | "hub">,
+    private readonly options: Pick<McpHttpOptions, "store" | "hub" | "remote">,
     private readonly tokens: McpTokens,
     private readonly builtIn: BuiltInMcpSessions,
     private readonly now: () => number,
@@ -83,6 +84,8 @@ export class McpOwnerRpc {
         method === "mcp.hub.servers" ||
         method === "mcp.hub.probe" ||
         method === "mcp.config.call" ||
+        method === "mcp.remote.status" ||
+        method === "mcp.remote.set" ||
         PROJECT_CREDENTIAL_METHODS.has(method) ||
         isOAuthMethod(method)
       )
@@ -98,6 +101,8 @@ export class McpOwnerRpc {
           return await this.loadingGet(await this.projectScopedInput(input));
         }
         if (method === "mcp.hub.loading.set") return await this.loadingSet(input);
+        if (method === "mcp.remote.status" || method === "mcp.remote.set")
+          return await this.remoteAccess(method, input);
         if (method === "mcp.hub.probe") {
           if (
             input.cwd !== undefined &&
@@ -207,6 +212,11 @@ export class McpOwnerRpc {
           return { consents: await this.oauth.consents.list() };
         if (method === "mcp.oauth.consents.decide")
           return await this.oauth.consents.decide(input, (id) => this.options.store.project(id));
+        // Sessions' sign-in requests; a phone cannot receive the redirect, so it pastes it back.
+        if (isSignInRequestMethod(method)) {
+          const kind = (await this.options.store.deviceAuthority(token))?.kind;
+          return signInRequestRpc(this.hub, method, input, kind === "phone" ? "paste" : "relay");
+        }
         if (isOAuthMethod(method)) {
           const scoped = await this.projectScopedInput(input);
           if (!(await this.options.store.authenticated(token)))
@@ -232,6 +242,23 @@ export class McpOwnerRpc {
     );
     response.end(JSON.stringify({ result }));
     return true;
+  }
+
+  /** The owner's remote MCP setting (off by default) and the public addresses to give clients. */
+  private async remoteAccess(method: string, input: Record<string, unknown>) {
+    const remote = this.options.remote;
+    if (method === "mcp.remote.set") {
+      const parsed = REMOTE_SET_INPUT.safeParse(input);
+      if (!parsed.success) throw new Error("Invalid remote MCP access setting.");
+      if (!remote) throw new Error("Remote MCP access is unavailable on this Host.");
+      await remote.setRemoteMcp(parsed.data);
+    }
+    return remote
+      ? {
+          enabled: remote.allowsRemoteMcp(),
+          urls: remote.remoteMcpOrigins().map((origin) => `${origin}/mcp`),
+        }
+      : { enabled: false, urls: [] };
   }
 
   private async projectDirectory(projectId: string) {
@@ -481,7 +508,16 @@ export class McpOwnerRpc {
       connectionChecks: true,
       builtInSessions: await this.builtIn.list(cwd),
       ...(Object.keys(lastChecks).length ? { lastChecks } : {}),
+      ...this.memoryStops(inventory),
     };
+  }
+
+  /** Hub processes stopped for staying over the memory limit, for connections in this view. */
+  private memoryStops(inventory: readonly { name: string }[]) {
+    const { memoryLimitBytes, memoryStops } = this.hub.memoryReport();
+    const names = new Set(inventory.map((def) => def.name));
+    const stops = memoryStops.filter((stop) => names.has(stop.name));
+    return stops.length ? { memoryLimitBytes, memoryStops: stops } : {};
   }
 
   private async loadingSet(input: Record<string, unknown>) {

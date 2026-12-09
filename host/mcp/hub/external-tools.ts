@@ -25,7 +25,7 @@ import {
 } from "./http-client";
 import { callFailure, callResult, type CallResult } from "./tool-results";
 import {
-  hostSignInFlow,
+  deviceSignInFlow,
   openSessionSignIn,
   type McpSignInFlow,
   type SignInResult,
@@ -48,6 +48,8 @@ const SUMMARY_GRAPHEMES = 120;
 const PROFILE_DEADLINE_MS = 6_000;
 const MAX_PROFILE_TOOL_PAGES = 32;
 const PROBE_DEADLINE_MS = 10_000;
+/** An app view waits on this read; the owner's client gives up after 30 s. */
+const APP_RESOURCE_DEADLINE_MS = 20_000;
 
 export type ExternalMcpContext = {
   sessionId: string;
@@ -135,6 +137,14 @@ export interface ExternalMcpTools {
     },
   ): Promise<CallResult>;
   classify(ctx: ExternalMcpContext, server: string, tool: string): Promise<"read" | "write">;
+  /** The listed tool entry with its `_meta`, for MCP App requests. */
+  appTool?(
+    ctx: ExternalMcpContext,
+    server: string,
+    tool: string,
+  ): Promise<Record<string, unknown> | undefined>;
+  /** One `resources/read` over the server's own connection, for an MCP App view. */
+  readAppResource?(ctx: ExternalMcpContext, server: string, uri: string): Promise<unknown>;
   signIn(ctx: ExternalMcpContext, input: { server: string }): Promise<SignInResult>;
   connections(ctx: ExternalMcpContext): Promise<{ connections: McpConnectionEntry[] }>;
   changeConnection(
@@ -516,8 +526,8 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   }
 
   /**
-   * Opens the provider's sign-in page for the owner. The session learns only the state: the
-   * owner finishes in the browser and the Host keeps the login, for this project.
+   * Sends a sign-in request to the owner's devices. The session learns only the state: the
+   * owner finishes on a device and the Host keeps the login, for this project.
    */
   async signIn(ctx: ExternalMcpContext, input: { server: string }): Promise<SignInResult> {
     const oauth = this.options.signIn;
@@ -546,7 +556,14 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       this.http.oauthRef(def, cwd);
     const result = { server: def.name, connection: externalConnectionId(def.name) };
     const signedIn = (await this.authOf(def, cwd)) === "oauth-signed-in";
-    return await openSessionSignIn(oauth, ref, result, signedIn);
+    // The device that claims the request signs in for the same scope through the project ID.
+    if (cwd && !ctx.projectId && !signedIn)
+      throw new Error(`Ask the owner to sign in to ${def.name} from Settings > MCP.`);
+    return openSessionSignIn(oauth, ref, result, signedIn, {
+      server: def.name,
+      ...(cwd ? { projectId: ctx.projectId } : {}),
+      sessionId: baseSession(ctx.sessionId),
+    });
   }
 
   /** Discovery reads metadata only. The model must explicitly describe a connection to index it. */
@@ -703,6 +720,27 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       def,
       asTools(peek.tools).find((item) => item.name === tool),
     );
+  }
+
+  async appTool(ctx: ExternalMcpContext, server: string, tool: string) {
+    const { def, cwd } = await this.find(ctx, server);
+    const peek = await this.snapshot(ctx, def, cwd);
+    return asTools(peek.tools).find((item) => item.name === tool);
+  }
+
+  async readAppResource(ctx: ExternalMcpContext, server: string, uri: string) {
+    const { def, cwd } = await this.find(ctx, server);
+    const credential =
+      def.kind === "http" ? await this.options.hub.projectCredentialsFor?.(cwd, def) : undefined;
+    const rpc =
+      def.kind === "http"
+        ? await this.http.rpc(def, cwd, APP_RESOURCE_DEADLINE_MS, credential)
+        : this.stdioRpc(ctx, def, cwd, APP_RESOURCE_DEADLINE_MS);
+    try {
+      return await rpc("resources/read", { uri });
+    } finally {
+      await rpc.close?.();
+    }
   }
 
   /** Trusted read annotations only, pinned to the first classification this session saw. */
@@ -981,7 +1019,7 @@ export function hubGatewayTools(hub: McpHub): HubExternalMcpTools {
     tools = new HubExternalMcpTools({
       hub,
       httpAuth: (ref) => hub.httpAuth(ref),
-      signIn: hostSignInFlow(hub),
+      signIn: deviceSignInFlow(hub),
     });
     gatewayTools.set(hub, tools);
   }

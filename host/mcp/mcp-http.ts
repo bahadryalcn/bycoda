@@ -21,9 +21,22 @@ import {
   loopbackMcpUrl,
   mcpReject,
   McpRequestGate,
+  mcpUrl,
+  remoteMcpOrigin,
+  REMOTE_MCP_LIMITS,
+  type McpReject,
 } from "./http/request-gate";
 import { McpToolCalls } from "./http/tool-calls";
-import { isOAuthRoute, McpOAuthServer } from "./oauth-server/server";
+import { resourcePath } from "./oauth-server/scopes";
+import { isOAuthRoute, McpOAuthServer, type OAuthRealm } from "./oauth-server/server";
+
+/** The owner's remote MCP setting and the public origins it admits (the Host's tunnels). */
+export type RemoteMcpAccess = {
+  allowsRemoteMcp(): boolean;
+  setRemoteMcp(input: Record<string, unknown>): Promise<{ remoteMcp: boolean }>;
+  /** Live public https origins while the setting is on; empty while off. */
+  remoteMcpOrigins(): string[];
+};
 
 export type McpHttpOptions = {
   store: HostStore;
@@ -41,6 +54,8 @@ export type McpHttpOptions = {
   hub: McpHub;
   /** Tells the owner's phones that a consent page now shows its match code. */
   notifyMcpConsent?: (consentId: string) => void;
+  /** Without it, MCP and the authorization server serve this computer only. */
+  remote?: RemoteMcpAccess;
 };
 
 /** Stateless Streamable HTTP: JSON responses, no SSE subscription or MCP session IDs.
@@ -52,6 +67,8 @@ export class McpHttp {
   readonly hub: McpHub;
   readonly oauth: McpOAuthServer;
   private readonly gate: McpRequestGate;
+  private readonly remoteGate: McpRequestGate;
+  private readonly remote: RemoteMcpAccess | undefined;
   private readonly scope: McpGrantScope;
   private readonly calls: McpToolCalls;
   private readonly jsonRpc: McpJsonRpc;
@@ -69,6 +86,8 @@ export class McpHttp {
         return project ? await redact(project.id, value) : value;
       });
     this.gate = new McpRequestGate(now);
+    this.remoteGate = new McpRequestGate(now, REMOTE_MCP_LIMITS);
+    this.remote = options.remote;
     this.scope = new McpGrantScope(options, this.tokens);
     this.calls = new McpToolCalls(options, this.tokens);
     const builtIn = new BuiltInMcpSessions(options, this.scope, now);
@@ -103,20 +122,36 @@ export class McpHttp {
     response: ServerResponse,
     server: Server,
   ): Promise<boolean> {
-    // This phase serves the authorization server to this computer only (loopback issuer).
-    if (isOAuthRoute(request.url)) {
-      await this.oauth.handle(request, response, directLoopbackOrigin(request, server));
+    const oauthRoute = isOAuthRoute(request.url);
+    if (!oauthRoute && !isMcpRoute(request.url)) return false;
+    // The owner's setting and live tunnels are read per request: turning it off refuses the next one.
+    const remoteAccess = this.remote;
+    const remote = remoteAccess
+      ? remoteMcpOrigin(request, () => remoteAccess.remoteMcpOrigins())
+      : undefined;
+    if (oauthRoute) {
+      const local = directLoopbackOrigin(request, server);
+      const realm: OAuthRealm | undefined = remote
+        ? { issuer: remote, remote: true }
+        : local
+          ? { issuer: local, remote: false }
+          : undefined;
+      await this.oauth.handle(request, response, realm);
       return true;
     }
-    if (!isMcpRoute(request.url)) return false;
     const reject = mcpReject(request, response);
+    if (remote) return await this.remoteMcp(request, response, server, remote, reject);
     const url = loopbackMcpUrl(request, server, reject);
     if (url === true) return true;
     // Hubbed inherited servers authorize with the session token only, never external tokens.
     if (url.pathname.startsWith(EXT_ROUTE_PREFIX)) {
       const name = url.pathname.slice(EXT_ROUTE_PREFIX.length);
-      return await this.ext.handle(request, response, name, (token, params) =>
-        this.calls.wired(token, name, params),
+      return await this.ext.handle(
+        request,
+        response,
+        name,
+        (token, params) => this.calls.wired(token, name, params),
+        (token, tools) => this.calls.wiredTools(token, name, tools),
       );
     }
     const admission = await this.gate.admit(
@@ -125,7 +160,34 @@ export class McpHttp {
       url,
       reject,
       (token, group) => this.scope.identity(token, group),
-      url.origin,
+      { issuer: url.origin, remote: false },
+    );
+    if (admission === true) return true;
+    return await this.jsonRpc.handle(request, response, server, admission, reject);
+  }
+
+  /**
+   * A request through the tunnel ingress for the configured public origin: the group routes
+   * only (never the wired `/mcp/ext` servers), OAuth tokens bound to that origin only, and the
+   * smaller remote limits.
+   */
+  private async remoteMcp(
+    request: IncomingMessage,
+    response: ServerResponse,
+    server: Server,
+    origin: string,
+    reject: McpReject,
+  ): Promise<true> {
+    const url = mcpUrl(request, origin, reject);
+    if (url === true) return true;
+    if (!resourcePath(url.pathname)) return reject(404, "Unknown MCP route.");
+    const admission = await this.remoteGate.admit(
+      request,
+      response,
+      url,
+      reject,
+      (token, group) => this.scope.identity(token, group),
+      { issuer: origin, remote: true },
     );
     if (admission === true) return true;
     return await this.jsonRpc.handle(request, response, server, admission, reject);

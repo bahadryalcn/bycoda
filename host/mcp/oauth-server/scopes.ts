@@ -63,6 +63,16 @@ export function resourcePath(path: string): string | undefined {
   return (MCP_GROUPS as readonly string[]).includes(group) ? path : undefined;
 }
 
+/**
+ * The route path of a stored resource that belongs to `realm`, else undefined. Resources are
+ * stored as `realm + path`: the loopback realm is empty (path only, so a restart on another
+ * port keeps local tokens valid), a remote realm is the configured public origin. A token,
+ * code or refresh token of one realm is therefore unknown in the other.
+ */
+export function resourceIn(realm: string, stored: string): string | undefined {
+  return stored.startsWith(`${realm}/`) ? resourcePath(stored.slice(realm.length)) : undefined;
+}
+
 /** Scopes a token for this resource can use; `/mcp` reaches every group. */
 export function scopesForResource(path: string): OAuthScope[] {
   if (path === "/mcp") return [...OAUTH_SCOPES];

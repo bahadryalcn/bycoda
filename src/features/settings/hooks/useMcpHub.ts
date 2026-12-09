@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { openExternal } from "../../../platform/tauri/openExternal";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { t } from "../../../shared/i18n";
 import { remoteRequest } from "../../connections/public/connections";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
@@ -24,6 +23,14 @@ import {
   getCachedMcpOAuth,
 } from "../model/mcpSettingsCache";
 import type { RemoteMcpConfigTarget } from "../model/mcpConfigTarget";
+import {
+  closeMcpSignInRequest,
+  readMcpSignInRequests,
+  requestsForScope,
+  runHostSignIn,
+  subscribeMcpSignInRequests,
+  type McpSignInEntry,
+} from "../model/mcpDeviceSignIn";
 
 /** The browser sign-in is abandoned by the Host after this long, so polling stops with it. */
 const WAIT_MS = 5 * 60_000;
@@ -42,6 +49,8 @@ export type McpHub = {
   signingIn?: string;
   /** Hub name of the server with a sign-in or sign-out request in flight. */
   busy: string;
+  /** Sessions waiting for the owner to sign in to a connection in this view's scope. */
+  signInRequests?: readonly McpSignInEntry[];
   dismissError: () => void;
   refresh: () => Promise<void>;
   setMode: (mode: McpLoadingPolicy["mode"]) => Promise<void>;
@@ -123,6 +132,10 @@ export function useMcpHub(
   const epoch = useRef(0);
   const inFlight = useRef(false);
   const params = scope ? (remote ? { projectId: remote.projectId } : { cwd: scope }) : {};
+  const signInRequests = requestsForScope(
+    useSyncExternalStore(subscribeMcpSignInRequests, readMcpSignInRequests, readMcpSignInRequests),
+    { remote, cwd: scope },
+  );
 
   async function machineId() {
     if (remote) return remote.machineId;
@@ -322,86 +335,44 @@ export function useMcpHub(
     setSigningIn(name);
     setBusy(name);
     setError("");
-    let closeCallback: (() => Promise<unknown>) | undefined;
-    let cancelHost: (() => Promise<unknown>) | undefined;
     let keepWaiting = false;
-    const cancel = () => {
-      void closeCallback?.();
-      void cancelHost?.().catch(() => {
-        if (signal.reason === "user" && !activeSignIn.current) setError(t("Sign-in failed"));
-      });
-    };
-    signal.addEventListener("abort", cancel, { once: true });
     try {
       const target = await machineId();
       if (signal.aborted) return;
-      const binding = remote
-        ? await invoke<{ id: string; port: number }>("mcp_oauth_callback_bind")
-        : undefined;
-      if (binding) {
-        let closing: Promise<unknown> | undefined;
-        closeCallback = () =>
-          (closing ??= invoke("mcp_oauth_callback_cancel", { id: binding.id }).catch(
-            () => undefined,
-          ));
-      }
-      if (signal.aborted) return;
-      const { authorizationUrl } = await request<{ authorizationUrl: string }>(
-        target,
-        "mcp.oauth.start",
-        { name, ...params, ...(binding && { callbackPort: binding.port }) },
-        true,
-      );
-      const authorization = new URL(authorizationUrl);
-      const state = authorization.searchParams.get("state");
-      if (!state) throw new Error("MCP sign-in is missing its callback state.");
-      cancelHost = () => request(target, "mcp.oauth.cancel", { name, ...params, state }, true);
-      if (signal.aborted) {
-        cancel();
-        return;
-      }
-      if (
-        binding &&
-        authorization.searchParams.get("redirect_uri") !==
-          `http://127.0.0.1:${binding.port}/callback`
-      ) {
-        await cancelHost().catch(() => undefined);
-        if (!signal.aborted) setError(t("Update needed"));
-        return;
-      }
-      await openExternal(authorizationUrl);
-      if (signal.aborted) return;
-      browserSignIn.current = attempt;
-      setWaiting(name);
-      if (!binding) {
+      // The Host's start also closes a session's request for this connection on every device.
+      const outcome = await runHostSignIn({
+        request: (method, data) => request(target, method, data, true),
+        relay: !!remote,
+        name,
+        params,
+        signal,
+        onOpened: () => {
+          browserSignIn.current = attempt;
+          setWaiting(name);
+          for (const entry of signInRequests)
+            if (entry.server === name) closeMcpSignInRequest(entry.id);
+        },
+        onReturned: () => {
+          setSigningIn("");
+          setWaiting("");
+        },
+        onCancelFailed: () => {
+          if (signal.reason === "user" && !activeSignIn.current) setError(t("Sign-in failed"));
+        },
+      });
+      if (outcome === "opened") {
         keepWaiting = true;
         setBusy("");
         return;
       }
-      const result = await invoke<{ state: string; code?: string; error?: string }>(
-        "mcp_oauth_callback_wait",
-        { id: binding.id, state },
-      );
-      if (signal.aborted) return;
-      setSigningIn("");
-      setWaiting("");
-      const { status } = await request<{ status: "success" | "cancelled" | "failure" }>(
-        target,
-        "mcp.oauth.complete",
-        { name, ...params, ...result },
-        true,
-      );
-      if (!signal.aborted) {
-        await load();
-        if (status === "failure" && !signal.aborted) setError(t("Sign-in failed"));
-      }
+      if (outcome === "outdated") setError(t("Update needed"));
+      if (outcome === "aborted" || outcome === "outdated" || signal.aborted) return;
+      await load();
+      if (outcome === "failure" && !signal.aborted) setError(t("Sign-in failed"));
     } catch {
-      if (!signal.aborted) {
-        void cancelHost?.().catch(() => undefined);
+      if (!signal.aborted)
         setError(t("Sign-in could not be started. Check the server, then try again."));
-      }
     } finally {
-      await closeCallback?.();
       if (!keepWaiting) finishSignIn(attempt);
     }
   }
@@ -493,6 +464,7 @@ export function useMcpHub(
     waiting,
     signingIn,
     busy,
+    signInRequests,
     dismissError: () => setError(""),
     refresh: async () => void (await load(true)),
     setMode: async (mode) => {

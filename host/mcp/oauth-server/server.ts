@@ -20,8 +20,6 @@ const SERVER_METADATA = "/.well-known/oauth-authorization-server";
 const MAX_REGISTRATION_BYTES = 4096;
 const MAX_FORM_BYTES = 8192;
 const MAX_POLL_BYTES = 1024;
-const REGISTRATIONS_PER_MINUTE = 20;
-const TOKEN_REQUESTS_PER_MINUTE = 120;
 const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -50,17 +48,48 @@ function withParams(uri: string, params: Record<string, string>): string {
 }
 
 /**
+ * Where a request reached the authorization server: the loopback issuer of this computer, or
+ * the owner-configured public origin of a remote request. Never derived from `Host` or
+ * `X-Forwarded-*`.
+ */
+export type OAuthRealm = { issuer: string; remote: boolean };
+
+/** Stored resources carry the realm (see `resourceIn`): empty locally, the origin remotely. */
+const realmKey = (realm: OAuthRealm) => (realm.remote ? realm.issuer : "");
+
+/** A `resource` parameter naming this realm's MCP route, with its stored form. */
+function resourceOf(realm: OAuthRealm, value: string) {
+  const path = value.startsWith(realm.issuer)
+    ? resourcePath(value.slice(realm.issuer.length))
+    : undefined;
+  return path ? { path, stored: `${realmKey(realm)}${path}` } : undefined;
+}
+
+/** Per-minute windows; remote clients have their own, so they cannot starve local ones. */
+function rateWindows(remote: boolean) {
+  return {
+    registrations: new RateWindow(remote ? 10 : 20),
+    tokens: new RateWindow(remote ? 60 : 120),
+    // Each consent pushes a notification to the owner's devices.
+    consents: remote ? new RateWindow(6) : undefined,
+  };
+}
+
+/**
  * OAuth 2.1 authorization server for external MCP clients (metadata, dynamic registration,
- * authorization code with PKCE, refresh rotation, revocation). The issuer is an input: a
+ * authorization code with PKCE, refresh rotation, revocation). The realm is an input: a
  * request is served only when the caller's ingress has one, otherwise it answers 404.
+ *
+ * Redirect URIs stay https or loopback http in both realms: a native client on another
+ * computer receives its code on its own loopback (RFC 8252), where the browser that showed
+ * the consent page runs; PKCE and the owner's match-code consent protect the code.
  */
 export class McpOAuthServer {
   readonly ready: Promise<void>;
   readonly clients: OAuthClients;
   readonly consents: OAuthConsents;
   readonly tokens: OAuthTokens;
-  private readonly registrations = new RateWindow(REGISTRATIONS_PER_MINUTE);
-  private readonly tokenRequests = new RateWindow(TOKEN_REQUESTS_PER_MINUTE);
+  private readonly windows = { local: rateWindows(false), remote: rateWindows(true) };
 
   constructor(
     store: HostStore,
@@ -78,7 +107,7 @@ export class McpOAuthServer {
   async handle(
     request: IncomingMessage,
     response: ServerResponse,
-    issuer: string | undefined,
+    realm: OAuthRealm | undefined,
   ): Promise<void> {
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("X-Content-Type-Options", "nosniff");
@@ -89,7 +118,8 @@ export class McpOAuthServer {
         .end(JSON.stringify(body));
       request.resume();
     };
-    if (!issuer) return json(404, { error: "not_found" });
+    if (!realm) return json(404, { error: "not_found" });
+    const { issuer } = realm;
     let url: URL;
     try {
       url = new URL(request.url!, issuer);
@@ -129,13 +159,13 @@ export class McpOAuthServer {
         });
       }
       if (method === "POST" && path === "/oauth/register")
-        return await this.register(request, json);
+        return await this.register(request, json, realm);
       if (method === "GET" && path === "/oauth/authorize")
-        return await this.authorize(request, response, url, issuer);
+        return await this.authorize(request, response, url, realm);
       if (method === "POST" && path === "/oauth/consent")
         return await this.poll(request, json, issuer);
       if (method === "POST" && path === "/oauth/token")
-        return await this.token(request, json, issuer);
+        return await this.token(request, json, realm);
       if (method === "POST" && path === "/oauth/revoke") {
         const form = await this.readForm(request);
         const token = form?.get("token");
@@ -184,8 +214,9 @@ export class McpOAuthServer {
   private async register(
     request: IncomingMessage,
     json: (status: number, body: unknown, headers?: Record<string, string>) => void,
+    realm: OAuthRealm,
   ) {
-    if (!this.registrations.admit(this.now()))
+    if (!this.windows[realm.remote ? "remote" : "local"].registrations.admit(this.now()))
       return json(429, { error: "temporarily_unavailable" }, { "Retry-After": "60" });
     const body = await this.readBody(request, MAX_REGISTRATION_BYTES, "application/json");
     let parsed: unknown;
@@ -222,8 +253,9 @@ export class McpOAuthServer {
     request: IncomingMessage,
     response: ServerResponse,
     url: URL,
-    issuer: string,
+    realm: OAuthRealm,
   ) {
+    const { issuer } = realm;
     request.resume();
     const nonce = pageNonce();
     const language = request.headers["accept-language"];
@@ -259,11 +291,9 @@ export class McpOAuthServer {
     if (params.get("code_challenge_method") !== "S256" || !challenge || !CHALLENGE.test(challenge))
       return fail("invalid_request", "PKCE with S256 is required.");
     const resourceValue = params.get("resource");
-    const resource = resourceValue?.startsWith(issuer)
-      ? resourcePath(resourceValue.slice(issuer.length))
-      : undefined;
+    const resource = resourceValue === undefined ? undefined : resourceOf(realm, resourceValue);
     if (!resource) return fail("invalid_target", "The resource must be this Host's MCP address.");
-    const allowed = scopesForResource(resource);
+    const allowed = scopesForResource(resource.path);
     const scopeValue = params.get("scope");
     let scopes: OAuthScope[] | undefined;
     if (scopeValue !== undefined) {
@@ -273,12 +303,14 @@ export class McpOAuthServer {
       scopes = (client.scopes ?? allowed).filter((scope) => allowed.includes(scope));
     }
     if (!scopes?.length) return fail("invalid_scope", "Requested scopes are not available here.");
+    if (realm.remote && !this.windows.remote.consents?.admit(this.now()))
+      return fail("temporarily_unavailable", "Too many connection requests are waiting.");
     const consent = await this.consents.create({
       client,
       redirectUri,
       state,
       challenge,
-      resource,
+      resource: resource.stored,
       scopes,
     });
     if (!consent)
@@ -347,9 +379,9 @@ export class McpOAuthServer {
   private async token(
     request: IncomingMessage,
     json: (status: number, body: unknown, headers?: Record<string, string>) => void,
-    issuer: string,
+    realm: OAuthRealm,
   ) {
-    if (!this.tokenRequests.admit(this.now()))
+    if (!this.windows[realm.remote ? "remote" : "local"].tokens.admit(this.now()))
       return json(429, { error: "temporarily_unavailable" }, { "Retry-After": "60" });
     const form = await this.readForm(request);
     const error = (status: number, code: string, description: string) =>
@@ -361,13 +393,10 @@ export class McpOAuthServer {
     if (!client) return error(401, "invalid_client", "Unknown client.");
     const resourceValue = form.get("resource");
     const resource =
-      resourceValue === undefined
-        ? undefined
-        : resourceValue.startsWith(issuer)
-          ? resourcePath(resourceValue.slice(issuer.length))
-          : undefined;
+      resourceValue === undefined ? undefined : resourceOf(realm, resourceValue)?.stored;
     if (resourceValue !== undefined && !resource)
       return error(400, "invalid_target", "The resource must be this Host's MCP address.");
+    const realmPrefix = realmKey(realm);
     const answer = (result: TokenResponse | TokenError) =>
       "error" in result
         ? error(400, result.error, result.error_description)
@@ -390,6 +419,7 @@ export class McpOAuthServer {
           redirectUri,
           verifier,
           resource,
+          realm: realmPrefix,
         }),
       );
     }
@@ -401,7 +431,13 @@ export class McpOAuthServer {
       if (scopeValue !== undefined && !scopes?.length)
         return error(400, "invalid_scope", "Unknown scope.");
       return answer(
-        await this.tokens.refresh({ refreshToken, clientId: client.id, scopes, resource }),
+        await this.tokens.refresh({
+          refreshToken,
+          clientId: client.id,
+          scopes,
+          resource,
+          realm: realmPrefix,
+        }),
       );
     }
     return error(400, "unsupported_grant_type", "Use authorization_code or refresh_token.");

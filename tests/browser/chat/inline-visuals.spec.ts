@@ -56,6 +56,105 @@ for (const { theme, width } of themeByWidth([1280]))
     );
   });
 
+type FixtureRequest = { method: string; params: Record<string, unknown> };
+const hostRequests = (page: Page, method: string) =>
+  page.evaluate(
+    (name) =>
+      (
+        window as unknown as { inlineVisualFixture: { requests: FixtureRequest[] } }
+      ).inlineVisualFixture.requests
+        .filter((request) => request.method === name)
+        .map((request) => request.params),
+    method,
+  );
+const appsDirectory = "temp/verification/mcp-apps";
+const appView = { sessionId: "fixture-session", visualId: "a".repeat(64) };
+
+test("MCP app runs a tool only after the owner allows it outside the frame", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/tests/browser/chat/inline-visuals.html?mcp-app");
+  const suspend = appFrame(page).getByRole("button", { name: "Suspend" });
+  const status = appFrame(page).getByRole("status");
+  const dialog = page.getByRole("dialog", { name: "MCP tool approval" });
+  await expect(suspend).toBeEnabled();
+
+  await suspend.click();
+  await expect(dialog).toContainText("From Clerk");
+  await expect(dialog).toContainText("This app wants to run the suspend_user tool.");
+  await mkdir(appsDirectory, { recursive: true });
+  await page.screenshot({ path: `${appsDirectory}/approval-dark-1280.png` });
+  await dialog.getByRole("button", { name: "Deny", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(status).toHaveText("Declined");
+
+  await suspend.click();
+  await dialog.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(status).toHaveText("Suspended");
+  await expect(dialog).toHaveCount(0);
+  // The Host remembers the approval, so the next call runs without asking.
+  await suspend.click();
+  await expect
+    .poll(async () => (await hostRequests(page, "sessions.mcpApp.callTool")).length)
+    .toBe(4);
+  await expect(dialog).toHaveCount(0);
+  const calls = await hostRequests(page, "sessions.mcpApp.callTool");
+  // The server is never sent: the Host takes it from the stored app record.
+  for (const call of calls)
+    expect(call).toMatchObject({
+      ...appView,
+      name: "suspend_user",
+      arguments: { id: "user_fixture" },
+    });
+  expect(calls.map((call) => call.confirmed)).toEqual([undefined, undefined, true, undefined]);
+
+  await appFrame(page).getByRole("button", { name: "Share selection" }).click();
+  await expect(status).toHaveText("Shared");
+  expect(await hostRequests(page, "sessions.mcpApp.modelContext")).toEqual([
+    { ...appView, text: "Selected user_fixture" },
+  ]);
+});
+
+test("an MCP app tool in Full access runs without a dialog", async ({ page }) => {
+  await page.goto("/tests/browser/chat/inline-visuals.html?mcp-app&full-access");
+  await appFrame(page).getByRole("button", { name: "Suspend" }).click();
+  await expect(appFrame(page).getByRole("status")).toHaveText("Suspended");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+for (const theme of ["light", "dark"] as const)
+  for (const width of [1280, 800])
+    test(`MCP app inline and full screen: ${theme} ${width}`, async ({ page }) => {
+      await mkdir(appsDirectory, { recursive: true });
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`/tests/browser/chat/inline-visuals.html?mcp-app&theme=${theme}`);
+      const mode = appFrame(page).locator("#mode");
+      await expect(appFrame(page).getByRole("button", { name: /Example Review/ })).toBeVisible();
+      await expect(mode).toHaveText("inline");
+      await page.screenshot({ path: `${appsDirectory}/inline-${theme}-${width}.png` });
+
+      // The app asks for full screen; the shared full-size dialog hosts the same frame.
+      const full = page.getByRole("dialog", { name: "Clerk · list_users" });
+      await appFrame(page).getByRole("button", { name: "View larger" }).click();
+      await expect(full).toBeVisible();
+      await expect(full.locator("iframe")).toBeVisible();
+      await expect(mode).toHaveText("fullscreen");
+      await page.screenshot({ path: `${appsDirectory}/fullscreen-${theme}-${width}.png` });
+      await full.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(full).toHaveCount(0);
+      await expect(mode).toHaveText("inline");
+
+      // The owner's own Expand tells the app as well.
+      await page.getByRole("button", { name: "Expand", exact: true }).click();
+      await expect(full).toBeVisible();
+      await expect(mode).toHaveText("fullscreen");
+      await full.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(mode).toHaveText("inline");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+    });
+
 test("a read-only MCP app card cannot offer a chat message", async ({ page }) => {
   await page.goto("/tests/browser/chat/inline-visuals.html?mcp-app&read-only");
   await appFrame(page)

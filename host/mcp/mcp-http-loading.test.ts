@@ -14,9 +14,11 @@ function setup(withProjectCredentials = false) {
   const dir = mkdtempSync(join(tmpdir(), "bycoda-mcp-loading-"));
   dirs.push(dir);
   const resetPublications = vi.fn();
+  const memoryStops: { name: string; scope: string; rssBytes: number; at: number }[] = [];
   const hub = {
     dataDir: dir,
     resetPublications,
+    memoryReport: () => ({ memoryLimitBytes: 2 * 1024 ** 3, memoryStops }),
     oauthSignedIn: async () => withProjectCredentials,
     oauthServerRef: McpHub.prototype.oauthServerRef,
     oauthProjectScoped: async () => false,
@@ -74,7 +76,13 @@ function setup(withProjectCredentials = false) {
     } as never);
     return { handled, result: body ? JSON.parse(body).result : undefined };
   };
-  return { dir, call, resetPublications, file: join(dir, "mcp-hub", "loading.json") };
+  return {
+    dir,
+    call,
+    resetPublications,
+    memoryStops,
+    file: join(dir, "mcp-hub", "loading.json"),
+  };
 }
 
 describe("mcp.hub.loading owner RPCs", () => {
@@ -125,6 +133,19 @@ describe("mcp.hub.loading owner RPCs", () => {
         },
       ],
     });
+  });
+
+  it("reports memory stops of connections in this view with the limit", async () => {
+    const s = setup();
+    s.memoryStops.push(
+      { name: "zeta", scope: "session", rssBytes: 3 * 1024 ** 3, at: 1_000 },
+      { name: "elsewhere", scope: "shared", rssBytes: 5 * 1024 ** 3, at: 2_000 },
+    );
+    const { result } = await s.call("mcp.hub.loading.get", {});
+    expect(result.memoryLimitBytes).toBe(2 * 1024 ** 3);
+    expect(result.memoryStops).toEqual([
+      { name: "zeta", scope: "session", rssBytes: 3 * 1024 ** 3, at: 1_000 },
+    ]);
   });
 
   it("never exposes launch or endpoint secrets in the inventory", async () => {

@@ -26,8 +26,14 @@ import type { HostProject, RemoteMachine } from "../../connections";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import styles from "./ExternalMcpAccess.module.css";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
-import { mcpGroupLabel, type OAuthClientGrant } from "../model/externalMcp";
+import {
+  mcpGroupLabel,
+  readRemoteMcpStatus,
+  type OAuthClientGrant,
+  type RemoteMcpStatus,
+} from "../model/externalMcp";
 import { ExternalMcpConsents } from "./ExternalMcpConsents";
+import { ExternalMcpRemoteAccess } from "./ExternalMcpRemoteAccess";
 
 const groups = ["conversation", "runtime-logs", "social", "hub"] as const;
 type GroupId = (typeof groups)[number];
@@ -319,6 +325,8 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
     projects: HostProject[];
     tokens: Grant[];
     hubScope: boolean;
+    /** Undefined when the Host did not report its remote setting. */
+    remote: RemoteMcpStatus | undefined;
   }>();
   const [loading, setLoading] = useState(true);
   const [errorTitle, setErrorTitle] = useState("");
@@ -356,11 +364,16 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
       const machines = await invoke<RemoteMachine[]>("remote_machines");
       const machine = machines?.find(isLocalSyncMachine);
       if (!machine) throw new Error("Local host unavailable");
-      const [projects, result] = await Promise.all([
+      const [projects, result, remote] = await Promise.all([
         remoteRequest<HostProject[]>(machine.id, "projects.list"),
         remoteRequest<{ tokens: Grant[]; hubScope?: boolean; oauthClients?: OAuthClientGrant[] }>(
           machine.id,
           "mcp.tokens.list",
+        ),
+        // The remote row reports its own failure; the token list stays usable without it.
+        remoteRequest<unknown>(machine.id, "mcp.remote.status").then(
+          readRemoteMcpStatus,
+          () => undefined,
         ),
       ]);
       if (version === epoch.current) {
@@ -369,6 +382,7 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
           projects,
           tokens: [...oauthRows(result.oauthClients), ...result.tokens],
           hubScope: result.hubScope === true,
+          remote,
         });
         setNow(Date.now());
       }
@@ -487,6 +501,13 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
       {loading && !data && (
         <SettingsFeedback state="loading">{t("Loading tokens…")}</SettingsFeedback>
       )}
+      {data ? (
+        <ExternalMcpRemoteAccess
+          machine={data.machine}
+          status={data.remote}
+          onChange={(remote) => setData((current) => current && { ...current, remote })}
+        />
+      ) : null}
       {data ? (
         <ExternalMcpConsents
           machine={data.machine}

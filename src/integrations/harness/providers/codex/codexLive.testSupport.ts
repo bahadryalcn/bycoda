@@ -18,7 +18,9 @@ const saveGeneratedImage = vi.hoisted(() =>
 );
 const deleteGeneratedImages = vi.hoisted(() => vi.fn(async () => undefined));
 const mcpBridge = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
-const hubServerScope = vi.hoisted(() => vi.fn(async (): Promise<unknown> => undefined));
+const hubServerScope = vi.hoisted(() =>
+  vi.fn(async (_session: unknown, _server: unknown): Promise<unknown> => undefined),
+);
 vi.mock("../../core/conversationToolsBridge", () => ({
   conversationToolsBridge: mcpBridge,
   hubServerScope,

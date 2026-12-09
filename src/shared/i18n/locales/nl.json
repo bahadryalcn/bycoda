@@ -16249,5 +16249,14 @@
   "This request was already answered or expired.": "Dit verzoek is al beantwoord of verlopen.",
   "The decision could not be sent. Try again.": "De beslissing kon niet worden verzonden. Probeer het opnieuw.",
   "Connection requests": "Verbindingsverzoeken",
-  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "Clients met OAuth-ondersteuning hebben alleen het adres nodig: keur hun verzoek hier goed met de code die de browser toont."
+  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.": "Clients met OAuth-ondersteuning hebben alleen het adres nodig: keur hun verzoek hier goed met de code die de browser toont.",
+  "Stopped for using {p0} (limit {p1}) at {p2}; it restarts on its next use.": "Op {p2} gestopt wegens gebruik van {p0} (limiet {p1}); start opnieuw bij het volgende gebruik.",
+  "Remote MCP access": "MCP-toegang op afstand",
+  "Lets MCP clients on other computers connect through this computer's public tunnel. Each client signs in with OAuth and needs your approval with the code its browser shows. Tokens created here work only on this computer. Off by default.": "Laat MCP-clients op andere computers verbinden via de openbare tunnel van deze computer. Elke client meldt zich aan met OAuth en heeft jouw goedkeuring nodig met de code die zijn browser toont. Tokens die je hier maakt, werken alleen op deze computer. Standaard uit.",
+  "Remote MCP access is unavailable. Refresh to try again.": "MCP-toegang op afstand is niet beschikbaar. Vernieuw om het opnieuw te proberen.",
+  "Remote MCP access could not be changed. Try again.": "MCP-toegang op afstand kon niet worden gewijzigd. Probeer het opnieuw.",
+  "Copy public MCP address": "Openbaar MCP-adres kopiëren",
+  "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.": "Er draait geen openbare tunnel voor deze computer. Start er een in Verbindingen om een openbaar MCP-adres te krijgen.",
+  "This app wants to run the {p0} tool.": "Deze app wil de tool {p0} uitvoeren.",
+  "Sign-in requested": "Aanmelden aangevraagd"
 }

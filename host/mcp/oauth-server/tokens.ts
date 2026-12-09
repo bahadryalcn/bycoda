@@ -4,7 +4,7 @@ import type { StoreRow } from "../../store-db";
 import { validMcpScopes, type McpGrant } from "../mcp-tokens";
 import type { OAuthClients } from "./clients";
 import type { ConsentDecision } from "./consents";
-import { grantScopesOf, isOAuthScope, type OAuthScope } from "./scopes";
+import { grantScopesOf, isOAuthScope, resourceIn, type OAuthScope } from "./scopes";
 import { newSecret, secretDigest, storedJson } from "./store";
 
 export const CODE_TTL_MS = 60_000;
@@ -115,12 +115,14 @@ export class OAuthTokens {
     return code;
   }
 
+  /** `realm` is the issuing address (see `resourceIn`); another realm's code is unknown here. */
   async exchangeCode(input: {
     code: string;
     clientId: string;
     redirectUri: string;
     verifier: string;
     resource: string | undefined;
+    realm: string;
   }): Promise<TokenResponse | TokenError> {
     await this.ready;
     const db = this.store.db;
@@ -129,7 +131,8 @@ export class OAuthTokens {
       const row = await db
         .prepare("SELECT * FROM mcp_oauth_tokens WHERE hash=? AND kind='code'")
         .get(hash);
-      if (!row) return invalid("Unknown authorization code.");
+      if (!row || !resourceIn(input.realm, row.resource))
+        return invalid("Unknown authorization code.");
       const claimed = await db
         .prepare("UPDATE mcp_oauth_tokens SET used_at=? WHERE hash=? AND used_at IS NULL")
         .run(this.now(), hash);
@@ -163,6 +166,7 @@ export class OAuthTokens {
     clientId: string;
     scopes: OAuthScope[] | undefined;
     resource: string | undefined;
+    realm: string;
   }): Promise<TokenResponse | TokenError> {
     await this.ready;
     const db = this.store.db;
@@ -171,7 +175,7 @@ export class OAuthTokens {
       const row = await db
         .prepare("SELECT * FROM mcp_oauth_tokens WHERE hash=? AND kind='refresh'")
         .get(hash);
-      if (!row) return invalid("Unknown refresh token.");
+      if (!row || !resourceIn(input.realm, row.resource)) return invalid("Unknown refresh token.");
       if (row.used_at !== null) {
         // A rotated token came back: someone holds a copy. End the whole authorization.
         await this.revokeFamily(row.family);

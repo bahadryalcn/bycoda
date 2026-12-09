@@ -106,6 +106,26 @@ export function wiredHubTool(
 }
 
 /**
+ * Whether an OpenCode tool name belongs to a server this launch wired from the Hub. OpenCode
+ * shows `<key>_<tool>` with other characters replaced by `_`, and keys may contain `_` too, so
+ * the name must start with a wired key and with no other key the provider loads (`docs` beside
+ * `docs_admin`); any such overlap keeps the provider prompt.
+ */
+export function openCodeWiredTool(
+  keys: { hub: ReadonlySet<string>; other: ReadonlySet<string> },
+  toolName: unknown,
+  /** Keys the provider loads from its own files, which the launch configuration does not list. */
+  ownKeys: readonly string[] = [],
+): boolean {
+  if (typeof toolName !== "string" || toolName.length > 512) return false;
+  const owns = (key: string) => {
+    const prefix = `${key.replace(/[^A-Za-z0-9_-]/g, "_")}_`;
+    return toolName.startsWith(prefix) && toolName.length > prefix.length;
+  };
+  return [...keys.hub].some(owns) && ![...keys.other, ...ownKeys].some(owns);
+}
+
+/**
  * Narrows the published MCP servers for one session: a crew member's allowlist, and for a
  * delegated child the servers its parent's running launch wired (none when the parent is not
  * running here). `settings` returns undefined for a session this Host does not know. Without hub

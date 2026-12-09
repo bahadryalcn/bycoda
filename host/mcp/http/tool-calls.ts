@@ -18,6 +18,7 @@ import {
 } from "../../conversation/conversation-external-mcp-tools";
 import type { ConversationWorkspaceTools } from "../../conversation/conversation-workspace-tools";
 import { agentSessionRows } from "../../sessions/agent-session-rows";
+import { mcpDelegation } from "../hub/approval-policy";
 import { hubGatewayTools } from "../hub/external-tools";
 import type { McpGrant, McpGroup, McpTokens } from "../mcp-tokens";
 import type { McpHttpOptions } from "../mcp-http";
@@ -178,6 +179,42 @@ export class McpToolCalls {
     } catch (error) {
       return { isError: true, content: [{ type: "text", text: safeMcpError(error, token) }] };
     }
+  }
+
+  /**
+   * A wired `/mcp/ext` `tools/list` page for this session. An advisor or another read-only child
+   * sees only the tools its calls may reach, classified like the gateway catalog (trusted, pinned
+   * read annotations); everyone else sees the server's list unchanged.
+   */
+  async wiredTools(token: string, name: string, tools: unknown[]): Promise<unknown[]> {
+    const { conversationAccess, store, hub, agentRole } = this.options;
+    return await store.db.withAuthorization(conversationAccess.authorization(token), async () => {
+      const principal = await conversationAccess.principalForToken(token);
+      if (principal?.kind !== "session") throw new Error("Session authority revoked.");
+      const { session, projectId } = await store.session(principal.sessionId);
+      if (projectId !== principal.projectId) throw new Error("Session authority revoked.");
+      const readOnly =
+        mcpDelegation(session.modelSettings)?.readOnly === true ||
+        (await agentRole(principal.sessionId)) === "advisor";
+      if (!readOnly) return tools;
+      const ctx = {
+        sessionId: principal.sessionId,
+        projectId,
+        provider: principal.provider,
+        cwd: (await store.project(projectId)).cwd,
+        modelSettings: session.modelSettings,
+      };
+      const gateway = hubGatewayTools(hub);
+      const access = await Promise.all(
+        tools.map(async (tool) => {
+          const toolName = (tool as { name?: unknown } | null)?.name;
+          return typeof toolName === "string"
+            ? await gateway.classify(ctx, name, toolName).catch(() => "write")
+            : "write";
+        }),
+      );
+      return tools.filter((_, index) => access[index] === "read");
+    });
   }
 
   private async sessionRpc(

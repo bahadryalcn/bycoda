@@ -43,6 +43,8 @@ export class ExternalMcpRoute {
     response: ServerResponse,
     name: string,
     callTool?: (token: string, params: unknown) => Promise<unknown>,
+    /** Narrows a `tools/list` page to the tools this session may call. */
+    listTools?: (token: string, tools: unknown[]) => Promise<unknown[]>,
   ): Promise<true> {
     const reject = (status: number, message: string, stage = false) => {
       if (stage) response.setHeader("X-Bycoda-Auth-Stage", "before-dispatch");
@@ -143,6 +145,12 @@ export class ExternalMcpRoute {
             target.kind === "http"
               ? await hubGatewayTools(this.hub).http.forward(target, cwd, message)
               : await this.hub.serve(name, principal.sessionId, message, cwd, gone.signal);
+          const result = reply?.result as { tools?: unknown } | undefined;
+          if (message.method === "tools/list" && listTools && Array.isArray(result?.tools))
+            reply = {
+              ...reply,
+              result: { ...result, tools: await listTools(token, result.tools) },
+            };
         }
       } catch (error) {
         if (message.id === undefined) {

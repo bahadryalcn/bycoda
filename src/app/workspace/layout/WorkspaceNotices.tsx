@@ -7,6 +7,7 @@ import { HarnessUpdateNotice } from "../../../features/providers/ui/HarnessUpdat
 import { ReminderNotices } from "../../../features/sessions/ui/ReminderNotices";
 import type { useSessionReminders } from "../../../features/notifications/hooks/useSessionReminders";
 import { AppearanceStudioHost } from "../../../features/settings/public/DesignStudio";
+import { McpSignInRequests } from "../../../features/settings/ui/McpSignInRequests";
 import { PolicyUpdateNotice } from "../../../features/settings/ui/PolicyUpdateNotice";
 import { ToastRegion } from "../../../shared/ui/ToastRegion";
 import { logToastAnnouncement } from "../../../features/notifications/model/notificationLog";
@@ -29,6 +30,7 @@ export function WorkspaceNotices({ sessionReminders }: WorkspaceNoticesProps) {
         onDismissError={sessionReminders.dismissError}
         onRetry={sessionReminders.refresh}
       />
+      <McpSignInRequests />
       <StatsConsentNotice />
       <CrashReportNotice />
       <DataSharingNotices />

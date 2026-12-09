@@ -1,24 +1,38 @@
 import { execFile } from "node:child_process";
 import { formatBytes } from "../../../src/shared/i18n/format";
+import { powershell, powershellArgs, powershellEnvironment } from "../../windows";
 import type { McpChild } from "./child";
 import type { HubOptions } from "./hub";
 
-const SAMPLE_DEADLINE_MS = 3_000;
-export const RSS_SAMPLE_MS = 10_000;
-/** Default resident-memory limit per Hub child process. */
+/** PowerShell's start and one CIM walk can take seconds on a busy machine; samples never overlap. */
+const SAMPLE_DEADLINE_MS = 8_000;
+/** One process-table walk per interval for all children; Windows starts PowerShell for it. */
+export const RSS_SAMPLE_MS = process.platform === "win32" ? 30_000 : 10_000;
+/** Default resident-memory limit per Hub child process tree. */
 export const MEMORY_LIMIT_BYTES = 2 * 1024 ** 3;
 /** Consecutive samples over the limit before a child is stopped, so one spike is tolerated. */
 const OVER_LIMIT_SAMPLES = 2;
 
 export type MemoryStop = { child: McpChild; rssBytes: number; at: number };
 
+/** One row of the OS process table. */
+export type ProcessRow = {
+  pid: number;
+  parent: number;
+  /** Resident set (POSIX) or working set (Windows) in bytes. */
+  bytes: number;
+  /** POSIX process group. */
+  group?: number;
+  /** Windows creation time, which tells a real child from one whose parent pid was reused. */
+  started?: number;
+};
+
 /**
  * Samples the Hub children's resident memory every `rssSampleMs` while any of them runs and
  * stops one that stays over the limit, the same way an idle child is stopped: the next call
- * starts a fresh process, and requests in flight fail with the reason.
- * shortcut: counts the launcher pid only, like the status report; a server behind npx, uvx or a
- * Windows cmd.exe shim runs as a descendant and is not counted. Upgrade to a process-tree sum
- * (POSIX group, Windows parent pids) when the limit must cover those launches.
+ * starts a fresh process, and requests in flight fail with the reason. A child counts its whole
+ * process tree, so a server behind npx, uvx or a Windows cmd.exe shim is measured, not only the
+ * launcher.
  */
 export class HubMemoryWatch {
   readonly limitBytes: number;
@@ -40,6 +54,7 @@ export class HubMemoryWatch {
     this.limitBytes = options.memoryLimitBytes ?? MEMORY_LIMIT_BYTES;
   }
 
+  /** The last sampled size of the process tree led by `pid`. */
   rssOf(pid: number | undefined): number | null {
     return pid === undefined ? null : (this.sizes.get(pid) ?? null);
   }
@@ -81,7 +96,7 @@ export class HubMemoryWatch {
   }
 
   private async sample(): Promise<void> {
-    const read = this.options.readRss ?? readRssBytes;
+    const read = this.options.readRss ?? readTreeRssBytes;
     const sizes = await read(this.pids()).catch(() => new Map<number, number>());
     if (this.closed) return;
     this.sizes = sizes;
@@ -108,40 +123,114 @@ export class HubMemoryWatch {
   }
 }
 
-/** One bounded OS query for resident memory of the given pids. Failures yield an empty map. */
-export function readRssBytes(pids: number[]): Promise<Map<number, number>> {
+/**
+ * Resident bytes of each root process plus every process below it: children by parent pid and,
+ * on POSIX, members of the root's own process group, which keeps processes the launcher
+ * orphaned. A root missing from the table has no reading.
+ */
+export function treeRssBytes(
+  roots: readonly number[],
+  rows: readonly ProcessRow[],
+): Map<number, number> {
+  const byPid = new Map(rows.map((row) => [row.pid, row]));
+  const children = new Map<number, ProcessRow[]>();
+  const groups = new Map<number, ProcessRow[]>();
+  const add = (map: Map<number, ProcessRow[]>, key: number, row: ProcessRow) => {
+    const list = map.get(key);
+    if (list) list.push(row);
+    else map.set(key, [row]);
+  };
+  for (const row of rows) {
+    const parent = byPid.get(row.parent);
+    // A parent that started after its child is a later process that reused the parent's pid.
+    const reused =
+      parent?.started !== undefined && row.started !== undefined && parent.started > row.started;
+    if (parent && row.parent !== row.pid && !reused) add(children, row.parent, row);
+    if (row.group !== undefined && row.group !== row.pid) add(groups, row.group, row);
+  }
   const sizes = new Map<number, number>();
-  if (!pids.length) return Promise.resolve(sizes);
-  const win = process.platform === "win32";
-  const [command, args] = win
-    ? ["tasklist", ["/FO", "CSV", "/NH"]]
-    : ["ps", ["-o", "pid=,rss=", "-p", pids.join(",")]];
-  return new Promise((resolve) => {
+  for (const root of roots) {
+    const top = byPid.get(root);
+    if (!top) continue;
+    const seen = new Set([root]);
+    const queue = [top];
+    let total = 0;
+    for (let row = queue.pop(); row; row = queue.pop()) {
+      total += row.bytes;
+      const below = children.get(row.pid) ?? [];
+      for (const next of row === top ? [...below, ...(groups.get(root) ?? [])] : below) {
+        if (seen.has(next.pid)) continue;
+        seen.add(next.pid);
+        queue.push(next);
+      }
+    }
+    sizes.set(root, total);
+  }
+  return sizes;
+}
+
+/** `pid,parent pid,working set bytes,creation ticks` lines from the Windows query. */
+export function parseWindowsProcessTable(stdout: string): ProcessRow[] {
+  return stdout.split(/\r?\n/).flatMap((line) => {
+    const fields = line.trim().split(",");
+    if (fields.length !== 4) return [];
+    const [pid, parent, bytes] = fields.slice(0, 3).map((field) => (field ? Number(field) : NaN));
+    if (![pid, parent, bytes].every(Number.isSafeInteger)) return [];
+    const started = fields[3] ? Number(fields[3]) : NaN;
+    return [{ pid, parent, bytes, ...(Number.isFinite(started) ? { started } : {}) }];
+  });
+}
+
+/** `ps -A -o pid=,ppid=,pgid=,rss=` lines; rss is in kilobytes. */
+export function parsePsProcessTable(stdout: string): ProcessRow[] {
+  return stdout.split(/\r?\n/).flatMap((line) => {
+    const fields = line.trim().split(/\s+/);
+    if (fields.length !== 4) return [];
+    const [pid, parent, group, kilobytes] = fields.map(Number);
+    if (![pid, parent, group, kilobytes].every(Number.isSafeInteger)) return [];
+    return [{ pid, parent, group, bytes: kilobytes * 1024 }];
+  });
+}
+
+// CimCmdlets is imported by path: autoloading it can rescan every installed module (windows.ts).
+const WINDOWS_PROCESS_TABLE = `$ProgressPreference='SilentlyContinue'
+Import-Module -Name "$PSHOME\\Modules\\CimCmdlets"
+foreach ($p in Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize,CreationDate) {
+  $started = if ($p.CreationDate) { $p.CreationDate.ToUniversalTime().Ticks } else { '' }
+  "$($p.ProcessId),$($p.ParentProcessId),$($p.WorkingSetSize),$started"
+}`;
+
+/** One bounded query for every process: its pid, parent, size and (POSIX) group. */
+export function readProcessTable(platform = process.platform): Promise<ProcessRow[]> {
+  const win = platform === "win32";
+  const [command, args, env] = win
+    ? [powershell(), powershellArgs(WINDOWS_PROCESS_TABLE), powershellEnvironment()]
+    : ["ps", ["-A", "-o", "pid=,ppid=,pgid=,rss="], process.env];
+  return new Promise((resolve, reject) => {
     execFile(
       command,
       args,
       {
+        env,
         windowsHide: true,
         timeout: SAMPLE_DEADLINE_MS,
         encoding: "utf8",
         maxBuffer: 8 * 1024 * 1024,
       },
       (error, stdout) => {
-        if (error) return resolve(sizes);
-        const wanted = new Set(pids);
-        for (const line of stdout.split(/\r?\n/)) {
-          if (win) {
-            const fields = line.split('","').map((field) => field.replace(/^"|"$/g, ""));
-            const pid = Number(fields[1]);
-            const kilobytes = Number(String(fields[4] ?? "").replace(/[^0-9]/g, ""));
-            if (wanted.has(pid) && Number.isFinite(kilobytes)) sizes.set(pid, kilobytes * 1024);
-          } else {
-            const [pid, rss] = line.trim().split(/\s+/).map(Number);
-            if (wanted.has(pid) && Number.isFinite(rss)) sizes.set(pid, rss * 1024);
-          }
-        }
-        resolve(sizes);
+        if (error) reject(error);
+        else resolve(win ? parseWindowsProcessTable(stdout) : parsePsProcessTable(stdout));
       },
     );
   });
+}
+
+/** Tree sizes for the given launcher pids from one process-table read. A failed read yields an
+ * empty map, which the watch treats as no reading. */
+export async function readTreeRssBytes(
+  pids: number[],
+  readTable: () => Promise<ProcessRow[]> = readProcessTable,
+): Promise<Map<number, number>> {
+  if (!pids.length) return new Map();
+  return treeRssBytes(pids, await readTable().catch(() => []));
 }

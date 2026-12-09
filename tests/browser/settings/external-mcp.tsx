@@ -45,6 +45,14 @@ let consents = new URLSearchParams(location.search).has("consent")
     ]
   : [];
 const oauthClients: object[] = [];
+// `?remote=on`: remote MCP access starts on; `?tunnel`: a public Host tunnel is live.
+const query = new URLSearchParams(location.search);
+let remoteEnabled = query.get("remote") === "on";
+const remoteStatus = () => ({
+  enabled: remoteEnabled,
+  urls:
+    remoteEnabled && query.has("tunnel") ? ["https://remote-fixture.trycloudflare.com/mcp"] : [],
+});
 let creates = 0;
 let revokes = 0;
 mockWindows("main");
@@ -102,6 +110,12 @@ mockIPC(
         });
       }
       return { status: decision.approve ? "approved" : "denied" };
+    }
+    if (args.method === "mcp.remote.status") return remoteStatus();
+    if (args.method === "mcp.remote.set") {
+      document.body.dataset.remoteSet = JSON.stringify(args.params);
+      remoteEnabled = (args.params as { enabled: boolean }).enabled;
+      return remoteStatus();
     }
     if (args.method === "mcp.hub.loading.get")
       return { policy: loading, corrupt: false, servers: ["github", "playwright", "filesystem"] };
