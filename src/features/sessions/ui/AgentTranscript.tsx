@@ -850,9 +850,9 @@ function AgentTranscriptComponent({
               const turnNumber = index + 1;
               const isLastTurn = turnNumber === turns.length;
               const settled = !(busy && index >= runStart);
-              const continuedBySteer = isContinuedBySteer(turns, index, managed);
+              const continuedBySteer = isContinuedBySteer(turns, index);
               const runReceipt =
-                settled && !continuedBySteer ? steeredRunOwner(turns, index, managed) : undefined;
+                settled && !continuedBySteer ? steeredRunOwner(turns, index) : undefined;
               const live = visible && !settled && !preparingHandoff;
               // One turn shows the run's status: the run's first, where its clock already is, or
               // the last while the dock owns the clock.
@@ -3196,11 +3196,10 @@ function runStartIndex(turns: Block[][]): number {
 }
 
 /** True when the immediately following turn steers the same run, so the run's receipt moves there. */
-function isContinuedBySteer(turns: Block[][], index: number, managed: boolean): boolean {
-  const current = turnUserBlock(turns[index], managed);
-  if (!current) return false;
-  const nextContinuation = turnUserBlock(turns[index + 1] ?? [], managed)?.continuationOf;
+function isContinuedBySteer(turns: Block[][], index: number): boolean {
+  const nextContinuation = turns[index + 1]?.[0]?.continuationOf;
   if (!nextContinuation) return false;
+  const current = turns[index][0];
   return (
     nextContinuation === current.id ||
     (!!current.continuationOf && nextContinuation === current.continuationOf)
@@ -3208,14 +3207,14 @@ function isContinuedBySteer(turns: Block[][], index: number, managed: boolean): 
 }
 
 /** The prompt that owns a steered run, resolved along `continuationOf` links. */
-function steeredRunOwner(turns: Block[][], index: number, managed: boolean): Block | undefined {
-  let ownerId = turnUserBlock(turns[index], managed)?.continuationOf;
+function steeredRunOwner(turns: Block[][], index: number): Block | undefined {
+  let ownerId = turns[index][0]?.continuationOf;
   if (!ownerId) return undefined;
   for (let i = index - 1; i >= 0; i--) {
-    const user = turnUserBlock(turns[i], managed);
-    if (user?.id !== ownerId) continue;
-    if (!user.continuationOf) return user;
-    ownerId = user.continuationOf;
+    const first = turns[i][0];
+    if (first?.id !== ownerId) continue;
+    if (!first.continuationOf) return first;
+    ownerId = first.continuationOf;
   }
   return undefined;
 }
