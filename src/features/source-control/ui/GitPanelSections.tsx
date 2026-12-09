@@ -49,7 +49,10 @@ export function GitPanelSections({
   paneRef: RefObject<HTMLDivElement | null>;
   /** Lets the user choose which repository of an overview these sections show. */
   repositories?: SectionRepositoryChoice;
-  /** The checked-out branch with a remote; its open pull request shows above the graph. */
+  /**
+   * The checked-out branch with a remote; its open pull request shows above the graph.
+   * An overview leaves it out and reads the chosen repository's branch itself.
+   */
   pullRequestBranch?: string;
 }) {
   useLocale();
@@ -74,6 +77,9 @@ export function GitPanelSections({
 
   // Overview rows can include folders that only contain child repositories.
   if (repositories && (!index || index.repository === false)) return null;
+  // An overview names no branch; the chosen repository's own index does.
+  const prBranch =
+    pullRequestBranch ?? (repositories && index?.remote ? (index.branch ?? undefined) : undefined);
 
   return (
     <>
@@ -103,8 +109,8 @@ export function GitPanelSections({
           onOpenCommit={onOpenCommit}
         />
       ) : null}
-      {shown.pullRequest && pullRequestBranch ? (
-        <BranchPullRequest cwd={cwd} branch={pullRequestBranch} enabled={enabled} />
+      {shown.pullRequest && prBranch ? (
+        <BranchPullRequest cwd={cwd} branch={prBranch} enabled={enabled} />
       ) : null}
       {shown.graph && graphExpanded ? (
         <GraphResizeSash
