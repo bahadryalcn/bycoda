@@ -1115,21 +1115,6 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-async function choose(panel: Locator, label: string, option: string | RegExp) {
-  const scope =
-    label === "Repository"
-      ? panel.getByRole("button", { name: "Repository", exact: true }).locator("..")
-      : panel;
-  await scope.getByRole("button", { name: new RegExp(`^${label}:`) }).click();
-  await panel
-    .page()
-    .getByRole(
-      "option",
-      typeof option === "string" ? { name: option, exact: true } : { name: option },
-    )
-    .click();
-}
-
 // The sidebar header is the only worktree selector; Changes shows only the active worktree.
 async function chooseHeaderWorktree(page: Page, option: string) {
   await page.getByRole("button", { name: "Switch worktree", exact: true }).click();
