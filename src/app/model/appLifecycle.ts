@@ -29,6 +29,8 @@ import {
 import { remoteSessionProjectKey } from "../../features/connections/model/sessionMachineTarget";
 import { parseRemotePath } from "../../features/connections/model/remoteProjects";
 import { remoteSessionFor } from "../../features/connections/model/connections";
+import { subscribeLocalHost } from "../../features/connections/model/localHostState";
+import { isTransientTransportError } from "../../features/connections/model/remoteFailure";
 import { killPty } from "../../platform/tauri/pty";
 import {
   projectTerminalFileIds,
@@ -104,6 +106,26 @@ let snapshotReadFailed = false;
 let blankWorkspaceAccepted = false;
 const SNAPSHOT_READ_ATTEMPTS = 3;
 const SNAPSHOT_READ_RETRY_MS = 300;
+const BOOT_LOCAL_HOST_RETRY_DELAYS_MS = [500, 1_000, 2_000];
+
+function isTransientBootHostError(error: unknown): boolean {
+  if (isTransientTransportError(error)) return true;
+  const text = error instanceof Error ? error.message : String(error ?? "");
+  return text.includes("This computer's Host is unavailable.");
+}
+
+async function listDeletedSessionIdsForBoot(sessionIds: string[]): Promise<string[]> {
+  if (!sessionIds.length) return [];
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await listDeletedSessionIds(sessionIds);
+    } catch (error) {
+      const delay = BOOT_LOCAL_HOST_RETRY_DELAYS_MS[attempt];
+      if (delay === undefined || !isTransientBootHostError(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
 
 /** True while the workspace snapshot must not be written because its boot read failed. */
 export function workspaceSnapshotWriteBlocked(): boolean {
@@ -585,7 +607,7 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
   for (const stub of savedRecovery?.workspace.sessions ?? []) deletionCandidates.add(stub.id);
   let deleted: Set<string>;
   try {
-    deleted = new Set(await listDeletedSessionIds([...deletionCandidates]));
+    deleted = new Set(await listDeletedSessionIdsForBoot([...deletionCandidates]));
   } catch (error) {
     // Unknown deletion status cannot authorize recreating saved layout shells.
     snapshotReadFailed = true;
@@ -593,6 +615,7 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
     showBootRestoreNotice({
       canRead: () => canReadWorkspaceSnapshot([...deletionCandidates]),
       startFresh: acceptBlankWorkspace,
+      subscribeRecovery: subscribeLocalHost,
     });
     return null;
   }

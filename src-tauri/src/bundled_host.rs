@@ -186,6 +186,27 @@ fn plan(
     }
 }
 
+/// A stopped, already-current service Host usually only needs its OS service
+/// started (for example when the desktop opens right after OS boot before the
+/// login task has fired). Try starting the existing service before running a
+/// full reinstall/repair pass.
+fn should_try_service_start_before_repair(
+    decision: &Plan,
+    app_mode: bool,
+    owner: OwnerState,
+    installed: Option<&str>,
+    bundled: &str,
+    has_runtime: bool,
+    smoke_active: bool,
+) -> bool {
+    *decision == Plan::Repair
+        && !app_mode
+        && owner == OwnerState::Stopped
+        && installed == Some(bundled)
+        && has_runtime
+        && !smoke_active
+}
+
 /// The recorded host state and its private lifecycle status response, when the
 /// host recorded in `running.json` answers on loopback.
 pub(crate) fn lifecycle_status(base: &Path) -> Option<(serde_json::Value, serde_json::Value)> {
@@ -1038,6 +1059,15 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
             }
             let upgrade = decision == Plan::Upgrade;
             let repair = decision == Plan::Repair;
+            let fast_service_start = should_try_service_start_before_repair(
+                &decision,
+                app_mode,
+                owner,
+                installed.as_deref(),
+                &bundled,
+                base.join("runtime-path").is_file(),
+                crate::package_smoke::active(),
+            );
             // An interrupted same-version install may contain the old CLI.
             // Select the verified bundled package for repair, without
             // downgrading a newer installed release. Bootstrap reuses intact
@@ -1045,11 +1075,25 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
             let replace = upgrade
                 || (repair && installed.as_deref() == Some(bundled.as_str()))
                 || (app_mode && installed.is_none() && base.join("runtime-path").is_file());
-            log::info!(
-                "bundled host: installer start action={decision:?} replace={replace} repair={repair} installed={installed:?} bundled={bundled}"
-            );
             let port = running_port(&base);
             let result = (|| -> Result<Option<&str>, String> {
+                if fast_service_start {
+                    log::info!(
+                        "bundled host: attempting service start before repair installed={installed:?} bundled={bundled}"
+                    );
+                    if crate::local_host::start_service()
+                        && host_healthy_within(&base, Duration::from_secs(15))
+                    {
+                        log::info!("bundled host: started stopped service without reinstall");
+                        return Ok(None);
+                    }
+                    log::info!(
+                        "bundled host: service start did not restore a healthy host; falling back to repair"
+                    );
+                }
+                log::info!(
+                    "bundled host: installer start action={decision:?} replace={replace} repair={repair} installed={installed:?} bundled={bundled}"
+                );
                 if owner != OwnerState::Stopped && (upgrade || repair) {
                     // Keep the install lock across both passes. The existing
                     // Host continues to serve requests during staging.
@@ -2102,5 +2146,63 @@ mod tests {
         drop(first);
         assert!(InstallLock::acquire(&base).is_some());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn tries_fast_service_start_only_for_stopped_same_version_service_repair() {
+        assert!(should_try_service_start_before_repair(
+            &Plan::Repair,
+            false,
+            OwnerState::Stopped,
+            Some("0.7.55"),
+            "0.7.55",
+            true,
+            false,
+        ));
+        assert!(!should_try_service_start_before_repair(
+            &Plan::Upgrade,
+            false,
+            OwnerState::Stopped,
+            Some("0.7.54"),
+            "0.7.55",
+            true,
+            false,
+        ));
+        assert!(!should_try_service_start_before_repair(
+            &Plan::Repair,
+            true,
+            OwnerState::Stopped,
+            Some("0.7.55"),
+            "0.7.55",
+            true,
+            false,
+        ));
+        assert!(!should_try_service_start_before_repair(
+            &Plan::Repair,
+            false,
+            OwnerState::Unknown,
+            Some("0.7.55"),
+            "0.7.55",
+            true,
+            false,
+        ));
+        assert!(!should_try_service_start_before_repair(
+            &Plan::Repair,
+            false,
+            OwnerState::Stopped,
+            Some("0.7.55"),
+            "0.7.55",
+            false,
+            false,
+        ));
+        assert!(!should_try_service_start_before_repair(
+            &Plan::Repair,
+            false,
+            OwnerState::Stopped,
+            Some("0.7.55"),
+            "0.7.55",
+            true,
+            true,
+        ));
     }
 }
