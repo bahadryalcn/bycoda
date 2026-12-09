@@ -4,18 +4,19 @@ import { describe, expect, it } from "vitest";
 import { ProjectMascot } from "./ProjectMascot";
 
 describe("project icon renderer", () => {
-  it("renders a unique WCAG-readable monogram automatically when no explicit sigil is set", () => {
+  it("renders a vivid solid-color uppercase monogram automatically when no explicit sigil is set", () => {
     const html = renderToStaticMarkup(createElement(ProjectMascot, { project: "pf-api" }));
     expect(html).toContain('data-project-monogram="PA"');
     expect(html).toContain('data-project-icon="monogram:PA"');
     expect(html).toContain("<text");
-    expect(html).toContain("clipPath");
+    expect(html).toContain("PA</text>");
     expect(html).not.toContain("<use");
+    expect(html).not.toContain("linearGradient");
     expect(html).not.toContain("bycoda-sigil-active");
   });
 
-  it("keeps explicit color overrides and separate SVG clip references on monograms", () => {
-    const html = renderToStaticMarkup(
+  it("keeps explicit color overrides on monograms and separate SVG clip references on sigils", () => {
+    const monograms = renderToStaticMarkup(
       createElement(
         "div",
         null,
@@ -23,11 +24,20 @@ describe("project icon renderer", () => {
         createElement(ProjectMascot, { project: "two", color: "#654321" }),
       ),
     );
-    expect(html).toContain('data-project-color="#123456"');
-    expect(html).toContain('data-project-color="#654321"');
-    const ids = [...html.matchAll(/<clipPath id="([^"]+)"/g)].map((match) => match[1]);
+    expect(monograms).toContain('data-project-color="#123456"');
+    expect(monograms).toContain('data-project-color="#654321"');
+
+    const sigils = renderToStaticMarkup(
+      createElement(
+        "div",
+        null,
+        createElement(ProjectMascot, { project: "one", name: "weave" }),
+        createElement(ProjectMascot, { project: "two", name: "orbit" }),
+      ),
+    );
+    const ids = [...sigils.matchAll(/<clipPath id="([^"]+)"/g)].map((match) => match[1]);
     expect(new Set(ids).size).toBe(2);
-    for (const id of ids) expect(html).toContain(`url(#${id})`);
+    for (const id of ids) expect(sigils).toContain(`url(#${id})`);
   });
 
   it("reuses the code glyph artwork when an explicit sigil name or sigil variant is passed", () => {

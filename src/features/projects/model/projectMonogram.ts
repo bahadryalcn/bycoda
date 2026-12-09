@@ -1,17 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { projectKey, projectName } from "../../../shared/lib/paths";
-import {
-  loadTabGroupLabels,
-  resolveTabGroupLabel,
-  subscribeTabGroupLabels,
-} from "../../workspace/public/tabGroups";
+import { loadTabGroupLabels, resolveTabGroupLabel } from "../../workspace/public/tabGroups";
 import { loadProjectGroups } from "./projectGroups";
-import { knownProjectPaths, subscribeProjectPathsChanged } from "./recents";
+import { knownProjectPaths } from "./recents";
 
 export const MONOGRAM_GRID = 22;
-
-export type MonogramSurfaceMode = "deep" | "bright" | "framed";
-export type MonogramPatternKind = 0 | 1 | 2 | 3;
 
 export type ProjectMonogram = {
   /** Normalized lookup seed. */
@@ -26,31 +19,17 @@ export type ProjectMonogram = {
   shapeIndex: number;
   /** SVG path string for the outer frame on the 22x22 canvas. */
   shapePath: string;
-  /** Subtle internal graphic accent clipped to `shapePath`. */
-  pattern: MonogramPatternKind;
-  /** Surface contrast mode from the A+B combined system. */
-  mode: MonogramSurfaceMode;
   /** Primary hue angle in degrees (0..359). */
   hue: number;
-  /** Gradient start color for the fill. */
-  bgStart: string;
-  /** Gradient end color for the fill. */
-  bgEnd: string;
-  /** Outer frame stroke color. */
-  borderColor: string;
-  /** Outer frame stroke opacity. */
-  borderOpacity: number;
-  /** Outer frame stroke width. */
-  borderWidth: number;
-  /** Subtle internal accent fill/stroke color. */
-  accentColor: string;
-  /** Subtle internal accent opacity. */
-  accentOpacity: number;
-  /** First character ink color (WCAG AAA >= 7:1 against fill). */
-  inkPrimary: string;
-  /** Second character ink color (WCAG AAA >= 7:1 against fill). */
-  inkSecondary: string;
-  /** Verified minimum WCAG 2.1 contrast ratio across both characters. */
+  /** Solid vivid single-color background fill (WCAG-readable against pure white ink). */
+  fill: string;
+  /** Pure white text ink color. */
+  ink: string;
+  /** Font size on the 22x22 canvas, scaled to character widths and silhouette tightness so text never crowds edges. */
+  fontSize: number;
+  /** Letter spacing on the 22x22 canvas. */
+  letterSpacing: string;
+  /** Verified WCAG 2.1 contrast ratio between `fill` and `ink`. */
   contrastRatio: number;
 };
 
@@ -76,9 +55,29 @@ export const MONOGRAM_SILHOUETTES = [
   "M4.2 0.6 H17.8 A3.6 3.6 0 0 1 21.4 4.2 V17.8 A3.6 3.6 0 0 1 17.8 21.4 H7.2 L0.6 14.8 V4.2 A3.6 3.6 0 0 1 4.2 0.6 Z",
 ] as const;
 
-const SURFACE_MODES: readonly MonogramSurfaceMode[] = ["deep", "bright", "framed"];
+/** Twelve curated vivid single-color hues — zero washed-out pastels, all crisp against pure white ink. */
+const SOLID_PALETTE: readonly Hsl[] = [
+  [218, 82, 42], // Cobalt blue
+  [152, 78, 30], // Emerald green
+  [348, 80, 43], // Crimson rose
+  [262, 76, 48], // Royal violet
+  [196, 84, 34], // Ocean cyan
+  [16, 84, 42], // Vermilion orange
+  [292, 70, 42], // Orchid purple
+  [174, 82, 29], // Deep teal
+  [32, 86, 37], // Warm amber-copper
+  [238, 76, 50], // Indigo
+  [326, 76, 42], // Magenta berry
+  [92, 68, 30], // Forest moss
+];
+
 const FALLBACK_SUFFIXES = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const WHITE_HSL: Hsl = [0, 0, 100];
+/** Circle, octagon and arch dome have tighter corner diagonal clearance than squircle/leaf. */
+const TIGHT_SHAPES = new Set([1, 3, 6]);
+const EXTRA_WIDE_CHARS = new Set(["M", "W"]);
+const WIDE_CHARS = new Set(["G", "O", "Q", "D", "H", "N", "U", "K", "A", "B", "R"]);
+const NARROW_CHARS = new Set(["I", "J", "L", "1", "F", "T"]);
 
 function fnv1a(input: string): number {
   let hash = 2166136261;
@@ -87,11 +86,6 @@ function fnv1a(input: string): number {
     hash = Math.imul(hash, 16777619);
   }
   return hash >>> 0;
-}
-
-function circularHueDistance(a: number, b: number): number {
-  const diff = Math.abs(a - b) % 360;
-  return diff > 180 ? 360 - diff : diff;
 }
 
 function hslToRgb([hue, saturation, lightness]: Hsl): readonly [number, number, number] {
@@ -209,105 +203,48 @@ function monogramCandidates(name: string): readonly [string, string][] {
   return candidates;
 }
 
-function buildContrastColors(hue: number, mode: MonogramSurfaceMode) {
-  const hue2 = (hue + 34) % 360;
-  if (mode === "deep") {
-    let bgL = 34;
-    const ink: Hsl = [hue, 20, 99];
-    let ink2L = 88;
-    while (
-      bgL > 14 &&
-      (hslContrastRatio([hue, 76, bgL], ink) < 7.5 ||
-        hslContrastRatio([hue, 76, bgL], [hue2, 85, ink2L]) < 7.0)
-    ) {
-      bgL -= 2;
-      ink2L = Math.min(96, ink2L + 1);
-    }
-    const bg: Hsl = [hue, 76, bgL];
-    const bg2: Hsl = [hue2, 78, Math.max(11, bgL - 8)];
-    const border: Hsl = [hue, 84, Math.min(72, bgL + 26)];
-    const ink2: Hsl = [hue2, 85, ink2L];
-    return {
-      bgStart: formatHsl(bg),
-      bgEnd: formatHsl(bg2),
-      borderColor: formatHsl(border),
-      borderOpacity: 0.5,
-      borderWidth: 0.95,
-      accentColor: formatHsl(border),
-      accentOpacity: 0.2,
-      inkPrimary: formatHsl(ink),
-      inkSecondary: formatHsl(ink2),
-      contrastRatio: Math.min(
-        hslContrastRatio(bg, ink),
-        hslContrastRatio(bg, ink2),
-        hslContrastRatio(bg2, ink),
-        hslContrastRatio(bg2, ink2),
-      ),
-    };
-  }
+function charWidthWeight(char: string): number {
+  if (EXTRA_WIDE_CHARS.has(char)) return 1.35;
+  if (WIDE_CHARS.has(char)) return 1.08;
+  if (NARROW_CHARS.has(char)) return 0.78;
+  return 1.0;
+}
 
-  if (mode === "bright") {
-    let bgL = 80;
-    const ink: Hsl = [hue, 68, 10];
-    let ink2L = 18;
-    while (
-      bgL < 92 &&
-      (hslContrastRatio([hue, 80, bgL], ink) < 7.5 ||
-        hslContrastRatio([hue, 80, bgL], [hue2, 75, ink2L]) < 7.0 ||
-        hslContrastRatio([hue2, 76, Math.max(68, bgL - 8)], [hue2, 75, ink2L]) < 7.0)
-    ) {
-      bgL += 2;
-      ink2L = Math.max(9, ink2L - 1);
-    }
-    const bg: Hsl = [hue, 80, bgL];
-    const bg2: Hsl = [hue2, 76, Math.max(68, bgL - 8)];
-    const border: Hsl = [hue, 72, Math.max(44, bgL - 24)];
-    const ink2: Hsl = [hue2, 75, ink2L];
-    return {
-      bgStart: formatHsl(bg),
-      bgEnd: formatHsl(bg2),
-      borderColor: formatHsl(border),
-      borderOpacity: 0.55,
-      borderWidth: 0.95,
-      accentColor: formatHsl(WHITE_HSL),
-      accentOpacity: 0.34,
-      inkPrimary: formatHsl(ink),
-      inkSecondary: formatHsl(ink2),
-      contrastRatio: Math.min(
-        hslContrastRatio(bg, ink),
-        hslContrastRatio(bg, ink2),
-        hslContrastRatio(bg2, ink),
-        hslContrastRatio(bg2, ink2),
-      ),
-    };
+/** Width- and shape-aware font sizing so bold uppercase initials never brush or overflow the frame. */
+function computeTextMetrics(
+  firstChar: string,
+  secondChar: string,
+  shapeIndex: number,
+): { fontSize: number; letterSpacing: string } {
+  const tight = TIGHT_SHAPES.has(shapeIndex);
+  if (!secondChar) {
+    return { fontSize: tight ? 12.6 : 13.4, letterSpacing: "0" };
   }
+  const totalWidth = charWidthWeight(firstChar) + charWidthWeight(secondChar);
+  const targetSpan = tight ? 21.0 : 22.4;
+  const fontSize = Math.max(8.4, Math.min(11.4, Number((targetSpan / totalWidth).toFixed(1))));
+  const letterSpacing = totalWidth >= 2.3 ? "-0.7" : "-0.45";
+  return { fontSize, letterSpacing };
+}
 
-  // "framed": Deep dark-tinted interior + vivid colored silhouette frame + luminous duotone ink.
-  const bg: Hsl = [hue, 44, 14];
-  const bg2: Hsl = [hue2, 48, 10];
-  const border: Hsl = [hue, 84, 58];
-  const ink: Hsl = [hue, 18, 97];
-  let ink2L = 76;
-  while (ink2L < 94 && hslContrastRatio(bg, [hue, 90, ink2L]) < 7.2) {
-    ink2L += 2;
+/** Tune a solid fill color so pure white ink always satisfies WCAG AA+ (>= 5.2:1) without looking washed out. */
+function solidFillFor(base: Hsl): {
+  fill: string;
+  ink: string;
+  hue: number;
+  contrastRatio: number;
+} {
+  const [hue, saturation, startLightness] = base;
+  let lightness = startLightness;
+  while (lightness > 20 && hslContrastRatio([hue, saturation, lightness], WHITE_HSL) < 5.2) {
+    lightness -= 2;
   }
-  const ink2: Hsl = [hue, 90, ink2L];
+  const finalHsl: Hsl = [hue, saturation, lightness];
   return {
-    bgStart: formatHsl(bg),
-    bgEnd: formatHsl(bg2),
-    borderColor: formatHsl(border),
-    borderOpacity: 0.92,
-    borderWidth: 1.55,
-    accentColor: formatHsl(border),
-    accentOpacity: 0.16,
-    inkPrimary: formatHsl(ink),
-    inkSecondary: formatHsl(ink2),
-    contrastRatio: Math.min(
-      hslContrastRatio(bg, ink),
-      hslContrastRatio(bg, ink2),
-      hslContrastRatio(bg2, ink),
-      hslContrastRatio(bg2, ink2),
-    ),
+    fill: formatHsl(finalHsl),
+    ink: formatHsl(WHITE_HSL),
+    hue: ((Math.round(hue) % 360) + 360) % 360,
+    contrastRatio: hslContrastRatio(finalHsl, WHITE_HSL),
   };
 }
 
@@ -315,12 +252,11 @@ function buildMonogram(
   seed: string,
   firstChar: string,
   secondUpper: string,
-  hue: number,
+  colorHsl: Hsl,
   shapeIndex: number,
-  mode: MonogramSurfaceMode,
-  pattern: MonogramPatternKind,
 ): ProjectMonogram {
-  const colors = buildContrastColors(hue, mode);
+  const { fill, ink, hue, contrastRatio } = solidFillFor(colorHsl);
+  const { fontSize, letterSpacing } = computeTextMetrics(firstChar, secondUpper, shapeIndex);
   return {
     seed,
     code: `${firstChar}${secondUpper}`,
@@ -328,10 +264,12 @@ function buildMonogram(
     secondChar: secondUpper,
     shapeIndex,
     shapePath: MONOGRAM_SILHOUETTES[shapeIndex],
-    pattern,
-    mode,
     hue,
-    ...colors,
+    fill,
+    ink,
+    fontSize,
+    letterSpacing,
+    contrastRatio,
   };
 }
 
@@ -339,17 +277,19 @@ function normalizeSeed(name: string): string {
   return name.trim().toLowerCase() || "project";
 }
 
-/**
- * Assign collision-free, WCAG AAA (>= 7:1) monograms across a list of project or group names.
- * No two distinct names receive the same letter code, hue slot, or adjacent silhouette.
- */
-export function assignProjectMonograms(
-  names: readonly string[],
-): ReadonlyMap<string, ProjectMonogram> {
+type BaseAssignment = {
+  seed: string;
+  firstChar: string;
+  secondChar: string;
+  paletteIndex: number;
+  shapeIndex: number;
+};
+
+function assignBaseSlots(names: readonly string[]): ReadonlyMap<string, BaseAssignment> {
   const usedCodes = new Set<string>();
-  const usedHues: number[] = [];
+  const usedPalette = new Set<number>();
   const usedShapes: number[] = [];
-  const assigned = new Map<string, ProjectMonogram>();
+  const assigned = new Map<string, BaseAssignment>();
 
   for (const raw of names) {
     const seed = normalizeSeed(raw);
@@ -370,31 +310,19 @@ export function assignProjectMonograms(
     }
     usedCodes.add(`${chosen[0]}${chosen[1]}`);
 
-    const preferredHue = (hash >>> 5) % 360;
-    let hue = preferredHue;
-    if (usedHues.length > 0) {
-      const minPreferred = Math.min(
-        ...usedHues.map((existing) => circularHueDistance(preferredHue, existing)),
-      );
-      if (minPreferred < 26) {
-        let bestHue = preferredHue;
-        let bestDist = -1;
-        for (let step = 0; step < 36; step++) {
-          const candidate = (preferredHue + step * 10) % 360;
-          const dist = Math.min(
-            ...usedHues.map((existing) => circularHueDistance(candidate, existing)),
-          );
-          if (dist > bestDist) {
-            bestDist = dist;
-            bestHue = candidate;
-          }
+    let paletteIndex = hash % SOLID_PALETTE.length;
+    if (usedPalette.size < SOLID_PALETTE.length) {
+      for (let step = 0; step < SOLID_PALETTE.length; step++) {
+        const candidate = (paletteIndex + step * 5) % SOLID_PALETTE.length;
+        if (!usedPalette.has(candidate)) {
+          paletteIndex = candidate;
+          break;
         }
-        hue = bestHue;
       }
     }
-    usedHues.push(hue);
+    usedPalette.add(paletteIndex);
 
-    let shapeIndex = hash % MONOGRAM_SILHOUETTES.length;
+    let shapeIndex = (hash >>> 4) % MONOGRAM_SILHOUETTES.length;
     const recentShapes = usedShapes.slice(-5);
     if (recentShapes.includes(shapeIndex)) {
       for (let offset = 1; offset < MONOGRAM_SILHOUETTES.length; offset++) {
@@ -407,21 +335,44 @@ export function assignProjectMonograms(
     }
     usedShapes.push(shapeIndex);
 
-    const mode = SURFACE_MODES[assigned.size % SURFACE_MODES.length];
-    const pattern = ((hash >>> 13) % 4) as MonogramPatternKind;
-    assigned.set(seed, buildMonogram(seed, chosen[0], chosen[1], hue, shapeIndex, mode, pattern));
+    assigned.set(seed, {
+      seed,
+      firstChar: chosen[0],
+      secondChar: chosen[1],
+      paletteIndex,
+      shapeIndex,
+    });
   }
 
   return assigned;
 }
 
-type PeerMonograms = {
-  key: string;
-  names: readonly string[];
-  assignments: ReadonlyMap<string, ProjectMonogram>;
-};
-const emptyPeers: PeerMonograms = { key: "", names: [], assignments: new Map() };
-let cachedPeers = emptyPeers;
+/**
+ * Assign collision-free, vivid solid-color monograms across a list of project or group names.
+ * No two distinct names receive the same letter code, palette color (within 12 slots), or adjacent silhouette.
+ */
+export function assignProjectMonograms(
+  names: readonly string[],
+): ReadonlyMap<string, ProjectMonogram> {
+  const slots = assignBaseSlots(names);
+  const out = new Map<string, ProjectMonogram>();
+  for (const [seed, slot] of slots) {
+    out.set(
+      seed,
+      buildMonogram(
+        slot.seed,
+        slot.firstChar,
+        slot.secondChar,
+        SOLID_PALETTE[slot.paletteIndex],
+        slot.shapeIndex,
+      ),
+    );
+  }
+  return out;
+}
+
+let cachedPeerKey = "";
+let cachedPeerSlots: ReadonlyMap<string, BaseAssignment> = new Map();
 
 function currentPeerNames(): string[] {
   const names: string[] = [];
@@ -442,21 +393,14 @@ function currentPeerNames(): string[] {
   return names;
 }
 
-function peerMonograms(): PeerMonograms {
-  const names = currentPeerNames();
-  const key = names.join("\0");
-  if (key !== cachedPeers.key)
-    cachedPeers = { key, names, assignments: assignProjectMonograms(names) };
-  return cachedPeers;
-}
-
-function subscribePeers(notify: () => void): () => void {
-  const stopPaths = subscribeProjectPathsChanged(notify);
-  const stopLabels = subscribeTabGroupLabels(notify);
-  return () => {
-    stopPaths();
-    stopLabels();
-  };
+function cachedPeerBaseSlots(): ReadonlyMap<string, BaseAssignment> {
+  const peers = currentPeerNames();
+  const key = peers.join("\0");
+  if (key !== cachedPeerKey) {
+    cachedPeerKey = key;
+    cachedPeerSlots = assignBaseSlots(peers);
+  }
+  return cachedPeerSlots;
 }
 
 const MONOGRAM_VARIANTS_KEY = "bycoda:project-monogram-variants";
@@ -486,7 +430,7 @@ export function getProjectMonogramVariant(name: string): number {
   return loadProjectMonogramVariants()[normalizeSeed(name)] ?? 0;
 }
 
-/** Cycle to the next distinct silhouette, surface mode, pattern, and hue for a project or group. */
+/** Cycle to the next distinct silhouette and vivid solid color for a project or group. */
 export function cycleProjectMonogramVariant(name: string): number {
   const seed = normalizeSeed(name);
   const current = loadProjectMonogramVariants();
@@ -513,56 +457,40 @@ export function subscribeProjectMonogramVariants(listener: () => void): () => vo
   };
 }
 
-export function useProjectMonogram(
-  name: string,
-  color?: string,
-  enabled = true,
-): ProjectMonogram | undefined {
+export function useProjectMonogramVariant(name: string): number {
   const seed = normalizeSeed(name);
-  const variant = useSyncExternalStore(
+  return useSyncExternalStore(
     subscribeProjectMonogramVariants,
     () => loadProjectMonogramVariants()[seed] ?? 0,
     () => 0,
   );
-  const peers = useSyncExternalStore(subscribePeers, peerMonograms, () => emptyPeers);
-  return enabled ? styleMonogram(baseMonogram(name, seed, peers), color, variant) : undefined;
-}
-
-function baseMonogram(name: string, seed: string, peers: PeerMonograms): ProjectMonogram {
-  return peers.assignments.get(seed) ?? assignProjectMonograms([...peers.names, name]).get(seed)!;
 }
 
 /**
  * Resolve one project or group monogram, avoiding collisions with all known projects and groups.
- * When `color` is explicitly provided, its hue anchors the palette while preserving WCAG >= 7:1.
- * When `variant` > 0 (or saved via `cycleProjectMonogramVariant`), shifts silhouette, surface mode,
- * internal accent, and hue to offer a fresh look on every click.
+ * When `color` is explicitly provided, its hue anchors the solid fill while keeping white ink readable.
+ * When `variant` > 0 (or saved via `cycleProjectMonogramVariant`), shifts silhouette and solid color.
  */
 export function resolveProjectMonogram(
   name: string,
   options?: { peers?: readonly string[]; color?: string | null; variant?: number },
 ): ProjectMonogram {
   const seed = normalizeSeed(name);
-  const base = options?.peers
-    ? assignProjectMonograms([...options.peers, name]).get(seed)!
-    : baseMonogram(name, seed, peerMonograms());
-  return styleMonogram(base, options?.color, options?.variant ?? getProjectMonogramVariant(seed));
-}
+  let slot: BaseAssignment;
+  if (options?.peers) {
+    slot = assignBaseSlots([...options.peers, name]).get(seed)!;
+  } else {
+    const hit = cachedPeerBaseSlots().get(seed);
+    slot = hit ?? assignBaseSlots([...currentPeerNames(), name]).get(seed)!;
+  }
 
-function styleMonogram(
-  base: ProjectMonogram,
-  color: string | null | undefined,
-  requestedVariant: number,
-): ProjectMonogram {
-  const variant = Math.max(0, Math.floor(requestedVariant));
-  const overrideHue = extractHueFromColor(color);
-  if (variant === 0 && (overrideHue === null || overrideHue === base.hue)) return base;
+  const variant = Math.max(0, Math.floor(options?.variant ?? getProjectMonogramVariant(seed)));
+  const shapeIndex = (slot.shapeIndex + variant) % MONOGRAM_SILHOUETTES.length;
+  const overrideHue = extractHueFromColor(options?.color);
+  const colorHsl: Hsl =
+    overrideHue !== null
+      ? [overrideHue, 78, 42]
+      : SOLID_PALETTE[(slot.paletteIndex + variant) % SOLID_PALETTE.length];
 
-  const shapeIndex = (base.shapeIndex + variant) % MONOGRAM_SILHOUETTES.length;
-  const modeIndex = (SURFACE_MODES.indexOf(base.mode) + variant) % SURFACE_MODES.length;
-  const mode = SURFACE_MODES[modeIndex];
-  const pattern = ((base.pattern + variant) % 4) as MonogramPatternKind;
-  const hue = overrideHue ?? (base.hue + variant * 137) % 360;
-  const secondUpper = base.code.slice(base.firstChar.length);
-  return buildMonogram(base.seed, base.firstChar, secondUpper, hue, shapeIndex, mode, pattern);
+  return buildMonogram(slot.seed, slot.firstChar, slot.secondChar, colorHsl, shapeIndex);
 }

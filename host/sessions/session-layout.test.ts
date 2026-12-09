@@ -29,6 +29,22 @@ describe("desktop session layout validation", () => {
     expect(color("hsl(0 100% 50%)")?.color).toBe("#ff0000");
     for (const bad of ["url(x)", 4, undefined]) expect(color(bad)).not.toHaveProperty("color");
   });
+  it("keeps a valid folder icon glyph and drops malformed icon payloads", () => {
+    const icon = (value: unknown) =>
+      parseSessionLayout({ ...layout, folders: [{ ...layout.folders[0], icon: value }] })
+        ?.folders[0];
+    expect(icon({ path: "M1 1H23V23H1Z", highlight: "#ffffff" })?.icon).toEqual({
+      path: "M1 1H23V23H1Z",
+      highlight: "#ffffff",
+    });
+    for (const bad of [
+      { path: "<script>", highlight: "#ffffff" },
+      { path: "M1 1H23Z", highlight: "not-a-color" },
+      "bug",
+    ]) {
+      expect(icon(bad)).not.toHaveProperty("icon");
+    }
+  });
   it("drops malformed or oversized optional layouts", () => {
     expect(parseSessionLayout({ ...layout, order: { loose: [42] } })).toBeUndefined();
     expect(

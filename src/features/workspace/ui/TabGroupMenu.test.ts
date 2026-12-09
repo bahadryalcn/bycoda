@@ -286,11 +286,11 @@ it("cycles the automatic project icon look when clicking Change without closing 
       "[data-project-icon-preview] svg[data-project-monogram]",
     )!;
   const beforeShape = icon().getAttribute("data-project-monogram-shape");
-  const beforeMode = icon().getAttribute("data-project-monogram-mode");
+  const beforeHue = icon().getAttribute("data-project-monogram-hue");
 
   act(() => button("Change").click());
 
   expect(icon().getAttribute("data-project-monogram-shape")).not.toBe(beforeShape);
-  expect(icon().getAttribute("data-project-monogram-mode")).not.toBe(beforeMode);
+  expect(icon().getAttribute("data-project-monogram-hue")).not.toBe(beforeHue);
   expect(onClose).not.toHaveBeenCalled();
 });

@@ -31,11 +31,11 @@ afterEach(() => {
 const choices = () => [
   ...container.querySelectorAll<HTMLButtonElement>('button[aria-label^="Project icon:"]'),
 ];
-it("shows all 32 choices and retains the selected icon", () => {
+it("shows all 100 choices and retains the selected icon", () => {
   expect(
     container.querySelector('svg[data-project-icon="shield"]')?.getAttribute("style"),
   ).toContain("#a855f7");
-  expect(choices()).toHaveLength(32);
+  expect(choices()).toHaveLength(100);
   expect(
     container.querySelector('[aria-label="Project icon: Security"]')?.getAttribute("aria-checked"),
   ).toBe("true");
@@ -61,7 +61,7 @@ it("filters categories without changing the persisted selection", () => {
     (option) => option.textContent?.trim() === "Creative",
   )!;
   act(() => creative.click());
-  expect(choices()).toHaveLength(4);
+  expect(choices()).toHaveLength(14);
   // There is no separate selected-name block; the selection is only marked on its own tile.
   expect(container.querySelector('[aria-label="Project icon: Security"]')).toBeNull();
   expect(onPick).not.toHaveBeenCalled();

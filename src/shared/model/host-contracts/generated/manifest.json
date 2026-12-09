@@ -47498,7 +47498,20 @@
                       "required": ["path", "highlight"],
                       "type": "object"
                     },
-                    "logo": { "type": "string" }
+                    "logo": { "type": "string" },
+                    "monogram": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "fill": { "type": "string" },
+                        "fontSize": { "type": "number" },
+                        "ink": { "type": "string" },
+                        "letterSpacing": { "type": "string" },
+                        "shapePath": { "type": "string" }
+                      },
+                      "required": ["code", "shapePath", "fill", "ink", "fontSize"],
+                      "type": "object"
+                    }
                   },
                   "type": "object"
                 },
@@ -47544,7 +47557,20 @@
                       "required": ["path", "highlight"],
                       "type": "object"
                     },
-                    "logo": { "type": "string" }
+                    "logo": { "type": "string" },
+                    "monogram": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "fill": { "type": "string" },
+                        "fontSize": { "type": "number" },
+                        "ink": { "type": "string" },
+                        "letterSpacing": { "type": "string" },
+                        "shapePath": { "type": "string" }
+                      },
+                      "required": ["code", "shapePath", "fill", "ink", "fontSize"],
+                      "type": "object"
+                    }
                   },
                   "type": "object"
                 },
@@ -47578,7 +47604,20 @@
                       "required": ["path", "highlight"],
                       "type": "object"
                     },
-                    "logo": { "type": "string" }
+                    "logo": { "type": "string" },
+                    "monogram": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": { "type": "string" },
+                        "fill": { "type": "string" },
+                        "fontSize": { "type": "number" },
+                        "ink": { "type": "string" },
+                        "letterSpacing": { "type": "string" },
+                        "shapePath": { "type": "string" }
+                      },
+                      "required": ["code", "shapePath", "fill", "ink", "fontSize"],
+                      "type": "object"
+                    }
                   },
                   "type": "object"
                 },
@@ -47597,6 +47636,15 @@
                         "properties": {
                           "collapsed": { "type": "boolean" },
                           "color": { "type": "string" },
+                          "icon": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "highlight": { "type": "string" },
+                              "path": { "type": "string" }
+                            },
+                            "required": ["path", "highlight"],
+                            "type": "object"
+                          },
                           "id": { "type": "string" },
                           "name": { "type": "string" },
                           "ordered": { "type": "boolean" },
@@ -47775,7 +47823,20 @@
                   "required": ["path", "highlight"],
                   "type": "object"
                 },
-                "logo": { "type": "string" }
+                "logo": { "type": "string" },
+                "monogram": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": { "type": "string" },
+                    "fill": { "type": "string" },
+                    "fontSize": { "type": "number" },
+                    "ink": { "type": "string" },
+                    "letterSpacing": { "type": "string" },
+                    "shapePath": { "type": "string" }
+                  },
+                  "required": ["code", "shapePath", "fill", "ink", "fontSize"],
+                  "type": "object"
+                }
               },
               "type": "object"
             },
@@ -47820,7 +47881,20 @@
                 "required": ["path", "highlight"],
                 "type": "object"
               },
-              "logo": { "type": "string" }
+              "logo": { "type": "string" },
+              "monogram": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": { "type": "string" },
+                  "fill": { "type": "string" },
+                  "fontSize": { "type": "number" },
+                  "ink": { "type": "string" },
+                  "letterSpacing": { "type": "string" },
+                  "shapePath": { "type": "string" }
+                },
+                "required": ["code", "shapePath", "fill", "ink", "fontSize"],
+                "type": "object"
+              }
             },
             "type": "object"
           },
@@ -114200,5 +114274,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "3402b4e4be7f5d2e18ee21556c6bb73b16884a3803c647d48ad0e29de83f4e97"
+  "schemaHash": "39fc24bc84ba035ba1098e1039e5c7f352c2eca40297083c0075be7f8b1fa11a"
 }

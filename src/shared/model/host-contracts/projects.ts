@@ -1,7 +1,20 @@
 import { z } from "zod";
+export const ProjectIconGlyphSchema = z.strictObject({
+  path: z.string(),
+  highlight: z.string(),
+});
+export const ProjectMonogramSchema = z.strictObject({
+  code: z.string(),
+  shapePath: z.string(),
+  fill: z.string(),
+  ink: z.string(),
+  fontSize: z.number(),
+  letterSpacing: z.string().optional(),
+});
 export const ProjectAppearanceSchema = z.strictObject({
   color: z.string().optional(),
-  icon: z.strictObject({ path: z.string(), highlight: z.string() }).optional(),
+  icon: ProjectIconGlyphSchema.optional(),
+  monogram: ProjectMonogramSchema.optional(),
   logo: z.string().optional(),
 });
 export const HostProjectSchema = z.strictObject({
@@ -22,6 +35,8 @@ const layout = z.strictObject({
       pinned: z.boolean().optional(),
       /** Chosen folder color; absent for the default look. */
       color: z.string().optional(),
+      /** Chosen folder icon silhouette; absent for the default folder glyph. */
+      icon: ProjectIconGlyphSchema.optional(),
     }),
   ),
   order: z.strictObject({

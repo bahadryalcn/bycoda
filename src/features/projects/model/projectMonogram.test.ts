@@ -9,13 +9,12 @@ import {
 } from "./projectMonogram";
 
 describe("projectMonogram", () => {
-  it("assigns unique codes, distinct hues, varied silhouettes, and WCAG AAA contrast across a project list", () => {
+  it("assigns unique uppercase codes, distinct solid colors, varied silhouettes, and WCAG contrast", () => {
     const names = [
       "clinic",
       "pf-api",
       "bycoda",
       "bycoda-mobile",
-      "bycoda-api",
       "hub-admin",
       "clean-ui",
       "promo-web",
@@ -31,7 +30,6 @@ describe("projectMonogram", () => {
     const codes = new Set<string>();
     const hues = new Set<number>();
     const shapes = new Set<number>();
-    const modes = new Set<string>();
     for (const name of names) {
       const item = assigned.get(name)!;
       expect(item).toBeDefined();
@@ -39,19 +37,25 @@ describe("projectMonogram", () => {
       expect(item.code.length).toBeLessThanOrEqual(2);
       expect(item.firstChar).toBe(item.firstChar.toUpperCase());
       expect(item.secondChar).toBe(item.secondChar.toUpperCase());
-      expect(item.contrastRatio).toBeGreaterThanOrEqual(7);
+      expect(item.contrastRatio).toBeGreaterThanOrEqual(5.2);
       expect(MONOGRAM_SILHOUETTES[item.shapeIndex]).toBe(item.shapePath);
       codes.add(item.code);
       hues.add(item.hue);
       shapes.add(item.shapeIndex);
-      modes.add(item.mode);
     }
 
-    // Zero duplicate letter codes and zero duplicate hues across all 13 projects
+    // Zero duplicate letter codes and zero duplicate colors across all 12 projects
     expect(codes.size).toBe(names.length);
     expect(hues.size).toBe(names.length);
     expect(shapes.size).toBeGreaterThanOrEqual(6);
-    expect(modes).toEqual(new Set(["deep", "bright", "framed"]));
+  });
+
+  it("scales font size down for wide pairs like MW/WW so letters never crowd or overflow tight shapes", () => {
+    const narrow = resolveProjectMonogram("clinic", { peers: ["clinic"], variant: 0 });
+    const wide = resolveProjectMonogram("my-wiki", { peers: ["my-wiki"], variant: 0 });
+    expect(wide.code).toBe("MW");
+    expect(wide.fontSize).toBeLessThan(narrow.fontSize);
+    expect(wide.fontSize).toBeLessThanOrEqual(9.0);
   });
 
   it("disambiguates colliding initials cleanly without ever duplicating", () => {
@@ -63,16 +67,28 @@ describe("projectMonogram", () => {
     expect(codes[1]).toBe("BA");
   });
 
-  it("re-anchors palette to an explicit color while keeping WCAG >= 7:1 contrast", () => {
-    const base = resolveProjectMonogram("clinic", { peers: ["clinic", "pf-api"] });
+  it("re-anchors solid fill to an explicit color while keeping white ink readable", () => {
+    const base = resolveProjectMonogram("clinic", { peers: ["clinic", "pf-api"], variant: 0 });
     const recolored = resolveProjectMonogram("clinic", {
       peers: ["clinic", "pf-api"],
       color: "#eab308",
+      variant: 0,
     });
     expect(recolored.code).toBe(base.code);
     expect(recolored.shapeIndex).toBe(base.shapeIndex);
     expect(recolored.hue).toBe(extractHueFromColor("#eab308"));
-    expect(recolored.contrastRatio).toBeGreaterThanOrEqual(7);
+    expect(recolored.contrastRatio).toBeGreaterThanOrEqual(5.2);
+  });
+
+  it("cycles shape and vivid solid color on demand while keeping readable contrast", () => {
+    const initial = resolveProjectMonogram("bycoda", { peers: ["bycoda"], variant: 0 });
+    const nextVariant = cycleProjectMonogramVariant("bycoda");
+    expect(nextVariant).toBeGreaterThan(0);
+    const next = resolveProjectMonogram("bycoda", { peers: ["bycoda"], variant: nextVariant });
+    expect(next.code).toBe(initial.code);
+    expect(next.shapeIndex).not.toBe(initial.shapeIndex);
+    expect(next.hue).not.toBe(initial.hue);
+    expect(next.contrastRatio).toBeGreaterThanOrEqual(5.2);
   });
 
   it("extracts hue from hex, hsl, and rgb strings", () => {
@@ -82,18 +98,6 @@ describe("projectMonogram", () => {
     expect(extractHueFromColor("hsl(211, 92%, 62%)")).toBe(211);
     expect(extractHueFromColor("rgb(0, 128, 255)")).toBe(210);
     expect(extractHueFromColor(null)).toBeNull();
-  });
-
-  it("cycles shape, mode, and hue on demand while preserving WCAG >= 7:1 contrast", () => {
-    const initial = resolveProjectMonogram("bycoda", { peers: ["bycoda"], variant: 0 });
-    const nextVariant = cycleProjectMonogramVariant("bycoda");
-    expect(nextVariant).toBeGreaterThan(0);
-    const next = resolveProjectMonogram("bycoda", { peers: ["bycoda"], variant: nextVariant });
-    expect(next.code).toBe(initial.code);
-    expect(next.shapeIndex).not.toBe(initial.shapeIndex);
-    expect(next.mode).not.toBe(initial.mode);
-    expect(next.hue).not.toBe(initial.hue);
-    expect(next.contrastRatio).toBeGreaterThanOrEqual(7);
   });
 
   it("computes accurate WCAG luminance contrast ratios", () => {
