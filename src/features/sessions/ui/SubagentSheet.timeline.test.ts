@@ -241,3 +241,46 @@ it("shows the mode the Host used beside the requested one", () => {
   expect(plain).toContain("Queue");
   expect(plain).not.toContain("Queue · Queue");
 });
+
+it("lets the reader inspect running and empty-output shell commands inside a subagent", () => {
+  const command =
+    "~/Library/Android/sdk/platform-tools/adb -s 721fb4c9 reverse tcp:8081 tcp:8081; cd /Users/dev/app";
+  const steps: AgentStep[] = [
+    {
+      id: "cmd-running",
+      kind: "tool",
+      text: command,
+      toolKind: "execute",
+      status: "in_progress",
+    },
+    {
+      id: "cmd-done",
+      kind: "tool",
+      text: "pnpm test",
+      toolKind: "execute",
+      status: "completed",
+      preview: {
+        kind: "shell",
+        title: "pnpm test --run",
+        inspection: { kind: "command", text: "pnpm test --run" },
+      },
+      output: "1 passed",
+    },
+  ];
+  render(child(steps, 1), true);
+  const triggers = Array.from(
+    dialog().querySelectorAll<HTMLElement>('summary[aria-label^="Show output for"]'),
+  );
+  expect(triggers).toHaveLength(2);
+
+  act(() => triggers[0]!.click());
+  expect(dialog().querySelector("[data-tool-inspection] pre")?.textContent).toBe(command);
+
+  act(() => triggers[1]!.click());
+  const panels = Array.from(dialog().querySelectorAll("[data-tool-inspection]")).map(
+    (node) => node.textContent ?? "",
+  );
+  expect(panels.some((text) => text.includes("pnpm test --run") && text.includes("1 passed"))).toBe(
+    true,
+  );
+});
