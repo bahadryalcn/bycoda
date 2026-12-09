@@ -94,6 +94,31 @@ it("keeps saved layout protected when deletion status cannot be verified", async
   store.listDeletedSessionIds.mockResolvedValue([]);
   expect(await retry()).toBe(true);
   expect(workspaceSnapshotWriteBlocked()).toBe(true);
+  expect(vi.mocked(showBootRestoreNotice).mock.calls[0][0].subscribeRecovery).toBeTypeOf(
+    "function",
+  );
+});
+
+it("retries deletion verification when the local Host is still starting at boot", async () => {
+  vi.useFakeTimers();
+  try {
+    const sessions = savedWorkspace();
+    store.listDeletedSessionIds
+      .mockRejectedValueOnce(new Error("This computer's Host is unavailable."))
+      .mockRejectedValueOnce(new Error("This computer's Host is unavailable."))
+      .mockResolvedValueOnce([]);
+    const { loadResumedWorkspace, workspaceSnapshotWriteBlocked } = await import("./appLifecycle");
+    const { showBootRestoreNotice } = await import("./bootRestoreNotice");
+    const pending = loadResumedWorkspace();
+    await vi.advanceTimersByTimeAsync(1_500);
+    const restored = await pending;
+    expect(restored?.tabs).toHaveLength(sessions.length);
+    expect(workspaceSnapshotWriteBlocked()).toBe(false);
+    expect(showBootRestoreNotice).not.toHaveBeenCalled();
+    expect(store.listDeletedSessionIds).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("does not rebuild a deleted shell when deletion is confirmed during active hydration", async () => {

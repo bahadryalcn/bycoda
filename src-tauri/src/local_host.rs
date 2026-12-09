@@ -284,19 +284,30 @@ pub(crate) fn local_host_connect_blocking(app: AppHandle) -> Result<Option<Machi
     };
     if app.config().identifier == crate::bundled_host::RELEASE_IDENTIFIER
         && crate::debug_profile::profile_id().is_none()
-        && crate::host_lifecycle::mode(&data_dir)? == crate::host_lifecycle::Mode::App
     {
-        crate::host_lifecycle::ensure_child(&data_dir, false, false)?;
-        let owned = crate::host_lifecycle::owned_pid().is_some();
-        if owned || owner_state(&data_dir).starting() {
-            let _ = wait_for_host(
-                &data_dir,
-                if owned {
-                    Duration::from_secs(2)
-                } else {
-                    Duration::ZERO
-                },
-            );
+        match crate::host_lifecycle::mode(&data_dir)? {
+            crate::host_lifecycle::Mode::App => {
+                crate::host_lifecycle::ensure_child(&data_dir, false, false)?;
+                let owned = crate::host_lifecycle::owned_pid().is_some();
+                if owned || owner_state(&data_dir).starting() {
+                    let _ = wait_for_host(
+                        &data_dir,
+                        if owned {
+                            Duration::from_secs(2)
+                        } else {
+                            Duration::ZERO
+                        },
+                    );
+                }
+            }
+            crate::host_lifecycle::Mode::Service => {
+                // On OS boot the scheduled service task may already be starting
+                // its Host process; give it a brief settle window instead of
+                // immediately reporting the local Host unavailable.
+                if owner_state(&data_dir).starting() {
+                    let _ = wait_for_host(&data_dir, Duration::from_secs(2));
+                }
+            }
         }
     }
     let Some(port) = connection_port(&data_dir) else {
@@ -396,7 +407,7 @@ fn local_host_status_blocking() -> LocalHostStatus {
 /// Asks this computer's service manager to start its existing host service,
 /// without rewriting its definition. Starting is a no-op for a running service
 /// (the Windows task ignores a second instance), so it never interrupts work.
-fn start_service() -> bool {
+pub(crate) fn start_service() -> bool {
     let mut command;
     #[cfg(windows)]
     {
