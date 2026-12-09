@@ -1,3 +1,4 @@
+import { resolveProjectFolderIds } from "../domains/projects/work-visibility";
 import { mapAsync } from "../async-collections";
 import {
   withAssistantTaskMetadata,
@@ -200,18 +201,23 @@ export async function list(
   const entryRevision = await context.store.db.scope(() => context.revisionCounter());
   const result = await context.store.db.scope(async () => {
     if (projectId !== undefined) {
-      const cached = context.projectListCache.get(projectId);
+      const ids = await resolveProjectFolderIds(context.store, projectId);
+      const cacheKey = ids.join("\0");
+      const cached = context.projectListCache.get(cacheKey);
       if (cached?.revision === (await context.revisionCounter())) return cached.tasks.slice();
+      const placeholders = ids.map(() => "?").join(",");
       const tasks = (
         await mapAsync(
           await context.store.db
-            .prepare("SELECT value FROM tasks WHERE json_extract(value, '$.projectId')=?")
-            .all(projectId),
+            .prepare(
+              `SELECT value FROM tasks WHERE json_extract(value, '$.projectId') IN (${placeholders})`,
+            )
+            .all(...ids),
           async (row) => await context.withReviewNotes(JSON.parse(String(row.value)) as HostTask),
         )
       ).sort((a, b) => a.createdAt - b.createdAt);
       if (!context.store.transactionActive)
-        setBoundedCacheEntry(context.projectListCache, projectId, {
+        setBoundedCacheEntry(context.projectListCache, cacheKey, {
           revision: await context.revisionCounter(),
           tasks,
         });
@@ -279,6 +285,7 @@ export async function listCrewRun(
 ): Promise<HostTask[]> {
   await context.ready;
   const read = async () => {
+    const ids = new Set(await resolveProjectFolderIds(context.store, projectId));
     const rows = await context.store.db
       .prepare(
         "SELECT value FROM tasks WHERE CASE WHEN json_valid(value) THEN json_extract(value,'$.crewRunId') END=?",
@@ -287,7 +294,7 @@ export async function listCrewRun(
     const tasks: HostTask[] = [];
     for (const row of rows) {
       const task = JSON.parse(String(row.value)) as HostTask;
-      if (task.crewRunId === runId && task.projectId === projectId) tasks.push(task);
+      if (task.crewRunId === runId && ids.has(task.projectId)) tasks.push(task);
     }
     return tasks.sort((a, b) => a.createdAt - b.createdAt);
   };

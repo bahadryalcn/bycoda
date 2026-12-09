@@ -1,3 +1,4 @@
+import { isSameProject } from "../domains/projects/work-visibility";
 import { WorkspaceBootstrapReceipts } from "../workspaces/workspace-bootstrap-receipts";
 import { createHash, randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -408,7 +409,7 @@ export function createManagedWorkspaceRuntime(
       if (value.owner.kind === "session" && (await nativeRewind.isNativeSession(value.owner.id)))
         throw new Error("This workspace already belongs to a native transcript");
       if (
-        value.projectId !== request.projectId ||
+        !(await isSameProject(store, value.projectId, request.projectId)) ||
         (request.worktreeCwd &&
           workspacePathKey(await canonicalWorkspaceEntry(request.worktreeCwd)) !==
             workspacePathKey(value.path))
