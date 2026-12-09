@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "보류된 워크플로 실행이 기여자의 코드로 이 저장소의 러너에서 시작됩니다.",
   "No failed checks to rerun.": "다시 실행할 실패한 검사가 없습니다.",
   "Rerunning checks: {p0}": "검사 다시 실행 중: {p0}",
-  "Could not update the checks.": "검사를 업데이트할 수 없습니다."
+  "Could not update the checks.": "검사를 업데이트할 수 없습니다.",
+  "Alternating row stripes": "교차 행 줄무늬",
+  "Stripe tone": "줄무늬 톤",
+  "Subtle": "은은하게",
+  "Shade every other project and crew row in the left rail.": "왼쪽 레일의 프로젝트와 크루 행을 번갈아 음영 처리합니다.",
+  "Shade every other project group and grouped project row.": "프로젝트 그룹과 그룹 내 프로젝트 행을 번갈아 음영 처리합니다.",
+  "Shade every other session row in the sidebar.": "사이드바의 세션 행을 번갈아 음영 처리합니다.",
+  "Shade every other session folder row in the sidebar.": "사이드바의 세션 폴더 행을 번갈아 음영 처리합니다.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "교차 행의 색조 강도입니다. 호버, 선택 및 사용자 지정 색상은 그 위에 유지됩니다."
 }

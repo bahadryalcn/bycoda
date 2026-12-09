@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "De vastgehouden workflowruns starten op de runners van deze repository met de code van de bijdrager.",
   "No failed checks to rerun.": "Geen mislukte controles om opnieuw uit te voeren.",
   "Rerunning checks: {p0}": "Controles opnieuw uitvoeren: {p0}",
-  "Could not update the checks.": "De controles konden niet worden bijgewerkt."
+  "Could not update the checks.": "De controles konden niet worden bijgewerkt.",
+  "Alternating row stripes": "Afwisselende rijstrepen",
+  "Stripe tone": "Streeptint",
+  "Subtle": "Subtiel",
+  "Shade every other project and crew row in the left rail.": "Tint elke tweede project- en crewrij in de linkerbalk.",
+  "Shade every other project group and grouped project row.": "Tint elke tweede projectgroep en gegroepeerde projectrij.",
+  "Shade every other session row in the sidebar.": "Tint elke tweede sessierij in de zijbalk.",
+  "Shade every other session folder row in the sidebar.": "Tint elke tweede sessiemaprij in de zijbalk.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Tintsterkte voor afwisselende rijen. Hover, selectie en aangepaste kleuren blijven erboven zichtbaar."
 }

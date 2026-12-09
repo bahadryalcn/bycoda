@@ -486,4 +486,54 @@ export const APPEARANCE_SETTINGS_INDEX: SettingsEntry[] = [
     keywords:
       "crew ekip age yaş baby bebek child çocuk adult yetişkin uncle amca context window compact büyüme color renk doluluk battery şarj",
   },
+  {
+    id: "alternating-row-stripes",
+    section: "appearance",
+    get label() {
+      return t("Alternating row stripes");
+    },
+    keywords:
+      "zebra checkerboard stripe alternating rows shade sidebar rail dama şerit satır renkli renksiz",
+  },
+  {
+    id: "row-stripe-projects",
+    section: "appearance",
+    get label() {
+      return t("Projects");
+    },
+    keywords: "zebra stripe alternating project crew rail dama şerit proje ekip",
+  },
+  {
+    id: "row-stripe-groups",
+    section: "appearance",
+    get label() {
+      return t("Groups");
+    },
+    keywords: "zebra stripe alternating project group rail dama şerit grup",
+  },
+  {
+    id: "row-stripe-sessions",
+    section: "appearance",
+    get label() {
+      return t("Sessions");
+    },
+    keywords: "zebra stripe alternating session sidebar dama şerit oturum",
+  },
+  {
+    id: "row-stripe-session-folders",
+    section: "appearance",
+    get label() {
+      return t("Session folders");
+    },
+    keywords: "zebra stripe alternating session folder sidebar dama şerit oturum klasör",
+  },
+  {
+    id: "row-stripe-tone",
+    section: "appearance",
+    get label() {
+      return t("Stripe tone");
+    },
+    keywords:
+      "zebra stripe tone strength subtle strong accent tint dama şerit ton hafif belirgin vurgu",
+  },
 ];

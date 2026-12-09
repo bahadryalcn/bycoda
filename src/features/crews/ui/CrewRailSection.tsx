@@ -148,7 +148,7 @@ export function CrewRailSection({
         data-reorder-fold-body
         className={`flex-col gap-0 px-2 ${collapsed ? "hidden" : "flex"}`}
       >
-        {data.definitions.map((crew) => {
+        {data.definitions.map((crew, index) => {
           const runs = activeCrewRuns(data.runs, crew.id);
           const { attention, execution } = crewSignal(runs);
           const working = execution === "working";
@@ -173,6 +173,7 @@ export function CrewRailSection({
               role="listitem"
               selected={menu?.crewId === crew.id}
               controlMinHeight="compact"
+              data-row-stripe={index % 2 === 1 ? "project" : undefined}
               className="group relative flex items-stretch"
               onContextMenu={openMenuAt}
             >

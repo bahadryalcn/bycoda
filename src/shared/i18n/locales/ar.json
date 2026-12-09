@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "تبدأ عمليات سير العمل المعلّقة على مشغّلات هذا المستودع بشيفرة المساهم.",
   "No failed checks to rerun.": "لا توجد فحوصات فاشلة لإعادة تشغيلها.",
   "Rerunning checks: {p0}": "إعادة تشغيل الفحوصات: {p0}",
-  "Could not update the checks.": "تعذّر تحديث الفحوصات."
+  "Could not update the checks.": "تعذّر تحديث الفحوصات.",
+  "Alternating row stripes": "تظليل الصفوف المتناوب",
+  "Stripe tone": "درجة التظليل",
+  "Subtle": "خفيف",
+  "Shade every other project and crew row in the left rail.": "تظليل صفوف المشاريع والفرق بالتناوب في الشريط الجانبي.",
+  "Shade every other project group and grouped project row.": "تظليل مجموعات المشاريع والمشاريع المجمّعة بالتناوب.",
+  "Shade every other session row in the sidebar.": "تظليل صفوف الجلسات بالتناوب في الشريط الجانبي.",
+  "Shade every other session folder row in the sidebar.": "تظليل صفوف مجلدات الجلسات بالتناوب في الشريط الجانبي.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "قوة التظليل للصفوف المتناوبة. تبقى حالات التمرير والتحديد والألوان المخصصة واضحة فوقه."
 }

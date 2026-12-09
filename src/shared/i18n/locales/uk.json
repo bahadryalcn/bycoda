@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "Затримані запуски workflow стартують на раннерах цього репозиторію з кодом учасника.",
   "No failed checks to rerun.": "Немає невдалих перевірок для перезапуску.",
   "Rerunning checks: {p0}": "Перезапуск перевірок: {p0}",
-  "Could not update the checks.": "Не вдалося оновити перевірки."
+  "Could not update the checks.": "Не вдалося оновити перевірки.",
+  "Alternating row stripes": "Чергування смуг рядків",
+  "Stripe tone": "Відтінок смуг",
+  "Subtle": "Делікатний",
+  "Shade every other project and crew row in the left rail.": "Чергувати відтінок рядків проєктів і команд у лівій панелі.",
+  "Shade every other project group and grouped project row.": "Чергувати відтінок груп проєктів і вкладених проєктів.",
+  "Shade every other session row in the sidebar.": "Чергувати відтінок рядків сесій на бічній панелі.",
+  "Shade every other session folder row in the sidebar.": "Чергувати відтінок папок сесій на бічній панелі.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Інтенсивність відтінку для рядків, що чергуються. Наведення, вибір і власні кольори залишаються помітними поверх."
 }

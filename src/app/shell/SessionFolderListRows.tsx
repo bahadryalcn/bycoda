@@ -35,6 +35,7 @@ export function SessionFolderListHeader({
   onRename,
   onNewSession,
   onOpenMenu,
+  stripeAlt,
 }: {
   entry: FolderEntry;
   depth: number;
@@ -55,6 +56,7 @@ export function SessionFolderListHeader({
   onRename: () => void;
   onNewSession?: () => void;
   onOpenMenu: (anchor: HTMLButtonElement) => void;
+  stripeAlt?: boolean;
 }) {
   const topLevel = depth === 0 && !entry.folder.pinned;
   const ground =
@@ -69,6 +71,7 @@ export function SessionFolderListHeader({
       data-folder-collapsed={expanded ? undefined : "true"}
       data-section-divided={topLevel ? "" : undefined}
       data-section-collapsed={expanded ? undefined : ""}
+      data-row-stripe={stripeAlt ? "session-folder" : undefined}
       {...actionDragAttributes(
         { appearance: "faded" },
         `${virtual.className ?? "relative"} ${styles.folder}`,

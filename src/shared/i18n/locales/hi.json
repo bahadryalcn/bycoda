@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "रोके गए वर्कफ़्लो रन योगदानकर्ता के कोड के साथ इस रिपॉज़िटरी के रनर पर शुरू होते हैं।",
   "No failed checks to rerun.": "फिर से चलाने के लिए कोई विफल जाँच नहीं।",
   "Rerunning checks: {p0}": "जाँच फिर से चल रही हैं: {p0}",
-  "Could not update the checks.": "जाँच अपडेट नहीं हो सकीं।"
+  "Could not update the checks.": "जाँच अपडेट नहीं हो सकीं।",
+  "Alternating row stripes": "वैकल्पिक पंक्ति धारियाँ",
+  "Stripe tone": "धारी टोन",
+  "Subtle": "हल्का",
+  "Shade every other project and crew row in the left rail.": "बाएँ पैनल में हर दूसरी प्रोजेक्ट और क्रू पंक्ति को हल्का रंग दें।",
+  "Shade every other project group and grouped project row.": "हर दूसरे प्रोजेक्ट समूह और समूहीकृत प्रोजेक्ट पंक्ति को हल्का रंग दें।",
+  "Shade every other session row in the sidebar.": "साइडबार में हर दूसरी सत्र पंक्ति को हल्का रंग दें।",
+  "Shade every other session folder row in the sidebar.": "साइडबार में हर दूसरी सत्र फ़ोल्डर पंक्ति को हल्का रंग दें।",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "वैकल्पिक पंक्तियों के लिए रंग की तीव्रता। होवर, चयन और कस्टम रंग इसके ऊपर दिखाई देते रहेंगे।"
 }

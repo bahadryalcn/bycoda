@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "Die zurückgehaltenen Workflow-Läufe starten auf den Runnern dieses Repositorys mit dem Code des Beitragenden.",
   "No failed checks to rerun.": "Keine fehlgeschlagenen Prüfungen zum erneuten Ausführen.",
   "Rerunning checks: {p0}": "Prüfungen werden erneut ausgeführt: {p0}",
-  "Could not update the checks.": "Die Prüfungen konnten nicht aktualisiert werden."
+  "Could not update the checks.": "Die Prüfungen konnten nicht aktualisiert werden.",
+  "Alternating row stripes": "Abwechselnde Zeilenstreifen",
+  "Stripe tone": "Streifenton",
+  "Subtle": "Dezent",
+  "Shade every other project and crew row in the left rail.": "Jede zweite Projekt- und Crew-Zeile in der linken Leiste tönen.",
+  "Shade every other project group and grouped project row.": "Jede zweite Projektgruppe und gruppierte Projektzeile tönen.",
+  "Shade every other session row in the sidebar.": "Jede zweite Sitzungszeile in der Seitenleiste tönen.",
+  "Shade every other session folder row in the sidebar.": "Jede zweite Sitzungsordner-Zeile in der Seitenleiste tönen.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Tönungsstärke für abwechselnde Zeilen. Hover, Auswahl und eigene Farben bleiben darüber sichtbar."
 }

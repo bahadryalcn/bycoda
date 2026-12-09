@@ -382,4 +382,46 @@ describe("appearance preferences", () => {
       '"Berkeley Mono", monospace',
     );
   });
+
+  it("normalizes and applies independent alternating row striping preferences and tone", () => {
+    expect(normalizeAppearancePreferences({})).toMatchObject({
+      stripedProjects: false,
+      stripedGroups: false,
+      stripedSessions: false,
+      stripedSessionFolders: false,
+      rowStripeTone: "subtle",
+    });
+    const invalidTone = normalizeAppearancePreferences({
+      stripedProjects: true,
+      stripedSessions: true,
+      rowStripeTone: "neon" as unknown as "subtle",
+    });
+    expect(invalidTone.stripedProjects).toBe(true);
+    expect(invalidTone.stripedGroups).toBe(false);
+    expect(invalidTone.stripedSessions).toBe(true);
+    expect(invalidTone.stripedSessionFolders).toBe(false);
+    expect(invalidTone.rowStripeTone).toBe("subtle");
+
+    applyAppearancePreferences({
+      ...APPEARANCE_DEFAULTS,
+      stripedProjects: true,
+      stripedGroups: true,
+      stripedSessions: false,
+      stripedSessionFolders: true,
+      rowStripeTone: "accent",
+    });
+    const root = document.documentElement;
+    expect(root.hasAttribute("data-stripe-projects")).toBe(true);
+    expect(root.hasAttribute("data-stripe-groups")).toBe(true);
+    expect(root.hasAttribute("data-stripe-sessions")).toBe(false);
+    expect(root.hasAttribute("data-stripe-session-folders")).toBe(true);
+    expect(root.dataset.rowStripeTone).toBe("accent");
+
+    applyAppearancePreferences({ ...APPEARANCE_DEFAULTS });
+    expect(root.hasAttribute("data-stripe-projects")).toBe(false);
+    expect(root.hasAttribute("data-stripe-groups")).toBe(false);
+    expect(root.hasAttribute("data-stripe-sessions")).toBe(false);
+    expect(root.hasAttribute("data-stripe-session-folders")).toBe(false);
+    expect(root.dataset.rowStripeTone).toBe("subtle");
+  });
 });

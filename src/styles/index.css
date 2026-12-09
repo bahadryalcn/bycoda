@@ -1617,6 +1617,106 @@ html.has-native-glass:not(.theme-light) #root {
   background: var(--color-background-base);
 }
 
+/* Alternating row shading for sidebar collections; yields to custom user grounds and sits under hover/selected layers. */
+html[data-stripe-projects] [data-action-host][data-row-stripe="project"]:not([data-ground]),
+html[data-stripe-groups] [data-action-host][data-row-stripe="group"]:not([data-ground]),
+html[data-stripe-sessions]
+  [data-row-stripe="session"]
+  [data-action-host][data-session-card]:not([data-ground]),
+html[data-stripe-session-folders]
+  [data-row-stripe="session-folder"]
+  [data-action-host]:not([data-ground]) {
+  background-color: color-mix(
+    in srgb,
+    var(--color-content) calc(3.5% * var(--appearance-layer-strength, 1)),
+    transparent
+  );
+}
+
+html.theme-light[data-stripe-projects]
+  [data-action-host][data-row-stripe="project"]:not([data-ground]),
+html.theme-light[data-stripe-groups] [data-action-host][data-row-stripe="group"]:not([data-ground]),
+html.theme-light[data-stripe-sessions]
+  [data-row-stripe="session"]
+  [data-action-host][data-session-card]:not([data-ground]),
+html.theme-light[data-stripe-session-folders]
+  [data-row-stripe="session-folder"]
+  [data-action-host]:not([data-ground]) {
+  background-color: color-mix(
+    in srgb,
+    var(--color-content) calc(4% * var(--appearance-layer-strength, 1)),
+    transparent
+  );
+}
+
+html[data-row-stripe-tone="medium"][data-stripe-projects]
+  [data-action-host][data-row-stripe="project"]:not([data-ground]),
+html[data-row-stripe-tone="medium"][data-stripe-groups]
+  [data-action-host][data-row-stripe="group"]:not([data-ground]),
+html[data-row-stripe-tone="medium"][data-stripe-sessions]
+  [data-row-stripe="session"]
+  [data-action-host][data-session-card]:not([data-ground]),
+html[data-row-stripe-tone="medium"][data-stripe-session-folders]
+  [data-row-stripe="session-folder"]
+  [data-action-host]:not([data-ground]) {
+  background-color: color-mix(
+    in srgb,
+    var(--color-content) calc(6.5% * var(--appearance-layer-strength, 1)),
+    transparent
+  );
+}
+
+html.theme-light[data-row-stripe-tone="medium"][data-stripe-projects]
+  [data-action-host][data-row-stripe="project"]:not([data-ground]),
+html.theme-light[data-row-stripe-tone="medium"][data-stripe-groups]
+  [data-action-host][data-row-stripe="group"]:not([data-ground]),
+html.theme-light[data-row-stripe-tone="medium"][data-stripe-sessions]
+  [data-row-stripe="session"]
+  [data-action-host][data-session-card]:not([data-ground]),
+html.theme-light[data-row-stripe-tone="medium"][data-stripe-session-folders]
+  [data-row-stripe="session-folder"]
+  [data-action-host]:not([data-ground]) {
+  background-color: color-mix(
+    in srgb,
+    var(--color-content) calc(7.5% * var(--appearance-layer-strength, 1)),
+    transparent
+  );
+}
+
+html[data-row-stripe-tone="accent"][data-stripe-projects]
+  [data-action-host][data-row-stripe="project"]:not([data-ground]),
+html[data-row-stripe-tone="accent"][data-stripe-groups]
+  [data-action-host][data-row-stripe="group"]:not([data-ground]),
+html[data-row-stripe-tone="accent"][data-stripe-sessions]
+  [data-row-stripe="session"]
+  [data-action-host][data-session-card]:not([data-ground]),
+html[data-row-stripe-tone="accent"][data-stripe-session-folders]
+  [data-row-stripe="session-folder"]
+  [data-action-host]:not([data-ground]) {
+  background-color: color-mix(
+    in srgb,
+    var(--ui-interaction-accent) calc(9% * var(--appearance-layer-strength, 1)),
+    transparent
+  );
+}
+
+html.theme-light[data-row-stripe-tone="accent"][data-stripe-projects]
+  [data-action-host][data-row-stripe="project"]:not([data-ground]),
+html.theme-light[data-row-stripe-tone="accent"][data-stripe-groups]
+  [data-action-host][data-row-stripe="group"]:not([data-ground]),
+html.theme-light[data-row-stripe-tone="accent"][data-stripe-sessions]
+  [data-row-stripe="session"]
+  [data-action-host][data-session-card]:not([data-ground]),
+html.theme-light[data-row-stripe-tone="accent"][data-stripe-session-folders]
+  [data-row-stripe="session-folder"]
+  [data-action-host]:not([data-ground]) {
+  background-color: color-mix(
+    in srgb,
+    var(--ui-interaction-accent) calc(10% * var(--appearance-layer-strength, 1)),
+    transparent
+  );
+}
+
 /* The root must not add another alpha layer above the native window. Sidebar
    and main-pane settings each own exactly one canvas fill. */
 html.has-native-glass:not(.theme-light) .app-canvas {

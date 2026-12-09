@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "Bekletilen iş akışı çalıştırmaları, katkıda bulunanın koduyla bu deponun runner'larında başlar.",
   "No failed checks to rerun.": "Yeniden çalıştırılacak başarısız kontrol yok.",
   "Rerunning checks: {p0}": "Kontroller yeniden çalıştırılıyor: {p0}",
-  "Could not update the checks.": "Kontroller güncellenemedi."
+  "Could not update the checks.": "Kontroller güncellenemedi.",
+  "Alternating row stripes": "Alternatif satır şeritleri",
+  "Stripe tone": "Şerit tonu",
+  "Subtle": "Hafif",
+  "Shade every other project and crew row in the left rail.": "Sol paneldeki proje ve ekip satırlarını sırasıyla tonlar.",
+  "Shade every other project group and grouped project row.": "Proje gruplarını ve grup içi proje satırlarını sırasıyla tonlar.",
+  "Shade every other session row in the sidebar.": "Kenar çubuğundaki oturum satırlarını sırasıyla tonlar.",
+  "Shade every other session folder row in the sidebar.": "Kenar çubuğundaki oturum klasörü satırlarını sırasıyla tonlar.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Alternatif satırlar için ton gücü. Üzerine gelme, seçili satır ve özel renkler üstte görünür kalır."
 }

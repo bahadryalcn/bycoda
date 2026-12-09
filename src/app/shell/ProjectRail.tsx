@@ -846,10 +846,12 @@ export function ProjectRail({
       locked,
     }: (typeof groupedProjectSections.grouped)[number],
     sortableGroups: SortableHandle = groupSortable,
+    stripeAlt = false,
   ): ReactNode => (
     <ProjectGroupSection
       key={group.id}
       group={group}
+      stripeAlt={stripeAlt}
       items={items}
       remoteItems={remoteItems}
       onOpenSynced={onOpenSyncedProject}
@@ -903,9 +905,9 @@ export function ProjectRail({
         .filter((entry) => entry.parentId === group.id)
         .map((entry) => entry.group.id)}
     >
-      {(id, membersSortable) => {
+      {(id, membersSortable, memberStripeAlt) => {
         const entry = groupedProjectSections.grouped.find((item) => item.group.id === id);
-        return entry ? renderProjectGroup(entry, membersSortable) : null;
+        return entry ? renderProjectGroup(entry, membersSortable, memberStripeAlt) : null;
       }}
     </ProjectGroupSection>
   );
@@ -1034,7 +1036,7 @@ export function ProjectRail({
           >
             {groupedProjectSections.grouped
               .filter((entry) => !entry.parentId)
-              .map((entry) => renderProjectGroup(entry))}
+              .map((entry, index) => renderProjectGroup(entry, groupSortable, index % 2 === 1))}
           </div>
         </div>
       ) : null,
@@ -1437,10 +1439,12 @@ function ProjectSection({
         ) : items.length === 0 && emptyLabel ? (
           <EmptyState size="inline" context="list" description={emptyLabel} />
         ) : null}
-        {items.map((item) => (
+        {items.map((item, index) => (
           <ProjectCard
             key={item.path}
             item={item}
+            stripeAlt={index % 2 === 1}
+            stripeKind="project"
             muteStatus={muteStatuses.get(pathKey(item.path)) ?? undefined}
             nameCollisions={nameCollisions}
             focusHint={focusHint}
@@ -1776,11 +1780,13 @@ function ProjectGroupSection({
   groupCustomColors,
   groupLogos,
   groupMascots,
+  stripeAlt,
 }: {
   group: ProjectGroup;
   /** Shown open because the active project is inside, whatever the saved collapsed state. */
   /** Renders one nested workspace; it reorders with the group's projects in one list. */
-  children?: (id: string, sortable: SortableHandle) => ReactNode;
+  children?: (id: string, sortable: SortableHandle, stripeAlt: boolean) => ReactNode;
+  stripeAlt?: boolean;
   workspaceIds?: string[];
   /** Locked groups get no items: only the name and the padlock show. */
   locked: boolean;
@@ -1917,6 +1923,7 @@ function ProjectGroupSection({
         hoverReveal
         tone="primary"
         data-group-row
+        data-row-stripe={stripeAlt ? "group" : undefined}
         data-project-working={headerWorking || undefined}
         data-project-waiting={headerWaiting || undefined}
         data-group-overview-open={overviewOpen || undefined}
@@ -2221,13 +2228,16 @@ function ProjectGroupSection({
                 decorative
                 className="pointer-events-none absolute inset-y-1 start-5 @max-[140px]/rail:hidden"
               />
-              {members.map(({ kind, id }) => {
+              {members.map(({ kind, id }, index) => {
                 const item = itemByPath.get(id);
-                if (kind === "group" || !item) return children?.(id, sortable);
+                const memberStripeAlt = index % 2 === 1;
+                if (kind === "group" || !item) return children?.(id, sortable, memberStripeAlt);
                 return (
                   <ProjectCard
                     key={item.path}
                     item={item}
+                    stripeAlt={memberStripeAlt}
+                    stripeKind="group"
                     muteStatus={muteStatuses.get(pathKey(item.path)) ?? undefined}
                     nameCollisions={nameCollisions}
                     focusHint={focusHint}
@@ -2301,6 +2311,8 @@ function ProjectCard({
   groupMascots,
   nameCollisions,
   focusHint,
+  stripeAlt,
+  stripeKind = "project",
 }: {
   item: RecentProject;
   muteStatus?: string;
@@ -2327,6 +2339,10 @@ function ProjectCard({
   nameCollisions: ReadonlySet<string>;
   /** Rows show their full detail in the shared keyboard-focus hint (not inside the Projects flyout). */
   focusHint: boolean;
+  /** Alternating stripe parity within its rail section or group. */
+  stripeAlt?: boolean;
+  /** Controls which striping toggle applies: ungrouped/pinned projects or group members. */
+  stripeKind?: "project" | "group";
 }) {
   const t = useT();
   const multi = useProjectMultiSelect();
@@ -2420,6 +2436,7 @@ function ProjectCard({
       data-project-waiting={waiting || undefined}
       data-multi-selected={multiSelected || undefined}
       data-project-row=""
+      data-row-stripe={stripeAlt ? stripeKind : undefined}
       {...surfaceAttributes(
         { radius: "row" },
         "reorder-item project-reorder-item group relative flex cursor-default touch-none items-stretch @max-[140px]/rail:mx-auto @max-[140px]/rail:w-9",

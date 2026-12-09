@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "Các lượt chạy workflow đang chờ sẽ bắt đầu trên runner của kho này với mã của người đóng góp.",
   "No failed checks to rerun.": "Không có kiểm tra lỗi nào để chạy lại.",
   "Rerunning checks: {p0}": "Đang chạy lại kiểm tra: {p0}",
-  "Could not update the checks.": "Không thể cập nhật các kiểm tra."
+  "Could not update the checks.": "Không thể cập nhật các kiểm tra.",
+  "Alternating row stripes": "Sọc hàng xen kẽ",
+  "Stripe tone": "Tông màu sọc",
+  "Subtle": "Nhẹ",
+  "Shade every other project and crew row in the left rail.": "Tô nền xen kẽ cho các hàng dự án và nhóm tác nhân ở thanh bên trái.",
+  "Shade every other project group and grouped project row.": "Tô nền xen kẽ cho nhóm dự án và các dự án bên trong nhóm.",
+  "Shade every other session row in the sidebar.": "Tô nền xen kẽ cho các hàng phiên ở thanh bên.",
+  "Shade every other session folder row in the sidebar.": "Tô nền xen kẽ cho các hàng thư mục phiên ở thanh bên.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Độ đậm màu cho các hàng xen kẽ. Trạng thái di chuột, đang chọn và màu tùy chỉnh vẫn hiển thị ở trên."
 }

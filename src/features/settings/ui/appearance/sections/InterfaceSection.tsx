@@ -1,6 +1,7 @@
 import { t, useLocale } from "../../../../../shared/i18n";
 import { InterfaceBehaviorGroup } from "../controls/InterfaceBehaviorGroup";
 import { InterfaceReadabilityGroup } from "../controls/InterfaceReadabilityGroup";
+import { InterfaceRowStripingGroup } from "../controls/InterfaceRowStripingGroup";
 import { InterfaceSizeGroup } from "../controls/InterfaceSizeGroup";
 import { ScrollbarGroup } from "../controls/ScrollbarGroup";
 import "../controls/InterfaceSections.css";
@@ -13,6 +14,7 @@ export function InterfaceSection({ appearance }: { appearance: AppearanceSetting
     <AppearanceSection id="reading" title={t("Interface")}>
       <InterfaceSizeGroup appearance={appearance} />
       <InterfaceReadabilityGroup appearance={appearance} />
+      <InterfaceRowStripingGroup appearance={appearance} />
       <InterfaceBehaviorGroup appearance={appearance} />
       <ScrollbarGroup />
       <AppearanceSaveFeedback

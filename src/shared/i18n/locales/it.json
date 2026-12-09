@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "Le esecuzioni in attesa partono sui runner di questo repository con il codice del collaboratore.",
   "No failed checks to rerun.": "Nessun controllo non riuscito da rieseguire.",
   "Rerunning checks: {p0}": "Riesecuzione dei controlli: {p0}",
-  "Could not update the checks.": "Impossibile aggiornare i controlli."
+  "Could not update the checks.": "Impossibile aggiornare i controlli.",
+  "Alternating row stripes": "Righe alternate",
+  "Stripe tone": "Tonalità bande",
+  "Subtle": "Leggero",
+  "Shade every other project and crew row in the left rail.": "Sfuma una riga sì e una no per progetti e team nel pannello sinistro.",
+  "Shade every other project group and grouped project row.": "Sfuma una riga sì e una no per i gruppi di progetti e i relativi progetti.",
+  "Shade every other session row in the sidebar.": "Sfuma una riga sì e una no per le sessioni nella barra laterale.",
+  "Shade every other session folder row in the sidebar.": "Sfuma una riga sì e una no per le cartelle di sessioni nella barra laterale.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensità della tinta per le righe alternate. Passaggio del mouse, selezione e colori personalizzati restano visibili sopra."
 }

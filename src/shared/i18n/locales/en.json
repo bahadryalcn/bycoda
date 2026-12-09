@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "The held workflow runs start on this repository's runners with the contributor's code.",
   "No failed checks to rerun.": "No failed checks to rerun.",
   "Rerunning checks: {p0}": "Rerunning checks: {p0}",
-  "Could not update the checks.": "Could not update the checks."
+  "Could not update the checks.": "Could not update the checks.",
+  "Alternating row stripes": "Alternating row stripes",
+  "Stripe tone": "Stripe tone",
+  "Subtle": "Subtle",
+  "Shade every other project and crew row in the left rail.": "Shade every other project and crew row in the left rail.",
+  "Shade every other project group and grouped project row.": "Shade every other project group and grouped project row.",
+  "Shade every other session row in the sidebar.": "Shade every other session row in the sidebar.",
+  "Shade every other session folder row in the sidebar.": "Shade every other session folder row in the sidebar.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it."
 }
