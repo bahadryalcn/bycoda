@@ -5,6 +5,7 @@ import { useLocale, useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
+import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Maximize2, PanelRight, X } from "../../../shared/ui/icons";
@@ -20,6 +21,7 @@ import {
   MCP_APP_DISPLAY_MODES,
   McpAppBridge,
   mcpAppStyleVariables,
+  ownerJustActed,
   type McpAppDisplayMode,
   type McpAppHostActions,
 } from "../model/mcpAppBridge";
@@ -32,7 +34,13 @@ export const McpAppSubmitContext = createContext<((text: string) => boolean | vo
 );
 
 type Offer = { text: string; settle: (sent: boolean) => void };
-type Confirmation = { server: string; tool: string; settle: (allowed: boolean) => void };
+type Confirmation = {
+  server: string;
+  tool: string;
+  /** Redacted JSON of the call's arguments; older Hosts send none. */
+  argumentsPreview?: string;
+  settle: (allowed: boolean) => void;
+};
 type Scheme = { dark: boolean; theme: InlineVisualTheme };
 
 /** Stands in for any Host or RPC failure, whose text never reaches the frame or the card. */
@@ -74,9 +82,9 @@ export function McpAppCard({
     if (!visualId) throw refused();
     return { sessionId: app.sessionId, visualId, ...params };
   };
-  const confirm = (server: string, tool: string) =>
+  const confirm = (asked: Omit<Confirmation, "settle">) =>
     new Promise<boolean>((settle) => {
-      const item = { server, tool, settle };
+      const item = { ...asked, settle };
       setConfirmations((list) => [...list, item]);
     });
   const actions = useStableCallback((): McpAppHostActions => ({
@@ -100,7 +108,8 @@ export function McpAppCard({
       let answer = await call(false);
       // The session's mode asks: the owner decides here, outside the frame.
       if (answer.status === "confirm") {
-        if (!(await confirm(answer.server, answer.tool))) throw refused();
+        const { server, tool, argumentsPreview } = answer;
+        if (!(await confirm({ server, tool, argumentsPreview }))) throw refused();
         answer = await call(true);
       }
       if (answer.status !== "ok") throw refused();
@@ -122,7 +131,7 @@ export function McpAppCard({
     },
     openLink: async (url) => {
       // Only right after the owner interacted with the page: an app cannot open links unprompted.
-      if (navigator.userActivation?.isActive === false) throw refused();
+      if (!ownerJustActed(navigator.userActivation)) throw refused();
       await openExternal(url);
     },
     message: submit
@@ -304,8 +313,20 @@ export function McpAppCard({
             </ModalActions>
           }
         >
-          <div className="break-words">
-            {t("This app wants to run the {p0} tool.", { p0: confirmation.tool })}
+          <div className="flex min-w-0 flex-col gap-2">
+            <div className="break-words">
+              {t("This app wants to run the {p0} tool.", { p0: confirmation.tool })}
+            </div>
+            {confirmation.argumentsPreview !== undefined ? (
+              <>
+                <Text size="caption" tone="muted">
+                  {t("Arguments")}
+                </Text>
+                <OutputBlock frame="filled" scroll className="max-h-48">
+                  {confirmation.argumentsPreview}
+                </OutputBlock>
+              </>
+            ) : null}
           </div>
         </Modal>
       ) : offer && submit ? (

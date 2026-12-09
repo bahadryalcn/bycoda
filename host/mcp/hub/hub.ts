@@ -61,8 +61,9 @@ export type HubOptions = {
   idleMs?: Partial<Record<McpSharing, number>>;
   requestTimeoutMs?: number;
   stopGraceMs?: number;
-  /** A child whose process tree is over this resident memory on two consecutive samples is
-   * stopped. Defaults to `MEMORY_LIMIT_BYTES` (rss.ts). */
+  /** A child whose process tree is over this memory (private bytes on Windows, proportional set on
+   * Linux, resident set on macOS) on two consecutive samples is stopped. Defaults to
+   * `MEMORY_LIMIT_BYTES` (rss.ts). */
   memoryLimitBytes?: number;
   /** Test seam. Defaults to `RSS_SAMPLE_MS` (rss.ts). */
   rssSampleMs?: number;

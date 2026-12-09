@@ -3,6 +3,7 @@ import {
   CREW_TOOLS_KEY,
   DELEGATION_PARENT_KEY,
 } from "../../../src/shared/model/host-contracts/delegation";
+import { mcpDelegation } from "./approval-policy";
 import { memberMcpHub, openCodeWiredTool, wiredHubTool, wiredMcpServers } from "./member-hub";
 
 const hubServer = {
@@ -33,6 +34,9 @@ const child = (parentSessionId: string) => ({
 });
 const names = (out: { externalMcp: unknown } | undefined) =>
   (out!.externalMcp as { servers: { name: string }[] }).servers.map((server) => server.name);
+/** A Host with no delegation store record: the settings marker alone tells a child. */
+const marker = async (_sessionId: string, settings?: Readonly<Record<string, string>>) =>
+  mcpDelegation(settings);
 
 it("records only configured MCP URLs on this process relay, with the keys the provider shows", () => {
   const relay = "http://127.0.0.1:4555";
@@ -128,14 +132,14 @@ describe("openCodeWiredTool", () => {
 
 describe("memberMcpHub", () => {
   it("passes the hub through for sessions without an allowlist", async () => {
-    const wrapped = memberMcpHub(hub, async () => undefined);
+    const wrapped = memberMcpHub(hub, async () => undefined, marker);
     expect(await wrapped.externalMcp("http://x/mcp/conversation", "p", "s1")).toBe(published);
     expect(await wrapped.externalMcp("http://x/mcp/conversation", "p")).toBe(published);
   });
 
   it("narrows to the member's allowlist and looks the session up without its suffix", async () => {
     const settings = vi.fn(async () => crew(["docs"]));
-    const out = await memberMcpHub(hub, settings).externalMcp("u", "p", "s1#2");
+    const out = await memberMcpHub(hub, settings, marker).externalMcp("u", "p", "s1#2");
     expect(settings).toHaveBeenCalledWith("s1");
     expect(names(out)).toEqual(["docs"]);
     expect((out!.externalMcp as { disable: { codex: string[] } }).disable.codex).toEqual(["arc"]);
@@ -143,24 +147,43 @@ describe("memberMcpHub", () => {
 
   it("gives a delegated child only its running parent's wired servers, within its crew list", async () => {
     const wiredOf = vi.fn((id: string) => (id === "parent" ? ["arc", "docs"] : undefined));
-    const plain = memberMcpHub(hub, async () => child("parent"));
+    const plain = memberMcpHub(hub, async () => child("parent"), marker);
     expect(names(await plain.externalMcp("u", "p", "kid", wiredOf))).toEqual(["arc", "docs"]);
     expect(wiredOf).toHaveBeenCalledWith("parent");
-    const member = memberMcpHub(hub, async () => ({ ...child("parent"), ...crew(["docs"]) }));
+    const member = memberMcpHub(
+      hub,
+      async () => ({ ...child("parent"), ...crew(["docs"]) }),
+      marker,
+    );
     expect(names(await member.externalMcp("u", "p", "kid", wiredOf))).toEqual(["docs"]);
-    const orphan = memberMcpHub(hub, async () => child("gone"));
+    const orphan = memberMcpHub(hub, async () => child("gone"), marker);
     expect(names(await orphan.externalMcp("u", "p", "kid", wiredOf))).toEqual([]);
+  });
+
+  it("narrows a child the delegation store links even when its settings lack the marker", async () => {
+    const wiredOf = (id: string) => (id === "parent" ? ["arc"] : undefined);
+    const delegation = vi.fn(async () => ({
+      kind: "subagent" as const,
+      parentSessionId: "parent",
+      readOnly: false,
+    }));
+    const linked = memberMcpHub(hub, async () => crew(["arc", "docs"]), delegation);
+    expect(names(await linked.externalMcp("u", "p", "kid#1", wiredOf))).toEqual(["arc"]);
+    expect(delegation).toHaveBeenCalledWith("kid", crew(["arc", "docs"]));
   });
 
   it("starts a child without Hub servers when metadata is missing, but refuses a crew member", async () => {
     const empty = { externalMcp: vi.fn(async () => undefined) };
     expect(
-      await memberMcpHub(empty, async () => child("parent")).externalMcp("u", "p", "kid", () => [
-        "docs",
-      ]),
+      await memberMcpHub(empty, async () => child("parent"), marker).externalMcp(
+        "u",
+        "p",
+        "kid",
+        () => ["docs"],
+      ),
     ).toBeUndefined();
     await expect(
-      memberMcpHub(empty, async () => crew(["docs"])).externalMcp("u", "p", "s"),
+      memberMcpHub(empty, async () => crew(["docs"]), marker).externalMcp("u", "p", "s"),
     ).rejects.toThrow(/cannot be restricted/);
   });
 });

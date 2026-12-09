@@ -1,6 +1,6 @@
 import { narrowPublishedMcp } from "../../../src/integrations/harness/core/externalMcpLaunch";
 import { crewMcpServers } from "../../crews/crew-native-tools";
-import { mcpDelegation } from "./approval-policy";
+import type { McpDelegation } from "./approval-policy";
 import type { McpHub } from "./hub";
 
 /** The hub as a provider launch sees it: the session id lets a member's allowlist apply. */
@@ -128,21 +128,26 @@ export function openCodeWiredTool(
 /**
  * Narrows the published MCP servers for one session: a crew member's allowlist, and for a
  * delegated child the servers its parent's running launch wired (none when the parent is not
- * running here). `settings` returns undefined for a session this Host does not know. Without hub
- * metadata a restriction cannot be applied, so the launch is refused rather than started with
- * every server.
+ * running here). `settings` returns undefined for a session this Host does not know; `delegation`
+ * reads the delegation store link first and the settings marker second. Without hub metadata a
+ * restriction cannot be applied, so the launch is refused rather than started with every server.
  */
 export function memberMcpHub(
   hub: Pick<McpHub, "externalMcp">,
   settings: (sessionId: string) => Promise<Readonly<Record<string, string>> | undefined>,
+  delegationOf: (
+    sessionId: string,
+    settings?: Readonly<Record<string, string>>,
+  ) => Promise<McpDelegation | undefined>,
 ): SessionMcpHub {
   return {
     async externalMcp(mcpUrl, projectId, sessionId, wiredOf) {
       const published = await hub.externalMcp(mcpUrl, projectId);
       if (!sessionId) return published;
-      const own = await settings(sessionId.replace(/#\d+$/, ""));
+      const id = sessionId.replace(/#\d+$/, "");
+      const own = await settings(id);
       const crew = crewMcpServers(own);
-      const delegation = mcpDelegation(own);
+      const delegation = await delegationOf(id, own);
       const parentWired = delegation
         ? ((delegation.parentSessionId ? wiredOf?.(delegation.parentSessionId) : undefined) ?? [])
         : undefined;

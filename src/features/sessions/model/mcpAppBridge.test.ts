@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   McpAppBridge,
   mcpAppStyleVariables,
+  ownerJustActed,
   type McpAppDisplayMode,
   type McpAppHostActions,
   type McpAppHostContext,
@@ -261,5 +262,12 @@ describe("MCP app bridge", () => {
     expect(readMcpAppData(older)).toEqual(older);
     expect(readMcpAppData({ ...app, tool: 5 })).toBeUndefined();
     expect(readMcpAppData({ ...app, tool: "" })).toBeUndefined();
+  });
+
+  it("opens a link only on a positive report that the owner just used the page", () => {
+    expect(ownerJustActed({ isActive: true })).toBe(true);
+    // A webview without the API, or one that reports nothing, refuses.
+    for (const activation of [undefined, {}, { isActive: false }, { isActive: "yes" }])
+      expect(ownerJustActed(activation as { isActive?: boolean } | undefined)).toBe(false);
   });
 });

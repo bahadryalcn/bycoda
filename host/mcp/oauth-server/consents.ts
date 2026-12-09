@@ -7,9 +7,13 @@ import { newSecret, RateWindow, sameDigest, secretDigest, storedJson } from "./s
 
 export const CONSENT_TTL_MS = 2 * 60_000;
 export const MAX_CODE_ATTEMPTS = 3;
+/** Pending requests per realm, so remote clients can never crowd out this computer's own. */
 const MAX_PENDING = 10;
 const MAX_PENDING_PER_CLIENT = 3;
-const CONSENTS_PER_MINUTE = 10;
+/** New requests per minute; each one reaches the owner, so remote ones are fewer. */
+const CONSENTS_PER_MINUTE = { local: 10, remote: 6 };
+/** Phones hear about the first request of a realm, then at most once a minute. */
+const PUSH_INTERVAL_MS = 60_000;
 /** No 0/O, 1/I/L: the owner reads the code from one screen and types it on another. */
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 6;
@@ -84,30 +88,44 @@ function redirectHost(uri: string) {
   }
 }
 
+type Realm = "local" | "remote";
+/** Stored resources are a bare path locally and start with the public origin remotely. */
+const realmOf = (resource: string): Realm => (resource.startsWith("/") ? "local" : "remote");
+const IN_REALM = "(substr(resource,1,1)='/')=?";
+
 /**
  * Pending owner consents. One record per browser page, answered once from any owner device:
  * the first decision wins, a mismatched match code counts against the request, and an
- * unanswered request is denied when it expires.
+ * unanswered request is denied when it expires. Local and remote requests have their own
+ * limits, so a stranger reaching the public address cannot block this computer's clients.
  */
 export class OAuthConsents {
-  private readonly creations = new RateWindow(CONSENTS_PER_MINUTE);
+  private readonly creations = {
+    local: new RateWindow(CONSENTS_PER_MINUTE.local),
+    remote: new RateWindow(CONSENTS_PER_MINUTE.remote),
+  };
+  private readonly pushedAt = { local: -Infinity, remote: -Infinity };
 
   constructor(
     private readonly store: HostStore,
     private readonly ready: Promise<void>,
     private readonly now: () => number,
-    /** Called once, when the browser page that shows the match code first reports in. */
+    /**
+     * Tells the owner's phones that a page now shows its match code: for the first such page of
+     * a realm, then at most once a minute, since the owner's list shows every waiting request.
+     */
     private readonly shown: (id: string) => void,
   ) {}
 
-  /** `undefined` when too many requests are pending or arriving. */
+  /** `undefined` when too many requests of the request's realm are pending or arriving. */
   async create(
     request: ConsentRequest,
   ): Promise<{ id: string; nonce: string; code: string; expiresAt: number } | undefined> {
     await this.ready;
     const db = this.store.db;
     const now = this.now();
-    if (!this.creations.admit(now)) return undefined;
+    const realm = realmOf(request.resource);
+    if (!this.creations[realm].admit(now)) return undefined;
     return await db.scope(async () => {
       await db
         .prepare(
@@ -123,9 +141,10 @@ export class OAuthConsents {
         .run(request.client.id, request.state, request.challenge);
       const counts = await db
         .prepare(
-          "SELECT COUNT(*) AS total, SUM(client_id=?) AS mine FROM mcp_oauth_consents WHERE status='pending'",
+          `SELECT COUNT(*) AS total, SUM(client_id=?) AS mine FROM mcp_oauth_consents
+            WHERE status='pending' AND ${IN_REALM}`,
         )
-        .get(request.client.id);
+        .get(request.client.id, realm === "local" ? 1 : 0);
       if (
         Number(counts?.total ?? 0) >= MAX_PENDING ||
         Number(counts?.mine ?? 0) >= MAX_PENDING_PER_CLIENT
@@ -166,7 +185,7 @@ export class OAuthConsents {
   async poll(id: string, nonce: string): Promise<ConsentPoll | undefined> {
     await this.ready;
     const db = this.store.db;
-    let firstShown = false;
+    let firstShown: Realm | undefined;
     const result = await db.scope(async (): Promise<ConsentPoll | undefined> => {
       const row = await db.prepare("SELECT * FROM mcp_oauth_consents WHERE id=?").get(id);
       if (!row || !sameDigest(nonce, row.nonce_hash)) return undefined;
@@ -180,7 +199,7 @@ export class OAuthConsents {
       if (row.status === "pending") {
         if (row.shown_at === null) {
           await db.prepare("UPDATE mcp_oauth_consents SET shown_at=? WHERE id=?").run(now, id);
-          firstShown = true;
+          firstShown = realmOf(row.resource);
         }
         return { status: "pending" };
       }
@@ -204,7 +223,14 @@ export class OAuthConsents {
         decision,
       };
     });
-    if (firstShown) this.shown(id);
+    if (firstShown) {
+      const now = this.now();
+      const last = this.pushedAt[firstShown];
+      if (now - last >= PUSH_INTERVAL_MS || now < last) {
+        this.pushedAt[firstShown] = now;
+        this.shown(id);
+      }
+    }
     return result;
   }
 

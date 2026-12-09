@@ -16258,5 +16258,7 @@
   "Copy public MCP address": "Copia indirizzo MCP pubblico",
   "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.": "Nessun tunnel pubblico attivo per questo computer. Avviane uno in Connessioni per ottenere un indirizzo MCP pubblico.",
   "This app wants to run the {p0} tool.": "Questa app vuole eseguire lo strumento {p0}.",
-  "Sign-in requested": "Accesso richiesto"
+  "Sign-in requested": "Accesso richiesto",
+  "A project file added this connection. Sign in only if you trust that service.": "Un file del progetto ha aggiunto questa connessione. Accedi solo se ti fidi di quel servizio.",
+  "An app asks to connect to bycoda": "Un'app chiede di connettersi a bycoda"
 }

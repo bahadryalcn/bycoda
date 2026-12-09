@@ -718,8 +718,9 @@ it.each(["parent", "store child", "settings child", "settings grandchild", "advi
         .filter(
           ({ action }) =>
             sessionAction(action, devicesEnabled) &&
-            // A linked child never signs in or changes MCP connections.
-            !(kind.startsWith("settings") && CHILD_DENIED_MCP_ACTIONS.has(action)) &&
+            // A child, linked by the delegation store or its settings, never signs in or
+            // changes MCP connections.
+            !(kind !== "parent" && CHILD_DENIED_MCP_ACTIONS.has(action)) &&
             (action.startsWith("agents.")
               ? expected.includes(action)
               : kind !== "advisor" || passive.has(`conversation:${action}`)),

@@ -16258,5 +16258,7 @@
   "Copy public MCP address": "Genel MCP adresini kopyala",
   "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.": "Bu bilgisayar için çalışan genel tünel yok. Genel bir MCP adresi almak için Bağlantılar’dan bir tünel başlatın.",
   "This app wants to run the {p0} tool.": "Bu uygulama {p0} aracını çalıştırmak istiyor.",
-  "Sign-in requested": "Giriş istendi"
+  "Sign-in requested": "Giriş istendi",
+  "A project file added this connection. Sign in only if you trust that service.": "Bu bağlantıyı bir proje dosyası ekledi. Yalnızca o hizmete güveniyorsanız oturum açın.",
+  "An app asks to connect to bycoda": "Bir uygulama bycoda'ya bağlanmak istiyor"
 }

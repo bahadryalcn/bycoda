@@ -16258,5 +16258,7 @@
   "Copy public MCP address": "सार्वजनिक MCP पता कॉपी करें",
   "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.": "इस कंप्यूटर के लिए कोई सार्वजनिक टनल नहीं चल रही है। सार्वजनिक MCP पता पाने के लिए कनेक्शन में एक टनल शुरू करें।",
   "This app wants to run the {p0} tool.": "यह ऐप {p0} टूल चलाना चाहता है।",
-  "Sign-in requested": "साइन-इन का अनुरोध"
+  "Sign-in requested": "साइन-इन का अनुरोध",
+  "A project file added this connection. Sign in only if you trust that service.": "इस कनेक्शन को एक प्रोजेक्ट फ़ाइल ने जोड़ा है। केवल तभी साइन इन करें जब आपको उस सेवा पर भरोसा हो।",
+  "An app asks to connect to bycoda": "एक ऐप bycoda से कनेक्ट होना चाहता है"
 }

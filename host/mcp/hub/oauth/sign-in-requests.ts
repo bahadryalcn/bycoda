@@ -11,13 +11,26 @@ export const HOST_DESKTOP_FRESH_MS = 20_000;
 const MAX_REQUESTS = 16;
 const MAX_LABEL_GRAPHEMES = 120;
 
-/** Who asked: the connection's Hub name, the session's project (none for user scope) and session. */
-export type SignInOrigin = { server: string; projectId?: string; sessionId: string };
+/**
+ * Who asked: the connection's Hub name, the session's project (none for user scope) and session.
+ * `projectFileSource`: a repository or project file declares the connection and the Hub does not
+ * manage it, so its address is not the owner's own choice.
+ */
+export type SignInOrigin = {
+  server: string;
+  projectId?: string;
+  sessionId: string;
+  projectFileSource?: boolean;
+};
 
-/** What an owner device sees of a request: no address, state or credential. */
+/** What an owner device sees of a request: the server's host name, but no path, state or credential. */
 export type SignInRequestView = {
   id: string;
   server: string;
+  /** The host name the sign-in goes to, so the owner can tell which service asks. */
+  serverHost?: string;
+  /** Set when a repository or project file defines the connection; older Hosts omit it. */
+  projectFileSource?: boolean;
   projectId?: string;
   projectName?: string;
   projectCwd?: string;
@@ -147,11 +160,14 @@ export class McpSignInRequests {
     if (this.requests.size >= MAX_REQUESTS)
       throw new Error("Too many MCP sign-ins are waiting for the owner. Try again later.");
     const createdAt = this.now();
+    const serverHost = label(URL.parse(server.url)?.hostname);
     const request: Request = {
       id: randomUUID(),
       key,
       ref: server,
       server: origin.server,
+      ...(serverHost ? { serverHost } : {}),
+      ...(origin.projectFileSource ? { projectFileSource: true } : {}),
       ...(origin.projectId ? { projectId: origin.projectId } : {}),
       sessionId: origin.sessionId,
       createdAt,

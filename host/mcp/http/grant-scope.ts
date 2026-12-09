@@ -1,10 +1,5 @@
 import { crewMcpServers } from "../../crews/crew-native-tools";
-import {
-  CHILD_DENIED_MCP_ACTIONS,
-  mcpDelegation,
-  narrowerMode,
-  type McpDelegation,
-} from "../hub/approval-policy";
+import { CHILD_DENIED_MCP_ACTIONS, narrowerMode, type McpDelegation } from "../hub/approval-policy";
 import { agentToolAllowed, type AgentRole } from "../../delegation/tools";
 import {
   createManagedToolCatalog,
@@ -164,7 +159,13 @@ export class McpGrantScope {
   constructor(
     private readonly options: Pick<
       McpHttpOptions,
-      "store" | "social" | "conversationAccess" | "runtimeLogAccess" | "agentRole" | "hub"
+      | "store"
+      | "social"
+      | "conversationAccess"
+      | "runtimeLogAccess"
+      | "agentRole"
+      | "mcpDelegation"
+      | "hub"
     >,
     private readonly tokens: McpTokens,
   ) {}
@@ -222,7 +223,9 @@ export class McpGrantScope {
         ? await this.options.agentRole(roleSession.sessionId)
         : "owner";
     const profile = crewToolProfileOf(session?.modelSettings);
-    const delegation = sessionId ? mcpDelegation(session?.modelSettings) : undefined;
+    const delegation = sessionId
+      ? await this.options.mcpDelegation(sessionId, session?.modelSettings)
+      : undefined;
     const devicesEnabled = !sessionId || (await readAgentDevicesEnabled(this.options.store));
     const catalog = [...identities].flatMap(([group, identity]) => {
       if (!identity) return [];

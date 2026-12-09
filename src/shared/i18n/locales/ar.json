@@ -16258,5 +16258,7 @@
   "Copy public MCP address": "نسخ عنوان MCP العام",
   "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.": "لا يوجد نفق عام قيد التشغيل لهذا الكمبيوتر. ابدأ نفقًا من الاتصالات للحصول على عنوان MCP عام.",
   "This app wants to run the {p0} tool.": "يريد هذا التطبيق تشغيل الأداة {p0}.",
-  "Sign-in requested": "طُلب تسجيل الدخول"
+  "Sign-in requested": "طُلب تسجيل الدخول",
+  "A project file added this connection. Sign in only if you trust that service.": "أضاف ملف مشروع هذا الاتصال. سجّل الدخول فقط إذا كنت تثق بهذه الخدمة.",
+  "An app asks to connect to bycoda": "يطلب تطبيق الاتصال بـ bycoda"
 }

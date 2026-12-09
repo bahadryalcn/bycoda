@@ -78,6 +78,7 @@ describe("sign-in request lifecycle", () => {
       {
         id: expect.any(String),
         server: "linear",
+        serverHost: "mcp.example.test",
         projectId: "project-1",
         sessionId: "session-1",
         createdAt: clock,
@@ -112,6 +113,24 @@ describe("sign-in request lifecycle", () => {
     expect(view.projectName).toBe("Web  app");
     expect(view.projectCwd).toBe("/work/web");
     expect([...view.sessionTitle!].length).toBeLessThanOrEqual(120);
+  });
+
+  it("names the server's host and marks a connection only repository files declare", () => {
+    const s = setup();
+    s.requests.request(project("a"), { ...origin, projectFileSource: true });
+    s.requests.request(
+      { name: "docs", url: "http://localhost:8123/mcp", account: "b" },
+      { ...origin, server: "docs" },
+    );
+    expect(s.requests.list()).toEqual([
+      expect.objectContaining({
+        server: "linear",
+        serverHost: "mcp.example.test",
+        projectFileSource: true,
+      }),
+      expect.not.objectContaining({ projectFileSource: expect.anything() }),
+    ]);
+    expect(s.requests.list()[1]).toMatchObject({ server: "docs", serverHost: "localhost" });
   });
 });
 

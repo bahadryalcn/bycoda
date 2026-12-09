@@ -3,13 +3,17 @@ import type { McpChild } from "./child";
 import {
   HubMemoryWatch,
   parsePsProcessTable,
+  parseSmapsRollupPss,
   parseWindowsProcessTable,
   readTreeRssBytes,
   treeRssBytes,
+  WINDOWS_PROCESS_TABLE,
   type ProcessRow,
 } from "./rss";
 
 const MB = 1024 ** 2;
+/** Fake process tables have fake pids: never read the real /proc for them. */
+const noPss = async () => undefined;
 
 describe("treeRssBytes", () => {
   it("sums a launcher and every process below it, and nothing else", () => {
@@ -92,6 +96,43 @@ describe("process table parsers", () => {
       { pid: 10, parent: 1, group: 10, bytes: 2048 * 1024 },
     ]);
   });
+
+  it("reads the proportional set from a Linux smaps_rollup", () => {
+    const rollup = [
+      "55d0c0a00000-7ffd8a5fe000 ---p 00000000 00:00 0                  [rollup]",
+      "Rss:              912340 kB",
+      "Pss:              301234 kB",
+      "Pss_Anon:         200000 kB",
+    ].join("\n");
+    expect(parseSmapsRollupPss(rollup)).toBe(301234 * 1024);
+    expect(parseSmapsRollupPss("Rss: 12 kB\n")).toBeUndefined();
+  });
+
+  it("asks for Windows private bytes, not the shared working set", () => {
+    expect(WINDOWS_PROCESS_TABLE).toContain("PrivatePageCount");
+    expect(WINDOWS_PROCESS_TABLE).not.toContain("WorkingSetSize");
+  });
+});
+
+describe("shared pages", () => {
+  it("counts each tree process by its proportional set on Linux and falls back to its resident set", async () => {
+    // Three renderer processes share most of their pages; RSS would count them three times.
+    const table = async (): Promise<ProcessRow[]> => [
+      { pid: 10, parent: 1, group: 10, bytes: 900 * MB },
+      { pid: 11, parent: 10, group: 10, bytes: 900 * MB },
+      { pid: 12, parent: 10, group: 10, bytes: 900 * MB },
+      { pid: 40, parent: 1, group: 40, bytes: 5_000 * MB },
+    ];
+    const read: number[] = [];
+    const pss = async (pid: number) => {
+      read.push(pid);
+      return pid === 12 ? undefined : 300 * MB;
+    };
+    const sizes = await readTreeRssBytes([10], table, pss);
+    expect(sizes.get(10)).toBe(1_500 * MB);
+    // Only the measured trees are read, never every process on the machine.
+    expect(read.sort()).toEqual([10, 11, 12]);
+  });
 });
 
 describe("HubMemoryWatch with process trees", () => {
@@ -121,7 +162,7 @@ describe("HubMemoryWatch with process trees", () => {
       {
         memoryLimitBytes: 2 * MB,
         rssSampleMs: 5,
-        readRss: (pids) => readTreeRssBytes(pids, table),
+        readRss: (pids) => readTreeRssBytes(pids, table, noPss),
       },
       Date.now,
     );
@@ -142,10 +183,14 @@ describe("HubMemoryWatch with process trees", () => {
         memoryLimitBytes: 1,
         rssSampleMs: 5,
         readRss: (pids) =>
-          readTreeRssBytes(pids, async () => {
-            samples++;
-            throw new Error("ps timed out");
-          }),
+          readTreeRssBytes(
+            pids,
+            async () => {
+              samples++;
+              throw new Error("ps timed out");
+            },
+            noPss,
+          ),
       },
       Date.now,
     );

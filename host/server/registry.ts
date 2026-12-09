@@ -74,6 +74,7 @@ export function createRegistryRuntime(
     | "terminalService"
     | "persistenceService"
     | "conversationDesktop"
+    | "conversationDelegation"
     | "desktop"
     | "sideThreads"
     | "mcpHub"

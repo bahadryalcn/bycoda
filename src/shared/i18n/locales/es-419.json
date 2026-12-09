@@ -137,5 +137,7 @@
   "Direct computer access (LAN & Tailscale)": "Acceso directo al equipo (LAN y Tailscale)",
   "Enable Direct computer access (LAN & Tailscale) or start a Remote access share to create a connect link.": "Activa Acceso directo al equipo (LAN y Tailscale) o inicia una compartición de acceso remoto para crear un enlace de conexión.",
   "Other computers on your local network or Tailscale network can find and connect directly over encrypted TLS without SSH or the public internet.": "Otros equipos de tu red local o red Tailscale pueden encontrar este equipo y conectarse directamente mediante TLS cifrado sin SSH ni Internet público.",
-  "Stopped for using {p0} (limit {p1}) at {p2}; it restarts on its next use.": "Se detuvo por usar {p0} (límite {p1}) el {p2}; se reinicia en su próximo uso."
+  "Stopped for using {p0} (limit {p1}) at {p2}; it restarts on its next use.": "Se detuvo por usar {p0} (límite {p1}) el {p2}; se reinicia en su próximo uso.",
+  "A project file added this connection. Sign in only if you trust that service.": "Un archivo del proyecto agregó esta conexión. Inicia sesión solo si confías en ese servicio.",
+  "An app asks to connect to bycoda": "Una app pide conectarse a bycoda"
 }

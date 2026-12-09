@@ -1,16 +1,27 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { pathKey } from "../../../shared/lib/paths";
-import { remoteRequest } from "../../connections/public/connections";
+import {
+  cachedRemoteCapabilities,
+  loadRemoteCapabilities,
+  remoteRequest,
+} from "../../connections/public/connections";
+import type { RemoteMachine } from "../../connections";
+import { isLocalSyncMachine } from "../../connections/public/localSync";
+import { readRemoteConnection } from "../../connections/public/remoteHealth";
 
 /** Hosts that list sessions' sign-in requests for the owner's devices to claim. */
 export const MCP_SIGN_IN_REQUESTS_CAPABILITY = "mcp.oauth.pending.v1";
 
-/** A session's request as the Host lists it: no address, no state, no credential. */
+/** A session's request as the Host lists it: no path, no state, no credential. */
 export type McpSignInRequest = {
   id: string;
   /** The connection's Hub name. */
   server: string;
+  /** The host name the sign-in goes to; older Hosts omit it. */
+  serverHost?: string;
+  /** A repository or project file defines the connection; older Hosts omit it. */
+  projectFileSource?: boolean;
   projectId?: string;
   projectName?: string;
   projectCwd?: string;
@@ -33,6 +44,36 @@ export type McpSignInClaim =
 
 /** The Host that holds a request. `local` is this computer's own Host. */
 export type McpSignInHost = { machineId: string; environmentId: string; local: boolean };
+
+const REACHABLE = new Set(["connected", "connecting", "outdated-host"]);
+
+/**
+ * Reachable Hosts that offer `capability`. A connected Host whose capabilities are not known yet
+ * is asked for them, so the next read knows whether to include it.
+ */
+export function hostsOffering(
+  machines: readonly RemoteMachine[],
+  capability: string,
+): McpSignInHost[] {
+  return machines.flatMap((machine) => {
+    const capabilities = cachedRemoteCapabilities(machine.environmentId);
+    const status = readRemoteConnection(machine.environmentId).status;
+    if (!REACHABLE.has(status)) return [];
+    if (!capabilities) {
+      if (status === "connected")
+        void loadRemoteCapabilities(machine.environmentId).catch(() => undefined);
+      return [];
+    }
+    if (!capabilities.includes(capability)) return [];
+    return [
+      {
+        machineId: machine.id,
+        environmentId: machine.environmentId,
+        local: isLocalSyncMachine(machine),
+      },
+    ];
+  });
+}
 export type McpSignInEntry = McpSignInRequest & { host: McpSignInHost };
 
 export type HostRequest = (method: string, data: Record<string, unknown>) => Promise<unknown>;

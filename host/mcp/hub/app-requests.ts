@@ -20,6 +20,8 @@ import {
 } from "../../../src/shared/model/host-contracts/mcp-apps";
 import type { McpAppData } from "../../../src/features/sessions/model/mcpApp";
 import { mcpAppModelContexts, type McpAppModelContexts } from "./app-model-context";
+import type { McpDelegation } from "./approval-policy";
+import type { ConversationDelegation } from "../../delegation/service";
 
 type StoredSession = {
   projectId: string;
@@ -39,6 +41,11 @@ export type McpAppRequestPorts = {
   dataDir: string;
   mcp(): Pick<ConversationExternalMcp, "callFromApp" | "readFromApp">;
   contexts?: McpAppModelContexts;
+  /** The Host's one delegation reading (`ConversationDelegation.mcpDelegation`). */
+  delegation(
+    sessionId: string,
+    settings?: Readonly<Record<string, string>>,
+  ): Promise<McpDelegation | undefined>;
 };
 
 /** Requests in flight per (session, view), shared by every transport. */
@@ -79,12 +86,14 @@ export function createMcpAppRequests(ports: McpAppRequestPorts) {
 
   async function caller(
     sessionId: string,
+    visualId: string,
     stored: StoredSession,
     app: McpAppData,
     context: HostDomainContext,
   ): Promise<McpAppCaller> {
     return {
       sessionId,
+      visualId,
       projectId: stored.projectId,
       provider: stored.session.harness,
       cwd: await ports.projectCwd(stored.projectId),
@@ -98,6 +107,7 @@ export function createMcpAppRequests(ports: McpAppRequestPorts) {
         if (parent.projectId !== stored.projectId) return undefined;
         return { runtimeMode: parent.session.runtimeMode, title: parent.session.title };
       },
+      delegation: () => ports.delegation(sessionId, stored.session.modelSettings),
     };
   }
 
@@ -111,7 +121,7 @@ export function createMcpAppRequests(ports: McpAppRequestPorts) {
         ports
           .mcp()
           .callFromApp(
-            await caller(input.sessionId, stored, app, context),
+            await caller(input.sessionId, input.visualId, stored, app, context),
             input.name,
             input.arguments,
             input.confirmed === true,
@@ -126,7 +136,12 @@ export function createMcpAppRequests(ports: McpAppRequestPorts) {
       const input = McpAppReadResourceParamsSchema.parse(params);
       const { stored, app } = await view(input.sessionId, input.visualId, context);
       return (await bounded(`${input.sessionId}\0${input.visualId}`, async () =>
-        ports.mcp().readFromApp(await caller(input.sessionId, stored, app, context), input.uri),
+        ports
+          .mcp()
+          .readFromApp(
+            await caller(input.sessionId, input.visualId, stored, app, context),
+            input.uri,
+          ),
       )) as McpAppReadResourceResult;
     },
 
@@ -148,7 +163,7 @@ export function createMcpAppRequests(ports: McpAppRequestPorts) {
   };
 }
 
-/** The Host's own ports: its session store, data folder and the Hub's approval memory. */
+/** The Host's own ports: its session store, data folder, delegation store and approval memory. */
 export function hostMcpAppRequests(dependencies: {
   engine: {
     store: {
@@ -159,12 +174,14 @@ export function hostMcpAppRequests(dependencies: {
   };
   mcpHub: McpHub;
   conversationDesktop: Parameters<typeof conversationExternalMcp>[2];
+  conversationDelegation: Pick<ConversationDelegation, "mcpDelegation">;
 }) {
-  const { engine, mcpHub, conversationDesktop } = dependencies;
+  const { engine, mcpHub, conversationDesktop, conversationDelegation } = dependencies;
   return createMcpAppRequests({
     session: (id) => engine.store.session(id),
     projectCwd: async (id) => (await engine.store.project(id)).cwd,
     dataDir: dirname(engine.store.attachmentDir),
     mcp: () => conversationExternalMcp(mcpHub, () => hubGatewayTools(mcpHub), conversationDesktop),
+    delegation: (sessionId, settings) => conversationDelegation.mcpDelegation(sessionId, settings),
   });
 }

@@ -457,6 +457,7 @@ describe("owner RPC and publication", () => {
       principal: { sessionId: "session-1", projectId: "project-1", provider: "codex" } as never,
       cwd: dir,
       authorized: () => true,
+      delegation: async () => undefined,
     };
     return {
       hub,
@@ -484,8 +485,14 @@ describe("owner RPC and publication", () => {
       requests: { id: string }[];
     };
     expect(requests).toEqual([
-      expect.objectContaining({ server: "remote", projectId: "project-1" }),
+      expect.objectContaining({
+        server: "remote",
+        projectId: "project-1",
+        serverHost: "127.0.0.1",
+      }),
     ]);
+    // Declared in a user-level provider file, not only in repository files.
+    expect(requests[0]).not.toHaveProperty("projectFileSource");
     expect(JSON.stringify(requests)).not.toContain(fake.origin);
     const id = requests[0].id;
     expect(signInRequestRpc(session.hub, "mcp.oauth.pending.claim", { id }, "relay")).toEqual({

@@ -78,6 +78,22 @@ it("names the server, the project and the session, and answers with Sign in or D
   expect(mock.state.dismiss).toHaveBeenCalledWith(ENTRY);
 });
 
+it("names the sign-in host and cautions about a connection from project files", async () => {
+  await render({
+    requests: [{ ...ENTRY, serverHost: "mcp.linear.app", projectFileSource: true }],
+  });
+  const card = section();
+  expect(card?.textContent).toContain("mcp.linear.app · Web · Fix the sign-in · Expires");
+  expect(card?.textContent).toContain(
+    "A project file added this connection. Sign in only if you trust that service.",
+  );
+});
+
+it("shows no caution for a connection the owner added", async () => {
+  await render({ requests: [{ ...ENTRY, serverHost: "mcp.linear.app" }] });
+  expect(section()?.textContent).not.toContain("A project file added this connection.");
+});
+
 it("offers only Cancel while the provider's page is open", async () => {
   await render({ active: { id: ENTRY.id, waiting: true } });
   expect(section()?.textContent).toContain("Finish signing in in your browser…");

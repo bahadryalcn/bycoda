@@ -9,7 +9,7 @@ export async function createOAuthTables(store: HostStore): Promise<void> {
   await store.ready;
   await store.db.exec(`CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
     id TEXT PRIMARY KEY, name TEXT, redirect_uris TEXT NOT NULL, scope TEXT,
-    created_at INTEGER NOT NULL, used_at INTEGER
+    created_at INTEGER NOT NULL, used_at INTEGER, remote INTEGER NOT NULL DEFAULT 0
   );
   CREATE TABLE IF NOT EXISTS mcp_oauth_consents (
     id TEXT PRIMARY KEY, nonce_hash TEXT NOT NULL, code_hash TEXT NOT NULL,
@@ -55,6 +55,31 @@ export class RateWindow {
       this.count = 0;
     }
     return ++this.count <= this.limit;
+  }
+}
+
+/**
+ * A `RateWindow` per key, such as a registered client. Keys whose window ended are dropped once
+ * the map holds `maxKeys`, so it stays bounded by the callers active within a minute; past that
+ * a new key is refused rather than growing the map.
+ */
+export class KeyedRateWindows {
+  private readonly windows = new Map<string, { start: number; count: number }>();
+  constructor(
+    private readonly limit: number,
+    private readonly maxKeys: number,
+  ) {}
+  admit(key: string, now: number): boolean {
+    let entry = this.windows.get(key);
+    if (!entry && this.windows.size >= this.maxKeys) {
+      for (const [other, window] of this.windows)
+        if (now - window.start >= 60_000 || now < window.start) this.windows.delete(other);
+      if (this.windows.size >= this.maxKeys) return false;
+    }
+    if (!entry) this.windows.set(key, (entry = { start: now, count: 0 }));
+    else if (now - entry.start >= 60_000 || now < entry.start)
+      Object.assign(entry, { start: now, count: 0 });
+    return ++entry.count <= this.limit;
   }
 }
 

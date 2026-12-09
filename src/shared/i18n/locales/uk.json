@@ -16258,5 +16258,7 @@
   "Copy public MCP address": "Копіювати публічну адресу MCP",
   "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.": "Для цього комп’ютера не запущено публічний тунель. Запустіть його в розділі «Підключення», щоб отримати публічну адресу MCP.",
   "This app wants to run the {p0} tool.": "Цей застосунок хоче запустити інструмент {p0}.",
-  "Sign-in requested": "Запит на вхід"
+  "Sign-in requested": "Запит на вхід",
+  "A project file added this connection. Sign in only if you trust that service.": "Це підключення додав файл проєкту. Входьте, лише якщо довіряєте цьому сервісу.",
+  "An app asks to connect to bycoda": "Застосунок просить підключитися до bycoda"
 }

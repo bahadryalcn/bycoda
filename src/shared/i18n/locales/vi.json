@@ -16258,5 +16258,7 @@
   "Copy public MCP address": "Sao chép địa chỉ MCP công khai",
   "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.": "Không có đường hầm công khai nào đang chạy cho máy tính này. Hãy khởi động một đường hầm trong Kết nối để có địa chỉ MCP công khai.",
   "This app wants to run the {p0} tool.": "Ứng dụng này muốn chạy công cụ {p0}.",
-  "Sign-in requested": "Yêu cầu đăng nhập"
+  "Sign-in requested": "Yêu cầu đăng nhập",
+  "A project file added this connection. Sign in only if you trust that service.": "Một tệp dự án đã thêm kết nối này. Chỉ đăng nhập nếu bạn tin tưởng dịch vụ đó.",
+  "An app asks to connect to bycoda": "Một ứng dụng yêu cầu kết nối với bycoda"
 }

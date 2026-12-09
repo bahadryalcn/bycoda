@@ -11,6 +11,7 @@ import type { HostStore } from "../store";
 import { McpTokens } from "./mcp-tokens";
 import { EXT_ROUTE_PREFIX, ExternalMcpRoute } from "./hub/http";
 import type { McpHub } from "./hub/hub";
+import type { McpDelegation } from "./hub/approval-policy";
 import { BuiltInMcpSessions } from "./http/built-in-sessions";
 import { McpGrantScope } from "./http/grant-scope";
 import { McpJsonRpc } from "./http/json-rpc";
@@ -44,6 +45,11 @@ export type McpHttpOptions = {
   conversationAccess: RuntimeLogAccess;
   conversationDesktop: Parameters<typeof conversationExternalMcp>[2];
   agentRole: (sessionId: string) => Promise<AgentRole>;
+  /** The Host's one delegation reading (`ConversationDelegation.mcpDelegation`). */
+  mcpDelegation: (
+    sessionId: string,
+    settings?: Readonly<Record<string, string>>,
+  ) => Promise<McpDelegation | undefined>;
   redactProjectResult?: <T>(projectId: string, value: T) => Promise<T>;
   runtimeLogAccess: RuntimeLogAccess;
   runtimeLogs: RuntimeLogsService;

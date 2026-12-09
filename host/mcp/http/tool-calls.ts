@@ -18,7 +18,6 @@ import {
 } from "../../conversation/conversation-external-mcp-tools";
 import type { ConversationWorkspaceTools } from "../../conversation/conversation-workspace-tools";
 import { agentSessionRows } from "../../sessions/agent-session-rows";
-import { mcpDelegation } from "../hub/approval-policy";
 import { hubGatewayTools } from "../hub/external-tools";
 import type { McpGrant, McpGroup, McpTokens } from "../mcp-tokens";
 import type { McpHttpOptions } from "../mcp-http";
@@ -135,7 +134,7 @@ export class McpToolCalls {
         requestId: randomUUID(),
       };
       validateConversationTool(action, input);
-      const { conversationAccess, conversationDesktop, store, hub } = this.options;
+      const { conversationAccess, conversationDesktop, store, hub, mcpDelegation } = this.options;
       const result = await store.db.withAuthorization(
         conversationAccess.authorization(token),
         async () => {
@@ -169,6 +168,7 @@ export class McpToolCalls {
                 if (parent.projectId !== projectId) return undefined;
                 return { runtimeMode: parent.session.runtimeMode, title: parent.session.title };
               },
+              delegation: () => mcpDelegation(principal.sessionId, session.modelSettings),
             },
           );
         },
@@ -187,16 +187,14 @@ export class McpToolCalls {
    * read annotations); everyone else sees the server's list unchanged.
    */
   async wiredTools(token: string, name: string, tools: unknown[]): Promise<unknown[]> {
-    const { conversationAccess, store, hub, agentRole } = this.options;
+    const { conversationAccess, store, hub, mcpDelegation } = this.options;
     return await store.db.withAuthorization(conversationAccess.authorization(token), async () => {
       const principal = await conversationAccess.principalForToken(token);
       if (principal?.kind !== "session") throw new Error("Session authority revoked.");
       const { session, projectId } = await store.session(principal.sessionId);
       if (projectId !== principal.projectId) throw new Error("Session authority revoked.");
-      const readOnly =
-        mcpDelegation(session.modelSettings)?.readOnly === true ||
-        (await agentRole(principal.sessionId)) === "advisor";
-      if (!readOnly) return tools;
+      const delegation = await mcpDelegation(principal.sessionId, session.modelSettings);
+      if (!delegation?.readOnly) return tools;
       const ctx = {
         sessionId: principal.sessionId,
         projectId,

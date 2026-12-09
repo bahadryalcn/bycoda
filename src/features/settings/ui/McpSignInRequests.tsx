@@ -2,13 +2,15 @@ import { useFormat, useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { KeyRound } from "../../../shared/ui/icons";
 import { NoticeCard } from "../../../shared/ui/NoticeCard";
+import { Text } from "../../../shared/ui/Text";
 import { ToastSlot } from "../../../shared/ui/ToastRegion";
 import { useMcpSignInRequests } from "../hooks/useMcpSignInRequests";
 
 /**
  * Sessions that need an MCP connection signed in, from every connected Host. Any owner device
  * may take a request: Sign in claims it here and opens the provider's page in this computer's
- * browser; Dismiss declines it on every device.
+ * browser; Dismiss declines it on every device. The card names the sign-in's host and cautions
+ * when a project file, not the owner, added the connection.
  */
 export function McpSignInRequests() {
   const t = useT();
@@ -35,6 +37,7 @@ export function McpSignInRequests() {
                 waiting
                   ? t("Finish signing in in your browser…")
                   : [
+                      entry.serverHost,
                       entry.projectName,
                       entry.sessionTitle,
                       t("Expires {p0}", {
@@ -43,6 +46,15 @@ export function McpSignInRequests() {
                     ]
                       .filter(Boolean)
                       .join(" · ")
+              }
+              extra={
+                entry.projectFileSource && !waiting ? (
+                  <Text size="caption" tone="warning">
+                    {t(
+                      "A project file added this connection. Sign in only if you trust that service.",
+                    )}
+                  </Text>
+                ) : undefined
               }
               actions={
                 waiting ? (

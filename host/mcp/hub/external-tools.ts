@@ -15,7 +15,12 @@ import {
 } from "../../conversation/tool-schema-signature";
 import { scoreSearchDocument } from "../../conversation/tool-search";
 import { readAppView } from "./app-resource";
-import { mcpCallApproval, mcpToolAccess, ToolAccessPins } from "./approval-policy";
+import {
+  mcpCallApproval,
+  mcpToolAccess,
+  ToolAccessPins,
+  trustsToolAnnotations,
+} from "./approval-policy";
 import {
   INIT_PARAMS,
   MAX_HTTP_CACHE_ENTRIES,
@@ -563,6 +568,8 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       server: def.name,
       ...(cwd ? { projectId: ctx.projectId } : {}),
       sessionId: baseSession(ctx.sessionId),
+      // A repository file can point a connection anywhere; the owner sees a caution.
+      ...(trustsToolAnnotations(def.sources) ? {} : { projectFileSource: true }),
     });
   }
 

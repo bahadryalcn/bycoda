@@ -120,6 +120,17 @@ export class ExternalMcpRoute {
           id: null,
           error: { code: -32600, message: "Invalid JSON-RPC request." },
         });
+      // Only a notification may omit its id; an id-less call would bypass the tool-call gate.
+      if (message.id === undefined && !message.method.startsWith("notifications/"))
+        return this.send(
+          response,
+          {
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32600, message: "A JSON-RPC request needs an id." },
+          },
+          400,
+        );
       let reply: Record<string, unknown> | undefined;
       // A client that disconnects while its call waits for a process slot stops waiting.
       const gone = new AbortController();
@@ -174,8 +185,8 @@ export class ExternalMcpRoute {
     }
   }
 
-  private send(response: ServerResponse, body: unknown): true {
-    response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  private send(response: ServerResponse, body: unknown, status = 200): true {
+    response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     response.end(JSON.stringify(body));
     return true;
   }

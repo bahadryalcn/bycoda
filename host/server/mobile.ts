@@ -184,6 +184,8 @@ export function createMobileRuntime(
     conversationAccess: dependencies.conversationAccess,
     conversationDesktop: dependencies.conversationDesktop,
     agentRole: (sessionId) => dependencies.conversationDelegation.agentRole(sessionId),
+    mcpDelegation: (sessionId, settings) =>
+      dependencies.conversationDelegation.mcpDelegation(sessionId, settings),
     redactProjectResult: (projectId, value) =>
       dependencies.conversationSecrets.redact(projectId, value),
     runtimeLogAccess: dependencies.runtimeLogAccess,

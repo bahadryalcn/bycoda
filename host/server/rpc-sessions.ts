@@ -73,6 +73,7 @@ export async function handleSessionsRpc(
     | "sideThreads"
     | "mcpHub"
     | "conversationDesktop"
+    | "conversationDelegation"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {

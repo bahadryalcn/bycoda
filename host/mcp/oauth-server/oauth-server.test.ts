@@ -132,14 +132,16 @@ async function setup() {
     return { status: res.status, headers: res.headers, body: (await res.json()) as any };
   };
   /** Registers, opens the consent page and lets it report in once. */
-  const start = async (options: { resource?: string; scope?: string; clientId?: string } = {}) => {
+  const start = async (
+    options: { resource?: string; scope?: string; clientId?: string; redirectUri?: string } = {},
+  ) => {
     const clientId = options.clientId ?? (await register()).body.client_id;
     const { verifier, challenge } = pkce();
     const state = randomBytes(8).toString("hex");
     const page = await authorize({
       response_type: "code",
       client_id: clientId,
-      redirect_uri: REDIRECT,
+      redirect_uri: options.redirectUri ?? REDIRECT,
       code_challenge: challenge,
       code_challenge_method: "S256",
       state,
@@ -162,7 +164,13 @@ async function setup() {
   };
   /** Approves a started consent and redeems its code. */
   const connect = async (
-    options: { resource?: string; scope?: string; scopes?: string[] } = {},
+    options: {
+      resource?: string;
+      scope?: string;
+      scopes?: string[];
+      clientId?: string;
+      redirectUri?: string;
+    } = {},
   ) => {
     const flow = await start(options);
     const decided = await rpc("mcp.oauth.consents.decide", {
@@ -180,7 +188,7 @@ async function setup() {
     const issued = await token({
       grant_type: "authorization_code",
       code: redirect.searchParams.get("code")!,
-      redirect_uri: REDIRECT,
+      redirect_uri: options.redirectUri ?? REDIRECT,
       client_id: flow.clientId,
       code_verifier: flow.verifier,
     });
@@ -275,7 +283,7 @@ describe("OAuth authorization server for external MCP clients", () => {
     expect(status).toBe(429);
   });
 
-  it("renders authorization errors as a page until the redirect is proven, then redirects", async () => {
+  it("renders authorization errors as a page until the client completed an approval, then redirects", async () => {
     const s = await setup();
     const clientId = (await s.register()).body.client_id;
     const { challenge } = pkce();
@@ -306,7 +314,7 @@ describe("OAuth authorization server for external MCP clients", () => {
     );
     expect(duplicate.status).toBe(400);
     expect(duplicate.headers.get("location")).toBeNull();
-    for (const [patch, error] of [
+    const failures = [
       [{ code_challenge: "" }, "invalid_request"],
       [{ code_challenge_method: "plain" }, "invalid_request"],
       [{ state: "" }, "invalid_request"],
@@ -314,7 +322,17 @@ describe("OAuth authorization server for external MCP clients", () => {
       [{ resource: `${s.url}/mcp/ext/github` }, "invalid_target"],
       [{ resource: "http://evil.example/mcp" }, "invalid_target"],
       [{ scope: "admin" }, "invalid_scope"],
-    ] as const) {
+    ] as const;
+    // A freshly registered client's redirect proves nothing: anyone may register any https
+    // address, so its errors stay on this page instead of sending the browser there.
+    for (const [patch] of failures) {
+      const reply = await s.authorize({ ...base, ...patch });
+      expect(reply.status).toBe(400);
+      expect(reply.headers.get("location")).toBeNull();
+      expect(reply.headers.get("content-type")).toContain("text/html");
+    }
+    await s.connect({ clientId });
+    for (const [patch, error] of failures) {
       const reply = await s.authorize({ ...base, ...patch });
       expect(reply.status).toBe(302);
       const location = new URL(reply.headers.get("location")!);
@@ -629,6 +647,88 @@ describe("OAuth authorization server for external MCP clients", () => {
     } finally {
       await ingress.close();
     }
+  });
+
+  it("keeps junk token requests from blocking a registered client's exchange", async () => {
+    const s = await setup();
+    const flow = await s.start();
+    await s.rpc("mcp.oauth.consents.decide", {
+      id: flow.id,
+      approve: true,
+      code: flow.code,
+      projectId: s.project.id,
+      scopes: ["conversation:read"],
+      expiresInDays: 1,
+    });
+    const code = new URL((await s.poll(flow.id, flow.nonce)).body.redirect).searchParams.get(
+      "code",
+    )!;
+    let status = 0;
+    for (let attempt = 0; attempt < 200 && status !== 429; attempt++)
+      status = (
+        await s.token({
+          grant_type: "authorization_code",
+          code: "junk",
+          redirect_uri: REDIRECT,
+          client_id: `unknown-${attempt}`,
+          code_verifier: pkce().verifier,
+        })
+      ).status;
+    // Unknown clients count against their own window.
+    expect(status).toBe(429);
+    const issued = await s.token({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: REDIRECT,
+      client_id: flow.clientId,
+      code_verifier: flow.verifier,
+    });
+    expect(issued.status).toBe(200);
+  });
+
+  it("accepts any port on a registered loopback redirect and binds the code to it", async () => {
+    const s = await setup();
+    const other = "http://127.0.0.1:61000/callback";
+    const flow = await s.connect({ redirectUri: other });
+    expect(`${flow.redirect.origin}${flow.redirect.pathname}`).toBe(other);
+    expect(flow.tokens.access_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // The exact address the browser returned to is the one the code is bound to.
+    const second = await s.start({ clientId: flow.clientId, redirectUri: other });
+    await s.rpc("mcp.oauth.consents.decide", {
+      id: second.id,
+      approve: true,
+      code: second.code,
+      projectId: s.project.id,
+      scopes: ["conversation:read"],
+      expiresInDays: 1,
+    });
+    const code = new URL((await s.poll(second.id, second.nonce)).body.redirect).searchParams.get(
+      "code",
+    )!;
+    expect(
+      (
+        await s.token({
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: REDIRECT,
+          client_id: flow.clientId,
+          code_verifier: second.verifier,
+        })
+      ).body.error,
+    ).toBe("invalid_grant");
+    const https = (await s.register({ redirect_uris: ["https://client.example/cb"] })).body
+      .client_id;
+    const page = await s.authorize({
+      response_type: "code",
+      client_id: https,
+      redirect_uri: "https://client.example:8443/cb",
+      code_challenge: pkce().challenge,
+      code_challenge_method: "S256",
+      state: "s",
+      resource: `${s.url}/mcp`,
+    });
+    expect(page.status).toBe(400);
+    expect(page.headers.get("location")).toBeNull();
   });
 
   it("names the resource metadata in every /mcp authorization challenge", async () => {

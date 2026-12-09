@@ -24,6 +24,22 @@ export function validRedirectUri(value: unknown): value is string {
   return url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
 }
 
+/**
+ * Whether a requested redirect is a registered one. A loopback http redirect matches on any
+ * port (RFC 8252 §7.3: a native client picks a free port when it starts); everything else
+ * must match exactly.
+ */
+export function redirectUriMatches(registered: string, requested: string): boolean {
+  if (registered === requested) return validRedirectUri(requested);
+  if (!validRedirectUri(registered) || !validRedirectUri(requested)) return false;
+  const a = new URL(registered);
+  const b = new URL(requested);
+  if (a.protocol !== "http:" || !LOOPBACK_HOSTS.has(a.hostname)) return false;
+  a.port = "";
+  b.port = "";
+  return a.href === b.href;
+}
+
 /** Client display text is untrusted: control characters become spaces and length is capped. */
 export function clientDisplayName(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;

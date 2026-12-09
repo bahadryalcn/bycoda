@@ -341,6 +341,7 @@ type Dependencies = Pick<
   | "pushNotifications"
   | "approvals"
   | "conversationDesktop"
+  | "conversationDelegation"
   | "providers"
   | "genericAcp"
   | "catalogs"

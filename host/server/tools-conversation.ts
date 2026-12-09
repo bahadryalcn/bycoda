@@ -416,6 +416,11 @@ export async function dispatchConversationTools(
             const { session } = await dependencies.featureMeta(id);
             return { runtimeMode: session.runtimeMode, title: session.title };
           },
+          delegation: () =>
+            dependencies.conversationDelegation.mcpDelegation(
+              boundPrincipal.sessionId,
+              own.modelSettings,
+            ),
         });
       } else if (isSecretTool(action))
         request.result = await dependencies.conversationSecrets.call(

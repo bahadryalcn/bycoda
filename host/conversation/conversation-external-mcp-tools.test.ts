@@ -14,6 +14,7 @@ import { conversationAuthorizationScope } from "./conversation-tools";
 import type { ExternalMcpTools } from "../mcp/hub/external-tools";
 import { readInlineVisual } from "./inline-visual-store";
 import { recordSessionHubLaunch } from "../sessions/session-caller";
+import { mcpDelegation } from "../mcp/hub/approval-policy";
 import {
   DELEGATION_CHAT_ONLY_KEY,
   DELEGATION_PARENT_KEY,
@@ -66,16 +67,28 @@ function fixture(options: { kind?: "read" | "write"; answers?: unknown[]; dataDi
     desktop,
     options.dataDir,
   );
-  const context = (extra: Partial<ExternalMcpCallContext> = {}): ExternalMcpCallContext => ({
-    principal,
-    cwd: "/project",
-    modelSettings: { crewTools: "{}" },
-    runtimeMode: "supervised",
-    authorized: () => true,
-    ...extra,
-  });
+  const context = (extra: Partial<ExternalMcpCallContext> = {}): ExternalMcpCallContext => {
+    const settings = extra.modelSettings ?? { crewTools: "{}" };
+    return {
+      principal,
+      cwd: "/project",
+      modelSettings: settings,
+      runtimeMode: "supervised",
+      authorized: () => true,
+      // The Host reads the delegation store first; these fixtures have only the marker.
+      delegation: async () => mcpDelegation(settings),
+      ...extra,
+    };
+  };
   return { mcp, tools, desktop, context };
 }
+
+/** A child the delegation store links to `parent` whose settings never carried the marker. */
+const storeChild = (kind: "subagent" | "advisor") => async () => ({
+  kind,
+  parentSessionId: "parent",
+  readOnly: kind === "advisor",
+});
 
 describe("external MCP tool registration", () => {
   it("reads are read-scoped and calls need write scope", () => {
@@ -485,6 +498,42 @@ describe("ConversationExternalMcp", () => {
     expect(tools.changeConnection).not.toHaveBeenCalled();
   });
 
+  it("bounds a child the delegation store links even when its settings lack the marker", async () => {
+    const advisor = fixture();
+    await expect(
+      advisor.mcp.call(
+        "mcp.tools.call",
+        callArgs,
+        advisor.context({ delegation: storeChild("advisor") }),
+      ),
+    ).rejects.toThrow(/read-only MCP tools only/);
+    await expect(
+      advisor.mcp.call(
+        "mcp.signIn",
+        { server: "fs" },
+        advisor.context({ delegation: storeChild("advisor") }),
+      ),
+    ).rejects.toThrow(/cannot sign in or change MCP connections/);
+    expect(advisor.tools.call).not.toHaveBeenCalled();
+    const child = fixture();
+    await child.mcp.call(
+      "mcp.tools.call",
+      callArgs,
+      child.context({
+        runtimeMode: "full-access",
+        delegation: storeChild("subagent"),
+        parentSession: async () => ({ runtimeMode: "supervised", title: "Parent" }),
+      }),
+    );
+    expect(child.desktop.call).toHaveBeenCalledWith(
+      "mcp.call.authorize",
+      expect.objectContaining({ requester: 'Subagent of "Parent"' }),
+      expect.anything(),
+      expect.anything(),
+      expect.any(Function),
+    );
+  });
+
   it("asks once for concurrent identical writes", async () => {
     const { mcp, desktop, context } = fixture();
     await Promise.all([
@@ -507,17 +556,22 @@ describe("MCP App requests", () => {
       })),
     });
     let live = true;
-    const caller = (extra: Partial<McpAppCaller> = {}): McpAppCaller => ({
-      sessionId: "s",
-      projectId: "p",
-      provider: "claude",
-      cwd: "/project",
-      modelSettings: { crewTools: "{}" },
-      runtimeMode: "supervised",
-      server: "fs",
-      authorized: () => live,
-      ...extra,
-    });
+    const caller = (extra: Partial<McpAppCaller> = {}): McpAppCaller => {
+      const settings = extra.modelSettings ?? { crewTools: "{}" };
+      return {
+        sessionId: "s",
+        visualId: "v1",
+        projectId: "p",
+        provider: "claude",
+        cwd: "/project",
+        modelSettings: settings,
+        runtimeMode: "supervised",
+        server: "fs",
+        authorized: () => live,
+        delegation: async () => mcpDelegation(settings),
+        ...extra,
+      };
+    };
     return { ...base, tools, caller, revoke: () => (live = false) };
   }
 
@@ -527,6 +581,7 @@ describe("MCP App requests", () => {
       status: "confirm",
       server: "fs",
       tool: "write",
+      argumentsPreview: '{\n  "a": 1\n}',
     });
     expect(tools.call).not.toHaveBeenCalled();
     const outcome = await mcp.callFromApp(caller(), "write", { a: 1 }, true);
@@ -542,10 +597,18 @@ describe("MCP App requests", () => {
       expect.objectContaining({ sessionId: "s", projectId: "p", runtimeMode: "supervised" }),
       expect.objectContaining({ server: "fs", tool: "write", arguments: { a: 1 } }),
     );
-    // Remembered like a gateway approval: the next call and the model's own call do not ask.
+    // Remembered for this view and tool only: the next app call runs without asking.
     await expect(mcp.callFromApp(caller(), "write", {}, false)).resolves.toMatchObject({
       status: "ok",
     });
+    // Another view of the same tool, and another tool, still ask.
+    await expect(
+      mcp.callFromApp(caller({ visualId: "v2" }), "write", {}, false),
+    ).resolves.toMatchObject({ status: "confirm" });
+    await expect(mcp.callFromApp(caller(), "delete", {}, false)).resolves.toMatchObject({
+      status: "confirm",
+    });
+    // One app click never lets the model call the tool unprompted.
     await mcp.call(
       "mcp.tools.call",
       { ...callArgs, requestId: "after-app" },
@@ -554,13 +617,27 @@ describe("MCP App requests", () => {
         cwd: "/project",
         runtimeMode: "supervised",
         authorized: () => true,
+        delegation: async () => undefined,
       },
     );
-    expect(desktop.call).not.toHaveBeenCalled();
-    // Another tool still asks.
-    await expect(mcp.callFromApp(caller(), "delete", {}, false)).resolves.toMatchObject({
-      status: "confirm",
-    });
+    expect(desktop.call).toHaveBeenCalledOnce();
+  });
+
+  it("previews the arguments with secrets removed and at most 1,000 characters", async () => {
+    const { mcp, caller } = appFixture();
+    const outcome = await mcp.callFromApp(
+      caller(),
+      "write",
+      { token: "secret-value-123", header: "Bearer abc.def", note: "x".repeat(5_000) },
+      false,
+    );
+    expect(outcome.status).toBe("confirm");
+    const preview = (outcome as { argumentsPreview: string }).argumentsPreview;
+    expect(preview).not.toContain("secret-value-123");
+    expect(preview).not.toContain("abc.def");
+    expect(preview).toContain("[REDACTED]");
+    expect([...preview].length).toBeLessThanOrEqual(1_000);
+    expect(preview.endsWith("…")).toBe(true);
   });
 
   it("never asks in Full access and runs trusted read tools in every mode", async () => {
@@ -614,6 +691,29 @@ describe("MCP App requests", () => {
         false,
       ),
     ).resolves.toMatchObject({ status: "confirm" });
+    // The delegation store's link counts even when the settings never carried the marker.
+    const linked = appFixture();
+    await expect(
+      linked.mcp.callFromApp(
+        linked.caller({ delegation: storeChild("advisor") }),
+        "write",
+        {},
+        true,
+      ),
+    ).rejects.toThrow(/read-only MCP tools only/);
+    await expect(
+      linked.mcp.callFromApp(
+        linked.caller({
+          runtimeMode: "full-access",
+          delegation: storeChild("subagent"),
+          parentSession: async () => ({ runtimeMode: "supervised" }),
+        }),
+        "write",
+        {},
+        false,
+      ),
+    ).resolves.toMatchObject({ status: "confirm" });
+    expect(linked.tools.call).not.toHaveBeenCalled();
   });
 
   it("does not run or remember a confirmation once the device is revoked", async () => {

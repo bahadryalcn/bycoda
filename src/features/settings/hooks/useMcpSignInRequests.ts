@@ -2,29 +2,22 @@ import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } fro
 import { t } from "../../../shared/i18n";
 import { startForegroundPolling } from "../../../shared/lib/foregroundPolling";
 import { toast } from "../../../shared/ui/ToastRegion";
-import {
-  cachedRemoteCapabilities,
-  loadRemoteCapabilities,
-  useRemoteMachines,
-} from "../../connections/public/connections";
-import { isLocalSyncMachine } from "../../connections/public/localSync";
-import { readRemoteConnection } from "../../connections/public/remoteHealth";
+import { useRemoteMachines } from "../../connections/public/connections";
 import {
   claimMcpSignInRequest,
   dismissMcpSignInRequest,
   hostRequest,
+  hostsOffering,
   MCP_SIGN_IN_REQUESTS_CAPABILITY,
   readMcpSignInRequests,
   refreshMcpSignInRequests,
   runHostSignIn,
   subscribeMcpSignInRequests,
   type McpSignInEntry,
-  type McpSignInHost,
 } from "../model/mcpDeviceSignIn";
 
 /** A request lasts five minutes; this keeps a new one visible within seconds while in use. */
 const POLL_MS = 5_000;
-const REACHABLE = new Set(["connected", "connecting", "outdated-host"]);
 
 export type McpSignInRequests = {
   requests: readonly McpSignInEntry[];
@@ -54,27 +47,7 @@ export function useMcpSignInRequests(): McpSignInRequests {
   const [dismissing, setDismissing] = useState("");
   const attempt = useRef<AbortController | undefined>(undefined);
 
-  const hosts = useEffectEvent((): McpSignInHost[] =>
-    machines.flatMap((machine) => {
-      const capabilities = cachedRemoteCapabilities(machine.environmentId);
-      const status = readRemoteConnection(machine.environmentId).status;
-      if (!REACHABLE.has(status)) return [];
-      if (!capabilities) {
-        // Ask a machine that answers; its next tick then knows whether to list.
-        if (status === "connected")
-          void loadRemoteCapabilities(machine.environmentId).catch(() => undefined);
-        return [];
-      }
-      if (!capabilities.includes(MCP_SIGN_IN_REQUESTS_CAPABILITY)) return [];
-      return [
-        {
-          machineId: machine.id,
-          environmentId: machine.environmentId,
-          local: isLocalSyncMachine(machine),
-        },
-      ];
-    }),
-  );
+  const hosts = useEffectEvent(() => hostsOffering(machines, MCP_SIGN_IN_REQUESTS_CAPABILITY));
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- polls each Host's sign-in requests while a window is in the foreground; stops on unmount
   useEffect(() => {
     const polling = startForegroundPolling(() => refreshMcpSignInRequests(hosts()), POLL_MS, {

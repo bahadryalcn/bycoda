@@ -647,6 +647,12 @@ Connect another computer using an SSH forward to the loopback port.`);
     await import("../src/integrations/harness/core/conversationToolsBridge");
   const { McpHub } = await import("./mcp/hub/hub");
   const { memberMcpHub } = await import("./mcp/hub/member-hub");
+  const { mcpDelegation } = await import("./mcp/hub/approval-policy");
+  // The delegation store exists once the server is built; until then only the settings marker tells a child.
+  let delegationOf = async (
+    _sessionId: string,
+    settings?: Readonly<Record<string, string>>,
+  ): Promise<ReturnType<typeof mcpDelegation>> => mcpDelegation(settings);
   const mcpHub = new McpHub({
     dataDir: dirname(store.attachmentDir),
     projectCwd: async (id) => (await store.project(id).catch(() => undefined))?.cwd,
@@ -662,14 +668,18 @@ Connect another computer using an SSH forward to the loopback port.`);
     undefined,
     runWriters,
     undefined,
-    memberMcpHub(mcpHub, async (sessionId) => {
-      // Only a session this Host does not know is unrestricted.
-      const found = await store.session(sessionId).catch((error: unknown) => {
-        if (error instanceof Error && /not found/i.test(error.message)) return undefined;
-        throw error;
-      });
-      return found?.session.modelSettings;
-    }),
+    memberMcpHub(
+      mcpHub,
+      async (sessionId) => {
+        // Only a session this Host does not know is unrestricted.
+        const found = await store.session(sessionId).catch((error: unknown) => {
+          if (error instanceof Error && /not found/i.test(error.message)) return undefined;
+          throw error;
+        });
+        return found?.session.modelSettings;
+      },
+      (sessionId, settings) => delegationOf(sessionId, settings),
+    ),
   );
   let cleanup = async () => {
     rmSync(statePath, { force: true });
@@ -801,6 +811,8 @@ Connect another computer using an SSH forward to the loopback port.`);
       undefined,
       mcpHub,
     );
+    delegationOf = (sessionId, settings) =>
+      server.conversationDelegation.mcpDelegation(sessionId, settings);
     const { automations, tasks, stewards } = server;
     backend.setSocialAccess(server.social, `http://127.0.0.1:${port}`);
     backend.setRuntimeLogAccess(server.runtimeLogAccess, `http://127.0.0.1:${port}`);

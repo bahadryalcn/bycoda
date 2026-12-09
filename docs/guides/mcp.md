@@ -280,7 +280,9 @@ does not reuse approvals you gave the parent.
 
 A session that needs an MCP connection signed in asks your devices instead of opening a
 page itself. Every bycoda desktop connected to that Host shows **Sign in to** the server
-with the project, the conversation and when the request expires, and phones that receive
+with the host name the sign-in goes to, the project, the conversation and when the request
+expires. When a repository or project file added the connection, the request also warns
+you to sign in only if you trust that service. Phones that receive
 approval notifications get a notification. The first device to choose **Sign in** takes
 the request and it closes on the others. **Dismiss** declines it everywhere; the session
 must then ask you before requesting it again.
@@ -298,12 +300,19 @@ notification receives the address or a credential. A request stays open for five
 ## OAuth clients
 
 MCP clients that support OAuth need only the Host's local `/mcp` address. The client
-registers itself and its browser shows a six-character match code. In **External MCP
-access**, the request appears under **Connection requests** with the name the client
-chose, which bycoda cannot verify, and the address it returns to. Choose the project, the
-access and how many days it lasts, type the match code and approve. You can answer on the
-phone instead; the first answer counts. A request expires after two minutes, and three
-wrong codes deny it.
+registers itself and its browser shows a six-character match code. The bycoda desktop shows
+**An app asks to connect to bycoda**; choose **Review** to open **External MCP access**,
+where the request appears under **Connection requests** with the name the client chose,
+which bycoda cannot verify, and the address it returns to. Choose the project, the access
+and how many days it lasts, type the match code and approve. You can answer on the phone
+instead; the first answer counts. A request expires after two minutes, and three wrong
+codes deny it. A client that returns to `http://127.0.0.1`, `http://[::1]` or
+`http://localhost` may use any port there, since such clients pick a free port each time.
+
+A client that has never been approved and sends an invalid sign-in request gets an error
+page instead of being sent back to its address. Too many waiting requests or new clients
+from other computers do not block requests from this computer; each side has its own
+limits.
 
 Approved clients appear in the token list as **OAuth client** with their project, access
 and expiry. Choose **Revoke** to end a client's access. The client renews its short-lived
@@ -323,7 +332,9 @@ clients have lower request limits. Turning the switch off refuses their next req
 
 Each local server process the Hub runs may use up to 2 GiB of memory, counted across its
 whole process tree, so a server started through `npx`, `uvx` or a Windows `cmd` launcher
-is measured together with the processes it starts. A server that stays over the limit on
+is measured together with the processes it starts. Windows counts each process's private
+memory and Linux its proportional share, so memory the processes share is counted once;
+macOS counts each process's resident memory. A server that stays over the limit on
 two consecutive checks is stopped: calls in progress fail with the reason, and the server
 starts again on its next call. A single short spike does not stop it. The server's
 details in Settings show **Stopped for using** the measured amount, the limit and the time.
@@ -335,7 +346,9 @@ desktop and the phone when they provide a self-contained HTML view. A view can:
 
 - call tools of its own server that are offered to apps. These calls follow
   [tool approvals](#tool-approvals). When one needs approval, bycoda asks outside the
-  view; approving allows that tool for the rest of the conversation.
+  view and shows the call's arguments, with secrets hidden. Approving allows that tool
+  for this card for the rest of the conversation; it does not let the model or another
+  card call the tool without asking.
 - read its own server's `ui://` resources.
 - leave up to 16 KiB of context for the model. The next turn receives it marked as the
   app's data, not your words. A Host restart drops context no turn has used yet.

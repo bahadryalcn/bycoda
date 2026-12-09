@@ -63,6 +63,7 @@ import { delegationBudgetScope, delegationWorkRoot } from "./work-root";
 import { cancelSessionWorkOccurrence } from "../work/session-adapter";
 import { refuseSingleSlotChild } from "./capacity";
 import type { AgentRole } from "./tools";
+import { mcpDelegation, type McpDelegation } from "../mcp/hub/approval-policy";
 import {
   AgentCommunication,
   delegationErrorCause,
@@ -341,6 +342,29 @@ export class ConversationDelegation {
           DELEGATION_PARENT_KEY
         ],
       )
+    );
+  }
+
+  /**
+   * The one reading of a session's delegation for MCP scoping and approvals: its run record in
+   * the store first, the session's parent marker only for a child the store does not list.
+   * `settings` saves the session read when the caller already holds them.
+   */
+  async mcpDelegation(
+    sessionId: string,
+    settings?: Readonly<Record<string, string>>,
+  ): Promise<McpDelegation | undefined> {
+    const record = (await this.store.list()).find((entry) => entry.childSessionId === sessionId);
+    const own =
+      settings ??
+      (await this.deps.featureSession(sessionId).catch(() => undefined))?.session.modelSettings;
+    return mcpDelegation(
+      own,
+      record && {
+        kind: record.kind,
+        parentSessionId: record.parentSessionId,
+        chatOnly: !!record.chatOnly || record.modelSettings?.[DELEGATION_CHAT_ONLY_KEY] === "on",
+      },
     );
   }
 

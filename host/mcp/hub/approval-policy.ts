@@ -100,11 +100,30 @@ export function narrowerMode(child: string | undefined, parent: string | undefin
 }
 
 export type McpDelegation = { kind: DelegationKind; parentSessionId: string; readOnly: boolean };
+/** A child's run in the delegation store, the authority on its parent and role. */
+export type McpDelegationLink = {
+  kind: DelegationKind;
+  parentSessionId: string;
+  chatOnly: boolean;
+};
 
-/** Advisors and chat-only (`files: false`) children are reviewers: read tools only. */
+/**
+ * A session's delegation for MCP scoping and approvals. The delegation store's `link` decides
+ * when there is one; the session's parent marker covers a child the store does not list.
+ * Advisors and chat-only (`files: false`) children are reviewers: read tools only. Host callers
+ * use `ConversationDelegation.mcpDelegation`, which reads the store.
+ */
 export function mcpDelegation(
   settings: Readonly<Record<string, string>> | undefined,
+  link?: McpDelegationLink,
 ): McpDelegation | undefined {
+  if (link)
+    return {
+      kind: link.kind,
+      parentSessionId: link.parentSessionId,
+      readOnly:
+        link.kind === "advisor" || link.chatOnly || settings?.[DELEGATION_CHAT_ONLY_KEY] === "on",
+    };
   if (!settings?.[DELEGATION_PARENT_KEY]) return undefined;
   const parent = decodeDelegationParent(settings[DELEGATION_PARENT_KEY]);
   // A marker that does not decode is still a child; it gets the narrowest role.

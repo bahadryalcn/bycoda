@@ -8,7 +8,6 @@ import type {
   McpConnectionChange,
 } from "../mcp/hub/external-tools";
 import { wiresHostedMcp } from "../../src/integrations/harness/core/externalMcpLaunch";
-import { DELEGATION_PARENT_KEY } from "../../src/shared/model/host-contracts/delegation";
 import { sessionHubLaunch } from "../sessions/session-caller";
 import { randomUUID } from "node:crypto";
 import { storeInlineVisual } from "./inline-visual-store";
@@ -17,7 +16,6 @@ import { appResourceResult, appToolResult, appUiUri, visibleToApp } from "../mcp
 import {
   CHILD_DENIED_MCP_ACTIONS,
   mcpCallApproval,
-  mcpDelegation,
   narrowerMode,
   type McpCallRoute,
   type McpDelegation,
@@ -124,11 +122,19 @@ export type ExternalMcpCallContext = {
   parentSession?: (
     sessionId: string,
   ) => Promise<{ runtimeMode?: string; title?: string } | undefined>;
+  /**
+   * The calling session's delegation, from the Host's one reading (`ConversationDelegation.
+   * mcpDelegation`: the delegation store's link first, the settings marker as fallback).
+   * Read only for a session principal.
+   */
+  delegation: () => Promise<McpDelegation | undefined>;
 };
 
 /** What the Host knows about the session that shows an MCP App view; none of it comes from the view. */
 export type McpAppCaller = {
   sessionId: string;
+  /** The stored view that asks; app confirmations are remembered per view. */
+  visualId: string;
   projectId: string;
   provider?: string;
   cwd?: string;
@@ -138,10 +144,19 @@ export type McpAppCaller = {
   server: string;
   authorized: () => boolean | Promise<boolean>;
   parentSession?: ExternalMcpCallContext["parentSession"];
+  delegation: ExternalMcpCallContext["delegation"];
 };
+/** Graphemes of the arguments a confirmation shows the owner. */
+export const APP_ARGUMENTS_PREVIEW_GRAPHEMES = 1_000;
 export type McpAppToolOutcome =
   | { status: "ok"; result: { untrusted: true; source: "mcp-server"; data: unknown } }
-  | { status: "confirm"; server: string; tool: string };
+  | {
+      status: "confirm";
+      server: string;
+      tool: string;
+      /** The call's arguments as JSON with secrets removed, for the owner's dialog. */
+      argumentsPreview: string;
+    };
 
 const appContext = (caller: McpAppCaller): Ctx => ({
   sessionId: caller.sessionId,
@@ -187,6 +202,12 @@ export function requesterLabel(delegation: McpDelegation, parentTitle: string | 
   return title ? `${role} of "${title}"` : `${role} of another conversation`;
 }
 
+/** What the owner reads before allowing an app's call: its arguments, scrubbed and bounded. */
+export const appArgumentsPreview = (args: Record<string, unknown>) => {
+  const json = JSON.stringify(args ?? {}, null, 2);
+  return truncateGraphemes(scrubRuntimeLogText(json, json.length), APP_ARGUMENTS_PREVIEW_GRAPHEMES);
+};
+
 /** Errors can echo server output or credentials; keep them short and scrubbed. */
 const safe = (error: unknown) =>
   new Error(
@@ -198,7 +219,13 @@ const safe = (error: unknown) =>
   );
 
 export class ConversationExternalMcp {
+  /** Owner approvals of the model's calls, per session: `server\0tool`. */
   private readonly approved = new Map<string, Set<string>>();
+  /**
+   * Owner confirmations of MCP App calls, per session: `view\0server\0tool`. Kept apart, so a
+   * click in one view never lets the model or another view call that tool unprompted.
+   */
+  private readonly appConfirmed = new Map<string, Set<string>>();
   private readonly asking = new Map<string, Promise<boolean>>();
 
   constructor(
@@ -227,14 +254,12 @@ export class ConversationExternalMcp {
       runtimeMode: context.runtimeMode,
       ...(launch?.launchMode ? { launchMode: launch.launchMode } : {}),
       wiredServerNames: launch?.wiredServers,
-      wiresHostedServers:
-        principal.kind === "session" &&
-        wiresHostedMcp(principal.provider, !!context.modelSettings?.[DELEGATION_PARENT_KEY]),
     };
     if (!(await context.authorized())) throw new Error(REVOKED);
     try {
-      const delegation =
-        principal.kind === "session" ? mcpDelegation(context.modelSettings) : undefined;
+      const delegation = principal.kind === "session" ? await context.delegation() : undefined;
+      ctx.wiresHostedServers =
+        principal.kind === "session" && wiresHostedMcp(principal.provider, !!delegation);
       let requester: string | undefined;
       if (delegation) {
         if (CHILD_DENIED_MCP_ACTIONS.has(action))
@@ -292,8 +317,9 @@ export class ConversationExternalMcp {
   /**
    * A tool an MCP App view calls through the owner's client. The policy route is "app", so no
    * provider reviewer counts. When the session's mode asks, only the owner's confirmation in that
-   * client's own dialog (outside the frame) runs the call, and it is remembered like a gateway
-   * approval. Hidden (`visibility` without "app") and unlisted tools are refused.
+   * client's own dialog (outside the frame) runs the call. The confirmation is remembered for
+   * that view and tool only; an approval the owner gave the model's own call also covers the
+   * app. Hidden (`visibility` without "app") and unlisted tools are refused.
    */
   async callFromApp(
     caller: McpAppCaller,
@@ -304,7 +330,7 @@ export class ConversationExternalMcp {
     const ctx = appContext(caller);
     if (!(await caller.authorized())) throw new Error(REVOKED);
     try {
-      const delegation = mcpDelegation(caller.modelSettings);
+      const delegation = await caller.delegation();
       if (delegation) {
         const parent = await this.parentOf(delegation, caller);
         ctx.runtimeMode = narrowerMode(caller.runtimeMode, parent?.runtimeMode);
@@ -315,13 +341,21 @@ export class ConversationExternalMcp {
       if (delegation?.readOnly && access !== "read")
         throw new Error("This conversation can call read-only MCP tools only.");
       const key = `${caller.server}\0${tool}`;
+      const appKey = `${caller.visualId}\0${key}`;
       if (
         mcpCallApproval({ mode: ctx.runtimeMode, route: "app", access }) === "ask" &&
-        !this.approved.get(ctx.sessionId)?.has(key)
+        !this.approved.get(ctx.sessionId)?.has(key) &&
+        !this.appConfirmed.get(ctx.sessionId)?.has(appKey)
       ) {
-        if (!confirmed) return { status: "confirm", server: caller.server, tool };
+        if (!confirmed)
+          return {
+            status: "confirm",
+            server: caller.server,
+            tool,
+            argumentsPreview: appArgumentsPreview(args),
+          };
         if (!(await caller.authorized())) throw new Error(REVOKED);
-        this.remember(ctx.sessionId, key);
+        this.remember(this.appConfirmed, ctx.sessionId, appKey);
       }
       const result = await this.tools().call(ctx, {
         server: caller.server,
@@ -467,7 +501,7 @@ export class ConversationExternalMcp {
       },
       context,
     );
-    if (approved) this.remember(ctx.sessionId, `${server}\0${tool}`);
+    if (approved) this.remember(this.approved, ctx.sessionId, `${server}\0${tool}`);
     return approved;
   }
 
@@ -520,13 +554,12 @@ export class ConversationExternalMcp {
     );
   }
 
-  private remember(sessionId: string, key: string) {
-    let tools = this.approved.get(sessionId);
+  private remember(memory: Map<string, Set<string>>, sessionId: string, key: string) {
+    let tools = memory.get(sessionId);
     if (!tools) {
-      if (this.approved.size >= MAX_REMEMBERED_SESSIONS)
-        this.approved.delete(this.approved.keys().next().value!);
+      if (memory.size >= MAX_REMEMBERED_SESSIONS) memory.delete(memory.keys().next().value!);
       tools = new Set();
-      this.approved.set(sessionId, tools);
+      memory.set(sessionId, tools);
     }
     if (tools.size < MAX_REMEMBERED_TOOLS) tools.add(key);
   }

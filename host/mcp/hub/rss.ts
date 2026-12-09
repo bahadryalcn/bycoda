@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { formatBytes } from "../../../src/shared/i18n/format";
 import { powershell, powershellArgs, powershellEnvironment } from "../../windows";
 import type { McpChild } from "./child";
@@ -19,7 +20,7 @@ export type MemoryStop = { child: McpChild; rssBytes: number; at: number };
 export type ProcessRow = {
   pid: number;
   parent: number;
-  /** Resident set (POSIX) or working set (Windows) in bytes. */
+  /** Resident set (POSIX) or private bytes (Windows); Linux replaces RSS with the proportional set. */
   bytes: number;
   /** POSIX process group. */
   group?: number;
@@ -28,7 +29,7 @@ export type ProcessRow = {
 };
 
 /**
- * Samples the Hub children's resident memory every `rssSampleMs` while any of them runs and
+ * Samples the Hub children's memory every `rssSampleMs` while any of them runs and
  * stops one that stays over the limit, the same way an idle child is stopped: the next call
  * starts a fresh process, and requests in flight fail with the reason. A child counts its whole
  * process tree, so a server behind npx, uvx or a Windows cmd.exe shim is measured, not only the
@@ -124,14 +125,28 @@ export class HubMemoryWatch {
 }
 
 /**
- * Resident bytes of each root process plus every process below it: children by parent pid and,
- * on POSIX, members of the root's own process group, which keeps processes the launcher
- * orphaned. A root missing from the table has no reading.
+ * Bytes of each root process plus every process below it: children by parent pid and, on POSIX,
+ * members of the root's own process group, which keeps processes the launcher orphaned. A root
+ * missing from the table has no reading.
  */
 export function treeRssBytes(
   roots: readonly number[],
   rows: readonly ProcessRow[],
 ): Map<number, number> {
+  const sizes = new Map<number, number>();
+  for (const [root, members] of processTrees(roots, rows))
+    sizes.set(
+      root,
+      members.reduce((total, row) => total + row.bytes, 0),
+    );
+  return sizes;
+}
+
+/** Each root's process tree as `treeRssBytes` walks it, root first. */
+function processTrees(
+  roots: readonly number[],
+  rows: readonly ProcessRow[],
+): Map<number, ProcessRow[]> {
   const byPid = new Map(rows.map((row) => [row.pid, row]));
   const children = new Map<number, ProcessRow[]>();
   const groups = new Map<number, ProcessRow[]>();
@@ -148,15 +163,15 @@ export function treeRssBytes(
     if (parent && row.parent !== row.pid && !reused) add(children, row.parent, row);
     if (row.group !== undefined && row.group !== row.pid) add(groups, row.group, row);
   }
-  const sizes = new Map<number, number>();
+  const trees = new Map<number, ProcessRow[]>();
   for (const root of roots) {
     const top = byPid.get(root);
     if (!top) continue;
     const seen = new Set([root]);
     const queue = [top];
-    let total = 0;
+    const members: ProcessRow[] = [];
     for (let row = queue.pop(); row; row = queue.pop()) {
-      total += row.bytes;
+      members.push(row);
       const below = children.get(row.pid) ?? [];
       for (const next of row === top ? [...below, ...(groups.get(root) ?? [])] : below) {
         if (seen.has(next.pid)) continue;
@@ -164,12 +179,12 @@ export function treeRssBytes(
         queue.push(next);
       }
     }
-    sizes.set(root, total);
+    trees.set(root, members);
   }
-  return sizes;
+  return trees;
 }
 
-/** `pid,parent pid,working set bytes,creation ticks` lines from the Windows query. */
+/** `pid,parent pid,private bytes,creation ticks` lines from the Windows query. */
 export function parseWindowsProcessTable(stdout: string): ProcessRow[] {
   return stdout.split(/\r?\n/).flatMap((line) => {
     const fields = line.trim().split(",");
@@ -193,12 +208,39 @@ export function parsePsProcessTable(stdout: string): ProcessRow[] {
 }
 
 // CimCmdlets is imported by path: autoloading it can rescan every installed module (windows.ts).
-const WINDOWS_PROCESS_TABLE = `$ProgressPreference='SilentlyContinue'
+// PrivatePageCount is the commit charge in bytes: pages a process shares with its siblings (a
+// browser's renderers, a runtime's mapped libraries) are not counted once per process.
+export const WINDOWS_PROCESS_TABLE = `$ProgressPreference='SilentlyContinue'
 Import-Module -Name "$PSHOME\\Modules\\CimCmdlets"
-foreach ($p in Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,WorkingSetSize,CreationDate) {
+foreach ($p in Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,PrivatePageCount,CreationDate) {
   $started = if ($p.CreationDate) { $p.CreationDate.ToUniversalTime().Ticks } else { '' }
-  "$($p.ProcessId),$($p.ParentProcessId),$($p.WorkingSetSize),$started"
+  "$($p.ProcessId),$($p.ParentProcessId),$($p.PrivatePageCount),$started"
 }`;
+
+/** Linux reads at most this many smaps_rollup files per sample; the rest keep their RSS. */
+const MAX_PSS_READS = 512;
+const PSS_READ_DEADLINE_MS = 1_000;
+
+/** The `Pss:` line of a Linux `/proc/<pid>/smaps_rollup`, in bytes; undefined without one. */
+export function parseSmapsRollupPss(text: string): number | undefined {
+  const match = /^Pss:\s+(\d+)\s+kB\s*$/m.exec(text);
+  const kilobytes = match ? Number(match[1]) : NaN;
+  return Number.isSafeInteger(kilobytes) ? kilobytes * 1024 : undefined;
+}
+
+/** One process's proportional set; undefined on an older kernel or a process that is gone. */
+async function readLinuxPss(pid: number): Promise<number | undefined> {
+  const text = await readFile(`/proc/${pid}/smaps_rollup`, {
+    encoding: "utf8",
+    signal: AbortSignal.timeout(PSS_READ_DEADLINE_MS),
+  }).catch(() => undefined);
+  return text === undefined ? undefined : parseSmapsRollupPss(text);
+}
+
+// shortcut: macOS keeps `ps` RSS, which counts shared pages once per process; read the
+// `proc_pid_rusage` phys_footprint through a native helper if a multi-process server trips the cap.
+const PLATFORM_PRIVATE_BYTES: ((pid: number) => Promise<number | undefined>) | undefined =
+  process.platform === "linux" ? readLinuxPss : undefined;
 
 /** One bounded query for every process: its pid, parent, size and (POSIX) group. */
 export function readProcessTable(platform = process.platform): Promise<ProcessRow[]> {
@@ -225,12 +267,35 @@ export function readProcessTable(platform = process.platform): Promise<ProcessRo
   });
 }
 
-/** Tree sizes for the given launcher pids from one process-table read. A failed read yields an
- * empty map, which the watch treats as no reading. */
+/**
+ * Tree sizes for the given launcher pids from one process-table read. A failed read yields an
+ * empty map, which the watch treats as no reading. Windows reads private bytes in the table
+ * query. On Linux each tree process counts its proportional set (`privateBytes`), so pages the
+ * tree's processes share count once; a process without one counts its resident set.
+ */
 export async function readTreeRssBytes(
   pids: number[],
   readTable: () => Promise<ProcessRow[]> = readProcessTable,
+  privateBytes = PLATFORM_PRIVATE_BYTES,
 ): Promise<Map<number, number>> {
   if (!pids.length) return new Map();
-  return treeRssBytes(pids, await readTable().catch(() => []));
+  const rows = await readTable().catch(() => []);
+  if (!privateBytes) return treeRssBytes(pids, rows);
+  const trees = processTrees(pids, rows);
+  const members = [...new Set([...trees.values()].flat().map((row) => row.pid))].slice(
+    0,
+    MAX_PSS_READS,
+  );
+  const proportional = new Map(
+    await Promise.all(
+      members.map(async (pid) => [pid, await privateBytes(pid).catch(() => undefined)] as const),
+    ),
+  );
+  const sizes = new Map<number, number>();
+  for (const [root, tree] of trees)
+    sizes.set(
+      root,
+      tree.reduce((total, row) => total + (proportional.get(row.pid) ?? row.bytes), 0),
+    );
+  return sizes;
 }

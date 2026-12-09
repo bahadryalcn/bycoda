@@ -33,7 +33,12 @@ mockIPC(
       if (method === "sessions.mcpApp.modelContext") return { stored: true };
       if (method === "sessions.mcpApp.callTool") {
         if (!controls.approved && input.confirmed !== true)
-          return { status: "confirm", server: "Clerk", tool: input.name };
+          return {
+            status: "confirm",
+            server: "Clerk",
+            tool: input.name,
+            argumentsPreview: JSON.stringify(input.arguments ?? {}, null, 2),
+          };
         controls.approved = true;
         return {
           status: "ok",

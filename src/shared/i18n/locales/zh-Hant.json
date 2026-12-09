@@ -16258,5 +16258,7 @@
   "Copy public MCP address": "複製公共 MCP 位址",
   "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.": "這台電腦沒有正在執行的公共隧道。請在「連線」中啟動一個，以取得公共 MCP 位址。",
   "This app wants to run the {p0} tool.": "此應用程式想要執行 {p0} 工具。",
-  "Sign-in requested": "已要求登入"
+  "Sign-in requested": "已要求登入",
+  "A project file added this connection. Sign in only if you trust that service.": "此連線由專案檔案新增。僅在你信任該服務時登入。",
+  "An app asks to connect to bycoda": "有應用程式要求連線到 bycoda"
 }

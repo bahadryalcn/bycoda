@@ -453,6 +453,7 @@ export async function createHostServer(
     harnessCommands: desktopRecordsRuntime.harnessCommands,
     runtimeLogAccess: socialRuntime.current.runtimeLogAccess,
     conversationAccess: socialRuntime.current.conversationAccess,
+    conversationDelegation: projectsRuntime.conversationDelegation,
     closeResources: lifecycleRuntime.current.closeResources,
   });
 }

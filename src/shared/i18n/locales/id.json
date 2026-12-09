@@ -16258,5 +16258,7 @@
   "Copy public MCP address": "Salin alamat MCP publik",
   "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.": "Tidak ada terowongan publik yang berjalan untuk komputer ini. Mulai satu di Koneksi untuk mendapatkan alamat MCP publik.",
   "This app wants to run the {p0} tool.": "Aplikasi ini ingin menjalankan alat {p0}.",
-  "Sign-in requested": "Diminta masuk"
+  "Sign-in requested": "Diminta masuk",
+  "A project file added this connection. Sign in only if you trust that service.": "Sebuah file proyek menambahkan koneksi ini. Masuk hanya jika Anda memercayai layanan tersebut.",
+  "An app asks to connect to bycoda": "Sebuah aplikasi meminta terhubung ke bycoda"
 }

@@ -36,10 +36,18 @@ export const McpAppCallToolParamsSchema = z.strictObject({
   /** Set only after the owner allowed this tool in the client's own dialog, outside the frame. */
   confirmed: z.boolean().optional(),
 });
-/** `confirm`: the session's mode asks the owner first; nothing ran. */
+/**
+ * `confirm`: the session's mode asks the owner first; nothing ran. `argumentsPreview` is the
+ * call's arguments as redacted, truncated JSON for the owner's dialog; older Hosts omit it.
+ */
 export const McpAppCallToolResultSchema = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("ok"), result: Untrusted }),
-  z.strictObject({ status: z.literal("confirm"), server: z.string(), tool: z.string() }),
+  z.strictObject({
+    status: z.literal("confirm"),
+    server: z.string(),
+    tool: z.string(),
+    argumentsPreview: z.string().max(MCP_APP_LIMITS.messageBytes).optional(),
+  }),
 ]);
 export const McpAppReadResourceParamsSchema = z.strictObject({
   ...Target,

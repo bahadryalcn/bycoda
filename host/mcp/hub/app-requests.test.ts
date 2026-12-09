@@ -53,6 +53,9 @@ async function fixture() {
     })),
   };
   const contexts = new McpAppModelContexts();
+  const delegation = vi.fn(
+    async (_sessionId: string, _settings?: Readonly<Record<string, string>>) => undefined,
+  );
   const requests = createMcpAppRequests({
     session: async (id) => {
       const value = sessions[id];
@@ -63,6 +66,7 @@ async function fixture() {
     dataDir,
     mcp: () => mcp,
     contexts,
+    delegation,
   });
   let allowed = true;
   const context = { authorized: async () => allowed } as HostDomainContext;
@@ -70,6 +74,7 @@ async function fixture() {
     requests,
     mcp,
     contexts,
+    delegation,
     context,
     revoke: () => (allowed = false),
     ids: { own: own.id, foreign: foreign.id, plain: plain.id },
@@ -78,7 +83,7 @@ async function fixture() {
 
 describe("sessions.mcpApp requests", () => {
   it("call a tool on the stored app's server with the session's own mode and folder", async () => {
-    const { requests, mcp, context, ids } = await fixture();
+    const { requests, mcp, delegation, context, ids } = await fixture();
     await expect(
       requests.callTool(
         { sessionId: "s", visualId: ids.own, name: "get_user", arguments: { id: "u1" } },
@@ -93,6 +98,7 @@ describe("sessions.mcpApp requests", () => {
     ];
     expect(caller).toMatchObject({
       sessionId: "s",
+      visualId: ids.own,
       projectId: "p",
       provider: "claude",
       cwd: "/project",
@@ -100,6 +106,9 @@ describe("sessions.mcpApp requests", () => {
       server: "Clerk",
     });
     expect([tool, args, confirmed]).toEqual(["get_user", { id: "u1" }, false]);
+    // The delegation comes from the Host's delegation reader for this session.
+    await (caller.delegation as () => Promise<unknown>)();
+    expect(delegation).toHaveBeenCalledWith("s", { crewTools: "{}" });
   });
 
   it("never takes the server from the request", async () => {

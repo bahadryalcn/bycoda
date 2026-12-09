@@ -81,6 +81,7 @@ test("MCP app runs a tool only after the owner allows it outside the frame", asy
   await suspend.click();
   await expect(dialog).toContainText("From Clerk");
   await expect(dialog).toContainText("This app wants to run the suspend_user tool.");
+  await expect(dialog.locator("pre")).toHaveText('{\n  "id": "user_fixture"\n}');
   await mkdir(appsDirectory, { recursive: true });
   await page.screenshot({ path: `${appsDirectory}/approval-dark-1280.png` });
   await dialog.getByRole("button", { name: "Deny", exact: true }).click();

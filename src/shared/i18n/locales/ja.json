@@ -16258,5 +16258,7 @@
   "Copy public MCP address": "公開 MCP アドレスをコピー",
   "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.": "このコンピュータで実行中の公開トンネルはありません。公開 MCP アドレスを取得するには、「接続」でトンネルを開始してください。",
   "This app wants to run the {p0} tool.": "このアプリが {p0} ツールを実行しようとしています。",
-  "Sign-in requested": "サインインのリクエストあり"
+  "Sign-in requested": "サインインのリクエストあり",
+  "A project file added this connection. Sign in only if you trust that service.": "この接続はプロジェクトファイルによって追加されました。そのサービスを信頼できる場合にのみサインインしてください。",
+  "An app asks to connect to bycoda": "アプリが bycoda への接続を求めています"
 }

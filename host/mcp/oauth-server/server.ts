@@ -1,10 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { HostStore } from "../../store";
 import { readMcpBody } from "../http/request-gate";
-import { OAuthClients } from "./clients";
+import { MAX_CLIENTS, OAuthClients } from "./clients";
 import { OAuthConsents } from "./consents";
 import { authorizeErrorPage, consentPage, pageHeaders, pageNonce } from "./page";
-import { parseClientRegistration } from "./registration";
+import { parseClientRegistration, redirectUriMatches } from "./registration";
 import {
   OAUTH_SCOPES,
   parseScopeParameter,
@@ -12,7 +12,7 @@ import {
   scopesForResource,
   type OAuthScope,
 } from "./scopes";
-import { createOAuthTables, RateWindow } from "./store";
+import { createOAuthTables, KeyedRateWindows, RateWindow } from "./store";
 import { OAuthTokens, type TokenError, type TokenResponse } from "./tokens";
 
 const RESOURCE_METADATA = "/.well-known/oauth-protected-resource";
@@ -65,13 +65,17 @@ function resourceOf(realm: OAuthRealm, value: string) {
   return path ? { path, stored: `${realmKey(realm)}${path}` } : undefined;
 }
 
-/** Per-minute windows; remote clients have their own, so they cannot starve local ones. */
+/**
+ * Per-minute windows; remote clients have their own, so they cannot starve local ones. The
+ * token endpoint counts each registered client on its own and the failures of unknown clients
+ * together, so junk requests never spend a real client's exchanges. Consent creation has its
+ * windows in `OAuthConsents`.
+ */
 function rateWindows(remote: boolean) {
   return {
     registrations: new RateWindow(remote ? 10 : 20),
-    tokens: new RateWindow(remote ? 60 : 120),
-    // Each consent pushes a notification to the owner's devices.
-    consents: remote ? new RateWindow(6) : undefined,
+    clientTokens: new KeyedRateWindows(remote ? 30 : 60, 2 * MAX_CLIENTS),
+    unknownTokens: new RateWindow(remote ? 30 : 60),
   };
 }
 
@@ -234,7 +238,7 @@ export class McpOAuthServer {
             ? `JSON client metadata up to ${MAX_REGISTRATION_BYTES} bytes is required.`
             : registration.description,
       });
-    const client = await this.clients.register(registration.value);
+    const client = await this.clients.register(registration.value, realm.remote);
     if (!client) return json(429, { error: "temporarily_unavailable" }, { "Retry-After": "60" });
     return json(201, {
       client_id: client.id,
@@ -248,7 +252,11 @@ export class McpOAuthServer {
     });
   }
 
-  /** Errors before the redirect is proven render a page; later ones go back to the client. */
+  /**
+   * Errors render a page until the redirect is proven: a registered redirect of a client that
+   * already completed an approved authorization. Anyone may register any https address, so a
+   * fresh client's errors never send the browser there; later ones go back to the client.
+   */
   private async authorize(
     request: IncomingMessage,
     response: ServerResponse,
@@ -268,10 +276,24 @@ export class McpOAuthServer {
     const requested = params?.get("redirect_uri");
     const redirectUri =
       requested ?? (client?.redirectUris.length === 1 ? client.redirectUris[0] : undefined);
-    if (!params || !client || !redirectUri || !client.redirectUris.includes(redirectUri))
+    if (
+      !params ||
+      !client ||
+      !redirectUri ||
+      !client.redirectUris.some((registered) => redirectUriMatches(registered, redirectUri))
+    )
       return page(400, authorizeErrorPage("invalid", language, nonce));
     const state = params.get("state");
     const fail = (error: string, description: string) => {
+      if (client.usedAt === undefined)
+        return page(
+          error === "temporarily_unavailable" ? 429 : 400,
+          authorizeErrorPage(
+            error === "temporarily_unavailable" ? "busy" : "invalid",
+            language,
+            nonce,
+          ),
+        );
       response
         .writeHead(302, {
           Location: withParams(redirectUri, {
@@ -303,8 +325,6 @@ export class McpOAuthServer {
       scopes = (client.scopes ?? allowed).filter((scope) => allowed.includes(scope));
     }
     if (!scopes?.length) return fail("invalid_scope", "Requested scopes are not available here.");
-    if (realm.remote && !this.windows.remote.consents?.admit(this.now()))
-      return fail("temporarily_unavailable", "Too many connection requests are waiting.");
     const consent = await this.consents.create({
       client,
       redirectUri,
@@ -381,16 +401,21 @@ export class McpOAuthServer {
     json: (status: number, body: unknown, headers?: Record<string, string>) => void,
     realm: OAuthRealm,
   ) {
-    if (!this.windows[realm.remote ? "remote" : "local"].tokens.admit(this.now()))
-      return json(429, { error: "temporarily_unavailable" }, { "Retry-After": "60" });
+    const windows = this.windows[realm.remote ? "remote" : "local"];
+    const busy = () => json(429, { error: "temporarily_unavailable" }, { "Retry-After": "60" });
     const form = await this.readForm(request);
     const error = (status: number, code: string, description: string) =>
       json(status, { error: code, error_description: description }, { Pragma: "no-cache" });
-    if (!form)
-      return error(400, "invalid_request", "A form body without repeated parameters is required.");
-    const clientId = form.get("client_id");
+    const clientId = form?.get("client_id");
     const client = clientId ? await this.clients.get(clientId) : undefined;
-    if (!client) return error(401, "invalid_client", "Unknown client.");
+    if (!form || !client) {
+      // Only failures without a registered client spend this window.
+      if (!windows.unknownTokens.admit(this.now())) return busy();
+      return form
+        ? error(401, "invalid_client", "Unknown client.")
+        : error(400, "invalid_request", "A form body without repeated parameters is required.");
+    }
+    if (!windows.clientTokens.admit(client.id, this.now())) return busy();
     const resourceValue = form.get("resource");
     const resource =
       resourceValue === undefined ? undefined : resourceOf(realm, resourceValue)?.stored;

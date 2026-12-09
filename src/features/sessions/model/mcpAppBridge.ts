@@ -56,6 +56,13 @@ const STYLE_VARIABLES: readonly (readonly [string, keyof InlineVisualTheme])[] =
   ["--border-radius-md", "--radius"],
 ];
 
+/**
+ * True only when the browser positively reports a fresh owner gesture. A missing or unknown
+ * activation state refuses, so an app cannot open links unprompted on a WebView without the API.
+ */
+export const ownerJustActed = (activation: { isActive?: unknown } | undefined): boolean =>
+  activation?.isActive === true;
+
 /** The page's own variable names plus the MCP Apps names, so either kind of view can restyle. */
 export function mcpAppStyleVariables(theme: InlineVisualTheme): Record<string, string> {
   const variables: Record<string, string> = {};
