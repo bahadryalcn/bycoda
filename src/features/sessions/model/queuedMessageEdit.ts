@@ -9,9 +9,16 @@ import {
 } from "./attachmentTokens";
 import { mergeAttachments } from "./attachments";
 import { deleteScopedMentionAtCaret } from "./composerMentionScopes";
+import { SUBAGENTS_COMMAND, TASK_COMMAND } from "./delegationCommands";
 import { withoutMissingAttachments } from "./queuePersistence";
 import { inboxCardOf } from "./sentInboxCard";
 import type { Attachment, QueuedMessage } from "./session";
+import { CREW_COMMAND, EPIC_COMMAND } from "./workCommands";
+
+/** Bycoda commands the Host can run from a queued message. */
+export const QUEUED_COMMANDS = new Set(
+  [SUBAGENTS_COMMAND, TASK_COMMAND, EPIC_COMMAND, CREW_COMMAND].map((command) => command.name),
+);
 
 /**
  * Editing a queued message happens on a copy of its text and attachments. These

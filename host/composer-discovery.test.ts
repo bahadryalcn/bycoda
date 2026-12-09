@@ -46,17 +46,16 @@ it("discovers nested commands with project precedence and bounded metadata", asy
     },
   ]);
 });
-it("loads selected host skill bodies afresh with host paths and ignores quoted skill tokens", async () => {
+it("points selected host skills at their host paths and ignores quoted skill tokens", async () => {
   const { project, home } = fixture();
   const path = join(project, ".agents/skills/review/SKILL.md");
   write(path, "First instructions");
   const first = await prepareHostSkillPrompt("$review inspect", project, home);
   expect(first).toContain(`Skill file: ${path.replace(/\\/g, "/")}`);
-  expect(first).toContain("First instructions");
+  expect(first).not.toContain("First instructions");
   expect(first).toContain("Owner instructions and project contracts take precedence");
-  write(path, "Updated instructions");
-  expect(await prepareHostSkillPrompt("/review inspect", project, home)).toContain(
-    "Updated instructions",
+  expect(await prepareHostSkillPrompt("/review inspect", project, home)).toMatch(
+    /^Message:\n\n\/review inspect\n/,
   );
   expect(await prepareHostSkillPrompt("> $review inspect", project, home)).toBe(
     "> $review inspect",

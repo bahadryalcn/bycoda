@@ -1,26 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
+import { checkDetailsFromLog, pullRequestRequest } from "../../pull-requests/public/panel";
 import {
-  fetchGithubPrChecks,
-  fetchGithubCheckDetails,
-  githubActionsJobId,
   type CodeHostProvider,
   type GithubPrChecks,
   type GithubPrCheck,
   type GithubCheckDetails,
 } from "./githubPrChecks";
+import { githubPullRequestRef } from "./pullRequestReads";
 export type { CodeHostProvider } from "./githubPrChecks";
+/** Providers whose checks stay native; GitHub checks come from the Host's pull request service. */
+export type NativeCodeHostProvider = Exclude<CodeHostProvider, "github">;
 export async function fetchPrChecks(
-  provider: CodeHostProvider,
-  cwd: string,
+  provider: NativeCodeHostProvider,
   repo: string,
   number: number,
 ): Promise<GithubPrChecks> {
-  if (provider === "github")
-    return {
-      ...(await fetchGithubPrChecks(cwd, repo, number)),
-      provider,
-      instance: "https://github.com",
-    };
   const command = provider === "gitlab" ? "gitlab_pr_checks" : "azure_devops_pr_checks";
   const result = await invoke<GithubPrChecks>(command, { repo, number });
   return {
@@ -33,34 +27,30 @@ export async function fetchPrChecks(
     })),
   };
 }
-export function hasCheckDetails(check: GithubPrCheck, repo: string): boolean {
+/** GitHub: an Actions job the Host can read; GitLab and Azure DevOps: a native job reference. */
+export function hasCheckDetails(check: GithubPrCheck): boolean {
   return check.provider && check.provider !== "github"
     ? Boolean(check.detailsRef)
-    : Boolean(githubActionsJobId(check.url, repo));
+    : Boolean(check.checkId && check.hasLog);
 }
+const NO_DETAILS = "This check does not expose job details. Inspect its check URL.";
 export async function fetchCheckDetails(
   cwd: string,
   repo: string,
+  number: number,
   check: GithubPrCheck,
 ): Promise<GithubCheckDetails> {
   if (!check.provider || check.provider === "github") {
-    const jobId = githubActionsJobId(check.url, repo);
-    if (!jobId)
-      return {
-        steps: [],
-        annotations: [],
-        notice: "This check does not expose job details. Inspect its check URL.",
-      };
-    return fetchGithubCheckDetails(cwd, repo, jobId);
+    const ref = githubPullRequestRef(repo, number);
+    if (!ref || !check.checkId || !hasCheckDetails(check))
+      return { steps: [], annotations: [], notice: NO_DETAILS };
+    return checkDetailsFromLog(
+      await pullRequestRequest(cwd, "pullRequests.checkLog", { ref, checkId: check.checkId }),
+    );
   }
   const command =
     check.provider === "gitlab" ? "gitlab_check_details" : "azure_devops_check_details";
-  if (!check.detailsRef)
-    return {
-      steps: [],
-      annotations: [],
-      notice: "This check does not expose job details. Inspect its check URL.",
-    };
+  if (!check.detailsRef) return { steps: [], annotations: [], notice: NO_DETAILS };
   if (!check.instance) throw new Error("Check instance is missing; reload checks.");
   return invoke<GithubCheckDetails>(command, {
     repo,
@@ -70,24 +60,12 @@ export async function fetchCheckDetails(
 }
 
 /**
- * Translates the fixed English notices the native check-detail commands and the fallbacks above
- * return. Azure DevOps joins several notices with a space, so each known sentence is replaced
+ * Translates the fixed English notices the native check-detail commands, the Host log adapter
+ * (`checkDetailsFromLog`) and the fallbacks above return. Azure DevOps joins several notices with a space, so each known sentence is replaced
  * inside the text; anything else (for example a GitLab failure reason) is shown as received.
  */
 export function localizeCheckNotice(notice: string, t: (message: string) => string): string {
   const known: [string, string][] = [
-    [
-      "Showing the first 100 annotations. View the full log on GitHub for more.",
-      t("Showing the first 100 annotations. View the full log on GitHub for more."),
-    ],
-    [
-      "Could not load error annotations. View the full log on GitHub.",
-      t("Could not load error annotations. View the full log on GitHub."),
-    ],
-    [
-      "Error annotations are unavailable. View the full log on GitHub.",
-      t("Error annotations are unavailable. View the full log on GitHub."),
-    ],
     ["Showing the last 64 KiB of the job log.", t("Showing the last 64 KiB of the job log.")],
     ["Job log truncated.", t("Job log truncated.")],
     ["A failing task log is unavailable.", t("A failing task log is unavailable.")],

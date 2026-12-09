@@ -2165,6 +2165,7 @@ function emitSubagentStep(live: Live, callId: string, sessionId: string, part: O
     (typeof state.title === "string" && state.title) ||
     tool;
   const failed = status === "error";
+  const result = detailFromToolPart(part);
   live.onEvent({
     type: "agent.step",
     callId,
@@ -2173,8 +2174,10 @@ function emitSubagentStep(live: Live, callId: string, sessionId: string, part: O
     text: title,
     toolKind: kind,
     status: failed ? "failed" : status === "completed" ? "completed" : "in_progress",
-    // Only a failure earns detail; a preview's output is never shown here.
-    ...(failed ? { detail: detailFromToolPart(part) } : {}),
+    // A failure opens in red from `detail`; a completed result rides as `output`,
+    // which `recordAgentStep` caps and budgets per run.
+    ...(failed && result ? { detail: result } : {}),
+    ...(!failed && result ? { output: result } : {}),
     ...(preview ? { preview } : {}),
   });
   if (kind === "agent") trackSubagentRow(live, callId, part);

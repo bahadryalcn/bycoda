@@ -238,6 +238,26 @@ export class GhRuntime {
     });
   }
 
+  /**
+   * The github.com token of gh's own sign-in, for direct API calls. It comes from the same
+   * binary and environment `run` uses (a token borrowed from another gh included). Callers keep
+   * it in memory only and never log it.
+   */
+  async token(signal?: AbortSignal): Promise<string> {
+    const home = this.env.HOME ?? this.env.USERPROFILE ?? homedir();
+    const output = await this.run(home, ["auth", "token", "--hostname", HOST], {
+      timeoutMs: PROBE_TIMEOUT_MS,
+      maxBuffer: 64 * 1024,
+      ...(signal ? { signal } : {}),
+    });
+    const token = output.trim();
+    if (!token || /\s/.test(token))
+      throw new Error(
+        "GitHub is not signed in on this computer. Run gh auth login in a terminal, choose github.com and complete sign-in, then try again.",
+      );
+    return token;
+  }
+
   private async waitForInstall(): Promise<string> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const bounded = new Promise<never>((_, reject) => {

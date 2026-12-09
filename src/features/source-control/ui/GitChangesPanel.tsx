@@ -75,7 +75,6 @@ import {
   gitInit,
   gitHeadMessage,
   gitPrCreate,
-  gitPrStatus,
   gitPull,
   gitPush,
   gitStageAll,
@@ -93,6 +92,7 @@ import {
   type GitHistoryCommit,
 } from "../../../platform/tauri/fs";
 import type { HarnessId } from "../../sessions";
+import { pullRequestsServed, readPullRequestForBranch } from "../../pull-requests/public/snapshot";
 import { recordInboxSelfActivity } from "../../inbox/model/inboxSelfActivity";
 import { loadChangesView, saveChangesView } from "../../settings/public/appearance";
 import type { ChangesView } from "../../settings";
@@ -1371,7 +1371,10 @@ function ChangedFiles({
               remainingPush = false;
             }
             if (createPr) {
-              const existing = await gitPrStatus(cwd);
+              // A Host without the pull request service cannot tell; creating stays allowed.
+              const existing = (await pullRequestsServed(cwd))
+                ? await readPullRequestForBranch(cwd)
+                : null;
               if (existing?.state === "open")
                 setGitFeedback(cwd, {
                   kind: "success",

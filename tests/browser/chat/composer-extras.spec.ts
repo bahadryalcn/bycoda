@@ -3251,8 +3251,6 @@ for (const theme of ["dark", "light"] as const) {
     await expect(composer.locator("textarea")).toBeHidden();
     await page.screenshot({ path: `temp/verification/queue-edit/inline-${theme}.png` });
 
-    await dialog.getByRole("button", { name: "Upload file", exact: true }).click({ trial: true });
-
     await inline.click();
     await page.keyboard.press("Control+End");
     await page.keyboard.type(" /");
@@ -3267,14 +3265,13 @@ for (const theme of ["dark", "light"] as const) {
     await page.screenshot({ path: `temp/verification/queue-edit/skills-${theme}.png` });
     await page.keyboard.press("Escape");
     await expect(page.locator("[data-skill-picker]")).toHaveCount(0);
-    await expect(dialog).toBeVisible();
+    await expect(composer).toBeVisible();
 
-    await page.keyboard.press("Escape");
-    // The confirmation is its own dialog over the editor.
-    const discard = page.getByRole("dialog", { name: "Discard your changes?" });
-    await expect(discard).toBeVisible();
-    await expect(discard.getByRole("button", { name: "Discard", exact: true })).toBeVisible();
-    await page.screenshot({ path: `temp/verification/queue-edit/discard-${theme}.png` });
+    await composer.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(composer).toHaveCount(0);
+    await expect(
+      page.getByText("Connect GitHub and manage deployments from the repository", { exact: true }),
+    ).toBeVisible();
   });
 }
 

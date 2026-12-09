@@ -11,10 +11,11 @@ import { BadgeList } from "../../../src/shared/ui/BadgeList";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { JiraBoardView } from "../../../src/features/inbox/ui/JiraBoardView";
-import { GithubPrActions } from "../../../src/features/inbox/ui/InboxPrActions";
+import { PrMergeControl } from "../../../src/features/pull-requests/public/panel";
+import type { PullRequestDetail } from "../../../src/shared/model/host-contracts/pull-requests";
+import { answerPullRequestHost, fixturePullRequestDetail } from "../support/pullRequestHost";
 import { InboxFiltersMenu } from "../../../src/features/inbox/ui/InboxFiltersMenu";
 import { DEFAULT_INBOX_FILTERS } from "../../../src/features/inbox/model/inboxFilters";
-import type { InboxItem } from "../../../src/features/inbox/model/githubTasks";
 import { Button } from "../../../src/shared/ui/Button";
 import type { JiraBoardIssue } from "../../../src/features/inbox/model/jiraBoard";
 import { setLanguagePreference } from "../../../src/shared/i18n";
@@ -120,17 +121,19 @@ function filterFixtureIssues(rows: JiraBoardIssue[], args: Record<string, unknow
     );
   });
 }
-const pullRequest = {
-  ...issues[0],
-  provider: "github",
-  kind: "pr",
-  id: "fixture-pr",
-  number: 12,
+const uiControls = new URLSearchParams(location.search).has("uiControls");
+const pullRequestCwd = "C:/fixture/project";
+const pullRequestBase = fixturePullRequestDetail({
   repo: "fixture/repository",
-  projectPath: "C:/fixture/project",
-  state: "open",
-  draft: false,
-} as InboxItem;
+  number: 12,
+  title: "Fixture pull request",
+  headSha: "a".repeat(40),
+});
+const pullRequest: PullRequestDetail = {
+  ...pullRequestBase,
+  viewer: { ...pullRequestBase.viewer, canMerge: true, canUpdate: true },
+  capabilities: { ...pullRequestBase.capabilities, merge: true, draft: true, close: true },
+};
 const filterWrites: string[][] = [];
 const membership = new Map([
   ["ENG-1", "backlog"],
@@ -172,7 +175,12 @@ Object.assign(window, {
           binary: false,
           tooLarge: false,
         };
-      if (command === "git_github_pr_action") return { ...pullRequest, state: "merged" };
+      const pullRequestHost = uiControls
+        ? answerPullRequestHost(command, args, (method) =>
+            method === "pullRequests.action" ? { ...pullRequest, state: "merged" } : undefined,
+          )
+        : undefined;
+      if (pullRequestHost !== undefined) return pullRequestHost;
       if (command.endsWith("_status"))
         return {
           connected: accountEmpty
@@ -347,19 +355,13 @@ function Fixture() {
   );
 }
 function SharedControlsFixture() {
-  const [item, setItem] = useState(pullRequest);
+  const [detail, setDetail] = useState(pullRequest);
   const [open, setOpen] = useState(false);
   const [filters, setFilters] = useState(DEFAULT_INBOX_FILTERS);
   const [hidden, setHidden] = useState(["2", "stale-project"]);
   return (
     <main className="flex min-w-0 flex-wrap items-center gap-2 p-4">
-      <GithubPrActions
-        item={item}
-        baseRef="main"
-        headRef="feature"
-        reviewedHeadOid={"a".repeat(40)}
-        onChange={setItem}
-      />
+      <PrMergeControl cwd={pullRequestCwd} detail={detail} onDetail={setDetail} />
       <Button onClick={() => setOpen((value) => !value)}>Filters</Button>
       {open ? (
         <InboxFiltersMenu
@@ -481,47 +483,52 @@ createRoot(document.getElementById("root")!).render(
   ) : new URLSearchParams(location.search).has("commentEditor") ? (
     <CommentEditorFixture />
   ) : new URLSearchParams(location.search).has("checks-fixture") ? (
-    <main style={{ padding: 24, maxWidth: 720 }}>
-      <InboxPrChecks
-        view={{
-          checks: {
-            headOid: "abc",
-            checks: [
-              {
-                name: "Build",
-                workflow: "CI",
-                state: "fail",
-                url: null,
-                startedAt: null,
-                completedAt: null,
-              },
-              {
-                name: "Tests",
-                workflow: "CI",
-                state: "pending",
-                url: null,
-                startedAt: null,
-                completedAt: null,
-              },
-              {
-                name: "Lint",
-                workflow: "CI",
-                state: "pass",
-                url: null,
-                startedAt: null,
-                completedAt: null,
-              },
-            ],
-          },
-          loading: false,
-          refreshing: false,
-          error: null,
-          stale: false,
-          refresh: () => {},
-        }}
-        onRefresh={() => {}}
-      />
-    </main>
+    // Check rows read GitHub logs through the app's query client, as in the app.
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <main style={{ padding: 24, maxWidth: 720 }}>
+        <InboxPrChecks
+          view={{
+            checks: {
+              headOid: "abc",
+              checks: [
+                {
+                  name: "Build",
+                  workflow: "CI",
+                  state: "fail",
+                  url: null,
+                  startedAt: null,
+                  completedAt: null,
+                },
+                {
+                  name: "Tests",
+                  workflow: "CI",
+                  state: "pending",
+                  url: null,
+                  startedAt: null,
+                  completedAt: null,
+                },
+                {
+                  name: "Lint",
+                  workflow: "CI",
+                  state: "pass",
+                  url: null,
+                  startedAt: null,
+                  completedAt: null,
+                },
+              ],
+            },
+            loading: false,
+            refreshing: false,
+            error: null,
+            stale: false,
+            refresh: () => {},
+          }}
+          onRefresh={() => {}}
+        />
+      </main>
+    </QueryClientProvider>
   ) : new URLSearchParams(location.search).has("evidence-fixture") ? (
     <main style={{ padding: 24, maxWidth: 720 }}>
       <CheckEvidence
@@ -620,8 +627,12 @@ createRoot(document.getElementById("root")!).render(
     </main>
   ) : inbox ? (
     <InboxFixture />
-  ) : new URLSearchParams(location.search).has("uiControls") ? (
-    <SharedControlsFixture />
+  ) : uiControls ? (
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <SharedControlsFixture />
+    </QueryClientProvider>
   ) : (
     <Fixture />
   ),

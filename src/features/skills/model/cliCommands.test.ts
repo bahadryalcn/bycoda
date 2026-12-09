@@ -29,18 +29,26 @@ describe("mergeCliCommands", () => {
     });
   });
 
-  it("offers Codex's goal RPC without treating its skill report as slash commands", () => {
-    expect(
-      names(
-        mergeCliCommands({
-          harness: "codex",
-          reported: [{ name: "imagegen", kind: "skill" }],
-          disk: [],
-          taken: none,
-        }),
-      ),
-    ).toEqual(["goal"]);
+  it("offers Codex's goal RPC and its reported skills under /, but runs only /goal", () => {
+    const merged = mergeCliCommands({
+      harness: "codex",
+      reported: [
+        { name: "imagegen", kind: "skill", description: "Make images" },
+        { name: "off", kind: "skill", enabled: false },
+        { name: "docs", kind: "skill" },
+      ],
+      disk: [],
+      taken: new Set(["docs"]),
+    });
+    expect(names(merged)).toEqual(["goal", "imagegen"]);
+    expect(merged.find((c) => c.name === "imagegen")).toMatchObject({
+      kind: "native",
+      invocation: "imagegen",
+      description: "Make images",
+      origin: "skill",
+    });
     expect(isCliCommandText("/goal tests pass", "codex")).toBe(true);
+    expect(isCliCommandText("/imagegen a fox", "codex")).toBe(false);
   });
 
   it("adds disk commands and lets a Bycoda or file-skill name win", () => {

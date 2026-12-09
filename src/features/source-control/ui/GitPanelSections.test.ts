@@ -23,8 +23,29 @@ vi.mock("../../../shared/ui/SearchableSelect", () => ({
     ),
 }));
 
+const diffIndex = vi.hoisted(() => ({
+  current: { repository: true, files: [] } as Record<string, unknown>,
+}));
 vi.mock("../hooks/useDiffIndex", () => ({
-  useDiffIndex: () => ({ index: { repository: true, files: [] } }),
+  useDiffIndex: () => ({ index: diffIndex.current }),
+}));
+vi.mock("../hooks/usePrStatus", () => ({
+  usePrStatus: (_cwd: string, branch: string | undefined) => ({
+    pr:
+      branch && branch !== "outdated-host"
+        ? { state: "open", url: "https://github.com/o/r/pull/7", number: 7, title: "PR" }
+        : null,
+    // A branch on a Host without the pull request service.
+    unsupported: branch === "outdated-host",
+  }),
+}));
+vi.mock("./GitPullRequestSection", () => ({
+  GitPullRequestSection: (props: { onFocus?: () => void }) =>
+    createElement("section", {
+      "data-section": "pullRequest",
+      "data-opens-panel": props.onFocus ? "" : undefined,
+      onClick: props.onFocus,
+    }),
 }));
 
 vi.mock("./GitStashSection", () => ({
@@ -45,6 +66,7 @@ vi.mock("./GitHistoryGraph", () => ({
 }));
 
 import { GitPanelSections, usePanelPreferencesMenu } from "./GitPanelSections";
+import { PullRequestOpenContext } from "./PullRequestOpenContext";
 
 let host: HTMLDivElement;
 let root: Root;
@@ -113,7 +135,9 @@ beforeEach(() => {
   localStorage.clear();
   saveGitPanelSection("stashes", true);
   saveGitPanelSection("graph", true);
+  saveGitPanelSection("pullRequest", true);
   toggleAutoFetch.mockClear();
+  diffIndex.current = { repository: true, files: [] };
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -151,6 +175,45 @@ it("lets the pull request section be hidden like the others", async () => {
   expect(JSON.parse(localStorage.getItem("bycoda.gitPanelSections")!)).toMatchObject({
     pullRequest: false,
   });
+});
+
+it("shows the chosen overview repository's open pull request from its own branch", async () => {
+  const repositories = { value: "", onChange: vi.fn(), options: [{ value: "", label: "Auto" }] };
+  diffIndex.current = { repository: true, files: [], branch: "feat/x", remote: "origin/feat/x" };
+  await act(async () => root.render(createElement(Panel, { repositories })));
+  expect(sections()).toEqual(["stashes", "pullRequest", "graph"]);
+  diffIndex.current = { repository: true, files: [], branch: "feat/x", remote: null };
+  await act(async () => root.render(createElement(Panel, { repositories: { ...repositories } })));
+  expect(sections()).toEqual(["stashes", "graph"]);
+});
+
+it("opens the pull request in the app's panel where the shell provides one", async () => {
+  const repositories = { value: "", onChange: vi.fn(), options: [{ value: "", label: "Auto" }] };
+  diffIndex.current = { repository: true, files: [], branch: "feat/x", remote: "origin/feat/x" };
+  await act(async () => root.render(createElement(Panel, { repositories })));
+  const section = () => host.querySelector<HTMLElement>('[data-section="pullRequest"]')!;
+  expect(section().hasAttribute("data-opens-panel")).toBe(false);
+  const open = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(
+        PullRequestOpenContext.Provider,
+        { value: open },
+        createElement(Panel, { repositories }),
+      ),
+    ),
+  );
+  await act(async () => section().click());
+  expect(open).toHaveBeenCalledExactlyOnceWith("https://github.com/o/r/pull/7");
+});
+
+it("puts one update hint where the pull request was when the Host lacks the service", async () => {
+  const repositories = { value: "", onChange: vi.fn(), options: [{ value: "", label: "Auto" }] };
+  diffIndex.current = { repository: true, files: [], branch: "outdated-host", remote: "origin" };
+  await act(async () => root.render(createElement(Panel, { repositories })));
+  expect(sections()).toEqual(["stashes", "graph"]);
+  expect(host.querySelectorAll("[data-git-pr-unsupported]")).toHaveLength(1);
+  expect(host.textContent).toContain("Update bycoda Host to see pull requests.");
 });
 
 it("offers Auto Fetch beside the section choices", async () => {

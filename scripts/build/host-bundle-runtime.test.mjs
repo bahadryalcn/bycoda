@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
-import { hostBuildPlans } from "./host-inputs.mjs";
+import { discoverHostInputs, hostBuildPlans } from "./host-inputs.mjs";
 
 test("production Host ESM options start the real bundled ws dependency without ambient require", async (t) => {
   const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -118,4 +118,24 @@ test("bundled readonly session helper runs with no TypeScript loader or ambient 
     error: undefined,
     errorKind: undefined,
   });
+});
+
+test("production Host bundle omits browser UI locale catalogs and stays under the common-artifact file limit", async () => {
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const { inputs } = await discoverHostInputs(root);
+  const bundledLocales = inputs.filter((file) => file.startsWith("src/shared/i18n/locales/"));
+  assert.deepEqual(bundledLocales, []);
+  const plan = hostBuildPlans(readFileSync(join(root, "host/build.mjs"), "utf8"))[0];
+  const result = await build({
+    ...plan,
+    absWorkingDir: root,
+    write: false,
+    logLevel: "silent",
+  });
+  for (const file of result.outputFiles) {
+    assert.ok(
+      file.contents.length <= 64 * 1024 * 1024,
+      `${file.path} exceeds 64 MiB common artifact cap (${file.contents.length} bytes)`,
+    );
+  }
 });

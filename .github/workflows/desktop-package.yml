@@ -255,7 +255,7 @@ jobs:
           - runner: windows-latest
             platform: windows-x64
             args: --bundles nsis --config src-tauri/tauri.fork.conf.json
-          - runner: macos-latest
+          - runner: macos-15
             platform: macos-arm64
             args: --target aarch64-apple-darwin --bundles app,dmg --config src-tauri/tauri.fork.macos.conf.json
     runs-on: ${{ matrix.platform == 'windows-x64' && fromJSON(needs.windows-route.outputs.windows_runs_on) || matrix.runner }}

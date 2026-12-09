@@ -32,15 +32,14 @@ import { isSkillGroupPickerItem, skillGroupInsertion } from "../../skills/public
 import { composerMentionScopeHintOf, scopedNoteMentionLabel } from "../model/composerMentionScopes";
 import { tokenSyncUnchanged } from "../model/composerTokenSync";
 import { CREWS_MENTION_SCOPE, crewMentionOf } from "../model/crewMentions";
-import { SUBAGENTS_COMMAND, TASK_COMMAND } from "../model/delegationCommands";
 import { insertTemplateBody } from "../model/promptTemplates";
+import { QUEUED_COMMANDS } from "../model/queuedMessageEdit";
 import {
   parseServerMentionQuery,
   serverMentionAliasHint,
   serverMentionOf,
 } from "../model/serverMentions";
 import type { HarnessId } from "../model/session";
-import { CREW_COMMAND, EPIC_COMMAND } from "../model/workCommands";
 import { workItemMentionOf } from "../model/workItemMentionRows";
 import { ComposerSuggestions } from "./ComposerSuggestions";
 import { FileMentionPicker } from "./FileMentionPicker";
@@ -71,11 +70,6 @@ export type QueuedEditSuggestionsHandle = {
   /** Closes an open menu; false when none was open. */
   dismiss: () => boolean;
 };
-
-/** The commands the Host runs when it sends a queued message. */
-const QUEUED_COMMANDS = new Set(
-  [SUBAGENTS_COMMAND, TASK_COMMAND, EPIC_COMMAND, CREW_COMMAND].map((command) => command.name),
-);
 
 /**
  * The composer's skill and mention menus for a queued message. Of bycoda's commands it lists only

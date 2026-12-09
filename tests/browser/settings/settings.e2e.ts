@@ -855,7 +855,13 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const notice = page.locator('[data-toast-tone="success"]');
     await expect(notice).toHaveCount(1);
     await notice.getByText("Your design is ready", { exact: true }).click();
-    await expect(dialog.getByRole("button", { name: "Preview Alpine" }).first()).toBeVisible();
+    await expect(dialog.getByRole("tab", { name: /^Recent activity/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await activity.getByRole("button", { name: "Recent activity", exact: true }).click();
+    await activity.getByRole("button", { name: "Preview Alpine", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Image preview: Alpine" })).toBeVisible();
     await expect(notice).toHaveCount(0);
   });
 }

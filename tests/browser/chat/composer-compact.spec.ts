@@ -1111,11 +1111,13 @@ const state = (page: Page) =>
     const el = document.querySelector<HTMLElement>(".agent-transcript")!;
     const dock = document.querySelector<HTMLElement>("[data-session-composer]")!;
     const input = document.querySelector<HTMLTextAreaElement>("[data-composer] textarea")!;
+    const dockBounds = dock.getBoundingClientRect();
+    const transcriptBounds = el.getBoundingClientRect();
     return {
       top: el.scrollTop,
       distance: el.scrollHeight - el.scrollTop - el.clientHeight,
-      viewport: el.clientHeight,
-      dock: dock.getBoundingClientRect().height,
+      viewport: Math.min(transcriptBounds.bottom, dockBounds.top) - transcriptBounds.top,
+      dock: dockBounds.height,
       field: input.getBoundingClientRect().height,
       fieldScrolls: input.scrollHeight > input.clientHeight + 1,
       reading: !!document.querySelector("[data-composer][data-composer-reading]"),
@@ -1137,18 +1139,17 @@ async function readHistory(page: Page, deltaY = -1800) {
   const start = await state(page);
   await wheel(page, deltaY);
   await expect(reading(page)).toHaveCount(1, { timeout: SETTLE_WAIT });
-  // WebKit may only have applied the first wheel increment when reading mode
-  // appears. Prepending older turns can change absolute offsets on Chromium.
-  const travel = Math.min(start.top, -deltaY);
-  let lastTop: number | undefined;
+  // The composer resizes the transcript while it enters reading mode. Wait
+  // until the actual distance from the end has moved and settled.
+  let lastDistance: number | undefined;
+  let steady = 0;
   await expect
     .poll(
       async () => {
         const current = await state(page);
-        const moved = current.distance - start.distance + current.viewport - start.viewport;
-        const settled = current.top === lastTop && moved >= travel - 80;
-        lastTop = current.top;
-        return settled;
+        steady = current.distance === lastDistance ? steady + 1 : 0;
+        lastDistance = current.distance;
+        return steady >= 2 && current.distance - start.distance > 100;
       },
       { timeout: SETTLE_WAIT },
     )

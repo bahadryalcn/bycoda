@@ -40,6 +40,29 @@ import { sessionApprovalGrantsRpc } from "../approvals/session-approval-grants-r
 import { endOperatorOnStop, sessionOperatorRpc } from "../operator/operator-control";
 import { hostMcpAppRequests } from "../mcp/hub/app-requests";
 import { hubSignInRequests } from "../mcp/hub/oauth/sign-in-requests";
+import { parsePullRequestUrl } from "../pull-requests/pull-request-ref";
+
+/** Records an owner-linked pull request as a `user` link; the session update already stands. */
+async function linkOwnerPullRequest(
+  dependencies: Pick<ServerBindings, "pullRequests">,
+  projectId: string,
+  sessionId: string,
+  item: LinkedWorkItem,
+): Promise<void> {
+  const parsed = parsePullRequestUrl(item.url);
+  if (!parsed) return;
+  try {
+    await dependencies.pullRequests.links.add({
+      sessionId,
+      projectId,
+      ref: parsed.ref,
+      source: "user",
+    });
+    dependencies.pullRequests.changed(parsed.ref, [projectId], "mutation", ["links"]);
+  } catch (error) {
+    console.warn("The linked pull request could not be recorded as a session link:", error);
+  }
+}
 export async function handleSessionsRpc(
   dependencies: Pick<
     ServerBindings,
@@ -74,6 +97,7 @@ export async function handleSessionsRpc(
     | "mcpHub"
     | "conversationDesktop"
     | "conversationDelegation"
+    | "pullRequests"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
@@ -354,10 +378,23 @@ export async function handleSessionsRpc(
         patch,
         authorityGeneration,
       );
-      if (patch.archived === true)
+      // The owner linked a pull request: it is a `user` link of the pull request service too.
+      if (patch.linkedWorkItem?.kind === "pr")
+        await linkOwnerPullRequest(
+          dependencies,
+          current.projectId,
+          sessionId,
+          patch.linkedWorkItem,
+        );
+      if (patch.archived === true) {
+        // An archived session is not woken: its pull request watches end quietly.
+        await dependencies.pullRequests
+          .sessionArchived(sessionId)
+          .catch((error) => console.warn("Archived session pull request watches kept:", error));
         await recordRemoteActivity(dependencies, request, "archived", {
           projectId: current.projectId,
         });
+      }
       break;
     }
     case "sessions.delete": {
@@ -451,6 +488,12 @@ export async function handleSessionsRpc(
             ).catch((error) => console.warn("Deleted session visual files retained:", error));
             dependencies.invalidateSessionCopies(sessionId, current.projectId);
             await dependencies.sessionQueues.delete(sessionId);
+            // Its pull request links leave the poll and no watch tries to wake it.
+            await dependencies.pullRequests
+              .sessionDeleted(sessionId)
+              .catch((error) =>
+                console.warn("Deleted session pull request links retained:", error),
+              );
             await dependencies.handoffHistory
               .retireSession(sessionId)
               .catch((error) => console.warn("Deleted session handoff history retained:", error));

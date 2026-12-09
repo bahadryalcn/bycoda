@@ -9,7 +9,7 @@ import type { ServerBindings } from "./bindings";
 export async function createSessionListRuntime(
   dependencies: Pick<
     ServerBindings,
-    "engine" | "desktop" | "tasks" | "pullRequestWatch" | "accountPlatform"
+    "engine" | "desktop" | "tasks" | "pullRequestWatches" | "accountPlatform"
   >,
   publish: (runtime: Awaited<ReturnType<typeof createSessionListRuntime>>) => void,
 ) {
@@ -241,7 +241,7 @@ export async function createSessionListRuntime(
   const buildProjectSessionList = async (
     project: { id: string; name: string; cwd: string },
     etagPrefix: string,
-    wakeSources: ReturnType<ServerBindings["pullRequestWatch"]["wakeSources"]>,
+    pullRequests: ReturnType<ServerBindings["pullRequestWatches"]["sessionPullRequests"]>,
     siblingIds?: string[],
   ) => {
     const projectId = project.id;
@@ -310,7 +310,7 @@ export async function createSessionListRuntime(
       });
       return value;
     });
-    const list = withSessionWaits(decorated, wakeSources);
+    const list = withSessionWaits(decorated, pullRequests);
     const branchKey = JSON.stringify(paths.map((cwd) => [cwd, branches.get(cwd)]));
     return {
       list,
@@ -373,8 +373,8 @@ export async function createSessionListRuntime(
     // is not watched. Caching a full list must not extend branch staleness
     // from the branch cache's 4s contract to the 30s safety fallback.
     const branches = await Promise.all(paths.map(async (cwd) => await branchCache.get(cwd)));
-    // Watches live outside the store: their wake sources key the cached list too.
-    const wakeSources = dependencies.pullRequestWatch.wakeSources(projectId);
+    // Pull request links and watches live outside the session rows: they key the cached list too.
+    const pullRequests = dependencies.pullRequestWatches.sessionPullRequests(projectId);
     // Reuse the registered folder list until its version changes. Every store call
     // shares the database queue with approvals and authorization.
     const siblingIds = projectless ? [] : await siblingProjectIds(project);
@@ -385,7 +385,7 @@ export async function createSessionListRuntime(
       project.name,
       // A device reporting a draft written or sent rebuilds the list that marks it.
       String(draftPresence()?.version() ?? 0),
-      JSON.stringify([...wakeSources]),
+      JSON.stringify([...pullRequests]),
     ].join("\0");
     // Watched Git revisions are scoped to the actual rows/paths of this project, not
     // global activity on the machine.
@@ -400,7 +400,7 @@ export async function createSessionListRuntime(
       await currentProject();
       return result;
     }
-    const promise = buildProjectSessionList(project, prefix, wakeSources, siblingIds);
+    const promise = buildProjectSessionList(project, prefix, pullRequests, siblingIds);
     const entry = { key, refreshed: now, paths, bytes: 0, promise };
     // Map.set on an existing key keeps its old position; delete first so a rebuilt
     // project is also the newest entry.

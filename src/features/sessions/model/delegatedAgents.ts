@@ -29,6 +29,7 @@ import {
   subagentStatusLine,
   subagentStatusParts,
   toolCallLabel,
+  toolCallState,
 } from "./transcriptActivity";
 
 /**
@@ -325,6 +326,12 @@ export function delegatedAgentBlock(
     if (history && isDelegatedTurn(block)) stepRound++;
     const stepMeta = history ? { round: Math.max(stepRound, 1) } : {};
     if (isToolBlock(block)) {
+      const subagent = isSubagentBlock(block);
+      const failed = !subagent && toolCallState(block) === "rejected";
+      const detail = failed ? block.tool?.detail : undefined;
+      const output = subagent
+        ? undefined
+        : (block.tool?.output ?? (!failed ? block.tool?.detail : undefined));
       steps.push({
         ...stepMeta,
         id: block.id,
@@ -333,7 +340,7 @@ export function delegatedAgentBlock(
           bycodaConversationLabel(block.tool?.title) ??
           bycodaConversationLabel(block.text) ??
           toolCallLabel(block),
-        ...(isSubagentBlock(block)
+        ...(subagent
           ? {
               toolKind: "subagent",
               agentRun: block.agentRun ?? { name: subagentName(block), steps: [] },
@@ -342,6 +349,9 @@ export function delegatedAgentBlock(
             ? { toolKind: block.tool.kind }
             : {}),
         ...(block.tool?.status ? { status: block.tool.status } : {}),
+        ...(detail ? { detail } : {}),
+        ...(output ? { output } : {}),
+        ...(block.tool?.outputTruncated && !subagent ? { outputTruncated: true } : {}),
         ...(block.tool?.preview ? { preview: block.tool.preview } : {}),
       });
     } else if (block.role === "assistant" && block.text.trim()) {

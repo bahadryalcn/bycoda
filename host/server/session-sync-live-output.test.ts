@@ -210,7 +210,7 @@ it("keeps session list caches and change polls following a command's live output
       desktop: { samePath: (a: string, b: string) => a === b, pathKey: (path: string) => path },
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
-      pullRequestWatch: { wakeSources: () => new Map() },
+      pullRequestWatches: { sessionPullRequests: () => new Map() },
     } as never,
     (value) => {
       lists = value;

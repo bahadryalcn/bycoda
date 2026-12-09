@@ -33,6 +33,7 @@ import { voiceSocketOperations } from "../voice/voice-ws-operations";
 import { sessionApprovalGrantsRpc } from "../approvals/session-approval-grants-rpc";
 import { endOperatorOnStop, sessionOperatorRpc } from "../operator/operator-control";
 import { hostMcpAppRequests } from "../mcp/hub/app-requests";
+import { pullRequestsSocketOperations } from "./rpc-pull-requests";
 export function createRegistryRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -78,6 +79,7 @@ export function createRegistryRuntime(
     | "desktop"
     | "sideThreads"
     | "mcpHub"
+    | "pullRequests"
   >,
 ) {
   const modelRouting = createHostModelRoutingService({
@@ -347,6 +349,7 @@ export function createRegistryRuntime(
       "terminals.close": dependencies.terminalService.close,
       "environment.persistence.status": dependencies.persistenceService.status,
       "environment.persistence.recover": dependencies.persistenceService.recover,
+      ...pullRequestsSocketOperations(dependencies.pullRequests),
     },
   });
   return { domainDispatcher };

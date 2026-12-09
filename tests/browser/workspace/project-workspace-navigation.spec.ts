@@ -554,12 +554,13 @@ test("Inbox review separates unread, draft, review and pending checks and restor
   await expect(first.locator("[data-inbox-unread]")).toHaveCount(1);
   await first.click();
   await expect(first.locator("[data-inbox-unread]")).toHaveCount(0);
-  await expect(page.getByText("Review required", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Merge pull request", exact: true })).toBeVisible();
   await draft.click();
   await expect(page.getByRole("button", { name: "Ready for review", exact: true })).toBeVisible();
   await expect(draft.locator("[data-inbox-unread]")).toHaveCount(0);
   await first.click();
-  await page.getByRole("tab", { name: /^Checks/ }).click();
+  // Checks live in Summary; the tab row's checks pill reveals them.
+  await page.locator("[data-pr-checks-pill]").click();
   const failure = page.locator("summary").filter({
     has: page.getByText(
       "Browser regression checks for keyboard focus and long pull request titles",
@@ -628,6 +629,10 @@ test("Inbox review separates unread, draft, review and pending checks and restor
 test("compact rail centers group and social icons without wrapping labels", async ({
   page,
 }, testInfo) => {
+  await page.evaluate(() => {
+    localStorage.setItem("bycoda.experimental.social.v1", "true");
+    window.dispatchEvent(new Event("bycoda:experimental-social-change"));
+  });
   const rail = page.locator('[data-side-pane="rail"]');
   const social = rail.getByRole("button", {
     name: "Social Media",
@@ -837,69 +842,145 @@ test.beforeEach(async ({ page }) => {
             if (command === "git_github_work_items")
               return Array.from({ length: 40 }, (_, index) => item(index + 1));
             if (command === "git_github_work_item") return item(Number(args.number));
-            if (command === "git_github_work_item_details")
-              return {
-                body: "Offline review fixture. No remote writes are allowed.",
-                author: "fixture",
-                headRefOid: "a".repeat(40),
-                baseRefName: "main",
-                headRefName: "review-ui",
-                reviewDecision: "REVIEW_REQUIRED",
-              };
-            if (command === "git_github_work_item_thread")
-              return {
-                comments: [],
-                commits: [],
-                truncated: false,
-                reviewDecision: "REVIEW_REQUIRED",
-                baseRefName: "main",
-                headRefName: "review-ui",
-              };
-            if (command === "git_github_pr_diff")
-              return {
-                headOid: "a".repeat(40),
-                additions: 1,
-                deletions: 0,
-                files: [],
-                patch: "",
-                truncated: false,
-              };
-            if (command === "git_github_pr_checks")
-              return {
-                headOid: "a".repeat(40),
-                checks: [
-                  {
-                    name: "Browser regression checks for keyboard focus and long pull request titles",
-                    workflow: "UI verification",
-                    state: "fail",
-                    url: "https://github.com/fixture/repository/actions/runs/1/job/2",
-                    startedAt: null,
-                    completedAt: null,
-                  },
-                  {
-                    name: "Pending integration checks",
-                    workflow: "UI verification",
-                    state: "pending",
-                    url: null,
-                    startedAt: null,
-                    completedAt: null,
-                  },
-                ],
-              };
-            if (command === "git_github_check_details")
-              return {
-                steps: [],
-                annotations: [
-                  {
-                    path: "src/interface.tsx",
-                    line: 12,
-                    level: "failure",
-                    message:
-                      "The focused control must remain visible after returning to the filtered pull request list.",
-                  },
-                ],
-                notice: null,
-              };
+            // Pull request detail, discussion, diff and checks come from this computer's Host.
+            const localHost = {
+              id: "fixture-local-host",
+              name: "This computer (local sync)",
+              localHost: true,
+              environmentId: "fixture-local-host",
+              endpoint: "http://127.0.0.1:1",
+            };
+            if (command === "local_host_connect") return localHost;
+            if (command === "remote_machines") return [localHost];
+            if (command === "remote_request") {
+              calls.push(String(args.method));
+              const params = (args.params ?? {}) as { cwd?: string };
+              switch (args.method) {
+                case "environment.describe":
+                  return {
+                    environmentId: localHost.environmentId,
+                    capabilities: ["pullRequests.service.v1"],
+                  };
+                case "projects.list":
+                  return [];
+                case "projects.open":
+                  return { id: "fixture-project", cwd: params.cwd, name: "api" };
+                case "pullRequests.detail": {
+                  const ref = (args.params as { ref: { repo: string; number: number } }).ref;
+                  return {
+                    ref: { host: "github.com", repo: ref.repo, number: ref.number },
+                    url: `https://github.com/${ref.repo}/pull/${ref.number}`,
+                    title: `${title} ${ref.number}`,
+                    state: "open",
+                    isDraft: ref.number === 2,
+                    headSha: "a".repeat(40),
+                    body: "Offline review fixture. No remote writes are allowed.",
+                    author: { login: "fixture" },
+                    baseBranch: "main",
+                    headBranch: "review-ui",
+                    updatedAt: new Date().toISOString(),
+                    createdAt: new Date().toISOString(),
+                    additions: 0,
+                    deletions: 0,
+                    changedFiles: 0,
+                    reviewDecision: "review-required",
+                    mergeability: "mergeable",
+                    mergeState: "blocked",
+                    checks: {
+                      state: "failing",
+                      total: 2,
+                      running: 1,
+                      passed: 0,
+                      failed: 1,
+                      awaitingApproval: 0,
+                      requiredTotal: 1,
+                      failing: [
+                        "Browser regression checks for keyboard focus and long pull request titles",
+                      ],
+                    },
+                    observedAt: Date.now(),
+                    labels: [],
+                    reviewers: [],
+                    mergeMethods: ["merge", "squash", "rebase"],
+                    autoMergeAllowed: false,
+                    viewer: {
+                      login: "fixture",
+                      canMerge: false,
+                      canUpdate: false,
+                      didAuthor: false,
+                      canUpdateBranch: false,
+                    },
+                    capabilities: {
+                      comment: false,
+                      review: false,
+                      merge: false,
+                      autoMerge: false,
+                      draft: false,
+                      close: false,
+                      updateBranch: false,
+                      reviewers: false,
+                      labels: false,
+                      reactions: false,
+                      resolveThreads: false,
+                      filesViewed: false,
+                      rerunChecks: false,
+                      checkLogs: true,
+                      approveWorkflows: false,
+                    },
+                    checkRuns: [
+                      {
+                        id: "check-1",
+                        name: "Browser regression checks for keyboard focus and long pull request titles",
+                        workflow: "UI verification",
+                        required: true,
+                        status: "failure",
+                        url: "https://github.com/fixture/repository/actions/runs/1/job/2",
+                        jobId: 2,
+                      },
+                      {
+                        id: "check-2",
+                        name: "Pending integration checks",
+                        workflow: "UI verification",
+                        required: false,
+                        status: "running",
+                      },
+                    ],
+                  };
+                }
+                case "pullRequests.activity":
+                  return {
+                    comments: [],
+                    reviewThreads: [],
+                    commits: [],
+                    commentCount: 0,
+                    truncated: false,
+                  };
+                case "pullRequests.diff":
+                  return {
+                    headSha: "a".repeat(40),
+                    baseSha: "b".repeat(40),
+                    patch: "",
+                    files: [],
+                    truncated: false,
+                  };
+                case "pullRequests.checkLog":
+                  return {
+                    log: "",
+                    truncated: false,
+                    steps: [],
+                    annotations: [
+                      {
+                        path: "src/interface.tsx",
+                        line: 12,
+                        level: "failure",
+                        message:
+                          "The focused control must remain visible after returning to the filtered pull request list.",
+                      },
+                    ],
+                  };
+              }
+              throw new Error(`Unexpected fixture Host operation: ${String(args.method)}`);
+            }
             if (/comment|pr_action|review_submit|merge/.test(command))
               throw new Error("Read-only review fixture rejected a write");
           }

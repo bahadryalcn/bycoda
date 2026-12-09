@@ -900,6 +900,9 @@ test("service actions carry the connection state and keep account and failure de
   page,
 }) => {
   const settings = "/tests/browser/settings/settings.html?section=integrations&lang=en";
+  await page.addInitScript(() =>
+    localStorage.setItem("bycoda.experimental.messaging-email.v1", "true"),
+  );
   await page.goto(settings);
   const jira = page.locator('[data-service="jira"]');
   await expect(jira.getByRole("button", { name: "Connect", exact: true })).toBeVisible();

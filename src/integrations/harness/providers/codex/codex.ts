@@ -526,7 +526,7 @@ export async function steerCodexTurn(input: SteerTurnInput): Promise<void> {
     input.nativeControlTurn,
     input.operationContext,
   );
-  if (/(?:^|\s)\$[A-Za-z0-9]/.test(input.skillText ?? input.text))
+  if (/(?:^|\s)[/$][A-Za-z0-9]/.test(input.skillText ?? input.text))
     await loadCodexSkills(live, input.sessionId, rpc);
   if (live.cancelled) throw new Error("Follow-up cancelled because the turn was stopped");
   if (
@@ -1418,7 +1418,7 @@ async function refreshCodexSkills(
 async function runTurn(live: Live, input: SendTurnInput, rpc: JsonRpcWriterView): Promise<void> {
   // The first skill-bearing turn must wait for discovery; later turns refresh
   // so skills created or edited in this session are available immediately.
-  if (/(?:^|\s)\$[A-Za-z0-9]/.test(input.skillText ?? input.text))
+  if (/(?:^|\s)[/$][A-Za-z0-9]/.test(input.skillText ?? input.text))
     await loadCodexSkills(live, input.sessionId, rpc);
   if (live.cancelled) return;
   live.turnInput = input;

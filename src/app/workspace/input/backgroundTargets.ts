@@ -78,6 +78,9 @@ export function backgroundTargetAction(
       return () => openSocial();
     case BACKGROUND_NOTIFICATION_TARGETS.account:
       return () => actions.openSettings("account");
+    case BACKGROUND_NOTIFICATION_TARGETS.pullRequests:
+      // No conversation to open; the click has already brought the app forward.
+      return () => {};
     default:
       return null;
   }
