@@ -59,6 +59,12 @@ function preferenceChanges(
     !(currentPreferences.accentReadability === "strong" && ui.accentReadability === "auto")
   )
     changes.accentReadability = ui.accentReadability;
+  if (ui?.stripedProjects !== undefined) changes.stripedProjects = ui.stripedProjects;
+  if (ui?.stripedGroups !== undefined) changes.stripedGroups = ui.stripedGroups;
+  if (ui?.stripedSessions !== undefined) changes.stripedSessions = ui.stripedSessions;
+  if (ui?.stripedSessionFolders !== undefined)
+    changes.stripedSessionFolders = ui.stripedSessionFolders;
+  if (ui?.rowStripeTone) changes.rowStripeTone = ui.rowStripeTone;
   const chat = suggestion.chat;
   if (chat?.width) changes.chatWidth = chat.width;
   if (chat?.wordWrap !== undefined) changes.wordWrap = chat.wordWrap;

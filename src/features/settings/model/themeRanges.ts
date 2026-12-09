@@ -75,4 +75,5 @@ export const APPEARANCE_CHOICES = {
   transcriptActions: ["always", "hover"],
   messageColor: ["theme", "neutral"],
   fileRefStyle: ["colored", "plain"],
+  rowStripeTone: ["subtle", "medium", "accent"],
 } as const;

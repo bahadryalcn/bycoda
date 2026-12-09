@@ -17,6 +17,7 @@ export function SessionListItem({
   depth = 0,
   folderId,
   groupSection,
+  stripeAlt,
 }: {
   session: SessionSummary;
   cwd: string;
@@ -26,6 +27,7 @@ export function SessionListItem({
   depth?: number;
   folderId?: string;
   groupSection?: "pinned" | "working" | "reminders" | "settled";
+  stripeAlt?: boolean;
 }) {
   useLocale();
   const ref = useRef<HTMLLIElement>(null);
@@ -101,6 +103,7 @@ export function SessionListItem({
       data-session-folder-owner={folderId}
       data-session-folder-depth={folderId && depth > 0 ? depth : undefined}
       data-session-section={groupSection}
+      data-row-stripe={stripeAlt ? "session" : undefined}
       className={virtual?.className}
       style={
         {

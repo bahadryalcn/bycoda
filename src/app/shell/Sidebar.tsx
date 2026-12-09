@@ -3502,6 +3502,7 @@ function SidebarComponent({
     entry: FolderEntry,
     depth: number,
     virtual: SessionListVirtualProps,
+    stripeAlt?: boolean,
   ): ReactNode => {
     const expanded = searchNarrowed || !entry.folder.collapsed;
     const folderBusy = entry.allSessions.some((session) => listedBusySessionIds.has(session.id));
@@ -3514,6 +3515,7 @@ function SidebarComponent({
         entry={entry}
         depth={depth}
         virtual={virtual}
+        stripeAlt={stripeAlt}
         expanded={expanded}
         renaming={renamingFolderId === entry.folder.id}
         busy={folderBusy}
@@ -3575,7 +3577,8 @@ function SidebarComponent({
     row: SessionListRow,
     virtual: SessionListVirtualProps,
   ): ReactNode => {
-    if (row.kind === "folder") return renderFolderHeader(row.entry, row.depth, virtual);
+    if (row.kind === "folder")
+      return renderFolderHeader(row.entry, row.depth, virtual, row.stripeAlt);
     if (row.kind === "session" && !ownedHere(row.session, projectCopies)) {
       // Another copy owns this session: it opens and acts on its own Host, in whatever place
       // of the list it holds (pins, folders and the shelf are one list for every copy).
@@ -3592,6 +3595,7 @@ function SidebarComponent({
           depth={row.depth}
           folderId={row.folderId}
           groupSection={row.groupSection}
+          stripeAlt={row.stripeAlt}
         >
           <div data-session-copy className={stale ? "opacity-60" : undefined}>
             <SessionCard
@@ -3638,6 +3642,7 @@ function SidebarComponent({
           depth={row.depth}
           folderId={row.folderId}
           groupSection={row.groupSection}
+          stripeAlt={row.stripeAlt}
         >
           {renderSessionCard(row.session, row.section === "pinned" || row.section === "reminders")}
         </SessionListItem>

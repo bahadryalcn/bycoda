@@ -48,6 +48,47 @@ describe("flattenSessionList", () => {
     const rows = flattenSessionList(collapsed, false);
     expect(rows.map((_, index) => startsSessionSection(rows, index))).toEqual([false, true]);
   });
+
+  it("assigns deterministic alternating stripe parity per section and folder", () => {
+    const folderEntries = [
+      { kind: "pinned", collapsed: false, folders: [], sessions: [session("p1"), session("p2")] },
+      {
+        kind: "folder",
+        folder: { id: "f1", name: "One", collapsed: false },
+        folders: [],
+        sessions: [session("f1a"), session("f1b"), session("f1c")],
+        allSessions: [session("f1a"), session("f1b"), session("f1c")],
+      },
+      {
+        kind: "folder",
+        folder: { id: "f2", name: "Two", collapsed: true },
+        folders: [],
+        sessions: [],
+        allSessions: [],
+      },
+      { kind: "session", session: session("u1") },
+      { kind: "session", session: session("u2") },
+      { kind: "settled", collapsed: false, sessions: [session("s1"), session("s2")] },
+    ] as unknown as SessionListEntry[];
+    const rows = flattenSessionList(folderEntries, false);
+    expect(
+      rows.map((row) => [row.key, row.kind === "group" ? null : Boolean(row.stripeAlt)]),
+    ).toEqual([
+      ["group:pinned", null],
+      ["session:p1", false],
+      ["session:p2", true],
+      ["folder:f1", false],
+      ["session:f1a", false],
+      ["session:f1b", true],
+      ["session:f1c", false],
+      ["folder:f2", true],
+      ["session:u1", false],
+      ["session:u2", true],
+      ["group:settled", null],
+      ["session:s1", false],
+      ["session:s2", true],
+    ]);
+  });
 });
 
 describe("SessionListWindow", () => {

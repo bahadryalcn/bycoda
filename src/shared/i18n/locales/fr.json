@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "Les exécutions retenues démarrent sur les runners de ce dépôt avec le code du contributeur.",
   "No failed checks to rerun.": "Aucune vérification en échec à relancer.",
   "Rerunning checks: {p0}": "Relance des vérifications : {p0}",
-  "Could not update the checks.": "Impossible de mettre à jour les vérifications."
+  "Could not update the checks.": "Impossible de mettre à jour les vérifications.",
+  "Alternating row stripes": "Lignes alternées",
+  "Stripe tone": "Teinte des bandes",
+  "Subtle": "Subtil",
+  "Shade every other project and crew row in the left rail.": "Nuancer une ligne sur deux pour les projets et équipes dans le panneau de gauche.",
+  "Shade every other project group and grouped project row.": "Nuancer une ligne sur deux pour les groupes de projets et leurs projets.",
+  "Shade every other session row in the sidebar.": "Nuancer une ligne sur deux pour les sessions dans la barre latérale.",
+  "Shade every other session folder row in the sidebar.": "Nuancer une ligne sur deux pour les dossiers de sessions dans la barre latérale.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensité de la teinte des lignes alternées. Le survol, la sélection et les couleurs personnalisées restent visibles au-dessus."
 }

@@ -369,7 +369,7 @@ export function GlobalSessionListWindow({
       onlySettledLoaded += shown.length;
       onlySettledShown += displayRows.length;
     }
-    for (const session of displayRows)
+    displayRows.forEach((session, index) =>
       rows.push({
         kind: "session",
         key: globalSessionKey(session),
@@ -377,7 +377,9 @@ export function GlobalSessionListWindow({
         section: groupSection ?? "ungrouped",
         depth: 0,
         groupSection,
-      });
+        stripeAlt: index % 2 === 1,
+      }),
+    );
     if (collapsed || onlySettled) return;
     if (
       projectCap &&
@@ -435,6 +437,7 @@ export function GlobalSessionListWindow({
             <li
               {...virtual}
               key={row.key}
+              data-row-stripe={row.stripeAlt ? "session" : undefined}
               style={
                 {
                   ...virtual.style,

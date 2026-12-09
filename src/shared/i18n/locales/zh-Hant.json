@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "被暫停的工作流程執行將使用貢獻者的程式碼在此存放庫的執行器上啟動。",
   "No failed checks to rerun.": "沒有可重新執行的失敗檢查。",
   "Rerunning checks: {p0}": "正在重新執行檢查：{p0}",
-  "Could not update the checks.": "無法更新檢查。"
+  "Could not update the checks.": "無法更新檢查。",
+  "Alternating row stripes": "交替列條紋",
+  "Stripe tone": "條紋色調",
+  "Subtle": "柔和",
+  "Shade every other project and crew row in the left rail.": "為左側欄中的專案與團隊列交替著色。",
+  "Shade every other project group and grouped project row.": "為專案群組與群組內專案列交替著色。",
+  "Shade every other session row in the sidebar.": "為側邊欄中的工作階段列交替著色。",
+  "Shade every other session folder row in the sidebar.": "為側邊欄中的工作階段資料夾列交替著色。",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "交替列的著色強度。滑鼠懸停、選取狀態與自訂顏色仍會顯示在其上方。"
 }

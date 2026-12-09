@@ -639,6 +639,23 @@ html.theme-light {
       ),
     transparent
   );
+  /* Alternating sidebar row stripe: sits under hover/selected/pressed and yields to [data-ground]. */
+  --ui-row-stripe-subtle: color-mix(
+    in srgb,
+    var(--color-content) calc(3.5% * var(--appearance-layer-strength, 1)),
+    transparent
+  );
+  --ui-row-stripe-medium: color-mix(
+    in srgb,
+    var(--color-content) calc(6.5% * var(--appearance-layer-strength, 1)),
+    transparent
+  );
+  --ui-row-stripe-accent: color-mix(
+    in srgb,
+    var(--ui-interaction-accent) calc(9% * var(--appearance-layer-strength, 1)),
+    transparent
+  );
+  --ui-row-stripe: var(--ui-row-stripe-subtle);
   /* Selected outline (rows, tiles, cards): never the focus token. */
   --ui-selected-ring: color-mix(in oklab, var(--color-content) 34%, transparent);
   --ui-border-accent: var(--ui-interaction-ink);
@@ -1109,6 +1126,21 @@ html.theme-light {
   --ui-state-hover: 4%;
   --ui-state-selected: 12%;
   --ui-state-pressed: 16%;
+  --ui-row-stripe-subtle: color-mix(
+    in srgb,
+    var(--color-content) calc(4% * var(--appearance-layer-strength, 1)),
+    transparent
+  );
+  --ui-row-stripe-medium: color-mix(
+    in srgb,
+    var(--color-content) calc(7.5% * var(--appearance-layer-strength, 1)),
+    transparent
+  );
+  --ui-row-stripe-accent: color-mix(
+    in srgb,
+    var(--ui-interaction-accent) calc(10% * var(--appearance-layer-strength, 1)),
+    transparent
+  );
 
   /* Borders are ink over the ground, so they are always darker than it. */
   --ui-pane-border: color-mix(
@@ -1615,6 +1647,26 @@ html.has-native-glass:not(.theme-light) #root {
 
 .app-canvas {
   background: var(--color-background-base);
+}
+
+:root[data-row-stripe-tone="medium"] {
+  --ui-row-stripe: var(--ui-row-stripe-medium);
+}
+
+:root[data-row-stripe-tone="accent"] {
+  --ui-row-stripe: var(--ui-row-stripe-accent);
+}
+
+/* Alternating row shading for sidebar collections; yields to custom user grounds and sits under hover/selected layers. */
+html[data-stripe-projects] [data-action-host][data-row-stripe="project"]:not([data-ground]),
+html[data-stripe-groups] [data-action-host][data-row-stripe="group"]:not([data-ground]),
+html[data-stripe-sessions]
+  [data-row-stripe="session"]
+  [data-action-host][data-session-card]:not([data-ground]),
+html[data-stripe-session-folders]
+  [data-row-stripe="session-folder"]
+  [data-action-host]:not([data-ground]) {
+  background-color: var(--ui-row-stripe);
 }
 
 /* The root must not add another alpha layer above the native window. Sidebar

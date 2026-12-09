@@ -139,6 +139,11 @@ export const THEME_FIELD_SPECS = {
     workingCustomColor: color,
     workingStyle: choice(CHOICES.workingStyle),
     workingStrength: number(RANGES.workingStrength.min, RANGES.workingStrength.max),
+    stripedProjects: flag,
+    stripedGroups: flag,
+    stripedSessions: flag,
+    stripedSessionFolders: flag,
+    rowStripeTone: choice(CHOICES.rowStripeTone),
   },
   chat: {
     layout: choice(CHOICES.transcriptLayout),

@@ -52,7 +52,14 @@ export function folderMoveTargetAt(
   return el.closest("[data-pinned-sessions]") ? { kind: "pinned" } : { kind: "root" };
 }
 export type SessionListRow =
-  | { kind: "folder"; key: string; entry: FolderEntry; depth: number; groupSection?: "pinned" }
+  | {
+      kind: "folder";
+      key: string;
+      entry: FolderEntry;
+      depth: number;
+      groupSection?: "pinned";
+      stripeAlt?: boolean;
+    }
   | {
       kind: "group";
       key: string;
@@ -68,6 +75,7 @@ export type SessionListRow =
       depth: number;
       folderId?: string;
       groupSection?: "pinned" | "working" | "reminders" | "settled";
+      stripeAlt?: boolean;
     };
 export type SessionListVirtualProps = {
   ref?: RefCallback<HTMLLIElement>;
@@ -90,11 +98,27 @@ export function flattenSessionList(
   rowKey: (session: SessionSummary) => string = (session) => `session:${session.id}`,
 ): SessionListRow[] {
   const rows: SessionListRow[] = [];
-  const visitFolder = (entry: FolderEntry, depth: number, groupSection?: "pinned") => {
-    rows.push({ kind: "folder", key: `folder:${entry.folder.id}`, entry, depth, groupSection });
+  let topFolderIndex = 0;
+  let ungroupedSessionIndex = 0;
+  const visitFolder = (
+    entry: FolderEntry,
+    depth: number,
+    stripeAlt: boolean,
+    groupSection?: "pinned",
+  ) => {
+    rows.push({
+      kind: "folder",
+      key: `folder:${entry.folder.id}`,
+      entry,
+      depth,
+      groupSection,
+      stripeAlt,
+    });
     if (entry.folder.collapsed && !expandCollapsed) return;
-    entry.folders.forEach((child) => visitFolder(child, depth + 1, groupSection));
-    entry.sessions.forEach((session) =>
+    entry.folders.forEach((child, index) =>
+      visitFolder(child, depth + 1, index % 2 === 1, groupSection),
+    );
+    entry.sessions.forEach((session, index) =>
       rows.push({
         kind: "session",
         key: rowKey(session),
@@ -103,12 +127,13 @@ export function flattenSessionList(
         depth: depth + 1,
         folderId: entry.folder.id,
         groupSection,
+        stripeAlt: index % 2 === 1,
       }),
     );
   };
   entries.forEach((entry) => {
     if (entry.kind === "folder") {
-      visitFolder(entry, 0);
+      visitFolder(entry, 0, topFolderIndex++ % 2 === 1);
       return;
     }
     if (entry.kind === "session") {
@@ -118,6 +143,7 @@ export function flattenSessionList(
         session: entry.session,
         section: "ungrouped",
         depth: 0,
+        stripeAlt: ungroupedSessionIndex++ % 2 === 1,
       });
       return;
     }
@@ -125,8 +151,8 @@ export function flattenSessionList(
     if (entry.collapsed && !expandCollapsed) return;
     // Built-in groups (Pinned, Reminders, Settled) are not folders: their rows start flush.
     if (entry.kind === "pinned")
-      entry.folders.forEach((folder) => visitFolder(folder, 0, "pinned"));
-    entry.sessions.forEach((session) =>
+      entry.folders.forEach((folder, index) => visitFolder(folder, 0, index % 2 === 1, "pinned"));
+    entry.sessions.forEach((session, index) =>
       rows.push({
         kind: "session",
         key: rowKey(session),
@@ -134,6 +160,7 @@ export function flattenSessionList(
         section: entry.kind,
         depth: 0,
         groupSection: entry.kind,
+        stripeAlt: index % 2 === 1,
       }),
     );
   });

@@ -47,6 +47,9 @@ export type TranscriptActions = (typeof TRANSCRIPT_ACTIONS)[number];
 /** "plain" draws file references in the link tone; "colored" tints their ink by kind. */
 export const FILE_REF_STYLES = APPEARANCE_CHOICES.fileRefStyle;
 export type FileRefStyle = (typeof FILE_REF_STYLES)[number];
+/** Alternating sidebar row stripe tint strength. */
+export const ROW_STRIPE_TONES = APPEARANCE_CHOICES.rowStripeTone;
+export type RowStripeTone = (typeof ROW_STRIPE_TONES)[number];
 /** Stored field of each kind's tone: `fileToneCode`, `fileToneDocs`, ... */
 export type FileToneField = `fileTone${Capitalize<FileRefKind>}`;
 export const FILE_TONE_FIELDS = Object.fromEntries(
@@ -103,6 +106,11 @@ export const APPEARANCE_DEFAULTS = {
   wordWrap: false,
   wheelZoom: true,
   chatBackgroundLayer: true,
+  stripedProjects: false,
+  stripedGroups: false,
+  stripedSessions: false,
+  stripedSessionFolders: false,
+  rowStripeTone: "subtle" as RowStripeTone,
 } as const;
 export type AppearancePreferences = Record<FileToneField, FileRefTone> & {
   interfaceFont: string;
@@ -147,6 +155,16 @@ export type AppearancePreferences = Record<FileToneField, FileRefTone> & {
   wheelZoom: boolean;
   /** Readability veil over chat images; off shows artwork without attenuation. */
   chatBackgroundLayer: boolean;
+  /** Alternating row shading for project and crew rows in the left rail. */
+  stripedProjects: boolean;
+  /** Alternating row shading for project groups and grouped project rows. */
+  stripedGroups: boolean;
+  /** Alternating row shading for session rows in the sidebar. */
+  stripedSessions: boolean;
+  /** Alternating row shading for session folder rows in the sidebar. */
+  stripedSessionFolders: boolean;
+  /** Tint strength used by alternating sidebar rows. */
+  rowStripeTone: RowStripeTone;
 };
 function bounded(value: unknown, fallback: number, min: number, max: number) {
   return typeof value === "number" && Number.isFinite(value)
@@ -265,6 +283,11 @@ export function normalizeAppearancePreferences(
     wordWrap: value.wordWrap === true,
     wheelZoom: value.wheelZoom !== false,
     chatBackgroundLayer: value.chatBackgroundLayer !== false,
+    stripedProjects: value.stripedProjects === true,
+    stripedGroups: value.stripedGroups === true,
+    stripedSessions: value.stripedSessions === true,
+    stripedSessionFolders: value.stripedSessionFolders === true,
+    rowStripeTone: oneOf(ROW_STRIPE_TONES, value.rowStripeTone, APPEARANCE_DEFAULTS.rowStripeTone),
   };
 }
 let lastKnownPreferences: AppearancePreferences | null = null;
@@ -370,6 +393,11 @@ export function applyAppearancePreferences(value: AppearancePreferences) {
     value.chatWidth === "full" ? "100%" : value.chatWidth === "wide" ? "76rem" : "56rem",
   );
   root.classList.toggle("appearance-word-wrap", value.wordWrap);
+  root.toggleAttribute("data-stripe-projects", value.stripedProjects);
+  root.toggleAttribute("data-stripe-groups", value.stripedGroups);
+  root.toggleAttribute("data-stripe-sessions", value.stripedSessions);
+  root.toggleAttribute("data-stripe-session-folders", value.stripedSessionFolders);
+  root.dataset.rowStripeTone = value.rowStripeTone;
 }
 export function saveAppearancePreferences(
   value: AppearancePreferences,

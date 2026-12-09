@@ -235,5 +235,13 @@
   "No reviewers to add": "Nenhum revisor para adicionar",
   "No labels": "Nenhuma etiqueta",
   "Could not update the pull request.": "Não foi possível atualizar o pull request.",
-  "Timeline order": "Ordem da linha do tempo"
+  "Timeline order": "Ordem da linha do tempo",
+  "Alternating row stripes": "Linhas alternadas",
+  "Stripe tone": "Tom das faixas",
+  "Subtle": "Sutil",
+  "Shade every other project and crew row in the left rail.": "Sombreia alternadamente as linhas de projetos e equipes na barra esquerda.",
+  "Shade every other project group and grouped project row.": "Sombreia alternadamente os grupos de projetos e os projetos agrupados.",
+  "Shade every other session row in the sidebar.": "Sombreia alternadamente as linhas de sessões na barra lateral.",
+  "Shade every other session folder row in the sidebar.": "Sombreia alternadamente as pastas de sessões na barra lateral.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensidade do tom para linhas alternadas. Hover, seleção e cores personalizadas continuam visíveis por cima."
 }

@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "Jalankan workflow yang ditahan dimulai di runner repositori ini dengan kode kontributor.",
   "No failed checks to rerun.": "Tidak ada pemeriksaan gagal untuk dijalankan ulang.",
   "Rerunning checks: {p0}": "Menjalankan ulang pemeriksaan: {p0}",
-  "Could not update the checks.": "Tidak dapat memperbarui pemeriksaan."
+  "Could not update the checks.": "Tidak dapat memperbarui pemeriksaan.",
+  "Alternating row stripes": "Garis baris bergantian",
+  "Stripe tone": "Nada garis",
+  "Subtle": "Halus",
+  "Shade every other project and crew row in the left rail.": "Warnai setiap baris kedua proyek dan kru di panel kiri.",
+  "Shade every other project group and grouped project row.": "Warnai setiap baris kedua grup proyek dan proyek di dalamnya.",
+  "Shade every other session row in the sidebar.": "Warnai setiap baris kedua sesi di bilah samping.",
+  "Shade every other session folder row in the sidebar.": "Warnai setiap baris kedua folder sesi di bilah samping.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Kekuatan warna untuk baris bergantian. Sorotan hover, pilihan, dan warna khusus tetap terlihat di atasnya."
 }

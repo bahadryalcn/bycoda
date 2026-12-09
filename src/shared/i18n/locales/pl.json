@@ -16454,5 +16454,13 @@
   "The held workflow runs start on this repository's runners with the contributor's code.": "Wstrzymane uruchomienia workflowów wystartują na runnerach tego repozytorium z kodem współtwórcy.",
   "No failed checks to rerun.": "Brak nieudanych testów do ponownego uruchomienia.",
   "Rerunning checks: {p0}": "Ponowne uruchamianie testów: {p0}",
-  "Could not update the checks.": "Nie udało się zaktualizować testów."
+  "Could not update the checks.": "Nie udało się zaktualizować testów.",
+  "Alternating row stripes": "Naprzemienne pasy wierszy",
+  "Stripe tone": "Odcień pasów",
+  "Subtle": "Subtelny",
+  "Shade every other project and crew row in the left rail.": "Cieniuj co drugi wiersz projektów i zespołów w lewym panelu.",
+  "Shade every other project group and grouped project row.": "Cieniuj co drugą grupę projektów i wiersze wewnątrz grup.",
+  "Shade every other session row in the sidebar.": "Cieniuj co drugi wiersz sesji na pasku bocznym.",
+  "Shade every other session folder row in the sidebar.": "Cieniuj co drugi wiersz folderów sesji na pasku bocznym.",
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensywność odcienia naprzemiennych wierszy. Podświetlenie, zaznaczenie i własne kolory pozostają widoczne powyżej."
 }
