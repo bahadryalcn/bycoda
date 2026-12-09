@@ -11,10 +11,10 @@ import {
 describe("projectMascots", () => {
   it("provides distinct semantic code-art silhouettes on a shared canvas", () => {
     expect(MASCOT_GRID).toBe(24);
-    expect(PROJECT_MASCOTS).toHaveLength(32);
-    expect(new Set(PROJECT_MASCOTS.map((mascot) => mascot.restPath)).size).toBe(32);
-    expect(new Set(PROJECT_MASCOTS.map((mascot) => mascot.label)).size).toBe(32);
-    expect(new Set(PROJECT_MASCOTS.map((mascot) => mascot.color)).size).toBe(32);
+    expect(PROJECT_MASCOTS).toHaveLength(100);
+    expect(new Set(PROJECT_MASCOTS.map((mascot) => mascot.restPath)).size).toBe(100);
+    expect(new Set(PROJECT_MASCOTS.map((mascot) => mascot.label)).size).toBe(100);
+    expect(new Set(PROJECT_MASCOTS.map((mascot) => mascot.color)).size).toBe(100);
     for (const mascot of PROJECT_MASCOTS) {
       expect(mascot.restPath).not.toBe("");
       expect(mascot.color).toMatch(/^#[0-9a-f]{6}$/i);
@@ -66,12 +66,18 @@ describe("projectMascots", () => {
   it("searches Turkish and English aliases without requiring accents", () => {
     expect(filterProjectMascots("cuzdan").map((icon) => icon.name)).toEqual(["wallet"]);
     expect(filterProjectMascots("GÜVENLİK").map((icon) => icon.name)).toEqual(["shield"]);
-    expect(filterProjectMascots("yapay zeka").map((icon) => icon.name)).toEqual(["braid"]);
+    expect(filterProjectMascots("hata").map((icon) => icon.name)).toEqual(["bug"]);
+    expect(filterProjectMascots("bildirim").map((icon) => icon.name)).toEqual(["bell"]);
+    expect(filterProjectMascots("sohbet").map((icon) => icon.name)).toEqual(["chat"]);
+    expect(filterProjectMascots("prompt").map((icon) => icon.name)).toEqual(["sparkles"]);
+    expect(filterProjectMascots("yapay zeka").map((icon) => icon.name)).toContain("braid");
     expect(filterProjectMascots("payment", "Services").map((icon) => icon.name)).toEqual([
       "wallet",
     ]);
     expect(filterProjectMascots("payment", "Creative")).toEqual([]);
     expect(filterProjectMascots("definitely missing")).toEqual([]);
-    expect(filterProjectMascots("  ")).toHaveLength(32);
+    expect(filterProjectMascots("docker").map((icon) => icon.name)).toContain("docker");
+    expect(filterProjectMascots("yol haritasi").map((icon) => icon.name)).toEqual(["map"]);
+    expect(filterProjectMascots("  ")).toHaveLength(100);
   });
 });

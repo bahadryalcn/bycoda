@@ -285,6 +285,69 @@ describe("privacy-filtered project directory", () => {
     });
     expect(live.projectDirectory([], "host").privacyReady).toBe(false);
   });
+  it("strips monograms and folder icons from projectDirectory while serving them from projectIcons", () => {
+    const live = new DesktopLive(() => 0);
+    const monogram = {
+      code: "BY",
+      shapePath: "M11 0.5 A10.5 10.5 0 1 1 10.99 0.5 Z",
+      fill: "#1355c3",
+      ink: "#ffffff",
+      fontSize: 10.8,
+      letterSpacing: "-0.45",
+    };
+    const folderIcon = { path: "M12 2L15 8", highlight: "#86efac" };
+    live.beat({
+      clientId: "desktop",
+      sessions: [],
+      projectDirectory: {
+        version: 1,
+        groups: [
+          {
+            id: "work",
+            name: "Work",
+            color: "#1355c3",
+            appearance: { color: "#1355c3", monogram },
+          },
+        ],
+        projects: [
+          {
+            cwd: "G:/Projects/bycoda",
+            name: "bycoda",
+            groupId: "work",
+            appearance: { color: "#1355c3", monogram },
+            sessionLayout: {
+              folders: [
+                {
+                  id: "f1",
+                  name: "Release",
+                  sessionIds: ["s1"],
+                  collapsed: false,
+                  color: "#22c55e",
+                  icon: folderIcon,
+                },
+              ],
+              order: {},
+            },
+          },
+          {
+            cwd: "G:/Projects/secret",
+            name: "secret",
+            appearance: { color: "#1355c3", monogram },
+          },
+        ],
+        excludedPaths: ["G:/Projects/secret"],
+        excludedGroupIds: [],
+      },
+    });
+    const registered = [{ id: "p-bycoda", cwd: "G:/Projects/bycoda", name: "bycoda" }];
+    const directory = live.projectDirectory(registered, "host");
+    expect(directory.projects[0]?.appearance).toEqual({ color: "#1355c3" });
+    expect(directory.groups[0]?.appearance).toEqual({ color: "#1355c3" });
+    expect("icon" in (directory.projects[0]?.sessionLayout?.folders[0] ?? {})).toBe(false);
+    const icons = live.projectIcons(registered, "host");
+    expect(icons.monograms).toEqual({ work: monogram, "p-bycoda": monogram });
+    expect(icons.folderIcons).toEqual({ "p-bycoda": { f1: folderIcon } });
+  });
 });
 
 describe("project directory change notification", () => {

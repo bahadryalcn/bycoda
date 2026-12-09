@@ -563,6 +563,7 @@ const RPC_METHOD_NAMES: readonly string[] = [
   "sessions.subagentMessage",
   "projects.createDirectory",
   "projects.directory",
+  "projects.icons",
   "projects.list",
   "projects.open",
   "resources.read",

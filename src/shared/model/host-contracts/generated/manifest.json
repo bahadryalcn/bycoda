@@ -47746,6 +47746,62 @@
       "retry": "never",
       "scope": "device"
     },
+    "projects.icons": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "query",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "query",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "requiredCapability": "projects.icons.v1",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "folderIcons": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "additionalProperties": false,
+                "properties": { "highlight": { "type": "string" }, "path": { "type": "string" } },
+                "required": ["path", "highlight"],
+                "type": "object"
+              },
+              "propertyNames": { "type": "string" },
+              "type": "object"
+            },
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          },
+          "monograms": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "code": { "type": "string" },
+                "fill": { "type": "string" },
+                "fontSize": { "type": "number" },
+                "ink": { "type": "string" },
+                "letterSpacing": { "type": "string" },
+                "shapePath": { "type": "string" }
+              },
+              "required": ["code", "shapePath", "fill", "ink", "fontSize"],
+              "type": "object"
+            },
+            "propertyNames": { "type": "string" },
+            "type": "object"
+          }
+        },
+        "required": ["monograms", "folderIcons"],
+        "type": "object"
+      },
+      "retry": "safe-query",
+      "scope": "device"
+    },
     "projects.list": {
       "admissionTimeoutMs": 5000,
       "cancellation": "query",
@@ -97840,6 +97896,20 @@
               "type": "string"
             },
             "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "projects.icons", "type": "string" },
+            "params": { "additionalProperties": false, "properties": {}, "type": "object" }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
             "method": { "const": "projects.browse", "type": "string" },
             "params": {
               "additionalProperties": false,
@@ -114200,5 +114270,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "3402b4e4be7f5d2e18ee21556c6bb73b16884a3803c647d48ad0e29de83f4e97"
+  "schemaHash": "0988a8d6d86db131a5b5c709e4d5b8df93ba6430417cfbd5a0d69f642103567a"
 }

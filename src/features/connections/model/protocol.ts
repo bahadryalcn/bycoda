@@ -109,10 +109,21 @@ export type HostProject = {
   name: string;
   appearance?: HostProjectAppearance;
 };
+export type HostProjectIconGlyph = { path: string; highlight: string };
+export type HostProjectMonogram = {
+  code: string;
+  shapePath: string;
+  fill: string;
+  ink: string;
+  fontSize: number;
+  letterSpacing?: string;
+};
 /** Display-only identity, exported after desktop privacy filtering. No file paths. */
 export type HostProjectAppearance = {
   color?: string;
-  icon?: { path: string; highlight: string };
+  icon?: HostProjectIconGlyph;
+  /** Desktop-resolved solid monogram so mobile mirrors the exact badge and Change variant. */
+  monogram?: HostProjectMonogram;
   /** Bounded PNG thumbnail; never an arbitrary URL or local asset path. */
   logo?: string;
 };
@@ -128,6 +139,8 @@ export type HostSessionLayout = {
     pinned?: boolean;
     /** Chosen folder color; absent for the default look. */
     color?: string;
+    /** Chosen folder icon silhouette; absent for the default folder glyph. */
+    icon?: HostProjectIconGlyph;
   }[];
   order: { loose?: string[]; pinned?: string[] };
 };

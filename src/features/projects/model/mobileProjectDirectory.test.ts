@@ -6,11 +6,10 @@ import {
   saveAutoTabGroupLabel,
   saveTabGroupCustomColor,
   saveTabGroupColor,
-  saveTabGroupMascot,
-  resolveTabGroupColor,
   TAB_GROUP_COLORS,
 } from "../../workspace/model/tabGroups";
 import { projectMascot } from "./projectMascots";
+import { cycleProjectMonogramVariant, resolveProjectMonogram } from "./projectMonogram";
 import { buildMobileProjectDirectory, projectMobileDirectory } from "./mobileProjectDirectory";
 import { archiveProject, rememberProject, saveProjectRailOrder } from "./recents";
 import { saveSessionFolders } from "../../sessions/model/sessionFolders";
@@ -18,7 +17,7 @@ import { saveSessionOrder } from "../../sessions/model/sessionOrder";
 beforeEach(() => localStorage.clear());
 
 describe("mobile desktop projection", () => {
-  it("exports saved colors and symbols and follows edits without changing identity", () => {
+  it("exports saved colors and solid monograms and follows Change variants without changing identity", () => {
     const cwd = "G:/Projects/bycoda";
     const key = projectKey(cwd);
     const input = {
@@ -28,20 +27,26 @@ describe("mobile desktop projection", () => {
       lock: { lockedGroupIds: new Set<string>(), lockedProjectKeys: new Set<string>() },
     };
     saveTabGroupCustomColor(key, "#aabbcc");
-    saveTabGroupMascot(key, "union");
-    expect(projectMobileDirectory(input).projects[0]).toMatchObject({
+    const initial = projectMobileDirectory(input).projects[0];
+    expect(initial).toMatchObject({
       cwd,
       appearance: {
         color: "#aabbcc",
-        icon: { path: projectMascot("bycoda", "union").restPath },
+        monogram: { code: "BY" },
       },
     });
+    expect(initial.appearance?.icon).toBeUndefined();
+    const initialShape = initial.appearance?.monogram?.shapePath;
+    cycleProjectMonogramVariant("bycoda");
+    expect(projectMobileDirectory(input).projects[0].appearance?.monogram?.shapePath).not.toBe(
+      initialShape,
+    );
     saveTabGroupCustomColor(key, null);
     saveTabGroupColor(key, 2);
     expect(projectMobileDirectory(input).projects[0].appearance?.color).toBe(TAB_GROUP_COLORS[2]);
     saveTabGroupColor(key, null);
     expect(projectMobileDirectory(input).projects[0].appearance?.color).toBe(
-      resolveTabGroupColor(key, {}, {}, "bycoda"),
+      resolveProjectMonogram("bycoda").fill,
     );
   });
   it("does not resurrect forgotten projects from stale group assignments", () => {
@@ -251,26 +256,25 @@ describe("mobile desktop projection", () => {
       ).toEqual(["/w"]);
     });
   });
-  it("publishes the icon the rail draws, chosen or not, for open and locked groups", () => {
+  it("publishes the monogram the rail draws for open and locked groups", () => {
     const result = projectMobileDirectory({
       paths: [],
       groups: [
         { id: "plain", name: "Plain", collapsed: false },
-        { id: "picked", name: "Picked", collapsed: false, mascot: "union" },
+        { id: "picked", name: "Picked Group", collapsed: false },
       ],
       assignments: {},
       lock: { lockedGroupIds: new Set(["picked"]), lockedProjectKeys: new Set() },
     });
-    expect(result.groups[0].appearance?.icon?.path).toBe(projectMascot("plain").restPath);
-    expect(result.concealed?.locked[0].appearance?.icon?.path).toBe(
-      projectMascot("picked", "union").restPath,
-    );
+    expect(result.groups[0].appearance?.monogram?.code).toBe("PL");
+    expect(result.groups[0].appearance?.icon).toBeUndefined();
+    expect(result.concealed?.locked[0].appearance?.monogram?.code).toBe("PG");
   });
-  it("exports the chosen session folder color only", () => {
+  it("exports the chosen session folder color and icon glyph", () => {
     const folder = { sessionIds: ["s"], collapsed: false };
     saveSessionFolders("/work", [
-      { ...folder, id: "custom", name: "Custom", customColor: "#aabbcc" },
-      { ...folder, id: "palette", name: "Palette", colorIndex: 2 },
+      { ...folder, id: "custom", name: "Custom", customColor: "#aabbcc", icon: "bug" },
+      { ...folder, id: "palette", name: "Palette", colorIndex: 2, icon: "bell" },
       { ...folder, id: "plain", name: "Plain" },
     ]);
     const result = projectMobileDirectory({
@@ -282,6 +286,11 @@ describe("mobile desktop projection", () => {
     expect(result.projects[0].sessionLayout?.folders.map(({ color }) => color)).toEqual([
       "#aabbcc",
       TAB_GROUP_COLORS[2],
+      undefined,
+    ]);
+    expect(result.projects[0].sessionLayout?.folders.map(({ icon }) => icon?.path)).toEqual([
+      projectMascot("custom", "bug").restPath,
+      projectMascot("palette", "bell").restPath,
       undefined,
     ]);
   });

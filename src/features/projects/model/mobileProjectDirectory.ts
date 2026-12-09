@@ -1,21 +1,21 @@
 import type { DesktopConcealedGroups, DesktopProjectDirectory } from "../../connections";
 import { getGroupLockView } from "../../group-lock/model/groupLock";
 import { NOTHING_LOCKED, type LockSnapshot } from "../../group-lock/model/lockState";
-import { pathKey, projectKey, projectName } from "../../../shared/lib/paths";
+import { pathKey, projectKey } from "../../../shared/lib/paths";
 import { projectDisplayName } from "./projectNames";
 import {
   loadTabGroupLabels,
   loadTabGroupColors,
   loadTabGroupCustomColors,
-  loadTabGroupMascots,
-  resolveTabGroupColor,
-  resolveTabGroupMascot,
+  resolveExplicitTabGroupColor,
 } from "../../workspace/model/tabGroups";
-import { projectMascot } from "./projectMascots";
+import { normalizeProjectMascotName, projectMascot } from "./projectMascots";
+import { loadProjectMonogramVariants, resolveProjectMonogram } from "./projectMonogram";
 import {
   loadProjectGroupAssignments,
   orderProjectGroupMembers,
   projectGroupColor,
+  projectGroupExplicitColor,
   projectGroupParentId,
   projectGroupWorkspaceRoot,
   type ProjectGroup,
@@ -47,7 +47,6 @@ export function projectMobileDirectory(input: {
   const labels = input.labels ?? loadTabGroupLabels();
   const colors = loadTabGroupColors();
   const customColors = loadTabGroupCustomColors();
-  const mascots = loadTabGroupMascots();
   const groups = input.groups.filter((group) => !input.lock.lockedGroupIds.has(group.id));
   const groupIds = new Set(groups.map((group) => group.id));
   const workspaceGroups = new Map(
@@ -66,6 +65,18 @@ export function projectMobileDirectory(input: {
       return root ? [root] : [];
     }),
   ];
+  const monogramVariants = loadProjectMonogramVariants();
+  const monogramPeers: string[] = [];
+  for (const cwd of paths) {
+    const key = pathKey(cwd);
+    if (!isLocalProject(cwd) || input.lock.lockedProjectKeys.has(key)) continue;
+    monogramPeers.push(projectDisplayName(cwd, labels));
+  }
+  for (const group of groups) {
+    if (group.name.trim()) monogramPeers.push(group.name);
+  }
+  const monogramVariantFor = (name: string) =>
+    monogramVariants[name.trim().toLowerCase() || "project"] ?? 0;
   for (const cwd of paths) {
     const key = pathKey(cwd);
     if (!isLocalProject(cwd) || seen.has(key) || input.lock.lockedProjectKeys.has(key)) continue;
@@ -84,26 +95,44 @@ export function projectMobileDirectory(input: {
         pinned,
         colorIndex,
         customColor,
-      }) => ({
-        id,
-        name,
-        sessionIds,
-        collapsed,
-        ordered,
-        parentId,
-        pinned,
-        color: folderAccent(colorIndex, customColor),
-      }),
+        icon: folderIconName,
+      }) => {
+        const resolvedIconName = normalizeProjectMascotName(folderIconName);
+        const glyph = resolvedIconName ? projectMascot(id, resolvedIconName) : null;
+        return {
+          id,
+          name,
+          sessionIds,
+          collapsed,
+          ordered,
+          parentId,
+          pinned,
+          color: folderAccent(colorIndex, customColor),
+          ...(glyph ? { icon: { path: glyph.restPath, highlight: glyph.highlight } } : {}),
+        };
+      },
     );
     const order = loadSessionOrder(cwd);
-    const seed = projectName(cwd);
-    const mascot = projectMascot(seed, resolveTabGroupMascot(projectKey(cwd), mascots));
+    const displayName = projectDisplayName(cwd, labels);
+    const explicitColor = resolveExplicitTabGroupColor(projectKey(cwd), colors, customColors);
+    const monogram = resolveProjectMonogram(displayName, {
+      peers: monogramPeers,
+      color: explicitColor,
+      variant: monogramVariantFor(displayName),
+    });
     projects.push({
       cwd,
-      name: projectDisplayName(cwd, labels),
+      name: displayName,
       appearance: {
-        color: resolveTabGroupColor(projectKey(cwd), colors, customColors, seed),
-        icon: { path: mascot.restPath, highlight: mascot.highlight },
+        color: explicitColor ?? monogram.fill,
+        monogram: {
+          code: monogram.code,
+          shapePath: monogram.shapePath,
+          fill: monogram.fill,
+          ink: monogram.ink,
+          fontSize: monogram.fontSize,
+          letterSpacing: monogram.letterSpacing,
+        },
       },
       ...(assigned && groupIds.has(assigned) ? { groupId: assigned } : {}),
       ...(folders.length || order.loose?.length || order.pinned?.length
@@ -116,14 +145,29 @@ export function projectMobileDirectory(input: {
     version: 1,
     projects,
     groups: railGroups(groups, projects, input.assignments).map(({ group, ...place }) => {
-      const color = projectGroupColor(group);
-      const mascot = projectMascot(group.id, group.mascot);
+      const explicitColor = projectGroupExplicitColor(group);
+      const monogram = resolveProjectMonogram(group.name, {
+        peers: monogramPeers,
+        color: explicitColor,
+        variant: monogramVariantFor(group.name),
+      });
+      const color = explicitColor ?? monogram.fill;
       return {
         id: group.id,
         name: group.name,
         color,
         collapsed: group.collapsed,
-        appearance: { color, icon: { path: mascot.restPath, highlight: mascot.highlight } },
+        appearance: {
+          color,
+          monogram: {
+            code: monogram.code,
+            shapePath: monogram.shapePath,
+            fill: monogram.fill,
+            ink: monogram.ink,
+            fontSize: monogram.fontSize,
+            letterSpacing: monogram.letterSpacing,
+          },
+        },
         ...place,
       };
     }),

@@ -321,6 +321,7 @@ export function createRegistryRuntime(
       "tasks.helpers": dependencies.tasksService.helpers,
       "tasks.evaluation.save": dependencies.tasksService.recordEvaluation,
       "projects.directory": dependencies.projectsService.directory,
+      "projects.icons": dependencies.projectsService.icons,
       "projects.browse": dependencies.projectsService.browse,
       "projects.createDirectory": dependencies.projectsService.createDirectory,
       "projects.open": dependencies.projectsService.open,

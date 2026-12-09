@@ -3,8 +3,8 @@ import codeGlyphs from "../../../assets/identity/project-code-glyphs.svg?no-inli
 import { MASCOT_GRID, normalizeProjectMascotName, projectMascot } from "../model/projectMascots";
 import {
   MONOGRAM_GRID,
-  useProjectMonogram,
-  type MonogramPatternKind,
+  resolveProjectMonogram,
+  useProjectMonogramVariant,
 } from "../model/projectMonogram";
 import { useDecorativeMotionEnabled } from "../../settings/public/decorativeMotion";
 import { textAttributes, type TextTone } from "../../../shared/ui/Text";
@@ -12,7 +12,7 @@ import { identityClassName, type IdentitySize } from "../../../shared/ui/identit
 
 type Props = {
   project: string;
-  /** Optional explicit color; anchors the monogram hue or tints an explicit sigil. */
+  /** Optional explicit color; anchors the solid monogram hue or tints an explicit sigil. */
   color?: string;
   /** Explicit code-art sigil (crews, session folders, icon picker); omitted uses the unique monogram. */
   name?: string | null;
@@ -28,31 +28,8 @@ type Props = {
   active?: boolean;
 };
 
-function MonogramPattern({
-  pattern,
-  color,
-  opacity,
-}: {
-  pattern: MonogramPatternKind;
-  color: string;
-  opacity: number;
-}) {
-  switch (pattern) {
-    case 0:
-      return <path d="M12 0 L22 0 L22 11 Z" fill={color} opacity={opacity} />;
-    case 1:
-      return <circle cx="19" cy="19" r="8" fill={color} opacity={opacity} />;
-    case 2:
-      return (
-        <line x1="-2" y1="19" x2="19" y2="-2" stroke={color} strokeWidth="3.2" opacity={opacity} />
-      );
-    default:
-      return <rect x="0" y="17.5" width="22" height="4.5" fill={color} opacity={opacity} />;
-  }
-}
-
 /**
- * Automatic unique WCAG-readable project/group monogram, or an explicit code-art sigil
+ * Automatic unique vivid single-color project/group monogram, or an explicit code-art sigil
  * when `name` or `variant="sigil"` is supplied (crews, session folders, icon picker).
  */
 export const ProjectMascot = memo(function ProjectMascot({
@@ -73,17 +50,12 @@ export const ProjectMascot = memo(function ProjectMascot({
   const clipId = `project-code-${id}`;
   const gradientId = `project-color-${id}`;
   const motionEnabled = useDecorativeMotionEnabled();
-  const monogram = useProjectMonogram(project, color, !renderSigil);
+  const monogramVariant = useProjectMonogramVariant(project);
   const animate = active && motionEnabled;
   const baseClass = `project-sigil ${className} ${animate ? "bycoda-sigil-active" : ""}`;
 
-  if (monogram) {
-    const hasSecond = monogram.secondChar.length > 0;
-    const isWide = (char: string) => char === "M" || char === "W";
-    const wideCount =
-      (isWide(monogram.firstChar) ? 1 : 0) + (hasSecond && isWide(monogram.secondChar) ? 1 : 0);
-    const fontSize = !hasSecond ? 15.2 : wideCount === 2 ? 10.8 : wideCount === 1 ? 11.8 : 12.8;
-    const letterSpacing = !hasSecond ? "0" : wideCount >= 1 ? "-0.8" : "-0.65";
+  if (!renderSigil) {
+    const monogram = resolveProjectMonogram(project, { color, variant: monogramVariant });
     return (
       <svg
         aria-hidden
@@ -91,64 +63,27 @@ export const ProjectMascot = memo(function ProjectMascot({
         {...(toned ? textAttributes({ tone }, baseClass) : { className: baseClass })}
         data-project-icon={`monogram:${monogram.code}`}
         data-project-monogram={monogram.code}
-        data-project-monogram-mode={monogram.mode}
+        data-project-monogram-hue={monogram.hue}
         data-project-monogram-shape={monogram.shapeIndex}
         data-project-color={color || undefined}
       >
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor={monogram.bgStart} />
-            <stop offset="100%" stopColor={monogram.bgEnd} />
-          </linearGradient>
-          <clipPath id={clipId}>
-            <path d={monogram.shapePath} />
-          </clipPath>
-        </defs>
         <path
           d={monogram.shapePath}
-          fill={toned ? "currentColor" : `url(#${gradientId})`}
-          fillOpacity={toned ? 0.14 : 1}
-        />
-        {!toned ? (
-          <g clipPath={`url(#${clipId})`}>
-            <MonogramPattern
-              pattern={monogram.pattern}
-              color={monogram.accentColor}
-              opacity={monogram.accentOpacity}
-            />
-          </g>
-        ) : null}
-        <path
-          d={monogram.shapePath}
-          fill="none"
-          stroke={toned ? "currentColor" : monogram.borderColor}
-          strokeOpacity={toned ? 0.6 : monogram.borderOpacity}
-          strokeWidth={monogram.borderWidth}
+          fill={toned ? "currentColor" : monogram.fill}
+          fillOpacity={toned ? 0.16 : 1}
         />
         <text
           x="11"
-          y="11.35"
+          y="11.4"
           textAnchor="middle"
           dominantBaseline="central"
+          fill={toned ? "currentColor" : monogram.ink}
           fontFamily="var(--font-sans, system-ui, -apple-system, sans-serif)"
-          letterSpacing={letterSpacing}
+          fontWeight="800"
+          fontSize={monogram.fontSize}
+          letterSpacing={monogram.letterSpacing}
         >
-          <tspan
-            fill={toned ? "currentColor" : monogram.inkPrimary}
-            fontWeight="800"
-            fontSize={fontSize}
-          >
-            {monogram.firstChar}
-          </tspan>
-          {hasSecond ? (
-            <tspan
-              fill={toned ? "currentColor" : monogram.inkSecondary}
-              fontWeight="800"
-              fontSize={fontSize}
-            >
-              {monogram.secondChar}
-            </tspan>
-          ) : null}
+          {monogram.code}
         </text>
       </svg>
     );

@@ -6,6 +6,7 @@ import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-con
 import { SIDE_THREADS_CAPABILITY } from "../../src/shared/model/host-contracts/side-threads";
 import { SUBAGENT_MESSAGE_CAPABILITY } from "../../src/shared/model/host-contracts/subagent-message";
 import { WORK_COMPOSE_CAPABILITY } from "../../src/shared/model/host-contracts/work-draft";
+import { PROJECTS_ICONS_CAPABILITY } from "../../src/shared/model/host-contracts/projects";
 import {
   PULL_REQUESTS_GUIDE_CAPABILITY,
   PULL_REQUESTS_SERVICE_CAPABILITY,
@@ -96,6 +97,7 @@ export function createWebsocketRuntime(
       "transport.ws.notes.v2",
       "transport.ws.tasks.v2",
       "transport.ws.epics.v2",
+      PROJECTS_ICONS_CAPABILITY,
       WORK_COMPOSE_CAPABILITY,
       "transport.ws.stewards.v2",
       "transport.ws.crews.v2",

@@ -10,6 +10,7 @@ export const DIRECTORY_STORAGE_PREFIXES = [
   "bycoda.sessionFolders",
   "bycoda.sessionOrder",
   "bycoda:tab-group",
+  "bycoda:project-monogram-variants",
   "bycoda.sync.localHostEnvironmentId",
 ];
 

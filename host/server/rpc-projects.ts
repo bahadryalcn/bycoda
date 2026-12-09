@@ -45,6 +45,13 @@ export async function handleProjectsRpc(
         { legacy: true },
       );
       break;
+    case "projects.icons":
+      request.result = await dependencies.projectsService.icons(
+        request.params,
+        { ...request.domainContext, principalId: request.tokenHash },
+        { legacy: true },
+      );
+      break;
     case "projects.browse":
       request.result = await dependencies.projectsService.browse(
         request.params,

@@ -710,6 +710,13 @@ export const HOST_RPC_METHODS = Object.freeze({
     projectsDto.ProjectsEmptyParamsSchema,
     projectsDto.ProjectDirectorySchema,
   ),
+  "projects.icons": {
+    ...projectOperation(
+      projectsDto.ProjectsEmptyParamsSchema,
+      projectsDto.ProjectIconsResultSchema,
+    ),
+    requiredCapability: projectsDto.PROJECTS_ICONS_CAPABILITY,
+  },
   "projects.browse": projectOperation(
     projectsDto.ProjectsBrowseParamsSchema,
     projectsDto.HostDirectorySchema,

@@ -79,6 +79,12 @@ export function createSessionServicesRuntime(
           dependencies.engine.store.environmentId,
           dependencies.desktop.live.groupLock.access(context.principalId),
         ),
+      icons: async (context) =>
+        dependencies.desktop.live.projectIcons(
+          await dependencies.engine.store.directoryProjects(),
+          dependencies.engine.store.environmentId,
+          dependencies.desktop.live.groupLock.access(context.principalId),
+        ),
       browse: browseHostDirectories,
       createDirectory: createHostDirectory,
       open: async (cwd, authorized, context) => {

@@ -1,9 +1,29 @@
 import { z } from "zod";
+export const ProjectIconGlyphSchema = z.strictObject({
+  path: z.string(),
+  highlight: z.string(),
+});
+export const ProjectMonogramSchema = z.strictObject({
+  code: z.string(),
+  shapePath: z.string(),
+  fill: z.string(),
+  ink: z.string(),
+  fontSize: z.number(),
+  letterSpacing: z.string().optional(),
+});
 export const ProjectAppearanceSchema = z.strictObject({
   color: z.string().optional(),
-  icon: z.strictObject({ path: z.string(), highlight: z.string() }).optional(),
+  icon: ProjectIconGlyphSchema.optional(),
   logo: z.string().optional(),
 });
+export const PROJECTS_ICONS_CAPABILITY = "projects.icons.v1";
+export const ProjectIconsResultSchema = z.strictObject({
+  /** Desktop-resolved solid monograms keyed by visible projectId or groupId. */
+  monograms: z.record(z.string(), ProjectMonogramSchema),
+  /** Desktop-resolved session folder icons keyed by visible projectId -> folderId. */
+  folderIcons: z.record(z.string(), z.record(z.string(), ProjectIconGlyphSchema)),
+});
+export type HostProjectIcons = z.infer<typeof ProjectIconsResultSchema>;
 export const HostProjectSchema = z.strictObject({
   id: z.string(),
   cwd: z.string(),
