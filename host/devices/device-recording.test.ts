@@ -334,6 +334,54 @@ describe("DeviceRecordings", () => {
     );
   });
 
+  it("fails instead of returning an unfinished Android video when the recorder never exits", async () => {
+    const pulled: string[][] = [];
+    const recordings = make({
+      spawn: ((command: string, args: string[]) => {
+        spawned.push({ command, args });
+        const child = new FakeChild();
+        setTimeout(() => child.stdout.write("4242\n"), 0);
+        children.push(child);
+        return child;
+      }) as unknown as NonNullable<DeviceRecordingPorts["spawn"]>,
+      command: (async (_command: string, args: string[]) => {
+        if (args.includes("pull")) pulled.push(args);
+        return "";
+      }) as unknown as NonNullable<DeviceRecordingPorts["command"]>,
+    });
+    await recordings.call("devices.recording.start", { deviceId: ANDROID, requestId: "a" }, caller);
+    vi.useFakeTimers();
+    const stopped = recordings.call("devices.recording.stop", { recordingId: "rec1" }, caller);
+    const failure = expect(stopped).rejects.toThrow("did not finish in time");
+    await vi.advanceTimersByTimeAsync(20_001);
+    await failure;
+    expect(pulled).toEqual([]);
+    expect(recordings.status({ recordingId: "rec1" }, caller)).toMatchObject({ state: "failed" });
+  });
+
+  it("stops a start that is still in flight when the Host shuts down", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const recordings = make({
+      device: async (id) => {
+        await gate;
+        return { id, platform: "android", booted: true };
+      },
+    });
+    const starting = recordings.start({ deviceId: ANDROID, requestId: "slow" }, caller);
+    const disposing = recordings.dispose();
+    release();
+    await starting.catch(() => undefined);
+    await disposing;
+    expect(recordings.status({ recordingId: "rec1" }, caller)).toMatchObject({
+      state: "done",
+      stopReason: "host-shutdown",
+    });
+    expect(commands.some((entry) => entry.args.includes("kill"))).toBe(true);
+  });
+
   it("refuses SSH device sources", async () => {
     await expect(
       make().call(

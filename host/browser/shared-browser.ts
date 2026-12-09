@@ -541,6 +541,8 @@ export class SharedBrowser {
       if (this.lease && this.lease.expiresAt <= at) {
         this.lease = undefined;
         this.annotation = undefined;
+        // The holder is gone and cannot answer; do not keep the page blocked.
+        await this.settleDialog("dismiss");
       }
       const owner = fingerprint(credential);
       if (method === "browser.status") {
@@ -1001,13 +1003,11 @@ export class SharedBrowser {
       };
       const outcome = await this.raceDialog(check());
       if (!("value" in outcome)) return { ...this.status(owner), matched: false };
-      if (!outcome.value.length)
-        return {
-          ...this.status(owner),
-          matched: true,
-          url: page.url(),
-          title: (await page.title?.().catch(() => "")) ?? "",
-        };
+      if (!outcome.value.length) {
+        const titled = await this.raceDialog(page.title?.().catch(() => "") ?? "");
+        if (!("value" in titled)) return { ...this.status(owner), matched: false };
+        return { ...this.status(owner), matched: true, url: page.url(), title: titled.value };
+      }
       const elapsed = elapsedSince(started);
       if (elapsed >= (timeoutMs as number))
         throw refuse(
@@ -1031,27 +1031,26 @@ export class SharedBrowser {
     const { expression, awaitPromise } = parseScriptParams(params);
     if (!page.evaluate) throw new Error("Page scripts are unavailable on this host browser.");
     const work = page.evaluate(scriptSource(expression, awaitPromise, 64 * 1024));
+    const bounded = withTimeout(work, BROWSER_SCRIPT_TIMEOUT_MS, "Page script");
+    const generation = this.pageGeneration;
     try {
-      const outcome = await this.raceDialog(
-        withTimeout(work, BROWSER_SCRIPT_TIMEOUT_MS, "Page script"),
-      );
-      if (!("value" in outcome)) return { ...this.status(owner) };
+      const outcome = await this.raceDialog(bounded);
+      if (!("value" in outcome)) {
+        // The dialog answers the caller now, but the script may still run away: keep the limit.
+        bounded
+          .catch(async (error: unknown) => {
+            if (error instanceof TimeoutError && generation === this.pageGeneration)
+              await this.recreatePageAfterRunawayScript();
+          })
+          .catch((error: unknown) => {
+            console.error("Could not recreate the browser page after a runaway script:", error);
+          });
+        return { ...this.status(owner) };
+      }
       return { ...this.status(owner), ...shapeScriptResult(outcome.value) };
     } catch (error) {
       if (!(error instanceof TimeoutError)) throw error;
-      // A runaway script cannot be cancelled; drop the page so nothing keeps running in it.
-      const source = this.logSource;
-      const viewport = this.viewport;
-      await this.disposePage();
-      this.viewport = viewport;
-      let recreated = false;
-      try {
-        await this.ensurePage();
-        if (source && this.page) this.captureLogs(this.page, source);
-        recreated = true;
-      } catch {
-        // The next browser.open starts a fresh page.
-      }
+      const recreated = await this.recreatePageAfterRunawayScript();
       throw refuse(
         "BROWSER_SCRIPT_TIMEOUT",
         `The script ran longer than ${BROWSER_SCRIPT_TIMEOUT_MS / 1000} s. The page was disposed${
@@ -1060,6 +1059,23 @@ export class SharedBrowser {
       );
     }
   }
+
+  /** A runaway script cannot be cancelled; drop the page so nothing keeps running in it. */
+  private async recreatePageAfterRunawayScript() {
+    const source = this.logSource;
+    const viewport = this.viewport;
+    await this.disposePage();
+    this.viewport = viewport;
+    try {
+      await this.ensurePage();
+      if (source && this.page) this.captureLogs(this.page, source);
+      return true;
+    } catch {
+      // The next browser.open starts a fresh page.
+      return false;
+    }
+  }
+
   private async liveFrame(params: Record<string, unknown>, owner: string) {
     const { after, waitMs } = browserFrameCursor(params.after, params.waitMs);
     if (!this.page)

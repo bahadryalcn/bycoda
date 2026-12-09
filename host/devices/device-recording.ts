@@ -140,6 +140,9 @@ const byHost = new WeakMap<object, DeviceRecordings>();
 /** Ties the service to the Host engine so RPC and agent-tool handlers find it without new bindings. */
 export function registerDeviceRecordings(owner: object, recordings: DeviceRecordings) {
   byHost.set(owner, recordings);
+  // The paired-owner WebSocket port holds the engine's store, not the engine.
+  const store = (owner as { store?: unknown }).store;
+  if (typeof store === "object" && store !== null) byHost.set(store, recordings);
 }
 export function deviceRecordingsOf(owner: object) {
   const recordings = byHost.get(owner);
@@ -264,6 +267,10 @@ export class DeviceRecordings {
   /** Host shutdown: every running recording is finished and its file kept. */
   async dispose() {
     this.closed = true;
+    // A start still in flight is not in `recordings` yet; let it settle so it is stopped too.
+    await Promise.allSettled(
+      [...this.receipts.values()].filter((entry) => !entry.recordingId).map((entry) => entry.start),
+    );
     await Promise.allSettled(
       [...this.recordings.values()]
         .filter((recording) => this.active(recording))
@@ -506,7 +513,13 @@ export class DeviceRecordings {
         try {
           // A recorder that already exited has no process left; its pid may belong to another.
           if (!hasExited) await interrupt(pid);
-          if (!(await endedWithin(exited, FINALIZE_DEADLINE_MS))) child.kill();
+          if (!(await endedWithin(exited, FINALIZE_DEADLINE_MS))) {
+            child.kill();
+            // An unfinished MP4 has no moov atom; never hand it out as a finished video.
+            throw new Error(
+              "The Android recorder did not finish in time; the video may be damaged.",
+            );
+          }
           await run(adb, ["-s", serial, "pull", remote, file], {
             env,
             timeoutMs: PULL_DEADLINE_MS,

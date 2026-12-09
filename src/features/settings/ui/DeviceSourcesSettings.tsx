@@ -351,6 +351,10 @@ export function DeviceSourcesGroup() {
           >
             {t("Could not load saved computers: {p1}", { p1: loadError })}
           </SettingsFeedback>
+        ) : ssh.error ? (
+          <SettingsFeedback state="error" action={{ label: t("Retry"), onClick: ssh.refresh }}>
+            {t("Could not load saved computers: {p1}", { p1: ssh.error })}
+          </SettingsFeedback>
         ) : !machines ? (
           <SettingsFeedback state="loading">{t("Loading device sources…")}</SettingsFeedback>
         ) : undefined

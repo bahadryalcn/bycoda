@@ -143,6 +143,34 @@ describe("connection state", () => {
     expect(remote.sessions[0].signalCode ?? remote.sessions[0].exitCode).not.toBeNull();
     await host.dispose();
   });
+
+  it("a disconnect during an open keeps the source disconnected", async () => {
+    const children: FakeSshChild[] = [];
+    const remote = fakeRemote({ rawSession: (child) => void children.push(child) });
+    const host = create(remote);
+    await host.setEndpoint(ENDPOINT);
+    const connecting = host.connect().catch((error: unknown) => error);
+    await vi.waitFor(() => expect(children).toHaveLength(1));
+    await host.disconnect();
+    quiet(children[0]);
+    expect(await connecting).toBeInstanceOf(SshDeviceError);
+    expect(host.info().state).toBe("disconnected");
+    await host.dispose();
+  });
+
+  it("a failing open from an old endpoint does not touch the new endpoint's state", async () => {
+    const children: FakeSshChild[] = [];
+    const remote = fakeRemote({ rawSession: (child) => void children.push(child) });
+    const host = create(remote);
+    await host.setEndpoint(ENDPOINT);
+    const connecting = host.connect().catch((error: unknown) => error);
+    await vi.waitFor(() => expect(children).toHaveLength(1));
+    await host.setEndpoint({ ...ENDPOINT, port: 2200 });
+    children[0].finish(255, "Connection refused");
+    await connecting;
+    expect(host.info()).toEqual({ state: "disconnected" });
+    await host.dispose();
+  });
 });
 
 describe("authority", () => {

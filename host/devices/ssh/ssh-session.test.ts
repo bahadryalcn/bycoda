@@ -82,6 +82,26 @@ describe("framing limits", () => {
     );
   });
 
+  it("ignores frames that arrive after the session ended", async () => {
+    let child!: FakeSshChild;
+    const remote = fakeRemote({
+      rawSession: (created) => {
+        child = created;
+        quiet(created);
+      },
+    });
+    const session = await open(remote);
+    const onAdmitted = vi.fn();
+    const call = session.call("list", [], { timeoutMs: 1000, onAdmitted }).catch(() => {});
+    await vi.waitFor(() => expect(callFrames(child)).toHaveLength(1));
+    child.stdout.write("not a frame\n");
+    await call;
+    expect(session.isOpen).toBe(false);
+    child.stdout.write(`${JSON.stringify({ t: "event", id: 1, e: "admitted" })}\n`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(onAdmitted).not.toHaveBeenCalled();
+  });
+
   it("ends the session on a line that is not a frame after the handshake", async () => {
     const remote = fakeRemote({ rawSession: quiet });
     const session = await open(remote);

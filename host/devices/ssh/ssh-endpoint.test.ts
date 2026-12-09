@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -142,6 +143,15 @@ describe("endpoint validation", () => {
     });
   });
 
+  it("expands a leading ~/ or ~\\ to this Host's home directory", () => {
+    expect(parseSshEndpoint({ host: "h", identityFile: "~/.ssh/id" }).identityFile).toBe(
+      join(homedir(), ".ssh/id"),
+    );
+    expect(parseSshEndpoint({ host: "h", certificateFile: "~\\.ssh\\id-cert.pub" })).toMatchObject({
+      certificateFile: join(homedir(), ".ssh\\id-cert.pub"),
+    });
+  });
+
   it.each([
     ["leading dash host", { host: "-oProxyCommand=evil" }],
     ["leading dash after the first atom is still a bad character", { host: "a b" }],
@@ -154,7 +164,8 @@ describe("endpoint validation", () => {
     ["port too high", { host: "h", port: 70000 }],
     ["fractional port", { host: "h", port: 22.5 }],
     ["relative identity", { host: "h", identityFile: "id_rsa" }],
-    ["home shortcut identity", { host: "h", identityFile: "~/.ssh/id" }],
+    ["bare home identity", { host: "h", identityFile: "~/" }],
+    ["other user home identity", { host: "h", identityFile: "~root/.ssh/id" }],
     ["dash identity", { host: "h", identityFile: "-oProxyCommand=x" }],
     ["percent token identity", { host: "h", identityFile: "/home/%u/id" }],
     ["control character identity", { host: "h", identityFile: "/home/dev/id\u0007" }],

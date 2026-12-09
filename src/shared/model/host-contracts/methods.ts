@@ -32,6 +32,7 @@ import * as modelRoutingDto from "./model-routing";
 import * as providerDefaultsDto from "./provider-defaults";
 import { desktopStatusMethods } from "./desktop-status-methods";
 import {
+  DEVICES_RECORDING_WIRE_CAPABILITY,
   DEVICE_LIFECYCLE_RPC_SCHEMAS,
   MOBILE_DEVICE_PREVIEW_RPC_SCHEMAS,
   NATIVE_DEVICES_RPC_SCHEMAS,
@@ -345,7 +346,9 @@ const nativeDeviceOperation = (method: NativeDeviceMethod): HostRpcMethodDefinit
     NATIVE_DEVICES_RPC_SCHEMAS[method].result,
   ),
   cost: "read",
-  requiredCapability: "transport.ws.devices.v1",
+  requiredCapability: method.startsWith("devices.recording.")
+    ? DEVICES_RECORDING_WIRE_CAPABILITY
+    : "transport.ws.devices.v1",
   responseTimeoutMs:
     method === "devices.boot"
       ? 240_000
@@ -353,7 +356,11 @@ const nativeDeviceOperation = (method: NativeDeviceMethod): HostRpcMethodDefinit
         ? 60_000
         : method === "devices.action" || method === "devices.capture"
           ? 180_000
-          : 30_000,
+          : method === "devices.recording.stop"
+            ? 150_000
+            : method === "devices.recording.start"
+              ? 120_000
+              : 30_000,
 });
 const deviceLifecycleOperation = (method: DeviceLifecycleMethod): HostRpcMethodDefinition => ({
   ...control(
@@ -477,6 +484,9 @@ export const HOST_RPC_METHODS = Object.freeze({
   "devices.control.renew": nativeDeviceOperation("devices.control.renew"),
   "devices.inspect": nativeDeviceOperation("devices.inspect"),
   "devices.action": nativeDeviceOperation("devices.action"),
+  "devices.recording.start": nativeDeviceOperation("devices.recording.start"),
+  "devices.recording.stop": nativeDeviceOperation("devices.recording.stop"),
+  "devices.recording.status": nativeDeviceOperation("devices.recording.status"),
 
   "native.services.upload.begin": nativeServiceUploadOperation("native.services.upload.begin"),
   "native.services.upload.append": nativeServiceUploadOperation("native.services.upload.append"),

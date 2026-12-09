@@ -421,6 +421,65 @@ it("dismisses a confirm dialog without prompt text", async () => {
   expect(call?.[3]).not.toHaveProperty("promptText");
 });
 
+const frameAnswer = (method: string, extra: Record<string, unknown>) => ({
+  ...dialogSnapshot(extra),
+  ...(method === "browser.frame"
+    ? { data: "YWJj", mimeType: "image/jpeg", width: 800, height: 600 }
+    : {}),
+});
+const mockedImage = () => {
+  const image = container.querySelector("img")!;
+  vi.spyOn(image, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 800,
+    height: 600,
+  } as DOMRect);
+  return image;
+};
+const inputCalls = () =>
+  vi.mocked(hostFeatureRequest).mock.calls.filter((call) => call[2] === "browser.input");
+
+it("sends no page input while a dialog is pending and keeps input usable once it is answered", async () => {
+  vi.mocked(hostToolSupports).mockImplementation(
+    async (_cwd, _target, capability) => capability === "browser.dialog.v1",
+  );
+  let dialog: unknown = { id: "d4", type: "alert", message: "Saved!" };
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
+    if (method === "browser.dialog") dialog = null;
+    return frameAnswer(method, { dialog });
+  });
+  await act(async () =>
+    root.render(createElement(BrowserPanel, { cwd: "/project", sessionId: "dialog-lock" })),
+  );
+  expect(container.textContent).toContain("Saved!");
+  const image = mockedImage();
+  await act(async () => image.click());
+  expect(inputCalls()).toHaveLength(0);
+  expect((button("Back") as HTMLButtonElement | undefined)?.disabled ?? true).toBe(true);
+  await act(async () => button("Accept").click());
+  await act(async () => image.click());
+  expect(inputCalls().length).toBeGreaterThan(0);
+});
+
+it("does not block page input when the Host refuses an input because a dialog is pending", async () => {
+  let inputs = 0;
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
+    if (method === "browser.input" && ++inputs === 1)
+      throw new Error("BROWSER_DIALOG_PENDING: Answer the page dialog first.");
+    return frameAnswer(method, {});
+  });
+  await act(async () =>
+    root.render(createElement(BrowserPanel, { cwd: "/project", sessionId: "dialog-refused" })),
+  );
+  const image = mockedImage();
+  await act(async () => image.click());
+  await act(async () => vi.advanceTimersByTimeAsync(500));
+  expect(container.textContent).not.toContain("BROWSER_DIALOG_PENDING");
+  await act(async () => image.click());
+  expect(inputs).toBeGreaterThan(1);
+});
+
 it("keeps the older behavior when the Host does not advertise dialogs or appearance", async () => {
   vi.mocked(hostFeatureRequest).mockImplementation(async () =>
     dialogSnapshot({

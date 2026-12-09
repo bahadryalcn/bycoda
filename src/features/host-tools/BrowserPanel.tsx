@@ -896,6 +896,7 @@ function ProjectBrowserPanel({
   };
   const queueInput = (params: Record<string, unknown>, allowHidden = false) => {
     if (inputBlockedRef.current && !allowHidden) return;
+    if (latest.current?.dialog) return;
     const expectedDocument = latest.current?.documentId ?? latest.current?.navigationId;
     const expectedLease = latest.current?.leaseId;
     const coalescible =
@@ -993,6 +994,12 @@ function ProjectBrowserPanel({
             });
             return;
           }
+          // A page dialog opened before this input arrived; the dialog bar answers it and
+          // input stays usable, so the refusal is neither an error nor a blocked page.
+          if (message.includes("BROWSER_DIALOG_PENDING")) {
+            if (!pending.current && activeRef.current) scheduleInputFrame();
+            return;
+          }
           inputBlockedRef.current = true;
           if (alive.current) setInputBlocked(true);
           if (alive.current) setError(message);
@@ -1008,8 +1015,15 @@ function ProjectBrowserPanel({
     (frame.documentId && state.documentId
       ? frame.documentId === state.documentId
       : frame.navigationId === state.navigationId);
+  // A held page dialog blocks the page; the Host refuses page input until it is answered.
   const canInput =
-    active && !!state?.open && !!state.controlling && !busy && frameCurrent && !inputBlocked;
+    active &&
+    !!state?.open &&
+    !!state.controlling &&
+    !state.dialog &&
+    !busy &&
+    frameCurrent &&
+    !inputBlocked;
   const canPageInput = canInput && !selecting;
   const canUseHistory = active && !busy && (localPage != null || canPageInput);
   const navigateHistory = (direction: "back" | "forward") => {
@@ -1041,13 +1055,9 @@ function ProjectBrowserPanel({
       );
     }
   };
-  const inputDisabledReason = browserInputDisabledReason({
-    busy,
-    state,
-    frameCurrent,
-    inputBlocked,
-    selecting,
-  });
+  const inputDisabledReason = state?.dialog
+    ? undefined
+    : browserInputDisabledReason({ busy, state, frameCurrent, inputBlocked, selecting });
   wheelHandler.current = (event) => {
     if (
       !canPageInput ||

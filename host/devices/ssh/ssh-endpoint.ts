@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 
 /** User-visible failures of the SSH device host. Messages are fixed; no remote output is echoed. */
@@ -77,9 +78,14 @@ function port(value: unknown): number | undefined {
     throw invalid();
   return value;
 }
-/** Absolute POSIX, drive or UNC path without control characters, `%` expansion or quotes. */
-function keyPath(value: unknown, quoted: boolean): string | undefined {
-  if (value === undefined) return undefined;
+/**
+ * Absolute POSIX, drive or UNC path without control characters, `%` expansion or quotes. A
+ * leading `~/` or `~\` expands to this Host's home directory, where ssh runs.
+ */
+function keyPath(input: unknown, quoted: boolean): string | undefined {
+  if (input === undefined) return undefined;
+  const value =
+    typeof input === "string" && /^~[\\/]./.test(input) ? join(homedir(), input.slice(2)) : input;
   if (
     typeof value !== "string" ||
     value.length < 2 ||

@@ -174,9 +174,16 @@ export function serveDeviceRunner(io: RunnerIo): Promise<void> {
     const calls = new Map<number, AbortController>();
     let closing = false;
     let idle: NodeJS.Timeout | undefined;
+    // Set once the farewell was written or the output failed; nothing is written after it.
+    let finished = false;
     const write = (frame: RunnerFrame, done?: () => void) => {
+      // Handlers that settle after shutdown began have no reader left; only the farewell goes out.
+      if (finished || (closing && frame.t !== "bye")) {
+        done?.();
+        return;
+      }
       const line = encodeFrame(frame);
-      if (line.length > MAX_FRAME_BYTES) {
+      if (Buffer.byteLength(line, "utf8") > MAX_FRAME_BYTES) {
         if (frame.t === "result" || frame.t === "error")
           io.output.write(
             encodeFrame({
@@ -190,6 +197,11 @@ export function serveDeviceRunner(io: RunnerIo): Promise<void> {
       }
       io.output.write(line, done);
     };
+    // A closed pipe (the ssh client went away) must not become an unhandled error event.
+    io.output.on("error", () => {
+      finished = true;
+      resolve();
+    });
     const shutdown = () => {
       if (closing) return;
       closing = true;
@@ -198,7 +210,12 @@ export function serveDeviceRunner(io: RunnerIo): Promise<void> {
       calls.clear();
       const deadline = new Promise<void>((done) => setTimeout(done, DISPOSE_DEADLINE_MS).unref());
       void Promise.race([io.host.dispose().catch(() => {}), deadline])
-        .then(() => write({ t: "bye" }, () => resolve()))
+        .then(() =>
+          write({ t: "bye" }, () => {
+            finished = true;
+            resolve();
+          }),
+        )
         .catch(() => resolve());
     };
     const arm = () => {

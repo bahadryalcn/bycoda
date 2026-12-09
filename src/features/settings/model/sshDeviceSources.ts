@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { t } from "../../../shared/i18n";
+import { errorText } from "../../../shared/lib/errors";
 import {
   hostToolRequest,
   hostToolSupports,
@@ -274,7 +275,7 @@ export function supplySshDeviceSources(): Promise<SshHandoffResult | undefined> 
           if (result.source)
             sources = sources.map((entry) => (entry.id === source.id ? result.source! : entry));
         } catch (reason) {
-          problems[source.id] = reason instanceof Error ? reason.message : String(reason);
+          problems[source.id] = errorText(reason);
         }
       }
     }

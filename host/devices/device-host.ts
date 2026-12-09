@@ -116,6 +116,14 @@ const TEXT_SIZE_CATEGORY = {
   extraLarge: "extra-extra-large",
 };
 
+function iosOrAndroidTarget(app: unknown): string {
+  try {
+    return iosBundleId(app);
+  } catch {
+    return androidPackageTarget(app as string);
+  }
+}
+
 export function deviceActionArgs(
   action: DeviceAction,
   platform?: DeviceSummary["platform"],
@@ -172,7 +180,14 @@ export function deviceActionArgs(
         throw new Error(
           "DEVICE_ACTION_UNSUPPORTED: Android has no photos permission; use media-library.",
         );
-      const app = platform === "ios" ? iosBundleId(action.app) : androidPackageTarget(action.app);
+      // Without a platform (the owner pre-check) either form may be right; performAction
+      // repeats this check once the device and its platform are known.
+      const app =
+        platform === "ios"
+          ? iosBundleId(action.app)
+          : platform === "android"
+            ? androidPackageTarget(action.app)
+            : iosOrAndroidTarget(action.app);
       return [
         "settings",
         "permission",
@@ -1796,7 +1811,13 @@ export class DeviceHost {
       }
       const homeTarget =
         device.platform === "ios" && action.type === "home" ? "com.apple.springboard" : undefined;
-      const target = homeTarget ?? remembered;
+      // Alerts, rotation and hardware keys act on the device, not on one app. After a deep link
+      // there is no remembered app, so they fall back to springboard without re-opening anything.
+      const appIndependent =
+        device.platform === "ios" &&
+        (action.type === "alert" || action.type === "rotate" || action.type === "key");
+      const target =
+        homeTarget ?? remembered ?? (appIndependent ? "com.apple.springboard" : undefined);
       // session list does not disclose app targets in the pinned CLI. A
       // previously existing session alone cannot establish safe app ownership.
       if (device.platform === "ios" && !target)
@@ -1812,7 +1833,7 @@ export class DeviceHost {
           },
         );
         const result = this.verifyAgentResult(opened);
-        if (target)
+        if (target && !(appIndependent && !remembered))
           this.agentTargets.set(
             session,
             typeof result.data?.appBundleId === "string" && result.data.appBundleId

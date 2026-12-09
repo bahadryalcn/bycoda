@@ -95,6 +95,8 @@ export class SshDeviceHost implements RemoteDeviceOps {
   private endpoint?: SshDeviceEndpoint;
   private session?: SshSession;
   private opening?: Promise<SshSession>;
+  /** Bumped by every close; an `open` that started before it is stale and changes nothing. */
+  private epoch = 0;
   private state: SshSourceState = "needsDesktop";
   private failure?: SshDeviceError;
   private platforms?: { ios: boolean; android: boolean };
@@ -164,6 +166,7 @@ export class SshDeviceHost implements RemoteDeviceOps {
     clearTimeout(this.idle);
     this.retry = undefined;
     this.opening = undefined;
+    this.epoch++;
     const session = this.session;
     this.session = undefined;
     if (session) await session.dispose();
@@ -186,14 +189,18 @@ export class SshDeviceHost implements RemoteDeviceOps {
     // A polling caller must not start a full bootstrap per call against a refused port.
     if (!background && !this.opening && this.failure && monotonicNow() < this.retryAfter)
       return Promise.reject(this.failure);
-    this.opening ??= this.open().finally(() => {
-      this.opening = undefined;
+    if (this.opening) return this.opening;
+    const opening: Promise<SshSession> = this.open().finally(() => {
+      // A close may already have replaced this attempt with a newer one.
+      if (this.opening === opening) this.opening = undefined;
     });
-    return this.opening;
+    this.opening = opening;
+    return opening;
   }
 
   private async open(): Promise<SshSession> {
     const endpoint = this.endpoint!;
+    const epoch = this.epoch;
     this.state = "connecting";
     clearTimeout(this.retry);
     this.retry = undefined;
@@ -207,7 +214,7 @@ export class SshDeviceHost implements RemoteDeviceOps {
         hex: bundle.hex,
         timing: this.ports.sessionTiming,
       });
-      if (this.disposed || this.endpoint !== endpoint) {
+      if (this.disposed || this.epoch !== epoch || this.endpoint !== endpoint) {
         await session.dispose();
         throw new SshDeviceError("DEVICE_SSH_DISCONNECTED");
       }
@@ -221,6 +228,8 @@ export class SshDeviceHost implements RemoteDeviceOps {
       this.armIdle();
       return session;
     } catch (cause) {
+      // A stale attempt (disconnect or a new endpoint ran meanwhile) must not touch the state.
+      if (this.epoch !== epoch) throw toSshError(cause);
       this.failure = toSshError(cause);
       const delays = this.timing.backoffMs;
       this.retryAfter =

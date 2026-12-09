@@ -1109,6 +1109,23 @@ it("dismisses an unanswered dialog after 120 seconds", async () => {
   }
 });
 
+it("dismisses a held dialog when the lease expires without a release", async () => {
+  vi.useFakeTimers();
+  const f = interactivePage();
+  const browser = new SharedBrowser(f.loader);
+  try {
+    await agentSession(browser);
+    const dialog = f.raise("confirm");
+    await vi.advanceTimersByTimeAsync(30_001);
+    expect(dialog.dismiss).not.toHaveBeenCalled();
+    expect((await agentCall(browser, "browser.status", scope)).dialog).toBeNull();
+    expect(dialog.dismiss).toHaveBeenCalledOnce();
+  } finally {
+    await browser.close();
+    vi.useRealTimers();
+  }
+});
+
 it("returns the status with the dialog when an action opens one instead of hanging", async () => {
   const f = interactivePage();
   f.page.mouse.click = vi.fn(() => new Promise<void>(() => {}));
@@ -1141,6 +1158,28 @@ it("returns the dialog from a navigation that its dialog blocks", async () => {
     await vi.waitFor(() => expect(f.page.goto).toHaveBeenCalled());
     f.raise("alert", "On load");
     await expect(pending).resolves.toMatchObject({ dialog: { message: "On load" } });
+  } finally {
+    await browser.close();
+  }
+});
+
+it("does not hang a matched wait when a dialog blocks reading the title", async () => {
+  const f = interactivePage({ evaluate: vi.fn(async () => true) });
+  f.page.title = vi.fn(() => new Promise<string>(() => {}));
+  const browser = new SharedBrowser(f.loader);
+  try {
+    await agentSession(browser);
+    const pending = agentCall(browser, "browser.wait", {
+      ...scope,
+      text: "Saved",
+      timeoutMs: 5000,
+    });
+    await vi.waitFor(() => expect(f.page.title).toHaveBeenCalled());
+    f.raise("alert", "blocks the title");
+    await expect(pending).resolves.toMatchObject({
+      matched: false,
+      dialog: { message: "blocks the title" },
+    });
   } finally {
     await browser.close();
   }
@@ -1491,6 +1530,30 @@ it("disposes and recreates the page when a script runs past 15 seconds", async (
     await outcome;
     expect(f.newPage).toHaveBeenCalledTimes(2);
     expect((await agentCall(browser, "browser.status", scope)).open).toBe(true);
+  } finally {
+    await browser.close();
+    vi.useRealTimers();
+  }
+});
+
+it("still recreates the page when a script opened a dialog and keeps running past 15 seconds", async () => {
+  vi.useFakeTimers();
+  const f = interactivePage({ evaluate: vi.fn(() => new Promise(() => {})) });
+  const browser = scripted(f, scriptProfiles(true));
+  try {
+    const params = await agentSession(browser);
+    const pending = agentCall(browser, "browser.evaluate", {
+      ...params,
+      expression: "alert(1); for(;;);",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    f.raise("alert", "then loops");
+    await expect(pending).resolves.toMatchObject({ dialog: { message: "then loops" } });
+    expect(f.newPage).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(f.newPage).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(f.newPage).toHaveBeenCalledTimes(2);
   } finally {
     await browser.close();
     vi.useRealTimers();

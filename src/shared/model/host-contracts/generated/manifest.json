@@ -33065,6 +33065,125 @@
       "retry": "safe-query",
       "scope": "device"
     },
+    "devices.recording.start": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "deviceId": { "type": "string" },
+          "maxSeconds": { "maximum": 180, "minimum": 1, "type": "integer" },
+          "projectId": { "type": "string" },
+          "requestId": { "type": "string" }
+        },
+        "required": ["deviceId", "requestId"],
+        "type": "object"
+      },
+      "requiredCapability": "devices.recording.v1",
+      "responseTimeoutMs": 120000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "deviceId": { "type": "string" },
+          "maxSeconds": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "recordingId": { "type": "string" },
+          "startedAt": { "type": "string" },
+          "state": { "enum": ["recording", "finishing", "done", "failed"], "type": "string" }
+        },
+        "required": ["recordingId", "deviceId", "startedAt", "maxSeconds", "state"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "devices.recording.status": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "query",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "query",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "projectId": { "type": "string" }, "recordingId": { "type": "string" } },
+        "type": "object"
+      },
+      "requiredCapability": "devices.recording.v1",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": { "recording": { "type": "null" } },
+            "required": ["recording"],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "deviceId": { "type": "string" },
+              "elapsedMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+              "error": { "type": "string" },
+              "recordingId": { "type": "string" },
+              "result": {
+                "additionalProperties": false,
+                "properties": {
+                  "bytes": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "durationMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                  "mimeType": { "const": "video/mp4", "type": "string" },
+                  "path": { "type": "string" }
+                },
+                "required": ["path", "durationMs", "bytes", "mimeType"],
+                "type": "object"
+              },
+              "startedAt": { "type": "string" },
+              "state": { "enum": ["recording", "finishing", "done", "failed"], "type": "string" },
+              "stopReason": { "type": "string" }
+            },
+            "required": ["recordingId", "deviceId", "state", "startedAt", "elapsedMs"],
+            "type": "object"
+          }
+        ]
+      },
+      "retry": "safe-query",
+      "scope": "device"
+    },
+    "devices.recording.stop": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "projectId": { "type": "string" }, "recordingId": { "type": "string" } },
+        "required": ["recordingId"],
+        "type": "object"
+      },
+      "requiredCapability": "devices.recording.v1",
+      "responseTimeoutMs": 150000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "bytes": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "durationMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "mimeType": { "const": "video/mp4", "type": "string" },
+          "path": { "type": "string" }
+        },
+        "required": ["path", "durationMs", "bytes", "mimeType"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
     "devices.setup": {
       "admissionTimeoutMs": 5000,
       "cancellation": "wait-only",
@@ -86292,6 +86411,73 @@
               "type": "string"
             },
             "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "devices.recording.start", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "deviceId": { "type": "string" },
+                "maxSeconds": { "maximum": 180, "minimum": 1, "type": "integer" },
+                "projectId": { "type": "string" },
+                "requestId": { "type": "string" }
+              },
+              "required": ["deviceId", "requestId"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "devices.recording.stop", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "projectId": { "type": "string" },
+                "recordingId": { "type": "string" }
+              },
+              "required": ["recordingId"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "devices.recording.status", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "projectId": { "type": "string" },
+                "recordingId": { "type": "string" }
+              },
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
             "method": { "const": "native.services.upload.begin", "type": "string" },
             "params": {
               "additionalProperties": false,
@@ -107887,5 +108073,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "8bd0c8e9d33de92b77f68ff72808779433b02ddd8a78a73b2df5ccd5882aef6d"
+  "schemaHash": "b18c3e2c0260c9e97072546e97556ad3ba8194ce2bc16608b8ef1f663b5d26b4"
 }

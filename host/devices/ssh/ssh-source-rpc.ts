@@ -135,7 +135,10 @@ export class SshDeviceSources {
     } catch {
       // The failure is on `info()`.
     }
-    return this.describe((await this.saved()).find((record) => record.id === id)!);
+    const record = (await this.saved()).find((entry) => entry.id === id);
+    // `remove` can run while the connection was opening.
+    if (!record) throw new SshDeviceError("DEVICE_SOURCE_UNKNOWN");
+    return this.describe(record);
   }
 
   async dispose(): Promise<void> {

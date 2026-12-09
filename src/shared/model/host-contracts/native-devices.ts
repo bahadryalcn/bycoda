@@ -221,6 +221,32 @@ export const NativeDevicePreflightSchema = list.extend({
     agentControl: z.boolean(),
   }),
 });
+/** Hosts advertising this record a booted device's screen to MP4 (`devices.recording.*`). */
+export const DEVICES_RECORDING_WIRE_CAPABILITY = "devices.recording.v1";
+const DeviceRecordingStateSchema = z.enum(["recording", "finishing", "done", "failed"]);
+const DeviceRecordingReceiptSchema = z.strictObject({
+  recordingId: z.string(),
+  deviceId: z.string(),
+  startedAt: z.string(),
+  maxSeconds: SafeCounterSchema,
+  state: DeviceRecordingStateSchema,
+});
+const DeviceRecordingResultSchema = z.strictObject({
+  path: z.string(),
+  durationMs: SafeCounterSchema,
+  bytes: SafeCounterSchema,
+  mimeType: z.literal("video/mp4"),
+});
+const DeviceRecordingStatusSchema = z.strictObject({
+  recordingId: z.string(),
+  deviceId: z.string(),
+  state: DeviceRecordingStateSchema,
+  startedAt: z.string(),
+  elapsedMs: SafeCounterSchema,
+  stopReason: z.string().optional(),
+  error: z.string().optional(),
+  result: DeviceRecordingResultSchema.optional(),
+});
 export const NATIVE_DEVICES_RPC_SCHEMAS = {
   "devices.status": { params: z.strictObject(sourced), result: DeviceHostStatusSchema },
   "devices.preflight": {
@@ -333,6 +359,23 @@ export const NATIVE_DEVICES_RPC_SCHEMAS = {
     }),
     result: z.string(),
   },
+  "devices.recording.start": {
+    params: z.strictObject({
+      ...base,
+      deviceId: z.string(),
+      requestId: z.string(),
+      maxSeconds: z.number().int().min(1).max(180).optional(),
+    }),
+    result: DeviceRecordingReceiptSchema,
+  },
+  "devices.recording.stop": {
+    params: z.strictObject({ ...base, recordingId: z.string() }),
+    result: DeviceRecordingResultSchema,
+  },
+  "devices.recording.status": {
+    params: z.strictObject({ ...base, recordingId: z.string().optional() }),
+    result: z.union([z.strictObject({ recording: z.null() }), DeviceRecordingStatusSchema]),
+  },
 } as const;
 export type NativeDeviceMethod = keyof typeof NATIVE_DEVICES_RPC_SCHEMAS;
 export const NATIVE_DEVICE_METHODS = Object.freeze(
@@ -345,7 +388,8 @@ export function nativeDeviceReadOnly(method: NativeDeviceMethod): boolean {
     method === "devices.preflight" ||
     method === "devices.control.status" ||
     method === "devices.inspect" ||
-    method === "devices.preview.status"
+    method === "devices.preview.status" ||
+    method === "devices.recording.status"
   );
 }
 
@@ -422,6 +466,7 @@ export function deviceOwnerReadOnly(method: DeviceOwnerMethod): boolean {
     method === "devices.control.status" ||
     method === "devices.inspect" ||
     method === "devices.preview.status" ||
+    method === "devices.recording.status" ||
     method === "devices.preview.mobile.status" ||
     method === "devices.preview.impact"
   );

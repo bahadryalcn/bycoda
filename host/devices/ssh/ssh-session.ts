@@ -175,6 +175,7 @@ export class SshSession {
   }
 
   private line(line: string): void {
+    if (this.ended) return;
     const frame = parseRunnerFrame(line);
     if (!this.hello) {
       // Shell profiles can print before the runner starts; only the hello frame counts.

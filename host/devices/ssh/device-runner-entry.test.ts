@@ -165,6 +165,51 @@ describe("device runner", () => {
     await runner.done;
   });
 
+  it("measures the frame limit in UTF-8 bytes, not UTF-16 units", async () => {
+    const text = "é".repeat(Math.ceil(MAX_FRAME_BYTES * 0.6));
+    expect(text.length).toBeLessThan(MAX_FRAME_BYTES);
+    const host = fakeRunnerHost({ capture: vi.fn(async () => ({ base64: text })) });
+    const runner = startRunner(host);
+    runner.send({ t: "call", id: 1, m: "capture", a: ["d"] });
+    expect(await runner.reply(1)).toMatchObject({
+      t: "error",
+      message: expect.stringContaining("too large"),
+    });
+    runner.input.end();
+    await runner.done;
+  });
+
+  it("writes nothing after the farewell when a call settles late", async () => {
+    let finish: () => void = () => {};
+    const host = fakeRunnerHost({
+      list: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve([]);
+          }) as never,
+      ),
+    });
+    const runner = startRunner(host);
+    runner.send({ t: "call", id: 1, m: "list", a: [] });
+    await vi.waitFor(() => expect(host.list).toHaveBeenCalled());
+    runner.input.end();
+    await runner.done;
+    const count = runner.frames.length;
+    finish();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(runner.frames).toHaveLength(count);
+    expect(runner.frames.at(-1)).toEqual({ t: "bye" });
+  });
+
+  it("survives an error on the output pipe", async () => {
+    const host = fakeRunnerHost();
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const done = serveDeviceRunner({ input, output, host });
+    expect(() => output.emit("error", new Error("EPIPE"))).not.toThrow();
+    await done;
+  });
+
   it("forwards the admitted event and a stream abort signal", async () => {
     let signal: AbortSignal | undefined;
     const host = fakeRunnerHost({

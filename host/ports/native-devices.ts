@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { deviceActionArgs } from "../devices/device-host";
+import { deviceRecordingsOf } from "../devices/device-recording";
 import {
   sourceCalls,
   type DeviceHostBinding,
@@ -154,6 +155,18 @@ export function bindNativeDevicesOwner(
               };
           retain(resultAuthority);
           if (!(await resultAuthority())) throw new HostDomainAuthorizationError();
+        } else if (
+          method === "devices.recording.start" ||
+          method === "devices.recording.stop" ||
+          method === "devices.recording.status"
+        ) {
+          if (!(await authorized())) throw new HostDomainAuthorizationError();
+          const { projectId: _projectId, ...args } = params;
+          // Same owner scope as the HTTP owner RPC, so either transport can stop a recording.
+          const recordings = deviceRecordingsOf(store);
+          if (method === "devices.recording.start") effectAdmitted?.();
+          result = await recordings.call(method, args, { scope: "owner", agent: false });
+          if (method === "devices.recording.stop") effectAdmitted?.();
         } else if (method === "devices.preview" || method === "devices.preview.status") {
           const { previewOwner, previewExpiresAt, projectId: _projectId, ...args } = params;
           if (

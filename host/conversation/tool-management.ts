@@ -567,6 +567,7 @@ function buildManagedToolCatalog(
           action.startsWith("inbox.") ||
           /^agents\.(delegate|consult|reply)$/.test(action) ||
           action === "devices.preview" ||
+          action === "devices.recording.start" ||
           action === "terminals.create" ||
           action === "servers.ssh.execute" ||
           action === "commands.run" ||

@@ -489,6 +489,25 @@ describe("agent-device sessions on a Mac simulator", () => {
     expect(cli(command).every((args) => args[0] === "session")).toBe(true);
     await host.dispose();
   });
+  it("answers an alert, rotates and presses a key after a deep link without an app target", async () => {
+    const { host, internal, command } = macHost();
+    internal.agentTargets.set("bycoda-ios-sim", "com.example.app");
+    await host.action("sim", { type: "openUrl", url: "myapp://settings" });
+    command.mockClear();
+    await host.action("sim", { type: "alert", decision: "accept" });
+    await host.action("sim", { type: "rotate", orientation: "landscape" });
+    await host.action("sim", { type: "key", key: "appSwitcher" });
+    expect(cli(command).map((args) => args[0])).toEqual([
+      "session",
+      "alert",
+      "session",
+      "orientation",
+      "session",
+      "app-switcher",
+    ]);
+    expect(internal.agentTargets.has("bycoda-ios-sim")).toBe(false);
+    await host.dispose();
+  });
   it("sends alert, long press and scroll through the session", async () => {
     const { host, internal, command } = macHost();
     internal.agentTargets.set("bycoda-ios-sim", "com.example.app");

@@ -106,6 +106,15 @@ describe("advertised device actions match executable arguments", () => {
     ] as unknown as DeviceAction[])
       expect(() => deviceActionArgs(action)).toThrow();
   });
+  it("validates a permission app per platform and accepts either form when it is unknown", () => {
+    const action = (app: string) =>
+      ({ type: "permission", app, permission: "camera", grant: true }) as DeviceAction;
+    // The owner pre-check has no platform yet; an iOS bundle ID with a hyphen must pass.
+    expect(() => deviceActionArgs(action("com.my-org.app"))).not.toThrow();
+    expect(() => deviceActionArgs(action("com.my-org.app"), "ios")).not.toThrow();
+    expect(() => deviceActionArgs(action("com.my-org.app"), "android")).toThrow();
+    expect(() => deviceActionArgs(action("--help"))).toThrow();
+  });
   it("maps fold presets exactly and rejects arbitrary CLI arguments", () => {
     expect(deviceActionArgs({ type: "fold", posture: "half-open" })).toEqual(["fold", "half-open"]);
     const action = { type: "fold", posture: "--help" } as unknown as DeviceAction;

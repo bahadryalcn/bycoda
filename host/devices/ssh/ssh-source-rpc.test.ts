@@ -159,6 +159,23 @@ describe("devices.sources.* owner RPC", () => {
     expect(result.source).toMatchObject({ state: "error", error: { code: "DEVICE_SSH_HOST_KEY" } });
   });
 
+  it("reports a source removed while connecting instead of crashing", async () => {
+    const children: { stdout: { write: (text: string) => unknown } }[] = [];
+    const { rpc } = setup({ rawSession: (child) => void children.push(child) });
+    const { source } = (await rpc("devices.sources.save", { serverId: "s", name: "Studio" })) as {
+      source: { id: string };
+    };
+    const connecting = rpc("devices.sources.connect", { id: source.id, endpoint: ENDPOINT }).catch(
+      (error: unknown) => error,
+    );
+    await vi.waitFor(() => expect(children).toHaveLength(1));
+    await rpc("devices.sources.remove", { id: source.id });
+    children[0].stdout.write('{"t":"hello","v":1,"platform":"darwin","node":"v22.12.0"}\n');
+    const error = await connecting;
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/DEVICE_SOURCE_UNKNOWN/);
+  });
+
   it("removing a connected source ends its session", async () => {
     const runner = fakeRunnerHost();
     const { rpc } = setup({ host: runner });
