@@ -240,8 +240,23 @@ struct JobData {
 pub struct Job {
     inner: Mutex<JobData>,
     pub cancelled: AtomicBool,
+    /// The connection this job's steps and tunnel share, so sign-in happens once.
+    mux: mux::Mux,
 }
 impl Job {
+    /// An ssh command for one of this job's steps: it joins the job's master, or becomes it.
+    fn command(&self, dial: &SshTarget, interactive: bool, keepalive: u32) -> Command {
+        command_shared(
+            dial,
+            interactive,
+            keepalive,
+            self.mux.socket(dial).as_deref(),
+        )
+    }
+    /// Ends the job's shared connection.
+    pub fn close_connection(&self) {
+        self.mux.close();
+    }
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             inner: Mutex::new(JobData {
@@ -259,6 +274,7 @@ impl Job {
                 answer: None,
             }),
             cancelled: AtomicBool::new(false),
+            mux: mux::Mux::new(),
         })
     }
     pub fn view(&self) -> JobView {
@@ -378,16 +394,31 @@ impl Job {
     }
 }
 
+#[cfg(test)]
 fn command(target: &SshTarget, interactive: bool) -> Command {
     command_with_keepalive(target, interactive, 15)
+}
+
+fn command_with_keepalive(target: &SshTarget, interactive: bool, keepalive: u32) -> Command {
+    command_shared(target, interactive, keepalive, None)
 }
 
 /// ssh uses the first value it gets for an option and command-line `-o` beats
 /// `~/.ssh/config`, so these settings hold whatever the user's config says.
 /// `keepalive` seconds, three missed replies in a row, end a link that went
 /// quiet (sleeping machine, dropped network) instead of leaving ssh hanging.
-fn command_with_keepalive(target: &SshTarget, interactive: bool, keepalive: u32) -> Command {
+/// `socket` is a setup job's private ControlMaster socket (see `mux`); without one the
+/// command neither shares nor offers its connection.
+fn command_shared(
+    target: &SshTarget,
+    interactive: bool,
+    keepalive: u32,
+    socket: Option<&std::path::Path>,
+) -> Command {
     let mut command = Command::new("ssh");
+    for option in mux::options(socket) {
+        command.args(["-o", &option]);
+    }
     command.args([
         "-T",
         "-o",
@@ -402,10 +433,6 @@ fn command_with_keepalive(target: &SshTarget, interactive: bool, keepalive: u32)
         "ForwardAgent=no",
         "-o",
         "ForwardX11=no",
-        "-o",
-        "ControlMaster=no",
-        "-o",
-        "ControlPath=none",
         "-o",
         "PermitLocalCommand=no",
         // A config RemoteCommand (say, attaching tmux) makes ssh refuse the app's own command.
@@ -589,7 +616,7 @@ pub fn detect_platform(
             String::new(),
             job,
             askpass,
-            command(dial, true),
+            job.command(dial, true, 15),
             PLATFORM_PROBE,
         )
         .or_else(|error| {
@@ -601,7 +628,7 @@ pub fn detect_platform(
                 String::new(),
                 job,
                 askpass,
-                command(dial, true),
+                job.command(dial, true, 15),
                 UNIX_PROBE,
             )
         })
@@ -681,7 +708,7 @@ pub fn run_script(
             script,
             job,
             askpass,
-            command(target, true),
+            job.command(target, true, 15),
             &[
                 "powershell.exe",
                 "-NoLogo",
@@ -692,7 +719,7 @@ pub fn run_script(
             ],
         )
     } else {
-        run_script_with_command(target, script, job, askpass, command(target, true))
+        run_script_with_command(target, script, job, askpass, job.command(target, true, 15))
     }
 }
 
@@ -1270,6 +1297,10 @@ impl Tunnel {
                 dial,
                 job,
                 askpass,
+                // shortcut: the tunnel signs in on its own instead of riding the job's master,
+                // because a `-N -L` mux client hands its forward to the detached master and
+                // the tunnel's process tracking would lose it; upgrade by making the tunnel
+                // the job's first connection or by managing the forward with `ssh -O forward`.
                 command_with_keepalive(dial, askpass.is_some(), TUNNEL_KEEPALIVE_SECS),
                 None,
             )
@@ -1989,6 +2020,9 @@ mod tunnel_probe;
 
 #[path = "remote_ssh/listener_owner.rs"]
 mod listener_owner;
+
+#[path = "remote_ssh/mux.rs"]
+mod mux;
 
 #[cfg(test)]
 #[path = "remote_ssh_tests.rs"]
