@@ -5,6 +5,7 @@ import {
   describeLocalError,
   describeRemoteError,
   isConnectionFailure,
+  isConnectionOrConnectingError,
   isHostAuthorizationRefusal,
   isLocalRefusal,
   isTimeoutFailure,
@@ -50,10 +51,16 @@ describe("a machine turned off on this computer", () => {
 
 describe("classifyRemoteError", () => {
   it("keeps the native in-progress SSH dial temporary without ignoring a genuine outage", () => {
-    expect(
-      classifyRemoteError("Machine is unreachable right now: a connection attempt is in progress.")
-        .kind,
-    ).toBe("temporary");
+    const connecting = "Machine is unreachable right now: a connection attempt is in progress.";
+    expect(classifyRemoteError(connecting).kind).toBe("temporary");
+    expect(isConnectionOrConnectingError(connecting)).toBe(true);
+    expect(isConnectionOrConnectingError("RPC_WS_OVERLOAD: busy")).toBe(false);
+    expect(presentRemoteError(connecting, { explicit: true })).toBe(
+      "Waiting for the connection to this computer. Try again once it is back.",
+    );
+    expect(presentRemoteError(connecting, { graceExpired: true })).toBe(
+      "Waiting for the connection to this computer. Try again once it is back.",
+    );
     expect(classifyRemoteError("Machine is unreachable: SSH timed out").kind).toBe("unreachable");
   });
   it.each([

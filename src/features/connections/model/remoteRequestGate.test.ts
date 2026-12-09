@@ -357,10 +357,12 @@ describe("which requests may start an SSH tunnel", () => {
     beginConnectionAttempt("env");
     expect(mayStartTunnel("m1", false, false)).toBe(true);
   });
-  it("allows everything while automatic reconnecting is on", async () => {
+  it("stops ordinary background polls from redialing a known-down machine even while automatic reconnecting is on", async () => {
     recordRemoteConnection("env", down);
     await remoteRequest("m1", "sessions.list");
-    expect(sent()).not.toHaveProperty("allowConnect");
+    expect(sent()).toMatchObject({ allowConnect: false });
+    expect(mayStartTunnel("m1", true, false)).toBe(true); // coalesced reconnect coordinator
+    expect(mayStartTunnel("m1", false, true)).toBe(true); // explicit user action
   });
 
   it("stops background polls of a machine known to be down when it is off", async () => {

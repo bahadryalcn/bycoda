@@ -1,7 +1,7 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { classifyQueueReadFailure } from "./remoteQueueReadFailure";
-import { subscribeRemoteRecovered } from "./remoteHealth";
+import { subscribeRemoteRecovered, useEnvironmentReadable } from "./remoteHealth";
 import { remoteBackoffDelay } from "./remotePollingPolicy";
 import type { Attachment } from "../../sessions";
 import { createQueuedUndoOrder } from "../../sessions/public/messageQueue";
@@ -59,6 +59,7 @@ export function useSharedRemoteQueue(
   wakeToken?: unknown,
 ) {
   const fallback = useRemoteQueue(enabled ? undefined : key);
+  const readable = useEnvironmentReadable(enabled ? environmentId : undefined);
   const client = useMemo(
     () => (enabled && key ? new SharedQueueClient(machineId, environmentId, key) : undefined),
     [key, machineId, environmentId, enabled],
@@ -123,7 +124,7 @@ export function useSharedRemoteQueue(
     return () => clearTimeout(timer);
   }, [wakeToken]);
   useEffect(() => {
-    if (!client || !key) return;
+    if (!client || !key || !readable) return;
     let stopped = false;
     let initializing: Promise<void> | undefined;
     let polling: Promise<void> | undefined;
@@ -198,7 +199,7 @@ export function useSharedRemoteQueue(
       document.removeEventListener("visibilitychange", visible);
       if (initializeRef.current === initialize) initializeRef.current = undefined;
     };
-  }, [client, key, environmentId]);
+  }, [client, key, environmentId, readable]);
   // Why the host or this window holds the queue, for the banner of this pane.
   useEffect(() => {
     if (!client || !key) return;

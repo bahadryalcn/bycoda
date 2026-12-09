@@ -12,6 +12,7 @@ import {
   machineCapabilities,
 } from "../../automations/public/hostMachines";
 import { remoteRequest } from "../../connections/model/connections";
+import { useMachineAvailability } from "../../connections/public/machineAvailability";
 import { useGracedFailure } from "../../connections/public/transientFailure";
 import { useRemoteModelCatalog } from "../../connections/model/useRemoteModelCatalog";
 import { crewHasRunningWork } from "./crewPresentation";
@@ -110,7 +111,8 @@ export function useProjectCrews(cwd: string, enabled = true) {
   }, [cwd]);
   const client = useQueryClient();
   const key = [HOST_CREWS, cwd];
-  const canRead = enabled && !!cwd && cwd !== "~";
+  const availability = useMachineAvailability(cwd);
+  const canRead = enabled && !!cwd && cwd !== "~" && availability.available;
   const visible = useQueryVisible();
   const query = useQuery({
     queryKey: key,

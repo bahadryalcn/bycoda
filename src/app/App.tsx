@@ -15,7 +15,10 @@ import { useLocalSessionReferences } from "./workspace/sessions/useLocalSessionR
 import { LocalSessionReferenceProvider } from "../features/sessions/ui/LocalSessionReferenceContext";
 import { VoiceCompanionGate } from "../features/voice/ui/VoiceCompanionGate";
 import type { VoiceWorkspaceOutlet } from "../features/voice/ui/VoiceCompanion";
-import { RemoteConnectionFeedbackProvider } from "../features/connections/ui/RemoteConnectionFeedback";
+import {
+  RemoteConnectionFeedbackProvider,
+  RemoteConnectionNotice,
+} from "../features/connections/ui/RemoteConnectionFeedback";
 import { AssistantNotifications } from "../features/assistant/ui/AssistantNotifications";
 import { AssistantBackgroundRoom } from "../features/assistant/model/AssistantBackgroundRoom";
 import { useVoiceAppBridge, useVoiceRailProjects } from "./workspace/bridges/useVoiceAppBridge";
@@ -3272,6 +3275,20 @@ function Workspace({
       layout={layoutControl}
     />
   ) : null;
+  const workspaceOverlayOpen =
+    searchViewOpen ||
+    settingsPageOpen ||
+    inboxViewOpen ||
+    notesViewOpen ||
+    serversViewOpen ||
+    automationsViewOpen;
+  const activeRemoteCwd =
+    active && isRemoteProjectPath(remoteSessionProjectKey(active))
+      ? remoteSessionProjectKey(active)
+      : undefined;
+  const workspaceRemoteConnectionCwd = workspaceOverlayOpen
+    ? undefined
+    : (activeRemoteCwd ?? (sidebarCwd && isRemoteProjectPath(sidebarCwd) ? sidebarCwd : undefined));
   return (
     <RemoteConnectionFeedbackProvider>
       <LocalSessionReferenceProvider value={localSessionReferences}>
@@ -3466,6 +3483,12 @@ function Workspace({
                     >
                       {titleBarAbove ? null : workspaceMenuBar}
                       {titleBarAbove ? null : workspaceTitleBar}
+                      {workspaceRemoteConnectionCwd ? (
+                        <RemoteConnectionNotice
+                          cwdOrEnvironmentId={workspaceRemoteConnectionCwd}
+                          stale
+                        />
+                      ) : null}
 
                       <SessionPanelTargetsContext.Provider value={socialSessionTargets}>
                         <WorkspaceMainArea

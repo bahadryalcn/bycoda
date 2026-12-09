@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { isMachineEnabled } from "./machineEnabled";
+import { isMachineEnabled, subscribeMachineSwitch } from "./machineEnabled";
 import { recordHostConnection } from "../../diagnostics/public/breadcrumbs";
 import {
   classifyRemoteError,
@@ -10,6 +10,7 @@ import {
   type RemoteFailure,
 } from "./remoteFailure";
 import {
+  blocksSending,
   INITIAL_CONNECTION,
   isPairingRefused,
   reduceConnection,
@@ -273,6 +274,29 @@ export function subscribeRemoteRecovered(listener: (environmentId?: string) => v
 export function subscribeChanges(listener: () => void): () => void {
   changeListeners.add(listener);
   return () => changeListeners.delete(listener);
+}
+
+const subscribeNothing = () => () => undefined;
+
+/** True while a resolved machine is enabled and not in a known sending-blocked outage. */
+export function isEnvironmentReadable(environmentId: string | undefined): boolean {
+  if (!environmentId) return true;
+  if (!isMachineEnabled(environmentId)) return false;
+  return !blocksSending(readRemoteConnection(environmentId).status);
+}
+
+/** Reactive form of `isEnvironmentReadable`; avoids depending on the saved machine inventory. */
+export function useEnvironmentReadable(environmentId: string | undefined): boolean {
+  const subscribe = (listener: () => void) => {
+    const stopChanges = subscribeChanges(listener);
+    const stopSwitch = subscribeMachineSwitch(listener);
+    return () => {
+      stopChanges();
+      stopSwitch();
+    };
+  };
+  const read = () => isEnvironmentReadable(environmentId);
+  return useSyncExternalStore(environmentId ? subscribe : subscribeNothing, read, read);
 }
 
 /** One stable failure per machine for `offlineFailure`, so snapshots compare equal. */

@@ -369,6 +369,11 @@ it("hides shared connection errors while a machine notice is visible or about to
   await advance(2_500);
   expect(notices()).toHaveLength(1);
   expect(isConnectionErrorShownCentrally(remote)).toBe(true);
+  expect(
+    isConnectionErrorShownCentrally(
+      "Machine is unreachable right now: a connection attempt is in progress.",
+    ),
+  ).toBe(true);
   // A bare socket error of a local command is not this machine's outage.
   expect(isConnectionErrorShownCentrally("Connection reset by peer")).toBe(false);
   expect(isConnectionErrorShownCentrally("fatal: not a git repository")).toBe(false);

@@ -43,7 +43,23 @@ export function rpcErrorCode(error: unknown): string {
     if (error === "Host rejected request: Attachment file is missing on this machine.")
       return "ATTACHMENT_MISSING";
     if (error === "Host rejected request: Invalid attachment ID") return "ATTACHMENT_INVALID_ID";
+    if (error === "Machine connection is disabled." || error === "Machine connection is disabled")
+      return "RPC_WS_DISABLED";
+    if (
+      error === "Machine is unreachable. Check the host and SSH tunnel, then reconnect." ||
+      error === "Machine is unreachable." ||
+      error === "Machine is unreachable"
+    )
+      return "MACHINE_UNREACHABLE";
+    if (/^SSH connection failed\b/u.test(error)) return "SSH_FAILED";
+    if (/^SSH timed out\b/u.test(error)) return "SSH_TIMEOUT";
+    if (/^Host is not running on the machine\b/u.test(error)) return "HOST_NOT_RUNNING";
     if (LEGACY_MISSING_PROVIDER.test(error)) return "PROVIDER_BINARY_UNAVAILABLE";
+    const httpRpcCode =
+      /^The host request did not complete \[(RPC_(?:HOST_UNAVAILABLE|CONNECTION_INTERRUPTED|TIMEOUT|DNS|PROXY|PROTOCOL|ROUTE_REJECTED))\]/u.exec(
+        error,
+      );
+    if (httpRpcCode?.[1]) return httpRpcCode[1];
     const nativeCode =
       /^(RPC_WS_(?:DETACHED|DEADLINE|OVERLOAD|CANCELLED|INTERRUPTED|BLOCKED|SCHEMA|UNAVAILABLE|IDENTITY|UNSUPPORTED|DISABLED)):/u.exec(
         error,

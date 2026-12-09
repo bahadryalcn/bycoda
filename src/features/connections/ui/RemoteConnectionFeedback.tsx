@@ -13,6 +13,7 @@ import { connectionOutcome, RECONNECT_GRACE_MS } from "../model/remoteConnection
 import {
   classifyRemoteError,
   isConnectionFailure,
+  isConnectionOrConnectingError,
   remoteErrorText,
   type RemoteFailure,
 } from "../model/remoteFailure";
@@ -142,8 +143,8 @@ export function RemoteConnectionNotice({
 const REMOTE_LINK =
   /RPC_|Host|Machine|machine|SSH|OpenSSH|Connect this project|Connection changed|os error 10(053|054|060)/;
 const isCentralConnectionError = (error: unknown) => {
+  if (!isConnectionOrConnectingError(error)) return false;
   const failure = classifyRemoteError(error);
-  if (!isConnectionFailure(failure)) return false;
   return failure.kind !== "unreachable" || REMOTE_LINK.test(remoteErrorText(error));
 };
 let visibleNotices = 0;

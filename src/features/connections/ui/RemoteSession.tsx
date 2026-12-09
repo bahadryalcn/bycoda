@@ -310,10 +310,11 @@ import {
   TIMEOUTS_BEFORE_UNREACHABLE,
 } from "../model/remoteHealth";
 import { useRemoteConnection } from "../model/useRemoteConnection";
+import { useEnvironmentAvailability } from "../model/machineAvailability";
 import {
   classifyRemoteError,
   describeRemoteError,
-  isConnectionFailure,
+  isConnectionOrConnectingError,
   isTransientTransportError,
   presentRemoteError,
   remoteErrorText,
@@ -380,6 +381,7 @@ export type RemoteSessionOverrides = Partial<SessionPaneProps> & {
     agentText?: boolean;
   };
   remoteSessionLoading: boolean;
+  remoteSessionUnavailable?: ReactNode;
   remoteSessionStarted: boolean;
   remoteSessionRetargetBlocked?: boolean;
   managedWorkspaceCreationReady: boolean;
@@ -662,9 +664,16 @@ function ConnectedRemoteSession({
       ).catch(console.warn);
   }, [ownership, online, machine.id, machine.environmentId]);
   const connection = useRemoteConnection(owner?.environmentId ?? project.key);
+  const machineAvailability = useEnvironmentAvailability(
+    isLocalSyncMachine(machine) ? undefined : machine.environmentId,
+  );
+  // A resolved machine is readable until its connection is known down or disabled.
+  const machineReadable =
+    machineAvailability.available || machineAvailability.reason === "not-added";
   const connectionIssueHandled =
-    connection.status !== "connected" &&
-    (connection.status !== "connecting" || connection.reconnecting);
+    !machineReadable ||
+    (connection.status !== "connected" &&
+      (connection.status !== "connecting" || connection.reconnecting));
   const [error, setError] = useState("");
   const [sessionId, setSessionId] = useState(() =>
     owner?.created ? owner.sessionId : remoteSessionFor(shell.id),
@@ -1132,6 +1141,13 @@ function ConnectedRemoteSession({
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Owns the Host session stream subscription, polling timers and transcript sync while mounted.
   useEffect(() => {
+    if (!machineReadable) {
+      const currentData = remoteDataStateRef.current;
+      if (currentData.phase === "loading" || currentData.phase === "refreshing") {
+        publishRemoteDataState({ phase: "stale", updatedAt: currentData.updatedAt });
+      }
+      return;
+    }
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let contentRetryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1662,6 +1678,7 @@ function ConnectedRemoteSession({
     sessionId,
     refresh,
     onSnapshot,
+    machineReadable,
   ]);
 
   // When the machine comes back, the poll starts again at once instead of
@@ -5167,13 +5184,18 @@ function ConnectedRemoteSession({
 
   // A transport failure has one recovery owner above the conversation. Keep
   // independent queue/storage and command failures actionable in their own notice.
+  const noticeRawError = !notice
+    ? undefined
+    : catalogProblem && notice.detail === catalogProblem
+      ? catalogFailure
+      : notice.detail || notice.text;
   const noticeHandledByConnection =
     connectionIssueHandled &&
     !pendingNeedsConfirmation &&
     !!notice &&
     // A task's result or question holds the owner's words, which can look like such a failure.
     !("choices" in notice && (!!notice.choices?.length || notice.tone !== "warning")) &&
-    isConnectionFailure(classifyRemoteError(notice.detail || notice.text));
+    isConnectionOrConnectingError(noticeRawError);
 
   const selectWorktree = async (tree: Worktree) => {
     const parsed = owner
@@ -6019,7 +6041,11 @@ function ConnectedRemoteSession({
       steer: remoteCanSteer,
       agentText: descriptor && takesAgentText(descriptor.capabilities),
     },
-    remoteSessionLoading: !!sessionId && !hostSession && !session.blocks.length,
+    remoteSessionLoading: !!sessionId && !hostSession && !session.blocks.length && machineReadable,
+    remoteSessionUnavailable:
+      !!sessionId && !hostSession && !session.blocks.length && !machineReadable ? (
+        <MachineUnavailable cwd={project.key} size={compactPresentation ? "panel" : "page"} />
+      ) : undefined,
     remoteSessionStarted: !!sessionId,
     remoteSessionRetargetBlocked: !!pending || sending || startingActive || sendActive,
     remoteLifecycleTarget:
