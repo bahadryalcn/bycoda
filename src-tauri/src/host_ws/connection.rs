@@ -1032,7 +1032,16 @@ impl SubscriptionWork {
                         self.waiters.insert(member, request);
                         effects
                     }
-                    Err(_) => {
+                    Err(reason) => {
+                        let (groups, members) = self.union.counts();
+                        log::warn!(
+                            "host subscription open rejected consumer={} subscription={} reason={} groups={} members={}",
+                            member.owner,
+                            member.logical_id,
+                            reason,
+                            groups,
+                            members,
+                        );
                         shared.remove_resume(&member);
                         settle(
                             request,

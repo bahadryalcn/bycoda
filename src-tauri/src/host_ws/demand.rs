@@ -158,6 +158,9 @@ impl DemandUnion {
     pub fn knows_wire(&self, wire: &str) -> bool {
         self.wire_keys.contains_key(wire)
     }
+    pub fn counts(&self) -> (usize, usize) {
+        (self.demands.len(), self.members.len())
+    }
     pub fn next_cohort_deadline(&self) -> Option<Instant> {
         self.demands
             .values()

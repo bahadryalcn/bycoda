@@ -28,6 +28,7 @@ const listed: RemoteRailSession[] = ["known", "mine"].map((id) => ({
 }));
 
 const railProjects = vi.hoisted(() => ({
+  calls: 0,
   last: [] as readonly string[],
   local: [] as readonly string[],
   projectless: false,
@@ -35,8 +36,8 @@ const railProjects = vi.hoisted(() => ({
 vi.mock("../../../features/connections/model/connections", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../features/connections/model/connections")>()),
   useRemoteRailSessions: (projects: readonly string[], includeProjectless = false) => {
-    // The second call lists this computer's own folders; its list always ends with "~".
-    if (projects.at(-1) === "~") {
+    // useRemoteRailProjects calls useRemoteRailSessions twice per render: remote first, local second.
+    if (railProjects.calls++ % 2 === 1) {
       railProjects.local = projects;
       return { sessions: [], freshProjects: [] };
     }
@@ -47,11 +48,16 @@ vi.mock("../../../features/connections/model/connections", async (importOriginal
 }));
 
 afterEach(() => {
+  railProjects.calls = 0;
   resetRemoteCreateIntentsForTests();
   localStorage.clear();
 });
 
-async function mount(sessions: Session[], visibleRecents = [{ path: project }]) {
+async function mount(
+  sessions: Session[],
+  visibleRecents = [{ path: project }],
+  includeRail?: boolean,
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let current!: RemoteRailProjects;
   function Harness() {
@@ -60,6 +66,7 @@ async function mount(sessions: Session[], visibleRecents = [{ path: project }]) 
       sessionRecovery: null,
       lockSnapshot: { lockedGroupIds: new Set(), lockedProjectKeys: new Set() },
       sessions,
+      includeRail,
     });
     return null;
   }
@@ -108,5 +115,17 @@ it("keeps the session a shell is creating off the rail until the create ends", a
     endRemoteCreate(shell.id, intent);
   });
   expect(view.result().unopenedRemote.map(({ session }) => session.id)).toEqual(["known"]);
+  await view.unmount();
+});
+
+it("skips rail projects and projectless lists when includeRail is false (detached window)", async () => {
+  const view = await mount(
+    [newSession("claude", "C:/open-only")],
+    [{ path: project }, { path: "C:/rail-only-1" }, { path: "C:/rail-only-2" }],
+    false,
+  );
+  expect(railProjects.last).toEqual([]);
+  expect(railProjects.local).toEqual(["C:/open-only"]);
+  expect(railProjects.projectless).toBe(false);
   await view.unmount();
 });

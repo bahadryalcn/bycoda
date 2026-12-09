@@ -1407,3 +1407,41 @@ it("keeps the plain project snapshot stream on a host without project deltas", a
   expect(open).not.toMatchObject({ target: { delta: true } });
   stop();
 });
+
+it("isolates RPC_WS_SUBSCRIPTION to the refused stream without detaching the route", async () => {
+  const { port, emit, calls } = nativeFixture("ws-subscription-refused");
+  const baseRequest = port.request.getMockImplementation()!;
+  port.request.mockImplementation(async (method, params) => {
+    if (
+      method === "subscriptions.open" &&
+      (params as { target?: { kind?: string } })?.target?.kind === "session"
+    ) {
+      throw Object.assign(
+        new Error(
+          "RPC_WS_SUBSCRIPTION: Subscription identity, ownership or capacity is unavailable",
+        ),
+        { code: "RPC_WS_SUBSCRIPTION" },
+      );
+    }
+    return baseRequest(method, params);
+  });
+  const errors = vi.fn();
+  const stop = subscribeRemoteMachineChannel(
+    "ws-subscription-refused",
+    {
+      inlineSync: true,
+      projects: [{ projectId: "p" }],
+      sessions: [{ sessionId: "s", revision: 4 }],
+    },
+    vi.fn(),
+    errors,
+  );
+  await flushNative();
+  expect(errors).toHaveBeenCalledOnce();
+  expect(errors.mock.calls[0]![0]).toBeInstanceOf(MachineChannelStreamError);
+  expect(port.detach).not.toHaveBeenCalled();
+  emit("project", "p", { etag: "e", sessions: [] });
+  await flushNative();
+  expect(calls("subscriptions.ack").length).toBeGreaterThan(0);
+  stop();
+});

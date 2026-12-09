@@ -23,6 +23,8 @@ export interface RemoteRailProjectsDeps {
   sessionRecovery: SessionRecovery | null;
   lockSnapshot: ReturnType<typeof useLockSnapshot>;
   sessions: Session[];
+  /** Detached session and tool windows have no project rail and only track their own open tabs. */
+  includeRail?: boolean;
 }
 
 export interface RemoteRailProjects {
@@ -42,6 +44,7 @@ export function useRemoteRailProjects({
   sessionRecovery,
   lockSnapshot,
   sessions,
+  includeRail = true,
 }: RemoteRailProjectsDeps): RemoteRailProjects {
   // Projects of open remote tabs are listed too, even when off the rail: a hidden tab takes
   // its state from this list, so its finished or asking turn shows without opening it.
@@ -57,16 +60,18 @@ export function useRemoteRailProjects({
     [sessions],
   );
   const remoteRailProjects = useMemo(() => {
-    const projects = [
-      ...new Set(
-        [
-          ...visibleRecents.map((project) => project.path),
-          ...(sessionRecovery?.workspace.sessions
-            .filter((stub) => !isProjectLockedIn(lockSnapshot, stub.cwd))
-            .map((stub) => stub.cwd) ?? []),
-        ].filter(isRemoteProjectPath),
-      ),
-    ];
+    const projects = includeRail
+      ? [
+          ...new Set(
+            [
+              ...visibleRecents.map((project) => project.path),
+              ...(sessionRecovery?.workspace.sessions
+                .filter((stub) => !isProjectLockedIn(lockSnapshot, stub.cwd))
+                .map((stub) => stub.cwd) ?? []),
+            ].filter(isRemoteProjectPath),
+          ),
+        ]
+      : [];
     // One list per project: an open tab's project already on the rail is not listed twice.
     const keys = new Set(projects.map(pathKey));
     for (const project of openRemoteProjects ? openRemoteProjects.split("\n") : [])
@@ -75,10 +80,10 @@ export function useRemoteRailProjects({
         projects.push(project);
       }
     return projects;
-  }, [visibleRecents, sessionRecovery, lockSnapshot, openRemoteProjects]);
-  // Chats without a project are always listed: one can ask while any other chat is open.
+  }, [includeRail, visibleRecents, sessionRecovery, lockSnapshot, openRemoteProjects]);
+  // Chats without a project are always listed on the rail: one can ask while any other chat is open.
   const { sessions: listedRemoteSessions, freshProjects: freshRemoteProjects } =
-    useRemoteRailSessions(remoteRailProjects, true);
+    useRemoteRailSessions(remoteRailProjects, includeRail);
   // This computer's Host answers the same list reads. A chat started from a phone, or whose tab
   // is hidden, asleep or closed, is known here only from its list.
   const openLocalProjects = useMemo(
@@ -92,12 +97,12 @@ export function useRemoteRailProjects({
   const localProjects = useMemo(() => {
     const byKey = new Map<string, string>();
     for (const cwd of [
-      ...visibleRecents.map((project) => project.path),
+      ...(includeRail ? visibleRecents.map((project) => project.path) : []),
       ...openLocalProjects.split("\n"),
     ])
       if (isLocalProjectCwd(cwd) && !byKey.has(pathKey(cwd))) byKey.set(pathKey(cwd), cwd);
-    return [...byKey.values(), "~"];
-  }, [visibleRecents, openLocalProjects]);
+    return includeRail ? [...byKey.values(), "~"] : [...byKey.values()];
+  }, [includeRail, visibleRecents, openLocalProjects]);
   const { sessions: listedLocalSessions } = useRemoteRailSessions(localProjects);
   // Bindings and create intents live outside React state: re-derive when they change.
   const [bindingRevision, setBindingRevision] = useState(0);
