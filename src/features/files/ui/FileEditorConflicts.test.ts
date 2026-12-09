@@ -172,6 +172,11 @@ describe("merge conflicts and blame in the file editor", () => {
     expect(container.querySelector(".conflict-pane-ours")?.textContent).toContain("HEAD");
     expect(container.querySelector(".conflict-pane-theirs")?.textContent).toContain("feature");
     expect(container.querySelectorAll(".conflict-source-change").length).toBeGreaterThan(0);
+    // Conflict controls join the single FileEditor header bar rather than stacking a second toolbar.
+    expect(container.querySelector(".conflict-toolbar")).toBeNull();
+    expect(container.querySelector('button[aria-label="Save"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Find in this pane"]')).toBeNull();
+    expect(container.querySelector("header")?.textContent).toContain("Save and stage");
   });
 
   it("keeps the result, undo history and source versions when switching layouts", async () => {
