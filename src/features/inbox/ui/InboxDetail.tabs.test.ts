@@ -2,9 +2,16 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { InboxDetail } from "./InboxDetail";
+import { InboxDetail as RawInboxDetail } from "./InboxDetail";
 import type { InboxItem } from "../model/githubTasks";
+import { withQueryClient } from "../../../../tests/browser/support/queryTest";
 
+const mocks = vi.hoisted(() => ({
+  pullRequest: null as null | {
+    cwd: string;
+    ref: { host: "github.com"; repo: string; number: number };
+  },
+}));
 vi.mock("./useInboxDetailData", () => ({
   useInboxDetailData: () => ({
     isPr: true,
@@ -15,7 +22,13 @@ vi.mock("./useInboxDetailData", () => ({
     prDiff: null,
     thread: null,
     setThread: vi.fn(),
+    pullRequest: mocks.pullRequest,
   }),
+}));
+// The Host's pull request detail never answers here; the tabs do not wait for it.
+vi.mock("../../connections/public/hostFeatureClient", () => ({
+  hostFeatureRequest: () => new Promise(() => {}),
+  featureHost: () => new Promise(() => {}),
 }));
 vi.mock("../hooks/useGithubPrChecks", () => ({
   useGithubPrChecks: () => ({
@@ -32,14 +45,18 @@ vi.mock("./InboxPrChecks", async (original) => ({
   ...(await original<object>()),
   InboxPrChecks: () => createElement("div", null, "Checks content"),
 }));
+
+const InboxDetail = withQueryClient(RawInboxDetail);
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
   container?.remove();
+  mocks.pullRequest = null;
   vi.unstubAllGlobals();
 });
-it("navigates Summary, Code and Checks with roving focus and a labelled tabpanel", async () => {
+
+async function renderTabs() {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -68,8 +85,11 @@ it("navigates Summary, Code and Checks with roving focus and a labelled tabpanel
       }),
     ),
   );
-  const tabs = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-  expect(tabs).toHaveLength(3);
+  return [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+}
+
+async function expectRovingFocus(tabs: HTMLButtonElement[]) {
+  const last = tabs.length - 1;
   tabs[0].focus();
   const press = async (key: string, index: number) => {
     await act(async () =>
@@ -85,10 +105,23 @@ it("navigates Summary, Code and Checks with roving focus and a labelled tabpanel
     expect(panel.getAttribute("role")).toBe("tabpanel");
     expect(panel.getAttribute("aria-labelledby")).toBe(current.id);
   };
-  await press("ArrowRight", 1);
-  await press("ArrowRight", 2);
+  for (let index = 1; index <= last; index += 1) await press("ArrowRight", index);
   await press("ArrowRight", 0);
-  await press("ArrowLeft", 2);
+  await press("ArrowLeft", last);
   await press("Home", 0);
-  await press("End", 2);
+  await press("End", last);
+}
+
+it("navigates a read-only pull request's Summary, Code and Checks with roving focus", async () => {
+  const tabs = await renderTabs();
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["Summary", "Code", expect.any(String)]);
+  expect(tabs[2].getAttribute("aria-label")).toMatch(/^Checks/);
+  await expectRovingFocus(tabs);
+});
+
+it("navigates a Host pull request's Summary, Guide, Timeline and Code with roving focus", async () => {
+  mocks.pullRequest = { cwd: "/repo", ref: { host: "github.com", repo: "org/repo", number: 1 } };
+  const tabs = await renderTabs();
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["Summary", "Guide", "Timeline", "Code"]);
+  await expectRovingFocus(tabs);
 });

@@ -48,7 +48,8 @@ export class ConversationWorkspaceTools {
       projectId: string,
       principal: RuntimeLogSubjectPrincipal,
     ) => Promise<unknown[]>,
-    private readonly approveInboxWrite: (
+    /** Native owner approval of one inbox-shaped write; pull request tools reuse it. */
+    readonly approveInboxWrite: (
       operation: Record<string, unknown>,
       cwd: string,
       principal: RuntimeLogPrincipal,

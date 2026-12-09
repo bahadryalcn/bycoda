@@ -11,9 +11,12 @@ import {
   type PullRequestsResult,
 } from "../../../shared/model/host-contracts/pull-requests";
 
+/** `Omit` per union member, so a method whose params are a union keeps each shape's own keys. */
+type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
 /** Params without `projectId`: the client resolves the project from the checkout. */
 export type PullRequestParams<M extends PullRequestsMethod> = M extends PullRequestsMethod
-  ? Omit<PullRequestsParams<M>, "projectId">
+  ? OmitEach<PullRequestsParams<M>, "projectId">
   : never;
 
 /**

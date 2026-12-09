@@ -19,7 +19,7 @@ import {
   type PullRequestSnapshot,
   type ReactionContent,
 } from "../../../src/shared/model/host-contracts/pull-requests";
-import type { CheckLog, PullRequestFingerprint } from "../provider";
+import type { CheckLog, PullRequestFingerprint, PullRequestListItem } from "../provider";
 import { isRepositoryName, pullRequestUrl } from "../pull-request-ref";
 
 /**
@@ -300,6 +300,39 @@ export function parseSnapshot(
       inMergeQueue: pr.mergeQueueEntry ? true : undefined,
     },
   );
+}
+
+/** A GraphQL `search` connection of pull requests → list rows (other node types dropped). */
+export function parseSearch(search: unknown): {
+  items: PullRequestListItem[];
+  total: number;
+  nextCursor?: string;
+} {
+  const connection = obj(search);
+  const items: PullRequestListItem[] = [];
+  for (const entry of list(connection.nodes)) {
+    const node = obj(entry);
+    const repo = str(obj(node.repository).nameWithOwner);
+    const number = positive(node.number);
+    if (!number || !isRepositoryName(repo)) continue;
+    const ref: PullRequestRef = { host: "github.com", repo, number };
+    const author = opt(obj(node.author).login, 100);
+    items.push({
+      ref,
+      url: url(node.url) ?? pullRequestUrl(ref),
+      title: clip(node.title, 1_000),
+      state: pick(STATES, node.state) ?? "open",
+      isDraft: node.isDraft === true,
+      ...(author ? { author } : {}),
+      headBranch: clip(node.headRefName, 500),
+      baseBranch: clip(node.baseRefName, 500),
+      updatedAt: clip(node.updatedAt, 64),
+      reviewDecision: pick(DECISIONS, node.reviewDecision) ?? null,
+    });
+  }
+  const page = obj(connection.pageInfo);
+  const cursor = page.hasNextPage === true ? opt(page.endCursor, 500) : undefined;
+  return { items, total: int(connection.issueCount), ...(cursor ? { nextCursor: cursor } : {}) };
 }
 
 const REVIEW_STATES = {

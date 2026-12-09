@@ -491,6 +491,74 @@ describe("the one poll", () => {
   });
 });
 
+describe("pull request creation from a session", () => {
+  const git = (remotes: { origin?: string; upstream?: string }, base: string | null = "main") =>
+    ({
+      branch: async () => "feature",
+      githubRemotes: async () => remotes,
+      defaultBranch: vi.fn(async () => base),
+      hasCommits: async () => false,
+      fullDiff: async () => "",
+    }) satisfies PullRequestGit;
+
+  it("targets the origin repository and its default branch", async () => {
+    const s = setup({ git: git({ origin: "acme/app" }) });
+    expect(await s.service.createTarget("p1", "s1", {})).toEqual({
+      checkout: "/repo",
+      branch: "feature",
+      repo: "acme/app",
+      head: "feature",
+      base: "main",
+    });
+    expect(await s.service.createTarget("p1", "s1", { base: "dev", head: "other" })).toMatchObject({
+      head: "other",
+      base: "dev",
+    });
+  });
+
+  it("opens a fork's pull request in upstream, headed by the fork owner", async () => {
+    const fork = git({ origin: "me/app", upstream: "acme/app" });
+    const s = setup({ git: fork });
+    expect(await s.service.createTarget("p1", "s1", {})).toMatchObject({
+      repo: "acme/app",
+      head: "me:feature",
+      base: "main",
+    });
+    expect(fork.defaultBranch).toHaveBeenCalledWith("/repo", "upstream");
+  });
+
+  it("asks for base when the remote default is unknown, and refuses a non-GitHub checkout", async () => {
+    await expect(
+      setup({ git: git({ origin: "acme/app" }, null) }).service.createTarget("p1", "s1", {}),
+    ).rejects.toThrow(/pass base/);
+    await expect(setup({ git: git({}) }).service.createTarget("p1", "s1", {})).rejects.toThrow(
+      /no github.com remote/,
+    );
+  });
+
+  it("links the created pull request to the session as created", async () => {
+    const s = setup();
+    s.details.set(9, detail(9));
+    const createPullRequest = vi.fn(async () => ({
+      ref: ref(9),
+      url: "https://github.com/acme/app/pull/9",
+      labelError: "PULL_REQUEST_FORBIDDEN: labels",
+    }));
+    Object.assign(s.provider, { createPullRequest });
+    const input = {
+      repo: "acme/app",
+      title: "T",
+      body: "",
+      base: "main",
+      head: "feature",
+    };
+    const created = await s.service.create("p1", "s1", input);
+    expect(createPullRequest).toHaveBeenCalledWith(input, { mode: "interactive" });
+    expect(created.link).toMatchObject({ source: "created", ref: ref(9) });
+    expect(created.labelError).toContain("labels");
+  });
+});
+
 describe("snapshotOf", () => {
   it("keeps only snapshot fields", () => {
     const snapshot: PullRequestSnapshot = snapshotOf(detail(1));

@@ -314,6 +314,22 @@ query BranchPullRequest($owner: String!, $name: String!, $branch: String!) {
   }
 }`;
 
+/** A page of a pull request search (`$q` names the repository and `is:pr`). */
+export const SEARCH_PULL_REQUESTS = `
+query SearchPullRequests($q: String!, $first: Int!, $after: String) {
+  search(query: $q, type: ISSUE, first: $first, after: $after) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on PullRequest {
+        number title url state isDraft updatedAt headRefName baseRefName reviewDecision
+        author { login }
+        repository { nameWithOwner }
+      }
+    }
+  }
+}`;
+
 /** Node id and current head, read before a head-bound or node-addressed write. */
 export const PULL_REQUEST_HEAD = `
 query PullRequestHead($owner: String!, $name: String!, $number: Int!) {

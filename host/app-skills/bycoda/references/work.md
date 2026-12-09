@@ -38,11 +38,23 @@
   goal, never `epics.create`. If `/goal` appears anywhere except the start of the
   message, create no task, Epic or plan: do the work in this session and tell the owner
   native `/goal` only takes effect as the first word of a message.
-- Pull requests: `pullRequests.watch` (by `number`, `url`, or the session branch's PR)
-  wakes this session with a message when checks finish, a review or comment arrives,
-  a new commit's checks finish, or the PR is merged or closed. End your turn after
-  watching instead of polling. `pullRequests.watches` lists them; `pullRequests.unwatch`
-  removes one.
+- Pull requests (GitHub): every tool takes `number`, `url`, or neither for the session
+  branch's PR.
+  - Read: `pullRequests.list`, `pullRequests.read` (`include` body, checks, threads,
+    comments, diff; its `headSha` is the `expectedHeadSha` for review and merge),
+    `pullRequests.checks.logs` (a check's log tail; default the first failed check).
+  - Write: `pullRequests.create` (pushes the branch, then opens and links the PR),
+    `pullRequests.update`, `pullRequests.respond` (comment, thread reply, resolve),
+    `pullRequests.review`, `pullRequests.merge`, `pullRequests.checks.rerun`,
+    `pullRequests.link` / `unlink`. Approving and merging ask the owner unless Full
+    access covers them; after a new push they fail with `PULL_REQUEST_HEAD_MOVED`, so
+    read again.
+  - `pullRequests.watch` wakes this session with one message when checks fail, pass or
+    finish, a review or comment arrives, the branch conflicts or falls behind, or the PR
+    is merged or closed (your own merge sends nothing). End your turn after watching
+    instead of polling. `pullRequests.watches` / `pullRequests.linked` list them;
+    `pullRequests.unwatch` stops one. Delegated sessions cannot watch or merge: report
+    the PR URL to the parent.
 - Project credentials live in the owner's secure storage. The owner enters credentials in a secure card. Conversations show only credential references.
 
 ## Crews

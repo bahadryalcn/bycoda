@@ -74,14 +74,33 @@ describe("pull request tool input", () => {
 });
 
 describe("pull request tools", () => {
-  it("registers the four tools, two of them reads", () => {
+  it("registers every pull request tool, five of them reads, each described", () => {
     expect(Object.keys(PULL_REQUEST_TOOLS)).toEqual([
       "pullRequests.watch",
       "pullRequests.unwatch",
       "pullRequests.watches",
       "pullRequests.linked",
+      "pullRequests.list",
+      "pullRequests.read",
+      "pullRequests.checks.logs",
+      "pullRequests.link",
+      "pullRequests.unlink",
+      "pullRequests.checks.rerun",
+      "pullRequests.create",
+      "pullRequests.update",
+      "pullRequests.respond",
+      "pullRequests.review",
+      "pullRequests.merge",
     ]);
-    expect(PULL_REQUEST_READ_TOOLS).toEqual(["pullRequests.watches", "pullRequests.linked"]);
+    expect(PULL_REQUEST_READ_TOOLS).toEqual([
+      "pullRequests.watches",
+      "pullRequests.linked",
+      "pullRequests.list",
+      "pullRequests.read",
+      "pullRequests.checks.logs",
+    ]);
+    for (const action of Object.keys(PULL_REQUEST_TOOLS))
+      expect(describePullRequestTool(action), action).toBeTruthy();
     expect(isPullRequestTool("pullRequests.linked")).toBe(true);
     expect(isPullRequestTool("epics.create")).toBe(false);
     expect(describePullRequestTool("pullRequests.watch")).toContain("until");

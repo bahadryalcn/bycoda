@@ -33,7 +33,15 @@ import { failureFields } from "../diagnostics/failure-fields";
 import { createLogger } from "../diagnostics/logger";
 import { measure } from "../diagnostics/perf-metrics";
 import { capPatch } from "./github/github-parse";
-import type { CheckLog, ProviderCallOptions, PullRequestProvider, RefError } from "./provider";
+import type {
+  CheckLog,
+  CreatePullRequestInput,
+  ListPullRequestsInput,
+  ProviderCallOptions,
+  PullRequestListItem,
+  PullRequestProvider,
+  RefError,
+} from "./provider";
 import type { PullRequestGit } from "./pull-request-git";
 import {
   PullRequestLinks,
@@ -693,6 +701,83 @@ export class PullRequestService {
       ["snapshot", "detail", "activity"],
     );
     return result;
+  }
+
+  /** Changes a pull request's title and/or body. */
+  async edit(
+    projectId: string,
+    ref: PullRequestRef,
+    input: { title?: string; body?: string },
+  ): Promise<void> {
+    await this.provider.editPullRequest(checkedRef(ref), input, INTERACTIVE);
+    await this.mutated(projectId, ref, "mutation", ["snapshot", "detail"], ["snapshot", "detail"]);
+  }
+
+  /** A page of the project repository's pull requests (`upstream` before `origin`). */
+  async list(
+    projectId: string,
+    input: Omit<ListPullRequestsInput, "repo">,
+  ): Promise<{ repo: string; items: PullRequestListItem[]; total: number; nextCursor?: string }> {
+    const { cwd } = await this.projects.project(projectId);
+    const remotes = this.git ? await this.git.githubRemotes(cwd) : {};
+    const repo = remotes.upstream ?? remotes.origin;
+    if (!repo) throw new Error("This project has no github.com remote.");
+    return { repo, ...(await this.provider.listPullRequests({ ...input, repo }, INTERACTIVE)) };
+  }
+
+  /**
+   * Where a pull request from the session's checkout goes: the repository (`upstream` when it is
+   * a fork's parent), the head (`owner:branch` for a fork) and the base (`base`, else the
+   * remote's default branch).
+   */
+  async createTarget(
+    projectId: string,
+    sessionId: string,
+    input: { base?: string; head?: string },
+  ): Promise<{
+    checkout: string;
+    branch: string | null;
+    repo: string;
+    head: string;
+    base: string;
+  }> {
+    const session = await this.assertSession(projectId, sessionId);
+    const git = this.git;
+    if (!git) throw pullRequestError("UNSUPPORTED", "This Host cannot read Git checkouts.");
+    const project = await this.projects.project(projectId);
+    const checkout = await this.projects.resolveWorktree(
+      project.cwd,
+      sessionWorkCwd(session.session),
+    );
+    const [branch, { origin, upstream }] = await Promise.all([
+      git.branch(checkout),
+      git.githubRemotes(checkout),
+    ]);
+    const fork = !!upstream && upstream.toLowerCase() !== origin?.toLowerCase();
+    const repo = fork ? upstream : origin;
+    if (!repo) throw new Error("This checkout has no github.com remote.");
+    const headBranch = input.head ?? branch;
+    if (!headBranch) throw new Error("HEAD is detached: check out a branch or pass head.");
+    const head =
+      fork && origin && !headBranch.includes(":")
+        ? `${origin.split("/")[0]}:${headBranch}`
+        : headBranch;
+    const base =
+      input.base ?? (await git.defaultBranch?.(checkout, fork ? "upstream" : "origin")) ?? null;
+    if (!base) throw new Error(`The default branch of ${repo} is unknown here; pass base.`);
+    return { checkout, branch, repo, head, base };
+  }
+
+  /** Opens a pull request and links it to the session that asked (`source: "created"`). */
+  async create(
+    projectId: string,
+    sessionId: string,
+    input: CreatePullRequestInput,
+  ): Promise<{ link: SessionPullRequestLink; labelError?: string }> {
+    await this.assertSession(projectId, sessionId);
+    const created = await this.provider.createPullRequest(input, INTERACTIVE);
+    const { link } = await this.linkSet(projectId, sessionId, created.ref, "created");
+    return { link, ...(created.labelError ? { labelError: created.labelError } : {}) };
   }
 
   // --- Links and watches ------------------------------------------------------------------

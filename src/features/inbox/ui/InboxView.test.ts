@@ -11,6 +11,7 @@ import { pullRequestKeys } from "../../pull-requests/public/panel";
 import type { LinkedWorkItem } from "../../sessions/model/session";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
+import { fixturePullRequestDetail } from "../../../../tests/browser/support/pullRequestHost";
 import {
   InboxDetail as RawInboxDetail,
   inboxStatusMark,
@@ -57,6 +58,50 @@ function renderDetail(inboxItem: InboxItem, relatedSessions: SessionSummary[] = 
       onDiscuss: () => {},
       onStart: () => {},
     }),
+  );
+}
+
+/** A GitHub pull request whose detail the Host already answered (seeded into the query cache). */
+function renderHostDetail(
+  input: Partial<Parameters<typeof fixturePullRequestDetail>[0]>,
+  mode: "inbox" | "panel" = "inbox",
+  viewer: { canMerge?: boolean } = {},
+) {
+  const client = createAppQueryClient();
+  const ref = { host: "github.com", repo: "acme/web", number: 157 } as const;
+  const detail = fixturePullRequestDetail({
+    repo: "acme/web",
+    number: 157,
+    title: "Ship the new inbox",
+    headSha: "a".repeat(40),
+    headBranch: "feature/inbox-branch-copy",
+    ...input,
+  });
+  client.setQueryData(pullRequestKeys.part("/tmp/web", "detail", ref), {
+    ...detail,
+    viewer: { ...detail.viewer, canMerge: !!viewer.canMerge, canUpdate: !!viewer.canMerge },
+    capabilities: {
+      ...detail.capabilities,
+      merge: true,
+      draft: true,
+      close: true,
+    },
+  });
+  return renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(RawInboxDetail, {
+        item: item({ kind: "pr", repo: "acme/web", number: 157 }),
+        cwd: "/tmp/web",
+        projects: [],
+        revision: 0,
+        relatedSessions: [],
+        mode,
+        onDiscuss: () => {},
+        onStart: () => {},
+      }),
+    ),
   );
 }
 
@@ -129,7 +174,7 @@ describe("InboxDetail layout", () => {
 
   it("shows only the last update in the detail meta line", () => {
     const markup = renderDetail({
-      ...item({ kind: "pr" }),
+      ...item({ kind: "pr", projectPath: "" }),
       createdAt: "2026-09-01T08:00:00Z",
     });
     expect(markup).not.toContain("Created ");
@@ -173,19 +218,29 @@ describe("InboxDetail layout", () => {
     expect(header).toContain("Code");
   });
 
-  it("adds a Checks tab to GitHub pull requests while Summary stays initial", () => {
-    const markup = renderDetail(item({ kind: "pr", state: "open" }));
+  it("folds a GitHub pull request's checks into Summary with a pill at the tab row end", () => {
+    const markup = renderHostDetail({
+      checks: [
+        { name: "build", status: "success" },
+        { name: "web-tests", status: "running" },
+      ],
+    });
     const headerIndex = markup.indexOf("data-inbox-detail-header");
     const scrollIndex = markup.indexOf("data-inbox-detail-scroll");
     const header = markup.slice(headerIndex, scrollIndex);
+    const tabs = [...header.matchAll(/data-tab-part="label">([^<]*)</g)].map((match) => match[1]);
 
-    expect(header).toContain('aria-label="Checks: Loading checks"');
-    expect(header).not.toContain('title="Checks: Loading checks"');
-    expect(header).toContain(">Checks<");
-    // Summary is the first selected tab; loading never steals the selection.
-    const summarySelected = markup.indexOf('aria-selected="true"');
-    expect(summarySelected).toBeGreaterThan(-1);
-    expect(summarySelected).toBeLessThan(markup.indexOf('aria-label="Checks: Loading checks"'));
+    expect(tabs).toEqual(["Summary", "Guide", "Timeline", "Code"]);
+    expect(header).not.toContain('aria-label="Checks:');
+    expect(header).toContain('aria-label="1 of 2 checks running"');
+    expect(header).toContain("1 of 2 running");
+    // Summary is the first selected tab and holds the checks.
+    const selected = header.indexOf('aria-selected="true"');
+    expect(selected).toBeGreaterThan(-1);
+    expect(selected).toBeLessThan(header.indexOf(">Summary<"));
+    expect(header.indexOf('aria-selected="true"', selected + 1)).toBe(-1);
+    expect(markup.slice(scrollIndex)).toContain("data-pr-summary-checks");
+    expect(markup.slice(scrollIndex)).toContain("web-tests");
   });
 
   it("hides Issue checks and shows GitLab and Azure PR checks", () => {
@@ -199,43 +254,35 @@ describe("InboxDetail layout", () => {
     }
   });
 
-  it("shows the Checks tab for linked pull requests in panel mode", () => {
-    const markup = renderToStaticMarkup(
-      createElement(InboxDetail, {
-        item: item({ kind: "pr", state: "open" }),
-        cwd: "/tmp/web",
-        projects: [],
-        revision: 0,
-        mode: "panel",
-        relatedSessions: [],
-      }),
-    );
-    expect(markup).toContain('aria-label="Checks: Loading checks"');
+  it("keeps the checks in the Summary of linked pull requests in panel mode", () => {
+    const markup = renderHostDetail({ checks: [{ name: "build", status: "success" }] }, "panel");
+    expect(markup).not.toContain('aria-label="Checks:');
+    expect(markup).toContain('aria-label="1 of 1 checks passed"');
+    expect(markup).toContain("data-pr-summary-checks");
   });
 
-  it("offers GitHub-style actions for an open pull request", () => {
-    const markup = renderDetail(item({ kind: "pr", state: "open" }));
+  it("offers one merge control for an open pull request", () => {
+    const markup = renderHostDetail({}, "inbox", { canMerge: true });
 
+    expect(markup).toContain('data-pr-merge-control="merge"');
     expect(markup).toContain("Merge pull request");
-    expect(markup).toContain('aria-label="Merge options"');
-    expect(markup).toContain('aria-label="More pull request actions"');
-    expect(markup).not.toContain("Close pull request");
+    expect(markup).toContain('aria-label="Pull request actions"');
+    expect(markup).not.toContain('aria-label="Merge options"');
   });
 
-  it("adapts pull request actions to draft and closed states", () => {
-    const draft = renderDetail(item({ kind: "pr", state: "open", draft: true }));
+  it("adapts the merge control to draft, closed and merged pull requests", () => {
+    const draft = renderHostDetail({ isDraft: true }, "inbox", { canMerge: true });
+    expect(draft).toContain('data-pr-merge-control="ready"');
     expect(draft).toContain("Ready for review");
-    expect(draft).toContain('aria-label="Close pull request"');
-    expect(draft).not.toContain('aria-label="More pull request actions"');
-    expect(draft).not.toContain('aria-label="Merge options"');
 
-    const closed = renderDetail(item({ kind: "pr", state: "closed" }));
+    const closed = renderHostDetail({ state: "closed" }, "inbox", { canMerge: true });
+    expect(closed).toContain('data-pr-merge-control="reopen"');
     expect(closed).toContain("Reopen pull request");
-    expect(closed).not.toContain('aria-label="More pull request actions"');
 
-    const merged = renderDetail(item({ kind: "pr", state: "merged" }));
+    const merged = renderHostDetail({ state: "merged" }, "inbox", { canMerge: true });
+    expect(merged).toContain('data-pr-merge-control="merged"');
     expect(merged).not.toContain("Reopen pull request");
-    expect(merged).not.toContain('aria-label="Merge options"');
+    expect(merged).not.toContain('aria-label="Pull request actions"');
   });
 
   it("does not show GitHub lifecycle actions for GitLab merge requests", () => {
@@ -248,14 +295,35 @@ describe("InboxDetail layout", () => {
       }),
     );
 
-    expect(markup).not.toContain('aria-label="Merge options"');
-    expect(markup).not.toContain('aria-label="More pull request actions"');
+    expect(markup).not.toContain('aria-label="Pull request actions"');
+    expect(markup).not.toContain("data-pr-merge-control");
+  });
+
+  it("pins a Host pull request's header and tabs above the panel scroller", () => {
+    const markup = renderHostDetail({}, "panel");
+    const headerIndex = markup.indexOf("data-inbox-detail-header");
+    const scrollIndex = markup.indexOf("data-inbox-detail-scroll");
+    const header = markup.slice(headerIndex, scrollIndex);
+
+    expect(headerIndex).toBeGreaterThan(-1);
+    expect(scrollIndex).toBeGreaterThan(headerIndex);
+    expect(header).toContain("data-pr-header");
+    expect(header).toContain("acme/web");
+    expect(header).toContain("#157");
+    expect(header).toContain('aria-label="Open on GitHub"');
+    expect(header).toContain("Ship the new inbox");
+    expect(header).toContain("main ← feature/inbox-branch-copy");
+    expect(header).toContain('aria-label="Copy command"');
+    // The close button of the linked panel sits at the top end.
+    expect(header).toContain("pe-8");
+    expect(markup.match(/data-inbox-detail-scroll/g)).toHaveLength(1);
   });
 
   it("pins the linked-item identity above the panel scroller", () => {
     const markup = renderToStaticMarkup(
       createElement(InboxDetail, {
-        item: item({ kind: "pr" }),
+        // Without a checkout the Host cannot read it: the read-only layout keeps its identity row.
+        item: item({ kind: "pr", projectPath: "" }),
         cwd: "/tmp/web",
         projects: [],
         revision: 0,
@@ -390,49 +458,18 @@ describe("InboxDetail PR branch row", () => {
     clearInboxCache();
   });
 
-  it("offers a copy action for the head branch name", () => {
+  it("offers the checkout command beside the branches", () => {
     // A GitHub pull request's detail comes from the Host's pull request service.
-    const client = createAppQueryClient();
-    client.setQueryData(
-      pullRequestKeys.part("/tmp/web", "detail", {
-        host: "github.com",
-        repo: "acme/web",
-        number: 157,
-      }),
-      {
-        headSha: "a".repeat(40),
-        body: "",
-        author: { login: "octocat" },
-        baseBranch: "main",
-        headBranch: "feature/inbox-branch-copy",
-        reviewDecision: null,
-        checkRuns: [],
-      },
-    );
-
-    const markup = renderToStaticMarkup(
-      createElement(
-        QueryClientProvider,
-        { client },
-        createElement(RawInboxDetail, {
-          item: item({ kind: "pr", repo: "acme/web", number: 157 }),
-          cwd: "/tmp/web",
-          projects: [],
-          revision: 0,
-          relatedSessions: [],
-          onDiscuss: () => {},
-          onStart: () => {},
-        }),
-      ),
-    );
+    const markup = renderHostDetail({});
 
     expect(markup).toContain("main ← feature/inbox-branch-copy");
-    expect(markup).toContain("Copy branch name");
+    expect(markup).toContain('aria-label="Copy command"');
   });
 
-  it("has nothing to copy when the PR carries no branch info", () => {
+  it("has nothing to copy before the pull request is read", () => {
     const markup = renderDetail(item({ kind: "pr", repo: "acme/web", number: 999 }));
 
+    expect(markup).not.toContain('aria-label="Copy command"');
     expect(markup).not.toContain("Copy branch name");
   });
 });

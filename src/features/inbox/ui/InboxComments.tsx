@@ -56,12 +56,31 @@ type InboxCommit = {
   url: string;
 };
 
-type InboxThread = {
+export type InboxThread = {
   comments: InboxComment[];
   /** When present, commits interleave with comments in time order. */
   commits?: InboxCommit[];
   truncated: boolean;
 };
+
+/** Conversation comments (replies included, bare review events not) and commits. */
+export function inboxThreadCounts(thread: InboxThread): { comments: number; commits: number } {
+  return {
+    comments: thread.comments.reduce(
+      (total, comment) => (isReviewEvent(comment) ? total : total + 1 + comment.replies.length),
+      0,
+    ),
+    commits: thread.commits?.length ?? 0,
+  };
+}
+
+/** The conversation without commits and bare review events, as a pull request's Summary shows it. */
+export function conversationOnly(thread: InboxThread): InboxThread {
+  return {
+    comments: thread.comments.filter((comment) => !isReviewEvent(comment)),
+    truncated: thread.truncated,
+  };
+}
 
 type ActivityEntry =
   | { kind: "comment"; at: number; comment: InboxComment }
@@ -117,6 +136,10 @@ type Props = {
   provider: InboxProvider;
   replyMode?: "thread" | "parent";
   onReply?: (target: InboxReplyTarget) => void;
+  /** False when the owner shows its own heading and counts (a pull request's tabs). */
+  header?: boolean;
+  /** Oldest first by default; `newest` reverses the list or the activity rail. */
+  order?: "oldest" | "newest";
 };
 
 export function InboxComments({
@@ -127,18 +150,20 @@ export function InboxComments({
   provider,
   replyMode,
   onReply,
+  header = true,
+  order = "oldest",
 }: Props) {
   useLocale();
   const commitCount = thread?.commits?.length ?? 0;
   if (thread && thread.comments.length === 0 && commitCount === 0 && !thread.truncated && !error) {
-    if (loading) return <CommentsPending />;
+    if (loading) return <CommentsPending framed={header} />;
     return null;
   }
   if (!thread) {
     if (error) {
       return <InboxLoadError title={t("Could not load the comments.")} error={error} />;
     }
-    if (loading) return <CommentsPending />;
+    if (loading) return <CommentsPending framed={header} />;
     return null;
   }
 
@@ -147,6 +172,9 @@ export function InboxComments({
       thread.commits && isReviewEvent(comment) ? total : total + 1 + comment.replies.length,
     0,
   );
+  const rail = timelineItems(activityTimeline(thread));
+  if (order === "newest") rail.reverse();
+  const comments = order === "newest" ? [...thread.comments].reverse() : thread.comments;
   const label =
     count === 1
       ? t("{p0} comment", { p0: formatNumber(count) })
@@ -156,27 +184,44 @@ export function InboxComments({
       ? t("{p0} commit", { p0: formatNumber(commitCount) })
       : t("{p0} commits", { p0: formatNumber(commitCount) });
 
-  return (
-    <section {...surfaceAttributes({ frame: "pane", edge: "top" }, "flex flex-col gap-3 pt-5")}>
-      <Text as="div" size="caption" tone="secondary" className="flex items-center gap-2">
-        {thread.commits ? (
-          <>
-            <SectionLabel as="h2">{t("Activity")}</SectionLabel>
-            <span>
-              {label}
-              {commitCount > 0 ? ` · ${commitLabel}` : ""}
-            </span>
-          </>
-        ) : (
-          <SectionLabel as="h2">{label}</SectionLabel>
-        )}
+  const status =
+    thread.truncated || loading ? (
+      <>
         {thread.truncated ? <span>{t("Latest comments")}</span> : null}
         {loading ? <Spinner size="xs" tone="secondary" /> : null}
-      </Text>
+      </>
+    ) : null;
+  return (
+    <section
+      {...surfaceAttributes(
+        { frame: header ? "pane" : undefined, edge: header ? "top" : undefined },
+        `flex flex-col gap-3 ${header ? "pt-5" : ""}`,
+      )}
+    >
+      {header ? (
+        <Text as="div" size="caption" tone="secondary" className="flex items-center gap-2">
+          {thread.commits ? (
+            <>
+              <SectionLabel as="h2">{t("Activity")}</SectionLabel>
+              <span>
+                {label}
+                {commitCount > 0 ? ` · ${commitLabel}` : ""}
+              </span>
+            </>
+          ) : (
+            <SectionLabel as="h2">{label}</SectionLabel>
+          )}
+          {status}
+        </Text>
+      ) : status ? (
+        <Text as="div" size="caption" tone="secondary" className="flex items-center gap-2">
+          {status}
+        </Text>
+      ) : null}
       {error ? <InboxLoadError title={t("Could not load the comments.")} error={error} /> : null}
       {thread.commits ? (
         <ol className="flex flex-col">
-          {timelineItems(activityTimeline(thread)).map((item, index, items) =>
+          {rail.map((item, index, items) =>
             item.kind === "commits" ? (
               <InboxCommitRun
                 key={item.commits[0].oid}
@@ -202,7 +247,7 @@ export function InboxComments({
         </ol>
       ) : (
         <ol className="flex flex-col gap-2">
-          {thread.comments.map((comment) => (
+          {comments.map((comment) => (
             <li key={comment.id}>
               <InboxComment
                 comment={comment}
@@ -365,12 +410,14 @@ export function InboxCommentForm({
   );
 }
 
-function CommentsPending() {
+function CommentsPending({ framed }: { framed: boolean }) {
   useLocale();
-  return (
+  return framed ? (
     <LoadingText {...surfaceAttributes({ frame: "pane", edge: "top" }, "pt-5")}>
       {t("Loading comments")}
     </LoadingText>
+  ) : (
+    <LoadingText>{t("Loading comments")}</LoadingText>
   );
 }
 

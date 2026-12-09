@@ -9,7 +9,7 @@ Use for GitHub issues and pull requests inside Inbox, including compact cards an
 
 ## Source starts
 
-- `src/features/inbox/ui/InboxView.tsx`, `InboxDetail.tsx`, `InboxPrDiff.tsx`, `InboxPrChecks.tsx`, `InboxPrActions.tsx`: collection/detail/actions.
+- `src/features/inbox/ui/InboxView.tsx`, `InboxDetail.tsx`, `InboxPrDiff.tsx`, `InboxPrChecks.tsx`: collection/detail. Host-read GitHub pull requests compose the panel parts of `src/features/pull-requests/public/panel.ts` (header, merge control, Summary/Guide/Timeline/Code).
 - `src/features/inbox/model/githubTasks.ts` and adjacent provider/read-gate/freshness models: fetching and cached identity.
 - `src/features/source-control/ui/UnifiedDiffView.tsx`: Inbox code review rendering.
 - `src-tauri/src/`, `host/`: search exact `git_github_` commands and `inbox.provider.*` routes before changing delivery.

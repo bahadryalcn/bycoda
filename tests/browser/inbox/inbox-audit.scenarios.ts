@@ -386,10 +386,15 @@ test.describe("Inbox audit", () => {
           theme === "light",
         );
         await expect(page.getByRole("heading", { name: /Keep payment form drafts/ })).toBeVisible();
-        for (const tab of ["Summary", "Code", "Checks"]) {
+        // GitHub pull requests read through the Host show their checks in Summary.
+        const tabs =
+          provider === "github"
+            ? ["Summary", "Guide", "Timeline", "Code"]
+            : ["Summary", "Code", "Checks"];
+        for (const tab of tabs) {
           await page.getByRole("tab", { name: new RegExp(`^${tab}`) }).click();
           if (tab === "Code") await expect(page.locator("[data-inbox-code]")).toBeVisible();
-          if (tab === "Checks")
+          if (tab === "Checks" || (provider === "github" && tab === "Summary"))
             await expect(page.getByText("Unit tests", { exact: true })).toBeVisible();
           await page.screenshot({
             path: `temp/verification/inbox-complete-audit/${provider}-pr-${tab.toLowerCase()}-${theme}-${width}.png`,

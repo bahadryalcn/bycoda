@@ -22,8 +22,10 @@ import type {
   CheckLog,
   CreatePullRequestInput,
   Label,
+  ListPullRequestsInput,
   ProviderCallOptions,
   PullRequestFingerprint,
+  PullRequestListItem,
   PullRequestProvider,
   RefError,
   RerunResult,
@@ -49,6 +51,7 @@ import {
   parseFilesViewed,
   parseFingerprint,
   parseRestFiles,
+  parseSearch,
   parseSnapshot,
   patchFromFiles,
   refLabel,
@@ -81,6 +84,7 @@ import {
   REOPEN_PULL_REQUEST,
   RESOLVE_THREAD,
   REVIEWER_CANDIDATES,
+  SEARCH_PULL_REQUESTS,
   THREAD_COMMENTS,
   UNRESOLVE_THREAD,
   UPDATE_BRANCH,
@@ -973,10 +977,58 @@ export class GithubProvider implements PullRequestProvider {
     }
   }
 
+  async listPullRequests(
+    input: ListPullRequestsInput,
+    options: ProviderCallOptions = {},
+  ): Promise<{ items: PullRequestListItem[]; total: number; nextCursor?: string }> {
+    const { owner, name } = repoParts(input.repo);
+    const terms = [`repo:${owner}/${name}`, "is:pr"];
+    if (input.state === "open") terms.push("is:open");
+    else if (input.state === "closed") terms.push("is:closed", "is:unmerged");
+    else if (input.state === "merged") terms.push("is:merged");
+    if (input.involvement) terms.push(`${INVOLVEMENT_QUALIFIERS[input.involvement]}:@me`);
+    if (input.query?.trim()) terms.push(input.query.trim());
+    terms.push("sort:updated-desc");
+    const data = await this.http.graphql<unknown>(
+      SEARCH_PULL_REQUESTS,
+      {
+        q: terms.join(" "),
+        first: Math.min(Math.max(1, Math.floor(input.first)), 100),
+        after: input.after ?? null,
+      },
+      options,
+    );
+    return parseSearch(record(data).search);
+  }
+
+  async editPullRequest(
+    ref: PullRequestRef,
+    input: { title?: string; body?: string },
+    options: ProviderCallOptions = {},
+  ): Promise<void> {
+    const { owner, name, number } = this.pr(ref);
+    await this.http.rest(`/repos/${owner}/${name}/pulls/${number}`, {
+      ...options,
+      method: "PATCH",
+      body: {
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.body !== undefined ? { body: input.body } : {}),
+      },
+    });
+  }
+
   quota() {
     return this.http.quota.snapshot();
   }
 }
+
+const INVOLVEMENT_QUALIFIERS: Record<NonNullable<ListPullRequestsInput["involvement"]>, string> = {
+  author: "author",
+  assignee: "assignee",
+  "review-requested": "review-requested",
+  mentioned: "mentions",
+  involved: "involves",
+};
 
 function labelsOf(entries: unknown): Label[] {
   return (Array.isArray(entries) ? entries : [])

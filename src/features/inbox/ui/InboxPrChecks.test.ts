@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InboxPrChecks, PrChecksTab } from "./InboxPrChecks";
 import { Tabs } from "../../../shared/ui/Tabs";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
+import { fixturePullRequestDetail } from "../../../../tests/browser/support/pullRequestHost";
 import {
   InboxDetail as RawInboxDetail,
   LinkedWorkItemPanel as RawLinkedWorkItemPanel,
@@ -651,14 +652,14 @@ const prItem = {
   repo: "acme/web",
 };
 
-const detailAnswer = {
+const detailAnswer = fixturePullRequestDetail({
+  repo: "acme/web",
+  number: 157,
+  title: "Ship the checks tab",
   headSha: "a".repeat(40),
-  body: "",
-  author: { login: "octocat" },
-  baseBranch: "main",
+  author: "octocat",
   headBranch: "checks-tab",
-  reviewDecision: null,
-  checkRuns: [
+  checks: [
     {
       id: "check-9",
       name: "build",
@@ -670,7 +671,7 @@ const detailAnswer = {
       completedAt: "2026-09-11T08:01:00Z",
     },
   ],
-};
+});
 
 function mockBackend() {
   invoke.mockImplementation((command: string) => {
@@ -696,14 +697,14 @@ const detailRead = [
 
 const flush = () => act(async () => {});
 
-describe("Checks tab user behavior", () => {
+describe("Checks in a GitHub pull request's Summary", () => {
   beforeEach(() => {
     invoke.mockReset();
     openUrl.mockReset();
     hostFeatureRequest.mockReset();
   });
 
-  it("loads checks on open in the inbox even while Summary is active", async () => {
+  it("shows the checks in Summary on open in the inbox, with the pill at the tab row end", async () => {
     mockBackend();
     render(
       createElement(InboxDetail, {
@@ -722,15 +723,17 @@ describe("Checks tab user behavior", () => {
       'button[role="tab"][aria-selected="true"]',
     );
     expect(summaryTab?.textContent).toContain("Summary");
+    expect(container.querySelector('button[role="tab"][aria-label^="Checks"]')).toBeNull();
 
-    const checksTab = container.querySelector<HTMLButtonElement>(
-      'button[role="tab"][aria-label="Checks: 1 passed"]',
-    );
-    expect(checksTab).not.toBeNull();
+    const pill = buttonByLabel("1 of 1 checks passed");
+    expect(pill?.textContent).toContain("1/1");
     await act(async () => {
-      checksTab?.click();
+      pill?.click();
     });
-    expect(container.textContent).toContain("build");
+    expect(
+      container.querySelector('button[role="tab"][aria-selected="true"]')?.textContent,
+    ).toContain("Summary");
+    expect(container.querySelector("[data-pr-summary-checks]")?.textContent).toContain("build");
     expect(container.textContent).toContain("CI · Passed · 1m 00s");
     const row = buttonByLabel("build · Passed, took 1m 00s, CI");
     await act(async () => {
@@ -757,7 +760,7 @@ describe("Checks tab user behavior", () => {
     expect(invoke.mock.calls.some(([command]) => command === "git_github_pr_checks")).toBe(false);
   });
 
-  it("loads checks in the linked side panel where revision stays 0", async () => {
+  it("shows checks in the linked side panel where revision stays 0", async () => {
     mockBackend();
     render(
       createElement(LinkedWorkItemPanel, {
@@ -775,17 +778,8 @@ describe("Checks tab user behavior", () => {
     await flush();
     await flush();
     expect(hostFeatureRequest).toHaveBeenCalledWith(...detailRead);
-    expect(
-      container.querySelector('button[role="tab"][aria-label="Checks: 1 passed"]'),
-    ).not.toBeNull();
-    await act(async () => {
-      (
-        container.querySelector(
-          'button[role="tab"][aria-label="Checks: 1 passed"]',
-        ) as HTMLButtonElement
-      )?.click();
-    });
-    expect(container.textContent).toContain("build");
+    expect(buttonByLabel("1 of 1 checks passed")).not.toBeNull();
+    expect(container.querySelector("[data-pr-summary-checks]")?.textContent).toContain("build");
   });
 });
 

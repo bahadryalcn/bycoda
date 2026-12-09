@@ -451,3 +451,74 @@ describe("GithubProvider writes", () => {
     expect(requests.filter((request) => request.method === "POST")).toHaveLength(2);
   });
 });
+
+describe("GithubProvider list and edit", () => {
+  it("searches the repository's pull requests and pages with the end cursor", async () => {
+    const { provider, requests } = github({
+      SearchPullRequests: () => ({
+        data: {
+          search: {
+            issueCount: 3,
+            pageInfo: { hasNextPage: true, endCursor: "Y3Vyc29y" },
+            nodes: [
+              {
+                number: 42,
+                title: "Fix it",
+                url: "https://github.com/acme/widgets/pull/42",
+                state: "MERGED",
+                isDraft: false,
+                updatedAt: "2026-12-01T00:00:00Z",
+                headRefName: "fix",
+                baseRefName: "main",
+                reviewDecision: "APPROVED",
+                author: { login: "octo" },
+                repository: { nameWithOwner: "acme/widgets" },
+              },
+              {},
+            ],
+          },
+        },
+      }),
+    });
+    const page = await provider.listPullRequests({
+      repo: "acme/widgets",
+      state: "merged",
+      involvement: "mentioned",
+      query: "label:bug",
+      first: 2,
+      after: "abc",
+    });
+    expect(requests[0]!.variables).toEqual({
+      q: "repo:acme/widgets is:pr is:merged mentions:@me label:bug sort:updated-desc",
+      first: 2,
+      after: "abc",
+    });
+    expect(page).toEqual({
+      total: 3,
+      nextCursor: "Y3Vyc29y",
+      items: [
+        {
+          ref,
+          url: "https://github.com/acme/widgets/pull/42",
+          title: "Fix it",
+          state: "merged",
+          isDraft: false,
+          author: "octo",
+          headBranch: "fix",
+          baseBranch: "main",
+          updatedAt: "2026-12-01T00:00:00Z",
+          reviewDecision: "approved",
+        },
+      ],
+    });
+  });
+
+  it("edits only the given title or body", async () => {
+    const { provider, requests } = github(
+      {},
+      { "PATCH /repos/acme/widgets/pulls/42": () => ({ number: 42 }) },
+    );
+    await provider.editPullRequest(ref, { body: "" });
+    expect(requests[0]).toMatchObject({ method: "PATCH", body: { body: "" } });
+  });
+});

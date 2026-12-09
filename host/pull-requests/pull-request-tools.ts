@@ -1,43 +1,57 @@
 import type { PullRequestWatch } from "../../src/shared/model/host-contracts/pull-requests";
 import type { RuntimeLogPrincipal } from "../execution/runtime-log-tools";
 import { MAX_WATCHING_LINKS_PER_SESSION } from "./pull-request-links";
-import { parsePullRequestUrl } from "./pull-request-ref";
 import type { PullRequestService } from "./pull-request-service";
+import { TARGET_SCHEMA, parsePullRequestTarget, toolObject } from "./pull-request-tool-input";
+import {
+  PULL_REQUEST_READ_TOOL_SCHEMAS,
+  PullRequestToolReads,
+  describePullRequestReadTool,
+  isPullRequestReadTool,
+} from "./pull-request-tool-reads";
+import {
+  PULL_REQUEST_WRITE_TOOL_SCHEMAS,
+  PullRequestToolWrites,
+  describePullRequestWriteTool,
+  isPullRequestWriteTool,
+  type PullRequestWritePorts,
+} from "./pull-request-tool-writes";
 import { watchHolds } from "./watch-evaluate";
 import type { PullRequestWatchEngine } from "./watch-engine";
 
-const object = (properties: Record<string, unknown>, required: string[]) => ({
-  type: "object",
-  properties,
-  required,
-  additionalProperties: false,
-});
-const target = {
-  number: { type: "integer", minimum: 1, maximum: 999999999 },
-  url: { type: "string", minLength: 1, maxLength: 500 },
-};
+export { parsePullRequestTarget } from "./pull-request-tool-input";
+export type { PullRequestWritePorts } from "./pull-request-tool-writes";
+
 const WATCH_ID = /^[A-Za-z0-9-]{1,64}$/;
 
 export const PULL_REQUEST_TOOLS = {
-  "pullRequests.watch": object(
-    { ...target, until: { type: "string", enum: ["checks", "merged"] } },
+  "pullRequests.watch": toolObject(
+    { ...TARGET_SCHEMA, until: { type: "string", enum: ["checks", "merged"] } },
     [],
   ),
-  "pullRequests.unwatch": object(
+  "pullRequests.unwatch": toolObject(
     {
       watchId: { type: "string", minLength: 1, maxLength: 64, pattern: "^[A-Za-z0-9-]+$" },
-      ...target,
+      ...TARGET_SCHEMA,
     },
     [],
   ),
-  "pullRequests.watches": object({}, []),
-  "pullRequests.linked": object({}, []),
+  "pullRequests.watches": toolObject({}, []),
+  "pullRequests.linked": toolObject({}, []),
+  ...PULL_REQUEST_READ_TOOL_SCHEMAS,
+  ...PULL_REQUEST_WRITE_TOOL_SCHEMAS,
 };
 export type PullRequestTool = keyof typeof PULL_REQUEST_TOOLS;
 export const isPullRequestTool = (action: string): action is PullRequestTool =>
   Object.hasOwn(PULL_REQUEST_TOOLS, action);
 /** Tools that only read. */
-export const PULL_REQUEST_READ_TOOLS = ["pullRequests.watches", "pullRequests.linked"] as const;
+export const PULL_REQUEST_READ_TOOLS = [
+  "pullRequests.watches",
+  "pullRequests.linked",
+  ...(Object.keys(
+    PULL_REQUEST_READ_TOOL_SCHEMAS,
+  ) as (keyof typeof PULL_REQUEST_READ_TOOL_SCHEMAS)[]),
+] as const;
 
 export const describePullRequestTool = (action: string): string | undefined => {
   if (action === "pullRequests.watch")
@@ -48,35 +62,8 @@ export const describePullRequestTool = (action: string): string | undefined => {
     return "List this session's pull request watches: watchId, state, checks summary, until, whether the watch holds the session, and lastError of the last read.";
   if (action === "pullRequests.linked")
     return "List the pull requests linked to this session (by the owner, an agent or created here) with state, checks summary and whether each is watched.";
-  return undefined;
+  return describePullRequestReadTool(action) ?? describePullRequestWriteTool(action);
 };
-
-type WatchInput = { number?: number; url?: string };
-
-/** Validates the target input; the schema above is advisory, this is the enforced check. */
-export function parsePullRequestTarget(input: Record<string, unknown>): WatchInput {
-  const parsed: WatchInput = {};
-  if (input.number !== undefined) {
-    if (
-      typeof input.number !== "number" ||
-      !Number.isSafeInteger(input.number) ||
-      input.number < 1 ||
-      input.number > 999999999
-    )
-      throw new Error("number must be a positive integer.");
-    parsed.number = input.number;
-  }
-  if (input.url !== undefined) {
-    if (typeof input.url !== "string" || !input.url || input.url.length > 500)
-      throw new Error("url must be a string of at most 500 characters.");
-    const link = parsePullRequestUrl(input.url);
-    if (!link) throw new Error("url must be a github.com pull request link.");
-    if (parsed.number !== undefined && parsed.number !== link.number)
-      throw new Error("number does not match url.");
-    parsed.url = input.url;
-  }
-  return parsed;
-}
 
 function parseUntil(value: unknown): PullRequestWatch["until"] | undefined {
   if (value === undefined) return undefined;
@@ -88,26 +75,38 @@ function parseUntil(value: unknown): PullRequestWatch["until"] | undefined {
 type Service = Pick<
   PullRequestService,
   "sessionTarget" | "snapshots" | "linkSet" | "watchSet" | "listLinks" | "links"
->;
+> &
+  ConstructorParameters<typeof PullRequestToolReads>[0] &
+  ConstructorParameters<typeof PullRequestToolWrites>[0];
 
-/** The agent's watch and link tools. Writes re-check the session's authority before acting. */
+/** The agent's pull request tools. Writes re-check the session's authority before acting. */
 export class PullRequestTools {
+  private readonly reads: PullRequestToolReads;
+  private readonly writes: PullRequestToolWrites;
+
   constructor(
     private readonly service: Service,
     private readonly watches: Pick<PullRequestWatchEngine, "assertCanWatch">,
-  ) {}
+  ) {
+    this.reads = new PullRequestToolReads(service);
+    this.writes = new PullRequestToolWrites(service);
+  }
 
   async call(
     action: PullRequestTool,
     input: Record<string, unknown>,
     principal: RuntimeLogPrincipal,
     authorized: () => boolean | Promise<boolean>,
+    ports?: PullRequestWritePorts,
   ): Promise<unknown> {
     const check = async () => {
       if (!(await authorized())) throw new Error("Session authority revoked.");
     };
     await check();
     const { projectId, sessionId } = principal;
+    if (isPullRequestReadTool(action)) return await this.reads.call(action, input, principal);
+    if (isPullRequestWriteTool(action))
+      return await this.writes.call(action, input, principal, check, ports);
     if (action === "pullRequests.watch") {
       const parsed = parsePullRequestTarget(input);
       const until = parseUntil(input.until);

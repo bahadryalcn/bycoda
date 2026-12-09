@@ -554,12 +554,13 @@ test("Inbox review separates unread, draft, review and pending checks and restor
   await expect(first.locator("[data-inbox-unread]")).toHaveCount(1);
   await first.click();
   await expect(first.locator("[data-inbox-unread]")).toHaveCount(0);
-  await expect(page.getByText("Review required", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Merge pull request", exact: true })).toBeVisible();
   await draft.click();
   await expect(page.getByRole("button", { name: "Ready for review", exact: true })).toBeVisible();
   await expect(draft.locator("[data-inbox-unread]")).toHaveCount(0);
   await first.click();
-  await page.getByRole("tab", { name: /^Checks/ }).click();
+  // Checks live in Summary; the tab row's checks pill reveals them.
+  await page.locator("[data-pr-checks-pill]").click();
   const failure = page.locator("summary").filter({
     has: page.getByText(
       "Browser regression checks for keyboard focus and long pull request titles",
@@ -864,14 +865,68 @@ test.beforeEach(async ({ page }) => {
                   return [];
                 case "projects.open":
                   return { id: "fixture-project", cwd: params.cwd, name: "api" };
-                case "pullRequests.detail":
+                case "pullRequests.detail": {
+                  const ref = (args.params as { ref: { repo: string; number: number } }).ref;
                   return {
+                    ref: { host: "github.com", repo: ref.repo, number: ref.number },
+                    url: `https://github.com/${ref.repo}/pull/${ref.number}`,
+                    title: `${title} ${ref.number}`,
+                    state: "open",
+                    isDraft: ref.number === 2,
                     headSha: "a".repeat(40),
                     body: "Offline review fixture. No remote writes are allowed.",
                     author: { login: "fixture" },
                     baseBranch: "main",
                     headBranch: "review-ui",
+                    updatedAt: new Date().toISOString(),
+                    createdAt: new Date().toISOString(),
+                    additions: 0,
+                    deletions: 0,
+                    changedFiles: 0,
                     reviewDecision: "review-required",
+                    mergeability: "mergeable",
+                    mergeState: "blocked",
+                    checks: {
+                      state: "failing",
+                      total: 2,
+                      running: 1,
+                      passed: 0,
+                      failed: 1,
+                      awaitingApproval: 0,
+                      requiredTotal: 1,
+                      failing: [
+                        "Browser regression checks for keyboard focus and long pull request titles",
+                      ],
+                    },
+                    observedAt: Date.now(),
+                    labels: [],
+                    reviewers: [],
+                    mergeMethods: ["merge", "squash", "rebase"],
+                    autoMergeAllowed: false,
+                    viewer: {
+                      login: "fixture",
+                      canMerge: false,
+                      canUpdate: false,
+                      didAuthor: false,
+                      canUpdateBranch: false,
+                    },
+                    capabilities: {
+                      comment: false,
+                      review: false,
+                      merge: false,
+                      autoMerge: false,
+                      draft: false,
+                      close: false,
+                      updateBranch: false,
+                      reviewers: false,
+                      labels: false,
+                      reactions: false,
+                      resolveThreads: false,
+                      filesViewed: false,
+                      rerunChecks: false,
+                      checkLogs: false,
+                      approveWorkflows: false,
+                    },
                     checkRuns: [
                       {
                         id: "check-1",
@@ -890,6 +945,7 @@ test.beforeEach(async ({ page }) => {
                       },
                     ],
                   };
+                }
                 case "pullRequests.activity":
                   return {
                     comments: [],

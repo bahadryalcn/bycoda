@@ -31,6 +31,14 @@ export { pullRequestKeys } from "../model/pullRequestQueries";
 export { draftIsOutdated, reapplyDraft } from "../model/reviewDraft";
 export type { DraftDiffFile } from "../model/reviewDraft";
 export { viewedRange } from "../model/viewedFiles";
+export { PrChecksPill } from "../ui/PrChecksPill";
+export { PrCodeTab } from "../ui/PrCodeTab";
+export { PrGuideTab } from "../ui/PrGuideTab";
+export { PrHeader } from "../ui/PrHeader";
+export { PrMergeControl } from "../ui/PrMergeControl";
+export { PrSummaryTab } from "../ui/PrSummaryTab";
+export { PrTimelineTab } from "../ui/PrTimelineTab";
+export type { TimelineOrder } from "../ui/PrTimelineTab";
 export type { ViewedState } from "../model/viewedFiles";
 export type {
   FilesViewed,

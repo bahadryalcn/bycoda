@@ -54,6 +54,31 @@ export type CreatePullRequestInput = {
   labels?: string[];
 };
 
+/** One row of a repository's pull request search. */
+export type PullRequestListItem = {
+  ref: PullRequestRef;
+  url: string;
+  title: string;
+  state: PullRequestSnapshot["state"];
+  isDraft: boolean;
+  author?: string;
+  headBranch: string;
+  baseBranch: string;
+  updatedAt: string;
+  reviewDecision: PullRequestSnapshot["reviewDecision"];
+};
+
+export type ListPullRequestsInput = {
+  repo: string;
+  state: PullRequestSnapshot["state"] | "all";
+  /** The signed-in viewer's part in the pull request. */
+  involvement?: "author" | "assignee" | "review-requested" | "mentioned" | "involved";
+  /** Free search text; qualifiers that leave the repository are refused by the caller. */
+  query?: string;
+  first: number;
+  after?: string;
+};
+
 /** Every read and write the pull request service needs from a code host. */
 export interface PullRequestProvider {
   readonly capabilities: PullRequestCapabilities;
@@ -185,6 +210,17 @@ export interface PullRequestProvider {
     input: CreatePullRequestInput,
     options?: ProviderCallOptions,
   ): Promise<{ ref: PullRequestRef; url: string; labelError?: string }>;
+  /** A page of the repository's pull requests, most recently updated first. */
+  listPullRequests(
+    input: ListPullRequestsInput,
+    options?: ProviderCallOptions,
+  ): Promise<{ items: PullRequestListItem[]; total: number; nextCursor?: string }>;
+  /** Changes the title and/or body. The caller rereads detail afterwards. */
+  editPullRequest(
+    ref: PullRequestRef,
+    input: { title?: string; body?: string },
+    options?: ProviderCallOptions,
+  ): Promise<void>;
   quota(): {
     resources: { resource: string; remaining: number; limit: number; resetAt: number }[];
     pausedUntil?: number;

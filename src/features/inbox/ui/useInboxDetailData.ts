@@ -163,7 +163,7 @@ const errorMessage = (reason: unknown) => errorText(reason);
 export function useInboxDetailData(
   item: InboxItem,
   revision: number,
-  tab: "summary" | "code" | "checks",
+  tab: "summary" | "code" | "checks" | "guide" | "timeline",
   fullFile: boolean,
   panel = false,
 ) {
@@ -174,7 +174,6 @@ export function useInboxDetailData(
     panel && revision === 0 && item.updatedAt === initialUpdatedAt.current
       ? GITHUB_WORK_ITEM_FRESH_MS
       : undefined;
-  const diffWanted = tab === "code" || (panel && tab === "summary");
   const linear = item.provider === "linear";
   const jira = item.provider === "jira";
   const tracker = linear || jira;
@@ -193,6 +192,8 @@ export function useInboxDetailData(
       ? githubPullRequestRef(item.repo, item.number)
       : undefined;
   const hostCwd = hostRef ? item.projectPath : undefined;
+  // The panel's Summary glances at the changed files; a Host pull request's header has its size.
+  const diffWanted = tab === "code" || (panel && tab === "summary" && !hostRef);
   const hostDetail = usePullRequestDetail(hostCwd, hostRef, !!hostRef);
   const hostActivity = usePullRequestActivity(hostCwd, hostRef, !!hostRef);
   const hostDiff = usePullRequestDiff(hostCwd, hostRef, {
@@ -333,6 +334,8 @@ export function useInboxDetailData(
       setThread,
       threadLoading: hostActivity.isPending,
       threadError: hostActivity.error ? pullRequestErrorMessage(hostActivity.error) : null,
+      /** The Host's pull request behind this item; the panel then offers its full controls. */
+      pullRequest: hostRef && hostCwd ? { cwd: hostCwd, ref: hostRef } : null,
     };
 
   return {
@@ -358,5 +361,6 @@ export function useInboxDetailData(
     setThread,
     threadLoading: threadQuery.isPending,
     threadError: threadQuery.error ? errorMessage(threadQuery.error) : null,
+    pullRequest: null,
   };
 }

@@ -15,6 +15,8 @@ export type PullRequestGit = {
   branch(cwd: string): Promise<string | null>;
   /** `owner/name` of the `origin` and `upstream` remotes that point at github.com. */
   githubRemotes(cwd: string): Promise<{ origin?: string; upstream?: string }>;
+  /** The branch `refs/remotes/<remote>/HEAD` names (the remote's default), or null. */
+  defaultBranch?(cwd: string, remote: string): Promise<string | null>;
   /** Whether every commit exists in the checkout. */
   hasCommits(cwd: string, shas: readonly string[]): Promise<boolean>;
   /** The diff with whole files as context; `threeDot` diffs from the merge base. */
@@ -62,6 +64,18 @@ export const hostPullRequestGit: PullRequestGit = {
   async githubRemotes(cwd) {
     const [origin, upstream] = await Promise.all([remote(cwd, "origin"), remote(cwd, "upstream")]);
     return { ...(origin ? { origin } : {}), ...(upstream ? { upstream } : {}) };
+  },
+  async defaultBranch(cwd, remote) {
+    if (!/^[A-Za-z0-9._-]+$/.test(remote)) return null;
+    try {
+      const name = (
+        await git(cwd, ["symbolic-ref", "--quiet", "--short", `refs/remotes/${remote}/HEAD`])
+      ).trim();
+      return name.startsWith(`${remote}/`) ? name.slice(remote.length + 1) || null : null;
+    } catch {
+      // A clone without a recorded remote HEAD exits non-zero.
+      return null;
+    }
   },
   async hasCommits(cwd, shas) {
     if (!shas.every((sha) => SHA.test(sha))) return false;
