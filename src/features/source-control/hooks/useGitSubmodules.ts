@@ -41,6 +41,11 @@ export function resetGitSubmoduleCache() {
   failures.clear();
 }
 
+/** Return the already-discovered nested repositories for `cwd` without starting a filesystem scan. */
+export function peekDiscoveredRepositories(cwd: string): readonly string[] | undefined {
+  return cached.get(cacheKey(cwd, true))?.modules;
+}
+
 const cacheKey = (cwd: string, includeRepositories: boolean) =>
   `${includeRepositories ? "repositories" : "submodules"}:${pathKey(cwd)}`;
 

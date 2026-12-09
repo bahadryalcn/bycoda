@@ -582,3 +582,19 @@ it("keeps the full path in the row's hint rather than in its text", async () => 
     vi.useRealTimers();
   }
 });
+
+it("renders an explicit window icon beside open tab counts so they never look like file changes", async () => {
+  await act(async () =>
+    root.render(
+      createElement(SidebarWorktreeSwitcher, {
+        cwd: "/picker",
+        onSelect: select,
+        tabStats: new Map([["/picker", { tabs: 4, busy: false }]]),
+      }),
+    ),
+  );
+  await act(async () => trigger().click());
+  const mainRow = option("main");
+  expect(mainRow.textContent).toContain("4");
+  expect(mainRow.querySelector("svg.lucide-app-window")).not.toBeNull();
+});

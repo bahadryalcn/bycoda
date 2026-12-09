@@ -20,7 +20,15 @@ export async function subscribeDeviceVideo(): Promise<never> {
   throw new Error("The browser fixture has no device video");
 }
 
+export async function hostToolSupports(): Promise<boolean> {
+  return false;
+}
+
 export async function deviceTouchAvailable() {
+  return false;
+}
+
+export async function deviceFrameInputAvailable() {
   return false;
 }
 

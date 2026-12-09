@@ -17,6 +17,7 @@ const data = vi.hoisted(() => ({
   limits: {} as Record<string, string>,
 }));
 vi.mock("../../features/source-control/hooks/useGitSubmodules", () => ({
+  peekDiscoveredRepositories: () => undefined,
   useGitSubmodules: (...args: unknown[]) => {
     data.discovery(...args);
     return { modules: data.modules, limits: data.limits, refresh: vi.fn() };
@@ -160,12 +161,12 @@ it("falls back to the session worktree when none has changes", async () => {
 it("follows a focused worktree, including the project folder", async () => {
   focus = { path: "/trees/clean", branch: "feature/clean" };
   await act(async () => root.render(createElement(View)));
-  expect(data.discovery).toHaveBeenLastCalledWith(["/trees/clean"], true, true);
+  expect(data.discovery).toHaveBeenLastCalledWith(["/trees/clean"], true, false);
   expect(JSON.parse(host.textContent!).changeScopeLabel).toContain("clean");
 
   focus = { path: "/repo", branch: "main" };
   await act(async () => root.render(createElement(View)));
-  expect(data.discovery).toHaveBeenLastCalledWith(["/repo"], true, true);
+  expect(data.discovery).toHaveBeenLastCalledWith(["/repo"], true, false);
   expect(data.multiple).toHaveBeenLastCalledWith(["/repo", "/repo/mobile"], true);
 });
 

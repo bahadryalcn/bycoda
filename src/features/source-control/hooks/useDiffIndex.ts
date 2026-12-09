@@ -26,6 +26,19 @@ import {
   GIT_PANEL_FOCUS_FRESH_MS,
 } from "../model/gitRefreshPolicy";
 import { applyProjectIndexStats } from "./useProjectDiffStats";
+import { syncWorktreeCheckoutStatus } from "./useProjectWorktrees";
+
+function publishWorktreeStatus(cwd: string, index: GitDiffIndex) {
+  if (index.repository === false) return;
+  const changed = index.files.length + (index.conflicts?.length ?? 0) > 0;
+  const unpushed = index.upstream ? Math.max(0, index.ahead) : index.headPushed ? 0 : undefined;
+  syncWorktreeCheckoutStatus(cwd, {
+    dirty: changed,
+    ...(unpushed !== undefined ? { unpushed } : {}),
+    branch: index.branch,
+    head: index.head,
+  });
+}
 
 const indexByCwd = new CheckoutCache<string, GitDiffIndex>();
 
@@ -104,6 +117,7 @@ export function useDiffIndex(
       indexRef.current = next;
       setIndex(next);
       if (options?.publishStats) applyProjectIndexStats(cwd, next);
+      publishWorktreeStatus(cwd, next);
     },
     [cwd],
   );
@@ -153,6 +167,7 @@ export function useDiffIndex(
         const announced = announcedRef.current;
         announcedRef.current = false;
         applyProjectIndexStats(cwd, read, peekFullGitIndex(cwd)?.at);
+        publishWorktreeStatus(cwd, read);
         if (sameIndex(prev, read)) return;
         const next = reuseFiles(prev, read);
         indexByCwd.set(cwd, next);

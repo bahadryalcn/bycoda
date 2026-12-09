@@ -1,10 +1,43 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
 use crate::fs::{expand_home, git_checked, git_diff_files_for, path_to_js, resolve_repo_path};
+
+const WORKTREE_PROBE_CACHE_TTL: Duration = Duration::from_secs(2);
+const WORKTREE_PROBE_CACHE_CAPACITY: usize = 32;
+
+struct CachedWorktrees {
+    at: Instant,
+    value: Worktrees,
+}
+
+fn worktree_probe_cache() -> &'static Mutex<HashMap<String, CachedWorktrees>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, CachedWorktrees>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn worktree_cache_key(root: &Path) -> String {
+    let canonical = crate::worktree_lifecycle::canonical_workspace_path(root)
+        .unwrap_or_else(|_| root.to_path_buf());
+    let key = path_to_js(&canonical);
+    if cfg!(windows) {
+        key.to_lowercase()
+    } else {
+        key
+    }
+}
+
+fn invalidate_worktree_probe_cache() {
+    if let Ok(mut guard) = worktree_probe_cache().lock() {
+        guard.clear();
+    }
+}
 
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,7 +54,7 @@ pub struct Worktree {
     pub session_ids: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Worktrees {
     pub worktrees: Vec<Worktree>,
@@ -274,7 +307,23 @@ pub async fn git_worktrees(
     let light = light.unwrap_or(false);
     let _ = app;
     crate::harness::run_blocking("git_worktrees", move || {
-        let mut worktrees = list(&expand_home(&cwd))?;
+        let expanded = expand_home(&cwd);
+        let cache_key = if light {
+            None
+        } else {
+            let key = worktree_cache_key(&expanded);
+            if let Ok(mut guard) = worktree_probe_cache().lock() {
+                let now = Instant::now();
+                guard.retain(|_, entry| {
+                    now.saturating_duration_since(entry.at) < WORKTREE_PROBE_CACHE_TTL
+                });
+                if let Some(hit) = guard.get(&key) {
+                    return Ok(hit.value.clone());
+                }
+            }
+            Some(key)
+        };
+        let mut worktrees = list(&expanded)?;
         let main = worktrees.first().ok_or("No working copies found")?;
         let default_root = path_to_js(&default_root(Path::new(&main.path)));
         let paths: Vec<PathBuf> = worktrees
@@ -293,10 +342,36 @@ pub async fn git_worktrees(
             tree.dirty = probe.dirty;
             tree.unpushed = probe.unpushed;
         }
-        Ok(Worktrees {
+        let result = Worktrees {
             worktrees,
             default_root,
-        })
+        };
+        if let Some(key) = cache_key {
+            if let Ok(mut guard) = worktree_probe_cache().lock() {
+                let now = Instant::now();
+                guard.retain(|_, entry| {
+                    now.saturating_duration_since(entry.at) < WORKTREE_PROBE_CACHE_TTL
+                });
+                while guard.len() >= WORKTREE_PROBE_CACHE_CAPACITY {
+                    let Some(oldest) = guard
+                        .iter()
+                        .min_by_key(|(_, entry)| entry.at)
+                        .map(|(k, _)| k.clone())
+                    else {
+                        break;
+                    };
+                    guard.remove(&oldest);
+                }
+                guard.insert(
+                    key,
+                    CachedWorktrees {
+                        at: now,
+                        value: result.clone(),
+                    },
+                );
+            }
+        }
+        Ok(result)
     })
     .await
 }
@@ -383,9 +458,12 @@ pub async fn git_worktree_create(
     base: String,
     existing: bool,
 ) -> Result<Worktree, String> {
-    crate::fs::spawn_git_mutation(cwd, move |root| create(root, &branch, &base, existing))
-        .await
-        .map_err(|error| error.to_string())?
+    let result =
+        crate::fs::spawn_git_mutation(cwd, move |root| create(root, &branch, &base, existing))
+            .await
+            .map_err(|error| error.to_string())?;
+    invalidate_worktree_probe_cache();
+    result
 }
 
 fn copy_checkout_state(source: &Path, target: &Path) -> Result<(), String> {
@@ -538,9 +616,11 @@ pub async fn git_orchestration_worktree_create(
     cwd: String,
     branch: String,
 ) -> Result<Worktree, String> {
-    crate::fs::spawn_git_mutation(cwd, move |root| create_seeded(root, branch.trim()))
+    let result = crate::fs::spawn_git_mutation(cwd, move |root| create_seeded(root, branch.trim()))
         .await
-        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())?;
+    invalidate_worktree_probe_cache();
+    result
 }
 
 fn rename_branch(root: &Path, path: &Path, branch: &str) -> Result<Worktree, String> {
@@ -577,11 +657,13 @@ pub async fn git_worktree_rename_branch(
     path: String,
     branch: String,
 ) -> Result<Worktree, String> {
-    crate::fs::spawn_git_mutation(cwd, move |root| {
+    let result = crate::fs::spawn_git_mutation(cwd, move |root| {
         rename_branch(root, &expand_home(&path), &branch)
     })
     .await
-    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
+    invalidate_worktree_probe_cache();
+    result
 }
 
 fn removal_target(root: &Path, path: &Path) -> Result<Worktree, String> {
@@ -1412,13 +1494,15 @@ pub async fn git_worktree_remove(
                 let current = removal_review(&root, &path, terminals.has_working_dir(&path))?;
                 assert_removal_review(expected, &current)?;
             }
-            remove_with_branch(
+            let result = remove_with_branch(
                 &journal,
                 &root,
                 &path,
                 force,
                 delete_branch.unwrap_or(false),
-            )
+            );
+            invalidate_worktree_probe_cache();
+            result
         })
     })
     .await
@@ -1442,7 +1526,9 @@ pub async fn git_orchestration_worktree_remove(
             }
             assert_no_unsaved_editors(&app, &path)?;
             // Directory retirement must retain the local branch and rescue refs.
-            remove_tracked(&journal, &root, &path, true)
+            let result = remove_tracked(&journal, &root, &path, true);
+            invalidate_worktree_probe_cache();
+            result
         })
     })
     .await

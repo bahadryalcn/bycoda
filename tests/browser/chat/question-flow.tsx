@@ -203,6 +203,8 @@ const capacityPrompts: UserQuestionPrompt[] = Array.from({ length: 65 }, (_, ind
 }));
 
 // Actual production cache/association APIs; these are synthetic local question occurrences.
+// Keep associations alive so retained drafts represent active held lineages rather than abandoned ones.
+const retainedAssociations: ((() => void) | undefined)[] = [];
 if (query.has("capacity")) {
   for (let index = 0; index < 64; index++) {
     const prompt = capacityPrompts[index];
@@ -214,7 +216,7 @@ if (query.has("capacity")) {
         answer: index === 0 ? FIRST_EXACT : `Retained original ${index + 1}\r\n`,
       },
     });
-    unmount?.();
+    retainedAssociations[index] = unmount;
   }
 }
 
@@ -266,7 +268,13 @@ function CapacityFixture() {
           <Button onClick={() => setShown((value) => !value)}>
             {shown ? "Unmount question" : "Remount question"}
           </Button>
-          <Button onClick={() => discardQuestionDraft(CAPACITY_SCOPE, capacityPrompts[1])}>
+          <Button
+            onClick={() => {
+              retainedAssociations[1]?.();
+              retainedAssociations[1] = undefined;
+              discardQuestionDraft(CAPACITY_SCOPE, capacityPrompts[1]);
+            }}
+          >
             Release one retained draft
           </Button>
           <Button onClick={() => void read().catch((error: unknown) => setCapture(String(error)))}>

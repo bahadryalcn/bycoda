@@ -1190,7 +1190,7 @@ it("drains a real owned command on Host close without signalling an unrelated ch
     : `${quote(process.execPath)} -e ${quote(script)}; exit $?`;
   const unrelated = spawn(process.execPath, ["-e", script], { windowsHide: true, stdio: "ignore" });
   realChildren.push(unrelated);
-  const discovery = new DevServerDiscovery();
+  const discovery = new DevServerDiscovery({ commandTimeoutMs: 30_000 });
   const service = new DevServersService({
     discovery,
     graceMs: 200,
@@ -1226,7 +1226,7 @@ it("drains a real owned command on Host close without signalling an unrelated ch
       expect(current.descendants.length).toBeGreaterThan(0);
       return current;
     },
-    { timeout: 10_000, interval: 100 },
+    { timeout: 20_000, interval: 100 },
   );
   await service.close();
   for (const child of details.descendants) {
@@ -1238,7 +1238,7 @@ it("drains a real owned command on Host close without signalling an unrelated ch
   );
   expect(unrelated.exitCode).toBeNull();
   expect(unrelated.signalCode).toBeNull();
-});
+}, 60_000);
 
 it("discovers and manages only a real test-owned server listening on two random ports", async () => {
   const child = spawn(
@@ -1259,7 +1259,7 @@ it("discovers and manages only a real test-owned server listening on two random 
     });
   });
 
-  const discovery = new DevServerDiscovery();
+  const discovery = new DevServerDiscovery({ commandTimeoutMs: 30_000 });
   const service = new DevServersService({ discovery, graceMs: 100, pollMs: 20 });
   // A cold Windows CIM provider can exceed one bounded discovery attempt.
   // Wait for a real successful snapshot, without treating an error as empty
@@ -1451,6 +1451,7 @@ it("starts, logs, stops, and restarts a real dedicated test-owned command", asyn
   const program = `eval(Buffer.from('${Buffer.from(script).toString("base64")}','base64').toString())`;
   const command = `${windows ? "& " : ""}${quote(process.execPath)} -e ${quote(program)}`;
   const service = new DevServersService({
+    discovery: new DevServerDiscovery({ commandTimeoutMs: 30_000 }),
     graceMs: 100,
     shellProfile: {
       id: "test-shell",

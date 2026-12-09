@@ -65,7 +65,10 @@ describe("DeviceRecordings", () => {
 
   const commandFake = vi.fn(async (command: string, args: string[]) => {
     commands.push({ command, args });
-    if (args.includes("kill")) setTimeout(() => children.at(-1)?.end(0), 0);
+    if (args.includes("kill")) {
+      const target = children.at(-1);
+      setTimeout(() => target?.end(0), 0);
+    }
     if (args.includes("pull")) await writeFile(args[args.length - 1]!, "mp4-bytes");
     return "";
   }) as unknown as NonNullable<DeviceRecordingPorts["command"]>;

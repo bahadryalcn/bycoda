@@ -56,15 +56,15 @@ fn exited_members_release_their_handles_and_retirement_stays_verified() {
     let mut running = job.spawn(&mut blocked_child()).unwrap();
     let _running_output = wait_ready(&mut running);
     let running_pid = running.id();
-    // Each spawn captures its member before resume, then the member exits. The
-    // job held every one of those HANDLEs for its whole life before this fix.
+    // Observe each child while alive so both it and its transient conhost.exe are
+    // captured before exit; then release it so the job must drop exited HANDLEs
+    // instead of holding them for its whole life.
     for _ in 0..SEQUENTIAL {
-        let output = job
-            .spawn(&mut api_child())
-            .unwrap()
-            .wait_with_output()
-            .unwrap();
-        assert!(output.status.success());
+        let mut child = job.spawn(&mut blocked_child()).unwrap();
+        let _child_output = wait_ready(&mut child);
+        job.observe();
+        child.stdin.take().unwrap().write_all(b"release\n").unwrap();
+        assert!(child.wait().unwrap().success());
         job.observe();
     }
     // A per-child conhost can outlive its client briefly; it is released too.

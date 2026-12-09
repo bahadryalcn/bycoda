@@ -42,20 +42,21 @@ repository's Graph. A project opened on an empty folder outside any repository,
 including one created by the assistant, a crew or a remote machine, is
 initialized automatically.
 
-**All repositories** (the default when a project has several worktrees) works like VS
-Code's Source Control view: it lists a section for every worktree, and for each separate
-repository inside an open one (such as `mobile`), all on the same level with no
-indentation. Worktrees with uncommitted changes or commits waiting to be pushed come first
-and start open; clean and unknown worktrees follow, collapsed. With none changed or ahead,
-the session's worktree opens. A section header shows the bold name (the project name for
-the project folder, the folder for another worktree), the change count, sync arrows, the
-branch picker (open or collapsed, so each worktree switches its own branch here), and
-refresh and a menu. Collapsed rows sit tight between their separator lines, and each
-section's staged and unstaged files scroll within a capped height so the other worktrees
-stay in reach. Each section's menu offers **Show only this repository** (remembered per
-project) and **Show all repositories**. Rows carry no text markers such as "This session"
-or "Separate repository"; hover for the path. The Changes tab badge is the sum of the
-changed sections' counts.
+**All repositories** (the default when a project has several worktrees) uses a Master-Detail
+layout: a compact upper strip lists worktrees and the selected checkout's nested repositories
+(such as `mobile`) as single-line rows, above one focused Changes panel for the selected row.
+When both active and clean worktrees exist (or agent worktrees are present), the strip offers
+**Active**, **All** and **Agents** filters; **Active** shows worktrees with uncommitted changes
+or unpushed commits first, and clean or unselected worktrees do not mount diff panels or run
+child-repository scans until selected. Each row shows an icon, a distinct name (project name
+plus branch for the main folder, branch name for worktrees, nested relative name for
+submodules), live change counts and sync arrows, with the full path in its tooltip. Selecting a
+row switches the focused panel (and its Stashes and Graph) while preserving every repository's
+commit draft. Clean branches awaiting Publish, Push or Create PR show their primary action
+directly with a single-line clean status and **Amend** trigger, without an unused commit text
+box. Targeted refresh on the focused panel rereads only that repository; the strip's refresh
+also reruns repository discovery. Live diff and stat observations sync back into the worktree
+list immediately so the Changes panel and header picker stay aligned.
 
 The header picker scopes only the Changes panel and where new sessions start; the
 Sessions list always shows every session of the project.
@@ -65,9 +66,9 @@ Remote projects use the same picker, with a server icon before the project icon.
 The header picker is the repository list: **All repositories** with the total count, worktrees
 with uncommitted changes first, then the project folder and other worktrees, and last
 **Agent worktrees** (shown with an agent icon, no folder name), collapsed to **… N more**
-after five rows. A worktree whose state could not be read shows no change count and is
-never counted as clean. A panel keeps its own expanded state and commit draft when
-collapsed or when you review another target.
+after five rows. Open tab counts carry a window icon so they stay visually distinct from
+uncommitted file counts. A worktree whose state could not be read shows no change count and is
+never counted as clean. A panel keeps its commit draft when switching between repositories.
 
 Change totals update when the changed-file, added-line or deleted-line count changes.
 Each machine loads a few summaries at a time, giving the selected checkout priority

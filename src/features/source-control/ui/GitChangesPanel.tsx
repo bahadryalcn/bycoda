@@ -196,6 +196,10 @@ type Props = {
   worktreesInTarget?: boolean;
   /** The panel is one worktree's own view: its branch picker leads the single header row. */
   checkout?: { onRefresh: () => void; onMissing?: () => Promise<boolean> };
+  /** Submodule pointer action in the parent repository when reviewing a nested submodule. */
+  pointer?: ReactNode;
+  /** Hides Stashes and Graph when the parent Master-Detail view renders them once below. */
+  hideSections?: boolean;
 };
 
 export function GitChangesPanel({
@@ -215,6 +219,8 @@ export function GitChangesPanel({
   refreshInTarget = false,
   worktreesInTarget = false,
   checkout,
+  pointer,
+  hideSections = false,
 }: Props) {
   "use memo";
   const t = useT();
@@ -550,7 +556,7 @@ export function GitChangesPanel({
               {index?.upstream && detailsOpen ? <UpstreamLabel upstream={index.upstream} /> : null}
             </>
           )}
-          {repository?.pointer}
+          {repository?.pointer ?? pointer}
           {busy && !localProgressVisible ? (
             <LoadingText size="caption" tone="secondary" className="wrap-anywhere">
               {pending ?? busyLabel(busy)}
@@ -746,7 +752,7 @@ export function GitChangesPanel({
         </div>
       )}
       {/* An overview row leaves Stashes and Graph to the one shared set below the rows. */}
-      {!embedded && !repository && index && !notRepository ? (
+      {!embedded && !repository && !hideSections && index && !notRepository ? (
         <GitPanelSections
           cwd={cwd}
           enabled={enabled}
@@ -1446,73 +1452,79 @@ function ChangedFiles({
     });
   };
 
+  const hasCommitDraftOrChanges =
+    files.length > 0 ||
+    conflicts.length > 0 ||
+    amend ||
+    Boolean(message.trim()) ||
+    generating ||
+    Boolean(generationResult);
+  const hasSecondaryAction = canSync || canPublish || canCreatePr || canViewPr;
   const compactClean =
     !fill &&
     !!index &&
     index.repository !== false &&
-    files.length === 0 &&
-    conflicts.length === 0 &&
+    !hasCommitDraftOrChanges &&
     !checking &&
     !divergedUpstream &&
-    !amend &&
-    !message.trim() &&
-    !generating &&
-    !generationResult &&
-    !canSync &&
-    !canPublish &&
-    !canCreatePr &&
-    !canViewPr &&
+    !hasSecondaryAction &&
     !busy;
+  const showActionBar = !!index && index.repository !== false && !compactClean;
+  // When an idle clean branch leads with Publish/Push/Create PR, hide the empty commit textarea
+  // so the user isn't shown an unused commit form above a clean branch action.
+  const showMessageField = hasCommitDraftOrChanges || committing || !hasSecondaryAction;
 
   return (
     <aside className={`flex min-h-0 min-w-0 flex-col ${fill ? "flex-1" : "shrink-0"}`}>
-      {index && !compactClean ? (
+      {showActionBar ? (
         <div
           {...surfaceAttributes({ frame: fill ? "pane" : undefined, edge: "bottom" }, "shrink-0")}
         >
           {/* No repository data yet or a failed first read: there is nothing to commit, so no form. */}
           <div className="flex flex-col gap-1.5 p-2">
-            <div className="relative min-w-0">
-              <TextareaField
-                label={t("Commit message")}
-                hideLabel
-                fieldClassName={styles.messageField}
-                textSize="caption"
-                ref={messageRef}
-                fieldSize="sm"
-                minRows={1}
-                maxRows={8}
-                autosize
-                value={message}
-                placeholder={
-                  amend
-                    ? t("Amend message ({p0}↩ to amend)", { p0: MOD })
-                    : t("Message ({p0}↩ to commit)", { p0: MOD })
-                }
-                disabled={!canEditMessage}
-                onChange={(event) => setMessage(event.target.value)}
-                onKeyDown={(event) => {
-                  if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && canCommit) {
-                    event.preventDefault();
-                    void commit(false);
+            {showMessageField ? (
+              <div className="relative min-w-0">
+                <TextareaField
+                  label={t("Commit message")}
+                  hideLabel
+                  fieldClassName={styles.messageField}
+                  textSize="caption"
+                  ref={messageRef}
+                  fieldSize="sm"
+                  minRows={1}
+                  maxRows={8}
+                  autosize
+                  value={message}
+                  placeholder={
+                    amend
+                      ? t("Amend message ({p0}↩ to amend)", { p0: MOD })
+                      : t("Message ({p0}↩ to commit)", { p0: MOD })
                   }
-                }}
-                className={styles.message}
-                endAdornment={
-                  <GitCommitGenerationActions
-                    key={cwd}
-                    cwd={cwd}
-                    preferred={textHarness}
-                    choice={commitGenerationChoice}
-                    onChange={setCommitGenerationChoice}
-                    canGenerate={canGenerate}
-                    generating={generating}
-                    generate={() => void generate()}
-                    cancel={cancelGenerate}
-                  />
-                }
-              />
-            </div>
+                  disabled={!canEditMessage}
+                  onChange={(event) => setMessage(event.target.value)}
+                  onKeyDown={(event) => {
+                    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && canCommit) {
+                      event.preventDefault();
+                      void commit(false);
+                    }
+                  }}
+                  className={styles.message}
+                  endAdornment={
+                    <GitCommitGenerationActions
+                      key={cwd}
+                      cwd={cwd}
+                      preferred={textHarness}
+                      choice={commitGenerationChoice}
+                      onChange={setCommitGenerationChoice}
+                      canGenerate={canGenerate}
+                      generating={generating}
+                      generate={() => void generate()}
+                      cancel={cancelGenerate}
+                    />
+                  }
+                />
+              </div>
+            ) : null}
             <div className="min-w-0">
               <GitCommitActions
                 index={index ?? null}
@@ -1644,38 +1656,29 @@ function ChangedFiles({
           />
         ) : files.length === 0 && conflicts.length === 0 ? (
           index && index.repository !== false ? (
-            compactClean ? (
-              <div className="flex items-center gap-1.5 px-2.5 py-1.5">
+            <div className="flex items-center gap-1.5 px-2.5 py-2">
+              {divergedUpstream ? (
+                <GitBranch aria-hidden className="icon-xs shrink-0" tone="warning" />
+              ) : (
                 <CheckCircle aria-hidden className="icon-xs shrink-0" tone="success" />
-                <Text size="caption" tone="secondary" truncate>
-                  {t("All clean")} · {t("No uncommitted changes")}
-                </Text>
-                {index.head ? (
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    motion="none"
-                    className="ms-auto shrink-0"
-                    onClick={() => void toggleAmend()}
-                  >
-                    {t("Amend")}
-                  </Button>
-                ) : null}
-              </div>
-            ) : (
-              <EmptyState
-                context={fill ? "page" : "panel"}
-                className={fill ? "h-full" : undefined}
-                illustration={false}
-                icon={divergedUpstream ? <GitBranch /> : <CheckCircle tone="success" />}
-                title={divergedUpstream ? undefined : t("All clean")}
-                description={
-                  divergedUpstream
-                    ? t("Diverged from {p0}", { p0: divergedUpstream })
-                    : t("No uncommitted changes")
-                }
-              />
-            )
+              )}
+              <Text size="caption" tone="secondary" truncate>
+                {divergedUpstream
+                  ? t("Diverged from {p0}", { p0: divergedUpstream })
+                  : t("No uncommitted changes")}
+              </Text>
+              {index.head && !amend ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  motion="none"
+                  className="ms-auto shrink-0"
+                  onClick={() => void toggleAmend()}
+                >
+                  {t("Amend")}
+                </Button>
+              ) : null}
+            </div>
           ) : null
         ) : (
           <>

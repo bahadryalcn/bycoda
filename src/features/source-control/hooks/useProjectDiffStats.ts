@@ -18,6 +18,7 @@ import {
   ACTIVE_PROJECT_REFRESH_MS,
   BACKGROUND_PROJECT_REFRESH_MS,
 } from "../model/gitRefreshPolicy";
+import { syncWorktreeCheckoutStatus } from "./useProjectWorktrees";
 
 type Entry = {
   cwd: string;
@@ -86,6 +87,9 @@ function entryFor(cwd: string): Entry {
 }
 
 function publish(entry: Entry, stats: GitDiffStats | null) {
+  if (stats !== null) {
+    syncWorktreeCheckoutStatus(entry.cwd, { dirty: stats.files > 0 });
+  }
   if (
     entry.stats?.files === stats?.files &&
     entry.stats?.additions === stats?.additions &&
@@ -308,4 +312,30 @@ export function useProjectsDiffStats(
   );
   useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   return cwds.map((cwd) => (enabled && Boolean(cwd) && cwd !== "~" ? entryFor(cwd).stats : null));
+}
+
+/**
+ * Passive view of already-observed diff stats for `cwds`: subscribes to updates
+ * published by `useDiffIndex` or `useProjectDiffStats` without starting any Git reads.
+ */
+export function useObservedDiffStats(cwds: readonly string[]): (GitDiffStats | null)[] {
+  const paths = cwds.filter((cwd) => Boolean(cwd) && cwd !== "~");
+  const key = JSON.stringify(paths);
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const uniquePaths = Array.from(new Set(JSON.parse(key) as string[]));
+      const unsubscribers = uniquePaths.map((cwd) => entryFor(cwd).listeners.subscribe(listener));
+      return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+    },
+    [key],
+  );
+  const getSnapshot = () =>
+    paths
+      .map((cwd) => {
+        const stats = entryFor(cwd).stats;
+        return stats ? `${stats.files}:${stats.additions}:${stats.deletions}` : "-";
+      })
+      .join(",");
+  useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return cwds.map((cwd) => (Boolean(cwd) && cwd !== "~" ? entryFor(cwd).stats : null));
 }
