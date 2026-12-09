@@ -296,6 +296,27 @@ function releaseEmpty(entry: Entry) {
   )
     remove(entry);
 }
+/** A draft nobody observes, holds or awaits delivery for is only a convenience copy. */
+function evictable(entry: Entry, except?: Entry) {
+  return entry !== except && !entry.mounts && !entry.associations && !pending(entry);
+}
+/**
+ * Make room by dropping the oldest unobserved drafts, so abandoned questions can never lock
+ * the ledger. Mounted, associated and pending entries (a form a user is editing) are kept.
+ */
+function evictForCapacity(extraEntries: number, extraBytes: number, except?: Entry): boolean {
+  const fits = () =>
+    state.entries.size + extraEntries <= QUESTION_DRAFT_LIMITS.lineages &&
+    state.bytes + extraBytes <= QUESTION_DRAFT_LIMITS.bytes;
+  if (fits()) return true;
+  // oxlint-disable-next-line unicorn/no-useless-spread -- copy: the loop removes entries from the map
+  for (const entry of [...state.entries.values()]) {
+    if (!evictable(entry, except)) continue;
+    remove(entry);
+    if (fits()) return true;
+  }
+  return false;
+}
 function establish(
   scope: string | undefined,
   prompt: UserQuestionPrompt,
@@ -314,11 +335,7 @@ function establish(
     )
   )
     return refused("pending");
-  if (
-    state.entries.size >= QUESTION_DRAFT_LIMITS.lineages ||
-    state.bytes + checked.value.bytes > QUESTION_DRAFT_LIMITS.bytes
-  )
-    return refused("capacity");
+  if (!evictForCapacity(1, checked.value.bytes)) return refused("capacity");
   const entry: Entry = {
     mapKey: key,
     scope,
@@ -364,8 +381,7 @@ function replace(
   const checked = packet(entry.scope, prompt, draft, entry.sessionId);
   if (!checked.ok) return checked;
   if (checked.value.key !== entry.key) return refused("retired");
-  if (state.bytes - entry.bytes + checked.value.bytes > QUESTION_DRAFT_LIMITS.bytes)
-    return refused("capacity");
+  if (!evictForCapacity(0, checked.value.bytes - entry.bytes, entry)) return refused("capacity");
   state.bytes += checked.value.bytes - entry.bytes;
   Object.assign(entry, checked.value, { stored: true });
   registerRetained(entry);
@@ -535,6 +551,16 @@ export function discardQuestionDraft(
   } catch {
     return refused("invalid");
   }
+}
+/** A deleted conversation can never show its questions again; keep only pending deliveries. */
+export function releaseSessionQuestionDrafts(sessionId: string): void {
+  // oxlint-disable-next-line unicorn/no-useless-spread -- copy: the loop removes entries from the map
+  for (const entry of [...state.entries.values()])
+    if (
+      (entry.sessionId === sessionId || entry.originalSessionId === sessionId) &&
+      evictable(entry)
+    )
+      remove(entry);
 }
 /** Only authoritative provider-resolution callers retire pending lineages. */
 export function resolveQuestionDraft(scope: string, prompt: UserQuestionPrompt): void {

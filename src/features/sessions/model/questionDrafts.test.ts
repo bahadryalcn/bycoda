@@ -6,6 +6,7 @@ import {
   writeQuestionDraft,
   reserveQuestionDraft,
   resolveQuestionDraft,
+  releaseSessionQuestionDrafts,
   questionDraftKey,
   subscribeQuestionDraftCapacity,
   getQuestionDraftCapacitySnapshot,
@@ -72,23 +73,52 @@ describe("bounded question drafts", () => {
       expect(readQuestionDraft("owner", changed)).toBeUndefined();
   });
 
-  it("refuses the 65th lineage without eviction and reacts to explicit release", () => {
+  it("evicts the oldest abandoned lineage for the 65th, never a mounted or pending one", () => {
     const notify = vi.fn();
     cleanup.push(subscribeQuestionDraftCapacity(notify));
     const start = getQuestionDraftCapacitySnapshot();
-    for (let requestId = 100; requestId < 164; requestId++) {
+    const mounted = reserve("bounded", { ...prompt, requestId: 100 });
+    expect(mounted.write(draft).ok).toBe(true);
+    const sending = own("bounded", { ...prompt, requestId: 101 });
+    expect(writeQuestionDraft("bounded", sending, { ...draft, delivery: "sending" }).ok).toBe(true);
+    for (let requestId = 102; requestId < 164; requestId++) {
       const question = own("bounded", { ...prompt, requestId });
       expect(writeQuestionDraft("bounded", question, draft).ok).toBe(true);
     }
     const last = own("bounded", { ...prompt, requestId: 164 });
-    expect(writeQuestionDraft("bounded", last, draft)).toEqual({ ok: false, reason: "capacity" });
-    expect(readQuestionDraft("bounded", { ...prompt, requestId: 100 })).toEqual(draft);
-    expect(readQuestionDraft("bounded", last)).toBeUndefined();
-    expect(discardQuestionDraft("bounded", { ...prompt, requestId: 101 }).ok).toBe(true);
+    expect(writeQuestionDraft("bounded", last, draft).ok).toBe(true);
     expect(getQuestionDraftCapacitySnapshot()).toBeGreaterThan(start);
     expect(notify).toHaveBeenCalled();
-    expect(writeQuestionDraft("bounded", last, draft).ok).toBe(true);
     expect(readQuestionDraft("bounded", { ...prompt, requestId: 100 })).toEqual(draft);
+    expect(readQuestionDraft("bounded", sending)?.delivery).toBe("sending");
+    expect(readQuestionDraft("bounded", { ...prompt, requestId: 102 })).toBeUndefined();
+    expect(readQuestionDraft("bounded", { ...prompt, requestId: 103 })).toEqual(draft);
+    expect(discardQuestionDraft("bounded", { ...prompt, requestId: 103 }).ok).toBe(true);
+  });
+
+  it("refuses the 65th lineage when every entry is held by a mounted form", () => {
+    for (let requestId = 300; requestId < 364; requestId++)
+      reserve("held", { ...prompt, requestId }).write(draft);
+    const last = own("held", { ...prompt, requestId: 364 });
+    expect(writeQuestionDraft("held", last, draft)).toEqual({ ok: false, reason: "capacity" });
+  });
+
+  it("releases the drafts of a deleted session but keeps pending deliveries", () => {
+    const stored = own("gone", { ...prompt, requestId: 400 });
+    const lease = reserveQuestionDraft("gone", stored, "session-gone");
+    expect(lease.ok).toBe(true);
+    if (!lease.ok) return;
+    expect(lease.value.write(draft).ok).toBe(true);
+    lease.value.release();
+    const sending = own("gone", { ...prompt, requestId: 401 });
+    const second = reserveQuestionDraft("gone", sending, "session-gone");
+    if (!second.ok) throw new Error(second.reason);
+    expect(second.value.write({ ...draft, delivery: "sending" }).ok).toBe(true);
+    second.value.release();
+    expect(readQuestionDraft("gone", stored)).toEqual(draft);
+    releaseSessionQuestionDrafts("session-gone");
+    expect(readQuestionDraft("gone", stored)).toBeUndefined();
+    expect(readQuestionDraft("gone", sending)?.delivery).toBe("sending");
   });
 
   it("charges mounted empty lineages before input and releases only untouched empties", () => {
@@ -110,29 +140,25 @@ describe("bounded question drafts", () => {
     });
   });
 
-  it("bounds bytes across all lineages and never overwrites a refused existing answer", () => {
+  it("bounds bytes across all lineages by evicting the oldest and never overwrites a refused answer", () => {
     const text = "é".repeat(180_000);
-    let accepted = 0;
     for (let requestId = 300; requestId < 340; requestId++) {
       const question = own("bytes", { ...prompt, requestId });
-      const result = writeQuestionDraft("bytes", question, { ...draft, custom: { scope: text } });
-      if (!result.ok) {
-        expect(result.reason).toBe("capacity");
-        break;
-      }
-      accepted++;
+      expect(writeQuestionDraft("bytes", question, { ...draft, custom: { scope: text } }).ok).toBe(
+        true,
+      );
     }
-    expect(accepted).toBeGreaterThan(1);
-    expect(accepted).toBeLessThan(QUESTION_DRAFT_LIMITS.lineages);
     const first = { ...prompt, requestId: 300 };
+    const latest = { ...prompt, requestId: 339 };
+    expect(readQuestionDraft("bytes", first)).toBeUndefined();
     expect(
-      writeQuestionDraft("bytes", first, {
+      writeQuestionDraft("bytes", latest, {
         ...draft,
         custom: { scope: "x".repeat(QUESTION_DRAFT_LIMITS.lineageBytes) },
       }),
     ).toEqual({ ok: false, reason: "size" });
-    expect(readQuestionDraft("bytes", first)?.custom.scope).toBe(text);
-    expect(writeQuestionDraft("bytes", first, draft).ok).toBe(true);
+    expect(readQuestionDraft("bytes", latest)?.custom.scope).toBe(text);
+    expect(writeQuestionDraft("bytes", latest, draft).ok).toBe(true);
     const next = own("bytes", { ...prompt, requestId: 341 });
     expect(writeQuestionDraft("bytes", next, { ...draft, custom: { scope: text } }).ok).toBe(true);
   });
@@ -235,7 +261,7 @@ describe("bounded question drafts", () => {
         }).ok,
       ).toBe(true);
     }
-    for (const stop of stops) stop();
+    // Still associated with their Parent: not evictable, so the 65th is refused.
     const overflow = own("cache", { ...prompt, requestId: 464 });
     expect(associateQuestionDraft("cache", overflow, "foreign-root")).toBeUndefined();
     const captured = await captureParentInputs("logical-root");
