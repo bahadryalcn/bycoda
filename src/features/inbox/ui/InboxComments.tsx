@@ -205,7 +205,8 @@ export function InboxComments({
               <SectionLabel as="h2">{t("Activity")}</SectionLabel>
               <span>
                 {label}
-                {commitCount > 0 ? ` · ${commitLabel}` : ""}
+                {/* A no-break space keeps the separator off the start of a wrapped line. */}
+                {commitCount > 0 ? <>&nbsp;· {commitLabel}</> : null}
               </span>
             </>
           ) : (
@@ -467,29 +468,28 @@ function InboxComment({
           }`,
         )}
       >
-        <InboxCommentPerson
-          avatar={!timeline}
-          name={authorName(comment.author)}
-          avatarUrl={inboxPersonAvatarUrl(provider, comment.author, comment.authorAvatarUrl)}
-        />
-        {meta.map((part, index) => (
-          <span key={`${part}-${index}`} className="flex min-w-0 items-center gap-2">
-            <span aria-hidden>·</span>
+        {[
+          <InboxCommentPerson
+            key="author"
+            avatar={!timeline}
+            name={authorName(comment.author)}
+            avatarUrl={inboxPersonAvatarUrl(provider, comment.author, comment.authorAvatarUrl)}
+          />,
+          ...meta.map((part, index) => (
             <InboxReviewBadge
+              key={`meta-${part}-${index}`}
               state={comment.state}
               resolved={comment.resolved && part === resolvedLabel}
             >
               {part}
             </InboxReviewBadge>
-          </span>
-        ))}
-        {hasInboxRelativeTime(comment.createdAt) ? (
-          <InboxCommentTime comment={comment} provider={provider} />
-        ) : null}
-        {canReply ? (
-          <span className="flex items-center gap-2">
-            <span aria-hidden>·</span>
+          )),
+          hasInboxRelativeTime(comment.createdAt) ? (
+            <InboxCommentTime key="time" comment={comment} provider={provider} />
+          ) : null,
+          canReply ? (
             <Button
+              key="reply"
               variant="ghost"
               type="button"
               onClick={() =>
@@ -502,8 +502,16 @@ function InboxComment({
             >
               {t("Reply")}
             </Button>
-          </span>
-        ) : null}
+          ) : null,
+        ]
+          .filter((part) => part !== null)
+          .map((part, index, parts) => (
+            // The separator trails its item, so a wrapped line never starts with one.
+            <span key={part.key} className="flex min-w-0 items-center gap-2">
+              {part}
+              {index < parts.length - 1 ? <span aria-hidden>·</span> : null}
+            </span>
+          ))}
       </Text>
       {hasBody ? (
         <SurfaceSelection
@@ -745,32 +753,27 @@ function InboxCommentTime({
   provider: InboxProvider;
 }) {
   const age = <InboxRelativeTime at={comment.createdAt} />;
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <span aria-hidden>·</span>
-      {comment.url ? (
-        <Button
-          variant="ghost"
-          type="button"
-          tooltip={
-            provider === "linear"
-              ? t("Open in Linear")
-              : provider === "jira"
-                ? t("Open in Jira")
-                : provider === "gitlab"
-                  ? t("Open on GitLab")
-                  : provider === "azuredevops"
-                    ? t("Open on ADO")
-                    : t("Open on GitHub")
-          }
-          onClick={() => openUrlSafely(comment.url)}
-        >
-          {age}
-        </Button>
-      ) : (
-        <InboxReviewBadge state={comment.state}>{age}</InboxReviewBadge>
-      )}
-    </span>
+  return comment.url ? (
+    <Button
+      variant="ghost"
+      type="button"
+      tooltip={
+        provider === "linear"
+          ? t("Open in Linear")
+          : provider === "jira"
+            ? t("Open in Jira")
+            : provider === "gitlab"
+              ? t("Open on GitLab")
+              : provider === "azuredevops"
+                ? t("Open on ADO")
+                : t("Open on GitHub")
+      }
+      onClick={() => openUrlSafely(comment.url)}
+    >
+      {age}
+    </Button>
+  ) : (
+    <InboxReviewBadge state={comment.state}>{age}</InboxReviewBadge>
   );
 }
 

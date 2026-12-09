@@ -4,7 +4,15 @@ import { numberFormat } from "../../../shared/i18n/numberFormat";
 const english: typeof t = (message, values) => translateAt("en", message, values);
 const englishNumber = (value: number) => numberFormat("en").format(value);
 
-export type GithubPrCheckState = "pass" | "fail" | "pending" | "skipping" | "cancel" | "unknown";
+export type GithubPrCheckState =
+  | "pass"
+  | "fail"
+  | "pending"
+  /** A GitHub Actions run waiting for a maintainer to approve its workflows. */
+  | "approval"
+  | "skipping"
+  | "cancel"
+  | "unknown";
 
 export type CodeHostProvider = "github" | "gitlab" | "azuredevops";
 export type CheckDetailsRef = {
@@ -67,6 +75,7 @@ export function githubActionsJobId(url: string | null, repo: string): string | n
 export const CHECK_STATES: readonly GithubPrCheckState[] = [
   "fail",
   "pending",
+  "approval",
   "cancel",
   "unknown",
   "pass",
@@ -77,6 +86,7 @@ const CHECK_STATE_LABELS: Record<GithubPrCheckState, string> = {
   pass: "passed",
   fail: "failed",
   pending: "in progress",
+  approval: "awaiting approval",
   cancel: "cancelled",
   unknown: "unknown",
   skipping: "skipped",
@@ -99,6 +109,7 @@ export function countChecks(
     pass: 0,
     fail: 0,
     pending: 0,
+    approval: 0,
     skipping: 0,
     cancel: 0,
     unknown: 0,
@@ -117,6 +128,7 @@ export function describeCheckCounts(
     pass: "{p0} passed",
     fail: "{p0} failed",
     pending: "{p0} in progress",
+    approval: "{p0} awaiting approval",
     cancel: "{p0} cancelled",
     unknown: "{p0} unknown",
     skipping: "{p0} skipped",
@@ -145,7 +157,7 @@ export type GithubPrChecksOverall =
   | { kind: "pass"; description: string };
 
 /**
- * Overall indicator priority: load error, then fail, pending, cancel/unknown,
+ * Overall indicator priority: load error, then fail, pending (running or awaiting approval), cancel/unknown,
  * and success only when a pass exists beside passing/skipping checks. An empty
  * or skipping-only list stays neutral, and initial loading never reads as
  * "no checks".
@@ -184,7 +196,7 @@ export function summarizePrChecks(
         describeCheckCounts(counts, translate, formatNumber) ?? translate("No checks reported"),
     };
   }
-  if (counts.pending > 0) {
+  if (counts.pending > 0 || counts.approval > 0) {
     return {
       kind: "pending",
       description:

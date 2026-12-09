@@ -157,6 +157,18 @@ describe("summarizePrChecks", () => {
     expect(summary.description).toBe("2 failed, 1 passed");
   });
 
+  it("keeps a run awaiting workflow approval unsettled and names it", () => {
+    const waiting = [check({ state: "approval" }), check()];
+    const summary = summarizePrChecks({ loading: false, error: null, checks: waiting });
+    expect(summary.kind).toBe("pending");
+    expect(summary.description).toBe("1 awaiting approval, 1 passed");
+    expect(checkStateLabel("approval")).toBe("Awaiting approval");
+    expect(sortChecks([check(), check({ state: "approval" })]).map((row) => row.state)).toEqual([
+      "approval",
+      "pass",
+    ]);
+  });
+
   it("stays neutral for a skipping-only list while still saying the count", () => {
     const summary = summarizePrChecks({
       loading: false,

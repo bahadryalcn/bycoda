@@ -89,8 +89,10 @@ export function fixturePullRequestDetail(input: {
   }));
   const count = (statuses: PullRequestCheck["status"][]) =>
     checkRuns.filter((check) => statuses.includes(check.status)).length;
+  // The Host's buckets (`summarizeChecks`): action-required awaits approval, skipped and neutral pass.
   const failed = count(["failure", "cancelled"]);
-  const running = count(["pending", "running", "action-required"]);
+  const running = count(["pending", "running"]);
+  const awaitingApproval = count(["action-required"]);
   return {
     ref: { host: "github.com", repo: input.repo, number: input.number },
     url: `https://github.com/${input.repo}/pull/${input.number}`,
@@ -109,12 +111,19 @@ export function fixturePullRequestDetail(input: {
     mergeability: "mergeable",
     mergeState: "clean",
     checks: {
-      state: checkRuns.length === 0 ? "none" : failed ? "failing" : running ? "pending" : "passing",
+      state:
+        checkRuns.length === 0
+          ? "none"
+          : failed
+            ? "failing"
+            : running || awaitingApproval
+              ? "pending"
+              : "passing",
       total: checkRuns.length,
       running,
-      passed: count(["success"]),
+      passed: count(["success", "skipped", "neutral"]),
       failed,
-      awaitingApproval: count(["action-required"]),
+      awaitingApproval,
       requiredTotal: checkRuns.filter((check) => check.required).length,
       failing: checkRuns
         .filter((check) => check.status === "failure" || check.status === "cancelled")

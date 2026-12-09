@@ -108,7 +108,8 @@ export function PrChecksActions({ cwd, detail }: { cwd: string; detail: PullRequ
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-1.5 pb-1" data-pr-checks-actions>
+    // px-2 and pb-3 match the checks list's own content inset and section spacing below.
+    <div className="flex min-w-0 flex-col gap-1.5 px-2 pb-3" data-pr-checks-actions>
       <div className="flex flex-wrap gap-1.5">
         {offered.rerun > 0 ? (
           <Button

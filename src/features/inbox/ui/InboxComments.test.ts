@@ -87,7 +87,7 @@ describe("InboxComments timeline", () => {
     );
     const text = container.textContent ?? "";
     expect(text).toContain("Activity");
-    expect(text).toContain("1 comment · 2 commits");
+    expect(text).toContain("1 comment · 2 commits");
     expect(text.indexOf("concurrent retries")).toBeLessThan(text.indexOf("added 2 commits"));
     expect(text.indexOf("abc1234")).toBeLessThan(text.indexOf("priya"));
     expect(text).toContain("priyaapproved");
@@ -122,6 +122,44 @@ describe("InboxComments timeline", () => {
     expect(text).not.toContain("Activity");
     expect(text.indexOf("latest remark")).toBeLessThan(text.indexOf("abc1234"));
     expect(text.indexOf("abc1234")).toBeLessThan(text.indexOf("first remark"));
+    act(() => root.unmount());
+  });
+
+  it("trails each header separator after its item so a wrapped line never starts with one", () => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        createElement(InboxComments, {
+          thread: {
+            truncated: false,
+            comments: [
+              {
+                ...comment("Rename this.", "2026-10-03T09:00:00Z"),
+                kind: "review",
+                state: "COMMENTED",
+                path: "src/a.ts",
+                line: 12,
+                url: "https://github.com/acme/web/pull/1#discussion_r1",
+              },
+            ],
+          },
+          loading: false,
+          error: null,
+          cwd: "/repo",
+          provider: "github",
+          header: false,
+        }),
+      ),
+    );
+    const items = [...container.querySelectorAll("header > span")];
+    expect(items.length).toBeGreaterThan(2);
+    for (const item of items) {
+      expect(item.firstElementChild?.getAttribute("aria-hidden")).toBeNull();
+    }
+    expect(items.at(-1)?.lastElementChild?.getAttribute("aria-hidden")).toBeNull();
+    expect(items[0]?.lastElementChild?.textContent).toBe("·");
     act(() => root.unmount());
   });
 });

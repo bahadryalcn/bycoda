@@ -87,6 +87,8 @@ function WatchingNotice({ cwd, sessionId: shellId, onOpen }: Props) {
   return (
     <NoticeCard
       kind="neutral"
+      // The composer's other notices float the same way, so chat artwork never shows through.
+      elevated
       icon={<Eye aria-hidden />}
       live="polite"
       data-pr-watching={holding.length}

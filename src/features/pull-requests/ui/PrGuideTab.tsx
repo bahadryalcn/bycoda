@@ -14,6 +14,7 @@ import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Text } from "../../../shared/ui/Text";
 import { Timestamp } from "../../../shared/ui/Timestamp";
 import { requestAddToChat } from "../../sessions/public/quoteDraft";
+import { modelDisplayName } from "../../sessions/public/modelDisplayName";
 import { openSettingsSection } from "../../settings/public/settingsLink";
 import { parsePrPatch } from "../../source-control/public/prDiff";
 import { usePullRequestDiff } from "../hooks/usePullRequestDiff";
@@ -243,9 +244,9 @@ function GuideTour({
     <div className="@container/guide flex min-w-0 flex-col gap-3" data-pr-guide-tour>
       {banner}
       <Text size="caption" tone="secondary">
-        {t("Written with {p0}", { p0: guide.model.model })}
-        {" · "}
-        <Timestamp value={guide.generatedAt} />
+        {t("Written with {p0}", { p0: modelDisplayName(guide.model.model, guide.model.harness) })}
+        {/* A no-break space keeps the separator off the start of a wrapped line. */}
+        &nbsp;· <Timestamp value={guide.generatedAt} />
       </Text>
       {stop ? (
         <div className="grid min-w-0 gap-4 @min-[40rem]/guide:grid-cols-[12rem_minmax(0,1fr)]">

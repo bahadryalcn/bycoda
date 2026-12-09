@@ -1,8 +1,9 @@
-import { useId, useMemo } from "react";
-import { formatNumber, useT } from "../../../shared/i18n";
+import { Fragment, useId, useMemo } from "react";
+import { useFormat, useT } from "../../../shared/i18n";
 import type { ReviewGuideStop } from "../../../shared/model/host-contracts/pull-requests";
 import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
+import { Code } from "../../../shared/ui/Code";
 import { Heading } from "../../../shared/ui/Heading";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Text } from "../../../shared/ui/Text";
@@ -13,7 +14,14 @@ import {
   UnifiedDiffView,
   type UnifiedDiffFileModel,
 } from "../../source-control/public/UnifiedDiffView";
-import { diffFileFor, excerptLines, placeNotes, type LetteredNote } from "../model/guideView";
+import {
+  codeSpans,
+  diffFileFor,
+  excerptLines,
+  otherStopFiles,
+  placeNotes,
+  type LetteredNote,
+} from "../model/guideView";
 
 type Attention = NonNullable<ReviewGuideStop["attention"]>;
 type Excerpt = ReviewGuideStop["excerpts"][number];
@@ -38,6 +46,19 @@ function useAttentionLabel() {
     })[kind];
 }
 
+/** Guide prose with its Markdown code spans shown as code; every part renders as escaped text. */
+function GuideText({ text }: { text: string }) {
+  return codeSpans(text).map((span, at) =>
+    span.code ? (
+      <Code key={at} variant="chip">
+        {span.text}
+      </Code>
+    ) : (
+      <Fragment key={at}>{span.text}</Fragment>
+    ),
+  );
+}
+
 type Props = {
   stop: ReviewGuideStop;
   index: number;
@@ -54,9 +75,11 @@ type Props = {
  */
 export function PrGuideStop({ stop, index, total, files, onAsk, onSelect }: Props) {
   const t = useT();
+  const { formatNumber } = useFormat();
   const attentionLabel = useAttentionLabel();
   const titleId = useId();
   const { byExcerpt, other } = placeNotes(stop);
+  const otherFiles = otherStopFiles(stop);
   return (
     <article
       aria-labelledby={titleId}
@@ -77,13 +100,13 @@ export function PrGuideStop({ stop, index, total, files, onAsk, onSelect }: Prop
             {attentionLabel(stop.attention.kind)}
           </Badge>
           <Text as="p" size="secondary" className="min-w-0 flex-1 whitespace-pre-wrap">
-            {stop.attention.note}
+            <GuideText text={stop.attention.note} />
           </Text>
         </div>
       ) : null}
       {stop.summary ? (
         <Text as="p" size="body" className="whitespace-pre-wrap">
-          {stop.summary}
+          <GuideText text={stop.summary} />
         </Text>
       ) : null}
       {stop.excerpts.map((excerpt, at) => (
@@ -101,20 +124,20 @@ export function PrGuideStop({ stop, index, total, files, onAsk, onSelect }: Prop
           <GuideNotes notes={other} />
         </section>
       ) : null}
-      {stop.files.length ? (
+      {otherFiles.length ? (
         <section aria-label={t("Also in this stop")} className="flex min-w-0 flex-col gap-2">
-          <SectionLabel as="h4" count={stop.files.length}>
+          <SectionLabel as="h4" count={otherFiles.length}>
             {t("Also in this stop")}
           </SectionLabel>
           <ul className="flex min-w-0 flex-col gap-1" data-pr-guide-files>
-            {stop.files.map((file) => (
+            {otherFiles.map((file) => (
               <li key={file.path} className="flex min-w-0 flex-col">
                 <Text size="secondary" className="font-mono wrap-anywhere">
                   {file.path}
                 </Text>
                 {file.note ? (
                   <Text size="caption" tone="secondary">
-                    {file.note}
+                    <GuideText text={file.note} />
                   </Text>
                 ) : null}
               </li>
@@ -129,7 +152,7 @@ export function PrGuideStop({ stop, index, total, files, onAsk, onSelect }: Prop
             {stop.questions.map((question, at) => (
               <li key={at} className="flex min-w-0 items-start gap-2">
                 <Text as="p" size="secondary" className="min-w-0 flex-1 whitespace-pre-wrap">
-                  {question}
+                  <GuideText text={question} />
                 </Text>
                 <Button
                   variant="ghost"
@@ -181,14 +204,14 @@ function GuideNotes({ notes }: { notes: readonly LetteredNote[] }) {
           </Badge>
           <div className="flex min-w-0 flex-1 flex-col">
             <Text size="secondary" weight="medium">
-              {note.title}
+              <GuideText text={note.title} />
             </Text>
             <Text size="caption" tone="secondary" className="font-mono wrap-anywhere">
               {`${note.path}:${note.line}`}
             </Text>
             {note.body ? (
               <Text as="p" size="secondary" className="whitespace-pre-wrap">
-                {note.body}
+                <GuideText text={note.body} />
               </Text>
             ) : null}
           </div>
@@ -235,7 +258,7 @@ function GuideExcerpt({
     <figure className="m-0 flex min-w-0 flex-col gap-2" data-pr-guide-excerpt>
       {excerpt.caption ? (
         <Text as="figcaption" size="secondary" tone="secondary" className="whitespace-pre-wrap">
-          {excerpt.caption}
+          <GuideText text={excerpt.caption} />
         </Text>
       ) : null}
       {model ? (

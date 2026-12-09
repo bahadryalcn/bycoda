@@ -20,7 +20,7 @@ describe("pullRequestChecksView", () => {
     expect(view.checks?.headOid).toBe("a".repeat(40));
     expect(view.checks?.checks.map((check) => [check.name, check.state, check.workflow])).toEqual([
       ["lint", "fail", "CI"],
-      ["approve", "pending", ""],
+      ["approve", "approval", ""],
       ["docs", "skipping", ""],
     ]);
     expect(view.checks?.checks[2]).toMatchObject({ url: "https://x.test/3", checkId: "c3" });

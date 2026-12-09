@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFormat, useT } from "../../../shared/i18n";
+import { scrollParent, scrollToStartWithin } from "../../../shared/lib/scrollWithin";
 import type { PullRequestDetail } from "../../../shared/model/host-contracts/pull-requests";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
@@ -52,7 +53,11 @@ export function PrSummaryTab({
   }
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- scrolls the DOM to the Checks section after a reveal request has rendered it open.
   useEffect(() => {
-    if (revealChecks > 0) checksSection.current?.scrollIntoView({ block: "start" });
+    const section = checksSection.current;
+    if (revealChecks === 0 || !section) return;
+    // Only the panel's own scroller moves: scrollIntoView would also scroll the app shell.
+    const scroller = scrollParent(section);
+    if (scroller) scrollToStartWithin(section, scroller);
   }, [revealChecks]);
 
   return (

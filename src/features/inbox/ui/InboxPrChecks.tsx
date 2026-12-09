@@ -1,4 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
+import { scrollToStartWithin } from "../../../shared/lib/scrollWithin";
 import { shortSha } from "../../../shared/lib/shortSha";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
@@ -41,6 +42,7 @@ import {
   CircleDashed,
   CircleHelp,
   CircleX,
+  Clock,
   ExternalLink,
   Minus,
   RefreshCw,
@@ -97,6 +99,8 @@ function checkMark(state: GithubPrCheckState): Mark {
       return { Icon: CircleX, tone: "danger" };
     case "pending":
       return { Icon: "spinner", tone: "accent" };
+    case "approval":
+      return { Icon: Clock, tone: "warning" };
     case "cancel":
       return { Icon: Minus, tone: "neutral" };
     case "unknown":
@@ -190,14 +194,9 @@ function PrCheckRow({
     const row = rowRef.current;
     if (!row) return;
     row.focus({ preventScroll: true });
+    // Move only the PR viewport: scrollIntoView would also scroll the desktop shell.
     const scroller = row.closest<HTMLElement>("[data-inbox-detail-scroll]");
-    if (!scroller) return;
-    const bounds = scroller.getBoundingClientRect();
-    const scaleY = scroller.offsetHeight ? bounds.height / scroller.offsetHeight : 1;
-    // scrollIntoView also scrolls hidden ancestors, including the desktop shell.
-    // Move only the PR viewport, accounting for browser preview zoom.
-    scroller.scrollTop +=
-      (row.getBoundingClientRect().top - bounds.top) / (scaleY || 1) - scroller.clientTop;
+    if (scroller) scrollToStartWithin(row, scroller);
   }, [revealToken, expandable]);
   const [loaded, setLoaded] = useState<{
     key: string;
@@ -298,7 +297,10 @@ function PrCheckRow({
       <span className="grid h-7 w-5 shrink-0 place-items-center">
         <MarkGlyph mark={mark} size="md" />
       </span>
-      <span className="flex min-w-0 max-w-md flex-1 flex-col">
+      {/* One name column width for every row kind (expandable or not, with or without actions),
+          so the status badges line up. It leaves room for the widest status, the time (hidden
+          when narrow) and the actions, and is capped at 28rem. */}
+      <span className="flex w-[clamp(6rem,calc(100cqw-21rem),28rem)] min-w-0 flex-col @max-[480px]/checks:w-[clamp(6rem,calc(100cqw-18rem),28rem)]">
         <span className="flex min-w-0 items-baseline gap-2.5">
           <Text
             data-check-name
@@ -338,8 +340,7 @@ function PrCheckRow({
       </span>
     </>
   );
-  const className =
-    "flex w-full min-w-0 max-w-lg flex-1 items-center gap-2.5 rounded-(--ui-radius-control) text-start";
+  const className = "flex min-w-0 items-center gap-2.5 rounded-(--ui-radius-control) text-start";
   const statusCell = (
     <span className="min-w-14 shrink-0 text-start whitespace-nowrap">
       {repairItem ? (
@@ -548,25 +549,27 @@ function PrCheckRow({
           padding={{ inline: "md", block: "xs" }}
           className="min-w-0 gap-2 @max-[420px]/checks:gap-1"
         >
-          {linked ? (
-            // The desktop WebView cannot rely on target=_blank, so rows open
-            // through the same opener as every other external link.
-            <Button
-              variant="item"
-              fullWidth
-              motion="none"
-              className="w-full min-w-0 max-w-lg flex-1 text-start"
-              type="button"
-              aria-label={title}
-              onClick={() => openUrlSafely(url)}
-            >
-              {body}
-            </Button>
-          ) : (
-            <div className={className}>{body}</div>
-          )}
-          {statusCell}
-          {durationCell}
+          {/* The same cell spacing as an expandable row's summary, so status and time line up. */}
+          <span className="flex min-w-0 items-center gap-2.5">
+            {linked ? (
+              // The desktop WebView cannot rely on target=_blank, so rows open
+              // through the same opener as every other external link.
+              <Button
+                variant="item"
+                motion="none"
+                className="min-w-0 text-start"
+                type="button"
+                aria-label={title}
+                onClick={() => openUrlSafely(url)}
+              >
+                {body}
+              </Button>
+            ) : (
+              <div className={className}>{body}</div>
+            )}
+            {statusCell}
+            {durationCell}
+          </span>
           {/* The name column is capped so status and time stay beside it; the actions take the rest. */}
           <span className="ms-auto flex shrink-0 items-center gap-2">
             {fixButton}
@@ -672,7 +675,7 @@ export function InboxPrChecks({
   }
   const rows = checks ? sortChecks(checks.checks) : [];
   const counts = countChecks(rows);
-  const attention = counts.fail + counts.pending + counts.cancel + counts.unknown;
+  const attention = counts.fail + counts.pending + counts.approval + counts.cancel + counts.unknown;
   const activeFilter = attention ? filter : "all";
   const groups = CHECK_STATES.map((state) => ({
     state,

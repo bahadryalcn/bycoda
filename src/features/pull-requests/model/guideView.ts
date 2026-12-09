@@ -103,6 +103,35 @@ export function placeNotes(stop: ReviewGuideStop): {
   return { byExcerpt, other };
 }
 
+/** The stop's files that no excerpt already shows: the "Also in this stop" list. */
+export function otherStopFiles(stop: ReviewGuideStop): ReviewGuideStop["files"] {
+  const shown = new Set(stop.excerpts.map((excerpt) => excerpt.path));
+  return stop.files.filter((file) => !shown.has(file.path));
+}
+
+export type TextSpan = { code: boolean; text: string };
+
+/**
+ * Guide prose split into plain text and Markdown code spans (`` `name` ``), so the reader shows
+ * identifiers as code instead of literal backticks. A code span closes on a backtick run of the
+ * same length; an unmatched run stays text. Nothing is parsed as HTML.
+ */
+export function codeSpans(text: string): TextSpan[] {
+  const spans: TextSpan[] = [];
+  const pattern = /(?<!`)(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g;
+  let rest = 0;
+  for (const match of text.matchAll(pattern)) {
+    if (match.index > rest) spans.push({ code: false, text: text.slice(rest, match.index) });
+    const inner = match[2]!;
+    // One space on both sides pads a span that starts or ends with a backtick.
+    const padded = inner.length > 2 && inner.startsWith(" ") && inner.endsWith(" ");
+    spans.push({ code: true, text: padded ? inner.slice(1, -1) : inner });
+    rest = match.index + match[0].length;
+  }
+  if (rest < text.length) spans.push({ code: false, text: text.slice(rest) });
+  return spans;
+}
+
 /** Stops the reader has opened, in stop order and without stops the guide no longer has. */
 export function markSeen(seen: readonly number[], stop: number, total: number): number[] {
   return [...new Set([...seen, stop])]

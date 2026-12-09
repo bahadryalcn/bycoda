@@ -6,11 +6,13 @@ import type {
 } from "../../../shared/model/host-contracts/pull-requests";
 import { parsePrPatch } from "../../source-control/public/prDiff";
 import {
+  codeSpans,
   diffFileFor,
   excerptLines,
   guideTabView,
   markSeen,
   noteLetter,
+  otherStopFiles,
   placeNotes,
 } from "./guideView";
 
@@ -204,5 +206,41 @@ describe("markSeen", () => {
     expect(markSeen([0], 2, 4)).toEqual([0, 2]);
     expect(markSeen([2, 0], 2, 4)).toEqual([0, 2]);
     expect(markSeen([0, 5], 1, 3)).toEqual([0, 1]);
+  });
+});
+
+describe("otherStopFiles", () => {
+  it("leaves out files an excerpt already shows", () => {
+    const files = otherStopFiles(
+      stop({
+        excerpts: [{ path: "a.ts", side: "new", start: 1, end: 4, caption: "" }],
+        files: [{ path: "a.ts", note: "loop" }, { path: "b.ts" }],
+      }),
+    );
+    expect(files).toEqual([{ path: "b.ts" }]);
+  });
+});
+
+describe("codeSpans", () => {
+  it("splits Markdown code spans out of guide prose", () => {
+    expect(codeSpans("Call `watch()` until `checks`.")).toEqual([
+      { code: false, text: "Call " },
+      { code: true, text: "watch()" },
+      { code: false, text: " until " },
+      { code: true, text: "checks" },
+      { code: false, text: "." },
+    ]);
+  });
+
+  it("matches equal backtick runs, pads, and keeps unmatched runs and markup as text", () => {
+    expect(codeSpans("`` a`b `` x")).toEqual([
+      { code: true, text: "a`b" },
+      { code: false, text: " x" },
+    ]);
+    expect(codeSpans("``a` b")).toEqual([{ code: false, text: "``a` b" }]);
+    expect(codeSpans("`<img src=x onerror=alert(1)>`")).toEqual([
+      { code: true, text: "<img src=x onerror=alert(1)>" },
+    ]);
+    expect(codeSpans("")).toEqual([]);
   });
 });

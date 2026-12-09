@@ -11,7 +11,14 @@ import { pullRequestErrorMessage } from "./prErrors";
  * `inbox/model/githubPrChecks.ts`). They are restated here because this feature never imports
  * inbox; TypeScript checks the match where inbox passes these values on.
  */
-export type ChecksViewState = "pass" | "fail" | "pending" | "skipping" | "cancel" | "unknown";
+export type ChecksViewState =
+  | "pass"
+  | "fail"
+  | "pending"
+  | "approval"
+  | "skipping"
+  | "cancel"
+  | "unknown";
 export type ChecksViewCheck = {
   provider: "github";
   name: string;
@@ -48,11 +55,14 @@ export type CheckDetailsView = {
   notice: string | null;
 };
 
-/** Buckets as the GitHub CLI groups them; `action-required` waits for an approval, so it runs. */
+/**
+ * Buckets as the GitHub CLI groups them, plus `approval` for a run that waits for a maintainer to
+ * approve its workflows (`action-required`): it is not running, the owner has to act.
+ */
 const STATES: Record<PullRequestCheckStatus, ChecksViewState> = {
   pending: "pending",
   running: "pending",
-  "action-required": "pending",
+  "action-required": "approval",
   success: "pass",
   failure: "fail",
   cancelled: "cancel",

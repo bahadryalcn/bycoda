@@ -627,9 +627,13 @@ it("keeps rows compact enough for a 360 px panel", () => {
     }),
   );
   const row = rows.querySelector("li button");
-  expect(row?.className).toContain("w-full");
+  expect(row?.className).toContain("min-w-0");
   const name = row?.querySelector("[data-truncate]");
   expect(name?.className).toContain("min-w-0");
+  // The name column follows the checks list's width, so status badges share one column.
+  expect(name?.closest("[data-check-name]")?.parentElement?.parentElement?.className).toContain(
+    "100cqw",
+  );
   expect(row?.textContent).not.toContain(
     "pushes the row wide", // nothing renders untruncated even for long names
   );

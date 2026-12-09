@@ -90,7 +90,7 @@ export function GitPullRequestSection({
             <PrStatus
               loading={view.loading}
               failed={counts.fail}
-              running={counts.pending}
+              running={counts.pending + counts.approval}
               passed={counts.pass}
               total={counted}
             />

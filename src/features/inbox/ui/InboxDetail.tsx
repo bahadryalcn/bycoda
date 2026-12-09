@@ -637,7 +637,8 @@ export function InboxDetail({
           <TabPanel
             ref={detailLock}
             data-inbox-detail-scroll=""
-            className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
+            // relative: absolutely positioned children (sr-only text) stay inside the scroller.
+            className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
           >
             <div
               className={`flex w-full min-w-0 flex-col gap-4 px-4 py-4 ${tab === "code" ? "" : "mx-auto max-w-3xl"}`}
@@ -749,7 +750,9 @@ export function InboxDetail({
         <div
           ref={panel ? detailLock : undefined}
           data-inbox-detail-scroll={panel ? "" : undefined}
-          className={panel ? "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none" : "contents"}
+          className={
+            panel ? "relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none" : "contents"
+          }
         >
           <div
             data-inbox-detail-header
@@ -992,7 +995,9 @@ export function InboxDetail({
             tabbed={isPr}
             ref={panel ? undefined : detailLock}
             data-inbox-detail-scroll={panel ? undefined : ""}
-            className={panel ? "min-w-0" : "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"}
+            className={
+              panel ? "min-w-0" : "relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
+            }
           >
             <div
               className={`flex w-full min-w-0 flex-col gap-4 px-4 py-4 ${tab === "code" ? "" : tab === "checks" ? "mx-auto max-w-5xl" : "mx-auto max-w-3xl"}`}
