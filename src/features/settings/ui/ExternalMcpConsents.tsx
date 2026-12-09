@@ -122,7 +122,7 @@ function ConsentRequest({
 
   return (
     <ActionHost as="article" variant="settings" separator className={styles.row}>
-      <div className={styles.consent}>
+      <div className={styles.identity}>
         <Text
           as="form"
           size="secondary"
@@ -132,7 +132,7 @@ function ConsentRequest({
           onSubmit={submit}
           aria-busy={busy !== null}
         >
-          <div className={styles.consentBody}>
+          <div className={styles.stack}>
             <div className={styles.identity}>
               {/* The name comes from the client itself; it proves nothing. */}
               <span>{consent.clientName ?? t("Unnamed MCP client")}</span>

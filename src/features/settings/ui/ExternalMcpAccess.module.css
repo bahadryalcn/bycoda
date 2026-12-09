@@ -55,29 +55,3 @@
 .scope > span {
   flex: 1 1 120px;
 }
-/* The public MCP addresses under the remote access switch, each followed by its copy action. */
-.remote {
-  display: grid;
-  gap: 4px;
-  min-inline-size: 0;
-}
-.remoteUrl {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-/* A connection request fills its row: details, fields and its Approve/Deny actions stack. */
-.consent {
-  flex: 1 1 100%;
-  min-inline-size: 0;
-}
-.consentBody {
-  display: grid;
-  gap: 12px;
-}
-.consentBody > .actions {
-  justify-content: flex-end;
-}

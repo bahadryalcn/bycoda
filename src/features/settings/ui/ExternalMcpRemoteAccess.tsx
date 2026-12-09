@@ -60,9 +60,9 @@ export function ExternalMcpRemoteAccess({
         ) : failed ? (
           <InlineError>{t("Remote MCP access could not be changed. Try again.")}</InlineError>
         ) : !status.enabled ? undefined : status.urls.length ? (
-          <div className={styles.remote}>
+          <div className={styles.identity}>
             {status.urls.map((url) => (
-              <div key={url} className={styles.remoteUrl}>
+              <div key={url} className={styles.actions}>
                 <Code>{url}</Code>
                 <CopyButton text={url} label={t("Copy public MCP address")} />
               </div>
