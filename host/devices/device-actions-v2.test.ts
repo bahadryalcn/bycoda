@@ -521,6 +521,72 @@ describe("agent-device sessions on a Mac simulator", () => {
     ]);
     await host.dispose();
   });
+  it("maps panel frame pixels to simulator points in either orientation", async () => {
+    const { host, internal, command } = macHost();
+    internal.agentTargets.set("bycoda-ios-sim", "com.example.app");
+    const agent = command.getMockImplementation()!;
+    command.mockImplementation(async (exe, args, options) => {
+      if (exe === "/usr/bin/xcrun" && args[2] === "devices")
+        return JSON.stringify({
+          devices: {
+            "com.apple.CoreSimulator.SimRuntime.iOS-18-0": [
+              { udid: "sim", deviceTypeIdentifier: "phone" },
+            ],
+          },
+        });
+      if (exe === "/usr/bin/xcrun")
+        return JSON.stringify({
+          devicetypes: [{ identifier: "phone", bundlePath: "/Profiles/Phone.simdevicetype" }],
+        });
+      if (exe === "/usr/bin/plutil")
+        return JSON.stringify({
+          mainScreenWidth: 1179,
+          mainScreenHeight: 2556,
+          mainScreenScale: 3,
+        });
+      return agent(exe, args, options);
+    });
+    // A half-size frame (590 x 1278) still lands on the same points.
+    await host.action("sim", {
+      type: "press",
+      x: 295,
+      y: 639,
+      frame: { width: 590, height: 1278 },
+    });
+    await host.action("sim", {
+      type: "swipe",
+      x: 0,
+      y: 1277,
+      endX: 589,
+      endY: 0,
+      frame: { width: 590, height: 1278 },
+    });
+    await host.action("sim", { type: "press", x: 1278, y: 0, frame: { width: 1278, height: 590 } });
+    // Plain coordinates stay in points, as agents send them.
+    await host.action("sim", { type: "press", x: 10, y: 20 });
+    expect(cli(command).filter((args) => args[0] === "press" || args[0] === "swipe")).toEqual([
+      ["press", "197", "426", ...selector],
+      ["swipe", "0", "851", "392", "0", ...selector],
+      ["press", "851", "0", ...selector],
+      ["press", "10", "20", ...selector],
+    ]);
+    // The profile is read once per simulator.
+    expect(command.mock.calls.filter(([exe]) => exe === "/usr/bin/plutil")).toHaveLength(1);
+    await host.dispose();
+  });
+  it("refuses frame input when the simulator profile cannot be read", async () => {
+    const { host, internal, command } = macHost();
+    internal.agentTargets.set("bycoda-ios-sim", "com.example.app");
+    const agent = command.getMockImplementation()!;
+    command.mockImplementation(async (exe, args, options) =>
+      exe === "/usr/bin/xcrun" ? JSON.stringify({ devices: {} }) : agent(exe, args, options),
+    );
+    await expect(
+      host.action("sim", { type: "press", x: 1, y: 2, frame: { width: 10, height: 20 } }),
+    ).rejects.toThrow("DEVICE_SCREEN_SIZE_UNAVAILABLE");
+    expect(cli(command).some((args) => args[0] === "press")).toBe(false);
+    await host.dispose();
+  });
   it("changes permissions on the exact simulator without a session and refuses physical devices", async () => {
     const { host, command } = macHost();
     await host.action("sim", {

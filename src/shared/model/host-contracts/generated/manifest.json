@@ -31976,6 +31976,15 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "frame": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "height": { "maximum": 20000, "minimum": 1, "type": "integer" },
+                      "width": { "maximum": 20000, "minimum": 1, "type": "integer" }
+                    },
+                    "required": ["width", "height"],
+                    "type": "object"
+                  },
                   "type": { "const": "press", "type": "string" },
                   "x": { "maximum": 20000, "minimum": 0, "type": "integer" },
                   "y": { "maximum": 20000, "minimum": 0, "type": "integer" }
@@ -31997,6 +32006,15 @@
                 "properties": {
                   "endX": { "maximum": 20000, "minimum": 0, "type": "integer" },
                   "endY": { "maximum": 20000, "minimum": 0, "type": "integer" },
+                  "frame": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "height": { "maximum": 20000, "minimum": 1, "type": "integer" },
+                      "width": { "maximum": 20000, "minimum": 1, "type": "integer" }
+                    },
+                    "required": ["width", "height"],
+                    "type": "object"
+                  },
                   "type": { "const": "swipe", "type": "string" },
                   "x": { "maximum": 20000, "minimum": 0, "type": "integer" },
                   "y": { "maximum": 20000, "minimum": 0, "type": "integer" }
@@ -86199,6 +86217,15 @@
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "frame": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "height": { "maximum": 20000, "minimum": 1, "type": "integer" },
+                            "width": { "maximum": 20000, "minimum": 1, "type": "integer" }
+                          },
+                          "required": ["width", "height"],
+                          "type": "object"
+                        },
                         "type": { "const": "press", "type": "string" },
                         "x": { "maximum": 20000, "minimum": 0, "type": "integer" },
                         "y": { "maximum": 20000, "minimum": 0, "type": "integer" }
@@ -86220,6 +86247,15 @@
                       "properties": {
                         "endX": { "maximum": 20000, "minimum": 0, "type": "integer" },
                         "endY": { "maximum": 20000, "minimum": 0, "type": "integer" },
+                        "frame": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "height": { "maximum": 20000, "minimum": 1, "type": "integer" },
+                            "width": { "maximum": 20000, "minimum": 1, "type": "integer" }
+                          },
+                          "required": ["width", "height"],
+                          "type": "object"
+                        },
                         "type": { "const": "swipe", "type": "string" },
                         "x": { "maximum": 20000, "minimum": 0, "type": "integer" },
                         "y": { "maximum": 20000, "minimum": 0, "type": "integer" }
@@ -108073,5 +108109,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "b18c3e2c0260c9e97072546e97556ad3ba8194ce2bc16608b8ef1f663b5d26b4"
+  "schemaHash": "705ce8becdaae15bf38ead92874f2b5be0f4c4f616bc1efa3ebc9d42ce954d6f"
 }

@@ -7,6 +7,7 @@ import { remoteRequest } from "./connections";
 import { acquireRemoteHostRuntime } from "./remoteMachineChannel";
 import { bindMachineEnvironment } from "./remoteLifecycle";
 import {
+  DEVICE_ACTIONS_V2_CAPABILITY,
   DeviceStreamChunkSchema,
   type DeviceStreamChunk,
 } from "../../../shared/model/host-contracts/native-devices";
@@ -268,6 +269,12 @@ async function deviceToolMachine(cwd: string, target: HostToolTarget) {
 export async function deviceTouchAvailable(cwd: string, target: HostToolTarget) {
   const capabilities = await machineCapabilities(await deviceToolMachine(cwd, target));
   return capabilities.includes("devices.touch.v1");
+}
+
+/** Hosts with `devices.actions.v2` map frame pixels to iOS points for press and swipe. */
+export async function deviceFrameInputAvailable(cwd: string, target: HostToolTarget) {
+  const capabilities = await machineCapabilities(await deviceToolMachine(cwd, target));
+  return capabilities.includes(DEVICE_ACTIONS_V2_CAPABILITY);
 }
 
 /** Use the same resolved computer and authenticated connection as device reads. */

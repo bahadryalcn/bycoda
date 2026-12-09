@@ -13,6 +13,7 @@ import {
   listHostToolMachines,
   subscribeDeviceVideo,
   deviceTouchAvailable,
+  deviceFrameInputAvailable,
 } from "../connections/model/hostFeatureClient";
 import {
   hostToolTargetKey,
@@ -318,6 +319,7 @@ function ConversationHostTools({
       stream: (deviceId, cursor) =>
         request("stream", cursor === undefined ? { deviceId } : { deviceId, cursor }),
       touchAvailable: () => deviceTouchAvailable(cwd, target),
+      frameInputAvailable: () => deviceFrameInputAvailable(cwd, target),
       subscribeStream: (deviceId, onChunk, onError) =>
         subscribeDeviceVideo(cwd, target, deviceId, onChunk, onError),
       touch: async (deviceId, touch, leaseId) => {

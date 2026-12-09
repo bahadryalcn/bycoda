@@ -317,6 +317,8 @@ export class DeviceHost {
       fingerprint: string;
     }
   >();
+  /** iOS simulator screen size in points, read once from its device type profile. */
+  private readonly iosScreens = new Map<string, { width: number; height: number }>();
   private child?: ChildProcess;
   private origin?: string;
   private error?: string;
@@ -1675,12 +1677,95 @@ export class DeviceHost {
       effect,
     );
   }
+  /** Map captured-frame pixels to iOS points; the frame and the screen share one orientation. */
+  private async framePoints<T extends Extract<DeviceAction, { type: "press" | "swipe" }>>(
+    id: string,
+    action: T,
+    frame: { width: number; height: number },
+    effect?: DeviceEffectContext,
+  ): Promise<T> {
+    let screen = this.iosScreens.get(id);
+    if (!screen) {
+      screen = await this.iosScreenPoints(id, effect);
+      if (this.iosScreens.size >= 200) this.iosScreens.clear();
+      this.iosScreens.set(id, screen);
+    }
+    // The frame's orientation decides which screen side is the width.
+    const long = Math.max(screen.width, screen.height),
+      short = Math.min(screen.width, screen.height);
+    const landscape = frame.width > frame.height;
+    const width = landscape ? long : short;
+    const height = landscape ? short : long;
+    const point = (value: number, pixels: number, points: number) =>
+      Math.min(Math.floor(points) - 1, Math.max(0, Math.round((value * points) / pixels)));
+    const mapped = { ...action, x: point(action.x, frame.width, width) };
+    mapped.y = point(action.y, frame.height, height);
+    if (mapped.type === "swipe" && action.type === "swipe") {
+      mapped.endX = point(action.endX, frame.width, width);
+      mapped.endY = point(action.endY, frame.height, height);
+    }
+    return mapped;
+  }
+  /** A simulator's screen in points, from its device type profile (pixels over scale). */
+  private async iosScreenPoints(id: string, effect?: DeviceEffectContext) {
+    const unavailable = () =>
+      new Error(
+        "DEVICE_SCREEN_SIZE_UNAVAILABLE: Screen input needs an iOS simulator whose device profile Xcode can read.",
+      );
+    if (this.platform !== "darwin") throw unavailable();
+    const options = { env: this.env, timeoutMs: 10_000 };
+    const simctl = async (kind: "devices" | "devicetypes") => {
+      const output = await deviceCommand(
+        "/usr/bin/xcrun",
+        ["simctl", "list", kind, "--json"],
+        options,
+      );
+      await assertDeviceAuthority(effect);
+      return JSON.parse(output) as unknown;
+    };
+    const devices = (await simctl("devices")) as {
+      devices?: Record<string, { udid?: unknown; deviceTypeIdentifier?: unknown }[]>;
+    };
+    const type = Object.values(devices.devices ?? {})
+      .flat()
+      .find((device) => device?.udid === id)?.deviceTypeIdentifier;
+    if (typeof type !== "string") throw unavailable();
+    const types = (await simctl("devicetypes")) as {
+      devicetypes?: { identifier?: unknown; bundlePath?: unknown }[];
+    };
+    const bundle = types.devicetypes?.find((entry) => entry?.identifier === type)?.bundlePath;
+    if (typeof bundle !== "string" || !bundle.startsWith("/")) throw unavailable();
+    const profile = JSON.parse(
+      await deviceCommand(
+        "/usr/bin/plutil",
+        ["-convert", "json", "-o", "-", join(bundle, "Contents", "Resources", "profile.plist")],
+        options,
+      ),
+    ) as { mainScreenWidth?: unknown; mainScreenHeight?: unknown; mainScreenScale?: unknown };
+    const { mainScreenWidth: pixelsWide, mainScreenHeight: pixelsHigh } = profile;
+    const scale = profile.mainScreenScale;
+    if (
+      typeof pixelsWide !== "number" ||
+      typeof pixelsHigh !== "number" ||
+      typeof scale !== "number" ||
+      !(pixelsWide > 0 && pixelsHigh > 0 && scale >= 1 && scale <= 4)
+    )
+      throw unavailable();
+    return { width: pixelsWide / scale, height: pixelsHigh / scale };
+  }
   private async performAction(
     id: string,
     action: DeviceAction,
     effect?: DeviceEffectContext,
   ): Promise<string> {
     const device = await this.device(id);
+    if ((action.type === "press" || action.type === "swipe") && action.frame) {
+      const { frame, ...input } = action;
+      action = input;
+      // Android input uses the captured pixels as is; iOS input uses screen points.
+      if (device.platform === "ios" && device.booted)
+        action = await this.framePoints(id, input, frame, effect);
+    }
     let args = deviceActionArgs(action, device.platform);
     if (!device.booted)
       throw new HostDomainRefusalError(

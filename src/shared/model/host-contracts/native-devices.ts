@@ -103,9 +103,22 @@ export const DeviceTouchSchema = z.strictObject({
 });
 export type DeviceTouch = z.infer<typeof DeviceTouchSchema>;
 const coordinate = SafeCounterSchema.max(20000);
+/**
+ * `devices.actions.v2`: the coordinates are pixels of a captured frame of this size. The Host
+ * maps them to the device's own input space (iOS points). Without it they are device input units.
+ */
+const frameSize = z.strictObject({
+  width: SafeCounterSchema.min(1).max(20000),
+  height: SafeCounterSchema.min(1).max(20000),
+});
 export const DeviceActionSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("openApp"), app: z.string() }),
-  z.strictObject({ type: z.literal("press"), x: coordinate, y: coordinate }),
+  z.strictObject({
+    type: z.literal("press"),
+    x: coordinate,
+    y: coordinate,
+    frame: frameSize.optional(),
+  }),
   z.strictObject({ type: z.literal("type"), text: z.string() }),
   z.strictObject({
     type: z.literal("swipe"),
@@ -113,6 +126,7 @@ export const DeviceActionSchema = z.discriminatedUnion("type", [
     y: coordinate,
     endX: coordinate,
     endY: coordinate,
+    frame: frameSize.optional(),
   }),
   z.strictObject({ type: z.literal("home") }),
   z.strictObject({ type: z.literal("key"), key: z.enum(["back", "appSwitcher"]) }),
