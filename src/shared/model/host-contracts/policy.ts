@@ -3,6 +3,9 @@ export const WS_SUBPROTOCOL = "bycoda.rpc.v2";
 export const WS_WIRE_VERSION = 2;
 export const HOST_SCHEMA_VERSION = 1;
 
+/** Most bytes one `GET /ws-bulk` reply may carry when the client asks for a span; the descriptor chunk stays the alignment unit. */
+export const BULK_HTTP_SPAN_BYTES = 1_048_576;
+
 /** Initial resource ceilings; domain-specific smaller limits still apply. */
 export const WS_LIMITS = Object.freeze({
   maxMessageBytes: 1_048_576,

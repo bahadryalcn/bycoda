@@ -265,6 +265,9 @@ it("relays the client's DPoP proof to the Host on upgrades and bulk reads and re
   expect((await input.request(path, { headers: { DPoP: proof } })).status).toBe(200);
   expect(input.requests).toContainEqual(expect.objectContaining({ url: path, dpop: proof }));
   expect((await input.request(path, { headers: { DPoP: "not a proof" } })).status).toBe(403);
+  // The span a newer desktop asks for passes the ingress; unknown query keys still do not.
+  expect((await input.request(`${path}&span=1048576`)).status).toBe(200);
+  expect((await input.request(`${path}&span=1048576&x=1`)).status).toBe(403);
   await expect(
     input.socket({ headers: { Authorization: `Bearer ${TOKEN}`, DPoP: "not a proof" } }),
   ).rejects.toThrow(/403/);

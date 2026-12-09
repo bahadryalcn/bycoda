@@ -34,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { homedir, tmpdir } from "node:os";
 import { GenericAcpService } from "./providers/generic-acp";
 import type { GenericAcpConfig } from "../src/features/providers/model/genericAcp";
+import { readCursorSubagentRuns, readCursorToolCalls } from "./providers/cursor-store";
 import { saveHostGeneratedImage, deleteHostGeneratedImages } from "./files/generated-images";
 import type { ChildBackend, ChildSpawnMetrics } from "../src/integrations/harness/core/child";
 import { elapsedSince, monotonicNow } from "../src/shared/lib/time/timestamps";
@@ -459,6 +460,14 @@ export class HostChildBackend implements ChildBackend {
           data: String(args.data),
           name: String(args.name),
         })) as T;
+      case "cursor_tool_calls":
+        return readCursorToolCalls(String(args.sessionId), args.toolCallIds as string[]) as T;
+      case "cursor_subagent_runs":
+        return readCursorSubagentRuns(
+          String(args.sessionId),
+          args.toolCallIds as string[],
+          (args.knownRevisions as Record<string, string> | undefined) ?? {},
+        ) as T;
       case "harness_delete_generated_images":
         await deleteHostGeneratedImages(this.artifactDirectory, args.paths as string[]);
         return undefined as T;

@@ -8,6 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   BulkDescriptorSchema,
+  BULK_HTTP_SPAN_BYTES,
   WS_LIMITS,
   type BulkDescriptor,
   type JsonValue,
@@ -269,6 +270,7 @@ export class HostBulkTransfers {
     current: () => Promise<boolean>,
     write: (chunk: Buffer) => unknown,
     alreadyAuthenticated = false,
+    span?: number,
   ): Promise<void> {
     const entry = this.lookup(principalId, transferId, offset);
     if (this.chunkJobs >= this.limits.maxLeases)
@@ -290,7 +292,7 @@ export class HostBulkTransfers {
       }
       if (this.lookup(principalId, transferId, offset) !== entry)
         throw new HostBulkError(404, "Transfer is unavailable.");
-      await write(this.copyChunk(entry, offset));
+      await write(this.copyChunk(entry, offset, span));
     } finally {
       this.chunkJobs--;
       entry.users--;
@@ -327,13 +329,20 @@ export class HostBulkTransfers {
       Math.max(entry.deadline, this.now() + this.limits.ttlMs),
     );
   }
-  private copyChunk(entry: Entry, offset: number): Buffer {
+  private copyChunk(entry: Entry, offset: number, span?: number): Buffer {
     entry.touched = this.now();
     entry.lastServed = entry.touched;
     this.slide(entry);
-    entry.finished = offset + entry.descriptor.chunkBytes >= entry.bytes.length;
+    // A client that asks for a span gets whole descriptor chunks up to the clamp; an older
+    // client sends none and keeps one chunk per request.
+    const unit = entry.descriptor.chunkBytes;
+    const length =
+      span === undefined
+        ? unit
+        : Math.max(unit, Math.floor(Math.min(span, BULK_HTTP_SPAN_BYTES) / unit) * unit);
+    entry.finished = offset + length >= entry.bytes.length;
     // Never expose the retained backing buffer to callers.
-    return Buffer.from(entry.bytes.subarray(offset, offset + entry.descriptor.chunkBytes));
+    return Buffer.from(entry.bytes.subarray(offset, offset + length));
   }
 
   invalidate(resource: string): void {
@@ -557,11 +566,14 @@ export function createHostBulkHandler(options: {
       const url = new URL(request.url, "http://localhost");
       const match = url.pathname.match(/^\/ws-bulk\/([A-Za-z0-9_-]{1,200})$/);
       const rawOffset = url.searchParams.get("offset");
+      const rawSpan = url.searchParams.get("span");
       if (
         !match ||
         !/^(0|[1-9][0-9]{0,15})$/.test(rawOffset ?? "") ||
-        [...url.searchParams.keys()].some((key) => key !== "offset") ||
-        url.searchParams.getAll("offset").length !== 1
+        (rawSpan !== null && !/^[1-9][0-9]{0,7}$/.test(rawSpan)) ||
+        [...url.searchParams.keys()].some((key) => key !== "offset" && key !== "span") ||
+        url.searchParams.getAll("offset").length !== 1 ||
+        url.searchParams.getAll("span").length > 1
       ) {
         response.writeHead(400).end();
         return true;
@@ -605,6 +617,7 @@ export function createHostBulkHandler(options: {
             }
           }),
         true,
+        rawSpan === null ? undefined : Number(rawSpan),
       );
     } catch (error) {
       if (!response.destroyed) {

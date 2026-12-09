@@ -313,6 +313,8 @@ pub(super) fn start_ssh_job(
             drop(retired);
             Ok(machine.public())
         });
+        // The shared sign-in ends with the job; the handed-over tunnel has its own session.
+        job.close_connection();
     });
     Ok(id)
 }

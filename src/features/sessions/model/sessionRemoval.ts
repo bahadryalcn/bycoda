@@ -3,6 +3,7 @@ import { stopStreaming } from "../../../integrations/harness/core/apply";
 import { forgetHarnessSession } from "../../../integrations/harness/core/registry";
 import { cancelHandoff, isPreparingHandoff, sessionChildHarnesses } from "./handoff";
 import { flushSessionCheckpoint } from "./checkpoint";
+import { releaseSessionQuestionDrafts } from "./questionDrafts";
 import { isFilesystemTab, type WorkspaceTab } from "../../workspace/model/layout";
 import { orchestrator } from "../../orchestration/model/orchestration";
 import { newSession, type HarnessId, type RuntimeMode, type Session } from "./session";
@@ -165,6 +166,7 @@ async function removeSession(
       type: "orchestrationReleased",
       leadId: sessionId,
     });
+    releaseSessionQuestionDrafts(sessionId);
   } else {
     await setSessionArchived(sessionId, true);
   }

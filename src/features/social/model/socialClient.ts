@@ -90,6 +90,7 @@ const NO_REQUEST_ID_ACTIONS = new Set<string>([
   "x.lists",
 ]);
 
+const UPLOAD_CHUNK_BYTES = 1024 * 1024;
 /** Waits before re-sending a video chunk after a dropped link; one entry per retry. */
 const UPLOAD_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
 
@@ -129,16 +130,20 @@ export function socialClient(machineId: string) {
     youtubeAccountId?: string,
   ) => {
     const upload = (params: Record<string, unknown>) =>
-      remoteRequest<{ uploadId: string; offset?: number }>(machineId, "social.media.upload", {
-        ...params,
-        ...(instagram
-          ? {
-              instagramAttachmentThreadId: instagram.threadId,
-              instagramAttachmentKind: instagram.kind,
-            }
-          : {}),
-      });
-    const { uploadId } = await upload({
+      remoteRequest<{ uploadId: string; offset?: number; window?: number }>(
+        machineId,
+        "social.media.upload",
+        {
+          ...params,
+          ...(instagram
+            ? {
+                instagramAttachmentThreadId: instagram.threadId,
+                instagramAttachmentKind: instagram.kind,
+              }
+            : {}),
+        },
+      );
+    const { uploadId, window = 1 } = await upload({
       mode: "begin",
       size: file.size,
       ...(youtubeAccountId ? { youtubeAccountId } : {}),
@@ -161,8 +166,10 @@ export function socialClient(machineId: string) {
         try {
           if (verify) {
             const { offset: committed } = await upload({ mode: "status", uploadId });
-            if (committed === end) return committed;
-            if (committed !== offset) return -1;
+            if (committed === undefined) return -1;
+            if (committed >= end) return committed;
+            // Pipelined chunks may still be waiting for earlier ones; a single-chunk Host never is.
+            if (committed > offset || (window === 1 && committed !== offset)) return -1;
           }
           return (await upload({ mode: "chunk", uploadId, offset, base64 })).offset ?? -1;
         } catch (error) {
@@ -173,20 +180,43 @@ export function socialClient(machineId: string) {
         }
       }
     };
-    try {
-      for (let offset = 0; offset < file.size; offset += 1024 * 1024) {
-        const bytes = new Uint8Array(await file.slice(offset, offset + 1024 * 1024).arrayBuffer());
-        const acknowledged = await sendChunk(offset, bytesToBase64(bytes), offset + bytes.length);
-        if (acknowledged !== offset + bytes.length)
+    // Keeps `window` chunks in flight (the Host reports how many it can order; an older Host
+    // reports none, so one). Tasks never reject: the first failure stops new chunks, and cancel
+    // waits for the rest so the Host is not busy with them.
+    const inflight = new Set<Promise<void>>();
+    let failure: { error: unknown } | undefined;
+    let done = 0;
+    const send = async (offset: number) => {
+      try {
+        const bytes = new Uint8Array(
+          await file.slice(offset, offset + UPLOAD_CHUNK_BYTES).arrayBuffer(),
+        );
+        const end = offset + bytes.length;
+        const acknowledged = await sendChunk(offset, bytesToBase64(bytes), end);
+        if (acknowledged < end)
           throw new Error(
             instagram
               ? t("Instagram attachment upload order could not be verified.")
               : t("Video upload order could not be verified."),
           );
-        progress?.(Math.round(((offset + bytes.length) / file.size) * 100));
+        done += bytes.length;
+        progress?.(Math.round((done / file.size) * 100));
+      } catch (error) {
+        failure ??= { error };
       }
+    };
+    try {
+      for (let offset = 0; offset < file.size && !failure; offset += UPLOAD_CHUNK_BYTES) {
+        while (inflight.size >= window) await Promise.race(inflight);
+        if (failure) break;
+        const task = send(offset).finally(() => inflight.delete(task));
+        inflight.add(task);
+      }
+      await Promise.all(inflight);
+      if (failure) throw failure.error;
       return await upload({ mode: "finish", uploadId });
     } catch (error) {
+      await Promise.all(inflight);
       await upload({ mode: "cancel", uploadId }).catch(() => {});
       throw error;
     }
@@ -566,6 +596,9 @@ export function socialClient(machineId: string) {
         list: () => request<{ items: NeedsHumanItem[] }>("browser.needsHuman.list"),
         resolve: (id: string, requestId?: string) =>
           request<void>("browser.needsHuman.resolve", { id }, requestId),
+        /** Base64 JPEG of the page that stopped the account; absent when none is available. */
+        screenshot: (id: string) =>
+          request<{ image?: string }>("browser.needsHuman.screenshot", { id }),
       },
       settings: {
         get: (accountId: string) => request<BrowserSettings>("browser.settings.get", { accountId }),

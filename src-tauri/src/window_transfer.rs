@@ -13,6 +13,12 @@ pub struct WindowTransferState {
     drag_previews: Mutex<HashMap<String, DragPreviewState>>,
     completed: Mutex<HashMap<String, CompletedTransfer>>,
     probes: Mutex<HashMap<String, (String, mpsc::Sender<()>)>>,
+    /// Focus recency per window label. macOS and X11 expose no cheap, thread-agnostic
+    /// stacking query, and a window is raised exactly when it takes focus, so the most
+    /// recently focused window is the best available stand-in for "topmost". Native
+    /// Wayland gives applications no global window positions, so point routing stays
+    /// unreliable there regardless of this order.
+    focus_order: Mutex<(u64, HashMap<String, u64>)>,
 }
 
 struct DragPreviewState {
@@ -136,7 +142,32 @@ impl WindowTransferState {
             drag_previews: Mutex::new(HashMap::new()),
             completed: Mutex::new(HashMap::new()),
             probes: Mutex::new(HashMap::new()),
+            focus_order: Mutex::new((0, HashMap::new())),
         }
+    }
+
+    /// Record that a window just took focus (and so came to the front).
+    pub fn note_focused(&self, label: &str) {
+        if let Ok(mut order) = self.focus_order.lock() {
+            order.0 += 1;
+            let stamp = order.0;
+            order.1.insert(label.to_string(), stamp);
+        }
+    }
+
+    pub fn forget_focus(&self, label: &str) {
+        if let Ok(mut order) = self.focus_order.lock() {
+            order.1.remove(label);
+        }
+    }
+
+    /// Larger is more recently focused; a window never focused ranks 0.
+    fn focus_rank(&self, label: &str) -> u64 {
+        self.focus_order
+            .lock()
+            .ok()
+            .and_then(|order| order.1.get(label).copied())
+            .unwrap_or(0)
     }
 
     pub fn stage(&self, label: &str, payload: String) -> Result<(), String> {
@@ -426,9 +457,14 @@ fn window_at_point(
             GA_ROOT,
         )
     };
+    // Front to back: the focused window, then the most recently focused one, so a pop-out
+    // covering `main` wins over it wherever the point lies in both; ties keep the old
+    // `main` then label order.
+    let transfers = app.state::<WindowTransferState>();
     windows.sort_by_key(|candidate| {
         (
             !candidate.is_focused().unwrap_or(false),
+            std::cmp::Reverse(transfers.focus_rank(candidate.label())),
             candidate.label() != "main",
             candidate.label().to_string(),
         )
@@ -1071,6 +1107,21 @@ mod tests {
             2000.0 - 600.0 * 2.0,
             100.0
         ));
+    }
+
+    #[test]
+    fn focus_rank_orders_windows_by_recency_and_forgets_closed_ones() {
+        let state = WindowTransferState::new();
+        assert_eq!(state.focus_rank("main"), 0);
+        state.note_focused("main");
+        state.note_focused("window-2");
+        state.note_focused("window-10");
+        state.note_focused("window-2");
+        let mut labels = vec!["main", "window-10", "window-2"];
+        labels.sort_by_key(|label| std::cmp::Reverse(state.focus_rank(label)));
+        assert_eq!(labels, vec!["window-2", "window-10", "main"]);
+        state.forget_focus("window-2");
+        assert_eq!(state.focus_rank("window-2"), 0);
     }
 
     #[test]

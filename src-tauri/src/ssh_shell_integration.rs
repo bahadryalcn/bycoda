@@ -66,6 +66,8 @@ struct Pending {
 pub(crate) struct ShellIntegration {
     mode: &'static str,
     automatic: bool,
+    /// Executable that hosts PowerShell mode; Windows PowerShell 5.1 when `pwsh` is absent.
+    powershell: crate::ssh_remote_shell::PowerShellProgram,
     nonce: String,
     buffer: Vec<u8>,
     ready: bool,
@@ -166,6 +168,7 @@ impl ShellIntegration {
         Self {
             mode: "bash",
             automatic: false,
+            powershell: crate::ssh_remote_shell::PowerShellProgram::Pwsh,
             nonce: uuid::Uuid::new_v4().simple().to_string(),
             buffer: Vec::new(),
             ready: false,
@@ -194,6 +197,15 @@ impl ShellIntegration {
             }
         };
         Ok(integration)
+    }
+    pub(crate) fn set_powershell_program(
+        &mut self,
+        program: crate::ssh_remote_shell::PowerShellProgram,
+    ) {
+        self.powershell = program;
+    }
+    pub(crate) fn powershell_program(&self) -> crate::ssh_remote_shell::PowerShellProgram {
+        self.powershell
     }
     pub(crate) fn shell_mode(&self) -> &str {
         if self.automatic {
@@ -650,7 +662,8 @@ impl ShellIntegration {
                 .expect("in-memory gzip write cannot fail");
             let payload = gzip.finish().expect("in-memory gzip cannot fail");
             return format!(
-                "pwsh -NoLogo -NoProfile -NoExit -Command \"[ScriptBlock]::Create([IO.StreamReader]::new([IO.Compression.GZipStream]::new([IO.MemoryStream]::new([Convert]::FromBase64String('{}')),[IO.Compression.CompressionMode]::Decompress)).ReadToEnd()).Invoke()\"",
+                "{} -NoLogo -NoProfile -NoExit -Command \"[ScriptBlock]::Create([IO.StreamReader]::new([IO.Compression.GZipStream]::new([IO.MemoryStream]::new([Convert]::FromBase64String('{}')),[IO.Compression.CompressionMode]::Decompress)).ReadToEnd()).Invoke()\"",
+                self.powershell.executable(),
                 base64::engine::general_purpose::STANDARD.encode(payload)
             );
         }

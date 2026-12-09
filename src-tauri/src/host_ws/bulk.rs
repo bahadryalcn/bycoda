@@ -23,7 +23,17 @@ const CHUNK_RETRY_DELAYS: [Duration; CHUNK_ATTEMPTS - 1] =
 enum ChunkFailure {
     Transient,
     Fatal(&'static str),
+    /// The Host does not know the `span` request key; retry the same offset without it.
+    SpanRefused,
 }
+
+/// Bytes one worker owns, and the span it asks for per request. Matches the Host's clamp.
+const RANGE_BYTES: usize = 1024 * 1024;
+/// Ranges downloaded at once.
+const PARALLEL_RANGES: usize = 4;
+/// Floor rate the download deadline assumes, and the fixed allowance added to it.
+const MIN_DOWNLOAD_BYTES_PER_SEC: u64 = 256 * 1024;
+const DOWNLOAD_BASE: Duration = Duration::from_secs(15);
 
 pub(super) fn millis() -> u64 {
     SystemTime::now()
@@ -154,21 +164,37 @@ pub(super) fn reference<'a>(
     Ok(Some(&result["$bulk"]))
 }
 
+/// What one request may return. Without a span the reply is exactly one descriptor chunk (or
+/// the tail), as every Host serves it. With a span the Host may return any whole number of
+/// chunks up to it, so a length is accepted when it fits and ends on a chunk boundary or at
+/// the end of the payload; the final hash check still covers the assembled bytes.
+#[derive(Clone, Copy)]
+struct Reply {
+    max: usize,
+    span: bool,
+    unit: usize,
+    total: usize,
+}
+
 fn fetch_chunk(
     agent: &ureq::Agent,
     endpoint: &mut Url,
     token: &str,
     offset: usize,
-    expected: usize,
+    reply: Reply,
     deadline: Instant,
 ) -> Result<Vec<u8>, ChunkFailure> {
-    endpoint.set_query(Some(&format!("offset={offset}")));
+    endpoint.set_query(Some(&if reply.span {
+        format!("offset={offset}&span={}", reply.max)
+    } else {
+        format!("offset={offset}")
+    }));
     let remaining = deadline.saturating_duration_since(Instant::now());
     let mut request = agent
         .get(endpoint.as_str())
         .set("Authorization", &format!("Bearer {token}"))
         .set("Accept-Encoding", "identity")
-        .timeout(remaining.min(Duration::from_secs(12)));
+        .timeout(remaining.min(Duration::from_secs(30)));
     // Each chunk is its own request: a fresh proof of the same path.
     if let Some(proof) = crate::remote::device_proof::header_for(token, "GET", endpoint.path()) {
         request = request.set(crate::remote::device_proof::HEADER, &proof);
@@ -178,15 +204,30 @@ fn fetch_chunk(
         Err(ureq::Error::Status(status, _)) if status >= 500 => {
             return Err(ChunkFailure::Transient)
         }
+        // A Host (or its TLS ingress) from before spans refuses the unknown query key.
+        Err(ureq::Error::Status(400 | 403, _)) if reply.span => {
+            return Err(ChunkFailure::SpanRefused)
+        }
         Err(ureq::Error::Status(..)) => return Err(ChunkFailure::Fatal("unavailable")),
         Err(ureq::Error::Transport(_)) => return Err(ChunkFailure::Transient),
     };
+    let length = response
+        .header("Content-Length")
+        .and_then(|value| value.parse::<usize>().ok());
+    let fits = |length: usize| {
+        length > 0
+            && length <= reply.max
+            && if reply.span {
+                length.is_multiple_of(reply.unit) || offset + length == reply.total
+            } else {
+                length == reply.max
+            }
+    };
+    let Some(expected) = length.filter(|length| fits(*length)) else {
+        return Err(ChunkFailure::Fatal("schema"));
+    };
     if response.status() != 200
         || response.header("Content-Type") != Some("application/octet-stream")
-        || response
-            .header("Content-Length")
-            .and_then(|value| value.parse::<usize>().ok())
-            != Some(expected)
     {
         return Err(ChunkFailure::Fatal("schema"));
     }
@@ -200,6 +241,111 @@ fn fetch_chunk(
         return Err(ChunkFailure::Fatal("schema"));
     }
     Ok(buffer)
+}
+
+/// Everything the parallel range workers share. Ranges are disjoint, so each worker owns
+/// its bytes until it copies them into `output`.
+struct Download<'a> {
+    agent: &'a ureq::Agent,
+    endpoint: &'a Url,
+    token: &'a str,
+    total: usize,
+    unit: usize,
+    deadline: Instant,
+    expires: u64,
+    cancelled: &'a AtomicBool,
+    disclosure: &'a Lease,
+    /// Cleared once the Host refuses a span, so the rest of the download uses plain chunks.
+    span: AtomicBool,
+    stop: AtomicBool,
+    failure: Mutex<Option<&'static str>>,
+    output: Mutex<Vec<u8>>,
+}
+impl Download<'_> {
+    fn fail(&self, reason: &'static str) {
+        self.failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert(reason);
+        self.stop.store(true, Ordering::Release);
+    }
+
+    /// Downloads `[start, end)` into the output, chunk by chunk with the usual retries.
+    fn range(&self, start: usize, end: usize) -> Result<(), &'static str> {
+        let mut endpoint = self.endpoint.clone();
+        let mut bytes: Vec<u8> = Vec::with_capacity(end - start);
+        while start + bytes.len() < end {
+            let offset = start + bytes.len();
+            let mut attempt = 0;
+            // The offset only advances after a verified-length reply.
+            let buffer = loop {
+                if self.stop.load(Ordering::Acquire)
+                    || self.cancelled.load(Ordering::Acquire)
+                    || !self.disclosure.live()
+                {
+                    return Err("cancelled");
+                }
+                if Instant::now() >= self.deadline || self.expires <= millis() {
+                    return Err("deadline");
+                }
+                attempt += 1;
+                let span = self.span.load(Ordering::Acquire);
+                let reply = Reply {
+                    max: if span {
+                        // Whole chunks: the Host rounds a span down, and cuts it at the payload end.
+                        (end - offset).div_ceil(self.unit) * self.unit
+                    } else {
+                        (self.total - offset).min(self.unit)
+                    },
+                    span,
+                    unit: self.unit,
+                    total: self.total,
+                };
+                match fetch_chunk(
+                    self.agent,
+                    &mut endpoint,
+                    self.token,
+                    offset,
+                    reply,
+                    self.deadline,
+                ) {
+                    Ok(buffer) => break buffer,
+                    Err(ChunkFailure::SpanRefused) => {
+                        self.span.store(false, Ordering::Release);
+                        attempt -= 1;
+                    }
+                    Err(ChunkFailure::Fatal(reason)) => return Err(reason),
+                    Err(ChunkFailure::Transient) if attempt < CHUNK_ATTEMPTS => {
+                        let delay = CHUNK_RETRY_DELAYS[attempt - 1];
+                        if Instant::now() + delay >= self.deadline {
+                            return Err("unavailable");
+                        }
+                        thread::sleep(delay);
+                    }
+                    Err(ChunkFailure::Transient) => return Err("unavailable"),
+                }
+            };
+            bytes.extend_from_slice(&buffer);
+        }
+        self.output.lock().unwrap_or_else(PoisonError::into_inner)[start..end]
+            .copy_from_slice(&bytes);
+        Ok(())
+    }
+}
+
+/// A download's own deadline: the time it needs at a floor rate, never past the descriptor's
+/// expiry, and never earlier than the request deadline it started with. The originating RPC
+/// deadline only bounds the small read that produced the descriptor.
+pub(super) fn download_deadline(descriptor: &Value, original: Instant) -> Instant {
+    let (Some(total), Some(expires)) = (
+        descriptor["totalBytes"].as_u64(),
+        descriptor["expiresAt"].as_u64(),
+    ) else {
+        return original;
+    };
+    let needed = DOWNLOAD_BASE + Duration::from_secs(total / MIN_DOWNLOAD_BYTES_PER_SEC);
+    let ceiling = Duration::from_millis(expires.saturating_sub(millis()));
+    original.max(Instant::now() + needed.min(ceiling))
 }
 
 pub(super) fn resolve(
@@ -248,7 +394,7 @@ pub(super) fn resolve(
         ureq::AgentBuilder::new()
             .redirects(0)
             .max_idle_connections(4)
-            .max_idle_connections_per_host(2)
+            .max_idle_connections_per_host(4)
             .timeout_connect(Duration::from_secs(5))
             .build()
     });
@@ -256,47 +402,53 @@ pub(super) fn resolve(
         Some(pin) => crate::remote::pooled_agent::pinned_agent(pin).map_err(|_| "identity")?,
         None => AGENT.get(),
     };
-    let mut output = Vec::with_capacity(total as usize);
-    while output.len() < total as usize {
-        if cancelled.load(Ordering::Acquire) || !disclosure.live() {
-            return Err("cancelled");
-        }
-        if Instant::now() >= deadline || expires <= millis() {
-            return Err("deadline");
-        }
-        let expected = (total as usize - output.len()).min(chunk as usize);
-        let mut attempt = 0;
-        // The offset is `output.len()`, which only advances after a verified-length chunk.
-        let buffer = loop {
-            if cancelled.load(Ordering::Acquire) || !disclosure.live() {
-                return Err("cancelled");
-            }
-            if Instant::now() >= deadline || expires <= millis() {
-                return Err("deadline");
-            }
-            attempt += 1;
-            match fetch_chunk(
-                &agent,
-                &mut endpoint,
-                route.token.as_str(),
-                output.len(),
-                expected,
-                deadline,
-            ) {
-                Ok(buffer) => break buffer,
-                Err(ChunkFailure::Fatal(reason)) => return Err(reason),
-                Err(ChunkFailure::Transient) if attempt < CHUNK_ATTEMPTS => {
-                    let delay = CHUNK_RETRY_DELAYS[attempt - 1];
-                    if Instant::now() + delay >= deadline {
-                        return Err("unavailable");
-                    }
-                    thread::sleep(delay);
+    let total = total as usize;
+    let unit = chunk as usize;
+    // Ranges start on chunk boundaries, which is where the Host accepts an offset.
+    let range_bytes = (RANGE_BYTES / unit).max(1) * unit;
+    let ranges = total.div_ceil(range_bytes);
+    let download = Download {
+        agent: &agent,
+        endpoint: &endpoint,
+        token: route.token.as_str(),
+        total,
+        unit,
+        deadline,
+        expires,
+        cancelled,
+        disclosure: &disclosure,
+        span: AtomicBool::new(true),
+        stop: AtomicBool::new(false),
+        failure: Mutex::new(None),
+        output: Mutex::new(vec![0; total]),
+    };
+    let next = AtomicUsize::new(0);
+    thread::scope(|scope| {
+        for _ in 0..ranges.min(PARALLEL_RANGES) {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, Ordering::AcqRel);
+                if index >= ranges || download.stop.load(Ordering::Acquire) {
+                    break;
                 }
-                Err(ChunkFailure::Transient) => return Err("unavailable"),
-            }
-        };
-        output.extend_from_slice(&buffer);
+                let start = index * range_bytes;
+                if let Err(reason) = download.range(start, (start + range_bytes).min(total)) {
+                    download.fail(reason);
+                    break;
+                }
+            });
+        }
+    });
+    if let Some(reason) = *download
+        .failure
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+    {
+        return Err(reason);
     }
+    let output = download
+        .output
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner);
     if cancelled.load(Ordering::Acquire) || !disclosure.live() {
         return Err("cancelled");
     }

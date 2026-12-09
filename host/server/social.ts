@@ -22,6 +22,10 @@ import { readBrowserSettings } from "../social/browser-layers/browser-settings";
 import { BrowserLayerDriver } from "../social/browser-layers/driver";
 import { RecipeHealing } from "../social/browser-layers/healing";
 import { NeedsHumanQueue } from "../social/browser-layers/needs-human";
+import {
+  configureNeedsHumanScreenshots,
+  sweepConfiguredNeedsHumanScreenshots,
+} from "../social/browser-layers/needs-human-screenshots";
 import { onNeedsHumanResolved } from "../social/execution/social-human-review";
 import { BrowserTracker, type BrowserWiring } from "../social/browser-layers/wiring";
 import { XBrowserSessions } from "../social/social-browser-x";
@@ -153,6 +157,12 @@ export async function createSocialRuntime(
   const needsHuman = new NeedsHumanQueue(social.audience, Date.now, randomUUID, {
     onResolved: onNeedsHumanResolved(social),
   });
+  // Screenshots of waiting pages are deleted with their item; orphans from earlier runs go now.
+  configureNeedsHumanScreenshots(
+    socialDirectory,
+    async () => new Set((await needsHuman.list()).flatMap((item) => item.screenshotId ?? [])),
+  );
+  sweepConfiguredNeedsHumanScreenshots().catch(() => undefined);
   browserWiring.layers = new BrowserLayerDriver({
     platformOf: async (accountId) => {
       const account = (await social.list<SocialAccount>("account")).find(

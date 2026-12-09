@@ -9,7 +9,11 @@ import {
 import { createServer } from "node:https";
 import { isIP } from "node:net";
 import type { Duplex } from "node:stream";
-import { WS_LIMITS, WS_SUBPROTOCOL } from "../../src/shared/model/host-contracts";
+import {
+  BULK_HTTP_SPAN_BYTES,
+  WS_LIMITS,
+  WS_SUBPROTOCOL,
+} from "../../src/shared/model/host-contracts";
 import {
   SESSION_ATTACHMENT_STREAM_MIME_TYPES,
   TRANSCRIPT_IMAGE_MIME_TYPES,
@@ -35,7 +39,8 @@ export type MobileWssOptions = {
 };
 
 const token = /^Bearer [A-Za-z0-9_-]{43}$/;
-const bulkPath = /^\/ws-bulk\/[A-Za-z0-9_-]{1,200}\?offset=(0|[1-9][0-9]{0,15})$/;
+const bulkPath =
+  /^\/ws-bulk\/[A-Za-z0-9_-]{1,200}\?offset=(0|[1-9][0-9]{0,15})(?:&span=[1-9][0-9]{0,7})?$/;
 const proofShape = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const singular = new Set([
   "host",
@@ -447,7 +452,7 @@ export function createMobileWssGateway(options: MobileWssOptions) {
           (TRANSCRIPT_IMAGE_MIME_TYPES.has(contentType) ||
             SESSION_ATTACHMENT_STREAM_MIME_TYPES.has(contentType))
         : contentType === "application/octet-stream";
-      const maxLength = imageMatch ? MAX_REMOTE_ATTACHMENT_BYTES : WS_LIMITS.streamChunkBytes;
+      const maxLength = imageMatch ? MAX_REMOTE_ATTACHMENT_BYTES : BULK_HTTP_SPAN_BYTES;
       if (!validType || !Number.isSafeInteger(length) || length < 1 || length > maxLength) {
         reply.destroy();
         response.writeHead(502).end();

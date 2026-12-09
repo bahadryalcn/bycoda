@@ -304,6 +304,13 @@ again (for example with `-InstallOnly` after the in-app updater replaced the app
 discards its finished snapshot and database backup and takes fresh ones, instead of
 reading them as an interrupted update.
 
+After a successful install the helper also deletes superseded run directories under
+`~/.bycoda-build/runs/` and their installers and sidecars under
+`~/.bycoda-build/packages/`. It keeps the current run, runs built after it, runs
+without a manifest (unfinished builds), runs named by an unfinished install job, and
+any run that still holds a `rollback-*` directory (the newest install of the other
+component, or a recorded failed rollback).
+
 A pending helper for another package, or a running legacy installer helper, blocks
 a new update on that machine before building. Let existing work finish; do not kill
 active processes to accelerate installation.

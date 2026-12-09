@@ -115,6 +115,7 @@ pub mod ssh_http_proxy;
 mod ssh_http_proxy_credentials;
 mod ssh_jump_config;
 mod ssh_keys;
+mod ssh_remote_shell;
 mod ssh_runbooks;
 mod ssh_security;
 mod ssh_sftp;
@@ -1138,6 +1139,10 @@ pub fn run() {
             if !focused {
                 return;
             }
+            // Stacking stand-in for window_transfer's drop-target hit test.
+            handle
+                .state::<window_transfer::WindowTransferState>()
+                .note_focused(&label);
             if let Some(workspace) = window::workspace_windows(handle)
                 .into_iter()
                 .find(|window| window.label() == label)
@@ -1154,6 +1159,9 @@ pub fn run() {
             event: tauri::WindowEvent::Destroyed,
             ..
         } => {
+            handle
+                .state::<window_transfer::WindowTransferState>()
+                .forget_focus(&label);
             voice_overlay::window_destroyed(handle, &label);
             dictation_key::window_gone(&label);
             local_browser_preview::detach_window(&label);
