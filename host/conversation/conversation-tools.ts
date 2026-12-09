@@ -104,10 +104,7 @@ import {
 import { EPIC_WRITE_TOOLS, describeEpicWriteTool } from "./conversation-epic-tools";
 import { SESSION_START_TOOLS, describeSessionStartTool } from "./conversation-session-start";
 import { SECRET_TOOLS, describeSecretTool } from "../secrets/secret-schemas";
-import {
-  PULL_REQUEST_WATCH_TOOLS,
-  describePullRequestWatchTool,
-} from "../pull-request-watch/pull-request-watch-tools";
+import { PULL_REQUEST_TOOLS, describePullRequestTool } from "../pull-requests/pull-request-tools";
 import {
   DESKTOP_CONTROL_CONVERSATION_TOOLS,
   describeDesktopControlConversationTool,
@@ -212,7 +209,7 @@ export const CONVERSATION_TOOLS = {
   ...TASK_READ_TOOLS,
   ...EPIC_WRITE_TOOLS,
   ...SECRET_TOOLS,
-  ...PULL_REQUEST_WATCH_TOOLS,
+  ...PULL_REQUEST_TOOLS,
   ...EXTERNAL_MCP_TOOLS,
   ...MCP_CONNECTION_TOOLS,
   ...MCP_SIGN_IN_TOOLS,
@@ -985,7 +982,7 @@ function conversationToolDescription(action: string) {
     describeTaskQueueTool(action) ??
     describeEpicWriteTool(action) ??
     describeSecretTool(action) ??
-    describePullRequestWatchTool(action) ??
+    describePullRequestTool(action) ??
     describeExternalMcpTool(action) ??
     describeSessionStartTool(action) ??
     describeRoomFolderTool(action) ??

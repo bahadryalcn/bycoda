@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
@@ -7,10 +8,73 @@ import { format } from "oxfmt";
 import { fmt } from "./lint-config.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const target = resolve(root, "src/shared/model/host-contracts/generated/manifest.json");
-const write = process.argv.includes("--write");
-if (process.argv.slice(2).some((argument) => argument !== "--write"))
-  throw new Error("Usage: node scripts/checks/check-host-contracts.mjs [--write]");
+const manifestPath = "src/shared/model/host-contracts/generated/manifest.json";
+const target = resolve(root, manifestPath);
+const releasedTarget = resolve(
+  root,
+  "src/shared/model/host-contracts/generated/released-results.json",
+);
+// Strictly parsed shapes outside method results that installed clients read.
+const RELEASED_SCHEMAS = [
+  "sessionSummary",
+  "sessionView",
+  "sessionSyncResponse",
+  "subscriptionEvent",
+  "response",
+  "commandReceipt",
+  "bulkDescriptor",
+  "bulkResult",
+];
+const [mode, revision, ...extra] = process.argv.slice(2);
+const write = mode === "--write";
+const freeze = mode === "--freeze-released";
+if (extra.length || (mode && !write && !freeze) || freeze !== Boolean(revision))
+  throw new Error(
+    "Usage: node scripts/checks/check-host-contracts.mjs [--write | --freeze-released <revision>]",
+  );
+
+const { printWidth, tabWidth, endOfLine } = fmt;
+async function formatJson(path, value) {
+  const formatted = await format(path, JSON.stringify(value), { printWidth, tabWidth, endOfLine });
+  if (formatted.errors.length) throw new Error(`${path} could not be formatted.`);
+  return formatted.code;
+}
+
+const sha256 = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+// Freezes the result shapes of the desktop revision the shipped mobile build is pinned to;
+// released-wire.test.ts compares the current contracts against it.
+if (freeze) {
+  const git = (args) =>
+    execFileSync("git", args, {
+      cwd: root,
+      encoding: "utf8",
+      maxBuffer: 1 << 28,
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 60000,
+      windowsHide: true,
+    });
+  const commit = git(["rev-parse", "--verify", `${revision}^{commit}`]).trim();
+  const released = JSON.parse(git(["show", `${commit}:${manifestPath}`]));
+  const results = Object.fromEntries(
+    Object.entries(released.methods).map(([method, definition]) => [
+      method,
+      sha256(definition.result),
+    ]),
+  );
+  const schemas = Object.fromEntries(
+    RELEASED_SCHEMAS.map((name) => {
+      if (!released.schemas[name]) throw new Error(`Released manifest has no schema ${name}.`);
+      return [name, sha256(released.schemas[name])];
+    }),
+  );
+  await writeFile(
+    releasedTarget,
+    await formatJson(releasedTarget, { revision: commit, results, schemas }),
+  );
+  console.log(`Froze ${Object.keys(results).length} released results at ${commit.slice(0, 12)}.`);
+  process.exit(0);
+}
 
 // Bundle only the pure schema source in memory: no app/Host outputs are changed.
 const built = await build({
@@ -34,15 +98,8 @@ try {
   );
   process.exit(1);
 }
-const schemaHash = createHash("sha256").update(JSON.stringify(manifest)).digest("hex");
-const { printWidth, tabWidth, endOfLine } = fmt;
-const formatted = await format(target, JSON.stringify({ ...manifest, schemaHash }), {
-  printWidth,
-  tabWidth,
-  endOfLine,
-});
-if (formatted.errors.length) throw new Error("Host schema manifest could not be formatted.");
-const expected = formatted.code;
+const schemaHash = sha256(manifest);
+const expected = await formatJson(target, { ...manifest, schemaHash });
 
 if (write) {
   await mkdir(dirname(target), { recursive: true });

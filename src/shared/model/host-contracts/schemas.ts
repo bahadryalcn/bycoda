@@ -87,6 +87,8 @@ export const SubscriptionTargetSchema = z.discriminatedUnion("kind", [
   /** Model catalog as `models.list` returns it (capability `models.catalog.stream.v1`). */
   z.strictObject({ kind: z.literal("models"), projectId: IdentifierSchema.optional() }),
   z.strictObject({ kind: z.literal("delegationMessages"), sessionId: IdentifierSchema }),
+  /** Pull request refresh changes and wake notices (capability `pullRequests.stream.v1`). */
+  z.strictObject({ kind: z.literal("pullRequests"), projectId: IdentifierSchema }),
   z.strictObject({
     kind: z.literal("session"),
     sessionId: IdentifierSchema,

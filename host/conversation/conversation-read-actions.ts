@@ -9,6 +9,7 @@ import { BROWSER_ANNOTATION_READ_ACTIONS } from "./conversation-browser-tools";
 import { RUNTIME_READ_ACTIONS } from "./conversation-runtime-read-tools";
 import { EXTERNAL_MCP_READS } from "./conversation-external-mcp-tools";
 import { AGENT_READ_ACTIONS } from "../delegation/tools";
+import { PULL_REQUEST_READ_TOOLS } from "../pull-requests/pull-request-tools";
 
 /** Actions that only read; every other Conversation Tool needs write authorization. */
 export const CONVERSATION_READ_ACTIONS: ReadonlySet<string> = new Set<string>([
@@ -36,7 +37,7 @@ export const CONVERSATION_READ_ACTIONS: ReadonlySet<string> = new Set<string>([
   ...Object.keys(CONVERSATION_CREW_READ_TOOLS),
   ...FILE_CONVERSATION_READS,
   ...PROJECT_READ_ACTIONS,
-  "pullRequests.watches",
+  ...PULL_REQUEST_READ_TOOLS,
   "pullRequests.assistantWatches",
   ...SERVER_CONVERSATION_READS,
   ...EXTERNAL_MCP_READS,

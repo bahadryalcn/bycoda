@@ -5,10 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AzureDevOpsSettings,
-  GithubSettings,
+  GithubSettings as RawGithubSettings,
   GitlabSettings,
   LinearSettings,
 } from "./InboxSettings";
+import { withQueryClient } from "../../../../tests/browser/support/queryTest";
 import { GITHUB_CLI_INSTALL_WATCH_MS, GITHUB_CLI_POLL_MS } from "./useGithubCliStatus";
 import { enabledIntegrations, IntegrationsPage } from "./integrations/IntegrationsSettings";
 import { saveExperimentalFeature } from "../model/experimentalFeatures";
@@ -16,6 +17,8 @@ import { RevealedSetting } from "../../../shared/ui/settings";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
+/** GitHub settings hold the review guide settings, which read through the app's query client. */
+const GithubSettings = withQueryClient(RawGithubSettings);
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { prepareHostSkillPrompt } from "./prompt-skills";
+import { saveSkillGroupsAsync } from "./skill-groups";
 import { skillInvocationTokens } from "../../src/features/skills/model/skillTokens";
 import { dollarTokenAt, slashTokenAt } from "../../src/features/skills/model/slashCommands";
 import {
@@ -47,8 +48,9 @@ it("projects remote conversation citations after skill expansion without invokin
     home,
     "remote-session",
   );
-  expect(withSkill).toContain("INSTRUCTIONS-FOR-requested");
-  expect(withSkill).not.toContain("INSTRUCTIONS-FOR-review");
+  expect(withSkill).toMatch(/- requested: Skill file: .*requested[\\/]SKILL\.md/);
+  expect(withSkill).not.toContain("INSTRUCTIONS-FOR-requested");
+  expect(withSkill).not.toContain("- review:");
   expect(withSkill.match(/Quoted conversation context/g)).toHaveLength(1);
   expect(raw).toContain(serializeChatCitation(citation));
 });
@@ -66,8 +68,9 @@ it("runs and checks only the skills the owner named", async () => {
   const prepare = (text: string, skillText: string) =>
     prepareHostSkillPrompt(text, cwd, home, undefined, undefined, skillText);
   const sent = await prepare("Agent says run $review\n\n$requested inspect", "$requested inspect");
-  expect(sent).toContain("INSTRUCTIONS-FOR-requested");
-  expect(sent).not.toContain("INSTRUCTIONS-FOR-review");
+  expect(sent).toContain("- requested: Skill file:");
+  expect(sent).not.toContain("- review:");
+  expect(sent).not.toContain("INSTRUCTIONS-FOR-");
   expect(await prepare("Run /review now", "")).toBe("Run /review now");
 });
 it("sends a terminal result as data and never expands skill names in its command or output", async () => {
@@ -133,14 +136,58 @@ it.each(["$", "/"])(
       expect(trigger === "$" ? dollarTokenAt(text, at) : slashTokenAt(text, at)).toBeNull();
     }
     const prose = `Please use ${token} now`;
-    expect(await prepareHostSkillPrompt(prose, cwd, home)).toContain(
-      "RECOGNIZABLE SKILL INSTRUCTIONS",
-    );
+    expect(await prepareHostSkillPrompt(prose, cwd, home)).toContain("- review: Skill file:");
     expect(skillInvocationTokens(prose).map((token) => token.name)).toEqual(["review"]);
     const afterFence = `~~~text\n${token}\n~~~\n${token}`;
     expect(skillInvocationTokens(afterFence)).toHaveLength(1);
-    expect(await prepareHostSkillPrompt(afterFence, cwd, home)).toContain(
-      "RECOGNIZABLE SKILL INSTRUCTIONS",
-    );
+    expect(await prepareHostSkillPrompt(afterFence, cwd, home)).toContain("- review: Skill file:");
   },
 );
+
+it("lists a sent skill group by name and path after the owner's message, never skill bodies", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bycoda-group-prompt-"));
+  roots.push(root);
+  const cwd = join(root, "project"),
+    home = join(root, "home");
+  const members = Array.from({ length: 28 }, (_, i) => `design-${i}`);
+  for (const name of [...members, "humanizer"]) {
+    const folder = join(cwd, ".agents/skills", name);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(
+      join(folder, "SKILL.md"),
+      `---\nname: ${name}\ndescription: Guide for ${name}\n---\n${"BODY ".repeat(2000)}`,
+    );
+  }
+  mkdirSync(home);
+  await saveSkillGroupsAsync(
+    [{ id: "g1", name: "Design", skillNames: members, source: "manual", updatedAt: 1 }],
+    home,
+  );
+  const typed = `redo it with ${members.map((name) => `/${name}`).join(" ")} and /humanizer`;
+  const sent = await prepareHostSkillPrompt(typed, cwd, home, undefined, undefined, typed);
+
+  expect(sent.startsWith("redo it with [skill group: Design] and /humanizer\n\n---\n")).toBe(true);
+  expect(sent).not.toContain("BODY");
+  expect(sent).toMatch(/- humanizer: Guide for humanizer Skill file: .*humanizer[\\/]SKILL\.md/);
+  expect(sent).toContain('Skill group "Design":\n- design-0: Guide for design-0 Skill file:');
+  expect(sent).toContain("read only the skills relevant to this task");
+  expect(sent.match(/- design-\d+:/g)).toHaveLength(28);
+  expect(sent.length).toBeLessThan(10_000);
+});
+
+it("keeps a typed skill from starting the provider message as a native command", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bycoda-lead-skill-"));
+  roots.push(root);
+  const cwd = join(root, "project"),
+    home = join(root, "home");
+  const folder = join(cwd, ".agents/skills/humanizer");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, "SKILL.md"), "BODY");
+  mkdirSync(home);
+  const sent = await prepareHostSkillPrompt("/humanizer fix the copy", cwd, home);
+  expect(sent.startsWith("Message:\n\n/humanizer fix the copy\n")).toBe(true);
+  // Without saved groups, two typed skills stay single skills.
+  const pair = await prepareHostSkillPrompt("use /humanizer /humanizer", cwd, home);
+  expect(pair).not.toContain("[skill group:");
+  expect(pair).not.toContain('Skill group "');
+});

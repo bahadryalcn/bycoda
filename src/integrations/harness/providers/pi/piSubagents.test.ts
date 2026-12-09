@@ -5,7 +5,10 @@ import { newSession } from "../../../../features/sessions/model/session";
 import type { HarnessEvent } from "../../core/types";
 
 function apply(events: HarnessEvent[]) {
-  return events.reduce(applyHarnessEvent, newSession("pi", "/repo"));
+  return events.reduce(
+    (session, event) => applyHarnessEvent(session, event),
+    newSession("pi", "/repo"),
+  );
 }
 
 describe("Pi subagent snapshots", () => {
@@ -109,6 +112,54 @@ describe("Pi subagent snapshots", () => {
 
   it("leaves unknown extension detail formats alone", () => {
     expect(piSubagentEvents("call", {}, { details: { arbitrary: [] } }, false)).toEqual([]);
+  });
+
+  it("keeps shell command previews and successful outputs inspectable on subagent steps", () => {
+    const command = "git status --short";
+    const result = {
+      details: {
+        results: [
+          {
+            agent: "scout",
+            task: "Check repo",
+            exitCode: 0,
+            messages: [
+              {
+                role: "assistant",
+                content: [
+                  {
+                    type: "toolCall",
+                    id: "cmd-1",
+                    name: "bash",
+                    arguments: { command },
+                  },
+                ],
+              },
+              {
+                role: "toolResult",
+                toolCallId: "cmd-1",
+                isError: false,
+                content: [{ type: "text", text: "M src/app.ts" }],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const session = apply(piSubagentEvents("spawn", {}, result, true));
+    const step = session.blocks[0]?.agentRun?.steps[0];
+    expect(step).toMatchObject({
+      kind: "tool",
+      toolKind: "execute",
+      status: "completed",
+      output: "M src/app.ts",
+      preview: {
+        kind: "shell",
+        title: command,
+        inspection: { kind: "command", text: command },
+      },
+    });
+    expect(step).not.toHaveProperty("detail");
   });
 });
 

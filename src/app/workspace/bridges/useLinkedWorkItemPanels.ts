@@ -16,6 +16,7 @@ import {
 } from "../../../features/inbox/model/linkedWorkItemActivity";
 import { githubWorkItemThread } from "../../../features/inbox/model/githubTasks";
 import type { LinkedSessionUpdate } from "../../../features/inbox/model/linkedSessionUpdates";
+import { isSamePullRequest } from "../../../features/pull-requests/public/sessionBadge";
 import type { LinkedWorkItemPanelState } from "../helpers/types";
 
 export interface LinkedWorkItemPanelStateResult {
@@ -137,6 +138,32 @@ export interface OpenLinkedWorkItemDeps {
   history: SessionSummary[];
   sidebarCwd: string;
   onSelectHistorySession: (sessionId: string) => Promise<unknown>;
+}
+
+/**
+ * The session a pull request's panel opens beside when the surface has only the pull request
+ * (Source Control): the active session, so the user stays in the chat they are in; without one,
+ * the first listed session that links it. Undefined when neither exists, and the caller opens the
+ * pull request in the browser. `useOpenLinkedWorkItem` pins any item, not only the session's own
+ * linked one, so no second panel path is needed.
+ */
+export function sessionForPullRequest(
+  sessions: readonly Pick<SessionSummary, "id" | "linkedWorkItem">[],
+  pullRequest: { repo: string; number: number },
+  activeSessionId: string | undefined,
+  /** The project's cached `pullRequests.links`, when a list badge has read them. */
+  links: readonly { sessionId: string; ref: { repo: string; number: number } }[] = [],
+): string | undefined {
+  if (activeSessionId) return activeSessionId;
+  const linking = new Set(
+    links.filter((link) => isSamePullRequest(link.ref, pullRequest)).map((link) => link.sessionId),
+  );
+  return sessions.find(
+    (session) =>
+      (session.linkedWorkItem?.kind === "pr" &&
+        isSamePullRequest(session.linkedWorkItem, pullRequest)) ||
+      linking.has(session.id),
+  )?.id;
 }
 
 /** Opens a session from an inbox work item and pins its linked work-item panel. */

@@ -32,7 +32,7 @@ import {
   isMcpSignInTool,
 } from "../conversation/conversation-external-mcp-tools";
 import { isSecretTool } from "../secrets/secret-schemas";
-import { isPullRequestWatchTool } from "../pull-request-watch/pull-request-watch-tools";
+import { isPullRequestTool } from "../pull-requests/pull-request-tools";
 import { isSessionStartTool, startSession } from "../conversation/conversation-session-start";
 import { conversationVisibleProjects } from "../conversation/conversation-visible-projects";
 import { ownedByOtherWork } from "../sessions/session-owner";
@@ -126,7 +126,8 @@ export async function dispatchConversationTools(
     | "conversationEpics"
     | "conversationSecrets"
     | "mcpHub"
-    | "pullRequestWatchTools"
+    | "pullRequestTools"
+    | "gitService"
     | "conversationProject"
     | "browserRuntime"
     | "workspace"
@@ -358,14 +359,35 @@ export async function dispatchConversationTools(
           boundPrincipal,
           async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
         );
-      else if (isPullRequestWatchTool(action))
-        request.result = await dependencies.pullRequestWatchTools.call(
+      else if (isPullRequestTool(action)) {
+        const authorized = async () =>
+          !!(await dependencies.conversationAccess.principalForToken(request.token));
+        request.result = await dependencies.pullRequestTools.call(
           action,
           args,
           boundPrincipal,
-          async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
+          authorized,
+          {
+            delegated: role !== "owner",
+            projectCwd: project.cwd,
+            // The Host's own push (upstream set when missing), beside the running session.
+            push: async (checkout) => {
+              await dependencies.gitService.action(
+                { projectId, cwd: checkout, action: "push" },
+                { authorized },
+              );
+            },
+            // The same native approval inbox.prAction uses, Full access answer included.
+            approve: (operation) =>
+              dependencies.conversationWorkspace.approveInboxWrite(
+                operation,
+                project.cwd,
+                boundPrincipal,
+                authorized,
+              ),
+          },
         );
-      else if (isSessionStartTool(action))
+      } else if (isSessionStartTool(action))
         request.result = await startSession(
           args,
           boundPrincipal,

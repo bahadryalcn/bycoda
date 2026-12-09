@@ -216,6 +216,8 @@ import { useHasSessionTerminal } from "../../terminal/public/useHasSessionTermin
 import { remoteSessionActions } from "../../connections/public/remoteSessionActions";
 import { RemoteSession } from "../../connections/public/RemoteSession";
 import { isLocalProjectCwd } from "../../connections/public/localHost";
+import { PrWatchingNotice } from "../../pull-requests/public/transcript";
+import { PullRequestPanelContext, usePullRequestOpener } from "./PrWatchMessageRow";
 import {
   useHostSessionBinding,
   useSessionRunsHere,
@@ -1577,6 +1579,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const resumeLegacyCreditTurn = useStableCallback(() => onSubmit(session.id, RESUME_PROMPT, []));
   const sessionBusy = !!session.busy;
   const turnOpen = dockTurnOpen(session);
+  // Pull requests the transcript and composer line name open in this session's linked panel.
+  const openPullRequestPanel = onOpenLinkedWorkItem
+    ? (item: LinkedWorkItem) => onOpenLinkedWorkItem(item, session.id)
+    : null;
+  const openPullRequest = usePullRequestOpener(session.cwd, openPullRequestPanel);
   const hasPendingQuestion = !!session.pendingQuestion;
   const dockAtEnd = !showJumpToBottom;
   const rewindableMessageIds = useStableValue(
@@ -1815,6 +1822,15 @@ const LocalSessionPane = memo(function LocalSessionPane({
           onStop={() => onStop(session.id)}
         />
       ) : null}
+      {turnOpen ? null : (
+        <PrWatchingNotice
+          key={session.id}
+          // A chat without a project has no repository to watch.
+          cwd={session.cwd === "~" ? undefined : session.cwd}
+          sessionId={session.id}
+          onOpen={openPullRequest}
+        />
+      )}
     </>
   );
   const interruptedNoticeVisible =
@@ -2716,7 +2732,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
   return (
     <>
       <div className="session-notes-layout relative flex h-full min-h-0 min-w-0 flex-1">
-        {pane}
+        <PullRequestPanelContext.Provider value={openPullRequestPanel}>
+          {pane}
+        </PullRequestPanelContext.Provider>
         {showNotesPanel ? <SessionNotesPanel sessionId={session.id} cwd={session.cwd} /> : null}
       </div>
       {pendingRewind ? (

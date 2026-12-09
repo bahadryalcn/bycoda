@@ -26,6 +26,7 @@ vi.mock("./remoteLifecycle", () => ({
 
 import {
   hostFeatureRequest,
+  hostSupports,
   hostToolRequest,
   invalidateFeatureHosts,
   listHostToolMachines,
@@ -141,6 +142,16 @@ describe("hostFeatureRequest", () => {
     await expect(hostFeatureRequest("/repo", "device.host", "devices.status")).rejects.toThrow(
       "Update",
     );
+  });
+
+  it("answers whether the project's Host offers a capability and fails only without a Host", async () => {
+    expect(await hostSupports("/repo", "dev.servers")).toBe(true);
+    expect(await hostSupports("/repo", "device.host")).toBe(false);
+    invalidateFeatureHosts();
+    invoke.mockImplementation(async (command: string) =>
+      command === "remote_machines" ? [] : null,
+    );
+    await expect(hostSupports("/repo", "dev.servers")).rejects.toThrow("not connected");
   });
 });
 

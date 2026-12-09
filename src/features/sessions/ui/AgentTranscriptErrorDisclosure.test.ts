@@ -231,4 +231,58 @@ describe("tool output inspection", () => {
     expect(container.textContent).toContain("Content shortened");
     expect(onOpenFile).not.toHaveBeenCalled();
   });
+
+  it("lets the reader inspect running and empty-output commands in the main chat", () => {
+    const command =
+      "~/Library/Android/sdk/platform-tools/adb -s 721fb4c9 reverse tcp:8081 tcp:8081; cd /Users/dev/app";
+    const blocks: Block[] = [
+      { id: "user", role: "user", text: "Start metro" },
+      {
+        id: "running-cmd",
+        role: "tool",
+        text: command,
+        tool: {
+          kind: "execute",
+          title: command,
+          status: "in_progress",
+        },
+      },
+      {
+        id: "empty-cmd",
+        role: "tool",
+        text: "git add -A",
+        tool: {
+          kind: "execute",
+          title: "git add -A",
+          status: "completed",
+          preview: {
+            kind: "shell",
+            title: "git add -A",
+            inspection: { kind: "command", text: "git add -A\ngit status --short" },
+          },
+        },
+      },
+    ];
+    act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
+    // Open the phase first since there are two commands in the group.
+    const phaseTrigger = container.querySelector<HTMLElement>(
+      'summary[aria-label^="Show the steps for"]',
+    );
+    expect(phaseTrigger).not.toBeNull();
+    act(() => phaseTrigger?.click());
+
+    const triggers = Array.from(
+      container.querySelectorAll<HTMLElement>('summary[aria-label^="Show output for"]'),
+    );
+    expect(triggers).toHaveLength(2);
+
+    act(() => triggers[0]!.click());
+    expect(container.querySelector("[data-tool-inspection] pre")?.textContent).toBe(command);
+
+    act(() => triggers[1]!.click());
+    const panels = Array.from(container.querySelectorAll("[data-tool-inspection] pre")).map(
+      (node) => node.textContent,
+    );
+    expect(panels).toContain("git add -A\ngit status --short");
+  });
 });

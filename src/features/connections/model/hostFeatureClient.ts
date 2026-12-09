@@ -56,8 +56,7 @@ async function resolveHost(cwd: string): Promise<ResolvedHost> {
   return { machine, projectId: project.id };
 }
 
-/** Resolve only the owning machine. Missing remote access must never fall back locally. */
-export async function featureHost(cwd: string, capability: string) {
+function projectHost(cwd: string): Promise<ResolvedHost> {
   if (!cwd.trim()) throw new Error("Choose a project before opening host tools.");
   let pending = resolved.get(cwd);
   if (!pending) {
@@ -67,11 +66,25 @@ export async function featureHost(cwd: string, capability: string) {
       if (resolved.get(cwd) === pending) resolved.delete(cwd);
     });
   }
-  const host = await pending;
+  return pending;
+}
+
+/** Resolve only the owning machine. Missing remote access must never fall back locally. */
+export async function featureHost(cwd: string, capability: string) {
+  const host = await projectHost(cwd);
   const capabilities = await machineCapabilities(host.machine);
   if (!capabilities.includes(capability))
     throw new Error("Update bycoda Host on this project's machine to use this feature.");
   return host;
+}
+
+/**
+ * Whether the Host that owns `cwd` advertises `capability`. Unlike `featureHost` an outdated
+ * Host answers false instead of failing; an unreachable one still fails.
+ */
+export async function hostSupports(cwd: string, capability: string): Promise<boolean> {
+  const host = await projectHost(cwd);
+  return (await machineCapabilities(host.machine)).includes(capability);
 }
 
 export async function hostFeatureRequest<T>(

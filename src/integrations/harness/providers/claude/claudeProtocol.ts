@@ -350,6 +350,7 @@ export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
   if (input.privateDelegateHistory || (input.isolated && !input.persistSession))
     args.push("--no-session-persistence");
   if (input.isolated) {
+    if (input.settingSources) args.push(`--setting-sources=${input.settingSources}`);
     args.push("--strict-mcp-config");
     args.push("--mcp-config", JSON.stringify({ mcpServers: {} }));
     args.push("--settings", JSON.stringify(settings));

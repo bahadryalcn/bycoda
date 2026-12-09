@@ -26,6 +26,12 @@ import {
 } from "../../src/shared/model/host-contracts/native-devices";
 import { DELEGATION_MESSAGES_STREAM } from "../../src/shared/model/host-contracts/delegation";
 import { HOST_USAGE_ROWS } from "../../src/shared/model/host-contracts/usage-rows";
+import {
+  PULL_REQUESTS_GUIDE_CAPABILITY,
+  PULL_REQUESTS_SERVICE_CAPABILITY,
+  PULL_REQUESTS_STREAM_CAPABILITY,
+  PULL_REQUESTS_WRITE_CAPABILITY,
+} from "../../src/shared/model/host-contracts/pull-requests";
 import { COMPOSER_DRAFTS_CAPABILITY } from "../../src/shared/model/host-contracts/composer-drafts";
 import { DESKTOP_IMPORT_CAPABILITY } from "../../src/shared/model/host-contracts/desktop-import";
 import { EDITOR_DRAFTS_CAPABILITY } from "../../src/shared/model/host-contracts/editor-drafts";
@@ -390,6 +396,10 @@ export function createEnvironmentRuntime(
         WORKTREE_REATTACH_CAPABILITY,
         SESSIONS_IMPORT_CAPABILITY,
         "pullRequests.link.v1",
+        PULL_REQUESTS_SERVICE_CAPABILITY,
+        PULL_REQUESTS_STREAM_CAPABILITY,
+        PULL_REQUESTS_WRITE_CAPABILITY,
+        PULL_REQUESTS_GUIDE_CAPABILITY,
         "providers.center.read",
         "providers.desktop.v1",
         "providers.desktop.metadata.v1",

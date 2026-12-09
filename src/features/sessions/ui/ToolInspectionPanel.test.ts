@@ -327,3 +327,35 @@ it("keeps search and expand controls for a large payload", async () => {
     ),
   ).toBeLessThan(20);
 });
+
+it("keeps preview-less execute commands inspectable without misclassifying weak placeholders or approvals", async () => {
+  const command = "adb -s 721fb4c9 reverse tcp:8081 tcp:8081; cd /Users/dev/app";
+  const running: Block = {
+    id: "exec-running",
+    role: "tool",
+    text: command,
+    tool: { kind: "execute", title: command, status: "in_progress" },
+  };
+  expect(hasToolInspection(running)).toBe(true);
+  expect(approvalHasInspection(running, command)).toBe(false);
+  await act(async () => root.render(createElement(ToolInspectionPanel, { block: running })));
+  expect(container.querySelector("pre")?.textContent).toBe(command);
+
+  const placeholder: Block = {
+    id: "exec-placeholder",
+    role: "tool",
+    text: "Shell",
+    tool: { kind: "execute", title: "Shell", status: "pending" },
+  };
+  expect(hasToolInspection(placeholder)).toBe(false);
+
+  const jsonLikeShell: Block = {
+    id: "exec-json-like",
+    role: "tool",
+    text: 'curl: {"a":1}',
+    tool: { kind: "execute", title: 'curl: {"a":1}', status: "completed" },
+  };
+  await act(async () => root.render(createElement(ToolInspectionPanel, { block: jsonLikeShell })));
+  expect(container.querySelector('[role="tree"]')).toBeNull();
+  expect(container.querySelector("pre")?.textContent).toBe('curl: {"a":1}');
+});

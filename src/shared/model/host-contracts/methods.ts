@@ -50,6 +50,7 @@ import { z } from "zod";
 import { AssistantRequestSchema, AssistantResponseSchema } from "./assistant";
 import { DesktopControlRequestSchema, DesktopControlResponseSchema } from "./desktop-control";
 import { featureMethods } from "./feature-methods";
+import { pullRequestsMethods } from "./pull-requests";
 import { socialNativeMethods } from "./social-native-methods";
 import { DesktopHelperRequestSchema, DesktopHelperResponseSchema } from "./desktop-helper";
 import { hostRpcWireMethod } from "./aliases";
@@ -447,6 +448,7 @@ export const HOST_RPC_METHODS = Object.freeze({
     DesktopHelperResponseSchema,
   ),
   ...featureMethods(workflowOperation),
+  ...pullRequestsMethods(workflowOperation),
   "native.delivery.epochs.open": nativeDeliveryOperation("native.delivery.epochs.open"),
   "native.delivery.epochs.status": nativeDeliveryOperation("native.delivery.epochs.status"),
   "native.delivery.epochs.compact": nativeDeliveryOperation("native.delivery.epochs.compact"),

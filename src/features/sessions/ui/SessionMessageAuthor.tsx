@@ -1,7 +1,8 @@
-import { useT } from "../../../shared/i18n";
+import { useFormat, useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { Bot, Clock } from "../../../shared/ui/icons";
+import { Bot, Clock, Eye } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
+import { readPrWatchWake, watchSummaryText } from "../../pull-requests/public/transcript";
 import type { SessionMessageAuthor as Author } from "../model/session";
 import { ConversationMessageAuthor } from "./ConversationMessageAuthor";
 
@@ -19,9 +20,12 @@ export function SessionMessageAuthor({
   sessionId?: string;
 }) {
   const t = useT();
+  const { formatNumber } = useFormat();
   if (!author) return null;
   if (author.kind === "conversation")
     return <ConversationMessageAuthor author={author} sessionId={sessionId} />;
+  // A malformed wake degrades to "Automation wrote" instead of throwing.
+  const wake = readPrWatchWake(author);
   const label =
     author.kind === "assistant" ||
     author.kind === "assistant-manual" ||
@@ -33,9 +37,13 @@ export function SessionMessageAuthor({
           ? t("Message for {p0}", { p0: author.name })
           : author.kind === "task"
             ? t("Task wrote")
-            : author.kind === "automation"
-              ? t("Automation wrote")
-              : t("Steward wrote");
+            : wake
+              ? wake
+                  .map((notification) => watchSummaryText(notification, t, formatNumber))
+                  .join("; ")
+              : author.kind === "automation"
+                ? t("Automation wrote")
+                : t("Steward wrote");
   const reason =
     author.kind === "assistant" ||
     author.kind === "assistant-manual" ||
@@ -48,7 +56,7 @@ export function SessionMessageAuthor({
           message: t("Message"),
         }[author.reason]
       : undefined; // Task, automation and steward reasons are free Host strings, never shown raw.
-  const Icon = author.kind === "automation" ? Clock : Bot;
+  const Icon = wake ? Eye : author.kind === "automation" ? Clock : Bot;
   const content = (
     <>
       <Icon className="icon-xs shrink-0" aria-hidden />

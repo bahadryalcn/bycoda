@@ -23,10 +23,14 @@ export type DiffCommentComposerTarget = {
   anchor: PopoverAnchor;
 };
 
+/** A review that takes the comment: its action becomes the primary one, "Add to chat" stays. */
+export type DiffCommentReview = { label: string; onAdd: (body: string) => void };
+
 type DiffCommentComposerProps = {
   path: string;
   target: DiffCommentComposerTarget;
   onDismiss: () => void;
+  review?: DiffCommentReview;
 };
 
 /** Keyed by line so a draft never follows the form onto another line. */
@@ -40,9 +44,9 @@ export function DiffCommentComposer(props: DiffCommentComposerProps) {
   return <DiffCommentComposerBody key={lineKey(path, target.line)} {...props} />;
 }
 
-function DiffCommentComposerBody({ path, target, onDismiss }: DiffCommentComposerProps) {
+function DiffCommentComposerBody({ path, target, onDismiss, review }: DiffCommentComposerProps) {
   useLocale();
-  const form = useDiffCommentForm(path, target.line, onDismiss);
+  const form = useDiffCommentForm(path, target.line, onDismiss, review);
   return (
     <Popover
       anchor={target.anchor}
@@ -130,12 +134,23 @@ function DiffCommentInlineBody({
 
 type DiffCommentForm = ReturnType<typeof useDiffCommentForm>;
 
-function useDiffCommentForm(path: string, line: UnifiedLine, onDismiss: () => void) {
+function useDiffCommentForm(
+  path: string,
+  line: UnifiedLine,
+  onDismiss: () => void,
+  review?: DiffCommentReview,
+) {
   const draftTarget = { path, line };
   const [comment, setComment] = useState(() => readDiffCommentDraft(draftTarget));
   const discard = () => {
     writeDiffCommentDraft(draftTarget, "");
     onDismiss();
+  };
+  const addToChat = () => {
+    const text = formatDiffComment(draftTarget, comment);
+    if (!text) return;
+    requestAddToChat(text, "plain");
+    discard();
   };
   return {
     comment,
@@ -145,10 +160,14 @@ function useDiffCommentForm(path: string, line: UnifiedLine, onDismiss: () => vo
       writeDiffCommentDraft(draftTarget, next);
     },
     discard,
-    addToChat: () => {
-      const text = formatDiffComment(draftTarget, comment);
-      if (!text) return;
-      requestAddToChat(text, "plain");
+    addToChat,
+    reviewLabel: review?.label,
+    /** The primary action: the review when one takes comments, otherwise the chat. */
+    submit: () => {
+      const body = comment.trim();
+      if (!body) return;
+      if (!review) return addToChat();
+      review.onAdd(body);
       discard();
     },
   };
@@ -168,7 +187,7 @@ function DiffCommentFormBody({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        form.addToChat();
+        form.submit();
       }}
     >
       <div className="mb-1.5 flex items-center gap-2 px-0.5">
@@ -203,7 +222,7 @@ function DiffCommentFormBody({
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && form.comment.trim()) {
             event.preventDefault();
-            form.addToChat();
+            form.submit();
           }
           // The popover owns Escape itself; the in-code row has no overlay to do it.
           if (event.key === "Escape" && inline) {
@@ -228,6 +247,18 @@ function DiffCommentFormBody({
             {t("Cancel")}
           </Button>
         ) : null}
+        {form.reviewLabel ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            motion="none"
+            type="button"
+            disabled={!form.comment.trim()}
+            onClick={form.addToChat}
+          >
+            {t("Add to chat")}
+          </Button>
+        ) : null}
         <Button
           size="sm"
           variant="primary"
@@ -237,7 +268,7 @@ function DiffCommentFormBody({
           disabled={!form.comment.trim()}
           startIcon={<MessageSquarePlus className="icon-sm" strokeWidth={1.75} />}
         >
-          {t("Add to chat")}
+          {form.reviewLabel ?? t("Add to chat")}
         </Button>
       </div>
     </form>

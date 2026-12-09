@@ -2,10 +2,13 @@ import { useMemo, useState, type ReactNode } from "react";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { t, useLocale } from "../../../shared/i18n";
 import type { GithubPrDiff } from "../model/githubTasks";
+import { diffFromPullRequest } from "../model/pullRequestReads";
+import type { PullRequestDiff } from "../../pull-requests/public/panel";
 import { mergePrDiff, parsePrPatch, type PrDiffFile } from "../../source-control/model/prDiff";
 import { blocksFromLines, type UnifiedLine } from "../../source-control/model/unifiedDiff";
 import {
   UnifiedDiffView,
+  type DiffLineComments,
   type UnifiedDiffFileModel,
 } from "../../source-control/ui/UnifiedDiffView";
 
@@ -16,9 +19,29 @@ type Props = {
   focusPath?: string;
   /** Provider context controls belong to the Code area, not the PR tabs. */
   contextControl?: ReactNode;
+  /** A review's per-file control (the Code tab's "Viewed" mark); GitLab and Azure have none. */
+  fileAccessory?: (file: UnifiedDiffFileModel) => ReactNode;
+  /** Review comments on lines; without it the line composer only adds to chat. */
+  lineComments?: DiffLineComments;
 };
 
-export function InboxPrDiff({ diff, fullFile = false, focusPath, contextControl }: Props) {
+/** A Host pull request's diff in the reader above; the conversion runs once per answer. */
+export function InboxHostPrDiff({
+  diff,
+  ...props
+}: Omit<Props, "diff"> & { diff: PullRequestDiff }) {
+  const converted = useMemo(() => diffFromPullRequest(diff), [diff]);
+  return <InboxPrDiff diff={converted} {...props} />;
+}
+
+export function InboxPrDiff({
+  diff,
+  fullFile = false,
+  focusPath,
+  contextControl,
+  fileAccessory,
+  lineComments,
+}: Props) {
   useLocale();
   const [picked, setPicked] = useState<{ path: string; request: number } | null>(null);
   const files = useMemo(() => {
@@ -71,6 +94,8 @@ export function InboxPrDiff({ diff, fullFile = false, focusPath, contextControl 
         initialExpansion="first"
         focusPath={selectedPath}
         focusRequest={picked?.request}
+        fileAccessory={fileAccessory}
+        lineComments={lineComments}
       />
     </div>
   );

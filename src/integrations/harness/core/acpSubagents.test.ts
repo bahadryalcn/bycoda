@@ -151,6 +151,31 @@ describe.each([
     expect(steps[0].status).toBe("completed");
     expect(steps[0]).not.toHaveProperty("detail");
   });
+
+  it("forwards successful child tool results as output so subagent steps stay inspectable", () => {
+    const router = new AcpSubagents();
+    router.route({}, [{ type: "tool.started", callId: "parent", title: "Explore", kind: "agent" }]);
+    const events = router.route({ parentToolCallId: "parent" }, [
+      {
+        type: "tool.updated",
+        callId: "cmd-1",
+        title: "git status -s",
+        kind: "execute",
+        status: "completed",
+        detail: "M src/app.ts",
+      },
+    ]);
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: "agent.step",
+        callId: "parent",
+        stepId: "tool:cmd-1",
+        status: "completed",
+        output: "M src/app.ts",
+      }),
+    ]);
+    expect(events[0]).not.toHaveProperty("detail");
+  });
 });
 
 describe("ACP child routing", () => {

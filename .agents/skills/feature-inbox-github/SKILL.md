@@ -9,7 +9,7 @@ Use for GitHub issues and pull requests inside Inbox, including compact cards an
 
 ## Source starts
 
-- `src/features/inbox/ui/InboxView.tsx`, `InboxDetail.tsx`, `InboxPrDiff.tsx`, `InboxPrChecks.tsx`, `InboxPrActions.tsx`: collection/detail/actions.
+- `src/features/inbox/ui/InboxView.tsx`, `InboxDetail.tsx`, `InboxPrDiff.tsx`, `InboxPrChecks.tsx`: collection/detail. Host-read GitHub pull requests compose the panel parts of `src/features/pull-requests/public/panel.ts` (header, merge control, Summary/Guide/Timeline/Code).
 - `src/features/inbox/model/githubTasks.ts` and adjacent provider/read-gate/freshness models: fetching and cached identity.
 - `src/features/source-control/ui/UnifiedDiffView.tsx`: Inbox code review rendering.
 - `src-tauri/src/`, `host/`: search exact `git_github_` commands and `inbox.provider.*` routes before changing delivery.
@@ -41,4 +41,5 @@ Code-review changes need `UnifiedDiffViewSplit.test.ts`/markers tests and a real
 ## References
 
 - [Inbox connection settings](../feature-inbox-settings/SKILL.md) for authentication/configured-versus-verified state.
+- [Pull request tracking](../feature-pull-requests/SKILL.md) for the Host pull request service, watches, guides and the panel parts.
 - [Source control](../feature-source-control/SKILL.md) when shared diff controls change; [Jira](../feature-inbox-jira/SKILL.md) when shared Inbox shell changes.

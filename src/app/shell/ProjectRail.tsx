@@ -2679,17 +2679,6 @@ function ProjectCard({
             ) : null}
           </div>
         </div>
-        {busy ? (
-          <span
-            data-project-working-indicator
-            role="img"
-            aria-label={t("Working")}
-            className="shrink-0 @max-[140px]/rail:hidden"
-          >
-            <TerminalSpinner />
-          </span>
-        ) : null}
-        {waiting ? <ProjectWaitingMark /> : null}
         <Text
           as="span"
           truncate
@@ -2701,6 +2690,18 @@ function ProjectCard({
         >
           {name}
         </Text>
+        {/* Status marks follow the name, at the row's end like the group header's. */}
+        {busy ? (
+          <span
+            data-project-working-indicator
+            role="img"
+            aria-label={t("Working")}
+            className="shrink-0 @max-[140px]/rail:hidden"
+          >
+            <TerminalSpinner />
+          </span>
+        ) : null}
+        {waiting ? <ProjectWaitingMark /> : null}
         <span className="ms-auto flex min-w-0 shrink-0 items-center gap-1 @max-[140px]/rail:hidden">
           {muteStatus ? (
             <Text

@@ -21,6 +21,7 @@ import {
 } from "../../inbox/model/azureDevOps";
 import { clearInboxCache } from "../../inbox/model/githubTasks";
 import { useGithubCliStatus } from "./useGithubCliStatus";
+import { PrGuideSettings } from "../../pull-requests/public/guideSettings";
 import { disconnectGitlab, gitlabConnected, saveGitlabConfig } from "../../inbox/model/gitlab";
 import {
   disconnectLinear,
@@ -143,6 +144,7 @@ export function GithubSettings() {
         </Button>
       </Row>
       <InboxConnectionError error={error} />
+      <PrGuideSettings />
     </>
   );
 }

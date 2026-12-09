@@ -138,7 +138,6 @@ import { inboxProjectOptions, CiRepairProps } from "./InboxPresentation";
 import { InboxCard } from "./InboxCard";
 export { LinkedWorkItemPanel } from "./LinkedWorkItemPanel";
 export { InboxDetail, inboxShowsFullFileDiff } from "./InboxDetail";
-export { GithubPrActions } from "./InboxPrActions";
 export { inboxStatusMark } from "./InboxPresentation";
 
 const MIN_WIDTH = 240;

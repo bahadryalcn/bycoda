@@ -9,7 +9,7 @@ import type { SettingsEntry } from "./settings";
 
 /** Searchable Integrations cards; each `id` is a provider tab and its card's setting id. */
 const INTEGRATION_CARDS: [id: string, label: () => string, keywords: string][] = [
-  ["github", () => t("GitHub"), "gh cli connect pull request sign in inbox"],
+  ["github", () => t("GitHub"), "gh cli connect pull request sign in inbox review guide tour"],
   ["gitlab", () => t("GitLab"), "token self-managed merge request connect inbox"],
   [
     "azuredevops",

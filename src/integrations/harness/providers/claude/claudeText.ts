@@ -74,6 +74,8 @@ type TextSettings = {
   permissionMode?: "plan";
   /** Leaves only the tools that read. A CLI that refuses this limit exits without an answer. */
   nativeReadOnly?: boolean;
+  /** A run in someone else's checkout reads only the owner's own Claude settings. */
+  settingSources?: "user";
   allowedTools: string[];
 };
 
@@ -114,6 +116,8 @@ type LiveText = {
 let live: LiveText | null = null;
 let pendingSetup: LiveText | null = null;
 let turns: Promise<void> = Promise.resolve();
+/** One-shot processes of untrusted-checkout runs; they never join `live` or the queue. */
+const ownRuns = new Set<LiveText>();
 
 function textSettings(
   model: string,
@@ -185,7 +189,7 @@ function pickTextModel(requested?: string): string {
 }
 
 export async function stopClaudeTextPrompt(): Promise<void> {
-  await dropLive();
+  await settleProviderRetirements([dropLive(), ...[...ownRuns].map((run) => dropLive(run))]);
 }
 
 export function warmupClaudeText(
@@ -210,6 +214,10 @@ export function warmupClaudeText(
 
 export async function runClaudeTextPrompt(input: TextPromptInput): Promise<string> {
   input = captureTextInput(input);
+  // A run in someone else's checkout can take many minutes; the shared queue serves short
+  // helper prompts, so it runs beside the queue in a process of its own.
+  if (input.untrustedCwd)
+    return runTextOperation(input.operationContext, () => promptOnLive(input));
   const run = turns
     .catch(() => undefined)
     .then(() => runTextOperation(input.operationContext, () => promptOnLive(input)));
@@ -228,24 +236,39 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
     throw new Error("Standalone text generation requires a new ephemeral thread.");
   if (input.compactBefore && (input.ephemeral !== false || !input.threadId || !input.onCompacted))
     throw new Error("Claude compaction requires its exact persistent utility thread and receipt.");
+  if (input.untrustedCwd && (input.ephemeral === false || input.threadId || input.compactBefore))
+    throw new Error("A prompt in an untrusted checkout needs a new ephemeral thread.");
   const model = pickTextModel(input.model);
   validateTextOutputLimit(input.maxOutputTokens);
   validateTextOutputLimit(input.maxOutputChars);
-  const settings = textSettings(
-    model,
-    input.modelSettings,
-    input.intent,
-    input.maxOutputTokens,
-    input.webLookup,
-  );
-  const session = await ensureLive(
-    input.cwd,
-    input.providerAccountId,
-    model,
-    settings,
-    input.operationContext,
-    input,
-  );
+  const settings: TextSettings = {
+    ...textSettings(
+      model,
+      input.modelSettings,
+      input.intent,
+      input.maxOutputTokens,
+      input.webLookup,
+    ),
+    ...(input.untrustedCwd ? { settingSources: "user" as const } : {}),
+  };
+  const session = input.untrustedCwd
+    ? await startLive(
+        input.cwd,
+        input.providerAccountId,
+        model,
+        settings,
+        input.operationContext,
+        input,
+        true,
+      )
+    : await ensureLive(
+        input.cwd,
+        input.providerAccountId,
+        model,
+        settings,
+        input.operationContext,
+        input,
+      );
   let write: Awaited<ReturnType<ReturnType<typeof captureByteTurnWriter>>>;
   try {
     prepareTextProcess(session.child, input.operationContext);
@@ -421,10 +444,12 @@ async function startLive(
     TextPromptInput,
     "ephemeral" | "threadId" | "onThreadId" | "retirementIdentity" | "onRetired"
   >,
+  /** A one-shot process beside the shared one: it neither replaces nor becomes `live`. */
+  own = false,
 ): Promise<LiveText> {
-  const previous = captureDrop();
+  const previous = own ? undefined : captureDrop();
   const child = createChildProcessHandle(
-    TEXT_CHILD_ID,
+    own ? `${TEXT_CHILD_ID}-${crypto.randomUUID()}` : TEXT_CHILD_ID,
     operationContext?.nativeControlTurn,
     operationContext?.nativeControlTurn ? undefined : "utility",
   );
@@ -448,15 +473,16 @@ async function startLive(
     toolsByIndex: new Map(),
     toolsById: new Map(),
   };
-  pendingSetup = session;
-  const stopping = dropLive(undefined, previous);
+  // The shared process gives way to its successor; an own process leaves it alone.
+  const current = () => !session.closed && (own ? ownRuns.has(session) : pendingSetup === session);
+  if (own) ownRuns.add(session);
+  else pendingSetup = session;
+  const stopping = previous ? dropLive(undefined, previous) : Promise.resolve();
   try {
     await stopping;
-    if (session.closed || pendingSetup !== session)
-      throw new Error("Claude text generator stopped");
+    if (!current()) throw new Error("Claude text generator stopped");
     const { path } = await resolveClaudeBinary();
-    if (session.closed || pendingSetup !== session)
-      throw new Error("Claude text generator stopped");
+    if (!current()) throw new Error("Claude text generator stopped");
     if (session.threadId) await context?.onThreadId?.(session.threadId);
     const stderrTail: string[] = [];
     watchChild(
@@ -498,14 +524,15 @@ async function startLive(
         permissionMode: settings.permissionMode,
         nativeReadOnly: settings.nativeReadOnly,
         allowedTools: settings.allowedTools,
+        ...(settings.settingSources ? { settingSources: settings.settingSources } : {}),
       }),
       cwd,
       { provider: "claude", id: providerAccountId ?? "default" },
       "claude",
     );
-    if (session.closed || pendingSetup !== session)
-      throw new Error("Claude text generator stopped");
+    if (!current()) throw new Error("Claude text generator stopped");
     await captureByteTurnWriter(child, operationContext?.nativeControlTurn, operationContext)();
+    if (own) return session;
     pendingSetup = null;
     live = session;
     // Do not wait for `init`: current CLIs emit it only after the first message,
@@ -538,6 +565,7 @@ async function dropLive(
   for (const current of targets) {
     if (live === current) live = null;
     if (pendingSetup === current) pendingSetup = null;
+    ownRuns.delete(current);
     current.closed = true;
     current.readyDone?.();
     current.turnFailed?.(new Error("Claude text generator stopped"));

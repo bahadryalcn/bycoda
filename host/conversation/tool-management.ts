@@ -13,7 +13,8 @@ import { SOCIAL_TOOLS } from "../../src/features/social/model/social";
 import { socialAuthorizationScope } from "../social/social-tools";
 import { AGENT_TOOL_SCHEMAS } from "../delegation/tools";
 import { LIVE_STREAM_CONVERSATION_TOOLS } from "../live-stream/tools";
-import { PULL_REQUEST_WATCH_TOOLS } from "../pull-request-watch/pull-request-watch-tools";
+import { PULL_REQUEST_TOOLS } from "../pull-requests/pull-request-tools";
+import { PULL_REQUEST_OWNER_APPROVAL_TOOLS } from "../pull-requests/pull-request-tool-writes";
 import { SESSION_START_TOOLS } from "./conversation-session-start";
 import {
   EXTERNAL_MCP_TOOLS,
@@ -255,7 +256,7 @@ for (const action of [
 ])
   CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(MANAGEMENT_CONVERSATION_TOOLS)) CONVERSATION_ACTIONS.add(action);
-for (const action of Object.keys(PULL_REQUEST_WATCH_TOOLS)) CONVERSATION_ACTIONS.add(action);
+for (const action of Object.keys(PULL_REQUEST_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(EXTERNAL_MCP_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(MCP_SIGN_IN_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(MCP_CONNECTION_TOOLS)) CONVERSATION_ACTIONS.add(action);
@@ -481,6 +482,9 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
     return ["execution", "external-write"];
   if (/^liveStream\.(start|stop|demo|obsSetup)$/.test(action)) return ["execution", "local-state"];
   if (/^inbox\.(comment|review|prAction)$/.test(action)) return ["external-write"];
+  if (action === "pullRequests.create") return ["execution", "external-write"];
+  if (/^pullRequests\.(checks\.rerun|update|respond|review|merge)$/.test(action))
+    return ["external-write"];
   if (
     /^(agents\.(delegate|consult|reply|cancel)|sessions\.(start|message)|devServers\.(start|stop|restart|kill)|images\.generate|terminals\.(write|interrupt|close|create)|devices\.(start|boot|action|preview)|tasks\.(start|retry|stop|review\.recheck)|crews\.(start|assign|member\.ask|respond|answer|stop)|automations\.(runNow|stopRun)|stewards\.(runNow|stopRun)|logs\.monitors\.(start|stop)|epics\.(create|replan|cancel)|(browser|devices)\.recording\.(start|stop))$/.test(
       action,
@@ -635,6 +639,11 @@ function buildManagedToolCatalog(
       if (action === "mcp.apply" || action === "mcp.setEnabled") readback = ["mcp.list"];
       if (action === "sessions.start" || action === "sessions.message")
         readback = ["sessions.read"];
+      if (/^pullRequests\.(link|unlink|watch|unwatch)$/.test(action))
+        readback = ["pullRequests.linked"];
+      else if (/^pullRequests\.(create|update|respond|review|merge|checks\.rerun)$/.test(action))
+        readback = ["pullRequests.read"];
+      else if (action === "pullRequests.guide.write") readback = ["pullRequests.guide.read"];
       const effects = supported ? effectFor(group, action, read) : [];
       const requirement: ManagedTool["authorization"]["requirement"] =
         group === "social" &&
@@ -642,6 +651,7 @@ function buildManagedToolCatalog(
           ? "owner-or-active-rule"
           : group === "conversation" &&
               (/^inbox\.(comment|review|prAction)$/.test(action) ||
+                PULL_REQUEST_OWNER_APPROVAL_TOOLS.includes(action) ||
                 [
                   "tasks.delete",
                   "tasks.transfer",

@@ -632,6 +632,26 @@ fn rpc_timeout(method: &str, params: &Value) -> std::time::Duration {
         {
             GIT_STATUS_READ_RPC_TIMEOUT
         }
+        // GitHub pull request calls: outlast their contract deadlines (45, 60 and 75 s) so a
+        // slow GitHub answer the Host still completes is not reported as a timeout.
+        "pullRequests.checkLog" | "pullRequests.diff" => std::time::Duration::from_secs(85),
+        "pullRequests.action"
+        | "pullRequests.checksRerun"
+        | "pullRequests.comment"
+        | "pullRequests.labels"
+        | "pullRequests.reaction"
+        | "pullRequests.resolveThread"
+        | "pullRequests.review.submit"
+        | "pullRequests.reviewers"
+        | "pullRequests.setFilesViewed" => std::time::Duration::from_secs(70),
+        "pullRequests.activity"
+        | "pullRequests.detail"
+        | "pullRequests.filesViewed"
+        | "pullRequests.forBranch"
+        | "pullRequests.guide.settings.set"
+        | "pullRequests.guide.write"
+        | "pullRequests.snapshot"
+        | "pullRequests.threadComments" => std::time::Duration::from_secs(55),
         "browser.setup" | "devices.setup" => std::time::Duration::from_secs(1230),
         // Pi/OMP discovery can use 45 seconds, plus binary resolution and teardown.
         "models.list" => std::time::Duration::from_secs(60),
