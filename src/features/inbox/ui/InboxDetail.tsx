@@ -71,6 +71,7 @@ import {
   PrReviewSubmit,
   PrSummaryTab,
   PrTimelineTab,
+  PrWatchButton,
   pullRequestErrorMessage,
   pullRequestKeys,
   pullRequestRequest,
@@ -114,6 +115,7 @@ export function InboxDetail({
   onItemChange,
   onJiraStatusChange,
   externalUrl,
+  sessionId,
 }: {
   item: InboxItem;
   cwd: string;
@@ -130,6 +132,8 @@ export function InboxDetail({
   onItemChange?: (item: InboxItem) => void;
   onJiraStatusChange?: (status: JiraIssueStatus) => void;
   externalUrl?: string;
+  /** The session this panel is open beside; its linked pull request can be watched from here. */
+  sessionId?: string;
 }) {
   const t = useT();
   const { formatNumber } = useFormat();
@@ -483,6 +487,7 @@ export function InboxDetail({
       onRefresh={prChecksView.refresh}
       cwd={item.projectPath || cwd}
       repo={item.repo}
+      number={item.number}
       repair={
         onRepairChecks && prChecksEnabled && item.projectPath
           ? {
@@ -569,10 +574,20 @@ export function InboxDetail({
                 detail={hostDetail}
                 reserveEnd={mode === "panel"}
                 actions={
-                  onDiscuss ? (
-                    <Button variant="secondary" type="button" onClick={onDiscuss}>
-                      <MessageSquare className="icon-sm" strokeWidth={1.75} /> {t("Ask")}
-                    </Button>
+                  sessionId || onDiscuss ? (
+                    <>
+                      <PrWatchButton
+                        cwd={cwd}
+                        sessionId={sessionId}
+                        pullRequest={pullRequest.ref}
+                        open={hostDetail?.state === "open"}
+                      />
+                      {onDiscuss ? (
+                        <Button variant="secondary" type="button" onClick={onDiscuss}>
+                          <MessageSquare className="icon-sm" strokeWidth={1.75} /> {t("Ask")}
+                        </Button>
+                      ) : null}
+                    </>
                   ) : null
                 }
                 merge={

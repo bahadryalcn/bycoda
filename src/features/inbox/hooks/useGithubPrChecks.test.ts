@@ -12,8 +12,8 @@ const { fetchNativePrChecks } = vi.hoisted(() => ({
   fetchNativePrChecks: vi.fn(),
 }));
 vi.mock("../model/prChecks", () => ({
-  fetchPrChecks: (_provider: string, cwd: string, repo: string, number: number) =>
-    fetchNativePrChecks(cwd, repo, number),
+  fetchPrChecks: (_provider: string, repo: string, number: number) =>
+    fetchNativePrChecks(repo, number),
 }));
 
 type Params = Parameters<typeof useGithubPrChecks>[0];
@@ -98,7 +98,7 @@ it("loads once on mount for open PRs whatever the revision is", async () => {
   await render(base);
   await flush();
   expect(fetchNativePrChecks).toHaveBeenCalledTimes(1);
-  expect(fetchNativePrChecks).toHaveBeenCalledWith("/tmp/web", "acme/web", 7);
+  expect(fetchNativePrChecks).toHaveBeenCalledWith("acme/web", 7);
   expect(view?.loading).toBe(false);
   expect(view?.checks?.headOid).toBe("a");
   expect(view?.stale).toBe(false);
@@ -201,7 +201,7 @@ it("drops a late answer after the PR changed and replaces with the new headOid",
   fetchNativePrChecks.mockReturnValueOnce(second.promise);
   await render(base);
   await rerender({ ...base, number: 8 });
-  expect(fetchNativePrChecks).toHaveBeenNthCalledWith(2, "/tmp/web", "acme/web", 8);
+  expect(fetchNativePrChecks).toHaveBeenNthCalledWith(2, "acme/web", 8);
   await act(async () => {
     first.resolve(checks("old", ["fail"]));
   });

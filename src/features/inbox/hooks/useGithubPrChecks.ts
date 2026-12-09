@@ -1,7 +1,11 @@
 import { errorText } from "../../../shared/lib/errors";
-import { focusManager, useQuery } from "@tanstack/react-query";
+import { focusManager, skipToken, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import { fetchPrChecks, type CodeHostProvider } from "../model/prChecks";
+import {
+  fetchPrChecks,
+  type CodeHostProvider,
+  type NativeCodeHostProvider,
+} from "../model/prChecks";
 import { type GithubPrChecks } from "../model/githubPrChecks";
 import { githubPullRequestRef } from "../model/pullRequestReads";
 import { pullRequestChecksView, usePullRequestDetail } from "../../pull-requests/public/panel";
@@ -86,8 +90,14 @@ type PrChecksParams = {
  * `revision` only steer the GitLab and Azure DevOps reads, which stay native.
  */
 export function useGithubPrChecks(params: PrChecksParams): GithubPrChecksView {
-  const github = (params.provider ?? "github") === "github";
-  const native = useNativePrChecks({ ...params, enabled: params.enabled && !github });
+  const provider = params.provider ?? "github";
+  const nativeProvider = provider === "github" ? undefined : provider;
+  const github = !nativeProvider;
+  const native = useNativePrChecks({
+    ...params,
+    provider: nativeProvider,
+    enabled: params.enabled && !github,
+  });
   const ref = github ? githubPullRequestRef(params.repo, params.number) : undefined;
   const enabled = params.enabled && !!ref;
   const detail = usePullRequestDetail(params.cwd, ref, enabled);
@@ -120,23 +130,24 @@ export function useGithubPrChecks(params: PrChecksParams): GithubPrChecksView {
  * until its own answer arrives. A failed read keeps the last good results of the
  * same PR and reports the error beside them.
  */
-function useNativePrChecks(params: PrChecksParams): GithubPrChecksView {
-  const {
-    provider = "github",
+function useNativePrChecks(
+  params: Omit<PrChecksParams, "provider"> & { provider: NativeCodeHostProvider | undefined },
+): GithubPrChecksView {
+  const { provider, cwd, repo, number, enabled, open, poll = true, revision = 0 } = params;
+  const accountGeneration = useSyncExternalStore(
+    subscribeAccounts,
+    accountGenerationOf[provider ?? "github"],
+    accountGenerationOf[provider ?? "github"],
+  );
+  const identity = [
+    "inbox",
+    "prChecks",
+    provider ?? "",
+    accountGeneration,
     cwd,
     repo,
     number,
-    enabled,
-    open,
-    poll = true,
-    revision = 0,
-  } = params;
-  const accountGeneration = useSyncExternalStore(
-    subscribeAccounts,
-    accountGenerationOf[provider],
-    accountGenerationOf[provider],
-  );
-  const identity = ["inbox", "prChecks", provider, accountGeneration, cwd, repo, number] as const;
+  ] as const;
   const identityId = identity.join("\u0000");
   /** Last good results per identity; a failed read hands them back with its error. */
   const lastGood = useRef<{ identityId: string; checks: GithubPrChecks } | null>(null);
@@ -144,21 +155,24 @@ function useNativePrChecks(params: PrChecksParams): GithubPrChecksView {
 
   const query = useQuery({
     queryKey: [...identity, revision] as const,
-    queryFn: async (): Promise<PrChecksRead> => {
-      try {
-        const checks = await fetchPrChecks(provider, cwd, repo, number);
-        // headOid and checks land together, so two commits never mix.
-        lastGood.current = { identityId, checks };
-        return { checks, error: null };
-      } catch (reason) {
-        const previous =
-          lastGood.current?.identityId === identityId ? lastGood.current.checks : null;
-        return {
-          checks: previous,
-          error: errorText(reason),
-        };
-      }
-    },
+    // GitHub has no native read; its checks come from the Host.
+    queryFn: provider
+      ? async (): Promise<PrChecksRead> => {
+          try {
+            const checks = await fetchPrChecks(provider, repo, number);
+            // headOid and checks land together, so two commits never mix.
+            lastGood.current = { identityId, checks };
+            return { checks, error: null };
+          } catch (reason) {
+            const previous =
+              lastGood.current?.identityId === identityId ? lastGood.current.checks : null;
+            return {
+              checks: previous,
+              error: errorText(reason),
+            };
+          }
+        }
+      : skipToken,
     enabled,
     // Keep the previous head on screen while a new revision of the same PR loads.
     placeholderData: (previous, previousQuery) =>

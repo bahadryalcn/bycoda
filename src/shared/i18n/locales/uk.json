@@ -14083,9 +14083,6 @@
   "There is no common base: the file was added on both sides": "Немає спільної бази: файл додали з обох боків",
   "The current branch has no version of this file.": "У поточній гілці немає версії цього файлу.",
   "The incoming branch has no version of this file.": "У вхідній гілці немає версії цього файлу.",
-  "Showing the first 100 annotations. View the full log on GitHub for more.": "Показано перші 100 анотацій. Перегляньте повний журнал на GitHub, щоб побачити більше.",
-  "Could not load error annotations. View the full log on GitHub.": "Не вдалося завантажити анотації помилок. Перегляньте повний журнал на GitHub.",
-  "Error annotations are unavailable. View the full log on GitHub.": "Анотації помилок недоступні. Перегляньте повний журнал на GitHub.",
   "Showing the last 64 KiB of the job log.": "Показано останні 64 КіБ журналу завдання.",
   "Job log truncated.": "Журнал завдання скорочено.",
   "A failing task log is unavailable.": "Журнал невдалого завдання недоступний.",
@@ -16374,5 +16371,8 @@
   "{p0} of {p1} seen": "Переглянуто {p0} з {p1}",
   "This is the first stop.": "Це перша зупинка.",
   "This is the last stop.": "Це остання зупинка.",
-  "Change the instructions first.": "Спершу змініть інструкції."
+  "Change the instructions first.": "Спершу змініть інструкції.",
+  "Watch pull request #{p0}": "Стежити за пул-реквестом #{p0}",
+  "Wake this chat when the checks finish": "Розбудити цей чат, коли перевірки завершаться",
+  "Could not watch this pull request.": "Не вдалося почати стежити за цим пул-реквестом."
 }

@@ -1,4 +1,3 @@
-import { githubRead } from "./githubReadGate";
 import { translateAt, type t } from "../../../shared/i18n/core";
 import { numberFormat } from "../../../shared/i18n/numberFormat";
 
@@ -25,6 +24,10 @@ export type GithubPrCheck = {
   url: string | null;
   startedAt: string | null;
   completedAt: string | null;
+  /** GitHub checks read through the Host: its check id for `pullRequests.checkLog`. */
+  checkId?: string;
+  /** GitHub checks read through the Host: an Actions job whose log and steps it can read. */
+  hasLog?: boolean;
 };
 
 export type GithubPrChecks = {
@@ -59,31 +62,6 @@ export function githubActionsJobId(url: string | null, repo: string): string | n
   } catch {
     return null;
   }
-}
-
-export function fetchGithubCheckDetails(
-  cwd: string,
-  repo: string,
-  jobId: string,
-): Promise<GithubCheckDetails> {
-  return githubRead<GithubCheckDetails>("git_github_check_details", {
-    cwd,
-    repo,
-    jobId,
-  });
-}
-
-/** Backend owns the GitHub run/conclusion → state mapping; this only transports it. */
-export function fetchGithubPrChecks(
-  cwd: string,
-  repo: string,
-  number: number,
-): Promise<GithubPrChecks> {
-  return githubRead<GithubPrChecks>("git_github_pr_checks", {
-    cwd,
-    repo,
-    number,
-  });
 }
 
 export const CHECK_STATES: readonly GithubPrCheckState[] = [

@@ -14,13 +14,17 @@ export function usePullRequestDiff(
   return useQuery(pullRequestDiffQuery({ cwd, ref, enabled, commit, fullContext }));
 }
 
-/** One check's log tail, steps and annotations. */
+/**
+ * One check's log tail, steps and annotations. A disabled read sends nothing but still shows
+ * the answer already cached for the same check revision.
+ */
 export function usePullRequestCheckLog(
   cwd: string | undefined,
   ref: PullRequestRef | undefined,
   checkId: string | undefined,
-  tailLines?: number,
+  options: { enabled?: boolean; revision?: string; tailLines?: number } = {},
 ) {
-  usePullRequestInterest(cwd, ref, !!checkId);
-  return useQuery(pullRequestCheckLogQuery({ cwd, ref, checkId, tailLines }));
+  const { enabled = true, revision, tailLines } = options;
+  usePullRequestInterest(cwd, ref, enabled && !!checkId);
+  return useQuery(pullRequestCheckLogQuery({ cwd, ref, checkId, tailLines, revision, enabled }));
 }

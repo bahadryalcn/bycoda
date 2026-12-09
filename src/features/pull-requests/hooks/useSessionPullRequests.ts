@@ -22,6 +22,29 @@ import { usePullRequestInterest } from "./usePullRequestInterest";
 const NONE: readonly SessionPullRequestSummary[] = [];
 const NO_SESSIONS: ReadonlyMap<string, readonly SessionPullRequestSummary[]> = new Map();
 
+type WatchChange = {
+  cwd: string;
+  linkId: string;
+  watching: boolean;
+  until?: PullRequestWatch["until"];
+};
+
+/**
+ * Starts or stops a link's watch (`until` defaults to the Host's `checks`), then marks every
+ * links read of the checkout old so the composer line and badges follow without the stream.
+ */
+export async function setPullRequestWatch(client: QueryClient, change: WatchChange) {
+  const result = await pullRequestRequest(change.cwd, "pullRequests.watchSet", {
+    linkId: change.linkId,
+    watching: change.watching,
+    ...(change.until ? { until: change.until } : {}),
+  });
+  void client
+    .invalidateQueries({ queryKey: pullRequestKeys.part(change.cwd, "links") })
+    .catch(() => {});
+  return result;
+}
+
 /**
  * A session's pull requests from its links read: compact summaries (badge, composer line) and,
  * when `links` is on, the full link records with watch state. Keeps the project's refresh
@@ -38,21 +61,7 @@ export function useSessionPullRequests(input: {
   const query = useQuery(pullRequestLinksQuery(cwd, sessionId, links && !!sessionId));
   const summaries = query.data?.map(linkSummary) ?? NONE;
   const watch = useMutation({
-    mutationFn: (change: {
-      cwd: string;
-      linkId: string;
-      watching: boolean;
-      until?: PullRequestWatch["until"];
-    }) =>
-      pullRequestRequest(change.cwd, "pullRequests.watchSet", {
-        linkId: change.linkId,
-        watching: change.watching,
-        ...(change.until ? { until: change.until } : {}),
-      }),
-    onSuccess: (_result, change) =>
-      void client
-        .invalidateQueries({ queryKey: pullRequestKeys.part(change.cwd, "links") })
-        .catch(() => {}),
+    mutationFn: (change: WatchChange) => setPullRequestWatch(client, change),
   });
 
   return {
@@ -61,6 +70,7 @@ export function useSessionPullRequests(input: {
     holding: summaries.filter((summary) => summary.holding),
     links: query,
     watchError: watch.error,
+    watchPending: watch.isPending,
     setWatching: (linkId: string, watching: boolean, until?: PullRequestWatch["until"]) => {
       if (cwd) watch.mutate({ cwd, linkId, watching, ...(until ? { until } : {}) });
     },

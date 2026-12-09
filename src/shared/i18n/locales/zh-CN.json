@@ -14083,9 +14083,6 @@
   "There is no common base: the file was added on both sides": "没有共同基线：该文件由双方各自添加",
   "The current branch has no version of this file.": "当前分支没有此文件的版本。",
   "The incoming branch has no version of this file.": "传入分支没有此文件的版本。",
-  "Showing the first 100 annotations. View the full log on GitHub for more.": "正在显示前 100 条注释。完整日志请在 GitHub 上查看。",
-  "Could not load error annotations. View the full log on GitHub.": "无法加载错误注释。完整日志请在 GitHub 上查看。",
-  "Error annotations are unavailable. View the full log on GitHub.": "错误注释不可用。完整日志请在 GitHub 上查看。",
   "Showing the last 64 KiB of the job log.": "正在显示作业日志的最后 64 KiB。",
   "Job log truncated.": "作业日志已截断。",
   "A failing task log is unavailable.": "失败任务的日志不可用。",
@@ -16374,5 +16371,8 @@
   "{p0} of {p1} seen": "已看 {p0}/{p1}",
   "This is the first stop.": "这是第一站。",
   "This is the last stop.": "这是最后一站。",
-  "Change the instructions first.": "请先更改说明。"
+  "Change the instructions first.": "请先更改说明。",
+  "Watch pull request #{p0}": "关注拉取请求 #{p0}",
+  "Wake this chat when the checks finish": "检查完成时唤醒此聊天",
+  "Could not watch this pull request.": "无法关注此拉取请求。"
 }

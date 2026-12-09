@@ -12055,9 +12055,6 @@
   "Access requested": "طلب وصول",
   "Added to your to-dos": "أُضيف إلى مهامك",
   "This message has an inbox item attached, so it waits for the turn to end.": "تحمل هذه الرسالة عنصرًا من صندوق الوارد مرفقًا، لذا تنتظر انتهاء الدور.",
-  "Showing the first 100 annotations. View the full log on GitHub for more.": "عرض أول 100 ملاحظة توضيحية. اعرض السجل الكامل على GitHub للمزيد.",
-  "Could not load error annotations. View the full log on GitHub.": "تعذّر تحميل ملاحظات الأخطاء التوضيحية. اعرض السجل الكامل على GitHub.",
-  "Error annotations are unavailable. View the full log on GitHub.": "ملاحظات الأخطاء التوضيحية غير متاحة. اعرض السجل الكامل على GitHub.",
   "Showing the last 64 KiB of the job log.": "عرض آخر 64 KiB من سجل المهمة.",
   "Job log truncated.": "تم اقتطاع سجل المهمة.",
   "A failing task log is unavailable.": "سجل المهمة الفاشلة غير متاح.",
@@ -16374,5 +16371,8 @@
   "{p0} of {p1} seen": "تمت مشاهدة {p0} من {p1}",
   "This is the first stop.": "هذه هي المحطة الأولى.",
   "This is the last stop.": "هذه هي المحطة الأخيرة.",
-  "Change the instructions first.": "غيّر التعليمات أولًا."
+  "Change the instructions first.": "غيّر التعليمات أولًا.",
+  "Watch pull request #{p0}": "مراقبة طلب السحب #{p0}",
+  "Wake this chat when the checks finish": "تنبيه هذه المحادثة عند انتهاء الفحوصات",
+  "Could not watch this pull request.": "تعذّرت مراقبة طلب السحب هذا."
 }

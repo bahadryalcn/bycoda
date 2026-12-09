@@ -96,8 +96,10 @@ import {
   cachedPullRequestLinks,
   prSessionBadgeLabel,
   sessionBadgeItem,
+  setPullRequestWatch,
   useProjectPullRequestSummaries,
 } from "../../features/pull-requests/public/sessionBadge";
+import { pullRequestErrorMessage } from "../../features/pull-requests/public/snapshot";
 import { PullRequestOpenContext } from "../../features/source-control/ui/PullRequestOpenContext";
 import { sessionForPullRequest } from "../workspace/bridges/useLinkedWorkItemPanels";
 import { parseGithubWorkItemUrl } from "../../shared/lib/githubWorkItem";
@@ -2351,6 +2353,23 @@ function SidebarComponent({
     globalActionMenu ? menuSessions.map((session) => session.id) : menuSessionIds,
   );
   const multipleMenuSessions = (globalActionMenu ? globalMenuKeys : menuSessionIds).length > 1;
+  // The pull request the menu session's badge shows can be watched when it is open and unwatched;
+  // the project's links read is the one the session rows already share.
+  const menuLinkSession = !globalActionMenu && !multipleMenuSessions ? menuSessions[0] : undefined;
+  const menuPullRequests = useProjectPullRequestSummaries(
+    menuLinkSession?.cwd,
+    menuLinkSession?.linkedWorkItem?.kind === "pr",
+  );
+  const menuPullRequest = menuLinkSession
+    ? sessionBadgeItem({
+        linkedWorkItem: menuLinkSession.linkedWorkItem,
+        pullRequests: menuPullRequests.get(menuLinkSession.id),
+      })?.pullRequest
+    : undefined;
+  const watchablePullRequest =
+    menuPullRequest && !menuPullRequest.watching && (menuPullRequest.state ?? "open") === "open"
+      ? menuPullRequest
+      : undefined;
   const menuTitlePending =
     !!menuSessions[0] && !!titleActions[globalSessionKey(menuSessions[0])]?.pending;
   // Conversations a live crew runs are archived, deleted and stopped from Crews only.
@@ -2593,6 +2612,16 @@ function SidebarComponent({
                 },
               ]
             : []),
+          ...(watchablePullRequest
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "watch-pull-request",
+                  label: t("Watch pull request #{p0}", { p0: watchablePullRequest.number }),
+                  description: t("Wake this chat when the checks finish"),
+                },
+              ]
+            : []),
           {
             kind: "item",
             id: "reminder",
@@ -2811,6 +2840,17 @@ function SidebarComponent({
     if (id === "link-work-item") {
       if (menuSessions[0])
         setLinkingSession({ session: menuSessions[0], global: globalActionMenu });
+      return;
+    }
+    if (id === "watch-pull-request") {
+      if (menuLinkSession && watchablePullRequest && queryClient)
+        void setPullRequestWatch(queryClient, {
+          cwd: menuLinkSession.cwd,
+          linkId: watchablePullRequest.linkId,
+          watching: true,
+        }).catch((error: unknown) =>
+          onGlobalActionFailure(new Error(pullRequestErrorMessage(error))),
+        );
       return;
     }
     if (globalActionMenu) {

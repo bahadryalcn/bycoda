@@ -1,6 +1,7 @@
 /** Public pull-requests contract for session list badges; summaries come from the project's links. */
 export {
   cachedPullRequestLinks,
+  setPullRequestWatch,
   useProjectPullRequestSummaries,
 } from "../hooks/useSessionPullRequests";
 export { pullRequestLinksQuery } from "../model/pullRequestQueries";

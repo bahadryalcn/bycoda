@@ -1,11 +1,10 @@
 import {
-  GITHUB_WORK_ITEM_URL_RE as GITHUB_URL_RE,
   validGithubWorkItemNumber as validNumber,
   githubWorkItemUrl as githubUrl,
   parseGithubWorkItemUrl,
 } from "../../../shared/lib/githubWorkItem";
 export { parseGithubWorkItemUrl } from "../../../shared/lib/githubWorkItem";
-import { gitPrStatus } from "../../../platform/tauri/fs";
+import { readPullRequestForBranch } from "../../pull-requests/public/snapshot";
 import {
   githubRepo,
   inboxIdentityKey,
@@ -30,11 +29,6 @@ function explicitHint(message: string): GeneratedWorkItemHint | null {
 
 function validRepo(repo: string): boolean {
   return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo);
-}
-
-function repoFromGithubUrl(url: string): string | null {
-  const match = GITHUB_URL_RE.exec(url);
-  return match ? `${match[1]}/${match[2]}` : null;
 }
 
 function referencesCurrentPr(message: string): boolean {
@@ -67,15 +61,14 @@ export async function resolveLinkedWorkItem(
 
   if (!referencesCurrentPr(message)) return null;
   try {
-    const pr = await gitPrStatus(cwd);
-    if (!pr || !validNumber(pr.number)) return null;
-    const repo = repoFromGithubUrl(pr.url) ?? (await githubRepo(cwd));
-    if (!validRepo(repo)) return null;
+    // The Host finds the branch's pull request (in a fork's upstream first) and caches it.
+    const pr = await readPullRequestForBranch(cwd);
+    if (!pr || !validNumber(pr.ref.number) || !validRepo(pr.ref.repo)) return null;
     return {
       kind: "pr",
-      repo,
-      number: pr.number,
-      url: pr.url || githubUrl(repo, "pr", pr.number),
+      repo: pr.ref.repo,
+      number: pr.ref.number,
+      url: pr.url || githubUrl(pr.ref.repo, "pr", pr.ref.number),
     };
   } catch {
     return null;

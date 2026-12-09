@@ -14083,9 +14083,6 @@
   "There is no common base: the file was added on both sides": "Er is geen gemeenschappelijke basis: het bestand is aan beide kanten toegevoegd",
   "The current branch has no version of this file.": "De huidige branch heeft geen versie van dit bestand.",
   "The incoming branch has no version of this file.": "De inkomende branch heeft geen versie van dit bestand.",
-  "Showing the first 100 annotations. View the full log on GitHub for more.": "De eerste 100 annotaties worden getoond. Bekijk het volledige logboek op GitHub voor meer.",
-  "Could not load error annotations. View the full log on GitHub.": "Kon foutannotaties niet laden. Bekijk het volledige logboek op GitHub.",
-  "Error annotations are unavailable. View the full log on GitHub.": "Foutannotaties zijn niet beschikbaar. Bekijk het volledige logboek op GitHub.",
   "Showing the last 64 KiB of the job log.": "De laatste 64 KiB van het taaklogboek wordt getoond.",
   "Job log truncated.": "Taaklogboek ingekort.",
   "A failing task log is unavailable.": "Logboek van mislukte taak is niet beschikbaar.",
@@ -16374,5 +16371,8 @@
   "{p0} of {p1} seen": "{p0} van {p1} gezien",
   "This is the first stop.": "Dit is de eerste stop.",
   "This is the last stop.": "Dit is de laatste stop.",
-  "Change the instructions first.": "Wijzig eerst de instructies."
+  "Change the instructions first.": "Wijzig eerst de instructies.",
+  "Watch pull request #{p0}": "Pull request #{p0} volgen",
+  "Wake this chat when the checks finish": "Deze chat wekken als de controles klaar zijn",
+  "Could not watch this pull request.": "Kan deze pull request niet volgen."
 }

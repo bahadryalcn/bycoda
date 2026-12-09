@@ -14359,9 +14359,6 @@
   "There is no common base: the file was added on both sides": "Tidak ada dasar bersama: file ditambahkan di kedua sisi",
   "The current branch has no version of this file.": "Cabang saat ini tidak memiliki versi file ini.",
   "The incoming branch has no version of this file.": "Cabang masuk tidak memiliki versi file ini.",
-  "Showing the first 100 annotations. View the full log on GitHub for more.": "Menampilkan 100 anotasi pertama. Lihat log lengkap di GitHub untuk selengkapnya.",
-  "Could not load error annotations. View the full log on GitHub.": "Tidak dapat memuat anotasi kesalahan. Lihat log lengkap di GitHub.",
-  "Error annotations are unavailable. View the full log on GitHub.": "Anotasi kesalahan tidak tersedia. Lihat log lengkap di GitHub.",
   "Showing the last 64 KiB of the job log.": "Menampilkan 64 KiB terakhir dari log tugas.",
   "Job log truncated.": "Log tugas dipotong.",
   "A failing task log is unavailable.": "Log tugas yang gagal tidak tersedia.",
@@ -16374,5 +16371,8 @@
   "{p0} of {p1} seen": "{p0} dari {p1} dilihat",
   "This is the first stop.": "Ini perhentian pertama.",
   "This is the last stop.": "Ini perhentian terakhir.",
-  "Change the instructions first.": "Ubah instruksi terlebih dahulu."
+  "Change the instructions first.": "Ubah instruksi terlebih dahulu.",
+  "Watch pull request #{p0}": "Pantau pull request #{p0}",
+  "Wake this chat when the checks finish": "Bangunkan chat ini saat pemeriksaan selesai",
+  "Could not watch this pull request.": "Tidak dapat memantau pull request ini."
 }

@@ -5,6 +5,7 @@ import { checkDetailsFromLog, pullRequestChecksView } from "./checksView";
 const detail = {
   headSha: "a".repeat(40),
   stale: true,
+  capabilities: { checkLogs: true },
   checkRuns: [
     { id: "c1", name: "lint", workflow: "CI", required: true, status: "failure", jobId: 3 },
     { id: "c2", name: "approve", required: false, status: "action-required" },
@@ -23,6 +24,15 @@ describe("pullRequestChecksView", () => {
       ["docs", "skipping", ""],
     ]);
     expect(view.checks?.checks[2]).toMatchObject({ url: "https://x.test/3", checkId: "c3" });
+    expect(view.checks?.checks.map((check) => check.hasLog)).toEqual([true, false, false]);
+    const noLogs = { ...detail, capabilities: { checkLogs: false } } as PullRequestDetail;
+    const without = pullRequestChecksView({
+      detail: noLogs,
+      isFetching: false,
+      error: null,
+      refresh,
+    });
+    expect(without.checks?.checks.some((check) => check.hasLog)).toBe(false);
     expect(view).toMatchObject({ loading: false, refreshing: true, stale: true, error: null });
     expect(view.refresh).toBe(refresh);
   });
@@ -59,5 +69,11 @@ describe("checkDetailsFromLog", () => {
       annotations: [{ path: "a.ts", line: 2, level: "failure", message: "T\nm" }],
       notice: null,
     });
+  });
+
+  it("notes a truncated log", () => {
+    expect(
+      checkDetailsFromLog({ log: "tail", truncated: true, steps: [], annotations: [] }).notice,
+    ).toBe("Job log truncated.");
   });
 });

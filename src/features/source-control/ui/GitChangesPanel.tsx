@@ -75,7 +75,6 @@ import {
   gitInit,
   gitHeadMessage,
   gitPrCreate,
-  gitPrStatus,
   gitPull,
   gitPush,
   gitStageAll,
@@ -93,6 +92,7 @@ import {
   type GitHistoryCommit,
 } from "../../../platform/tauri/fs";
 import type { HarnessId } from "../../sessions";
+import { readPullRequestForBranch } from "../../pull-requests/public/snapshot";
 import { recordInboxSelfActivity } from "../../inbox/model/inboxSelfActivity";
 import { loadChangesView, saveChangesView } from "../../settings/public/appearance";
 import type { ChangesView } from "../../settings";
@@ -1371,7 +1371,7 @@ function ChangedFiles({
               remainingPush = false;
             }
             if (createPr) {
-              const existing = await gitPrStatus(cwd);
+              const existing = await readPullRequestForBranch(cwd);
               if (existing?.state === "open")
                 setGitFeedback(cwd, {
                   kind: "success",

@@ -17,11 +17,17 @@ import {
   resolveLinkedWorkItem,
 } from "./sessionWorkItem";
 
+const { hostFeatureRequest } = vi.hoisted(() => ({ hostFeatureRequest: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../../connections/public/hostFeatureClient", () => ({
+  hostFeatureRequest,
+  featureHost: vi.fn(),
+}));
 
 beforeEach(() => {
   clearInboxCache();
   vi.mocked(invoke).mockReset();
+  hostFeatureRequest.mockReset();
 });
 
 describe("session work items", () => {
@@ -135,6 +141,32 @@ describe("session work items", () => {
     expect(invoke).toHaveBeenCalledWith("git_github_repo", {
       cwd: "/tmp/codex",
     });
+  });
+
+  it("resolves 'this PR' to the branch's pull request the Host finds", async () => {
+    hostFeatureRequest.mockResolvedValueOnce({
+      snapshot: {
+        ref: { host: "github.com", repo: "upstream/codex", number: 9 },
+        url: "https://github.com/upstream/codex/pull/9",
+      },
+    });
+    await expect(resolveLinkedWorkItem("Review this PR", "/tmp/codex", null)).resolves.toEqual({
+      kind: "pr",
+      repo: "upstream/codex",
+      number: 9,
+      url: "https://github.com/upstream/codex/pull/9",
+    });
+    expect(hostFeatureRequest).toHaveBeenCalledWith(
+      "/tmp/codex",
+      "pullRequests.service.v1",
+      "pullRequests.forBranch",
+      { cwd: "/tmp/codex" },
+    );
+    hostFeatureRequest.mockResolvedValueOnce({ snapshot: null });
+    await expect(resolveLinkedWorkItem("Fix the PR", "/tmp/codex", null)).resolves.toBeNull();
+    hostFeatureRequest.mockRejectedValueOnce(new Error("Update bycoda Host"));
+    await expect(resolveLinkedWorkItem("Fix the PR", "/tmp/codex", null)).resolves.toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
   });
 
   it("fetches an exact cache miss once and reuses that result", async () => {

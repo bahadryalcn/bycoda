@@ -4,6 +4,7 @@ import {
   loadPullRequestSnapshot,
   pullRequestRefKey,
   pullRequestRequest,
+  readPullRequestForBranch,
 } from "./pullRequestClient";
 
 /**
@@ -62,10 +63,7 @@ export function pullRequestSnapshotQuery(target: Target) {
 export function pullRequestForBranchQuery(cwd: string | undefined, enabled = true, branch = "") {
   return queryOptions({
     queryKey: [PULL_REQUEST_QUERY_ROOT, cwd ?? "", "forBranch", branch] as const,
-    queryFn:
-      enabled && cwd
-        ? async () => (await pullRequestRequest(cwd, "pullRequests.forBranch", { cwd })).snapshot
-        : skipToken,
+    queryFn: enabled && cwd ? () => readPullRequestForBranch(cwd) : skipToken,
     staleTime: HOST_CACHED_MS,
   });
 }
@@ -141,10 +139,14 @@ export function pullRequestDiffQuery(target: Target & { commit?: string; fullCon
   });
 }
 
+/**
+ * One check's log. `revision` (the check's state and times) only keys the answer, so a rerun
+ * never shows the previous run's log while its own loads.
+ */
 export function pullRequestCheckLogQuery(
-  target: Target & { checkId: string | undefined; tailLines?: number },
+  target: Target & { checkId: string | undefined; tailLines?: number; revision?: string },
 ) {
-  const { checkId, tailLines } = target;
+  const { checkId, tailLines, revision } = target;
   return queryOptions({
     queryKey: [
       PULL_REQUEST_QUERY_ROOT,
@@ -153,6 +155,7 @@ export function pullRequestCheckLogQuery(
       refKey(target.ref),
       checkId ?? "",
       tailLines ?? 0,
+      revision ?? "",
     ] as const,
     queryFn:
       ready(target) && checkId

@@ -22,6 +22,8 @@ export type ChecksViewCheck = {
   completedAt: string | null;
   /** The Host's check id, for `pullRequests.checkLog` and `checksRerun`. */
   checkId: string;
+  /** A GitHub Actions job on a provider with `checkLogs`: `pullRequests.checkLog` reads it. */
+  hasLog: boolean;
   required: boolean;
 };
 export type ChecksViewChecks = { provider: "github"; headOid: string; checks: ChecksViewCheck[] };
@@ -62,7 +64,7 @@ export function checkViewState(status: PullRequestCheckStatus): ChecksViewState 
   return STATES[status];
 }
 
-function viewCheck(check: PullRequestCheck): ChecksViewCheck {
+function viewCheck(check: PullRequestCheck, checkLogs: boolean): ChecksViewCheck {
   return {
     provider: "github",
     name: check.name,
@@ -72,13 +74,19 @@ function viewCheck(check: PullRequestCheck): ChecksViewCheck {
     startedAt: check.startedAt ?? null,
     completedAt: check.completedAt ?? null,
     checkId: check.id,
+    hasLog: checkLogs && check.jobId !== undefined,
     required: check.required,
   };
 }
 
 /** The Host's head and check runs as one list; both come from one read, so heads never mix. */
 export function checksFromDetail(detail: PullRequestDetail): ChecksViewChecks {
-  return { provider: "github", headOid: detail.headSha, checks: detail.checkRuns.map(viewCheck) };
+  const checkLogs = detail.capabilities.checkLogs;
+  return {
+    provider: "github",
+    headOid: detail.headSha,
+    checks: detail.checkRuns.map((check) => viewCheck(check, checkLogs)),
+  };
 }
 
 /** A detail query's state as the checks list's view. */
@@ -102,7 +110,7 @@ export function pullRequestChecksView(input: {
   };
 }
 
-/** A `pullRequests.checkLog` answer as the check drawer's details. */
+/** A `pullRequests.checkLog` answer as the check drawer's details; the drawer localizes the notice. */
 export function checkDetailsFromLog(
   log: PullRequestsResult<"pullRequests.checkLog">,
 ): CheckDetailsView {
@@ -120,6 +128,6 @@ export function checkDetailsFromLog(
       message: annotation.title ? `${annotation.title}\n${annotation.message}` : annotation.message,
       level: annotation.level,
     })),
-    notice: null,
+    notice: log.truncated ? "Job log truncated." : null,
   };
 }

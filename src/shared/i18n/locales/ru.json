@@ -14083,9 +14083,6 @@
   "There is no common base: the file was added on both sides": "Нет общей базы: файл добавлен с обеих сторон",
   "The current branch has no version of this file.": "В текущей ветке нет версии этого файла.",
   "The incoming branch has no version of this file.": "Во входящей ветке нет версии этого файла.",
-  "Showing the first 100 annotations. View the full log on GitHub for more.": "Показаны первые 100 аннотаций. Полный журнал смотрите на GitHub.",
-  "Could not load error annotations. View the full log on GitHub.": "Не удалось загрузить аннотации ошибок. Полный журнал смотрите на GitHub.",
-  "Error annotations are unavailable. View the full log on GitHub.": "Аннотации ошибок недоступны. Полный журнал смотрите на GitHub.",
   "Showing the last 64 KiB of the job log.": "Показаны последние 64 КиБ журнала задания.",
   "Job log truncated.": "Журнал задания обрезан.",
   "A failing task log is unavailable.": "Журнал упавшей задачи недоступен.",
@@ -16374,5 +16371,8 @@
   "{p0} of {p1} seen": "Просмотрено {p0} из {p1}",
   "This is the first stop.": "Это первая остановка.",
   "This is the last stop.": "Это последняя остановка.",
-  "Change the instructions first.": "Сначала измените инструкции."
+  "Change the instructions first.": "Сначала измените инструкции.",
+  "Watch pull request #{p0}": "Наблюдать за pull request #{p0}",
+  "Wake this chat when the checks finish": "Разбудить этот чат, когда проверки завершатся",
+  "Could not watch this pull request.": "Не удалось начать наблюдение за этим pull request."
 }

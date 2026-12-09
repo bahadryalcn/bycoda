@@ -37,6 +37,11 @@ export function pullRequestRequest<M extends PullRequestsMethod>(
   );
 }
 
+/** The open or latest pull request of the checkout's branch (fork upstream first), or null. */
+export async function readPullRequestForBranch(cwd: string): Promise<PullRequestSnapshot | null> {
+  return (await pullRequestRequest(cwd, "pullRequests.forBranch", { cwd })).snapshot;
+}
+
 /** Lower-cased like the Host's own comparison, so `Owner/Repo` and `owner/repo` are one key. */
 export function pullRequestRefKey(ref: PullRequestRef): string {
   return `${ref.host}/${ref.repo.toLowerCase()}#${ref.number}`;

@@ -924,7 +924,7 @@ test.beforeEach(async ({ page }) => {
                       resolveThreads: false,
                       filesViewed: false,
                       rerunChecks: false,
-                      checkLogs: false,
+                      checkLogs: true,
                       approveWorkflows: false,
                     },
                     checkRuns: [
@@ -935,6 +935,7 @@ test.beforeEach(async ({ page }) => {
                         required: true,
                         status: "failure",
                         url: "https://github.com/fixture/repository/actions/runs/1/job/2",
+                        jobId: 2,
                       },
                       {
                         id: "check-2",
@@ -962,23 +963,24 @@ test.beforeEach(async ({ page }) => {
                     files: [],
                     truncated: false,
                   };
+                case "pullRequests.checkLog":
+                  return {
+                    log: "",
+                    truncated: false,
+                    steps: [],
+                    annotations: [
+                      {
+                        path: "src/interface.tsx",
+                        line: 12,
+                        level: "failure",
+                        message:
+                          "The focused control must remain visible after returning to the filtered pull request list.",
+                      },
+                    ],
+                  };
               }
               throw new Error(`Unexpected fixture Host operation: ${String(args.method)}`);
             }
-            if (command === "git_github_check_details")
-              return {
-                steps: [],
-                annotations: [
-                  {
-                    path: "src/interface.tsx",
-                    line: 12,
-                    level: "failure",
-                    message:
-                      "The focused control must remain visible after returning to the filtered pull request list.",
-                  },
-                ],
-                notice: null,
-              };
             if (/comment|pr_action|review_submit|merge/.test(command))
               throw new Error("Read-only review fixture rejected a write");
           }

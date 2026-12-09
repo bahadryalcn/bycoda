@@ -8990,9 +8990,6 @@
   "Metadata or status changed": "मेटाडेटा या स्थिति बदल गई",
   "No message": "कोई संदेश नहीं",
   "This check does not expose job details. Inspect its check URL.": "यह जाँच कार्य विवरण नहीं देती। इसका जाँच URL देखें।",
-  "Showing the first 100 annotations. View the full log on GitHub for more.": "पहले 100 एनोटेशन दिखाए जा रहे हैं। अधिक के लिए GitHub पर पूरा लॉग देखें।",
-  "Could not load error annotations. View the full log on GitHub.": "त्रुटि एनोटेशन लोड नहीं हो सके। GitHub पर पूरा लॉग देखें।",
-  "Error annotations are unavailable. View the full log on GitHub.": "त्रुटि एनोटेशन उपलब्ध नहीं हैं। GitHub पर पूरा लॉग देखें।",
   "Showing the last 64 KiB of the job log.": "कार्य लॉग का अंतिम 64 KiB दिखाया जा रहा है।",
   "Job log truncated.": "कार्य लॉग छोटा किया गया है।",
   "A failing task log is unavailable.": "विफल कार्य लॉग उपलब्ध नहीं है।",
@@ -16374,5 +16371,8 @@
   "{p0} of {p1} seen": "{p1} में से {p0} देखे गए",
   "This is the first stop.": "यह पहला पड़ाव है।",
   "This is the last stop.": "यह आख़िरी पड़ाव है।",
-  "Change the instructions first.": "पहले निर्देश बदलें।"
+  "Change the instructions first.": "पहले निर्देश बदलें।",
+  "Watch pull request #{p0}": "पुल रिक्वेस्ट #{p0} पर नज़र रखें",
+  "Wake this chat when the checks finish": "जाँच पूरी होने पर इस चैट को जगाएँ",
+  "Could not watch this pull request.": "इस पुल रिक्वेस्ट पर नज़र नहीं रखी जा सकी।"
 }

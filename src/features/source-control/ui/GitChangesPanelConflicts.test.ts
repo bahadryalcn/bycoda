@@ -29,7 +29,6 @@ vi.mock("../../../platform/tauri/fs", () => ({
   gitBranches: vi.fn(async () => ({ current: "main", detached: false, branches: [] })),
   gitRemotes: vi.fn(async () => []),
   gitTags: vi.fn(async () => []),
-  gitPrStatus: vi.fn(async () => null),
   gitPull: vi.fn(async () => {}),
   gitPush: vi.fn(async () => {}),
   gitSync: vi.fn(async () => {}),

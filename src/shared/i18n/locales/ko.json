@@ -6621,9 +6621,6 @@
   "Could not refresh this item.": "이 항목을 새로고침하지 못했습니다.",
   "Could not load the code changes.": "코드 변경 사항을 불러오지 못했습니다.",
   "Could not start the session.": "세션을 시작하지 못했습니다.",
-  "Showing the first 100 annotations. View the full log on GitHub for more.": "처음 100개의 주석만 표시됩니다. 더 보려면 GitHub에서 전체 로그를 확인하세요.",
-  "Could not load error annotations. View the full log on GitHub.": "오류 주석을 불러오지 못했습니다. GitHub에서 전체 로그를 확인하세요.",
-  "Error annotations are unavailable. View the full log on GitHub.": "오류 주석을 사용할 수 없습니다. GitHub에서 전체 로그를 확인하세요.",
   "Showing the last 64 KiB of the job log.": "작업 로그의 마지막 64 KiB를 표시하고 있습니다.",
   "Job log truncated.": "작업 로그가 잘렸습니다.",
   "A failing task log is unavailable.": "실패한 작업 로그를 사용할 수 없습니다.",
@@ -16374,5 +16371,8 @@
   "{p0} of {p1} seen": "{p1}개 중 {p0}개 확인함",
   "This is the first stop.": "첫 번째 단계입니다.",
   "This is the last stop.": "마지막 단계입니다.",
-  "Change the instructions first.": "먼저 지침을 변경하세요."
+  "Change the instructions first.": "먼저 지침을 변경하세요.",
+  "Watch pull request #{p0}": "풀 리퀘스트 #{p0} 감시",
+  "Wake this chat when the checks finish": "검사가 끝나면 이 채팅 깨우기",
+  "Could not watch this pull request.": "이 풀 리퀘스트를 감시할 수 없습니다."
 }

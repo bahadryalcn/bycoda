@@ -26,6 +26,7 @@ const base: Params = { cwd: "/work/app", repo: "acme/app", number: 7, enabled: t
 const HEAD = "c".repeat(40);
 const detail = {
   headSha: HEAD,
+  capabilities: { checkLogs: true },
   checkRuns: [
     {
       id: "job-1",
@@ -101,7 +102,7 @@ it("reports nothing while disabled, even with the pull request cached", async ()
 it("keeps GitLab and Azure DevOps on their native reads", async () => {
   fetchPrChecks.mockResolvedValue({ headOid: "g", checks: [] });
   await render({ ...base, provider: "gitlab" });
-  expect(fetchPrChecks).toHaveBeenCalledWith("gitlab", "/work/app", "acme/app", 7);
+  expect(fetchPrChecks).toHaveBeenCalledWith("gitlab", "acme/app", 7);
   expect(hostFeatureRequest).not.toHaveBeenCalled();
   expect(view.checks?.headOid).toBe("g");
 });

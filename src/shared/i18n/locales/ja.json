@@ -14083,9 +14083,6 @@
   "There is no common base: the file was added on both sides": "共通のベースがありません: ファイルは双方で追加されました",
   "The current branch has no version of this file.": "現在のブランチにはこのファイルのバージョンがありません。",
   "The incoming branch has no version of this file.": "受け入れ側のブランチにはこのファイルのバージョンがありません。",
-  "Showing the first 100 annotations. View the full log on GitHub for more.": "最初の 100 件の注釈を表示しています。完全なログは GitHub で確認してください。",
-  "Could not load error annotations. View the full log on GitHub.": "エラー注釈を読み込めませんでした。完全なログは GitHub で確認してください。",
-  "Error annotations are unavailable. View the full log on GitHub.": "エラー注釈は利用できません。完全なログは GitHub で確認してください。",
   "Showing the last 64 KiB of the job log.": "ジョブログの末尾 64 KiB を表示しています。",
   "Job log truncated.": "ジョブログは切り詰められました。",
   "A failing task log is unavailable.": "失敗したタスクのログは利用できません。",
@@ -16374,5 +16371,8 @@
   "{p0} of {p1} seen": "{p1} 件中 {p0} 件確認済み",
   "This is the first stop.": "これは最初のステップです。",
   "This is the last stop.": "これは最後のステップです。",
-  "Change the instructions first.": "先に指示を変更してください。"
+  "Change the instructions first.": "先に指示を変更してください。",
+  "Watch pull request #{p0}": "プルリクエスト #{p0} を監視",
+  "Wake this chat when the checks finish": "チェックが終わったらこのチャットを再開",
+  "Could not watch this pull request.": "このプルリクエストを監視できませんでした。"
 }

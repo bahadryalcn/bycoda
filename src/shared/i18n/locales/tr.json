@@ -14083,9 +14083,6 @@
   "There is no common base: the file was added on both sides": "Ortak temel yok: Dosya iki tarafta da eklendi",
   "The current branch has no version of this file.": "Geçerli dalda bu dosyanın bir sürümü yok.",
   "The incoming branch has no version of this file.": "Gelen dalda bu dosyanın bir sürümü yok.",
-  "Showing the first 100 annotations. View the full log on GitHub for more.": "İlk 100 açıklama gösteriliyor. Günlüğün tamamı için GitHub’a bak.",
-  "Could not load error annotations. View the full log on GitHub.": "Hata açıklamaları yüklenemedi. Günlüğün tamamı için GitHub’a bak.",
-  "Error annotations are unavailable. View the full log on GitHub.": "Hata açıklamaları kullanılamıyor. Günlüğün tamamı için GitHub’a bak.",
   "Showing the last 64 KiB of the job log.": "İş günlüğünün son 64 KiB’ı gösteriliyor.",
   "Job log truncated.": "İş günlüğü kısaltıldı.",
   "A failing task log is unavailable.": "Başarısız olan görevin günlüğü kullanılamıyor.",
@@ -16374,5 +16371,8 @@
   "{p0} of {p1} seen": "{p0} / {p1} görüldü",
   "This is the first stop.": "Bu ilk durak.",
   "This is the last stop.": "Bu son durak.",
-  "Change the instructions first.": "Önce talimatları değiştirin."
+  "Change the instructions first.": "Önce talimatları değiştirin.",
+  "Watch pull request #{p0}": "#{p0} numaralı pull request'i izle",
+  "Wake this chat when the checks finish": "Denetimler bitince bu sohbeti uyandır",
+  "Could not watch this pull request.": "Bu pull request izlenemedi."
 }

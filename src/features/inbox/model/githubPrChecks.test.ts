@@ -1,25 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { invoke } from "@tauri-apps/api/core";
+import { describe, expect, it } from "vitest";
 import {
   checkDuration,
   checkStateLabel,
   countChecks,
   describeCheckCounts,
   describeCheckSummary,
-  fetchGithubPrChecks,
   isHttpUrl,
   sortChecks,
   summarizePrChecks,
   type GithubPrCheck,
 } from "./githubPrChecks";
-
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-
-const invokeMock = vi.mocked(invoke);
-
-afterEach(() => {
-  invokeMock.mockReset();
-});
 
 function check(overrides: Partial<GithubPrCheck> = {}): GithubPrCheck {
   return {
@@ -32,22 +22,6 @@ function check(overrides: Partial<GithubPrCheck> = {}): GithubPrCheck {
     ...overrides,
   };
 }
-
-describe("fetchGithubPrChecks", () => {
-  it("calls git_github_pr_checks with cwd, repo and number", async () => {
-    const answer = {
-      headOid: "abc123",
-      checks: [check()],
-    };
-    invokeMock.mockResolvedValue(answer);
-    await expect(fetchGithubPrChecks("/tmp/web", "acme/web", 7)).resolves.toBe(answer);
-    expect(invokeMock).toHaveBeenCalledWith("git_github_pr_checks", {
-      cwd: "/tmp/web",
-      repo: "acme/web",
-      number: 7,
-    });
-  });
-});
 
 describe("sortChecks", () => {
   it("groups fail, pending, cancel, unknown, pass, skipping and stays stable inside a group", () => {

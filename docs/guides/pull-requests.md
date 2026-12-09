@@ -29,6 +29,9 @@ session; a watch also wakes the session when something happens.
   branch conflicts or falls behind, the pull request leaves the merge queue, someone
   comments or reviews, or the pull request is merged or closed. Your own and the agent's
   merge or close send nothing. See [Pull request tools](agent-tools.md#pull-request-tools).
+- **You watch** a linked, open pull request with **Watch** in the header of the pull
+  request panel beside the session, or with **Watch pull request #N** in the session's
+  menu. Your watch wakes the session the same way and holds it until the checks finish.
 
 While a watch holds the session, the composer shows **Waiting · Watching pull request
 #N** with **Details** (opens the panel) and **Stop** (ends the watch at once, without a

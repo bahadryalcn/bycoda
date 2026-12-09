@@ -14185,9 +14185,6 @@
   "There is no common base: the file was added on both sides": "Không có bản gốc chung: tệp được thêm ở cả hai phía",
   "The current branch has no version of this file.": "Nhánh hiện tại không có phiên bản của tệp này.",
   "The incoming branch has no version of this file.": "Nhánh đến không có phiên bản của tệp này.",
-  "Showing the first 100 annotations. View the full log on GitHub for more.": "Đang hiện 100 chú thích đầu. Xem toàn bộ nhật ký trên GitHub.",
-  "Could not load error annotations. View the full log on GitHub.": "Không tải được chú thích lỗi. Xem toàn bộ nhật ký trên GitHub.",
-  "Error annotations are unavailable. View the full log on GitHub.": "Không có chú thích lỗi. Xem toàn bộ nhật ký trên GitHub.",
   "Showing the last 64 KiB of the job log.": "Đang hiện 64 KiB cuối của nhật ký job.",
   "Job log truncated.": "Nhật ký job bị cắt bớt.",
   "A failing task log is unavailable.": "Không có nhật ký của tác vụ lỗi.",
@@ -16374,5 +16371,8 @@
   "{p0} of {p1} seen": "Đã xem {p0}/{p1}",
   "This is the first stop.": "Đây là chặng đầu tiên.",
   "This is the last stop.": "Đây là chặng cuối cùng.",
-  "Change the instructions first.": "Hãy thay đổi chỉ dẫn trước."
+  "Change the instructions first.": "Hãy thay đổi chỉ dẫn trước.",
+  "Watch pull request #{p0}": "Theo dõi pull request #{p0}",
+  "Wake this chat when the checks finish": "Đánh thức cuộc trò chuyện này khi kiểm tra xong",
+  "Could not watch this pull request.": "Không thể theo dõi pull request này."
 }

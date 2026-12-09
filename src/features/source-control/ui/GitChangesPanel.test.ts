@@ -23,12 +23,13 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
   openUrl: vi.fn(async () => {}),
 }));
 
-const { invalidateWatchedFiles } = vi.hoisted(() => ({
+const { invalidateWatchedFiles, branchPr } = vi.hoisted(() => ({
   invalidateWatchedFiles: vi.fn(),
+  /** The branch's pull request as tests steer it; the Host mock below answers with it. */
+  branchPr: vi.fn(async (_cwd: string): Promise<GitPr | null> => null),
 }));
 
 vi.mock("../../../platform/tauri/fs", () => ({
-  githubReadScope: (cwd: string) => (cwd.startsWith("remote://") ? cwd.split("/")[2] : "local"),
   saveGeneratedImage: vi.fn(),
   deleteGeneratedImages: vi.fn(),
   gitDiffIndex: vi.fn(),
@@ -52,7 +53,6 @@ vi.mock("../../../platform/tauri/fs", () => ({
   isCheckoutBlockedByChanges: vi.fn(() => false),
   gitRemotes: vi.fn(async () => []),
   gitTags: vi.fn(async () => []),
-  gitPrStatus: vi.fn(async () => null),
   gitPull: vi.fn(async () => {}),
   gitPush: vi.fn(async () => {}),
   gitSync: vi.fn(async () => {}),
@@ -97,15 +97,14 @@ vi.mock("./GitPullRequestSection", () => ({ GitPullRequestSection: () => null })
 vi.mock("../../inbox/model/inboxSelfActivity", () => ({
   recordInboxSelfActivity: vi.fn(),
 }));
-// The branch's pull request comes from the Host's `pullRequests.forBranch`; the `gitPrStatus`
-// mock stays the one stub tests steer, answered here in the Host's snapshot shape.
+// The branch's pull request comes from the Host's `pullRequests.forBranch`, for the panel's
+// status and the create-PR "already exists" check alike, answered here in the snapshot shape.
 vi.mock("../../connections/public/hostFeatureClient", async (importOriginal) => {
-  const { gitPrStatus } = await import("../../../platform/tauri/fs");
   return {
     ...(await importOriginal<typeof import("../../connections/public/hostFeatureClient")>()),
     hostFeatureRequest: vi.fn(async (cwd: string, _capability: string, method: string) => {
       if (method !== "pullRequests.forBranch") throw new Error(`Unexpected ${method}`);
-      const pr = await gitPrStatus(cwd);
+      const pr = await branchPr(cwd);
       return {
         snapshot: pr && {
           ref: { host: "github.com", repo: "acme/app", number: pr.number },
@@ -137,7 +136,6 @@ import {
   gitTrustRepository,
   gitInit,
   gitPrCreate,
-  gitPrStatus,
   gitPull,
   gitPush,
   gitRangeContext,
@@ -160,7 +158,7 @@ import {
 import { PrGenerationError } from "../model/prGenerationError";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { GitChangedFile, GitDiffIndex } from "../../../platform/tauri/fs";
+import type { GitChangedFile, GitDiffIndex, GitPr } from "../../../platform/tauri/fs";
 
 function index(overrides: Partial<GitDiffIndex> = {}): GitDiffIndex {
   return {
@@ -312,7 +310,7 @@ beforeEach(() => {
   resetGitIndexStore();
   resetGitPanelState();
   resetGitResourceCache();
-  vi.mocked(gitPrStatus).mockReset().mockResolvedValue(null);
+  vi.mocked(branchPr).mockReset().mockResolvedValue(null);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "ResizeObserver",
@@ -1836,14 +1834,14 @@ describe("GitChangesPanel loading and publication recovery", () => {
     const initialReads = vi.mocked(gitDiffIndex).mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(2000));
     expect(gitDiffIndex).toHaveBeenCalledTimes(initialReads);
-    expect(gitPrStatus).toHaveBeenCalledTimes(1);
+    expect(branchPr).toHaveBeenCalledTimes(1);
     await act(async () => {
       container
         .querySelector<HTMLButtonElement>('button[aria-label="Refresh source control"]')!
         .click();
     });
     expect(gitDiffIndex).toHaveBeenCalledTimes(initialReads + 1);
-    expect(gitPrStatus).toHaveBeenCalledTimes(2);
+    expect(branchPr).toHaveBeenCalledTimes(2);
   });
 
   it("keeps PR failures stable during repeated focus and refs events", async () => {
@@ -1855,9 +1853,9 @@ describe("GitChangesPanel loading and publication recovery", () => {
       };
     });
     vi.mocked(gitDiffIndex).mockResolvedValue(index({ remote: "origin", aheadOfDefault: 1 }));
-    vi.mocked(gitPrStatus).mockRejectedValue(new Error("GraphQL: API rate limit already exceeded"));
+    vi.mocked(branchPr).mockRejectedValue(new Error("GraphQL: API rate limit already exceeded"));
     await renderPanel("/repo-pr-focus-storm");
-    expect(gitPrStatus).toHaveBeenCalledTimes(1);
+    expect(branchPr).toHaveBeenCalledTimes(1);
     const feedback = container.textContent;
     await act(async () => {
       for (let i = 0; i < 10; i++) {
@@ -1866,7 +1864,7 @@ describe("GitChangesPanel loading and publication recovery", () => {
         listeners.forEach((listener) => listener());
       }
     });
-    expect(gitPrStatus).toHaveBeenCalledTimes(1);
+    expect(branchPr).toHaveBeenCalledTimes(1);
     expect(container.textContent).toBe(feedback);
     expect(container.textContent).not.toContain("Checking pull request…");
   });
@@ -1898,7 +1896,7 @@ describe("GitChangesPanel loading and publication recovery", () => {
         aheadOfDefault: 1,
       }),
     );
-    vi.mocked(gitPrStatus).mockRejectedValueOnce(new Error("GitHub authentication required"));
+    vi.mocked(branchPr).mockRejectedValueOnce(new Error("GitHub authentication required"));
     await renderPanel("/repo-pr-error");
     expect(container.textContent).toContain("Couldn’t check pull request");
     const create = () =>
@@ -1933,9 +1931,9 @@ describe("GitChangesPanel loading and publication recovery", () => {
   });
 
   it("answers an explicit PR refresh with a new lookup, not one already running", async () => {
-    type Pr = Awaited<ReturnType<typeof gitPrStatus>>;
+    type Pr = Awaited<ReturnType<typeof branchPr>>;
     let finishStale!: (pr: Pr) => void;
-    vi.mocked(gitPrStatus).mockImplementationOnce(
+    vi.mocked(branchPr).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           finishStale = resolve;
@@ -1945,7 +1943,7 @@ describe("GitChangesPanel loading and publication recovery", () => {
       index({ remote: "origin", upstream: "origin/feature/pull", aheadOfDefault: 1 }),
     );
     await renderPanel("/repo-pr-stale-flight");
-    vi.mocked(gitPrStatus).mockResolvedValue({
+    vi.mocked(branchPr).mockResolvedValue({
       number: 7,
       state: "open",
       title: "Created meanwhile",
@@ -1956,7 +1954,7 @@ describe("GitChangesPanel loading and publication recovery", () => {
         .querySelector<HTMLButtonElement>('button[aria-label="Refresh source control"]')!
         .click(),
     );
-    expect(gitPrStatus).toHaveBeenCalledTimes(2);
+    expect(branchPr).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain("View PR #7");
     // The lookup that started before the pull request existed answers last.
     await act(async () => finishStale(null));
@@ -1966,8 +1964,8 @@ describe("GitChangesPanel loading and publication recovery", () => {
   });
 
   it("ignores the previous branch’s late PR response", async () => {
-    let finish!: (pr: Awaited<ReturnType<typeof gitPrStatus>>) => void;
-    vi.mocked(gitPrStatus).mockImplementationOnce(
+    let finish!: (pr: Awaited<ReturnType<typeof branchPr>>) => void;
+    vi.mocked(branchPr).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           finish = resolve;

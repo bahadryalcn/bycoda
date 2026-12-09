@@ -14186,9 +14186,6 @@
   "There is no common base: the file was added on both sides": "Non c'è una base comune: il file è stato aggiunto da entrambe le parti",
   "The current branch has no version of this file.": "Il branch attuale non ha una versione di questo file.",
   "The incoming branch has no version of this file.": "Il branch in arrivo non ha una versione di questo file.",
-  "Showing the first 100 annotations. View the full log on GitHub for more.": "Sono mostrate le prime 100 annotazioni. Vedi il registro completo su GitHub per le altre.",
-  "Could not load error annotations. View the full log on GitHub.": "Impossibile caricare le annotazioni di errore. Vedi il registro completo su GitHub.",
-  "Error annotations are unavailable. View the full log on GitHub.": "Annotazioni di errore non disponibili. Vedi il registro completo su GitHub.",
   "Showing the last 64 KiB of the job log.": "Sono mostrati gli ultimi 64 KiB del registro del job.",
   "Job log truncated.": "Registro del job troncato.",
   "A failing task log is unavailable.": "Il registro di un'attività fallita non è disponibile.",
@@ -16374,5 +16371,8 @@
   "{p0} of {p1} seen": "{p0} di {p1} viste",
   "This is the first stop.": "Questa è la prima tappa.",
   "This is the last stop.": "Questa è l'ultima tappa.",
-  "Change the instructions first.": "Modifica prima le istruzioni."
+  "Change the instructions first.": "Modifica prima le istruzioni.",
+  "Watch pull request #{p0}": "Monitora la pull request #{p0}",
+  "Wake this chat when the checks finish": "Riattiva questa chat al termine dei controlli",
+  "Could not watch this pull request.": "Impossibile monitorare questa pull request."
 }

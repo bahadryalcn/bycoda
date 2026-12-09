@@ -39,6 +39,7 @@ export { PrMergeControl } from "../ui/PrMergeControl";
 export { PrReviewSubmit } from "../ui/PrReviewSubmit";
 export { PrSummaryTab } from "../ui/PrSummaryTab";
 export { PrTimelineTab } from "../ui/PrTimelineTab";
+export { PrWatchButton } from "../ui/PrWatchButton";
 export type { TimelineOrder } from "../ui/PrTimelineTab";
 export type { ViewedState } from "../model/viewedFiles";
 export type {
