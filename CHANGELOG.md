@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Host bundles Bykit 0.4.11.
+
 ## [0.7.55]
 
 ### Added
