@@ -88,6 +88,7 @@ import { fileViewKind } from "./fileViews";
 import { InlineBlameToggle, useInlineBlameUnavailableReason } from "./InlineBlameToggle";
 import { useRemoteFolderBrowser } from "./useRemoteFolderBrowser";
 
+import { hasConflictMarkers } from "../../source-control/public/conflictMarkers";
 import { CodeMirrorEditor, type EditorCarry } from "./CodeMirrorEditor";
 import {
   fileSourceEditorKey,
@@ -185,6 +186,7 @@ export function FileEditor({
   const [htmlToolbar, setHtmlToolbar] = useState<HTMLElement | null>(null);
   const [diffToolbar, setDiffToolbar] = useState<HTMLElement | null>(null);
   const [diffStat, setDiffStat] = useState<HTMLElement | null>(null);
+  const [conflictToolbar, setConflictToolbar] = useState<HTMLElement | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [draft, setDraft] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -1532,6 +1534,8 @@ export function FileEditor({
   // One document/save/recovery/capture binding list for the plain file and the
   // Markdown/SVG/HTML Source pane; they differ only in the view arguments below.
   const sourceEditorKey = fileSourceEditorKey(documentId, reloadKey, editorRevision);
+  const mergeConflictMode =
+    !hasMarkdownShell && recoveredText === undefined && hasConflictMarkers(loadState.content);
   const sourceEditorContract: FileSourceEditorContract = {
     path,
     cwd,
@@ -1776,27 +1780,41 @@ export function FileEditor({
             tone="muted"
             {...surfaceAttributes(
               { frame: "pane", edge: "bottom" },
-              `flex min-h-[var(--ui-control-height-compact)] shrink-0 items-center gap-1 px-2.5 ${saveState.status === "error" ? "flex-wrap" : ""}`,
+              `flex min-h-[var(--ui-control-height-compact)] shrink-0 items-center gap-1 px-2.5 ${saveState.status === "error" || mergeConflictMode ? "flex-wrap" : ""}`,
             )}
           >
-            {showDiff ? <span ref={setDiffStat} className="contents" /> : null}
+            {showDiff && !mergeConflictMode ? (
+              <span ref={setDiffStat} className="contents" />
+            ) : null}
             {pathLabel}
             {saveStatus}
-            <InlineBlameToggle reason={footerBlameReason} />
-            <SurfaceThemeToggle effectiveTheme={effectiveTheme} onToggle={toggleSurfaceTheme} />
-            {showDiff ? (
+            {mergeConflictMode ? (
+              <span ref={setConflictToolbar} className="contents" />
+            ) : (
               <>
-                <Divider orientation="vertical" inset="sm" decorative />
-                <span ref={setDiffToolbar} className="contents" />
+                <InlineBlameToggle reason={footerBlameReason} />
+                <SurfaceThemeToggle effectiveTheme={effectiveTheme} onToggle={toggleSurfaceTheme} />
+                {showDiff ? (
+                  <>
+                    <Divider orientation="vertical" inset="sm" decorative />
+                    <span ref={setDiffToolbar} className="contents" />
+                  </>
+                ) : null}
+                {saveAction}
               </>
-            ) : null}
-            {saveAction}
+            )}
           </UiText>
           <div data-surface-theme={surfaceTheme} className="flex min-h-0 min-w-0 flex-1 flex-col">
             <CodeMirrorEditor
               key={sourceEditorKey}
               {...fileSourceEditorProps(sourceEditorContract, { active, shown })}
-              toolbarTarget={showDiff ? { stat: diffStat, nav: diffToolbar } : undefined}
+              toolbarTarget={
+                mergeConflictMode
+                  ? { stat: null, nav: null, conflict: conflictToolbar }
+                  : showDiff
+                    ? { stat: diffStat, nav: diffToolbar }
+                    : undefined
+              }
             />
           </div>
         </>

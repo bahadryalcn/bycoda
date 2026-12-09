@@ -112,7 +112,17 @@ async function captureReady() {
   return result;
 }
 function save() {
-  container.querySelector<HTMLButtonElement>('button[aria-label="Save"]')!.click();
+  const button = container.querySelector<HTMLButtonElement>('button[aria-label="Save"]');
+  if (button) {
+    button.click();
+    return;
+  }
+  // Merge conflict mode replaces the plain Save icon with Save and stage; Ctrl+S triggers the plain save.
+  container
+    .querySelector<HTMLElement>('[aria-label="Resolved output"]')!
+    .dispatchEvent(
+      new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true }),
+    );
 }
 
 it("registers a held loading placeholder, then reads the actual clean editor and original CRLF baseline", async () => {

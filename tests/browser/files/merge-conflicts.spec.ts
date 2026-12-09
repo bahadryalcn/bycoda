@@ -212,13 +212,12 @@ for (const theme of ["dark", "light"]) {
       await expect(output.locator(".cm-line").filter({ hasText: /^end$/ })).toHaveText("end");
       await page.screenshot({ path: info.outputPath(`${theme}-${state}-end.png`) });
     };
-    await expect(page.locator(".conflict-provenance")).toContainText("main");
-    await expect(page.locator(".conflict-provenance")).toContainText("feature/pricing");
+    await expect(page.locator(".conflict-operation-badge")).toContainText("Merge");
     await expect(page.locator(".conflict-pane-ours .conflict-source-identity")).toContainText(
-      "Update existing prices",
+      "main",
     );
     await expect(page.locator(".conflict-pane-theirs .conflict-source-identity")).toContainText(
-      "Introduce new pricing",
+      "feature/pricing",
     );
     for (const width of [1440, 1024, 768, 390]) {
       await page.setViewportSize({ width, height: 900 });

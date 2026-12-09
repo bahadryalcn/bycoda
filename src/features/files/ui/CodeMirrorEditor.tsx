@@ -196,6 +196,7 @@ export function CodeMirrorEditor(props: Parameters<typeof StandardCodeMirrorEdit
       captureObserver={props.captureObserver}
       saveRequestRef={saveRequestRef}
       onOpenFile={props.onOpenFile}
+      toolbarTarget={props.toolbarTarget?.conflict}
     />
   ) : (
     <StandardCodeMirrorEditor
@@ -275,10 +276,15 @@ function StandardCodeMirrorEditor({
   onOpenFile?: OpenFileFn;
   formatOnSave?: boolean;
   /**
-   * Slots in the parent's toolbar row that the diff stat and change navigation
-   * join; a `null` slot is still mounting. Undefined keeps the editor's own row.
+   * Slots in the parent's toolbar row that the diff stat, change navigation, or
+   * merge conflict controls join; a `null` slot is still mounting. Undefined keeps
+   * the editor's own row.
    */
-  toolbarTarget?: { stat: HTMLElement | null; nav: HTMLElement | null };
+  toolbarTarget?: {
+    stat: HTMLElement | null;
+    nav: HTMLElement | null;
+    conflict?: HTMLElement | null;
+  };
   /** Optional per-file light/dark override so syntax highlighting follows the surface toggle. */
   surfaceTheme?: "light" | "dark";
 }) {
