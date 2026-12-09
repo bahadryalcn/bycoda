@@ -61,6 +61,10 @@ export class AcpSubagents {
           this.liveChildren.delete(event.callId);
         else this.liveChildren.add(event.callId);
         this.prose.delete(parent);
+        const failed = event.type === "tool.updated" && isFailedStatus(event.status);
+        const detail = failed && event.detail ? event.detail : undefined;
+        const stepOutput =
+          event.type === "tool.updated" && !failed && event.detail ? event.detail : undefined;
         output.push({
           type: "agent.step",
           callId: parent,
@@ -69,12 +73,10 @@ export class AcpSubagents {
           text: event.title ?? "",
           toolKind: event.kind,
           status: event.status,
-          // Detail is what a red row opens, so only a call that failed carries
-          // one. A settled result is already in the preview, and storing every
-          // child's output would weigh the saved session down for nothing.
-          ...(event.type === "tool.updated" && isFailedStatus(event.status) && event.detail
-            ? { detail: event.detail }
-            : {}),
+          // A failure opens in red from `detail`; any other result rides as `output`,
+          // which `recordAgentStep` caps and budgets per run.
+          ...(detail ? { detail } : {}),
+          ...(stepOutput ? { output: stepOutput } : {}),
           preview: event.preview,
         });
       } else if (event.type === "message.delta" || event.type === "reasoning.delta") {
