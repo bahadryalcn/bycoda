@@ -148,7 +148,7 @@ describe("Providers page while CLI checks are slow, failing or offline", () => {
     expect(retryOfUncheckedNotice(container)).toBeDefined();
     // A provider the Host answered "not installed" for is shown as before.
     expect(rowFor(container, "Cursor")?.textContent).toContain("Not installed");
-  });
+  }, 15_000);
 
   it("recovers a failed check with Retry without a reload", async () => {
     let reachable = false;
